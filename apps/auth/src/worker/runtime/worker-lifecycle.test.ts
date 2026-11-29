@@ -4,6 +4,7 @@ import {
   createWorkerPulse,
   createWorkerShutdown,
   messageWorkerErrorFields,
+  runPrivateWorkerJob,
 } from "./worker-lifecycle";
 
 function deferred() {
@@ -197,6 +198,34 @@ describe("search-safe worker diagnostics", () => {
     expect(
       messageWorkerErrorFields({ code: "ignored", sqlState: "57014" })
     ).toEqual({ errorCode: "57014" });
+  });
+
+  test("classifies Redis command timeouts and BullMQ lock failures without job data", () => {
+    expect(messageWorkerErrorFields(new Error("Command timed out"))).toEqual({
+      errorCode: "REDIS_COMMAND_TIMEOUT",
+    });
+    expect(
+      messageWorkerErrorFields(
+        new Error("could not renew lock for job private-id")
+      )
+    ).toEqual({ errorCode: "QUEUE_LOCK_RENEWAL_FAILED" });
+    expect(
+      messageWorkerErrorFields(
+        new Error("Missing lock for job private-id. moveToFinished")
+      )
+    ).toEqual({ errorCode: "QUEUE_LOCK_LOST" });
+  });
+
+  test("preserves the safe code when sanitizing a private queue failure", async () => {
+    const failure = runPrivateWorkerJob(() => {
+      throw new Error("Command timed out");
+    }, "Chat export unavailable");
+    await expect(failure).rejects.toThrow(
+      "Chat export unavailable (REDIS_COMMAND_TIMEOUT)"
+    );
+    expect(
+      messageWorkerErrorFields(await failure.catch((error: unknown) => error))
+    ).toEqual({ errorCode: "REDIS_COMMAND_TIMEOUT" });
   });
 
   test("never serializes unknown error messages, payloads or arbitrary codes", () => {

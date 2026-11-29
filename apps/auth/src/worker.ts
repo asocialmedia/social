@@ -17,6 +17,7 @@ import {
   createWorkerShutdown,
   messageWorkerErrorFields,
   runMessageSearchJob,
+  runPrivateWorkerJob,
 } from "./worker/runtime/worker-lifecycle";
 import {
   readMessageSearchWorkerFeatures,
@@ -361,8 +362,8 @@ if (import.meta.main) {
       registerQueueWorker(
         new QueueWorker(
           CHAT_LIFECYCLE_QUEUE,
-          async () => {
-            try {
+          () =>
+            runPrivateWorkerJob(async () => {
               const started = Date.now();
               for (
                 let batch = 0;
@@ -376,23 +377,17 @@ if (import.meta.main) {
                 }
               }
               await eraseExpiredChatExports();
-            } catch {
-              throw new Error("Chat cleanup unavailable");
-            }
-          },
+            }, "Chat cleanup unavailable"),
           { concurrency: 1, connection }
         )
       );
       registerQueueWorker(
         new QueueWorker(
           CHAT_EXPORT_QUEUE,
-          async () => {
-            try {
+          () =>
+            runPrivateWorkerJob(async () => {
               await processNextChatExport();
-            } catch {
-              throw new Error("Chat export unavailable");
-            }
-          },
+            }, "Chat export unavailable"),
           { concurrency: 1, connection, lockDuration: 120_000 }
         )
       );
