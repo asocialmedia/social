@@ -6,12 +6,17 @@ let geminiApiKey: string | undefined = "mock-gemini-key";
 let whisperEnabled = true;
 const sweepProcessors: ((job: { name: string }) => Promise<unknown>)[] = [];
 let enrichmentPasses = 0;
+const closeSchedulerQueue = mock(() => Promise.resolve());
+const schedulerOptions: unknown[] = [];
+const sweepWorkerOptions: unknown[] = [];
 const schedules: { every: number; name: string }[] = [];
 const infoLogs: { fields: Record<string, unknown>; message: string }[] = [];
 
 mock.module("bullmq", () => ({
-  Queue: function Queue() {
+  Queue: function Queue(_name: string, queueOptions: unknown) {
+    schedulerOptions.push(queueOptions);
     return {
+      close: closeSchedulerQueue,
       upsertJobScheduler(name: string, options: { every: number }) {
         schedules.push({ ...options, name });
         return Promise.resolve();
@@ -20,9 +25,11 @@ mock.module("bullmq", () => ({
   },
   Worker: function Worker(
     _name: string,
-    processor: (job: { name: string }) => Promise<unknown>
+    processor: (job: { name: string }) => Promise<unknown>,
+    options: unknown
   ) {
     sweepProcessors.push(processor);
+    sweepWorkerOptions.push(options);
     return { on: () => {} };
   },
 }));
@@ -388,6 +395,9 @@ describe("transcriptionBackfillSweep loop prevention", () => {
 
   test("startup and restarts leave backfills to the scheduled worker", async () => {
     candidateRows = [{ id: "uncaptioned-video", techMetadata: null }];
+    closeSchedulerQueue.mockClear();
+    schedulerOptions.length = 0;
+    sweepWorkerOptions.length = 0;
     schedules.length = 0;
     enrichmentPasses = 0;
     sweepProcessors.length = 0;
@@ -403,6 +413,24 @@ describe("transcriptionBackfillSweep loop prevention", () => {
 
     expect(enqueuedIds).toEqual([]);
     expect(enrichmentPasses).toBe(0);
+    expect(closeSchedulerQueue).toHaveBeenCalledTimes(2);
+    expect(schedulerOptions).toEqual(
+      Array.from({ length: 2 }, () => ({
+        connection,
+        defaultJobOptions: {
+          removeOnComplete: { age: 86_400, limit: 250 },
+          removeOnFail: { age: 604_800, limit: 250 },
+        },
+      }))
+    );
+    expect(sweepWorkerOptions).toEqual(
+      Array.from({ length: 2 }, () => ({
+        concurrency: 1,
+        connection,
+        lockDuration: 120_000,
+        lockRenewTime: 15_000,
+      }))
+    );
     expect(schedules).toContainEqual({
       every: 30 * 60 * 1000,
       name: "media-transcription-backfill",

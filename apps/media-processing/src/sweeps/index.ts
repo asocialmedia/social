@@ -1059,27 +1059,37 @@ export async function registerSweepSchedulers(connectionOptions: {
   url: string;
 }): Promise<Worker> {
   const { Queue } = await import("bullmq");
-  const queue = new Queue("media-sweeps", { connection: connectionOptions });
+  const queue = new Queue("media-sweeps", {
+    connection: connectionOptions,
+    defaultJobOptions: {
+      removeOnComplete: { age: 24 * 60 * 60, limit: 250 },
+      removeOnFail: { age: 7 * 24 * 60 * 60, limit: 250 },
+    },
+  });
   const daily = 24 * 60 * 60 * 1000;
   const thirtyMinutes = 30 * 60 * 1000;
-  await queue.upsertJobScheduler("media-delivery-upgrade", { every: 60_000 });
-  await queue.upsertJobScheduler("media-enrichment-reconcile", {
-    every: 60_000,
-  });
-  await queue.upsertJobScheduler("post-clef-backfill", { every: 60_000 });
-  await queue.upsertJobScheduler("media-legacy-migration", { every: daily });
-  await queue.upsertJobScheduler("media-legacy-gc", { every: daily });
-  await queue.upsertJobScheduler("media-quarantine-gc", { every: daily });
-  await queue.upsertJobScheduler("media-derived-heal", { every: daily });
-  await queue.upsertJobScheduler("media-storage-integrity", {
-    every: thirtyMinutes,
-  });
-  await queue.upsertJobScheduler("media-transcription-backfill", {
-    every: thirtyMinutes,
-  });
-  await queue.upsertJobScheduler("media-semantic-classification-backfill", {
-    every: thirtyMinutes,
-  });
+  try {
+    await queue.upsertJobScheduler("media-delivery-upgrade", { every: 60_000 });
+    await queue.upsertJobScheduler("media-enrichment-reconcile", {
+      every: 60_000,
+    });
+    await queue.upsertJobScheduler("post-clef-backfill", { every: 60_000 });
+    await queue.upsertJobScheduler("media-legacy-migration", { every: daily });
+    await queue.upsertJobScheduler("media-legacy-gc", { every: daily });
+    await queue.upsertJobScheduler("media-quarantine-gc", { every: daily });
+    await queue.upsertJobScheduler("media-derived-heal", { every: daily });
+    await queue.upsertJobScheduler("media-storage-integrity", {
+      every: thirtyMinutes,
+    });
+    await queue.upsertJobScheduler("media-transcription-backfill", {
+      every: thirtyMinutes,
+    });
+    await queue.upsertJobScheduler("media-semantic-classification-backfill", {
+      every: thirtyMinutes,
+    });
+  } finally {
+    await queue.close();
+  }
   const sweepWorker = new Worker(
     "media-sweeps",
     async (job) => {
@@ -1127,7 +1137,10 @@ export async function registerSweepSchedulers(connectionOptions: {
     },
     {
       concurrency: 1,
-      connection: connectionOptions as unknown as never,
+      connection: connectionOptions,
+      // Renew at the old cadence while allowing short Redis disruptions.
+      lockDuration: 120_000,
+      lockRenewTime: 15_000,
     }
   );
   sweepWorker.on("error", (error) => {
