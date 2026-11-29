@@ -71,6 +71,20 @@ afterEach(() => {
 
 const { resolveLinkEmbed, fetchEmbedImage } = await import("./server");
 
+test("an already timed out error response resolves as a missing image", async () => {
+  globalThis.fetch = (() =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new DOMException("Body timed out", "TimeoutError"));
+        },
+      }),
+      { status: 503 }
+    )) as unknown as typeof fetch;
+
+  expect(await fetchEmbedImage("https://example.com/image.jpg")).toBeNull();
+});
+
 test("image body timeouts fail before a successful response can be streamed", async () => {
   globalThis.fetch = (() =>
     new Response(
