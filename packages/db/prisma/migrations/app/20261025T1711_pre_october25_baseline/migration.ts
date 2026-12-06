@@ -10,8 +10,8 @@ import {
   rawSql,
 } from "@prisma/orm-postgres/migration";
 
-import type { Contract as End } from "../../snapshots/e5e50f0b7714b63f67e04423b02c183ad20bf9eaf36fb535e6235e7430090bfc/contract";
-import endContract from "../../snapshots/e5e50f0b7714b63f67e04423b02c183ad20bf9eaf36fb535e6235e7430090bfc/contract.json" with { type: "json" };
+import type { Contract as End } from "../../snapshots/cd304a88e9a9a0fdb00a1711e53141df4cecca893399f1692927cdad6dc8134e/contract";
+import endContract from "../../snapshots/cd304a88e9a9a0fdb00a1711e53141df4cecca893399f1692927cdad6dc8134e/contract.json" with { type: "json" };
 
 export default class M extends Migration<never, End> {
   override readonly endContractJson = endContract;

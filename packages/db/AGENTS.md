@@ -4,7 +4,7 @@ This package uses Prisma 8, also called Prisma Next, not Prisma 7. Treat Prisma 
 
 ## Before changing anything
 
-- Read `packages/db/.devin/skills/prisma-8/SKILL.md` and the matching Prisma 8 reference before editing code.
+- Read `.devin/skills/prisma-8/SKILL.md` at the workspace root and the matching Prisma 8 reference before editing code.
 - Use `prisma.config.ts` as the source of truth for paths and target configuration.
 - The authored contract is `prisma/contract.prisma`; emitted artifacts belong in `generated/prisma` and must not be edited by hand.
 - After editing the contract, run `bun run db:gen` from the repository root. It syncs the installed Prisma 8 skills and emits the contract artifacts.

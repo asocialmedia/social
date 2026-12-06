@@ -10,6 +10,8 @@ export default defineConfig({
   },
   ignorePatterns: [
     ...core.ignorePatterns,
+    ".cursor/skills/**",
+    ".devin/skills/**",
     "scripts/**",
     "packages/db/prisma/migrations/**",
   ],

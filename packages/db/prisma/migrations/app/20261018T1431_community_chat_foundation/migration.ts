@@ -10,10 +10,10 @@ import {
 } from "@prisma/orm-postgres/migration";
 import postgres from "@prisma/orm-postgres/runtime";
 
-import type { Contract as End } from "../../snapshots/aedbdea539513e8d042fe72a0f37440a619497552abc93da4781c64aed10b146/contract";
-import endContractJson from "../../snapshots/aedbdea539513e8d042fe72a0f37440a619497552abc93da4781c64aed10b146/contract.json" with { type: "json" };
-import type { Contract as Start } from "../../snapshots/c912811348f2374ffcf924266789c07cec2f94bae6493f89a4349368986210d8/contract";
-import startContract from "../../snapshots/c912811348f2374ffcf924266789c07cec2f94bae6493f89a4349368986210d8/contract.json" with { type: "json" };
+import type { Contract as End } from "../../snapshots/14177e8e346b07437f244d3a282e0331765976ea7982051dffe351a9b5cb2b1e/contract";
+import endContractJson from "../../snapshots/14177e8e346b07437f244d3a282e0331765976ea7982051dffe351a9b5cb2b1e/contract.json" with { type: "json" };
+import type { Contract as Start } from "../../snapshots/cb3bc3ec2f09d00e451f55afca6a8fb66b44bee80993cc5a515baf5c6c540a2f/contract";
+import startContract from "../../snapshots/cb3bc3ec2f09d00e451f55afca6a8fb66b44bee80993cc5a515baf5c6c540a2f/contract.json" with { type: "json" };
 
 const endDb = postgres<End>({ contractJson: endContractJson });
 const { contract } = endDb;

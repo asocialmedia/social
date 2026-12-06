@@ -9,10 +9,10 @@ import {
   primaryKey,
 } from "@prisma/orm-postgres/migration";
 
-import type { Contract as Start } from "../../snapshots/4e911d901613b85b603ffa5e1a67bb1186f3f59e04a7cd4adf3c2702e94b36ad/contract";
-import startContract from "../../snapshots/4e911d901613b85b603ffa5e1a67bb1186f3f59e04a7cd4adf3c2702e94b36ad/contract.json" with { type: "json" };
-import type { Contract as End } from "../../snapshots/c1c1c867d8629d37906397f1f1ceaab3dfaffd156be0ed25955d90484a84ccb1/contract";
-import endContract from "../../snapshots/c1c1c867d8629d37906397f1f1ceaab3dfaffd156be0ed25955d90484a84ccb1/contract.json" with { type: "json" };
+import type { Contract as End } from "../../snapshots/3cdeb0caf77e8231dc35c61af27c6272cbe76b62d6c59bb9c3fe320ceffacece/contract";
+import endContract from "../../snapshots/3cdeb0caf77e8231dc35c61af27c6272cbe76b62d6c59bb9c3fe320ceffacece/contract.json" with { type: "json" };
+import type { Contract as Start } from "../../snapshots/ed2a784ea2890080af752f4b760b73028428d090333d588f5e664fe69358938c/contract";
+import startContract from "../../snapshots/ed2a784ea2890080af752f4b760b73028428d090333d588f5e664fe69358938c/contract.json" with { type: "json" };
 
 export default class M extends Migration<Start, End> {
   override readonly startContractJson = startContract;
