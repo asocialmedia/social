@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { closePrisma, externalFollowState, prisma, redis } from "@asm/db";
 
 import { disposableUsers } from "@/lib/test-support/disposable-users";
+import { protocolRequestHeaders } from "@/lib/test-support/protocol-request-headers";
 
 const users = disposableUsers("Bluesky follow tests");
 const tables = prisma.orm.public;
@@ -38,10 +39,15 @@ mock.module("@/lib/protocols/service", () => ({
   },
 }));
 const { GET, POST } = await import("./route");
+function mutationHeaders() {
+  const headers = protocolRequestHeaders();
+  headers.set("content-type", "application/json");
+  return headers;
+}
 const request = (body: unknown) =>
   new Request("http://localhost/api/protocols/bluesky/follows", {
     body: JSON.stringify(body),
-    headers: { "content-type": "application/json" },
+    headers: mutationHeaders(),
     method: "POST",
   });
 const signalPrefix = () => `rec:network:v1:{${reader}:default}`;
@@ -97,7 +103,9 @@ test("follows require ASM sign-in and persist the author and reader's network si
   const denied = await follow(false);
   expect(denied.status).toBe(401);
   expect(await externalFollowState(reader, did)).toBe(true);
-  const guest = await GET(new Request(query));
+  const guest = await GET(
+    new Request(query, { headers: protocolRequestHeaders() })
+  );
   expect(guest.status).toBe(401);
 });
 

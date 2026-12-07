@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { closePrisma, prisma, redis } from "@asm/db";
 
 import { disposableUsers } from "@/lib/test-support/disposable-users";
+import { protocolRequestHeaders } from "@/lib/test-support/protocol-request-headers";
 
 const users = disposableUsers("Bluesky likes tests");
 let signedIn = true;
@@ -32,12 +33,16 @@ mock.module("@/lib/protocols/bluesky-like", () => ({
 }));
 const { GET, POST } = await import("./route");
 const uri = "at://did:plc:source/app.bsky.feed.post/example";
-const request = (body: unknown, headers?: HeadersInit) =>
-  new Request("http://localhost/api/protocols/bluesky/likes", {
+const request = (body: unknown, extra?: HeadersInit) => {
+  const headers = protocolRequestHeaders();
+  headers.set("content-type", "application/json");
+  for (const [key, value] of new Headers(extra)) {headers.set(key, value);}
+  return new Request("http://localhost/api/protocols/bluesky/likes", {
     body: JSON.stringify(body),
-    headers: { "content-type": "application/json", ...headers },
+    headers,
     method: "POST",
   });
+};
 beforeEach(async () => {
   signedIn = true;
   userId = await users.create();

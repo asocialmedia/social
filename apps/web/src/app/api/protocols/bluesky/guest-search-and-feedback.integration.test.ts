@@ -6,6 +6,7 @@ import { externalFeedbackKey } from "@asm/protocols/discovery";
 
 import { protocolGuest } from "@/lib/protocols/guest";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
+import { protocolRequestHeaders } from "@/lib/test-support/protocol-request-headers";
 
 const users = disposableUsers("Bluesky search and feedback tests");
 const seenKeys = new Set<string>();
@@ -48,7 +49,10 @@ afterAll(async () => {
 });
 
 function guestRequest(path: string) {
-  const request = new Request(`http://localhost/api/protocols/bluesky/${path}`);
+  const request = new Request(
+    `http://localhost/api/protocols/bluesky/${path}`,
+    { headers: protocolRequestHeaders() }
+  );
   const guest = protocolGuest(request, Date.now(), {
     cookieName: "asm_search_guest",
     path: "/api",
@@ -60,7 +64,10 @@ function guestRequest(path: string) {
   if (!guest.cookie) {
     throw new Error("Expected the configured guest admission cookie");
   }
-  request.headers.set("cookie", guest.cookie.split(";")[0]);
+  request.headers.set(
+    "cookie",
+    `${request.headers.get("cookie")}; ${guest.cookie.split(";")[0]}`
+  );
   const burst = `ratelimit:search:{${guest.identity}}:burst`;
   seenKeys.add(burst);
   seenKeys.add(`ratelimit:search:{${guest.identity}}:minute`);
@@ -144,12 +151,17 @@ const feedbackKey = () => `protocols:feedback:bluesky:${reader}`;
 function preference(
   handler: typeof mute,
   body: unknown = feedback,
-  headers: Record<string, string> = {}
+  extra: Record<string, string> = {}
 ) {
+  const headers = protocolRequestHeaders();
+  headers.set("content-type", "application/json");
+  for (const [key, value] of Object.entries(extra)) {
+    headers.set(key, value);
+  }
   return handler(
     new Request("http://localhost/api/protocols/bluesky/feedback", {
       body: JSON.stringify(body),
-      headers: { "content-type": "application/json", ...headers },
+      headers,
       method: handler === undo ? "DELETE" : "POST",
     })
   );
