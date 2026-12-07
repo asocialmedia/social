@@ -96,7 +96,9 @@ test("creates the canonical credential and mirrors a verifiable scrypt hash", as
     }),
   ]);
   const stored = rows[0].password;
-  if (!stored) {throw new Error("Expected a stored password hash");}
+  if (!stored) {
+    throw new Error("Expected a stored password hash");
+  }
   expect(await verifyPasswordWithScrypt(password, stored)).toBe(true);
   expect(await tables.Users.where({ id: userId }).first()).toMatchObject({
     passwordHash: stored,
