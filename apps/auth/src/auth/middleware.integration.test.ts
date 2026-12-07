@@ -1,13 +1,9 @@
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { hybridSessionStore } from "@asm/auth/core";
-import { closePrisma, prisma, redis } from "@asm/db";
+import { hashPasswordWithScrypt, hybridSessionStore } from "@asm/auth/core";
+import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
 import { SignJWT } from "jose";
 
-// Service-backed coverage for the auth middleware token paths.
-// Unit keeps the full branch matrix (fallback, error, null-user) against
-// mocks. This file proves cached sessions, bans, and real JWT validation
-// against stored users, the hybrid Redis+PG store, and real jose signatures.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run auth middleware integration tests with bun run test --integration."
@@ -32,13 +28,35 @@ async function createUser(
   userIds.push(id);
 }
 
-function request(token?: string): Request {
+function request(token?: string, cookie?: string): Request {
   return new Request("http://localhost/", {
-    headers: token ? { authorization: `Bearer ${token}` } : {},
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(cookie ? { cookie } : {}),
+    },
   });
 }
 
-const { getSessionFromRequest } = await import("./middleware");
+mock.module("../email/notify", () => ({
+  notifyNewClientLogin: () => {},
+  notifySocialAccount: () => {},
+  notifyTwoFactorChanged: () => {},
+}));
+const { auth } = await import("./config");
+const { getSessionFromRequest, optionalAuth, requireAuth } =
+  await import("./middleware");
+
+function tokenFor(id?: string): Promise<string> {
+  const secret = new TextEncoder().encode(process.env.NEXTAUTH_SECRET);
+  const issuer = process.env.APP_URL ?? "http://localhost:3000";
+  return new SignJWT(id ? { sub: id } : {})
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setIssuer(issuer)
+    .setAudience(issuer)
+    .setExpirationTime("2h")
+    .sign(secret);
+}
 
 beforeEach(() => {
   process.env.NEXTAUTH_SECRET ??= "test-secret";
@@ -94,19 +112,96 @@ test("rejects a cached session for a banned user", async () => {
 test("creates a hybrid session from a valid uncached JWT", async () => {
   const id = `mw-jwt-${crypto.randomUUID()}`;
   await createUser(id);
-  const secret = new TextEncoder().encode(
-    process.env.NEXTAUTH_SECRET as string
-  );
-  const issuer = process.env.APP_URL as string;
-  const token = await new SignJWT({ sub: id })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setIssuer(issuer)
-    .setAudience(issuer)
-    .setExpirationTime("2h")
-    .sign(secret);
+  const token = await tokenFor(id);
   tokens.push(token);
   const result = await getSessionFromRequest(request(token));
   expect(result.session?.userId).toBe(id);
   expect(result.user?.id).toBe(id);
+  expect(await tables.Sessions.where({ token }).first()).toMatchObject({
+    id: result.session?.id,
+    userId: id,
+  });
+});
+
+test("clears a stored expired ban and accepts the cached session", async () => {
+  const id = `mw-expired-ban-${crypto.randomUUID()}`;
+  await createUser(id, {
+    banExpires: toPrismaDateTime(new Date(Date.now() - 60_000)),
+    banReason: "Expired fixture",
+    banned: true,
+  });
+  const created = await hybridSessionStore.create({
+    expiresAt: new Date(Date.now() + 3_600_000),
+    token: `mw-token-${crypto.randomUUID()}`,
+    userId: id,
+  });
+  tokens.push(created.token);
+  const result = await getSessionFromRequest(request(created.token));
+  expect(result.session?.id).toBe(created.id);
+  expect(await tables.Users.where({ id }).first()).toMatchObject({
+    banExpires: null,
+    banReason: null,
+    banned: false,
+  });
+});
+
+test("rejects a stale cached session after its user is deleted", async () => {
+  const id = `mw-deleted-${crypto.randomUUID()}`;
+  await createUser(id);
+  const created = await hybridSessionStore.create({
+    expiresAt: new Date(Date.now() + 3_600_000),
+    token: `mw-token-${crypto.randomUUID()}`,
+    userId: id,
+  });
+  tokens.push(created.token);
+  await tables.Users.where({ id }).delete();
+  expect(await hybridSessionStore.findByToken(created.token)).not.toBeNull();
+  expect(await getSessionFromRequest(request(created.token))).toEqual({
+    session: null,
+    user: null,
+  });
+  await redis.del(`user:sessions:${id}`);
+});
+
+test("signed tokens without a subject or stored user cannot create a session", async () => {
+  const claims = await Promise.all([tokenFor(), tokenFor(crypto.randomUUID())]);
+  for (const token of claims) {
+    // oxlint-disable-next-line no-await-in-loop -- exercise each signed token independently
+    const result = await getSessionFromRequest(request(token));
+    expect(result).toEqual({ session: null, user: null });
+  }
+  expect(
+    await tables.Sessions.where((row) => row.token.in(claims)).all()
+  ).toEqual([]);
+});
+
+test("uses the Better Auth cookie and rejects an invalid bearer", async () => {
+  const id = `mw-browser-${crypto.randomUUID()}`;
+  const email = `${id}@example.test`;
+  const password = "fixture-browser-password";
+  await createUser(id, { emailVerified: true });
+  await tables.Accounts.create({
+    accountId: id,
+    password: await hashPasswordWithScrypt(password),
+    providerId: "credential",
+    userId: id,
+  });
+  const signedIn = await auth.api.signInEmail({
+    asResponse: true,
+    body: { email, password },
+  });
+  expect(signedIn.status).toBe(200);
+  const cookie = signedIn.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  expect(cookie).toContain("session_token=");
+
+  const browser = await requireAuth(request(undefined, cookie));
+  expect(browser.session?.userId).toBe(id);
+  expect(browser.user?.username).toBe(id);
+  const fallback = await getSessionFromRequest(request("invalid", cookie));
+  expect(fallback).toEqual({ session: null, user: null });
+  expect(await optionalAuth(request())).toEqual({ session: null, user: null });
+  await expect(requireAuth(request())).rejects.toThrow("Unauthorized");
 });
