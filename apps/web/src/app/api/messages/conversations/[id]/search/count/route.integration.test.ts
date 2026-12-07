@@ -1,21 +1,21 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
-  toPrismaDateTime,
+  claimMessageSearchCountRequest,
   closePrisma,
+  completeMessageSearchCountRequest,
   consumeRateLimit,
   keys,
   prisma,
   redis,
+  requestMessageSearchCount,
+  toPrismaDateTime,
 } from "@asm/db";
+import { MESSAGE_SEARCH_NORMALIZATION_VERSION } from "@asm/messages/search";
 
 import { createMessageSearchCountToken } from "@/lib/messages/search-count-token";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
-// Service-backed coverage for POST search/count.
-// Unit keeps token, scope-mismatch, unreadable, and recovery contracts against
-// doubles. This file proves auth, validation, pending/exact, invalidation, and
-// the real fixed-window budget against stored rows.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run search count integration tests with bun run test --integration."
@@ -25,6 +25,7 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 const users = disposableUsers("Search count tests");
 const tables = prisma.orm.public;
 let viewer: string | null;
+let member: string;
 let conversationId: string;
 const bucket = "message-search-count";
 const rateKey = (id: string) => {
@@ -38,9 +39,6 @@ mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));
 const { POST } = await import("./route");
-const { requestMessageSearchCount } = await import("@asm/db");
-const { MESSAGE_SEARCH_NORMALIZATION_VERSION } =
-  await import("@asm/messages/search");
 
 function call(token: string) {
   return POST(
@@ -59,13 +57,14 @@ function call(token: string) {
 beforeEach(async () => {
   process.env.MESSAGE_SEARCH_SERVER_ENABLED = "1";
   process.env.MESSAGE_SEARCH_COUNT_ENABLED = "1";
-  viewer = await users.create();
+  member = await users.create();
+  viewer = member;
   ({ id: conversationId } = await tables.MessageConversations.create({
     pairKey: `${viewer}:${viewer}-peer`,
   }));
   await tables.MessageConversationMembers.create({
     conversationId,
-    userId: viewer as string,
+    userId: member,
   });
   await tables.MessageSearchCoverage.create({
     backfillCompletedAt: toPrismaDateTime(new Date()),
@@ -77,9 +76,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  if (viewer) {
-    await redis.del(rateKey(viewer));
-  }
+  await redis.del(rateKey(member));
   await tables.MessageSearchCountRequests.where({
     conversationId,
   }).deleteAndCount();
@@ -105,10 +102,10 @@ afterAll(async () => {
   await closePrisma();
 });
 
-async function pendingToken(): Promise<string> {
+async function countToken(exactCount?: number): Promise<string> {
   const stored = await requestMessageSearchCount({
     conversationId,
-    expiresAt: new Date("2099-01-01T00:00:00.000Z"),
+    expiresAt: new Date(Date.now() + 60_000),
     fragments: [{ grams: ["needle"], text: "needle" }],
     membershipSequence: 0,
     membershipWindows: [{ after: null, before: null }],
@@ -116,8 +113,12 @@ async function pendingToken(): Promise<string> {
     queryHash: "integration-query-hash",
     recoveryGeneration: 0,
     snapshotSequence: 0,
-    userId: viewer as string,
+    userId: member,
   });
+  if (exactCount !== undefined) {
+    expect(await claimMessageSearchCountRequest(stored.id)).not.toBeNull();
+    await completeMessageSearchCountRequest(stored.id, exactCount);
+  }
   return createMessageSearchCountToken(
     {
       conversationId,
@@ -135,21 +136,27 @@ async function pendingToken(): Promise<string> {
 }
 
 test("requires an authenticated member", async () => {
-  const token = await pendingToken();
+  const token = await countToken();
   viewer = null;
   const response = await call(token);
   expect(response.status).toBe(401);
+  expect(await redis.exists(rateKey(member))).toBe(0);
+
+  viewer = await users.create();
+  const outsider = await call(token);
+  expect(outsider.status).toBe(404);
+  await redis.del(rateKey(viewer));
 });
 
 test("returns pending without exposing the query", async () => {
-  const token = await pendingToken();
+  const token = await countToken();
   const response = await call(token);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ state: "pending" });
 });
 
 test("invalidates counts after a source sequence change", async () => {
-  const token = await pendingToken();
+  const token = await countToken(321);
   await tables.MessageConversations.where({ id: conversationId }).update({
     changeSeq: 5,
   });
@@ -157,18 +164,40 @@ test("invalidates counts after a source sequence change", async () => {
   expect(await response.json()).toEqual({ state: "unavailable" });
 });
 
+test("returns the stored exact count only while the readable scope matches", async () => {
+  const token = await countToken(321);
+  const ready = await call(token);
+  expect(ready.status).toBe(200);
+  expect(await ready.json()).toEqual({ count: 321, state: "exact" });
+
+  await tables.MessageSearchCoverage.where({ conversationId }).update({
+    hasUnreadableMessages: true,
+  });
+  const unreadable = await call(token);
+  expect(await unreadable.json()).toEqual({ state: "unavailable" });
+});
+
+test("invalidates a stored exact count after the reader recovers their keys", async () => {
+  const token = await countToken(321);
+  await tables.MessageSearchAccountState.create({
+    recoveryGeneration: 1,
+    userId: member,
+  });
+  const recovered = await call(token);
+  expect(await recovered.json()).toEqual({ state: "unavailable" });
+});
+
 test("429s a saturated account from real Redis", async () => {
-  const id = viewer as string;
   for (let i = 0; i < 30; i += 1) {
     // oxlint-disable-next-line no-await-in-loop -- sequential fills keep the fixed-window count exact
     await consumeRateLimit({
       bucket,
-      identifier: id,
+      identifier: member,
       limit: 30,
       windowSeconds: 60,
     });
   }
-  const token = await pendingToken();
+  const token = await countToken();
   const response = await call(token);
   expect(response.status).toBe(429);
 });
