@@ -1,11 +1,14 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, consumeRateLimit, prisma, redis } from "@asm/db";
+import {
+  closePrisma,
+  consumeRateLimit,
+  prisma,
+  rawQuery,
+  redis,
+  resolveLastRankingContext,
+} from "@asm/db";
 
-// Service-backed coverage for POST recommendation events.
-// Unit keeps validation, dedupe-key shape, impression split, and retry paths
-// against doubles. This file proves auth, stale-post filtering, real upsert
-// persistence, and the real fixed-window budget against disposable services.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run recommendation events integration tests with bun run test --integration."
@@ -17,6 +20,7 @@ let viewer: string | null;
 let fixtureViewer: string;
 let postId: string;
 const bucket = "recommendation-events";
+const cacheKeys: string[] = [];
 const rateKey = (id: string) => {
   const window = Math.floor(Date.now() / 1000 / 60);
   return `ratelimit:${bucket}:user:${id}:${window}`;
@@ -56,6 +60,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await redis.del(rateKey(fixtureViewer));
+  if (cacheKeys.length > 0) {
+    await redis.del(...cacheKeys.splice(0));
+  }
   await tables.RecommendationEvents.where((row) =>
     row.userId.in([fixtureViewer])
   ).deleteAndCount();
@@ -77,17 +84,117 @@ test("requires an authenticated viewer", async () => {
 });
 
 test("persists an impression via real upsert and dedupes repeats", async () => {
-  viewer = viewer as string;
-  const body = { events: [{ eventType: "IMPRESSION", postId }] };
+  const impression = { eventType: "IMPRESSION", postId };
+  const body = { events: [impression, impression] };
   const first = await call(body);
   expect(first.status).toBe(200);
-  expect(await first.json()).toEqual({ accepted: 1 });
+  expect(await first.json()).toEqual({ accepted: 2 });
   const second = await call(body);
-  expect(await second.json()).toEqual({ accepted: 1 });
+  expect(await second.json()).toEqual({ accepted: 2 });
   const stored = await tables.RecommendationEvents.where({
-    userId: viewer,
+    userId: fixtureViewer,
   }).all();
-  expect(stored).toHaveLength(1);
+  expect(stored).toMatchObject([
+    {
+      dedupeKey: expect.stringMatching(
+        new RegExp(
+          `^impression:${fixtureViewer}:${postId}:\\d{4}-\\d{2}-\\d{2}$`
+        )
+      ),
+      durationMs: null,
+      eventType: "IMPRESSION",
+      postId,
+      sessionId: null,
+      userId: fixtureViewer,
+      value: null,
+    },
+  ]);
+});
+
+test("stores only server-issued ranking context and dedupes attributed retries", async () => {
+  const requestId = crypto.randomUUID();
+  const context = {
+    contentKind: "post",
+    experiment: "balanced-v1",
+    position: 3,
+    rankerVersion: "v3",
+    requestId,
+    sources: ["semantic"],
+    variant: "control",
+  };
+  const exposure = `rec:exposure:v1:${fixtureViewer}:${requestId}`;
+  cacheKeys.push(exposure, `rec:last-impression:v1:${fixtureViewer}:${postId}`);
+  await redis.hset(exposure, postId, JSON.stringify(context));
+  const body = {
+    events: [
+      {
+        eventType: "IMPRESSION",
+        postId,
+        rankingContext: { variant: "forged" },
+        requestId,
+      },
+      {
+        durationMs: 999_999_999,
+        eventId: "retry-test",
+        eventType: "DWELL",
+        position: 999,
+        postId,
+        requestId,
+      },
+    ],
+  };
+  const attempts = await Promise.all([call(body), call(body)]);
+  for (const attempt of attempts) {
+    expect(attempt.status).toBe(200);
+  }
+  const stored = await tables.RecommendationEvents.where({
+    userId: fixtureViewer,
+  })
+    .orderBy((event) => event.eventType.asc())
+    .all();
+  expect(stored).toMatchObject([
+    {
+      dedupeKey: `event:${fixtureViewer}:${postId}:${requestId}:retry-test`,
+      durationMs: 1_800_000,
+      eventType: "DWELL",
+      rankingContext: context,
+    },
+    {
+      dedupeKey: `impression:${fixtureViewer}:${postId}:${requestId}`,
+      eventType: "IMPRESSION",
+      rankingContext: context,
+    },
+  ]);
+  expect(await resolveLastRankingContext(fixtureViewer, postId)).toEqual(
+    context
+  );
+});
+
+test("ignores forged attribution for an unserved request", async () => {
+  const response = await call({
+    events: [
+      {
+        eventType: "IMPRESSION",
+        postId,
+        rankingContext: { variant: "forged" },
+        requestId: crypto.randomUUID(),
+      },
+    ],
+  });
+  expect(response.status).toBe(200);
+  const stored = await tables.RecommendationEvents.where({
+    userId: fixtureViewer,
+  }).first();
+  expect(stored?.rankingContext).toBeNull();
+  expect(await resolveLastRankingContext(fixtureViewer, postId)).toBeNull();
+});
+
+test("rejects malformed events without writing any row", async () => {
+  const response = await call({ events: [{ eventType: "UNKNOWN", postId }] });
+  expect(response.status).toBe(400);
+  expect(
+    await tables.RecommendationEvents.where({ userId: fixtureViewer }).all()
+  ).toEqual([]);
 });
 
 test("drops events for deleted posts without failing the batch", async () => {
@@ -95,6 +202,52 @@ test("drops events for deleted posts without failing the batch", async () => {
     events: [{ eventType: "IMPRESSION", postId: crypto.randomUUID() }],
   });
   expect(await response.json()).toEqual({ accepted: 0 });
+});
+
+test("accepts each surviving event once when a post is deleted between the existence check and insert", async () => {
+  const { id: deletedId } = await tables.Posts.create({
+    content: "Deleted",
+    userId: fixtureViewer,
+  });
+  const sql = await Bun.file(
+    `${import.meta.dir}/fixtures/event-waiting-on-delete.sql`
+  ).text();
+  const race = await prisma.transaction(async (deleting) => {
+    await deleting.orm.public.Posts.where({ id: deletedId }).delete();
+    const pending = call({
+      events: [
+        { eventType: "VIEW_START", postId: deletedId },
+        { eventType: "VIEW_START", postId },
+      ],
+    }).catch((error: unknown) => error);
+    let blocked = false;
+    const deadline = Date.now() + 5000;
+    while (!blocked && Date.now() < deadline) {
+      // oxlint-disable-next-line no-await-in-loop -- let the insert reach its foreign-key check
+      const { rows } = await rawQuery<{ blocked: boolean }>(
+        sql,
+        [],
+        { blocked: "pg/bool@1" },
+        deleting
+      );
+      blocked = rows.some((row) => row.blocked);
+      if (!blocked) {
+        // oxlint-disable-next-line no-await-in-loop -- avoid a busy poll
+        await Bun.sleep(20);
+      }
+    }
+    return { blocked, pending };
+  });
+  expect(race.blocked).toBe(true);
+  const result = await race.pending;
+  if (!(result instanceof Response)) {
+    throw result;
+  }
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({ accepted: 1 });
+  expect(
+    await tables.RecommendationEvents.where({ userId: fixtureViewer }).all()
+  ).toMatchObject([{ eventType: "VIEW_START", postId, userId: fixtureViewer }]);
 });
 
 test("429s a saturated account from real Redis", async () => {

@@ -40,7 +40,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isForeignKeyError(error: unknown): boolean {
-  return isRecord(error) && error.code === "P2003";
+  return (
+    isRecord(error) &&
+    (error.sqlState === "23503" ||
+      error.code === "23503" ||
+      error.code === "P2003")
+  );
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -235,36 +240,33 @@ export async function POST(request: Request) {
         }
       } catch (error) {
         // Safety net for a race between two batches carrying the same key.
-        if (!isDuplicateKeyError(error)) {
-          throw error;
+        if (isDuplicateKeyError(error)) {
+          return null;
         }
+        // A delete can commit after the initial read and before the foreign
+        // key check. Recheck this post without replaying other batch writes.
+        if (isForeignKeyError(error)) {
+          const post = await prisma.orm.public.Posts.select("id")
+            .where({ id: event.postId })
+            .first();
+          if (!post) {
+            return event.postId;
+          }
+        }
+        throw error;
       }
+      return null;
     };
 
-    await Promise.all(deduped.map(insertEvent));
+    return new Set(await Promise.all(deduped.map(insertEvent)));
   };
 
-  try {
-    await insertEvents(acceptedEvents);
-  } catch (error) {
-    // The existence check above and this insert are separate queries, so a post
-    // can be deleted in between and trip the foreign key, which would reject the
-    // whole batch. Re-check once and retry with only the posts that still exist;
-    // anything else is a genuine failure and is rethrown.
-    if (!isForeignKeyError(error)) {
-      throw error;
-    }
-    const remainingPosts = await prisma.orm.public.Posts.select("id")
-      .where((post) => post.id.in(acceptedEvents.map((event) => event.postId)))
-      .all();
-    const remainingPostIds = new Set(remainingPosts.map((post) => post.id));
-    acceptedEvents = acceptedEvents.filter((event) =>
-      remainingPostIds.has(event.postId)
-    );
-    if (acceptedEvents.length === 0) {
-      return Response.json({ accepted: 0 });
-    }
-    await insertEvents(acceptedEvents);
+  const deletedPostIds = await insertEvents(acceptedEvents);
+  acceptedEvents = acceptedEvents.filter(
+    (event) => !deletedPostIds.has(event.postId)
+  );
+  if (acceptedEvents.length === 0) {
+    return Response.json({ accepted: 0 });
   }
   const eventCounts = Object.fromEntries(
     [...new Set(acceptedEvents.map((event) => event.eventType))].map(
