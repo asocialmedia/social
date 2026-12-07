@@ -1,45 +1,16 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import { closePrisma, prisma, redis } from "@asm/db";
+
+import { disposableUsers } from "@/lib/test-support/disposable-users";
+
+const users = disposableUsers("Bluesky likes tests");
 let signedIn = true;
-let connected = false;
+let userId: string;
 const writes: unknown[] = [];
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () =>
-    Promise.resolve(signedIn ? { user: { id: "asm-reader" } } : null),
-}));
-mock.module("@asm/db", () => ({
-  getClientIpFromHeaders: () => "127.0.0.1",
-  getTrustedIngressIp: () => "127.0.0.1",
-  hashViewerId: () => "viewer",
-  prisma: {
-    orm: {
-      public: {
-        Accounts: {
-          where: (where: unknown) => {
-            expect(where).toEqual({
-              providerId: "bluesky",
-              userId: "asm-reader",
-            });
-            return {
-              first: () =>
-                Promise.resolve(
-                  connected
-                    ? {
-                        accountId: "did:plc:owner",
-                        idToken: "encrypted-session",
-                      }
-                    : null
-                ),
-            };
-          },
-        },
-      },
-    },
-  },
-}));
-mock.module("@/lib/protocols/budget", () => ({
-  ProtocolBudgetError: class extends Error {},
-  consumeProtocolBudget: () => Promise.resolve(),
+    Promise.resolve(signedIn ? { user: { id: userId } } : null),
 }));
 mock.module("@/lib/protocols/oauth", () => ({
   blueskyConnectionPermissions: (saved: string | undefined) => ({
@@ -48,7 +19,7 @@ mock.module("@/lib/protocols/oauth", () => ({
     connected: Boolean(saved),
   }),
   blueskyOAuthLexClient: (id: string, did: string) => {
-    expect(id).toBe("asm-reader");
+    expect(id).toBe(userId);
     expect(did).toBe("did:plc:owner");
     return Promise.resolve({ did });
   },
@@ -67,10 +38,15 @@ const request = (body: unknown, headers?: HeadersInit) =>
     headers: { "content-type": "application/json", ...headers },
     method: "POST",
   });
-beforeEach(() => {
+beforeEach(async () => {
   signedIn = true;
-  connected = false;
+  userId = await users.create();
   writes.length = 0;
+});
+afterEach(users.clean);
+afterAll(async () => {
+  redis.disconnect();
+  await closePrisma();
 });
 test("guest and unlinked state cannot create a remote like", async () => {
   signedIn = false;
@@ -91,7 +67,21 @@ test("guest and unlinked state cannot create a remote like", async () => {
   expect(writes).toHaveLength(0);
 });
 test("linked likes use the authenticated account and reject cross-origin or injected ownership", async () => {
-  connected = true;
+  const peer = await users.create();
+  await prisma.orm.public.Accounts.createAll([
+    {
+      accountId: "did:plc:owner",
+      idToken: "encrypted-session",
+      providerId: "bluesky",
+      userId,
+    },
+    {
+      accountId: "did:plc:other",
+      idToken: "unrelated-session",
+      providerId: "bluesky",
+      userId: peer,
+    },
+  ]);
   const injectedOwner = await POST(
     request({ active: true, did: "did:plc:other", uri })
   );
