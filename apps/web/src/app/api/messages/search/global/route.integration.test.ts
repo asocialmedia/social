@@ -1,12 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import {
-  closePrisma,
-  consumeRateLimit,
-  prisma,
-  redis,
-  toPrismaDateTime,
-} from "@asm/db";
+import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
 import { messageSearchGramKeys } from "@asm/messages/search";
 
 import { seedVerifiedMessageEpochFixture } from "@/lib/messages/test-support/epoch-readability-fixture";
@@ -25,10 +19,7 @@ let account: string;
 let conversationId: string | undefined;
 const manifestKey = () => `messages:global-search:v2:${account}`;
 const bucket = "message-global-search";
-const rateKey = (id: string) => {
-  const window = Math.floor(Date.now() / 1000 / 60);
-  return `ratelimit:${bucket}:${id}:${window}`;
-};
+const rateKeyPrefix = () => `ratelimit:${bucket}:${account}:`;
 const flags = {
   backfill: process.env.MESSAGE_SEARCH_BACKFILL_ENABLED,
   count: process.env.MESSAGE_SEARCH_COUNT_ENABLED,
@@ -64,7 +55,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await redis.del(rateKey(account), manifestKey());
+  const keys = await redis.keys(`${rateKeyPrefix()}*`);
+  await redis.del(manifestKey(), ...keys);
   if (conversationId) {
     await tables.MessageSearchCoverage.where({
       conversationId,
@@ -300,15 +292,13 @@ test("rejects one stored hit that cannot fit inside the response byte budget", a
 });
 
 test("429s a saturated account from real Redis", async () => {
-  for (let i = 0; i < 30; i += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- sequential fills keep the fixed-window count exact
-    await consumeRateLimit({
-      bucket,
-      identifier: account,
-      limit: 30,
-      windowSeconds: 60,
-    });
-  }
+  const window = Math.floor(Date.now() / 60_000);
+  // Cover the minute boundary between preparing the counter and calling the route.
+  await Promise.all(
+    [window, window + 1].map((index) =>
+      redis.set(`${rateKeyPrefix()}${index}`, 30, "EX", 120)
+    )
+  );
   const response = await call({ query: "needle" });
   expect(response.status).toBe(429);
   expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
