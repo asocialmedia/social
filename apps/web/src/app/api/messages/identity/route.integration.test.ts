@@ -16,6 +16,9 @@ import { SQL } from "bun";
 import { DEN_MESSAGE_IDENTITY_REFRESH_RATE_LIMIT } from "@/lib/messages/den-rate-limit";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
+import identityLockStatus from "./identity-lock-status.sql" with { type: "text" };
+import insertCompetingIdentity from "./insert-competing-identity.sql" with { type: "text" };
+
 const users = disposableUsers("Message identity tests");
 const tables = prisma.orm.public;
 const stamp = new Date("2026-01-02T00:00:00.000Z");
@@ -177,10 +180,14 @@ test("maps a real concurrent PostgreSQL primary-key conflict to 409", async () =
   const began = Promise.withResolvers<undefined>();
   const commit = Promise.withResolvers<undefined>();
   const competing = sql.begin(async (tx) => {
-    await tx`
-      INSERT INTO message_identities ("userId", "publicKey", "encryptedPrivateKey", "masterKeyHash", "salt", "kdfIterations")
-      VALUES (${owner}, ${backup.publicKey}, ${backup.encryptedPrivateKey}, ${backup.masterKeyHash}, ${backup.salt}, ${backup.kdfIterations})
-    `;
+    await tx.unsafe(insertCompetingIdentity, [
+      owner,
+      backup.publicKey,
+      backup.encryptedPrivateKey,
+      backup.masterKeyHash,
+      backup.salt,
+      backup.kdfIterations,
+    ]);
     began.resolve();
     await commit.promise;
   });
@@ -191,13 +198,9 @@ test("maps a real concurrent PostgreSQL primary-key conflict to 409", async () =
     const deadline = Date.now() + 2000;
     let blocked = false;
     while (!blocked && Date.now() < deadline) {
-      // oxlint-disable-next-line no-await-in-loop
-      const [activity] = await sql<{ waiting: boolean }[]>`
-        SELECT EXISTS (
-          SELECT 1 FROM pg_stat_activity
-          WHERE wait_event = 'transactionid' AND query ILIKE '%INSERT%message_identities%'
-        ) AS waiting
-      `;
+      const [activity] =
+        // oxlint-disable-next-line no-await-in-loop
+        await sql.unsafe<{ waiting: boolean }[]>(identityLockStatus);
       blocked = activity.waiting;
       if (!blocked) {
         // oxlint-disable-next-line no-await-in-loop

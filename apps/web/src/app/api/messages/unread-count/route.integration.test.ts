@@ -12,6 +12,8 @@ import { SQL } from "bun";
 
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
+import unreadQueryCounts from "./unread-query-counts.sql" with { type: "text" };
+
 const users = disposableUsers("Unread message count tests");
 const tables = prisma.orm.public;
 const conversations: string[] = [];
@@ -165,20 +167,10 @@ test("skips message scans for ready and muted memberships and returns a retryabl
 test("keeps database reads flat and groups unread counts as a hundred memberships accrue", async () => {
   await using sql = new SQL(keys.DATABASE_URL);
   const reads = async () => {
-    const [row] = await sql<
-      { grouped: number; messages: number; total: number }[]
-    >`
-      SELECT
-        COALESCE(SUM(calls) FILTER (WHERE query LIKE '%"messages"%'), 0)::int AS messages,
-        COALESCE(SUM(calls) FILTER (
-          WHERE query LIKE '%"messages"%' AND query ILIKE '%GROUP BY%'
-        ), 0)::int AS grouped,
-        COALESCE(SUM(calls), 0)::int AS total
-      FROM pg_stat_statements
-      WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-        AND query ILIKE 'SELECT %'
-        AND query NOT LIKE '%pg_stat_statements%'
-    `;
+    const [row] =
+      await sql.unsafe<{ grouped: number; messages: number; total: number }[]>(
+        unreadQueryCounts
+      );
     return row;
   };
   const first = await thread();
