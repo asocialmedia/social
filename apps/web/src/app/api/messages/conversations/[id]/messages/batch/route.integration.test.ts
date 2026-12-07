@@ -1,16 +1,19 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
+import {
+  closePrisma,
+  prisma,
+  rawExecute,
+  rawQuery,
+  redis,
+  toPrismaDateTime,
+} from "@asm/db";
 
 import { seedVerifiedMessageEpochFixture } from "@/lib/messages/test-support/epoch-readability-fixture";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 import { MAX_BATCH_RESPONSE_BYTES } from "./route";
 
-// Service-backed coverage for POST batch hydration.
-// Unit keeps pure validation and the mocked 503. This file uses a real
-// conversation, real keys/epochs, real messages, and the real Redis budget,
-// with unique identities so the shared run cannot exhaust another quota.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run batch hydration integration tests with bun run test --integration."
@@ -188,11 +191,61 @@ test("returns only currently readable rows and records unavailable hits", async 
     messages: { id: string }[];
     unavailableIds: string[];
   };
-  expect(body.messages.map((message) => message.id)).toEqual([visibleId]);
+  expect(body.messages).toMatchObject([
+    {
+      ciphertext: "sealed-visible",
+      createdAt: "2026-10-08T00:00:00.000Z",
+      id: visibleId,
+      iv: "iv",
+      keyEpoch: 1,
+      ratchetIndex: 1,
+      revision: 1,
+      senderId: peer,
+    },
+  ]);
   expect(body.deferredIds).toEqual([]);
   expect(body.unavailableIds.toSorted()).toEqual(
     [hiddenId, unknownId].toSorted()
   );
+});
+
+test("returns a retryable failure when PostgreSQL cancels hydration", async () => {
+  const [lock, cancel] = await Promise.all([
+    Bun.file(`${import.meta.dir}/fixtures/lock-hidden-messages.sql`).text(),
+    Bun.file(`${import.meta.dir}/fixtures/cancel-hydration.sql`).text(),
+  ]);
+  const request = () =>
+    POST(hydrationRequest([{ id: visibleId, revision: 1 }]), context());
+  const interrupted = await prisma.transaction(async (blocker) => {
+    await rawExecute(lock, [], blocker);
+    const hydration = request();
+    const deadline = Date.now() + 5000;
+    let cancelled = false;
+    while (!cancelled && Date.now() < deadline) {
+      // oxlint-disable-next-line no-await-in-loop -- wait for the hydration query to reach the table lock
+      const { rows } = await rawQuery<{ cancelled: boolean }>(
+        cancel,
+        [],
+        { cancelled: "pg/bool@1" },
+        blocker
+      );
+      cancelled = rows.some((row) => row.cancelled);
+      if (!cancelled) {
+        // oxlint-disable-next-line no-await-in-loop -- avoid a busy poll
+        await Bun.sleep(20);
+      }
+    }
+    return { cancelled, hydration };
+  });
+  const response = await interrupted.hydration;
+  expect(interrupted.cancelled).toBe(true);
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({
+    error: "Search results are temporarily unavailable. Please try again.",
+  });
+  const retried = await request();
+  expect(retried.status).toBe(200);
+  expect(await retried.json()).toMatchObject({ messages: [{ id: visibleId }] });
 });
 
 test("caps response bytes and returns continuation ids for the next batch", async () => {
