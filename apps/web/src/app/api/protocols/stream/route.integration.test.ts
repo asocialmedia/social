@@ -1,87 +1,215 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, redis } from "@asm/db";
-import { FEED_EVENTS_CHANNEL } from "@asm/protocols/discovery";
+import {
+  closePrisma,
+  createSubscriberConnection,
+  readNetworkPreferences,
+  redis,
+  saveNetworkPreferences,
+  setExternalFollow,
+} from "@asm/db";
+import {
+  abortable,
+  DISCOVERY_WATCH_CHANNEL,
+  FEED_EVENTS_CHANNEL,
+} from "@asm/protocols/discovery";
 
-// Service-backed coverage for the protocols discovery stream.
-// Unit keeps the filter matrix, abort, and unsubscribe contracts against a
-// fake subscriber. This file proves connect, real pub/sub delivery, and
-// abort cleanup against disposable Redis with no session.
-if (process.env.ASM_TEST_CONTAINERS !== "1") {
-  throw new Error(
-    "Run protocols stream integration tests with bun run test --integration."
-  );
-}
+import { disposableUsers } from "@/lib/test-support/disposable-users";
+
+const users = disposableUsers("Protocols stream tests");
+let viewer: string | null = null;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => Promise.resolve(null),
+  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));
 const { GET } = await import("./route");
+
+afterEach(async () => {
+  viewer = null;
+  await users.clean();
+});
 
 afterAll(async () => {
   redis.disconnect();
   await closePrisma();
 });
 
-async function open(): Promise<{
-  delivered: () => string;
-  reader: ReadableStreamDefaultReader<Uint8Array>;
-  response: Response;
-}> {
-  const controller = new AbortController();
-  const response = await GET(
+function open(signal: AbortSignal) {
+  const client = crypto.randomUUID().replaceAll("-", "");
+  return GET(
     new Request("http://localhost/api/protocols/stream?locale=en", {
-      signal: controller.signal,
+      headers: {
+        "cf-connecting-ip": `2001:db8:${client.slice(0, 4)}:${client.slice(4, 8)}::1`,
+      },
+      signal,
     })
   );
-  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  const drain = (async () => {
-    while (true) {
-      // oxlint-disable-next-line no-await-in-loop -- a stream is read one chunk at a time by definition
-      const { done, value } = await reader.read();
-      if (done) {
-        return;
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-  })();
-  void drain;
-  return {
-    delivered: () => text,
-    reader,
-    response,
-  };
 }
 
-test("connects and forwards a real feed change", async () => {
-  const { delivered, reader, response } = await open();
+function feedReader(response: Response) {
+  expect(response.headers.get("content-type")).toBe("text/event-stream");
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error("Missing feed stream");
+  }
+  return reader;
+}
+
+async function expectUnsubscribed() {
+  const deadline = Date.now() + 2500;
+  let subscribers = Number.NaN;
+  while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- wait for the hub's unsubscribe command
+    const counts = await redis.pubsub("NUMSUB", FEED_EVENTS_CHANNEL);
+    subscribers = Number(counts[1]);
+    if (subscribers === 0) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- avoid a busy poll
+    await Bun.sleep(20);
+  }
+  expect(subscribers).toBe(0);
+}
+
+test("guest streams coalesce public hints and drop malformed, private and other-language hints", async () => {
+  const controller = new AbortController();
+  const response = await open(controller.signal);
+  const reader = feedReader(response);
   try {
-    expect(response.headers.get("content-type")).toBe("text/event-stream");
-    await Bun.sleep(200);
-    expect(delivered()).toContain('"source":"connected"');
-    await redis.publish(
+    const { value } = await reader.read();
+    expect(new TextDecoder().decode(value)).toContain('"source":"connected"');
+    const next = reader.read();
+    const publish = redis.pipeline();
+    publish.publish(FEED_EVENTS_CHANNEL, "invalid JSON");
+    publish.publish(
       FEED_EVENTS_CHANNEL,
-      JSON.stringify({ locale: "en", source: "bluesky" })
+      JSON.stringify({
+        source: "bluesky-following",
+        viewerId: "private-viewer",
+      })
     );
-    await Bun.sleep(600);
-    expect(delivered()).toContain('"source":"bluesky"');
+    publish.publish(
+      FEED_EVENTS_CHANNEL,
+      JSON.stringify({ locale: "es", source: "bluesky" })
+    );
+    for (let count = 0; count < 1000; count += 1) {
+      publish.publish(FEED_EVENTS_CHANNEL, JSON.stringify({ source: "asm" }));
+    }
+    await publish.exec();
+    const { value: frame } = await next;
+    expect(new TextDecoder().decode(frame)).toBe(
+      'event: feed\ndata: {"source":"asm"}\n\n'
+    );
   } finally {
+    controller.abort();
     await reader.cancel();
+  }
+  await expectUnsubscribed();
+});
+
+test("aborting a stream immediately releases its subscription", async () => {
+  const controller = new AbortController();
+  const response = await open(controller.signal);
+  controller.abort();
+  await response.body?.cancel();
+  await expectUnsubscribed();
+});
+
+test("only authenticated opt-in sessions renew explicit discovery pools", async () => {
+  const account = await users.create();
+  const { preferences, revision } = await readNetworkPreferences(account);
+  await saveNetworkPreferences(
+    account,
+    { ...preferences, showExplicitContent: true },
+    revision
+  );
+  const subscriber = createSubscriberConnection();
+  const watches: unknown[] = [];
+  const received = Promise.withResolvers<boolean>();
+  subscriber.on("message", (_channel, message) => {
+    watches.push(JSON.parse(message));
+    if (watches.length === 2) {
+      received.resolve(true);
+    }
+  });
+  try {
+    await subscriber.subscribe(DISCOVERY_WATCH_CHANNEL);
+    for (const user of [null, account]) {
+      viewer = user;
+      const controller = new AbortController();
+      // oxlint-disable-next-line no-await-in-loop -- consume each stream before opening another
+      const response = await open(controller.signal);
+      const reader = feedReader(response);
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- the greeting follows publication
+        const greeting = await reader.read();
+        expect(new TextDecoder().decode(greeting.value)).toContain(
+          '"source":"connected"'
+        );
+      } finally {
+        controller.abort();
+        // oxlint-disable-next-line no-await-in-loop -- close the stream before moving on
+        await reader.cancel();
+      }
+    }
+    await abortable(received.promise, AbortSignal.timeout(2500));
+    expect(watches).toEqual([
+      { explicit: false, locale: "en", renew: true, topics: [] },
+      { explicit: true, locale: "en", renew: true, topics: [] },
+    ]);
+  } finally {
+    subscriber.disconnect();
   }
 });
 
-test("aborting releases the stream", async () => {
+test("followed-author hints stay viewer scoped and do not expose graph metadata", async () => {
+  const account = await users.create();
+  viewer = account;
+  const did = `did:web:${crypto.randomUUID()}.test`;
+  await setExternalFollow(account, did, true, {
+    displayName: "Followed account",
+    handle: "followed.test",
+    id: did,
+    labels: [],
+    source: "bluesky",
+    upstreamCounts: {},
+    url: `https://bsky.app/profile/${did}`,
+  });
   const controller = new AbortController();
-  const response = await GET(
-    new Request("http://localhost/api/protocols/stream?locale=en", {
-      signal: controller.signal,
-    })
-  );
-  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-  await reader.read();
-  controller.abort();
-  const { done } = await reader.read();
-  expect(done).toBe(true);
+  const response = await open(controller.signal);
+  const reader = feedReader(response);
+  try {
+    await reader.read();
+    const pending = reader.read();
+    const publish = redis.pipeline();
+    publish.publish(
+      FEED_EVENTS_CHANNEL,
+      JSON.stringify({
+        mode: "latest",
+        source: "bluesky-following",
+        viewerId: "someone-else",
+      })
+    );
+    publish.publish(
+      FEED_EVENTS_CHANNEL,
+      JSON.stringify({
+        authorIds: ["did:web:unfollowed.test"],
+        locale: "en",
+        source: "bluesky-following",
+      })
+    );
+    publish.publish(
+      FEED_EVENTS_CHANNEL,
+      JSON.stringify({ authorIds: [did], source: "bluesky-following" })
+    );
+    await publish.exec();
+    const { value } = await pending;
+    expect(new TextDecoder().decode(value)).toBe(
+      'event: feed\ndata: {"source":"bluesky-following"}\n\n'
+    );
+  } finally {
+    controller.abort();
+    await reader.cancel();
+    await setExternalFollow(account, did, false);
+  }
 });
