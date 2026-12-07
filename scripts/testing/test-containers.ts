@@ -23,6 +23,11 @@ export async function withIntegrationContainers<T>(
     .withDatabase("asocialmedia")
     .withUsername("postgres")
     .withPassword("postgres")
+    .withCommand([
+      "postgres",
+      "-c",
+      "shared_preload_libraries=pg_stat_statements",
+    ])
     .start();
 
   const sql = await Bun.file(
