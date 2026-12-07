@@ -1,6 +1,6 @@
 {
   "name": "@asm/media",
-  "version": "1.0.50",
+  "version": "1.0.51",
   "private": true,
   "description": "Shared media pipeline contracts: lifecycle state machine, storage layout, limits, content detection, derivative policy",
   "license": "AGPL-3.0",
@@ -22,7 +22,7 @@
   },
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test": "bun test src"
+    "test": "bun ../../scripts/testing/run-tests.ts --unit --workspace=packages/media"
   },
   "dependencies": {
     "gifenc": "^1.0.3",

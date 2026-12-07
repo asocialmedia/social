@@ -177,6 +177,26 @@ describe("runTestSuite", () => {
     );
   });
 
+  test("workspace mode runs only its own files through both runner groups", async () => {
+    const unitFile = "apps/protocols/roster.test.ts";
+    const integrationFile = "apps/protocols/roster.integration.test.ts";
+    const outsideFile = "apps/protocols-other/roster.integration.test.ts";
+    const { deps, invocations, provision } = makeDeps({
+      allFiles: [unitFile, integrationFile, outsideFile],
+    });
+
+    expect(await runTestSuite(["--workspace=apps/protocols"], deps)).toBe(0);
+    expect(provision).toHaveBeenCalledTimes(1);
+    expect(invocations.map(({ cmd }) => cmd.at(-1))).toEqual([
+      `./${unitFile}`,
+      `./${integrationFile}`,
+    ]);
+    for (const { cmd } of invocations) {
+      expect(cmd).not.toContain(`./${outsideFile}`);
+      expect(cmd).not.toContain("--workspace=apps/protocols");
+    }
+  });
+
   test("honors an explicit parallel worker override", async () => {
     const { deps, invocations } = makeDeps({
       allFiles: ["apps/web/b.test.ts"],

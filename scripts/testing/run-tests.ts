@@ -49,7 +49,7 @@ export async function runTestSuite(
   extraArgs = Bun.argv.slice(2),
   deps: RunTestSuiteDeps = {}
 ): Promise<number> {
-  const rootDir = deps.rootDir ?? process.cwd();
+  const rootDir = deps.rootDir ?? path.resolve(import.meta.dir, "../..");
   const logger = deps.logger ?? console;
   const collectFiles = deps.collectFiles ?? collectTestFiles;
   const runProcess = deps.runProcess ?? defaultRunProcess;
@@ -62,11 +62,24 @@ export async function runTestSuite(
     logger.error("Choose either --unit or --integration, not both.");
     return 1;
   }
+  const workspaceFlag = extraArgs.find((argument) =>
+    argument.startsWith("--workspace=")
+  );
+  const workspace = workspaceFlag?.slice("--workspace=".length);
+  if (workspaceFlag && !/^(apps|packages)\/[\w-]+$/.test(workspace ?? "")) {
+    logger.error("Choose a workspace path under apps/ or packages/.");
+    return 1;
+  }
   const testArgs = extraArgs.filter(
-    (argument) => argument !== "--unit" && argument !== "--integration"
+    (argument) =>
+      argument !== "--unit" &&
+      argument !== "--integration" &&
+      argument !== workspaceFlag
   );
   const scope = integrationOnly ? "integration" : unitOnly ? "unit" : "all";
-  const allTests = await collectFiles(scope, rootDir);
+  const allTests = (await collectFiles(scope, rootDir)).filter(
+    (file) => !workspace || file.startsWith(`${workspace}/`)
+  );
 
   if (allTests.length === 0) {
     logger.error("No test files found.");

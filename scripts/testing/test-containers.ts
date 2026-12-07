@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 
 import { CreateBucketCommand, S3Client } from "@aws-sdk/client-s3";
@@ -8,6 +9,11 @@ import { GenericContainer, Wait } from "testcontainers";
 const POSTGRES_IMAGE = "docker.io/library/postgres:18.3";
 const REDIS_IMAGE = "docker.io/library/redis:8.6.2";
 const STORAGE_IMAGE = "docker.io/rustfs/rustfs:1.0.7";
+const CLAMAV_IMAGE = "docker.io/clamav/clamav:latest";
+// Production roster key from packages/protocols/src/feed-authority.ts.
+// The ACL below mirrors apps/protocols/README.md: reader gets only +get,
+// operator gets +get/+set/+del, default user is disabled.
+const WORKER_ROSTER_KEY = "asm:{feed-authority}:worker-ids:v2";
 
 export async function withIntegrationContainers<T>(
   rootDir: string,
@@ -57,6 +63,60 @@ export async function withIntegrationContainers<T>(
 
   await using redis = await new RedisContainer(REDIS_IMAGE).start();
   const redisUrl = redis.getConnectionUrl();
+
+  // Load the production ACL shape at startup so the roster port is never open.
+  const rosterReaderPassword = crypto.randomUUID();
+  const rosterOperatorPassword = crypto.randomUUID();
+  const readerHash = createHash("sha256")
+    .update(rosterReaderPassword)
+    .digest("hex");
+  const operatorHash = createHash("sha256")
+    .update(rosterOperatorPassword)
+    .digest("hex");
+  const aclPath = "/tmp/asm-roster.acl";
+  await using rosterRedis = await new RedisContainer(REDIS_IMAGE)
+    .withCopyContentToContainer([
+      {
+        content: [
+          "user default off",
+          `user asm_roster_reader on #${readerHash} ~${WORKER_ROSTER_KEY} +get`,
+          `user asm_roster_operator on #${operatorHash} ~${WORKER_ROSTER_KEY} +get +set +del`,
+          "",
+        ].join("\n"),
+        target: aclPath,
+      },
+    ])
+    .withCommand(["redis-server", "--aclfile", aclPath])
+    .start();
+  const rosterReaderUrl = new URL(rosterRedis.getConnectionUrl());
+  rosterReaderUrl.username = "asm_roster_reader";
+  rosterReaderUrl.password = rosterReaderPassword;
+  rosterReaderUrl.pathname = "/0";
+  const rosterOperatorUrl = new URL(rosterReaderUrl);
+  rosterOperatorUrl.username = "asm_roster_operator";
+  rosterOperatorUrl.password = rosterOperatorPassword;
+
+  // Disposable ClamAV for media scan tests. The image boots clamd quickly and
+  // reloads signatures in the background, so wait for the socket-ready log
+  // rather than a full DB sync. Tests that need AV set CLAMAV_HOST/PORT from
+  // the returned env.
+  await using clamav = await new GenericContainer(CLAMAV_IMAGE)
+    .withCopyContentToContainer([
+      {
+        content: `AsmIntegrationFixture:0:*:${Buffer.from("asm-clamav-integration-marker").toString("hex")}\n`,
+        target: "/var/lib/clamav/asm-integration.ndb",
+      },
+    ])
+    .withEnvironment({
+      CLAMD_CONF_MaxFileSize: "300M",
+      CLAMD_CONF_StreamMaxLength: "300M",
+    })
+    .withExposedPorts(3310)
+    .withWaitStrategy(Wait.forLogMessage("socket found, clamd started", 1))
+    .withStartupTimeout(240_000)
+    .start();
+  const clamavHost = clamav.getHost();
+  const clamavPort = String(clamav.getMappedPort(3310));
   const accessKeyId = "asm-integration";
   const secretAccessKey = crypto.randomUUID();
   await using storage = await new GenericContainer(STORAGE_IMAGE)
@@ -90,9 +150,13 @@ export async function withIntegrationContainers<T>(
     ASMOB_ROOT_PASSWORD: secretAccessKey,
     ASMOB_ROOT_USER: accessKeyId,
     ASM_TEST_CONTAINERS: "1",
+    CLAMAV_HOST: clamavHost,
+    CLAMAV_PORT: clamavPort,
     DATABASE_URL: databaseUrl,
     PROTOCOLS_TEST_REDIS_URL: redisUrl,
     REDIS_URL: redisUrl,
+    TEST_WORKER_ROSTER_OPERATOR_URL: rosterOperatorUrl.href,
+    TEST_WORKER_ROSTER_READER_URL: rosterReaderUrl.href,
     TZ: "UTC",
   });
 }
