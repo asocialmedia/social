@@ -6,6 +6,7 @@ import {
   expect,
   jest,
   mock,
+  spyOn,
   test,
 } from "bun:test";
 import { createHash } from "node:crypto";
@@ -13,7 +14,18 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const cache = new Map<string, string>();
+import { getRedisClient, redis } from "@asm/db";
+
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error(
+    "Run external image assessment tests with bun run test --integration."
+  );
+}
+
+const imageBytes = `image bytes ${crypto.randomUUID()}`;
+const digest = createHash("sha256").update(imageBytes).digest("hex");
+const cacheKey = `external:swiftformer:v1:54f4560bd9c5ee92d45dc30418a8f8680e80de6d:${digest}`;
+const claimKey = `${cacheKey}:lock`;
 const environment = {
   CLASSIFIER_API_TOKEN: "configured",
   CLASSIFIER_URL: "https://classifier.test",
@@ -23,42 +35,8 @@ let localCalls = 0;
 let contextualCalls = 0;
 let localUnavailable = false;
 let contextualUnavailable = false;
-let claimAvailable = true;
-let readCount = 0;
-let failRead = 0;
-let failResultWrite = false;
-let inferenceGate: Promise<void> | null = null;
+let inferenceGate: Promise<undefined> | null = null;
 let inferenceStarted: (() => void) | null = null;
-const setCache = mock((key: string, value: string, ...options: unknown[]) => {
-  if (
-    key.endsWith(":lock") &&
-    (!claimAvailable || (options.includes("NX") && cache.has(key)))
-  ) {
-    return Promise.resolve(null);
-  }
-  if (!key.endsWith(":lock") && failResultWrite) {
-    return Promise.reject(new Error("Redis write unavailable"));
-  }
-  cache.set(key, value);
-  return Promise.resolve("OK");
-});
-const evaluateClaim = mock(
-  (
-    script: string,
-    _count: number,
-    key: string,
-    owner: string,
-    _ttl?: number
-  ) => {
-    if (cache.get(key) !== owner) {
-      return Promise.resolve(0);
-    }
-    if (!script.includes("pexpire")) {
-      cache.delete(key);
-    }
-    return Promise.resolve(1);
-  }
-);
 const result = {
   label: "SFW" as "SFW" | "NSFW" | "NSFL",
   model: {
@@ -69,18 +47,6 @@ const result = {
   probabilities: { NSFL: 0.02, NSFW: 0.05, SFW: 0.93 },
   timing: { decodeMs: 1, inferenceMs: 2, queuedMs: 0, totalMs: 3 },
 };
-mock.module("@asm/db", () => ({
-  redis: {
-    eval: evaluateClaim,
-    get: (key: string) => {
-      readCount += 1;
-      return readCount === failRead
-        ? Promise.reject(new Error("Redis read unavailable"))
-        : Promise.resolve(cache.get(key) ?? null);
-    },
-    set: setCache,
-  },
-}));
 mock.module("../../env", () => ({ workerEnv: environment }));
 mock.module("../classification/swiftformer", () => ({
   evaluateSwiftformer: async () => {
@@ -123,23 +89,20 @@ let image = "";
 beforeAll(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "asm-external-policy-"));
   image = path.join(directory, "image.jpg");
-  await writeFile(image, "image bytes");
+  await writeFile(image, imageBytes);
 });
-afterAll(() => rm(directory, { force: true, recursive: true }));
+afterAll(async () => {
+  redis.disconnect();
+  await rm(directory, { force: true, recursive: true });
+});
 afterEach(() => {
   jest.useRealTimers();
 });
-beforeEach(() => {
+beforeEach(async () => {
   environment.EXTERNAL_CLEF_ENABLED = true;
-  claimAvailable = true;
-  readCount = 0;
-  failRead = 0;
-  failResultWrite = false;
   inferenceGate = null;
   inferenceStarted = null;
-  setCache.mockClear();
-  evaluateClaim.mockClear();
-  cache.clear();
+  await redis.del(cacheKey, claimKey);
   localCalls = 0;
   contextualCalls = 0;
   localUnavailable = false;
@@ -149,79 +112,91 @@ beforeEach(() => {
   result.probabilities = { NSFL: 0.02, NSFW: 0.05, SFW: 0.93 };
 });
 
-test("another replica's image claim defers without inference or remote spending", async () => {
-  claimAvailable = false;
+test("a competing replica's Redis claim defers inference and cannot be overwritten or released", async () => {
+  await redis.set(claimKey, "another-owner", "PX", 30_000, "NX");
   await expect(assessExternalImages([image], "post")).rejects.toMatchObject({
     name: "ClassifierDeferredError",
   });
+  expect(await redis.get(claimKey)).toBe("another-owner");
   expect(localCalls).toBe(0);
   expect(contextualCalls).toBe(0);
-  expect(setCache).toHaveBeenCalledWith(
-    expect.any(String),
-    expect.any(String),
-    "PX",
-    30_000,
-    "NX"
-  );
 });
 
-test("an existing image owner cannot be overwritten or released by another replica", async () => {
-  const key = `external:swiftformer:v1:54f4560bd9c5ee92d45dc30418a8f8680e80de6d:${createHash("sha256").update("image bytes").digest("hex")}:lock`;
-  cache.set(key, "another-owner");
-  await expect(assessExternalImages([image], "post")).rejects.toMatchObject({
-    name: "ClassifierDeferredError",
-  });
-  expect(cache.get(key)).toBe("another-owner");
-  expect(localCalls).toBe(0);
-});
-
-test.each(["recheck", "write"])(
-  "Redis %s failures defer assessment instead of consuming job attempts",
-  async (phase) => {
-    if (phase === "recheck") {
-      failRead = 2;
-    } else {
-      failResultWrite = true;
+test("a Redis error during the post-claim cache read defers the assessment and releases the claim", async () => {
+  const connection = getRedisClient();
+  const read = connection.get.bind(connection);
+  const recheck = spyOn(connection, "get").mockImplementation(async (key) => {
+    if (key === cacheKey && (await read(claimKey))) {
+      await redis.hset(cacheKey, "malformed", "wrong type");
     }
+    return read(key);
+  });
+  try {
     await expect(assessExternalImages([image], "post")).rejects.toMatchObject({
       name: "ClassifierDeferredError",
     });
-    expect(
-      [...cache.keys()].filter((key) => key.endsWith(":lock"))
-    ).toHaveLength(0);
+    expect(await redis.type(cacheKey)).toBe("hash");
+    expect(await read(claimKey)).toBeNull();
+    expect(localCalls).toBe(0);
+  } finally {
+    recheck.mockRestore();
   }
-);
+});
 
-test("a long-running assessment renews its owner-checked image claim until completion", async () => {
+test("an ACL rejection writing the verdict defers instead of consuming job attempts", async () => {
+  const started = Promise.withResolvers<undefined>();
+  const gate = Promise.withResolvers<undefined>();
+  inferenceGate = gate.promise;
+  inferenceStarted = () => started.resolve();
+  const outcome = (async () => {
+    try {
+      return await assessExternalImages([image], "post");
+    } catch (error) {
+      return error;
+    }
+  })();
+  try {
+    await started.promise;
+    await redis.acl("SETUSER", "default", "-set");
+    gate.resolve();
+    expect(await outcome).toMatchObject({ name: "ClassifierDeferredError" });
+    expect(await redis.get(cacheKey)).toBeNull();
+    expect(await redis.get(claimKey)).toBeNull();
+  } finally {
+    gate.resolve();
+    await redis.acl("SETUSER", "default", "+set");
+  }
+});
+
+test("a long assessment renews the real Redis claim until publishing its verdict", async () => {
   jest.useFakeTimers();
   const started = Promise.withResolvers<undefined>();
   const gate = Promise.withResolvers<undefined>();
   inferenceGate = gate.promise;
   inferenceStarted = () => started.resolve();
   const assessment = assessExternalImages([image], "post");
-  await started.promise;
-  jest.advanceTimersByTime(10_000);
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(evaluateClaim).toHaveBeenCalledWith(
-    expect.stringContaining("pexpire"),
-    1,
-    expect.any(String),
-    expect.any(String),
-    30_000
-  );
-  gate.resolve();
+  try {
+    await started.promise;
+    const owner = await redis.get(claimKey);
+    expect(owner).not.toBeNull();
+    expect(await redis.pttl(claimKey)).toBeGreaterThan(25_000);
+    await redis.pexpire(claimKey, 5000);
+    jest.advanceTimersByTime(10_000);
+    expect(await redis.pttl(claimKey)).toBeGreaterThan(25_000);
+    expect(await redis.get(claimKey)).toBe(owner);
+  } finally {
+    gate.resolve();
+  }
   expect(await assessment).toBe("safe");
-  expect([...cache.keys()].filter((key) => key.endsWith(":lock"))).toHaveLength(
-    0
-  );
+  expect(await redis.get(claimKey)).toBeNull();
+  expect(await redis.get(cacheKey)).not.toBeNull();
 });
 
 test("clear local scores use a content cache shared across file paths without spending contextual allowance", async () => {
   contextualUnavailable = true;
   expect(await assessExternalImages([image], "post")).toBe("safe");
   const copy = path.join(directory, "copy.jpg");
-  await writeFile(copy, "image bytes");
+  await writeFile(copy, imageBytes);
   expect(await assessExternalImages([copy], "different post")).toBe("safe");
   expect(localCalls).toBe(1);
   expect(contextualCalls).toBe(0);
@@ -271,7 +246,7 @@ test("explicit and gore-risk scores stay withheld and local endpoint failures ne
     })
   ).toBe("explicit");
   expect(contextualCalls).toBe(0);
-  cache.clear();
+  await redis.del(cacheKey, claimKey);
   localUnavailable = true;
   await expect(assessExternalImages([image], "post")).rejects.toThrow(
     "overloaded"

@@ -1,17 +1,14 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
+import { redis } from "@asm/db";
 import sharp from "sharp";
 
-const values = new Map<string, string>();
-const set = mock((key: string, value: string, ..._args: unknown[]) => {
-  values.set(key, value);
-  return Promise.resolve("OK");
-});
-mock.module("@asm/db", () => ({
-  EXTERNAL_MEDIA_SAFETY_VERSION: "v1",
-  redis: { publish: () => Promise.resolve(0), set },
-  releaseExternalMediaSafetyClaim: () => Promise.resolve(),
-}));
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error(
+    "Run external media groups tests with bun run test --integration."
+  );
+}
+
 mock.module("../../env", () => ({
   workerEnv: {
     CLASSIFIER_API_TOKEN: "configured",
@@ -26,6 +23,8 @@ mock.module("../../analyze/safety/external-image-assessment", () => ({
     return Promise.resolve(groups === 1 ? "uncertain" : "explicit");
   },
 }));
+afterAll(() => redis.disconnect());
+
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -43,7 +42,7 @@ test("a later explicit group overrides an earlier uncertain group and receives t
   });
   const { processExternalMediaSafety } =
     await import("./external-media-safety");
-  const key = `external:media-safety:v1:${"b".repeat(64)}`;
+  const key = `external:media-safety:v1:${crypto.randomUUID().replaceAll("-", "").repeat(2)}`;
   await processExternalMediaSafety({
     images: Array.from(
       { length: 5 },
@@ -55,6 +54,7 @@ test("a later explicit group overrides an earlier uncertain group and receives t
     text: "post",
   });
   expect(groups).toBe(2);
-  expect(values.get(key)).toBe("explicit");
-  expect(set).toHaveBeenCalledWith(key, "explicit", "EX", 7 * 24 * 60 * 60);
+  expect(await redis.get(key)).toBe("explicit");
+  expect(await redis.ttl(key)).toBeGreaterThan(7 * 24 * 60 * 60 - 5);
+  expect(await redis.ttl(key)).toBeLessThanOrEqual(7 * 24 * 60 * 60);
 });

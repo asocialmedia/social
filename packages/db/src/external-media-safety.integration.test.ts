@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { closeQueueConnections, getQueue } from "../queue";
 import {
@@ -8,11 +8,28 @@ import {
   releaseExternalMediaSafetyClaim,
 } from "./external-media-safety";
 import { mediaSafetyPost } from "./external-media-safety-fixture";
-import { redis } from "./redis";
+import { getRedisClient, redis } from "./redis";
 import { withoutRedis } from "./redis-integration-fixtures";
+
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error(
+    "Run external media safety tests with bun run test --integration."
+  );
+}
 
 const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
 const keys = new Set<string>();
+
+function redisEvalArguments(args: unknown[]) {
+  return args
+    .flat()
+    .filter(
+      (argument) =>
+        typeof argument === "string" ||
+        typeof argument === "number" ||
+        Buffer.isBuffer(argument)
+    );
+}
 
 function imageFixture(label: string) {
   const post = mediaSafetyPost(`${label}-${crypto.randomUUID()}`);
@@ -96,11 +113,6 @@ test("changed image references cannot reuse an earlier safe verdict", async () =
 });
 
 test("completed assessments free capacity exactly once without releasing a newer claim", async () => {
-  if (process.env.ASM_TEST_CONTAINERS !== "1") {
-    throw new Error(
-      "Run admission capacity tests with bun run test --integration."
-    );
-  }
   const { input } = imageFixture("release");
   const admitted = imageFixture("new-capacity");
   const blocked = imageFixture("bounded");
@@ -141,4 +153,132 @@ test("completed assessments free capacity exactly once without releasing a newer
       ? redis.del(bucket)
       : redis.set(bucket, previous, "EX", 900));
   }
+});
+
+test("a late claim after admission timeout is released without queuing stale work", async () => {
+  const { post, input, jobId } = imageFixture("late-claim");
+  const respond = Promise.withResolvers<undefined>();
+  const released = Promise.withResolvers<undefined>();
+  const delayed = spyOn(getRedisClient(), "eval").mockImplementation(
+    async (script, ...args) => {
+      const result = await redis.call(
+        "EVAL",
+        script,
+        ...redisEvalArguments(args)
+      );
+      if (args[1] === `${input.key}:queued`) {
+        if (String(script).includes("DECR")) {
+          released.resolve();
+        } else {
+          await respond.promise;
+        }
+      }
+      return result;
+    }
+  );
+  try {
+    expect(await filterExternalMediaSafety([post])).toEqual([]);
+    expect(await redis.get(`${input.key}:queued`)).not.toBeNull();
+    expect(await queue.getJob(jobId)).toBeUndefined();
+    respond.resolve();
+    await released.promise;
+  } finally {
+    respond.resolve();
+    delayed.mockRestore();
+  }
+  expect(await redis.get(`${input.key}:queued`)).toBeNull();
+  await filterExternalMediaSafety([post]);
+  expect(await queue.getJob(jobId)).toBeDefined();
+});
+
+test("a BullMQ addition completing after the admission deadline keeps its claim", async () => {
+  const { post, input, jobId } = imageFixture("late-add");
+  const proceed = Promise.withResolvers<undefined>();
+  const added = Promise.withResolvers<undefined>();
+  const addJob = queue.add.bind(queue);
+  const delayed = spyOn(queue, "add").mockImplementation(async (...args) => {
+    await proceed.promise;
+    const job = await addJob(...args);
+    added.resolve();
+    return job;
+  });
+  try {
+    expect(await filterExternalMediaSafety([post])).toEqual([]);
+    expect(await redis.get(`${input.key}:queued`)).not.toBeNull();
+    expect(await queue.getJob(jobId)).toBeUndefined();
+    proceed.resolve();
+    await added.promise;
+    const job = await queue.getJob(jobId);
+    expect(job?.data.owner).toBeDefined();
+    expect(await redis.get(`${input.key}:queued`)).toBe(job?.data.owner);
+  } finally {
+    proceed.resolve();
+    delayed.mockRestore();
+  }
+});
+
+test("a Redis rejection during BullMQ add releases the claim and allows retry", async () => {
+  const { post, input, jobId } = imageFixture("failed-add");
+  const counter = queue.toKey("id");
+  const previous = await redis.get(counter);
+  await redis.set(counter, "not-an-integer");
+  try {
+    expect(await filterExternalMediaSafety([post])).toEqual([]);
+    expect(await redis.get(`${input.key}:queued`)).toBeNull();
+    expect(await queue.getJob(jobId)).toBeUndefined();
+  } finally {
+    await (previous === null
+      ? redis.del(counter)
+      : redis.set(counter, previous));
+  }
+  await filterExternalMediaSafety([post]);
+  expect(await queue.getJob(jobId)).toBeDefined();
+});
+
+test("Redis errors after writing the claim are cleaned up before retry", async () => {
+  const { post, input, jobId } = imageFixture("lost-acknowledgement");
+  const rejectedReply = spyOn(getRedisClient(), "eval").mockImplementation(
+    (script, ...args) =>
+      redis.call(
+        "EVAL",
+        args[1] === `${input.key}:queued` && String(script).includes("INCR")
+          ? String(script).replace(
+              /return 1$/,
+              "return redis.error_reply('ERR test failure after claim write')"
+            )
+          : script,
+        ...redisEvalArguments(args)
+      )
+  );
+  try {
+    expect(await filterExternalMediaSafety([post])).toEqual([]);
+    expect(await redis.get(`${input.key}:queued`)).toBeNull();
+    expect(await queue.getJob(jobId)).toBeUndefined();
+  } finally {
+    rejectedReply.mockRestore();
+  }
+  await filterExternalMediaSafety([post]);
+  expect(await queue.getJob(jobId)).toBeDefined();
+});
+
+test("a release with a stale owner leaves the current admission intact", async () => {
+  const { post, input, jobId } = imageFixture("lost-acknowledgement");
+  await filterExternalMediaSafety([post]);
+  const owner = await redis.get(`${input.key}:queued`);
+  expect(owner).not.toBeNull();
+  // Releasing with a stale owner must not free another admission's claim.
+  await releaseExternalMediaSafetyClaim({
+    key: input.key,
+    owner: "stale-owner",
+    queuedAt: Date.now(),
+  });
+  expect(await redis.get(`${input.key}:queued`)).toBe(owner);
+  // Releasing with the owning admission cleans up exactly its own claim.
+  await releaseExternalMediaSafetyClaim({
+    key: input.key,
+    owner: owner ?? "",
+    queuedAt: Date.now(),
+  });
+  expect(await redis.get(`${input.key}:queued`)).toBeNull();
+  expect(await queue.getJob(jobId)).toBeDefined();
 });

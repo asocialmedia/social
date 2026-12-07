@@ -1,8 +1,14 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import { redis, releaseExternalMediaSafetyClaim } from "@asm/db";
 import sharp from "sharp";
 
-const values = new Map<string, string>();
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error(
+    "Run external media worker tests with bun run test --integration."
+  );
+}
+
 let explicit = 0.01;
 let sexualized = 0.01;
 let failProvider = false;
@@ -20,7 +26,6 @@ const environment = {
   EXTERNAL_CLEF_ENABLED: true,
 };
 const assessmentOrder: string[] = [];
-const releasedClaims: unknown[] = [];
 const ambiguousScores = {
   label: "SFW",
   model: {
@@ -38,22 +43,6 @@ mock.module("../../analyze/classification/swiftformer", () => ({
   parseSwiftformerResult: () => ambiguousScores,
 }));
 mock.module("../../env", () => ({ workerEnv: environment }));
-mock.module("@asm/db", () => ({
-  EXTERNAL_MEDIA_SAFETY_VERSION: "v1",
-  redis: {
-    del: () => Promise.resolve(1),
-    get: () => Promise.resolve(null),
-    publish: () => Promise.resolve(0),
-    set: (key: string, value: string) => {
-      values.set(key, value);
-      return Promise.resolve("OK");
-    },
-  },
-  releaseExternalMediaSafetyClaim: (claim: unknown) => {
-    releasedClaims.push(claim);
-    return Promise.resolve();
-  },
-}));
 mock.module("../../analyze/classification/clef", () => ({
   ClefDeferredError: DeferredAssessmentError,
   evaluateClef: () => {
@@ -74,20 +63,41 @@ const {
   processExternalMediaSafety,
   ExternalMediaDownloadDeferredError,
 } = await import("./external-media-safety");
-const jpeg = await sharp({
-  create: { background: "blue", channels: 3, height: 12, width: 12 },
-})
-  .jpeg()
-  .toBuffer();
+let jpeg: Uint8Array<ArrayBuffer>;
+let color = 0;
 const input = {
   images: ["https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:artist/cid"],
-  key: `external:media-safety:v1:${"a".repeat(64)}`,
+  key: `external:media-safety:v1:${crypto.randomUUID().replaceAll("-", "").repeat(2)}`,
+  owner: crypto.randomUUID(),
   queuedAt: Date.now(),
   text: "Unlabelled artwork",
 };
-beforeEach(() => {
+const claimKey = `${input.key}:queued`;
+
+beforeEach(async () => {
+  input.queuedAt = Date.now();
+  await redis.del(input.key);
+  const bucket = `external:media-safety:admission:${Math.floor(input.queuedAt / 900_000)}`;
+  await redis
+    .multi()
+    .set(claimKey, input.owner, "EX", 900)
+    .incr(bucket)
+    .expire(bucket, 900)
+    .exec();
+  color += 1;
+  jpeg = Uint8Array.from(
+    await sharp({
+      create: {
+        background: { b: 255, g: color * 7, r: 0 },
+        channels: 3,
+        height: 12,
+        width: 12,
+      },
+    })
+      .jpeg()
+      .toBuffer()
+  );
   environment.EXTERNAL_CLEF_ENABLED = true;
-  values.clear();
   explicit = 0.01;
   sexualized = 0.01;
   failProvider = false;
@@ -95,7 +105,6 @@ beforeEach(() => {
   environment.CLASSIFIER_URL = "";
   environment.CLASSIFIER_API_TOKEN = "";
   assessmentOrder.length = 0;
-  releasedClaims.length = 0;
   reads = 0;
   evaluations = 0;
   globalThis.fetch = Object.assign(
@@ -106,25 +115,28 @@ beforeEach(() => {
     { preconnect: originalFetch.preconnect }
   );
 });
-afterEach(() => {
+afterEach(async () => {
   globalThis.fetch = originalFetch;
+  await releaseExternalMediaSafetyClaim(input);
 });
+
+afterAll(() => redis.disconnect());
 
 test("unlabelled fetish artwork fails the visual gate even with a low nudity score", async () => {
   sexualized = 0.95;
   await processExternalMediaSafety(input);
-  expect(values.get(input.key)).toBe("explicit");
+  expect(await redis.get(input.key)).toBe("explicit");
 });
 
 test("only a completed safe image assessment publishes a reusable verdict", async () => {
   await processExternalMediaSafety(input);
-  expect(values.get(input.key)).toBe("safe");
+  expect(await redis.get(input.key)).toBe("safe");
+  await redis.del(input.key);
   failProvider = true;
-  values.clear();
   await expect(processExternalMediaSafety(input)).rejects.toThrow(
     "provider offline"
   );
-  expect(values.has(input.key)).toBe(false);
+  expect(await redis.get(input.key)).toBeNull();
 });
 
 test("private hosts, credentials, non-image routes and stale jobs never trigger outbound reads", async () => {
@@ -144,6 +156,7 @@ test("private hosts, credentials, non-image routes and stale jobs never trigger 
   ).toBe("video.bsky.app");
   await processExternalMediaSafety({
     ...input,
+    owner: undefined,
     queuedAt: Date.now() - 900_001,
   });
   expect(reads).toBe(0);
@@ -176,7 +189,7 @@ test("Bluesky video thumbnails follow only validated image redirects and then re
   });
   expect(urls).toHaveLength(2);
   expect(urls[1]).toBe(destination);
-  expect(values.get(input.key)).toBe("safe");
+  expect(await redis.get(input.key)).toBe("safe");
 });
 
 test.each([
@@ -199,7 +212,7 @@ test.each([
       "Unsupported"
     );
     expect(reads).toBe(1);
-    expect(values.has(input.key)).toBe(false);
+    expect(await redis.get(input.key)).toBeNull();
   }
 );
 
@@ -218,7 +231,7 @@ test("a redirect loop stops after a bounded number of validated hops", async () 
   );
   await expect(processExternalMediaSafety(input)).rejects.toThrow("HTTP 302");
   expect(reads).toBe(4);
-  expect(values.has(input.key)).toBe(false);
+  expect(await redis.get(input.key)).toBeNull();
 });
 
 test.each([404, 410, 422])(
@@ -231,7 +244,9 @@ test.each([404, 410, 422])(
       }
     );
     await processExternalMediaSafety(input);
-    expect(values.get(input.key)).toBe("unavailable");
+    expect(await redis.get(input.key)).toBe("unavailable");
+    expect(await redis.ttl(input.key)).toBeGreaterThan(0);
+    expect(await redis.ttl(input.key)).toBeLessThanOrEqual(300);
     expect(evaluations).toBe(0);
   }
 );
@@ -249,7 +264,7 @@ test.each([403, 429, 503])(
     await expect(processExternalMediaSafety(input)).rejects.toBeInstanceOf(
       ExternalMediaDownloadDeferredError
     );
-    expect(values.has(input.key)).toBe(false);
+    expect(await redis.get(input.key)).toBeNull();
     expect(evaluations).toBe(0);
   }
 );
@@ -259,10 +274,10 @@ test("exhausted free contextual allowance withholds ambiguity without delaying a
   environment.CLASSIFIER_API_TOKEN = "configured";
   deferProvider = true;
   await processExternalMediaSafety(input);
-  expect(values.get(input.key)).toBe("uncertain");
+  expect(await redis.get(input.key)).toBe("uncertain");
   expect(evaluations).toBe(1);
   expect(assessmentOrder).toEqual(["local", "contextual"]);
-  expect(releasedClaims).toEqual([input]);
+  expect(await redis.get(claimKey)).toBeNull();
 });
 
 test("local-only ambiguity is cached as uncertain and releases the queue claim", async () => {
@@ -270,19 +285,19 @@ test("local-only ambiguity is cached as uncertain and releases the queue claim",
   environment.CLASSIFIER_URL = "https://classifier.test";
   environment.CLASSIFIER_API_TOKEN = "configured";
   await processExternalMediaSafety(input);
-  expect(values.get(input.key)).toBe("uncertain");
+  expect(await redis.get(input.key)).toBe("uncertain");
   expect(evaluations).toBe(0);
   expect(assessmentOrder).toEqual(["local"]);
-  expect(releasedClaims).toEqual([input]);
+  expect(await redis.get(claimKey)).toBeNull();
 });
 
 test("no configured classifier with remote disabled avoids image downloads and inference", async () => {
   environment.EXTERNAL_CLEF_ENABLED = false;
   await processExternalMediaSafety(input);
-  expect(values.get(input.key)).toBe("uncertain");
+  expect(await redis.get(input.key)).toBe("uncertain");
   expect(reads).toBe(0);
   expect(evaluations).toBe(0);
-  expect(releasedClaims).toEqual([input]);
+  expect(await redis.get(claimKey)).toBeNull();
 });
 
 test.each([
@@ -297,8 +312,8 @@ test.each([
     await expect(processExternalMediaSafety(input)).rejects.toBeInstanceOf(
       DeferredAssessmentError
     );
-    expect(values.has(input.key)).toBe(false);
+    expect(await redis.get(input.key)).toBeNull();
     expect(assessmentOrder).toEqual(["contextual"]);
-    expect(releasedClaims).toHaveLength(0);
+    expect(await redis.get(claimKey)).toBe(input.owner);
   }
 );
