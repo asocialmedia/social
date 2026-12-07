@@ -1,0 +1,1 @@
+ALTER TABLE public.asm_test_unavailable_chat_rooms RENAME TO community_chat_rooms
