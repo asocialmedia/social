@@ -42,14 +42,14 @@ let
     libxkbfile
     util-linux
     libbsd
-    xorg.libSM
-    xorg.libICE
-    xorg.xcbutilcursor
-    xorg.xcbutilwm
-    xorg.xcbutilimage
-    xorg.xcbutilkeysyms
-    xorg.xcbutilrenderutil
-    xorg.xcbutil
+    libsm
+    libice
+    libxcb-cursor
+    libxcb-wm
+    libxcb-image
+    libxcb-keysyms
+    libxcb-render-util
+    libxcb-util
   ];
 in
 
