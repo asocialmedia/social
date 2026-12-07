@@ -1,31 +1,6 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
-// The publisher is the only thing standing between a committed membership
-// mutation and a browser that still believes the old roster, so what is under
-// test is the exact fan-out: which channels, what bytes, and what happens when
-// there is nobody left to tell.
-//
-// Redis is faked rather than mocked per-call so the assertions can be about the
-// wire, which is the part that is easy to get wrong and impossible to see from
-// the database.
-
-const published = mock((_channel: string, _message: string) => 1);
-
-class FakeIoRedis {
-  status = "ready";
-  publish: typeof published = published;
-  connect = mock(() => this);
-  on = mock((_event: string, _listener: () => void) => this);
-  quit = mock(() => "OK");
-  subscribe = mock(() => 1);
-  unsubscribe = mock(() => 1);
-}
-
-mock.module("ioredis", () => ({
-  default: FakeIoRedis,
-}));
-
-const {
+import {
   DEN_MEMBERSHIP_ACTIONS,
   messageActivityChannel,
   messageChannel,
@@ -33,51 +8,65 @@ const {
   parseMessageEvent,
   publishDenMembershipChanged,
   serializeMessageEvent,
-} = await import("@asm/db");
+  redis,
+} from "@asm/db";
 
-function payloadOf(index: number): Record<string, unknown> {
-  const [, payload] = published.mock.calls[index] as [string, string];
-  return JSON.parse(payload) as Record<string, unknown>;
+import {
+  captureRedisMessages,
+  withoutRedis,
+} from "./redis-integration-fixtures";
+
+afterAll(() => redis.disconnect());
+
+function payloadOf(
+  published: [string, string][],
+  index: number
+): Record<string, unknown> {
+  return JSON.parse(published[index]?.[1] ?? "") as Record<string, unknown>;
 }
 
-function channelsOf(): string[] {
-  return published.mock.calls.map((call) => (call as [string, string])[0]);
+function channelsOf(published: [string, string][]): string[] {
+  return published.map(([channel]) => channel);
 }
 
 describe("publishDenMembershipChanged", () => {
-  beforeEach(() => {
-    published.mockClear();
-  });
-
   test("announces on the conversation channel and every member's activity channel", async () => {
-    await publishDenMembershipChanged({
-      action: "member_removed",
-      actorId: "admin-1",
-      conversationId: "den-1",
-      memberIds: ["owner-1", "admin-1", "member-2"],
-    });
+    const published = await captureRedisMessages(
+      ["messages:*", "message-activity:*"],
+      () =>
+        publishDenMembershipChanged({
+          action: "member_removed",
+          actorId: "admin-1",
+          conversationId: "den-1",
+          memberIds: ["owner-1", "admin-1", "member-2"],
+        })
+    );
 
     // The conversation channel first (open threads), then one per member whose
     // conversation list has to re-read itself.
-    expect(channelsOf()).toEqual([
+    expect(channelsOf(published)).toEqual([
       "messages:den-1",
       "message-activity:owner-1",
       "message-activity:admin-1",
       "message-activity:member-2",
     ]);
-    expect(published).toHaveBeenCalledTimes(4);
+    expect(published).toHaveLength(4);
   });
 
   test("carries the conversation, the actor, the action and the roster counter", async () => {
-    await publishDenMembershipChanged({
-      action: "role_changed",
-      actorId: "owner-1",
-      conversationId: "den-1",
-      memberIds: ["owner-1", "member-2"],
-      membershipSeq: 4,
-    });
+    const published = await captureRedisMessages(
+      ["messages:*", "message-activity:*"],
+      () =>
+        publishDenMembershipChanged({
+          action: "role_changed",
+          actorId: "owner-1",
+          conversationId: "den-1",
+          memberIds: ["owner-1", "member-2"],
+          membershipSeq: 4,
+        })
+    );
 
-    expect(payloadOf(0)).toEqual({
+    expect(payloadOf(published, 0)).toEqual({
       conversationId: "den-1",
       kind: "den.membership.changed",
       membershipAction: "role_changed",
@@ -88,7 +77,7 @@ describe("publishDenMembershipChanged", () => {
     // and the reason to refetch, because the list is a signal consumer. No counter
     // here either - see the note on the publisher. Nothing reads a sequence on
     // this channel, and every idle tab pays for every byte of it.
-    expect(payloadOf(1)).toEqual({
+    expect(payloadOf(published, 1)).toEqual({
       conversationId: "den-1",
       kind: "den.membership.changed",
     });
@@ -99,17 +88,21 @@ describe("publishDenMembershipChanged", () => {
     // and a receiver treats a dissolve as terminal, so there is nothing to count
     // and nothing a sequence could add. `undefined` rather than a sentinel, so an
     // old receiver that has never heard of the field reads the frame it always did.
-    await publishDenMembershipChanged({
-      action: "dissolved",
-      actorId: "owner-1",
-      conversationId: "den-1",
-      memberIds: [],
-      membershipSeq: undefined,
-    });
+    const published = await captureRedisMessages(
+      ["messages:*", "message-activity:*"],
+      () =>
+        publishDenMembershipChanged({
+          action: "dissolved",
+          actorId: "owner-1",
+          conversationId: "den-1",
+          memberIds: [],
+          membershipSeq: undefined,
+        })
+    );
 
-    expect(payloadOf(0)).not.toHaveProperty("membershipSeq");
+    expect(payloadOf(published, 0)).not.toHaveProperty("membershipSeq");
     // And with the member list empty too, the only frame is the conversation one.
-    expect(channelsOf()).toEqual(["messages:den-1"]);
+    expect(channelsOf(published)).toEqual(["messages:den-1"]);
   });
 
   test("carries the counter and nothing that could name anybody", async () => {
@@ -118,31 +111,37 @@ describe("publishDenMembershipChanged", () => {
     // body or a key would turn "how many changes might I have missed" into "who
     // is in this room", and the whole reason the counter rides on the wire is that
     // a client needs to notice a gap it cannot otherwise see.
-    await publishDenMembershipChanged({
-      action: "member_added",
-      actorId: "owner-1",
-      conversationId: "den-1",
-      memberIds: ["owner-1", "member-2"],
-      membershipSeq: 12,
-    });
+    const published = await captureRedisMessages(
+      ["messages:*", "message-activity:*"],
+      () =>
+        publishDenMembershipChanged({
+          action: "member_added",
+          actorId: "owner-1",
+          conversationId: "den-1",
+          memberIds: ["owner-1", "member-2"],
+          membershipSeq: 12,
+        })
+    );
 
-    const seq = payloadOf(0).membershipSeq;
+    const seq = payloadOf(published, 0).membershipSeq;
     expect(Number.isInteger(seq)).toBe(true);
     expect(seq as number).toBe(12);
-    expect(JSON.stringify(payloadOf(0))).not.toContain("member-2");
+    expect(JSON.stringify(payloadOf(published, 0))).not.toContain("member-2");
   });
 
   test("never puts key, ciphertext or invite-code material on the wire", async () => {
-    await publishDenMembershipChanged({
-      action: "created",
-      actorId: "owner-1",
-      conversationId: "den-1",
-      memberIds: ["owner-1", "member-2"],
-    });
+    const published = await captureRedisMessages(
+      ["messages:*", "message-activity:*"],
+      () =>
+        publishDenMembershipChanged({
+          action: "created",
+          actorId: "owner-1",
+          conversationId: "den-1",
+          memberIds: ["owner-1", "member-2"],
+        })
+    );
 
-    const wire = published.mock.calls
-      .map((call) => (call as [string, string])[1])
-      .join("");
+    const wire = published.map(([, payload]) => payload).join("");
     // The columns whose values would be a real disclosure if they leaked:
     // a wrap blob, a body, and the ability to add strangers.
     expect(wire).not.toContain("ciphertext");
@@ -159,33 +158,41 @@ describe("publishDenMembershipChanged", () => {
   });
 
   test("names no target, so the roster cannot be read off the event", async () => {
-    await publishDenMembershipChanged({
-      action: "member_removed",
-      actorId: "owner-1",
-      conversationId: "den-1",
-      memberIds: ["owner-1", "member-2"],
-    });
+    const published = await captureRedisMessages(
+      ["messages:*", "message-activity:*"],
+      () =>
+        publishDenMembershipChanged({
+          action: "member_removed",
+          actorId: "owner-1",
+          conversationId: "den-1",
+          memberIds: ["owner-1", "member-2"],
+        })
+    );
 
     // `member-2` is the removed member and rides only in the CHANNEL names,
     // which a client never sees. The payload cannot tell a receiver who left.
-    expect(payloadOf(0)).not.toHaveProperty("memberIds");
-    expect(payloadOf(0)).not.toHaveProperty("targetUserId");
-    expect(JSON.stringify(payloadOf(0))).not.toContain("member-2");
+    expect(payloadOf(published, 0)).not.toHaveProperty("memberIds");
+    expect(payloadOf(published, 0)).not.toHaveProperty("targetUserId");
+    expect(JSON.stringify(payloadOf(published, 0))).not.toContain("member-2");
   });
 
   test("publishes to the conversation channel when nobody is left to notify", async () => {
     // A den that was just dissolved: the conversation-channel fan-out still
     // reaches whoever is still connected, and there is no list to refresh.
-    await publishDenMembershipChanged({
-      action: "dissolved",
-      actorId: "owner-1",
-      conversationId: "den-1",
-      memberIds: [],
-    });
+    const published = await captureRedisMessages(
+      ["messages:*", "message-activity:*"],
+      () =>
+        publishDenMembershipChanged({
+          action: "dissolved",
+          actorId: "owner-1",
+          conversationId: "den-1",
+          memberIds: [],
+        })
+    );
 
-    expect(channelsOf()).toEqual(["messages:den-1"]);
-    expect(published).toHaveBeenCalledTimes(1);
-    expect(payloadOf(0)).toEqual({
+    expect(channelsOf(published)).toEqual(["messages:den-1"]);
+    expect(published).toHaveLength(1);
+    expect(payloadOf(published, 0)).toEqual({
       conversationId: "den-1",
       kind: "den.membership.changed",
       membershipAction: "dissolved",
@@ -197,17 +204,15 @@ describe("publishDenMembershipChanged", () => {
     // The membership write has already committed. A publish failure may cost a
     // peer one stale refetch; it must never turn a committed change into an
     // error the caller would retry.
-    published.mockImplementation(() => {
-      throw new Error("connection lost");
-    });
-
     await expect(
-      publishDenMembershipChanged({
-        action: "joined",
-        actorId: "owner-1",
-        conversationId: "den-1",
-        memberIds: ["owner-1"],
-      })
+      withoutRedis(() =>
+        publishDenMembershipChanged({
+          action: "joined",
+          actorId: "owner-1",
+          conversationId: "den-1",
+          memberIds: ["owner-1"],
+        })
+      )
     ).resolves.toBeUndefined();
   });
 });

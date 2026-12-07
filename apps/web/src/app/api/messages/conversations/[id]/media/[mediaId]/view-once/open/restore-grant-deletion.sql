@@ -1,0 +1,2 @@
+DROP TRIGGER test_reject_view_once_grant_delete ON message_view_once_grants;
+DROP FUNCTION test_reject_view_once_grant_delete();

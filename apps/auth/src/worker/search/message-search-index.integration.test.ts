@@ -112,7 +112,6 @@ beforeAll(async () => {
   if (
     process.env.NODE_ENV === "production" ||
     !["localhost", "127.0.0.1", "::1"].includes(database.hostname) ||
-    database.port !== "5433" ||
     database.pathname !== "/asocialmedia"
   ) {
     throw new Error(

@@ -4,6 +4,7 @@ import { Client } from "pg";
 
 import markerSql from "../../docker/prisma-marker.sql" with { type: "text" };
 import convertedCheckpointHashes from "../../packages/db/prisma/legacy-checkpoints/rc26-hashes.json" with { type: "json" };
+import legacyMarkerSql from "./prisma-legacy-marker.sql" with { type: "text" };
 
 export const LEGACY_PRISMA_CHECKPOINT =
   "5250d26200dc4cdf6845809e9519810e8c329a6c3dc48725e0f1d897034551f0";
@@ -17,9 +18,6 @@ checkpointConversions.set(
   LEGACY_PRISMA_CHECKPOINT,
   CANONICAL_PRISMA_CHECKPOINT
 );
-
-const legacyMarkerSql =
-  'SELECT core_hash AS "storageHash" FROM prisma_contract.marker WHERE space = $1';
 
 export async function readPrismaCheckpoint(
   query: () => Promise<{ rows: { storageHash: string }[] }>

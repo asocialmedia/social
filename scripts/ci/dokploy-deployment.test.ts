@@ -1,5 +1,5 @@
-import { describe, expect, jest, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { afterAll, beforeAll, describe, expect, jest, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -9,13 +9,54 @@ const repositoryRoot = path.resolve(import.meta.dir, "../..");
 const fakeToken = "dokploy-test-token";
 const previousDeployment = [{ deploymentId: "previous", status: "done" }];
 
-// Each fixture invokes several shell and Bun processes on Windows.
-jest.setTimeout(15_000);
+// Allow curl to exercise its configured retries against the HTTPS fixture.
+jest.setTimeout(20_000);
+
+let fixtureDirectory: string;
+
+beforeAll(async () => {
+  fixtureDirectory = await mkdtemp(path.join(tmpdir(), "asm-dokploy-tls-"));
+  const certificate = Bun.spawn(
+    [
+      "openssl",
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=127.0.0.1",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+      "-keyout",
+      path.join(fixtureDirectory, "key.pem"),
+      "-out",
+      path.join(fixtureDirectory, "cert.pem"),
+    ],
+    { stderr: "pipe", stdout: "ignore" }
+  );
+  const [status, stderr] = await Promise.all([
+    certificate.exited,
+    new Response(certificate.stderr).text(),
+  ]);
+  if (status !== 0)
+    throw new Error(`Could not create fixture certificate: ${stderr}`);
+  await writeFile(path.join(fixtureDirectory, "sleep"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+});
+
+afterAll(async () => {
+  if (fixtureDirectory)
+    await rm(fixtureDirectory, { force: true, recursive: true });
+});
 
 interface ResponseFixture {
   body: unknown;
   status: number;
-  transportStatus?: number;
+  headers?: HeadersInit;
 }
 
 function prismaTaskResponses(
@@ -51,43 +92,48 @@ async function runDeployment(
     checkOnly?: boolean;
     env?: Record<string, string>;
     script?: string;
+    refuseConnection?: boolean;
   } = {}
 ) {
-  const directory = await mkdtemp(path.join(tmpdir(), "asm-dokploy-ci-"));
+  const certificate = path.join(fixtureDirectory, "cert.pem");
+  const pending = [...responses];
+  const calls: {
+    body: string;
+    method: string;
+    path: string;
+    token: string | null;
+  }[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    tls: {
+      cert: Bun.file(certificate),
+      key: Bun.file(path.join(fixtureDirectory, "key.pem")),
+    },
+    async fetch(request) {
+      const url = new URL(request.url);
+      calls.push({
+        body: await request.text(),
+        method: request.method,
+        path: url.pathname + url.search,
+        token: request.headers.get("x-api-key"),
+      });
+      const response = pending.shift();
+      if (!response)
+        return new Response("Unexpected fixture request", { status: 422 });
+      return Response.json(response.body, {
+        headers: response.headers,
+        status: response.status,
+      });
+    },
+  });
+  const origin = server.url.origin;
+  const basePath = options.script?.includes("protocols")
+    ? "/us-east/api"
+    : "/api/";
+  const baseUrl = options.env?.DOKPLOY_API_URL === "" ? "" : origin + basePath;
+  if (options.refuseConnection) await server.stop(true);
   try {
-    const queue = path.join(directory, "responses.json");
-    const requests = path.join(directory, "requests.jsonl");
-    await writeFile(queue, JSON.stringify(responses));
-    await writeFile(requests, "");
-    await writeFile(
-      path.join(directory, "curl"),
-      `#!/usr/bin/env bun
-const args = process.argv.slice(2);
-const queue = process.env.DOKPLOY_TEST_QUEUE;
-const responses = await Bun.file(queue).json();
-const response = responses.shift();
-if (!response) process.exit(99);
-await Bun.write(queue, JSON.stringify(responses));
-const requests = process.env.DOKPLOY_TEST_REQUESTS;
-await Bun.write(requests, await Bun.file(requests).text() + JSON.stringify(args) + "\\n");
-const output = args[args.indexOf("--output") + 1];
-await Bun.write(output, JSON.stringify(response.body));
-process.stdout.write(String(response.status));
-process.exit(response.transportStatus ?? 0);
-`,
-      { mode: 0o755 }
-    );
-    await writeFile(path.join(directory, "sleep"), "#!/bin/sh\nexit 0\n", {
-      mode: 0o755,
-    });
-    const bashEnvironment = path.join(directory, "bash-env");
-    const bashDirectory = directory
-      .replaceAll("\\", "/")
-      .replace(
-        /^(?<drive>[A-Za-z]):/u,
-        (_match, drive: string) => `/${drive.toLowerCase()}`
-      );
-    await writeFile(bashEnvironment, `export PATH="${bashDirectory}:$PATH"\n`);
     const child = Bun.spawn(
       [
         await bashCommand(),
@@ -98,18 +144,14 @@ process.exit(response.transportStatus ?? 0);
         cwd: repositoryRoot,
         env: {
           ...process.env,
-          ...(process.platform === "win32"
-            ? { BASH_ENV: bashEnvironment }
-            : {}),
+          CURL_CA_BUNDLE: certificate,
           DOKPLOY_API_TOKEN: fakeToken,
-          DOKPLOY_API_URL: "https://dokploy.example.test/api/",
           DOKPLOY_APP_ID: "web-app",
           DOKPLOY_PRISMA_APP_ID: "prisma-app",
-          DOKPLOY_TEST_QUEUE: queue,
-          DOKPLOY_TEST_REQUESTS: requests,
           GITHUB_SHA: "test-revision",
-          PATH: `${directory}${path.delimiter}${process.env.PATH ?? ""}`,
+          PATH: `${fixtureDirectory}${path.delimiter}${process.env.PATH ?? ""}`,
           ...options.env,
+          DOKPLOY_API_URL: baseUrl,
         },
         stderr: "pipe",
         stdout: "pipe",
@@ -120,14 +162,9 @@ process.exit(response.transportStatus ?? 0);
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
     ]);
-    const calls: string[][] = (await readFile(requests, "utf8"))
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line: string) => JSON.parse(line));
     return { calls, exitCode, stderr, stdout };
   } finally {
-    await rm(directory, { force: true, recursive: true });
+    await server.stop(true);
   }
 }
 
@@ -155,15 +192,12 @@ describe("Dokploy deployment authentication", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("no deployment triggered");
     expect(result.calls).toHaveLength(1);
-    const [request] = result.calls;
-    expect(request).toContain(
-      "https://dokploy.example.test/api/deployment.all?applicationId=prisma-app"
-    );
-    expect(request).toContain(`x-api-key: ${fakeToken}`);
-    expect(request).toContain("--proto");
-    expect(request).toContain("=https");
-    expect(request).not.toContain("-L");
-    expect(request).not.toContain("POST");
+    expect(result.calls[0]).toEqual({
+      body: "",
+      method: "GET",
+      path: "/api/deployment.all?applicationId=prisma-app",
+      token: fakeToken,
+    });
   });
 
   test("read-only preflight accepts an application with no prior deployments", async () => {
@@ -184,25 +218,41 @@ describe("Dokploy deployment authentication", () => {
     expect(result.calls).toHaveLength(1);
   });
 
-  test.each([302, 503])(
-    "rejects HTTP %s without treating its body as deployment data",
-    async (status) => {
-      const result = await runDeployment([
-        { body: previousDeployment, status },
-      ]);
-      expect(result.exitCode).not.toBe(0);
-      expect(result.stderr).toContain(`HTTP ${status}`);
-      expect(result.calls).toHaveLength(1);
-    }
-  );
-
-  test("rejects transport failures even if curl produces a body", async () => {
+  test("rejects a redirect and does not forward credentials", async () => {
     const result = await runDeployment([
-      { body: previousDeployment, status: 0, transportStatus: 7 },
+      {
+        body: previousDeployment,
+        status: 302,
+        headers: { Location: "/unexpected" },
+      },
     ]);
     expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toContain("curl exit 7");
+    expect(result.stderr).toContain("HTTP 302");
     expect(result.calls).toHaveLength(1);
+  });
+
+  test("rejects connection refusals", async () => {
+    const result = await runDeployment([], { refuseConnection: true });
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain("curl exit 7");
+    expect(result.calls).toHaveLength(0);
+  });
+
+  test("blocks the Prisma deploy when Dokploy cannot provide a baseline", async () => {
+    const result = await runDeployment(
+      Array.from({ length: 4 }, () => ({ body: {}, status: 502 }))
+    );
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain("HTTP 502");
+    expect(result.stderr).toContain(
+      "Failed to fetch the current deployment list"
+    );
+    expect(result.calls.map(({ method }) => method)).toEqual([
+      "GET",
+      "GET",
+      "GET",
+      "GET",
+    ]);
   });
 
   test("does not accept a previous successful deployment as the new sync", async () => {
@@ -220,7 +270,7 @@ describe("Dokploy deployment authentication", () => {
       "deployment new-sync completed successfully"
     );
     expect(
-      result.calls.filter((request) => request.includes("POST"))
+      result.calls.filter((request) => request.method === "POST")
     ).toHaveLength(1);
   }, 15_000);
 
@@ -312,7 +362,7 @@ describe("Dokploy deployment authentication", () => {
       );
       expect(
         result.calls.filter((request) =>
-          request.some((value) => value.includes("/api/deployment.all"))
+          request.path.startsWith("/api/deployment.all")
         )
       ).toHaveLength(3);
     },
@@ -383,8 +433,8 @@ describe("Dokploy deployment authentication", () => {
     );
     expect(result.exitCode).toBe(0);
     expect(result.calls).toHaveLength(2);
-    expect(result.calls[0]).toContain("applicationId=classifier-app");
-    expect(result.calls[1]).toContain(
+    expect(result.calls[0]?.path).toContain("applicationId=classifier-app");
+    expect(result.calls[1]?.body).toBe(
       JSON.stringify({ applicationId: "classifier-app" })
     );
   });
@@ -408,7 +458,6 @@ describe("Dokploy deployment authentication", () => {
   const regionalOptions = {
     env: {
       DOKPLOY_API_TOKEN: "us-east-token",
-      DOKPLOY_API_URL: "https://us-east.example.test/api",
       DOKPLOY_APP_ID: protocolsApplication.applicationId,
     },
     script: "scripts/ci/deploy-protocols-region.sh",
@@ -425,16 +474,11 @@ describe("Dokploy deployment authentication", () => {
     expect(result.exitCode).toBe(0);
     expect(result.calls).toHaveLength(2);
     for (const request of result.calls) {
-      expect(request).toContain("x-api-key: us-east-token");
-      expect(request).not.toContain(`x-api-key: ${fakeToken}`);
-      expect(
-        request.some((value) =>
-          value.startsWith("https://us-east.example.test/api/")
-        )
-      ).toBe(true);
+      expect(request.token).toBe("us-east-token");
+      expect(request.path).toStartWith("/us-east/api/");
     }
-    expect(result.calls[0]).toContain("applicationId=us-east-protocols");
-    expect(result.calls[1]).toContain(
+    expect(result.calls[0]?.path).toContain("applicationId=us-east-protocols");
+    expect(result.calls[1]?.body).toBe(
       JSON.stringify({ applicationId: "us-east-protocols" })
     );
     expect(result.stdout).not.toContain("us-east-token");
@@ -447,7 +491,7 @@ describe("Dokploy deployment authentication", () => {
     );
     expect(result.exitCode).toBe(0);
     expect(result.calls).toHaveLength(1);
-    expect(result.calls[0]).not.toContain("POST");
+    expect(result.calls[0]?.method).toBe("GET");
   });
 
   for (const variable of [
@@ -478,7 +522,7 @@ describe("Dokploy deployment authentication", () => {
       );
       expect(result.exitCode).not.toBe(0);
       expect(result.calls).toHaveLength(1);
-      expect(result.calls[0]).not.toContain("POST");
+      expect(result.calls[0]?.method).toBe("GET");
     });
   }
 
@@ -492,7 +536,7 @@ describe("Dokploy deployment authentication", () => {
     expect(result.stderr).toContain("HTTP 401");
   });
 
-  test("release workflows authenticate before building Prisma images", async () => {
+  test("builds the Prisma image before contacting Dokploy for rollout", async () => {
     const workflow = await Bun.file(
       path.join(repositoryRoot, ".github/workflows/ci.yml")
     ).text();
@@ -500,14 +544,13 @@ describe("Dokploy deployment authentication", () => {
       workflow
         .split("\n  prisma-sync:")[1]
         ?.split("\n  build-mobile-apk:")[0] ?? "";
-    const preflight = prismaJob.indexOf(
-      "run: bash scripts/ci/prisma-sync-deploy.sh --check"
+    const build = prismaJob.indexOf("- name: Build and push Prisma sync image");
+    const deploy = prismaJob.indexOf(
+      "run: bash scripts/ci/prisma-sync-deploy.sh\n"
     );
-    expect(preflight).toBeGreaterThan(-1);
-    expect(prismaJob.indexOf("- name: Set up QEMU")).toBeGreaterThan(preflight);
-    expect(
-      prismaJob.indexOf("- name: Build and push Prisma sync image")
-    ).toBeGreaterThan(preflight);
+    expect(build).toBeGreaterThan(-1);
+    expect(deploy).toBeGreaterThan(build);
+    expect(prismaJob).not.toContain("prisma-sync-deploy.sh --check");
     const manualJob =
       workflow
         .split("\n  dokploy-preflight:")[1]

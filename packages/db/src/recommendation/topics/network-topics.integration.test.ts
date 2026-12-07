@@ -1,15 +1,28 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 
-import * as realRedis from "../../redis";
+import prisma, { closePrisma } from "../../prisma";
+import { redis } from "../../redis";
+import { SHARED_TOPIC_GRAPH_PREFIX } from "./shared-topic-graph";
 
-const saved = new Map<string, string>();
+const redisKeys = new Set(
+  [
+    "Arbitrary root",
+    "First child",
+    "Uncached branch",
+    "Legacy anime",
+    "Shared hydrated scope",
+  ].map(
+    (topic) =>
+      `rec:topic-taxonomy:v4:browse:${createHash("sha256").update(topic.toLowerCase()).digest("hex")}`
+  )
+);
 const related = new Map<string, string[]>([
   ["Arbitrary root", ["First child", "Second child"]],
   ["First child", ["Nested subject"]],
 ]);
 let requests = 0;
-let cacheReads = 0;
+
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request) => {
@@ -32,32 +45,23 @@ globalThis.fetch = Object.assign(
   },
   { preconnect: originalFetch.preconnect }
 );
-mock.module("../../redis", () => ({
-  ...realRedis,
-  redis: {
-    ...realRedis.redis,
-    get: (key: string) => {
-      cacheReads += 1;
-      return Promise.resolve(saved.get(key) ?? null);
-    },
-    set: (key: string, value: string) => {
-      saved.set(key, value);
-      return Promise.resolve("OK");
-    },
-    zrevrange: () =>
-      Promise.resolve([
-        "rec:topic-graph:v1:neighbors:Live%20Bluesky%20subject",
-      ]),
-  },
-}));
-mock.module("../../messages/infrastructure/raw-sql", () => ({
-  rawExecute: () => Promise.resolve({ count: 0, rows: [] }),
-  rawQuery: () => Promise.resolve({ rows: [{ topic: "Local ASM subject" }] }),
-}));
+async function cacheReads() {
+  const stats = await redis.info("commandstats");
+  return Number(
+    /cmdstat_get:calls=(?<calls>\d+)/u.exec(stats)?.groups?.calls ?? 0
+  );
+}
+
 const { knowledgeTopicPage, networkTopicCatalog, networkTopicScope } =
   await import("./network-topics");
-afterAll(() => {
+afterAll(async () => {
   globalThis.fetch = originalFetch;
+  try {
+    await redis.del(...redisKeys);
+  } finally {
+    redis.disconnect();
+    await closePrisma();
+  }
 });
 
 test("a cold feed has exact interests and never triggers provider reads", async () => {
@@ -102,7 +106,8 @@ test("legacy cached categories cannot bypass the current provider filter", async
     partial: false,
     relatedTerms: ["anime and manga redirects"],
   });
-  saved.set(oldKey, legacy);
+  redisKeys.add(oldKey);
+  await redis.set(oldKey, legacy, "EX", 60);
   const before = requests;
   const page = await knowledgeTopicPage({ parent: root });
   expect(requests - before).toBe(3);
@@ -110,7 +115,7 @@ test("legacy cached categories cannot bypass the current provider filter", async
     "Anime series",
     "HTTP redirects",
   ]);
-  expect(saved.get(oldKey)).toBe(legacy);
+  expect(await redis.get(oldKey)).toBe(legacy);
   const warmRequests = requests;
   expect(await knowledgeTopicPage({ parent: root })).toEqual(page);
   expect(requests).toBe(warmRequests);
@@ -120,15 +125,48 @@ test("legacy cached categories cannot bypass the current provider filter", async
 });
 
 test("autocomplete mixes real ASM tags and observed network subjects", async () => {
-  const matches = await networkTopicCatalog("live");
-  expect(matches.some((m) => m.label === "Live Bluesky subject")).toBe(true);
-  const local = await networkTopicCatalog("local");
-  expect(local.some((m) => m.label === "Local ASM subject")).toBe(true);
+  const userId = crypto.randomUUID();
+  const postId = crypto.randomUUID();
+  const tagId = crypto.randomUUID();
+  const nodes = `${SHARED_TOPIC_GRAPH_PREFIX}nodes`;
+  const observed = `${SHARED_TOPIC_GRAPH_PREFIX}neighbors:Live%20Bluesky%20subject`;
+  try {
+    await prisma.orm.public.Users.create({
+      displayName: userId,
+      id: userId,
+      username: userId,
+    });
+    await prisma.orm.public.Posts.create({
+      content: "Topic fixture",
+      id: postId,
+      userId,
+    });
+    await prisma.orm.public.Tag.create({
+      id: tagId,
+      name: "Local ASM subject",
+    });
+    await prisma.orm.public.PostToTag.create({ a: postId, b: tagId });
+    await redis.zadd(nodes, Date.now(), observed);
+    const matches = await networkTopicCatalog("subject");
+    expect(matches).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: "Live Bluesky subject",
+          source: "observed",
+        }),
+        expect.objectContaining({ label: "Local ASM subject", source: "asm" }),
+      ])
+    );
+  } finally {
+    await redis.zrem(nodes, observed);
+    await prisma.orm.public.Tag.where({ id: tagId }).deleteAndCount();
+    await prisma.orm.public.Users.where({ id: userId }).deleteAndCount();
+  }
 });
 
 test("a thousand settings readers share one hydrated topic scope instead of rebuilding taxonomy per account", async () => {
   const before = requests;
-  const reads = cacheReads;
+  const reads = await cacheReads();
   const scopes = await Promise.all(
     Array.from({ length: 1000 }, () =>
       networkTopicScope(["Shared hydrated scope"], [], true)
@@ -136,8 +174,8 @@ test("a thousand settings readers share one hydrated topic scope instead of rebu
   );
   expect(scopes.every((scope) => scope === scopes[0])).toBe(true);
   expect(requests - before).toBe(3);
-  expect(cacheReads - reads).toBeLessThan(10);
-  const warmReads = cacheReads;
+  expect((await cacheReads()) - reads).toBeLessThan(10);
+  const warmReads = await cacheReads();
   await networkTopicScope(["Shared hydrated scope"], [], true);
-  expect(cacheReads).toBe(warmReads);
+  expect(await cacheReads()).toBe(warmReads);
 });

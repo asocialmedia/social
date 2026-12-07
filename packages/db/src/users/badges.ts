@@ -55,8 +55,12 @@ export class BadgeLimitError extends Error {
 }
 
 function isUniqueConstraintViolation(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  return code === "P2002" || code === "23505";
+  const details = error as { code?: unknown; sqlState?: unknown } | null;
+  return (
+    details?.sqlState === "23505" ||
+    details?.code === "P2002" ||
+    details?.code === "23505"
+  );
 }
 
 export function canonicalBadge(value: string): Badge | null {

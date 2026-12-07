@@ -85,15 +85,6 @@ jobs:
       max-parallel: 2
       matrix:
         shard: [1, 2]
-    env:
-      REDIS_URL: redis://127.0.0.1:6379/0
-      PROTOCOLS_TEST_REDIS_URL: redis://127.0.0.1:6379/0
-    services:
-      redis:
-        image: redis:7-alpine
-        ports: [6379:6379]
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -114,45 +105,17 @@ jobs:
           retention-days: 7
 
   integration-tests:
-    name: PostgreSQL and Redis integration tests
+    name: Container-backed integration tests
     needs: lint-types
     if: ${{ !cancelled() && needs.lint-types.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5433/asocialmedia
-      REDIS_URL: redis://127.0.0.1:6379/0
-      PROTOCOLS_TEST_REDIS_URL: redis://127.0.0.1:6379/0
-      TZ: UTC
-    services:
-      postgres:
-        image: postgres:18.3
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: asocialmedia
-        ports: [5433:5432]
-        options: >-
-          --health-cmd "pg_isready -U postgres -d asocialmedia" --health-interval 10s --health-timeout 5s --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports: [6379:6379]
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-quality
         with:
           ffmpeg: "true"
-      - name: Initialize test database extensions
-        env:
-          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
-        run: |
-          docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d asocialmedia \
-            -v ON_ERROR_STOP=1 < .github/sql/test-database.sql
-      - name: Apply database migrations
-        run: bun run --cwd packages/db prisma db migrate --db "$DATABASE_URL"
       - name: Run integration tests serially with file isolation
         run: bun run test --integration --parallel=1 --timeout=30000
 
@@ -454,14 +417,6 @@ jobs:
               prNumber: Number('${{ needs.detect-pr-merge.outputs.merge-pr-number }}'),
               hasAppChanges: '${{ needs.determine-build-matrix.outputs.has-app-changes }}',
             })
-
-      - name: Validate Dokploy credentials and Prisma application access
-        if: steps.resolve-prisma.outputs.should-run == 'true'
-        env:
-          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
-          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
-          DOKPLOY_PRISMA_APP_ID: ${{ secrets.DOKPLOY_PRISMA_APP_ID }}
-        run: bash scripts/ci/prisma-sync-deploy.sh --check
 
       - name: Print Prisma sync context
         if: steps.resolve-prisma.outputs.should-run == 'true'

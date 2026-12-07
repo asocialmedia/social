@@ -1,7 +1,7 @@
-import { connect } from "node:net";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 
+import { withIntegrationContainers } from "./test-containers";
 import { collectTestFiles, isIntegrationTestFile } from "./test-file-discovery";
 
 const ENV_FILE_NAME = ".env.test";
@@ -13,111 +13,19 @@ export function defaultTestFileWorkers(
   return Math.max(1, Math.min(8, Math.floor(cpuCount / 2)));
 }
 
-export type ServiceName = "postgres" | "redis";
-
-export interface ServiceEndpoint {
-  host: string;
-  name: ServiceName;
-  port: number;
-}
-
-const SERVICE_DEFAULT_PORTS: Record<ServiceName, number> = {
-  postgres: 5432,
-  redis: 6379,
-};
-
-// Env overrides used to resolve service endpoints (DATABASE_URL, REDIS_URL).
-// Defaults to process.env so CI-provided URLs win over .env.test.
 interface RunTestSuiteDeps {
   collectFiles?: typeof collectTestFiles;
   env?: Record<string, string | undefined>;
-  logger?: Pick<typeof console, "error" | "log">;
-  probeService?: (endpoint: ServiceEndpoint) => Promise<boolean>;
-  readEnvFile?: (filePath: string) => Promise<string | undefined>;
+  logger?: Pick<typeof console, "error">;
   recordTimings?: boolean;
   workerCount?: number;
   rootDir?: string;
+  withIntegrationContainers?: typeof withIntegrationContainers<number>;
   runProcess?: (options: {
     cmd: string[];
     cwd: string;
     env: Record<string, string | undefined>;
   }) => Promise<number>;
-}
-
-export function parseEnvFile(contents: string): Record<string, string> {
-  const parsed: Record<string, string> = {};
-
-  for (const line of contents.split("\n")) {
-    const trimmed = line.trim();
-
-    if (!trimmed || trimmed.startsWith("#")) {
-      continue;
-    }
-
-    const separatorIndex = trimmed.indexOf("=");
-
-    if (separatorIndex === -1) {
-      continue;
-    }
-
-    const key = trimmed.slice(0, separatorIndex).trim();
-    let value = trimmed.slice(separatorIndex + 1).trim();
-
-    const isQuoted =
-      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
-      (value.startsWith("'") && value.endsWith("'") && value.length >= 2);
-
-    if (isQuoted) {
-      value = value.slice(1, -1);
-    }
-
-    if (key) {
-      parsed[key] = value;
-    }
-  }
-
-  return parsed;
-}
-
-export function endpointFromUrl(
-  name: ServiceName,
-  rawUrl: string | undefined
-): ServiceEndpoint | undefined {
-  if (!rawUrl) {
-    return undefined;
-  }
-
-  try {
-    const url = new URL(rawUrl);
-    const port = url.port ? Number(url.port) : SERVICE_DEFAULT_PORTS[name];
-
-    if (!url.hostname || !Number.isFinite(port) || port <= 0) {
-      return undefined;
-    }
-
-    return { host: url.hostname, name, port };
-  } catch {
-    return undefined;
-  }
-}
-
-export function probeEndpoint(
-  endpoint: ServiceEndpoint,
-  timeoutMs = 1500
-): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = connect({ host: endpoint.host, port: endpoint.port });
-
-    const finish = (reachable: boolean) => {
-      socket.destroy();
-      resolve(reachable);
-    };
-
-    socket.setTimeout(timeoutMs);
-    socket.once("connect", () => finish(true));
-    socket.once("timeout", () => finish(false));
-    socket.once("error", () => finish(false));
-  });
 }
 
 function defaultRunProcess(options: {
@@ -137,18 +45,6 @@ function defaultRunProcess(options: {
   return proc.exited;
 }
 
-async function defaultReadEnvFile(
-  filePath: string
-): Promise<string | undefined> {
-  const file = Bun.file(filePath);
-
-  if (await file.exists()) {
-    return await file.text();
-  }
-
-  return undefined;
-}
-
 export async function runTestSuite(
   extraArgs = Bun.argv.slice(2),
   deps: RunTestSuiteDeps = {}
@@ -157,8 +53,7 @@ export async function runTestSuite(
   const logger = deps.logger ?? console;
   const collectFiles = deps.collectFiles ?? collectTestFiles;
   const runProcess = deps.runProcess ?? defaultRunProcess;
-  const probeService = deps.probeService ?? probeEndpoint;
-  const readEnvFile = deps.readEnvFile ?? defaultReadEnvFile;
+  const provision = deps.withIntegrationContainers ?? withIntegrationContainers;
   const processEnv = deps.env ?? process.env;
 
   const unitOnly = extraArgs.includes("--unit");
@@ -178,55 +73,9 @@ export async function runTestSuite(
     return 1;
   }
 
-  const envFileText = await readEnvFile(path.join(rootDir, ENV_FILE_NAME));
-  const envValues = {
-    ...parseEnvFile(envFileText ?? ""),
-    ...processEnv,
-  };
-
-  const postgresEndpoint = endpointFromUrl("postgres", envValues.DATABASE_URL);
-  const redisEndpoint = endpointFromUrl("redis", envValues.REDIS_URL);
-
-  const postgresReachable =
-    !unitOnly && postgresEndpoint
-      ? await probeService(postgresEndpoint)
-      : false;
-  const redisReachable =
-    !unitOnly && redisEndpoint ? await probeService(redisEndpoint) : false;
-
-  const servicesReachable = postgresReachable && redisReachable;
-
-  if (integrationOnly && !servicesReachable) {
-    logger.error("Integration tests require reachable PostgreSQL and Redis.");
-    return 1;
-  }
-
-  let selectedTests = allTests;
-
-  if (!(unitOnly || servicesReachable)) {
-    const unreachableNames = [
-      !postgresReachable ? "postgres" : null,
-      !redisReachable ? "redis" : null,
-    ]
-      .filter(Boolean)
-      .join(" and ");
-    logger.log(
-      `Skipping integration tests: ${unreachableNames || "required services"} unreachable (start the dev services to include them).`
-    );
-    selectedTests = allTests.filter(
-      (filePath) => !isIntegrationTestFile(filePath)
-    );
-
-    if (selectedTests.length === 0) {
-      logger.log("No test files left to run after skipping integration tests.");
-      return 0;
-    }
-  }
-
-  const hasParallelOverride = extraArgs.some(
-    (argument) =>
-      argument === "--parallel" || argument.startsWith("--parallel=")
-  );
+  const isParallelFlag = (argument: string) =>
+    argument === "--parallel" || argument.startsWith("--parallel=");
+  const hasParallelOverride = testArgs.some(isParallelFlag);
   const hasTimingsOverride = testArgs.some(
     (argument) => argument === "--timings" || argument.startsWith("--timings=")
   );
@@ -241,32 +90,49 @@ export async function runTestSuite(
       : ["--update-timings"]),
     ...testArgs,
   ];
-  const unitTests = selectedTests.filter(
-    (file) => !isIntegrationTestFile(file)
-  );
-  const integrationTests = selectedTests.filter(isIntegrationTestFile);
-  // Integration files share services; keep them serial even in the full suite.
-  const groups = [
-    { files: unitTests, workers: deps.workerCount ?? defaultTestFileWorkers() },
-    { files: integrationTests, workers: 1 },
-  ];
-  for (const { files, workers } of groups) {
+  const unitTests = !integrationOnly
+    ? allTests.filter((file) => !isIntegrationTestFile(file))
+    : [];
+  const integrationTests = unitOnly
+    ? []
+    : allTests.filter(isIntegrationTestFile);
+
+  async function runGroup(
+    files: string[],
+    workers: number,
+    infrastructureEnv: Record<string, string> = {},
+    isolate = false
+  ): Promise<number> {
+    const groupArgs = command.slice(2);
     const groupCommand = [
       ...command.slice(0, 2),
-      ...(hasParallelOverride ? [] : [`--parallel=${workers}`]),
-      ...(files === integrationTests ? ["--isolate"] : []),
-      ...command.slice(2),
+      ...(isolate || !hasParallelOverride ? [`--parallel=${workers}`] : []),
+      ...(isolate ? ["--isolate"] : []),
+      ...(isolate
+        ? groupArgs.filter(
+            (argument) =>
+              !isParallelFlag(argument) && argument !== "--no-isolate"
+          )
+        : groupArgs),
     ];
     for (const cmd of batchTestCommands(groupCommand, files)) {
       const result = await runProcess({
         cmd,
         cwd: rootDir,
-        env: { ...processEnv, NODE_ENV: "test" },
+        env: { ...processEnv, ...infrastructureEnv, NODE_ENV: "test" },
       });
       if (result !== 0) return result;
     }
+    return 0;
   }
-  return 0;
+
+  const unitResult = await runGroup(
+    unitTests,
+    deps.workerCount ?? defaultTestFileWorkers()
+  );
+  if (unitResult !== 0 || integrationTests.length === 0) return unitResult;
+
+  return provision(rootDir, (env) => runGroup(integrationTests, 1, env, true));
 }
 
 export function batchTestCommands(

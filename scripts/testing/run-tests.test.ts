@@ -6,11 +6,7 @@ import path from "node:path";
 import {
   batchTestCommands,
   defaultTestFileWorkers,
-  endpointFromUrl,
-  parseEnvFile,
-  probeEndpoint,
   runTestSuite,
-  type ServiceEndpoint,
 } from "./run-tests";
 
 test("default workers scale with CPUs while bounding memory pressure", () => {
@@ -39,93 +35,6 @@ test("large test selections stay below Windows command-line limits without losin
   }
 });
 
-describe("parseEnvFile", () => {
-  test("parses plain and quoted values and skips comments", () => {
-    const parsed = parseEnvFile(
-      [
-        "# a comment",
-        "",
-        "PLAIN=1",
-        'QUOTED="postgres://u:p@localhost:5433/db"',
-        "SINGLE='x'",
-        "NO_SEPARATOR",
-      ].join("\n")
-    );
-
-    expect(parsed).toEqual({
-      PLAIN: "1",
-      QUOTED: "postgres://u:p@localhost:5433/db",
-      SINGLE: "x",
-    });
-  });
-});
-
-describe("endpointFromUrl", () => {
-  test("extracts host and explicit port", () => {
-    expect(
-      endpointFromUrl("postgres", "postgresql://u:p@db.local:5433/app")
-    ).toEqual({ host: "db.local", name: "postgres", port: 5433 });
-  });
-
-  test("falls back to service default ports", () => {
-    expect(endpointFromUrl("redis", "redis://:pass@localhost/0")).toEqual({
-      host: "localhost",
-      name: "redis",
-      port: 6379,
-    });
-    expect(
-      endpointFromUrl("postgres", "postgresql://u:p@localhost/app")
-    ).toEqual({
-      host: "localhost",
-      name: "postgres",
-      port: 5432,
-    });
-  });
-
-  test("returns undefined for missing or invalid urls", () => {
-    expect(endpointFromUrl("redis", undefined)).toBeUndefined();
-    expect(endpointFromUrl("redis", "")).toBeUndefined();
-    expect(endpointFromUrl("redis", "not a url")).toBeUndefined();
-    expect(
-      endpointFromUrl("postgres", "postgresql://u:p@localhost:0/app")
-    ).toBeUndefined();
-  });
-});
-
-describe("probeEndpoint", () => {
-  test("succeeds against a listening port", async () => {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    const server = Bun.serve({
-      fetch: () => new Response("ok"),
-      port: 0,
-    });
-    const serverPort = server.port;
-
-    if (serverPort === undefined) {
-      throw new Error("Test server failed to allocate a port");
-    }
-
-    const reachable = await probeEndpoint(
-      { host: "127.0.0.1", name: "redis", port: serverPort },
-      1000
-    );
-    server.stop(true);
-    resolve();
-
-    await promise;
-    expect(reachable).toBe(true);
-  });
-
-  test("fails against a closed port", async () => {
-    const reachable = await probeEndpoint(
-      { host: "127.0.0.1", name: "postgres", port: 1 },
-      300
-    );
-
-    expect(reachable).toBe(false);
-  });
-});
-
 describe("runTestSuite", () => {
   let sandbox = "";
 
@@ -140,30 +49,31 @@ describe("runTestSuite", () => {
     }
   });
 
-  function makeDeps(overrides: {
-    allFiles: string[];
-    servicesReachable?: boolean;
-  }) {
+  function makeDeps(overrides: { allFiles: string[] }) {
     const invocations: {
       cmd: string[];
       cwd: string;
       env: Record<string, string | undefined>;
     }[] = [];
-    const logger = { error: mock(() => {}), log: mock(() => {}) };
+    const logger = { error: mock(() => {}) };
+    const provision = mock(
+      (_root: string, run: (env: Record<string, string>) => Promise<number>) =>
+        run({
+          DATABASE_URL:
+            "postgresql://postgres:postgres@localhost:32101/asocialmedia",
+          REDIS_URL: "redis://localhost:32102",
+          PROTOCOLS_TEST_REDIS_URL: "redis://localhost:32102",
+        })
+    );
 
     return {
       deps: {
         collectFiles: () => Promise.resolve(overrides.allFiles),
         env: {},
         logger,
-        probeService: (endpoint: ServiceEndpoint) =>
-          Promise.resolve(overrides.servicesReachable ?? true),
-        readEnvFile: () =>
-          Promise.resolve(
-            'DATABASE_URL="postgresql://u:p@db.local:5433/app"\nREDIS_URL="redis://:pass@redis.local/0"\n'
-          ),
         rootDir: sandbox,
         workerCount: 2,
+        withIntegrationContainers: provision,
         runProcess: (options: {
           cmd: string[];
           cwd: string;
@@ -175,6 +85,7 @@ describe("runTestSuite", () => {
       } satisfies Parameters<typeof runTestSuite>[1],
       invocations,
       logger,
+      provision,
     };
   }
 
@@ -194,7 +105,6 @@ describe("runTestSuite", () => {
         "apps/web/b.test.ts",
         "scripts/c.test.ts",
       ],
-      servicesReachable: true,
     });
 
     const exitCode = await runTestSuite(["--bail=1"], deps);
@@ -227,35 +137,6 @@ describe("runTestSuite", () => {
     expect(invocations[0]?.env.NODE_ENV).toBe("test");
   });
 
-  test("skips integration tests when services are unreachable", async () => {
-    const { deps, invocations, logger } = makeDeps({
-      allFiles: [
-        "apps/auth/a.integration.test.ts",
-        "apps/web/b.test.ts",
-        "scripts/c.test.ts",
-      ],
-      servicesReachable: false,
-    });
-
-    const exitCode = await runTestSuite([], deps);
-
-    expect(exitCode).toBe(0);
-    expect(logger.log).toHaveBeenCalledWith(
-      expect.stringContaining("Skipping integration tests")
-    );
-    expect(invocations.length).toBe(1);
-    expect(invocations[0]?.cmd).toEqual([
-      "bun",
-      "test",
-      "--parallel=2",
-      "--env-file=.env.test",
-      "--timings=test-timings.json",
-      "--update-timings",
-      "./apps/web/b.test.ts",
-      "./scripts/c.test.ts",
-    ]);
-  });
-
   test("stops before integration tests when a unit batch fails", async () => {
     const { deps } = makeDeps({
       allFiles: ["apps/web/a.test.ts", "packages/db/b.integration.test.ts"],
@@ -273,90 +154,27 @@ describe("runTestSuite", () => {
     );
   });
 
-  test("returns success when integration tests are the only files and services are down", async () => {
-    const { deps, invocations, logger } = makeDeps({
-      allFiles: ["apps/auth/a.integration.test.ts"],
-      servicesReachable: false,
+  test("uses disposable service endpoints only for the integration subprocess", async () => {
+    const { deps, invocations, provision } = makeDeps({
+      allFiles: ["apps/web/a.test.ts", "packages/db/b.integration.test.ts"],
     });
-
-    const exitCode = await runTestSuite([], deps);
-
-    expect(exitCode).toBe(0);
-    expect(logger.log).toHaveBeenCalledWith(
-      "No test files left to run after skipping integration tests."
-    );
-    expect(invocations.length).toBe(0);
-  });
-
-  test("skips integration tests when both service URLs are missing", async () => {
-    const { deps, invocations, logger } = makeDeps({
-      allFiles: ["apps/auth/a.integration.test.ts", "apps/web/b.test.ts"],
-      servicesReachable: true,
-    });
-
-    const exitCode = await runTestSuite([], {
-      ...deps,
-      readEnvFile: () => Promise.resolve(""),
-    });
-
-    expect(exitCode).toBe(0);
-    expect(logger.log).toHaveBeenCalledWith(
-      expect.stringContaining("postgres and redis unreachable")
-    );
-    expect(invocations.length).toBe(1);
-    expect(invocations[0]?.cmd).toEqual([
-      "bun",
-      "test",
-      "--parallel=2",
-      "--env-file=.env.test",
-      "--timings=test-timings.json",
-      "--update-timings",
-      "./apps/web/b.test.ts",
-    ]);
-  });
-
-  test("skips integration tests when exactly one service URL is missing", async () => {
-    const { deps, invocations, logger } = makeDeps({
-      allFiles: ["apps/auth/a.integration.test.ts", "apps/web/b.test.ts"],
-      servicesReachable: true,
-    });
-
-    const exitCode = await runTestSuite([], {
-      ...deps,
-      readEnvFile: () =>
-        Promise.resolve('DATABASE_URL="postgresql://u:p@db.local:5433/app"\n'),
-    });
-
-    expect(exitCode).toBe(0);
-    expect(logger.log).toHaveBeenCalledWith(
-      expect.stringContaining("redis unreachable")
-    );
-    expect(invocations.length).toBe(1);
-    expect(invocations[0]?.cmd).toEqual([
-      "bun",
-      "test",
-      "--parallel=2",
-      "--env-file=.env.test",
-      "--timings=test-timings.json",
-      "--update-timings",
-      "./apps/web/b.test.ts",
-    ]);
-  });
-
-  test("prefers process env over env file for service urls", async () => {
-    const { deps, invocations } = makeDeps({
-      allFiles: ["apps/web/b.test.ts"],
-    });
-
     await runTestSuite([], {
       ...deps,
       env: {
-        DATABASE_URL: "postgresql://u:p@ci-db.local:5433/app",
-        REDIS_URL: "redis://ci-redis.local/0",
+        DATABASE_URL: "postgresql://external.example/live",
+        REDIS_URL: "redis://external.example",
+        PROTOCOLS_TEST_REDIS_URL: "redis://external.example",
       },
     });
-
-    expect(invocations.length).toBe(1);
+    expect(provision).toHaveBeenCalledTimes(1);
+    expect(invocations[0]?.env.DATABASE_URL).toBe(
+      "postgresql://external.example/live"
+    );
+    expect(invocations[1]?.env.DATABASE_URL).toContain("localhost:32101");
+    expect(invocations[1]?.env.REDIS_URL).toBe("redis://localhost:32102");
+    expect(invocations[1]?.env.PROTOCOLS_TEST_REDIS_URL).toBe(
+      "redis://localhost:32102"
+    );
   });
 
   test("honors an explicit parallel worker override", async () => {
@@ -370,22 +188,22 @@ describe("runTestSuite", () => {
     expect(invocations[0]?.cmd).not.toContain("--parallel=2");
   });
 
-  test("unit mode selects unit scope without probing integration services or forwarding the wrapper flag", async () => {
+  test("unit mode selects unit scope without starting integration services or forwarding the wrapper flag", async () => {
     const { deps, invocations } = makeDeps({
       allFiles: ["apps/web/b.test.ts"],
     });
     const collectFiles = mock(() => Promise.resolve(["apps/web/b.test.ts"]));
-    const probeService = mock(() => Promise.resolve(true));
+    const provision = mock(deps.withIntegrationContainers);
 
     await runTestSuite(["--unit", "--parallel=2"], {
       ...deps,
       collectFiles,
-      probeService,
+      withIntegrationContainers: provision,
       env: { CUSTOM_TEST_ENV: "preserved" },
     });
 
     expect(collectFiles).toHaveBeenCalledWith("unit", sandbox);
-    expect(probeService).not.toHaveBeenCalled();
+    expect(provision).not.toHaveBeenCalled();
     expect(invocations[0]?.cmd).not.toContain("--unit");
     expect(invocations[0]?.cmd).toContain("--parallel=2");
     expect(invocations[0]?.env.CUSTOM_TEST_ENV).toBe("preserved");
@@ -439,24 +257,31 @@ describe("runTestSuite", () => {
     expect(invocations[0]?.cmd).toContain(`./${file}`);
   });
 
-  test.each(["postgres", "redis"])(
-    "integration mode fails instead of skipping when %s is unavailable",
-    async (unavailable) => {
-      const { deps, invocations, logger } = makeDeps({
-        allFiles: ["packages/db/a.integration.test.ts"],
-      });
-      const result = await runTestSuite(["--integration"], {
-        ...deps,
-        probeService: (endpoint) =>
-          Promise.resolve(endpoint.name !== unavailable),
-      });
-      expect(result).toBe(1);
-      expect(invocations).toHaveLength(0);
-      expect(logger.error).toHaveBeenCalledWith(
-        "Integration tests require reachable PostgreSQL and Redis."
-      );
-    }
-  );
+  test("keeps integration files isolated when unit worker overrides are supplied", async () => {
+    const { deps, invocations } = makeDeps({
+      allFiles: ["apps/web/a.test.ts", "packages/db/b.integration.test.ts"],
+    });
+    await runTestSuite(["--parallel=4", "--no-isolate"], deps);
+    expect(invocations[0]?.cmd).toContain("--parallel=4");
+    expect(invocations[0]?.cmd).toContain("--no-isolate");
+    expect(invocations[1]?.cmd).toContain("--parallel=1");
+    expect(invocations[1]?.cmd).toContain("--isolate");
+    expect(invocations[1]?.cmd).not.toContain("--parallel=4");
+    expect(invocations[1]?.cmd).not.toContain("--no-isolate");
+  });
+
+  test("surfaces container startup failure before running any integration test", async () => {
+    const { deps, invocations } = makeDeps({
+      allFiles: ["packages/db/a.integration.test.ts"],
+    });
+    const error = new Error("Docker socket unavailable");
+    const run = runTestSuite(["--integration"], {
+      ...deps,
+      withIntegrationContainers: () => Promise.reject(error),
+    });
+    await expect(run).rejects.toBe(error);
+    expect(invocations).toHaveLength(0);
+  });
 
   test("rejects conflicting scopes before discovering or running tests", async () => {
     const { deps, invocations } = makeDeps({

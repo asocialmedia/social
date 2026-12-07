@@ -1,29 +1,20 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
-const published = mock((_channel: string, _message: string) => 1);
-
-class FakeIoRedis {
-  status = "ready";
-  publish: typeof published = published;
-  connect = mock(() => this);
-  on = mock((_event: string, _listener: () => void) => this);
-  quit = mock(() => "OK");
-  subscribe = mock(() => 1);
-  unsubscribe = mock(() => 1);
-  duplicate = mock(() => this);
-}
-
-mock.module("ioredis", () => ({
-  default: FakeIoRedis,
-}));
-
-const {
+import {
   messageChannel,
   parseMessageEvent,
   publishMessageCreated,
   publishMessageDeleted,
   serializeMessageEvent,
-} = await import("@asm/db");
+  redis,
+} from "@asm/db";
+
+import {
+  captureRedisMessages,
+  withoutRedis,
+} from "./redis-integration-fixtures";
+
+afterAll(() => redis.disconnect());
 
 describe("message channel naming", () => {
   test("namespaces the channel per conversation", () => {
@@ -32,17 +23,15 @@ describe("message channel naming", () => {
 });
 
 describe("publishMessageCreated / publishMessageDeleted", () => {
-  beforeEach(() => {
-    published.mockClear();
-  });
-
   test("publishes a serialized event to the conversation channel", async () => {
-    await publishMessageCreated("convo-1", { id: "m1", senderId: "u1" });
+    const published = await captureRedisMessages(["messages:*"], () =>
+      publishMessageCreated("convo-1", { id: "m1", senderId: "u1" })
+    );
 
-    expect(published).toHaveBeenCalledTimes(1);
-    const [channel, payload] = published.mock.calls[0] as [string, string];
+    expect(published).toHaveLength(1);
+    const [channel, payload] = published[0] ?? [];
     expect(channel).toBe("messages:convo-1");
-    const parsed = JSON.parse(payload) as {
+    const parsed = JSON.parse(payload ?? "") as {
       conversationId: string;
       kind: string;
       message: { id: string };
@@ -53,18 +42,16 @@ describe("publishMessageCreated / publishMessageDeleted", () => {
   });
 
   test("deleted events carry the kind", async () => {
-    await publishMessageDeleted("convo-1", { id: "m1" });
-    const [, payload] = published.mock.calls.at(-1) as [string, string];
-    expect(JSON.parse(payload).kind).toBe("message.deleted");
+    const published = await captureRedisMessages(["messages:*"], () =>
+      publishMessageDeleted("convo-1", { id: "m1" })
+    );
+    const [, payload] = published[0] ?? [];
+    expect(JSON.parse(payload ?? "").kind).toBe("message.deleted");
   });
 
   test("survives redis failures without throwing", async () => {
-    published.mockImplementationOnce(() => {
-      throw new Error("connection lost");
-    });
-
     await expect(
-      publishMessageCreated("convo-1", { id: "m1" })
+      withoutRedis(() => publishMessageCreated("convo-1", { id: "m1" }))
     ).resolves.toBeUndefined();
   });
 });
