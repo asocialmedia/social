@@ -36,7 +36,9 @@ const uri = "at://did:plc:source/app.bsky.feed.post/example";
 const request = (body: unknown, extra?: HeadersInit) => {
   const headers = protocolRequestHeaders();
   headers.set("content-type", "application/json");
-  for (const [key, value] of new Headers(extra)) {headers.set(key, value);}
+  for (const [key, value] of new Headers(extra)) {
+    headers.set(key, value);
+  }
   return new Request("http://localhost/api/protocols/bluesky/likes", {
     body: JSON.stringify(body),
     headers,
