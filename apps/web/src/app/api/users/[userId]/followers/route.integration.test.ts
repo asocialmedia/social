@@ -1,11 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, prisma, redis } from "@asm/db";
+import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
 
-// Service-backed coverage for followers POST/GET/DELETE.
-// Unit keeps the weighted/tapered aura ledger math against a fake tx. This
-// file proves follow, idempotent re-follow, list, and unfollow against real
-// constraints and caches with unique users.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run followers integration tests with bun run test --integration."
@@ -22,8 +18,10 @@ mock.module("@/lib/auth/session", () => ({
 }));
 const { DELETE, GET, POST } = await import("./route");
 
-async function createUser(id: string): Promise<void> {
+async function createUser(id: string, aura = 0): Promise<void> {
   await tables.Users.create({
+    aura,
+    createdAt: toPrismaDateTime(new Date(0)),
     displayName: id,
     email: `${id}@example.test`,
     id,
@@ -39,17 +37,46 @@ beforeEach(async () => {
   viewer = `follower-${crypto.randomUUID()}`;
   fixtureViewer = viewer;
   target = `followed-${crypto.randomUUID()}`;
-  await Promise.all([createUser(viewer as string), createUser(target)]);
+  await Promise.all([createUser(fixtureViewer, 12_000), createUser(target)]);
 });
 
 afterEach(async () => {
-  await tables.Follows.where((row) =>
-    row.followerId.in([fixtureViewer])
-  ).deleteAndCount();
+  await tables.AuraLogs.where({ issuerId: fixtureViewer }).deleteAndCount();
+  await tables.Follows.where({ followerId: fixtureViewer }).deleteAndCount();
   await tables.Users.where((user) =>
     user.id.in([fixtureViewer, target])
   ).deleteAndCount();
 });
+
+async function auraBalances() {
+  const [follower, followed] = await Promise.all(
+    [fixtureViewer, target].map((id) =>
+      tables.Users.select("aura").where({ id }).first()
+    )
+  );
+  return [follower?.aura, followed?.aura];
+}
+
+function ledger() {
+  return tables.AuraLogs.where({ issuerId: fixtureViewer })
+    .select("_type", "amount", "commentId", "postId", "targetUserId", "userId")
+    .orderBy((entry) => entry._type.asc())
+    .all();
+}
+
+function follow(followedId = target) {
+  return POST(
+    new Request("http://localhost/follow", { method: "POST" }),
+    context(followedId)
+  );
+}
+
+function unfollow() {
+  return DELETE(
+    new Request("http://localhost/unfollow", { method: "DELETE" }),
+    context(target)
+  );
+}
 
 afterAll(async () => {
   redis.disconnect();
@@ -66,29 +93,105 @@ test("requires authentication for writes", async () => {
 });
 
 test("follow is idempotent and unfollow removes it", async () => {
-  viewer = viewer as string;
-  const first = await POST(
-    new Request("http://localhost/follow", { method: "POST" }),
-    context(target)
-  );
+  const first = await follow();
   expect(first.status).toBe(200);
-  const second = await POST(
-    new Request("http://localhost/follow", { method: "POST" }),
-    context(target)
-  );
+  const storedFollow = await tables.Follows.where({
+    followerId: fixtureViewer,
+    followingId: target,
+  }).first();
+  expect(storedFollow).toMatchObject({ gainedAura: 10, givenAura: 1 });
+  expect(await auraBalances()).toEqual([12_001, 10]);
+  const awardLedger = await ledger();
+  expect(awardLedger).toEqual([
+    {
+      _type: "FOLLOW_GAINED",
+      amount: 10,
+      commentId: null,
+      postId: null,
+      targetUserId: target,
+      userId: target,
+    },
+    {
+      _type: "FOLLOW_GIVEN",
+      amount: 1,
+      commentId: null,
+      postId: null,
+      targetUserId: fixtureViewer,
+      userId: fixtureViewer,
+    },
+  ]);
+  const second = await follow();
   expect(second.status).toBe(200);
+  expect(await auraBalances()).toEqual([12_001, 10]);
+  expect(await ledger()).toEqual(awardLedger);
   const listed = await GET(
     new Request("http://localhost/followers"),
     context(target)
   );
   expect(listed.status).toBe(200);
-  const removed = await DELETE(
-    new Request("http://localhost/unfollow", { method: "DELETE" }),
-    context(target)
-  );
+  expect(await listed.json()).toMatchObject({
+    followers: 1,
+    isFollowedByUser: true,
+  });
+  const removed = await unfollow();
   expect(removed.status).toBe(200);
   const stored = await tables.Follows.where({
-    followerId: viewer as string,
+    followerId: fixtureViewer,
   }).all();
   expect(stored).toHaveLength(0);
 });
+
+test("self-follow cannot create an edge or issue aura", async () => {
+  const response = await follow(fixtureViewer);
+  expect(response.status).toBe(400);
+  expect(
+    await tables.Follows.where({ followerId: fixtureViewer }).all()
+  ).toEqual([]);
+  expect(await ledger()).toEqual([]);
+});
+
+test.each([4, 0])(
+  "unfollow reverses exactly the stored aura amounts when the gain was %s",
+  async (storedGain) => {
+    const storedStipend = storedGain > 0 ? 1 : 0;
+    await tables.Users.where({ id: target }).update({ aura: 5 });
+    await tables.Follows.create({
+      followerId: fixtureViewer,
+      followingId: target,
+      gainedAura: storedGain,
+      givenAura: storedStipend,
+    });
+    const response = await unfollow();
+    expect(response.status).toBe(200);
+    expect(
+      await tables.Follows.where({ followerId: fixtureViewer }).all()
+    ).toEqual([]);
+    expect(await auraBalances()).toEqual([
+      12_000 - storedStipend,
+      5 - storedGain,
+    ]);
+    const reversed = await ledger();
+    if (storedGain === 0) {
+      expect(reversed).toEqual([]);
+    } else {
+      expect(reversed).toEqual([
+        {
+          _type: "FOLLOW_GAINED",
+          amount: -storedGain,
+          commentId: null,
+          postId: null,
+          targetUserId: target,
+          userId: target,
+        },
+        {
+          _type: "FOLLOW_GIVEN",
+          amount: -storedStipend,
+          commentId: null,
+          postId: null,
+          targetUserId: fixtureViewer,
+          userId: fixtureViewer,
+        },
+      ]);
+    }
+  }
+);
