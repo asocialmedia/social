@@ -15,6 +15,7 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 const tables = prisma.orm.public;
 let viewer: string | null;
 
+mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));

@@ -14,6 +14,7 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 
 const tables = prisma.orm.public;
 let viewer: string | null;
+let fixtureViewer: string;
 let author: string;
 let postId: string;
 
@@ -33,6 +34,7 @@ async function createUser(id: string): Promise<void> {
 
 beforeEach(async () => {
   viewer = `foryou-${crypto.randomUUID()}`;
+  fixtureViewer = viewer;
   author = `foryou-author-${crypto.randomUUID()}`;
   await Promise.all([createUser(viewer as string), createUser(author)]);
   await tables.Follows.create({
@@ -49,10 +51,10 @@ beforeEach(async () => {
 afterEach(async () => {
   await tables.Posts.where({ id: postId }).deleteAndCount();
   await tables.Follows.where((row) =>
-    row.followerId.in([viewer as string])
+    row.followerId.in([fixtureViewer])
   ).deleteAndCount();
   await tables.Users.where((user) =>
-    user.id.in([viewer as string, author])
+    user.id.in([fixtureViewer, author])
   ).deleteAndCount();
 });
 
@@ -61,10 +63,10 @@ afterAll(async () => {
   await closePrisma();
 });
 
-test("requires an authenticated viewer", async () => {
+test("serves a public feed for a guest", async () => {
   viewer = null;
   const response = await GET(new Request("http://localhost/api/posts/for-you"));
-  expect(response.status).toBe(401);
+  expect(response.status).toBe(200);
 });
 
 test("returns followed posts via real storage", async () => {

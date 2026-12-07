@@ -14,6 +14,7 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 
 const tables = prisma.orm.public;
 let viewer: string | null;
+let fixtureViewer: string;
 let target: string;
 
 mock.module("@/lib/auth/session", () => ({
@@ -36,16 +37,17 @@ function context(userId: string) {
 
 beforeEach(async () => {
   viewer = `follower-${crypto.randomUUID()}`;
+  fixtureViewer = viewer;
   target = `followed-${crypto.randomUUID()}`;
   await Promise.all([createUser(viewer as string), createUser(target)]);
 });
 
 afterEach(async () => {
   await tables.Follows.where((row) =>
-    row.followerId.in([viewer as string])
+    row.followerId.in([fixtureViewer])
   ).deleteAndCount();
   await tables.Users.where((user) =>
-    user.id.in([viewer as string, target])
+    user.id.in([fixtureViewer, target])
   ).deleteAndCount();
 });
 

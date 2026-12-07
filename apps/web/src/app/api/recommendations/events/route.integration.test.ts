@@ -14,6 +14,7 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 
 const tables = prisma.orm.public;
 let viewer: string | null;
+let fixtureViewer: string;
 let postId: string;
 const bucket = "recommendation-events";
 const rateKey = (id: string) => {
@@ -47,21 +48,20 @@ function call(body: unknown) {
 
 beforeEach(async () => {
   viewer = `events-${crypto.randomUUID()}`;
+  fixtureViewer = viewer;
   await createUser(viewer);
   const post = await tables.Posts.create({ content: "Ranked", userId: viewer });
   postId = post.id;
 });
 
 afterEach(async () => {
-  if (viewer) {
-    await redis.del(rateKey(viewer));
-  }
+  await redis.del(rateKey(fixtureViewer));
   await tables.RecommendationEvents.where((row) =>
-    row.userId.in([viewer as string])
+    row.userId.in([fixtureViewer])
   ).deleteAndCount();
   await tables.Posts.where({ id: postId }).deleteAndCount();
   await tables.Users.where((user) =>
-    user.id.in([viewer as string])
+    user.id.in([fixtureViewer])
   ).deleteAndCount();
 });
 

@@ -5,6 +5,7 @@ import {
   getMessageSearchCountRequestStatus,
   prisma,
   requestMessageSearchCount,
+  toPrismaDateTime,
 } from "@asm/db";
 
 // Service-backed coverage for the search-count worker.
@@ -45,6 +46,11 @@ beforeEach(async () => {
   ({ id: conversationId } = await tables.MessageConversations.create({
     pairKey: `${owner}:${owner}-peer`,
   }));
+  await tables.MessageSearchCoverage.create({
+    backfillCompletedAt: toPrismaDateTime(new Date()),
+    completedChangeSeq: 0,
+    conversationId,
+  });
   await tables.MessageConversationMembers.create({
     conversationId,
     userId: owner,
@@ -58,6 +64,7 @@ afterEach(async () => {
     ).deleteAndCount();
     requestIds.length = 0;
   }
+  await tables.MessageSearchCoverage.where({ conversationId }).deleteAndCount();
   await tables.MessageConversations.where({
     id: conversationId,
   }).deleteAndCount();

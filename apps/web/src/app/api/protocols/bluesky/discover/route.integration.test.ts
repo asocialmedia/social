@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, prisma, redis } from "@asm/db";
+import { closePrisma, redis } from "@asm/db";
 
 // Service-backed coverage for the Bluesky discover route.
 // Unit keeps ranking, filtering, deadline, and lock/watch contracts against
@@ -12,14 +12,47 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
   );
 }
 
+const locale = "en-NZ";
 let viewer: string | null;
+const upstream = mock(() =>
+  Promise.reject(new Error("Unexpected upstream fetch"))
+);
+const stamp = new Date().toISOString();
+const cachedPost = {
+  author: {
+    displayName: "Cached author",
+    handle: "cached.test",
+    id: "did:plc:cached",
+    labels: [],
+    source: "bluesky",
+    upstreamCounts: {},
+    url: "https://bsky.app/profile/cached.test",
+  },
+  createdAt: stamp,
+  id: "at://did:plc:cached/app.bsky.feed.post/seeded",
+  indexedAt: stamp,
+  labels: [],
+  languages: ["en"],
+  media: [],
+  revision: "cache-revision",
+  segments: [{ text: "A Redis fixture" }],
+  source: "bluesky",
+  text: "A Redis fixture",
+  upstreamCounts: { likes: 15, quotes: 0, replies: 0, reposts: 0 },
+  url: "https://bsky.app/profile/cached.test/post/seeded",
+};
 const cacheKeys = new Set<string>();
 
+mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, after: () => {} }));
+const protocolService = await import("@/lib/protocols/service");
 mock.module("@/lib/protocols/service", () => ({
-  readBlueskyDiscovery: () => Promise.resolve({ cursor: null, items: [] }),
+  ...protocolService,
+  readBlueskyDiscovery: upstream,
   readBlueskyPosts: () => Promise.resolve([]),
 }));
 const { GET } = await import("./route");
@@ -40,10 +73,11 @@ afterEach(async () => {
 afterAll(async () => {
   redis.disconnect();
   await closePrisma();
-  void prisma;
 });
 
-function call(query = "mode=latest&locale=en"): Response | Promise<Response> {
+function call(
+  query = `mode=latest&locale=${locale}`
+): Response | Promise<Response> {
   return GET(
     new Request(`http://localhost/api/protocols/bluesky/discover?${query}`)
   );
@@ -57,11 +91,16 @@ test("rejects invalid locale and content before touching services", async () => 
 });
 
 test("serves a seeded Redis head without calling upstream", async () => {
-  const key = discoveryCacheKey("latest", "en", []);
+  const key = discoveryCacheKey("latest", locale, []);
   cacheKeys.add(key);
-  await saveDiscoveryHead(key, { cursor: null, items: [], partial: false });
+  await saveDiscoveryHead(key, {
+    cursor: null,
+    items: [cachedPost],
+    partial: false,
+  });
   const response = await call();
   expect(response.status).toBe(200);
   const body = (await response.json()) as { items: unknown[] };
-  expect(body.items).toEqual([]);
+  expect(body.items).toEqual([expect.objectContaining({ id: cachedPost.id })]);
+  expect(upstream).not.toHaveBeenCalled();
 });

@@ -18,6 +18,7 @@ const originalFetch = globalThis.fetch;
 
 let viewer: string | null = null;
 
+mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));

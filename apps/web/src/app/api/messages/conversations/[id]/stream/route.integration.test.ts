@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
+  toPrismaDateTime,
   closePrisma,
   consumeRateLimitSliding,
   messageChannel,
@@ -125,7 +126,7 @@ test("stops delivering once the member is removed, and says so", async () => {
     await tables.MessageConversationMembers.where({
       conversationId,
       userId: member,
-    }).update({ leftAt: new Date() });
+    }).update({ leftAt: toPrismaDateTime(new Date()) });
     await redis.publish(
       messageChannel(conversationId),
       serializeMessageEvent({

@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
-import { seedVerifiedMessageEpochFixture } from "@asm/db/src/messages/testing/epoch-readability-fixture";
 
+import { seedVerifiedMessageEpochFixture } from "@/lib/messages/test-support/epoch-readability-fixture";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 import { MAX_BATCH_RESPONSE_BYTES } from "./route";

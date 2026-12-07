@@ -1,6 +1,13 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, consumeRateLimit, keys, prisma, redis } from "@asm/db";
+import {
+  toPrismaDateTime,
+  closePrisma,
+  consumeRateLimit,
+  keys,
+  prisma,
+  redis,
+} from "@asm/db";
 
 import { createMessageSearchCountToken } from "@/lib/messages/search-count-token";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
@@ -61,7 +68,7 @@ beforeEach(async () => {
     userId: viewer as string,
   });
   await tables.MessageSearchCoverage.create({
-    backfillCompletedAt: new Date(),
+    backfillCompletedAt: toPrismaDateTime(new Date()),
     completedChangeSeq: 0,
     conversationId,
     rowsTraversed: 0,

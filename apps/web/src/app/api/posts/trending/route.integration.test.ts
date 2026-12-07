@@ -41,6 +41,11 @@ beforeEach(async () => {
     userId: author,
   });
   postId = post.id;
+  await tables.Comments.create({
+    content: "A reaction",
+    postId,
+    userId: author,
+  });
 });
 
 afterEach(async () => {

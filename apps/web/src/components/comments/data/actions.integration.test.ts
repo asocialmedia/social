@@ -14,6 +14,7 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 
 const tables = prisma.orm.public;
 let viewer: string | null;
+let fixtureViewer: string;
 let author: string;
 let postId: string;
 
@@ -33,6 +34,7 @@ async function createUser(id: string): Promise<void> {
 
 beforeEach(async () => {
   viewer = `comment-actor-${crypto.randomUUID()}`;
+  fixtureViewer = viewer;
   author = `comment-post-author-${crypto.randomUUID()}`;
   await Promise.all([createUser(viewer as string), createUser(author)]);
   const post = await tables.Posts.create({
@@ -50,7 +52,7 @@ afterEach(async () => {
   }
   await tables.Posts.where({ id: postId }).deleteAndCount();
   await tables.Users.where((user) =>
-    user.id.in([viewer as string, author])
+    user.id.in([fixtureViewer, author])
   ).deleteAndCount();
 });
 

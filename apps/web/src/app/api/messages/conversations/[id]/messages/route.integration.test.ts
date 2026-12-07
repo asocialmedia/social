@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
+  toPrismaDateTime,
   closePrisma,
   consumeRateLimitSliding,
   prisma,
@@ -130,7 +131,7 @@ test("does not accrue unread for a muted or departed peer", async () => {
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: peer,
-  }).update({ mutedAt: new Date() });
+  }).update({ mutedAt: toPrismaDateTime(new Date()) });
   const response = await validSend();
   expect(response.status).toBe(201);
   expect(await unreadMessageCache.get(peer)).toBeNull();

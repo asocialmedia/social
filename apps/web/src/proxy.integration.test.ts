@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { consumeRateLimit, redis } from "@asm/db";
 import { NextRequest } from "next/server";
@@ -16,14 +16,10 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 
 const runId = crypto.randomUUID().slice(0, 8);
 function ip(tag: string): string {
-  return `198.51.100.${Math.floor(Math.random() * 200) + 10}-${runId}-${tag}`;
+  return `2001:db8:${runId.slice(0, 4)}:${runId.slice(4)}::${tag === "saturated" ? "1" : "2"}`;
 }
 
 const used: { bucket: string; identifier: string }[] = [];
-
-mock.module("@/lib/mobile/install-token", () => ({
-  issueInstallToken: () => Promise.resolve("stub-install-token"),
-}));
 
 const { proxy } = await import("./proxy");
 
@@ -81,6 +77,7 @@ test("a saturated IP receives a shaped 429 from the real counter", async () => {
     makeRequest("http://localhost:3000/api/tags", {
       "cf-connecting-ip": client,
       host: "localhost:3000",
+      "sec-fetch-site": "same-origin",
     })
   );
   expect(response.status).toBe(429);

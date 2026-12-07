@@ -19,6 +19,7 @@ let postId: string;
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));
+mock.module("next/cache", () => ({ revalidateTag: () => {} }));
 const { deletePost } = await import("./actions");
 
 async function createUser(id: string): Promise<void> {

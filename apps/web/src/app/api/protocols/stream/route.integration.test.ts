@@ -80,7 +80,7 @@ test("aborting releases the stream", async () => {
     })
   );
   const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-  await Bun.sleep(200);
+  await reader.read();
   controller.abort();
   const { done } = await reader.read();
   expect(done).toBe(true);

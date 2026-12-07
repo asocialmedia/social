@@ -14,6 +14,7 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 
 const tables = prisma.orm.public;
 let viewer: string | null;
+let fixtureViewer: string;
 let author: string;
 let postId: string;
 
@@ -33,19 +34,32 @@ async function createUser(id: string): Promise<void> {
 
 beforeEach(async () => {
   viewer = `gusts-${crypto.randomUUID()}`;
+  fixtureViewer = viewer;
   author = `gusts-author-${crypto.randomUUID()}`;
   await Promise.all([createUser(viewer as string), createUser(author)]);
-  const post = await tables.Posts.create({ content: "A gust", userId: author });
+  const post = await tables.Posts.create({
+    content: "A gust",
+    isGust: true,
+    userId: author,
+  });
   postId = post.id;
+  await tables.PostMedia.create({
+    _type: "VIDEO",
+    mimeType: "video/mp4",
+    postId,
+    status: "READY",
+    url: "/fixtures/gust.mp4",
+    userId: post.userId,
+  });
 });
 
 afterEach(async () => {
   await tables.Posts.where({ id: postId }).deleteAndCount();
   await tables.Follows.where((row) =>
-    row.followerId.in([viewer as string])
+    row.followerId.in([fixtureViewer])
   ).deleteAndCount();
   await tables.Users.where((user) =>
-    user.id.in([viewer as string, author])
+    user.id.in([fixtureViewer, author])
   ).deleteAndCount();
 });
 

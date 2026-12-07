@@ -1,6 +1,12 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { consumeRateLimit, closePrisma, prisma, redis } from "@asm/db";
+import {
+  toPrismaDateTime,
+  consumeRateLimit,
+  closePrisma,
+  prisma,
+  redis,
+} from "@asm/db";
 
 import {
   DEN_JOIN_PREVIEW_RATE_LIMIT,
@@ -56,7 +62,7 @@ beforeEach(async () => {
     _type: "DEN",
     inviteCode: linkCode,
     inviteDurationDays: 7,
-    inviteExpiresAt: new Date("2027-01-10T00:00:00.000Z"),
+    inviteExpiresAt: toPrismaDateTime(new Date("2027-01-10T00:00:00.000Z")),
     name: "Game night",
     ownerId: owner,
   }));
