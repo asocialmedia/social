@@ -8,9 +8,6 @@ import {
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 
-// Service-backed coverage for public Bluesky discovery.
-// Unit keeps the snapshot-validation matrix against a stubbed query. This file
-// proves the same filter against stored ExternalPosts rows with real reads.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run bluesky discovery integration tests with bun run test --integration."
@@ -53,17 +50,13 @@ function post(id: string, overrides: Partial<ExternalPost> = {}): ExternalPost {
 }
 
 afterEach(async () => {
-  for (const id of externalIds.splice(0)) {
-    // oxlint-disable-next-line no-await-in-loop -- cleanup is sequential by design
-    await tables.ExternalPosts.where({ id })
-      .delete()
-      .catch(() => null);
-  }
+  const ids = externalIds.splice(0);
   if (userId) {
-    await tables.Users.where({ id: userId })
-      .delete()
-      .catch(() => null);
+    await tables.Users.where({ id: userId }).delete();
     userId = "";
+  }
+  if (ids.length > 0) {
+    await tables.ExternalPosts.where((row) => row.id.in(ids)).delete();
   }
 });
 
@@ -72,7 +65,7 @@ afterAll(async () => {
   await closePrisma();
 });
 
-test("keeps readable retained snapshots and drops restricted ones", async () => {
+test("keeps readable retained snapshots and rejects restricted or invalid stored rows", async () => {
   userId = `discovery-${runId}-${crypto.randomUUID().slice(0, 4)}`;
   await tables.Users.create({
     displayName: userId,
@@ -80,23 +73,47 @@ test("keeps readable retained snapshots and drops restricted ones", async () => 
     id: userId,
     username: userId,
   });
-  const goodUri = `at://did:plc:example/app.bsky.feed.post/good${runId}`;
-  const badUri = `at://did:plc:example/app.bsky.feed.post/bad${runId}`;
-  const good = post(goodUri);
-  const bad = post(badUri, { labels: ["!no-unauthenticated"] });
-  for (const snapshot of [good, bad]) {
-    // oxlint-disable-next-line no-await-in-loop -- seeding is sequential by design
-    const id = await upsertExternalPostSnapshot(snapshot);
-    externalIds.push(id);
-    // oxlint-disable-next-line no-await-in-loop -- seeding is sequential by design
-    await tables.ExternalEngagements.create({
-      amplified: true,
-      externalPostId: id,
-      userId,
-    });
-  }
+  const makeUri = (tag: string) =>
+    `at://did:plc:example/app.bsky.feed.post/${tag}${runId}`;
+  const good = post(makeUri("good"));
+  const excluded = [
+    { ...post(makeUri("restricted")), labels: ["!no-unauthenticated"] },
+    {
+      ...post(makeUri("author")),
+      author: { ...good.author, labels: ["!takedown"] },
+    },
+    { ...post(makeUri("quote")), quote: { ...good, labels: ["!hide"] } },
+    { ...post(makeUri("text")), text: "An adults-only 18+ conversation." },
+    { ...post(makeUri("label")), labels: ["porn"] },
+  ];
+  const malformed = post(makeUri("malformed"));
+  const wrongUri = post(makeUri("wrong-uri"));
+  await Promise.all(
+    [good, ...excluded, malformed, wrongUri].map(async (snapshot) => {
+      const id = await upsertExternalPostSnapshot(snapshot);
+      externalIds.push(id);
+      await tables.ExternalEngagements.create({
+        amplified: true,
+        externalPostId: id,
+        userId,
+      });
+      if (snapshot === malformed) {
+        await tables.ExternalPosts.where({ id }).update({
+          snapshot: { text: "Incomplete source" },
+        });
+      }
+      if (snapshot === wrongUri) {
+        await tables.ExternalPosts.where({ id }).update({
+          snapshot: { ...wrongUri, id: makeUri("mismatch") },
+        });
+      }
+    })
+  );
   const result = await getPublicBlueskyDiscovery();
   const ids = result.map((item) => item.id);
-  expect(ids).toContain(goodUri);
-  expect(ids).not.toContain(badUri);
+  expect(result).toContainEqual(good);
+  for (const snapshot of [...excluded, malformed, wrongUri]) {
+    expect(ids).not.toContain(snapshot.id);
+  }
+  expect(ids).not.toContain(makeUri("mismatch"));
 });

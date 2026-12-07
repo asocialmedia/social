@@ -2,10 +2,6 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { closePrisma, prisma } from "@asm/db";
 
-// Service-backed coverage for getUserData.
-// Unit keeps the privacy gate and Bluesky flag mapping against stubs. This
-// file proves the totals and flags against stored users, follows, posts, and
-// linked accounts.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run use-user-data integration tests with bun run test --integration."
@@ -90,4 +86,5 @@ test("reports Bluesky OAuth connection from the linked account", async () => {
   });
   const connected = await getUserData(owner);
   expect(connected?.blueskyOAuthConnected).toBe(true);
+  expect(connected).not.toHaveProperty("idToken");
 });
