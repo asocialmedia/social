@@ -4,10 +4,11 @@ import {
   closePrisma,
   getMessageSearchCountRequestStatus,
   prisma,
+  rawExecute,
+  rawQuery,
   requestMessageSearchCount,
   toPrismaDateTime,
 } from "@asm/db";
-import { Client } from "pg";
 
 import { processMessageSearchCount } from "./message-search-count";
 import type { MessageSearchWorkerMetricEvent } from "./message-search-metrics";
@@ -134,14 +135,12 @@ test("skips stale and duplicate queue deliveries", async () => {
 test("releases the durable lease when PostgreSQL cancels the count", async () => {
   const id = await requestExactCount();
   const worker = observeWorker();
-  const blocker = new Client({ connectionString: process.env.DATABASE_URL });
-  await blocker.connect();
-
-  try {
-    await blocker.query("BEGIN");
-    await blocker.query(
-      "LOCK TABLE public.message_search_terms IN ACCESS EXCLUSIVE MODE NOWAIT"
-    );
+  const [lock, cancel] = await Promise.all([
+    Bun.file(`${import.meta.dir}/fixtures/lock-search-terms.sql`).text(),
+    Bun.file(`${import.meta.dir}/fixtures/cancel-blocked-count.sql`).text(),
+  ]);
+  const blockedCount = await prisma.transaction(async (blocker) => {
+    await rawExecute(lock, [], blocker);
     const outcome = (async () => {
       try {
         await worker.run(id);
@@ -150,35 +149,29 @@ test("releases the durable lease when PostgreSQL cancels the count", async () =>
         return { error };
       }
     })();
-    try {
-      const deadline = Date.now() + 5000;
-      let cancelled = false;
-      while (!cancelled && Date.now() < deadline) {
-        // oxlint-disable-next-line no-await-in-loop -- wait until this lock blocks the count query
-        const { rows } = await blocker.query<{ cancelled: boolean }>(`
-          SELECT pg_cancel_backend(waiting.pid) AS cancelled
-          FROM pg_locks AS waiting
-          WHERE waiting.relation = 'public.message_search_terms'::regclass
-            AND NOT waiting.granted
-            AND pg_backend_pid() = ANY(pg_blocking_pids(waiting.pid))
-        `);
-        cancelled = rows.some((row) => row.cancelled);
-        if (!cancelled) {
-          // oxlint-disable-next-line no-await-in-loop -- avoid a busy poll
-          await Bun.sleep(20);
-        }
+    const deadline = Date.now() + 5000;
+    let cancelled = false;
+    while (!cancelled && Date.now() < deadline) {
+      // oxlint-disable-next-line no-await-in-loop -- wait until this lock blocks the count query
+      const { rows } = await rawQuery<{ cancelled: boolean }>(
+        cancel,
+        [],
+        { cancelled: "pg/bool@1" },
+        blocker
+      );
+      cancelled = rows.some((row) => row.cancelled);
+      if (!cancelled) {
+        // oxlint-disable-next-line no-await-in-loop -- avoid a busy poll
+        await Bun.sleep(20);
       }
-      expect(cancelled).toBe(true);
-    } finally {
-      await blocker.query("ROLLBACK");
-      const { error } = await outcome;
-      expect(error).toMatchObject({
-        message: expect.stringContaining("canceling statement"),
-      });
     }
-  } finally {
-    await blocker.end();
-  }
+    expect(cancelled).toBe(true);
+    return { outcome };
+  });
+  const { error } = await blockedCount.outcome;
+  expect(error).toMatchObject({
+    message: expect.stringContaining("canceling statement"),
+  });
 
   expect(worker.errors).toEqual([
     [{ requestId: id }, "DM search count processing failed"],

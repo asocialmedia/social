@@ -1,0 +1,1 @@
+LOCK TABLE public.message_search_terms IN ACCESS EXCLUSIVE MODE NOWAIT
