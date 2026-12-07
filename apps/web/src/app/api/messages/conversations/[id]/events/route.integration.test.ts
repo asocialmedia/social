@@ -11,7 +11,8 @@ let owner: string;
 let reader: string;
 let outsider: string;
 let conversationId: string;
-const day = (value: number) => toPrismaDateTime(new Date(Date.UTC(2026, 0, value)));
+const day = (value: number) =>
+  toPrismaDateTime(new Date(Date.UTC(2026, 0, value)));
 
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
@@ -19,22 +20,33 @@ mock.module("@/lib/auth/session", () => ({
 const { GET } = await import("./route");
 
 beforeEach(async () => {
-  [owner, reader, outsider] = await Promise.all([users.create(), users.create(), users.create()]);
+  [owner, reader, outsider] = await Promise.all([
+    users.create(),
+    users.create(),
+    users.create(),
+  ]);
   viewer = reader;
-  ({ id: conversationId } = await tables.MessageConversations.create({ _type: "DEN", ownerId: owner }));
+  ({ id: conversationId } = await tables.MessageConversations.create({
+    _type: "DEN",
+    ownerId: owner,
+  }));
   await tables.MessageConversationMembers.createAll([
     { conversationId, role: "OWNER", userId: owner },
     { conversationId, role: "MEMBER", userId: reader },
   ]);
 });
 afterEach(async () => {
-  await tables.MessageConversations.where({ id: conversationId }).deleteAndCount();
+  await tables.MessageConversations.where({
+    id: conversationId,
+  }).deleteAndCount();
   await users.clean();
 });
 afterAll(closePrisma);
 
 const fetchEvents = (id = conversationId) =>
-  GET(new Request("http://localhost/api/messages/events"), { params: Promise.resolve({ id }) });
+  GET(new Request("http://localhost/api/messages/events"), {
+    params: Promise.resolve({ id }),
+  });
 
 test("requires a session and conversation membership", async () => {
   viewer = null;
@@ -45,14 +57,19 @@ test("requires a session and conversation membership", async () => {
 });
 
 test("DMs return an empty membership log", async () => {
-  await tables.MessageConversations.where({ id: conversationId }).update({ _type: "DM" });
+  await tables.MessageConversations.where({ id: conversationId }).update({
+    _type: "DM",
+  });
   const response = await fetchEvents();
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ events: [] });
 });
 
 test("a departed member sees only persisted events through their own departure, with ISO dates", async () => {
-  await tables.MessageConversationMembers.where({ conversationId, userId: reader }).update({ leftAt: day(3) });
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: reader,
+  }).update({ leftAt: day(3) });
   await tables.MessageConversationMembershipEvents.createAll([
     { action: "CREATED", actorId: owner, conversationId, createdAt: day(1) },
     { action: "JOINED", actorId: reader, conversationId, createdAt: day(2) },
@@ -63,9 +80,18 @@ test("a departed member sees only persisted events through their own departure, 
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
     events: [
-      expect.objectContaining({ action: "CREATED", createdAt: "2026-01-01T00:00:00.000Z" }),
-      expect.objectContaining({ action: "JOINED", createdAt: "2026-01-02T00:00:00.000Z" }),
-      expect.objectContaining({ action: "LEFT", createdAt: "2026-01-03T00:00:00.000Z" }),
+      expect.objectContaining({
+        action: "CREATED",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+      expect.objectContaining({
+        action: "JOINED",
+        createdAt: "2026-01-02T00:00:00.000Z",
+      }),
+      expect.objectContaining({
+        action: "LEFT",
+        createdAt: "2026-01-03T00:00:00.000Z",
+      }),
     ],
   });
   viewer = owner;
