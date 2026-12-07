@@ -86,14 +86,18 @@ async function authorize() {
   const start = await post(issue);
   const launch = (await start.json()) as { url: string };
   const ticket = new URL(launch.url).searchParams.get("ticket");
-  if (!ticket) {throw new Error("Expected a Redis launch ticket");}
+  if (!ticket) {
+    throw new Error("Expected a Redis launch ticket");
+  }
   const ticketKey = nativeTicketKey(ticket);
   keys.add(ticketKey);
   expect(await redis.ttl(ticketKey)).toBeGreaterThan(0);
   expect(await responseStatus(GET(new Request(launch.url)))).toBe(303);
   expect(await redis.get(ticketKey)).toBeNull();
   const nonce = jar.get(NATIVE_BLUESKY_COOKIE);
-  if (!nonce) {throw new Error("Expected a browser nonce");}
+  if (!nonce) {
+    throw new Error("Expected a browser nonce");
+  }
   const flowKey = nativeFlowKey(nonce);
   keys.add(flowKey);
   expect(await redis.ttl(flowKey)).toBeGreaterThan(0);
@@ -105,7 +109,9 @@ async function authorize() {
   expect(callback?.status).toBe(303);
   const returned = new URL(callback?.headers.get("location") ?? "");
   const code = returned.searchParams.get("code");
-  if (!code) {throw new Error("Expected a Redis authorization result");}
+  if (!code) {
+    throw new Error("Expected a Redis authorization result");
+  }
   keys.add(nativeResultKey(code));
   expect(await redis.get(flowKey)).toBeNull();
   expect(await redis.ttl(nativeResultKey(code))).toBeGreaterThan(0);
@@ -119,7 +125,9 @@ beforeEach(async () => {
 afterEach(() => users.clean());
 afterAll(async () => {
   try {
-    if (keys.size) {await redis.del(...keys);}
+    if (keys.size) {
+      await redis.del(...keys);
+    }
   } finally {
     redis.disconnect();
     await closePrisma();
