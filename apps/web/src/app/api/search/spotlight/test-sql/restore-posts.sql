@@ -1,0 +1,1 @@
+ALTER TABLE public.asm_test_spotlight_posts_unavailable RENAME TO posts

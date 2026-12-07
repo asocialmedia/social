@@ -1,14 +1,28 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+
+import { consumeRateLimit, redis } from "@asm/db";
 
 let signedIn = true;
-let allowed = true;
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error("Run this test through bun run test --integration.");
+}
+let viewer: string;
+const limit = 12;
+const bucket = "feed-delivery-metrics";
+
+afterAll(() => redis.disconnect());
+
+async function spendBudget() {
+  const options = { bucket, identifier: viewer, limit, windowSeconds: 60 };
+  const claims = await Promise.all(
+    Array.from({ length: limit }, () => consumeRateLimit(options))
+  );
+  expect(claims.every(({ allowed }) => allowed)).toBe(true);
+}
 const report = mock();
-mock.module("@asm/db", () => ({
-  consumeRateLimit: () => Promise.resolve({ allowed, retryAfterSeconds: 10 }),
-}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () =>
-    Promise.resolve(signedIn ? { user: { id: "reader" } } : null),
+    Promise.resolve(signedIn ? { user: { id: viewer } } : null),
 }));
 mock.module("@/lib/recommendations/feed-authority", () => ({
   reportFeedMix: report,
@@ -30,7 +44,7 @@ const request = (body: unknown = valid, headers?: HeadersInit) =>
 
 beforeEach(() => {
   signedIn = true;
-  allowed = true;
+  viewer = crypto.randomUUID();
   report.mockClear();
 });
 
@@ -56,7 +70,7 @@ test("rejects cross-site, anonymous, and excessive telemetry", async () => {
   const anonymous = await POST(request());
   expect(anonymous.status).toBe(401);
   signedIn = true;
-  allowed = false;
+  await spendBudget();
   const limited = await POST(request());
   expect(limited.status).toBe(429);
   expect(report).not.toHaveBeenCalled();

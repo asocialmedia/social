@@ -1,21 +1,34 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+
+import { consumeRateLimit, redis } from "@asm/db";
 
 import type { LinkEmbed } from "@/lib/link-embeds/shared";
 
-let allowed = true;
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error("Run this test through bun run test --integration.");
+}
+let viewer: string;
+const limit = 60;
+const bucket = "link-preview-user";
+
+afterAll(() => redis.disconnect());
+
+async function spendBudget() {
+  const options = { bucket, identifier: viewer, limit, windowSeconds: 60 };
+  const claims = await Promise.all(
+    Array.from({ length: limit }, () => consumeRateLimit(options))
+  );
+  expect(claims.every(({ allowed }) => allowed)).toBe(true);
+}
 let embed: LinkEmbed | null = null;
 const resolve = mock(() => Promise.resolve(embed));
-mock.module("@asm/db", () => ({
-  consumeRateLimit: () => Promise.resolve({ allowed }),
-  getClientIpFromHeaders: () => "test-reader",
-}));
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => Promise.resolve({ user: { id: "viewer" } }),
+  getSessionFromApi: () => Promise.resolve({ user: { id: viewer } }),
 }));
 mock.module("@/lib/link-embeds/server", () => ({ resolveLinkEmbed: resolve }));
 const { GET } = await import("./route");
 beforeEach(() => {
-  allowed = true;
+  viewer = crypto.randomUUID();
   embed = null;
   resolve.mockClear();
 });
@@ -42,7 +55,7 @@ test("invalid input is still rejected before resolving", async () => {
 });
 
 test("rate limits still reject requests", async () => {
-  allowed = false;
+  await spendBudget();
   const response = await GET(
     new Request(
       "https://asocialmedia.cc/api/link-preview?url=https://example.com"
