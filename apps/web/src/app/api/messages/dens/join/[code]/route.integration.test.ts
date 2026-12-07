@@ -62,7 +62,9 @@ beforeEach(async () => {
     _type: "DEN",
     inviteCode: linkCode,
     inviteDurationDays: 7,
-    inviteExpiresAt: toPrismaDateTime(new Date("2027-01-10T00:00:00.000Z")),
+    inviteExpiresAt: toPrismaDateTime(
+      new Date(Date.now() + 7 * 24 * 60 * 60_000)
+    ),
     name: "Game night",
     ownerId: owner,
   }));
