@@ -1,0 +1,1 @@
+ALTER TABLE public.comments DROP CONSTRAINT asm_test_reject_comment_delete
