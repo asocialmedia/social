@@ -230,3 +230,66 @@ test("429s a saturated join budget from real Redis without writing", async () =>
   }).first();
   expect(member).toBeNull();
 });
+
+test("short codes hide the den from guests and join a signed-in reader", async () => {
+  const code = crypto.randomUUID().slice(0, 6).toUpperCase();
+  await tables.MessageConversations.where({ id: denId }).update({
+    inviteShortCode: code,
+    inviteShortCodeExpiresAt: toPrismaDateTime(new Date(Date.now() + 60_000)),
+  });
+  viewer = null;
+  const guest = await previewRequest(code.toLowerCase());
+  const unknown = await previewRequest("ZZZZZZ");
+  expect(guest.status).toBe(404);
+  expect(await guest.text()).toBe(await unknown.text());
+  viewer = newcomer;
+  const identified = await previewRequest(code);
+  expect(identified.status).toBe(200);
+  const joined = await joinRequest(code);
+  expect(joined.status).toBe(201);
+});
+
+test("a retired code has a limited preview and cannot create membership", async () => {
+  const retired = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  await tables.MessageConversationInviteCodes.create({
+    code: retired,
+    conversationId: denId,
+    retiredAt: toPrismaDateTime(new Date()),
+  });
+  viewer = newcomer;
+  const preview = await previewRequest(retired);
+  expect(preview.status).toBe(200);
+  const detail = await preview.json();
+  expect(detail).toMatchObject({
+    den: { id: denId, ownerId: owner },
+    expired: true,
+    isMember: false,
+  });
+  expect(detail.den).not.toHaveProperty("avatarMediaId");
+  const denied = await joinRequest(retired);
+  const unknown = await joinRequest("zzzzzzzzzzzz");
+  expect(denied.status).toBe(404);
+  expect(await denied.text()).toBe(await unknown.text());
+});
+
+test("the live preview reports a stored ban only for the restricted account", async () => {
+  await tables.MessageDenBans.create({
+    bannedById: owner,
+    conversationId: denId,
+    userId: newcomer,
+  });
+  viewer = newcomer;
+  const banned = await previewRequest();
+  expect(await banned.json()).toMatchObject({
+    isBanned: true,
+    isMember: false,
+  });
+  const denied = await joinRequest();
+  expect(denied.status).toBe(403);
+  viewer = owner;
+  const inside = await previewRequest();
+  expect(await inside.json()).toMatchObject({
+    isBanned: false,
+    isMember: true,
+  });
+});

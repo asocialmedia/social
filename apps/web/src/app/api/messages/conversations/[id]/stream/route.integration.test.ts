@@ -182,3 +182,70 @@ test("is metered on its own bucket from the per-user activity stream", () => {
     DEN_ACTIVITY_STREAM_RATE_LIMIT.bucket
   );
 });
+
+test("ignores malformed frames and the viewer's own typing and read echoes", async () => {
+  const { delivered, reader } = await openStream();
+  try {
+    await waitForFrame(delivered, "event: connected");
+    const channel = messageChannel(conversationId);
+    await redis
+      .pipeline()
+      .publish(channel, "invalid JSON")
+      .publish(
+        channel,
+        JSON.stringify({
+          conversationId: "foreign-conversation",
+          kind: "den.membership.changed",
+          membershipAction: "member_removed",
+          userId: owner,
+        })
+      )
+      .publish(
+        channel,
+        JSON.stringify({ kind: "typing.started", userId: member })
+      )
+      .publish(
+        channel,
+        JSON.stringify({
+          conversationId,
+          kind: "conversation.read",
+          readAt: new Date().toISOString(),
+          userId: member,
+        })
+      )
+      .publish(
+        channel,
+        serializeMessageEvent({
+          conversationId,
+          kind: "den.membership.changed",
+          membershipAction: "member_added",
+          userId: member,
+        })
+      )
+      .publish(
+        channel,
+        serializeMessageEvent({
+          conversationId,
+          kind: "message.created",
+          message: { ciphertext: "after-check", id: "survivor" },
+        })
+      )
+      .exec();
+    await waitForFrame(delivered, "after-check");
+    expect(delivered()).toContain("den.membership.changed");
+    expect(delivered()).not.toContain("event: membership-ended");
+    expect(delivered()).not.toContain("typing.started");
+    expect(delivered()).not.toContain("conversation.read");
+  } finally {
+    await reader.cancel();
+  }
+});
+
+async function waitForFrame(delivered: () => string, frame: string) {
+  const deadline = Date.now() + 2000;
+  while (!delivered().includes(frame) && Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- wait for pub/sub delivery
+    await Bun.sleep(10);
+  }
+  expect(delivered()).toContain(frame);
+}

@@ -1,6 +1,12 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, consumeRateLimitSliding, prisma, redis } from "@asm/db";
+import {
+  closePrisma,
+  consumeRateLimitSliding,
+  prisma,
+  redis,
+  toPrismaDateTime,
+} from "@asm/db";
 
 import {
   DEN_MESSAGE_DELETE_RATE_LIMIT,
@@ -163,4 +169,50 @@ test("429s a saturated delete budget and spends a separate bucket from edits", a
   const denied = await remove();
   expect(denied.status).toBe(429);
   expect(editRule.bucket).not.toBe(deleteRule.bucket);
+});
+
+test("invalid, oversized, expired and deleted edits keep the original ciphertext", async () => {
+  const missing = await patch(
+    { ciphertext: "c", iv: "iv" },
+    crypto.randomUUID()
+  );
+  expect(missing.status).toBe(404);
+  const invalid = await patch({ ciphertext: "", iv: "iv" });
+  expect(invalid.status).toBe(400);
+  const oversized = await patch({
+    ciphertext: "x".repeat(2_000_000),
+    iv: "iv",
+  });
+  expect(oversized.status).toBe(413);
+  await tables.Messages.where({ id: messageId }).update({
+    createdAt: toPrismaDateTime(new Date(0)),
+  });
+  const expired = await patch({ ciphertext: "c", iv: "iv" });
+  expect(expired.status).toBe(409);
+  await tables.Messages.where({ id: messageId }).update({
+    createdAt: toPrismaDateTime(new Date()),
+    deletedAt: toPrismaDateTime(new Date()),
+  });
+  const deleted = await patch({ ciphertext: "c", iv: "iv" });
+  expect(deleted.status).toBe(409);
+  expect(await tables.Messages.where({ id: messageId }).first()).toMatchObject({
+    ciphertext: "original",
+    revision: 1,
+  });
+});
+
+test("a blocked DM cannot be deleted but the same pair can delete in a den", async () => {
+  const owner = viewer as string;
+  await tables.Blocks.create({ blockedId: owner, blockerId: peer });
+  const blocked = await remove();
+  expect(blocked.status).toBe(403);
+  expect(await tables.Messages.where({ id: messageId }).first()).toMatchObject({
+    deletedAt: null,
+  });
+  await tables.MessageConversations.where({ id: conversationId }).update({
+    _type: "DEN",
+    ownerId: owner,
+  });
+  const removed = await remove();
+  expect(removed.status).toBe(200);
 });

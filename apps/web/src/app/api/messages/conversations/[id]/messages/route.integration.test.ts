@@ -154,3 +154,69 @@ test("429s a saturated burst budget before reading the conversation", async () =
 test("the burst and sustained send budgets are separate buckets", () => {
   expect(burst.bucket).not.toBe(sustained.bucket);
 });
+
+test("a stored block prevents sending and a committed send advances the durable unread counter", async () => {
+  const sender = viewer as string;
+  await tables.Blocks.create({ blockedId: sender, blockerId: peer });
+  const denied = await validSend();
+  expect(denied.status).toBe(403);
+  expect(await tables.Messages.where({ conversationId }).all()).toEqual([]);
+  await tables.Blocks.where({
+    blockedId: sender,
+    blockerId: peer,
+  }).deleteAndCount();
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: peer,
+  }).update({ unreadCount: 0 });
+  const accepted = await validSend();
+  expect(accepted.status).toBe(201);
+  expect(
+    await tables.MessageConversationMembers.where({
+      conversationId,
+      userId: peer,
+    }).first()
+  ).toMatchObject({ unreadCount: 1 });
+});
+
+test("history pages seek by timestamp and return disjoint message IDs", async () => {
+  const now = Date.now();
+  const messages = await tables.Messages.createAll(
+    Array.from({ length: 5 }, (_, index) => ({
+      ciphertext: `entry-${index}`,
+      conversationId,
+      createdAt: toPrismaDateTime(new Date(now - index * 1000)),
+      iv: "message-iv",
+      ratchetIndex: index,
+      senderId: peer,
+    }))
+  );
+  const read = (query: string) =>
+    GET(
+      new Request(
+        `http://localhost/api/messages/conversations/${conversationId}/messages?${query}`
+      ),
+      { params: Promise.resolve({ id: conversationId }) }
+    );
+  const first = await read("limit=2");
+  expect(first.status).toBe(200);
+  const { messages: page, previousCursor } = await first.json();
+  expect(previousCursor).toBeString();
+  expect(page.map(({ id }: { id: string }) => id).toSorted()).toEqual(
+    messages
+      .slice(0, 2)
+      .map(({ id }) => id)
+      .toSorted()
+  );
+  const older = await read(
+    `limit=2&cursor=${encodeURIComponent(previousCursor)}`
+  );
+  expect(older.status).toBe(200);
+  const { messages: next } = await older.json();
+  expect(next.map(({ id }: { id: string }) => id).toSorted()).toEqual(
+    messages
+      .slice(2, 4)
+      .map(({ id }) => id)
+      .toSorted()
+  );
+});

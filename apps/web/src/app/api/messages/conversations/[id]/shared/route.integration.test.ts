@@ -1,13 +1,22 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, consumeRateLimit, prisma, redis } from "@asm/db";
+import {
+  closePrisma,
+  consumeRateLimit,
+  fromPrismaDateTime,
+  prisma,
+  redis,
+  toPrismaDateTime,
+} from "@asm/db";
 
+import {
+  clearSearchIndex,
+  seedSearchIndex,
+} from "@/lib/messages/test-support/search-index-fixture";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 // Service-backed coverage for GET shared references.
-// Unit keeps the cursor, window, stint, and coverage-settled contracts against
-// doubles. This file proves auth, validation, the real fixed-window budget, and
-// an empty-index 200 against stored rows.
+// Verify cursor scope, membership windows, coverage, and Redis budgets.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run shared references integration tests with bun run test --integration."
@@ -33,6 +42,9 @@ mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));
 const { GET } = await import("./route");
+
+const messageIds = (items: { messageId: string }[]) =>
+  items.map(({ messageId }) => messageId);
 
 function call(query = "?kind=media&limit=1") {
   return GET(
@@ -61,6 +73,7 @@ afterEach(async () => {
   if (viewer) {
     await redis.del(rateKey(viewer));
   }
+  await clearSearchIndex(conversationId);
   await tables.MessageConversations.where({
     id: conversationId,
   }).deleteAndCount();
@@ -138,4 +151,209 @@ test("429s a saturated account from real Redis", async () => {
   }
   const response = await call();
   expect(response.status).toBe(429);
+});
+
+async function seedReferences(count: number) {
+  const sender = await users.create();
+  const messages = await seedSearchIndex(
+    conversationId,
+    viewer as string,
+    sender,
+    count
+  );
+  await tables.MessageSearchReferences.createAll(
+    messages.map(({ id, createdAt }) => ({
+      conversationId,
+      createdAt,
+      kind: "media",
+      mediaKind: "image",
+      messageId: id,
+      ordinal: 0,
+      revision: 1,
+    }))
+  );
+  return { messages, sender };
+}
+
+test("pages stored references and binds the cursor to the account and roster", async () => {
+  const account = viewer as string;
+  const { messages, sender } = await seedReferences(3);
+  const firstResponse = await call();
+  expect(firstResponse.status).toBe(200);
+  const { items, nextCursor, snapshotSequence, coverageComplete } =
+    await firstResponse.json();
+  expect(coverageComplete).toBe(true);
+  expect(items).toMatchObject([
+    { mediaKind: "image", messageId: messages[0]?.id },
+  ]);
+  expect(nextCursor).toBeString();
+
+  const firstMessage = messages.at(0);
+  if (!firstMessage) {
+    throw new Error("Missing first message");
+  }
+  const newMessage = await tables.Messages.create({
+    ciphertext: "late insert",
+    conversationId,
+    createdAt: toPrismaDateTime(
+      new Date(fromPrismaDateTime(firstMessage.createdAt).getTime() - 500)
+    ),
+    creationSequence: 4,
+    iv: "message-iv",
+    keyEpoch: 1,
+    ratchetIndex: 4,
+    revision: 1,
+    senderId: sender,
+  });
+  await tables.MessageSearchReferences.create({
+    conversationId,
+    createdAt: newMessage.createdAt,
+    kind: "media",
+    mediaKind: "image",
+    messageId: newMessage.id,
+    ordinal: 0,
+    revision: 1,
+  });
+  await tables.MessageConversations.where({ id: conversationId }).update({
+    changeSeq: 4,
+  });
+  const following = await call(
+    `?kind=media&limit=1&cursor=${encodeURIComponent(nextCursor)}`
+  );
+  expect(following.status).toBe(200);
+  expect(await following.json()).toMatchObject({
+    items: [{ messageId: messages[1]?.id }],
+    snapshotSequence,
+  });
+  viewer = sender;
+  const other = await call(
+    `?kind=media&limit=1&cursor=${encodeURIComponent(nextCursor)}`
+  );
+  expect(other.status).toBe(400);
+  viewer = account;
+  await tables.MessageConversations.where({ id: conversationId }).update({
+    membershipSeq: 1,
+  });
+  const stale = await call(
+    `?kind=media&limit=1&cursor=${encodeURIComponent(nextCursor)}`
+  );
+  expect(stale.status).toBe(400);
+});
+
+test("shared coverage distinguishes a completed backfill from readable references", async () => {
+  const account = viewer as string;
+  await seedSearchIndex(conversationId, account, await users.create(), 1);
+  await tables.MessageSearchCoverage.where({ conversationId }).update({
+    hasUnreadableMessages: true,
+  });
+  const response = await call();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    coverageComplete: false,
+    coverageSettled: true,
+  });
+  await tables.MessageSearchCoverage.where({ conversationId }).update({
+    hasUnreadableMessages: false,
+    unrecoverableEpochs: 1,
+  });
+  const missingKey = await call();
+  expect(await missingKey.json()).toMatchObject({
+    coverageComplete: false,
+    coverageSettled: true,
+  });
+  process.env.MESSAGE_SEARCH_BACKFILL_ENABLED = "0";
+  await tables.MessageSearchCoverage.where({ conversationId }).update({
+    backfillCompletedAt: null,
+  });
+  const paused = await call();
+  expect(await paused.json()).toMatchObject({
+    coverageComplete: false,
+    coveragePaused: true,
+    coverageSettled: false,
+  });
+});
+
+test("an unverified persisted viewer epoch keeps reference coverage pending", async () => {
+  await seedReferences(1);
+  await tables.MessageSearchEpochReadability.where({
+    conversationId,
+    userId: viewer as string,
+  }).deleteAndCount();
+  const response = await call();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    coverageComplete: false,
+    coverageSettled: false,
+    items: [],
+  });
+});
+
+test("finds a stored window around an anchor and continues in both directions", async () => {
+  const { messages } = await seedReferences(9);
+  const anchor = messages.at(4);
+  if (!anchor) {
+    throw new Error("Missing shared reference anchor");
+  }
+  const query = new URLSearchParams({
+    aroundCreatedAt: fromPrismaDateTime(anchor.createdAt).toISOString(),
+    aroundMessageId: anchor.id,
+    aroundOrdinal: "0",
+    kind: "media",
+    limit: "4",
+  });
+  const response = await call(`?${query}`);
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.window.hasNewer).toBe(true);
+  expect(body.window.hasOlder).toBe(true);
+  expect(body.window.newerCursor).toBeString();
+  expect(body.window.olderCursor).toBeString();
+  expect(messageIds(body.items)).toEqual([
+    messages[2]?.id,
+    messages[3]?.id,
+    messages[5]?.id,
+  ]);
+  const [newer, older] = await Promise.all([
+    call(
+      `?kind=media&limit=4&cursor=${encodeURIComponent(body.window.newerCursor)}`
+    ),
+    call(
+      `?kind=media&limit=4&cursor=${encodeURIComponent(body.window.olderCursor)}`
+    ),
+  ]);
+  expect(newer.status).toBe(200);
+  expect(older.status).toBe(200);
+  const newerBody = await newer.json();
+  const olderBody = await older.json();
+  expect(messageIds(newerBody.items)).toEqual(
+    messages.slice(0, 2).map(({ id }) => id)
+  );
+  expect(messageIds(olderBody.items)).toEqual(
+    messages.slice(6).map(({ id }) => id)
+  );
+});
+
+test("a departed Den member receives only references recorded inside their membership window", async () => {
+  await tables.MessageConversations.where({ id: conversationId }).update({
+    _type: "DEN",
+    pairKey: null,
+  });
+  const { messages } = await seedReferences(3);
+  const visible = messages.at(1);
+  if (!visible) {
+    throw new Error("Missing in-window reference");
+  }
+  const timestamp = fromPrismaDateTime(visible.createdAt).getTime();
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: viewer as string,
+  }).update({
+    createdAt: toPrismaDateTime(new Date(timestamp - 500)),
+    leftAt: toPrismaDateTime(new Date(timestamp + 500)),
+  });
+  const response = await call("?kind=media&limit=10");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    items: [{ messageId: visible.id }],
+  });
 });

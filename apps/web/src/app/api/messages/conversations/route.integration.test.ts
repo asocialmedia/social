@@ -174,3 +174,50 @@ test("lists only visible threads and hides a blocked DM", async () => {
   const hidden = (await hiddenResponse.json()) as { items: unknown[] };
   expect(hidden.items).toEqual([]);
 });
+
+test("an empty DM stays out of the inbox while a stored den is listed with its invite redacted", async () => {
+  const account = viewer as string;
+  const direct = await postDm(peer);
+  expect(direct.status).toBe(201);
+  const created = await direct.json();
+  const den = await tables.MessageConversations.create({
+    _type: "DEN",
+    inviteCode: crypto.randomUUID(),
+    membershipSeq: 4,
+    name: "Inbox fixture",
+    ownerId: peer,
+  });
+  await tables.MessageConversationMembers.createAll([
+    { conversationId: den.id, role: "MEMBER", userId: account },
+    { conversationId: den.id, role: "OWNER", userId: peer },
+  ]);
+  const read = () =>
+    GET(new Request("http://localhost/api/messages/conversations"));
+  const listed = await read();
+  const { items } = await listed.json();
+  expect(items).toHaveLength(1);
+  expect(items[0].conversation).toMatchObject({ id: den.id, membershipSeq: 4 });
+  expect(items[0].conversation.inviteCode ?? null).toBeNull();
+
+  await tables.Messages.create({
+    ciphertext: "visible now",
+    conversationId: created.conversation.id,
+    iv: "iv",
+    ratchetIndex: 0,
+    senderId: peer,
+  });
+  viewer = peer;
+  const ownerView = await read();
+  const { items: ownerItems } = await ownerView.json();
+  expect(
+    ownerItems.map(
+      (item: { conversation: { id: string } }) => item.conversation.id
+    )
+  ).toContain(created.conversation.id);
+  expect(
+    ownerItems.find(
+      (item: { conversation: { id: string } }) =>
+        item.conversation.id === den.id
+    )?.conversation.inviteCode
+  ).toBe(den.inviteCode);
+});
