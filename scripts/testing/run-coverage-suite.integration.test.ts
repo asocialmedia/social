@@ -5,6 +5,8 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dir, "../..");
 const coverageConfig = "scripts/bunfig.coverage.toml";
+// The subprocess starts five containers and migrates PostgreSQL. ClamAV alone
+// can take four minutes to start.
 
 test("coverage starts fresh containers after the unit run and merges real Bun reports", async () => {
   if (process.env.ASM_TEST_CONTAINERS !== "1") {
@@ -123,4 +125,4 @@ test("coverage starts fresh containers after the unit run and merges real Bun re
   } finally {
     await rm(sandbox, { force: true, recursive: true });
   }
-}, 90_000);
+}, 600_000);

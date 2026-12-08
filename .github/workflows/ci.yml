@@ -105,19 +105,24 @@ jobs:
           retention-days: 7
 
   integration-tests:
-    name: Container-backed integration tests
+    name: Container-backed integration tests (${{ matrix.shard }}/2)
     needs: lint-types
     if: ${{ !cancelled() && needs.lint-types.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [1, 2]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-quality
         with:
           ffmpeg: "true"
-      - name: Run integration tests serially with file isolation
-        run: bun run test --integration --parallel=1 --timeout=30000
+      - name: Run integration shard serially with file isolation
+        run: bun run test --integration --parallel=1 --shard=${{ matrix.shard }}/2 --timeout=30000
 
   save-test-timings:
     name: Save test scheduling timings

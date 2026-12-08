@@ -91,13 +91,17 @@ test("unit shards use the same immutable timings snapshot and separate timing ou
   expect(jobs["save-test-timings"].needs).toBe("unit-tests");
 });
 
-test("integration tests delegate infrastructure provisioning to the serial runner", () => {
+test("each integration shard delegates infrastructure provisioning to the serial runner", () => {
   const integration = jobs["integration-tests"];
+  expect(integration.strategy?.matrix.shard).toEqual([1, 2]);
+  expect(integration.strategy?.["max-parallel"]).toBe(2);
   expect(integration.services).toBeUndefined();
   expect(integration.env?.DATABASE_URL).toBeUndefined();
   expect(integration.env?.REDIS_URL).toBeUndefined();
   const command = integration.steps.at(-1)?.run;
-  expect(command).toContain("--integration --parallel=1");
+  expect(command).toContain(
+    `--integration --parallel=1 --shard=\${{ matrix.shard }}/2`
+  );
   expect(command).not.toContain("--unit");
 });
 
