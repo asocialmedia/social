@@ -66,29 +66,53 @@ function isIgnoredConsoleMessage(message: string): boolean {
   return IGNORED_CONSOLE_MESSAGES.some((needle) => message.includes(needle));
 }
 
-function parseUpstreamImageFailure(message: string): {
+function parseUpstreamImageFailure(
+  message: string,
+  networkErrorCodes: string[]
+): {
+  failureKind?: "http_error" | "network_error" | "timeout";
   isUpstreamImageFailure: boolean;
   upstreamHost?: string;
+  upstreamStatus?: number;
 } {
   const match =
-    /(?:^|\s)upstream image response (?:failed|timed out)(?: for (?<url>https?:\/\/[^\s]+))?/u.exec(
+    /(?:^|\s)upstream image response (?<kind>failed|timed out)(?: for (?<url>https?:\/\/[^\s]+)(?: (?<status>\d{3}))?)?/u.exec(
       message
     );
   if (!match) {
     return { isUpstreamImageFailure: false };
   }
+  const kind = match.groups?.kind;
+  const rawStatus = match.groups?.status;
+  const parsedStatus = rawStatus ? Number(rawStatus) : undefined;
+  const upstreamStatus =
+    parsedStatus !== undefined &&
+    Number.isInteger(parsedStatus) &&
+    parsedStatus >= 400 &&
+    parsedStatus <= 599
+      ? parsedStatus
+      : undefined;
+  let failureKind: "http_error" | "network_error" | "timeout" = "http_error";
+  if (kind === "timed out") {
+    failureKind = "timeout";
+  } else if (networkErrorCodes.length) {
+    failureKind = "network_error";
+  }
   const url = match.groups?.url;
-  if (!url) {
-    return { isUpstreamImageFailure: true };
+  let upstreamHost: string | undefined;
+  if (url) {
+    try {
+      upstreamHost = new URL(url).hostname;
+    } catch {
+      upstreamHost = undefined;
+    }
   }
-  try {
-    return {
-      isUpstreamImageFailure: true,
-      upstreamHost: new URL(url).hostname,
-    };
-  } catch {
-    return { isUpstreamImageFailure: true };
-  }
+  return {
+    failureKind,
+    isUpstreamImageFailure: true,
+    ...(upstreamHost ? { upstreamHost } : {}),
+    ...(upstreamStatus === undefined ? {} : { upstreamStatus }),
+  };
 }
 
 export function emitForwardedConsoleLog(
@@ -102,15 +126,17 @@ export function emitForwardedConsoleLog(
   }
   const networkErrorCodes =
     method === "error" ? requestNetworkErrorCodes(args) : [];
-  const { isUpstreamImageFailure, upstreamHost } =
+  const { failureKind, isUpstreamImageFailure, upstreamHost, upstreamStatus } =
     method === "error"
-      ? parseUpstreamImageFailure(message)
+      ? parseUpstreamImageFailure(message, networkErrorCodes)
       : { isUpstreamImageFailure: false };
   if (isUpstreamImageFailure) {
     logger.warn(
       {
+        ...(failureKind ? { failureKind } : {}),
         ...(networkErrorCodes.length ? { networkErrorCodes } : {}),
         ...(upstreamHost ? { upstreamHost } : {}),
+        ...(upstreamStatus === undefined ? {} : { upstreamStatus }),
       },
       "Upstream image optimization fetch failed"
     );

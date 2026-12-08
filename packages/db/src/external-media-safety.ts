@@ -57,7 +57,7 @@ export function externalMediaSafetyInput(post: ExternalPost) {
 // Unknown or failed assessments never become safe through a cache miss or provider outage.
 export async function filterExternalMediaSafety(
   posts: ExternalPost[],
-  options: { enqueue?: boolean } = {}
+  options: { enqueue?: boolean; enqueueLimit?: number } = {}
 ): Promise<ExternalPost[]> {
   const inputs = posts.map(externalMediaSafetyInput);
   const visual = inputs.filter((input) => input.images.length > 0);
@@ -74,20 +74,42 @@ export async function filterExternalMediaSafety(
     for (const [index, key] of keys.entries()) {
       verdicts.set(key, values[index]);
     }
-    const pending = visual.filter(
-      (input) => input.images.length <= 20 && !verdicts.get(input.key)
-    );
-    if (pending.length && options.enqueue !== false) {
+    const seenPending = new Set<string>();
+    const pending = visual.filter((input) => {
+      if (
+        input.images.length > 20 ||
+        verdicts.get(input.key) ||
+        seenPending.has(input.key)
+      ) {
+        return false;
+      }
+      seenPending.add(input.key);
+      return true;
+    });
+    const enqueueLimit =
+      options.enqueueLimit === undefined
+        ? Number.POSITIVE_INFINITY
+        : Math.max(0, Math.floor(options.enqueueLimit));
+    if (pending.length && options.enqueue !== false && enqueueLimit > 0) {
       const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
       const waiting = await abortable(
         queue.getWaitingCount(),
         AbortSignal.timeout(250)
       );
       if (waiting < 500) {
+        let candidates = pending;
+        if (Number.isFinite(enqueueLimit)) {
+          const claims = await abortable(
+            redis.mget(...pending.map((input) => `${input.key}:queued`)),
+            AbortSignal.timeout(250)
+          );
+          candidates = pending.filter((_, index) => !claims[index]);
+        }
+        const batchLimit = Math.min(Math.max(0, 500 - waiting), enqueueLimit);
         const admission = AbortSignal.timeout(250);
         await abortable(
           Promise.all(
-            pending.slice(0, Math.max(0, 500 - waiting)).map(async (input) => {
+            candidates.slice(0, batchLimit).map(async (input) => {
               const claimKey = `${input.key}:queued`;
               const owner = randomUUID();
               const queuedAt = Date.now();

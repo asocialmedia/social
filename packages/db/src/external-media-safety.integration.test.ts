@@ -282,3 +282,22 @@ test("a release with a stale owner leaves the current admission intact", async (
   expect(await redis.get(`${input.key}:queued`)).toBeNull();
   expect(await queue.getJob(jobId)).toBeDefined();
 });
+
+test("enqueueLimit skips text, cached, and already-queued posts before capping new work", async () => {
+  const safe = imageFixture("limit-safe");
+  const alreadyQueued = imageFixture("limit-queued");
+  const firstFresh = imageFixture("limit-fresh-1");
+  const secondFresh = imageFixture("limit-fresh-2");
+  const text = mediaSafetyPost("limit-text", false);
+
+  await redis.set(safe.input.key, "safe", "EX", 60);
+  await filterExternalMediaSafety([alreadyQueued.post]);
+
+  const result = await filterExternalMediaSafety(
+    [text, safe.post, alreadyQueued.post, firstFresh.post, secondFresh.post],
+    { enqueueLimit: 1 }
+  );
+  expect(result).toEqual([text, safe.post]);
+  expect(await queue.getJob(firstFresh.jobId)).toBeDefined();
+  expect(await queue.getJob(secondFresh.jobId)).toBeUndefined();
+});

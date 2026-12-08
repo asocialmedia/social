@@ -119,9 +119,13 @@ describe("web telemetry", () => {
     emitForwardedConsoleLog(logger, "error", [
       "⨯ upstream image response timed out for https://cdn.bsky.app/img/avatar/plain/did:plc:example/cid",
     ]);
+    emitForwardedConsoleLog(logger, "error", [
+      "⨯ upstream image response failed for https://cdn.bsky.app/img/avatar/plain/did:plc:example/cid 502",
+    ]);
     expect(logger.warn).toHaveBeenNthCalledWith(
       1,
       {
+        failureKind: "network_error",
         networkErrorCodes: ["ENETUNREACH", "ETIMEDOUT"],
         upstreamHost: "cdn.bsky.app",
       },
@@ -129,7 +133,16 @@ describe("web telemetry", () => {
     );
     expect(logger.warn).toHaveBeenNthCalledWith(
       2,
-      { upstreamHost: "cdn.bsky.app" },
+      { failureKind: "timeout", upstreamHost: "cdn.bsky.app" },
+      "Upstream image optimization fetch failed"
+    );
+    expect(logger.warn).toHaveBeenNthCalledWith(
+      3,
+      {
+        failureKind: "http_error",
+        upstreamHost: "cdn.bsky.app",
+        upstreamStatus: 502,
+      },
       "Upstream image optimization fetch failed"
     );
     expect(logger.error).not.toHaveBeenCalled();

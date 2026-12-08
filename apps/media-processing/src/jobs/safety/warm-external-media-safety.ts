@@ -71,5 +71,5 @@ export async function warmExternalMediaSafety() {
         Number(second.media.some((media) => media.type === "video")) -
         Number(first.media.some((media) => media.type === "video"))
     );
-  await filterExternalMediaSafety(prioritized.slice(0, limit));
+  await filterExternalMediaSafety(prioritized, { enqueueLimit: limit });
 }

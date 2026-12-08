@@ -6,6 +6,7 @@ const transientStorageErrorCodes = new Set([
   "EAI_AGAIN",
   "ECONNREFUSED",
   "ECONNRESET",
+  "EHOSTUNREACH",
   "ETIMEDOUT",
   "ENETUNREACH",
   "ENOTFOUND",

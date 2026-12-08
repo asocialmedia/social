@@ -12,6 +12,21 @@ import { hasHashtag, normalizeHashtag } from "@asm/protocols/discovery";
 import hashtagCandidatesSql from "./hashtag-candidates.sql" with { type: "text" };
 import { postsForReader } from "./reader-content-policy";
 
+export function paginateHashtagWindow<T extends { id: string }>(
+  rows: readonly { id: string }[],
+  visible: readonly T[]
+) {
+  const window = rows.slice(0, 60);
+  const posts = visible.slice(0, 20);
+  const anchor = posts.length === 20 ? posts[19] : window.at(-1);
+  const more =
+    Boolean(anchor) && (visible.length > 20 || rows.length > window.length);
+  return {
+    nextCursor: more && anchor ? anchor.id : null,
+    posts,
+  };
+}
+
 export async function getHashtagPostPage(
   rawTag: string,
   viewerId = "",
@@ -49,14 +64,13 @@ export async function getHashtagPostPage(
     .orderBy([(post) => post.createdAt.desc(), (post) => post.id.desc()]);
   const rows = await query.limit(61).all();
   const window = rows.slice(0, 60);
-  const posts = postsForReader(window.map(mapPostData), includeExplicit)
-    .filter((post) => hasHashtag(post, tag))
-    .slice(0, 20);
-  const anchor = posts.length === 20 ? posts[19] : window.at(-1);
-  const more =
-    anchor && rows.findIndex((row) => row.id === anchor.id) < rows.length - 1;
+  const visible = postsForReader(
+    window.map(mapPostData),
+    includeExplicit
+  ).filter((post) => hasHashtag(post, tag));
+  const { nextCursor, posts } = paginateHashtagWindow(rows, visible);
   return {
-    nextCursor: more ? anchor.id : null,
+    nextCursor,
     posts: await hydrateViewCounts(posts),
   };
 }
