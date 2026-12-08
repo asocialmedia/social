@@ -18,10 +18,30 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
+  resolve:
+    name: Resolve published protocols digest
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      docker_image: ${{ steps.digest.outputs.docker_image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Resolve published latest protocols image digest
+        id: digest
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci/resolve-ghcr-digest.sh "${{ github.repository_owner }}/asm-protocols" latest
+
   deploy:
     name: Deploy protocols (${{ matrix.region }})
+    needs: resolve
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -51,6 +71,7 @@ jobs:
           DOKPLOY_API_URL: ${{ secrets[matrix.api_url_secret] }}
           DOKPLOY_API_TOKEN: ${{ secrets[matrix.api_token_secret] }}
           DOKPLOY_APP_ID: ${{ secrets[matrix.app_id_secret] }}
+          DOKPLOY_DOCKER_IMAGE: ${{ needs.resolve.outputs.docker_image }}
           CHECK_ONLY: ${{ inputs.check_only }}
         run: |
           if [ "$CHECK_ONLY" = "true" ]; then

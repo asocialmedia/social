@@ -18,6 +18,12 @@ fi
 
 API_URL="$(dokploy_base_url "${DOKPLOY_API_URL}")"
 
+if [ -n "${DOKPLOY_DOCKER_IMAGE:-}" ]; then
+  dokploy_validate_pinned_image "${DOKPLOY_DOCKER_IMAGE}"
+  dokploy_update_docker_image "${API_URL}" "${DOKPLOY_API_TOKEN}" "${DOKPLOY_APP_ID}" "${DOKPLOY_DOCKER_IMAGE}"
+  echo "Pinned Dokploy application ${DOKPLOY_APP_ID} to ${DOKPLOY_DOCKER_IMAGE}."
+fi
+
 dokploy_api_request -X 'POST' \
   --retry 3 \
   --retry-delay 5 \

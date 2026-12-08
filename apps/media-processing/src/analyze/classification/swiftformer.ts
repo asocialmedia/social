@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { z } from "zod";
 
 import { workerEnv } from "../../env";
+import { resolveClassifierEndpoint } from "./classifier-endpoint";
 
 const probability = z.number().finite().min(0).max(1);
 const responseSchema = z.object({
@@ -54,23 +55,14 @@ export async function evaluateSwiftformer(
   if (!baseUrl || !token) {
     throw new Error("SwiftFormer endpoint and credentials are not configured");
   }
-  const url = new URL(baseUrl);
-  if (
-    url.protocol !== "https:" &&
-    !(
-      url.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "asmdev-classifier"].includes(url.hostname)
-    )
-  ) {
-    throw new Error("SwiftFormer requires HTTPS outside local development");
-  }
+  const endpoint = resolveClassifierEndpoint(baseUrl, "/v1/classify");
   const image = await sharp(imagePath, { limitInputPixels: 16_000_000 })
     .rotate()
     .resize(512, 512, { fit: "inside", withoutEnlargement: true })
     .flatten({ background: "white" })
     .jpeg({ quality: 80 })
     .toBuffer();
-  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/v1/classify`, {
+  const response = await fetch(endpoint, {
     body: image,
     headers: { authorization: `Bearer ${token}`, "content-type": "image/jpeg" },
     method: "POST",

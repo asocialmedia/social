@@ -6,6 +6,8 @@ import {
 import type { MediaFeedHealth } from "@asm/protocols/discovery";
 import { z } from "zod";
 
+import { resolveClassifierEndpoint } from "./analyze/classification/classifier-endpoint";
+
 const classifierResponse = z.object({
   queue: z.object({
     active: z.number().int().nonnegative(),
@@ -17,25 +19,16 @@ const classifierResponse = z.object({
 export async function readClassifierFeedHealth(
   url: string | undefined,
   token: string | undefined,
-  fetcher = fetch
+  fetcher: (
+    input: string | URL | Request,
+    init?: RequestInit
+  ) => Promise<Response> = fetch
 ): Promise<Pick<MediaFeedHealth, "classifier" | "classifierQueued">> {
   if (!url || !token) {
     return { classifier: "unconfigured", classifierQueued: null };
   }
   try {
-    const endpoint = new URL("/v1/model", url);
-    const localHttp =
-      endpoint.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "asmdev-classifier"].includes(
-        endpoint.hostname
-      );
-    if (
-      (endpoint.protocol !== "https:" && !localHttp) ||
-      endpoint.username ||
-      endpoint.password
-    ) {
-      throw new Error("Invalid classifier origin");
-    }
+    const endpoint = resolveClassifierEndpoint(url, "/v1/model");
     const signal = AbortSignal.timeout(900);
     const response = await fetcher(endpoint, {
       headers: { authorization: `Bearer ${token}` },
