@@ -67,9 +67,9 @@ Think XP for being a worthwhile human on the internet. Without having to defeat 
       <p>We want Zeph to help you find your kind of people, make sense of busy conversations, discover things you'd actually care about, and remember useful context <strong>with your control and permission</strong>.</p>
       <p>AI should help you spend more time with people, not replace them. Zeph understands the assignment. Zeph is also currently very comfortable.</p>
     </td>
-    <td width="51%" valign="middle">
+    <!-- <td width="51%" valign="middle">
       <img src="https://cdn.asocialmedia.cc/sitzeph.png" alt="Zeph enjoying a very well-earned couch break" width="100%" />
-    </td>
+    </td> -->
   </tr>
 </table>
 
@@ -97,7 +97,7 @@ NO HOSTAGE-TAKING. We believe people should have real ways to leave, export thei
 
 Also: no pretending moderation doesn't matter. A welcoming internet needs spam controls, reporting tools, accountability, and actual people making difficult decisions when necessary. “Anything goes” sounds fun until the bots discover your comment section. These are the principles we intend to build and operate by, not a substitute for published privacy practices or a promise that every planned control already exists. come hang out
 
-<br>
+<!-- <br>
 
 <table>
   <tr>
@@ -114,7 +114,7 @@ Also: no pretending moderation doesn't matter. A welcoming internet needs spam c
       <img src="https://cdn.asocialmedia.cc/playstore-asm.png" alt="asocialmedia Android Play Store promotional artwork featuring its mascot" width="100%" />
     </td>
   </tr>
-</table>
+</table> -->
 
 <br>
 

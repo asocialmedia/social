@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { withIntegrationContainers } from "./test-containers";
 import { collectTestFiles } from "./test-file-discovery";
 import type { TestScope } from "./test-file-discovery";
 
@@ -50,7 +51,10 @@ interface CoverageRunnerDeps {
   logger?: Pick<typeof console, "error" | "log">;
   readText?: (filePath: string) => Promise<string>;
   removeFile?: (filePath: string) => Promise<void>;
-  runProcess?: (args: string[]) => Promise<number>;
+  runProcess?: (
+    args: string[],
+    env?: Record<string, string>
+  ) => Promise<number>;
   writeText?: (filePath: string, content: string) => Promise<void>;
 }
 
@@ -193,12 +197,16 @@ function applyDaLine(record: LcovFileRecord, line: string): void {
   );
 }
 
-function defaultRunProcess(args: string[]): Promise<number> {
+function defaultRunProcess(
+  args: string[],
+  env?: Record<string, string>
+): Promise<number> {
   const proc = Bun.spawn({
     cmd: ["bun", `--config=${COVERAGE_CONFIG_PATH}`, ...args],
     cwd: process.cwd(),
     env: {
       ...process.env,
+      ...env,
       NODE_ENV: "test",
     },
     stderr: "inherit",
@@ -377,16 +385,22 @@ export async function runCoverageForScope(
   const sourceLcovPath = await getSourceLcovPath(deps);
 
   const coverageArgs = [
-    "--parallel",
     "--timings=test-timings.json",
     "--coverage",
     "--coverage-reporter=text",
     "--coverage-reporter=lcov",
   ];
 
-  const testFiles = await collectFiles(scope);
+  const selectedScopes =
+    scope === "all" ? (["unit", "integration"] as const) : [scope];
+  const groups = await Promise.all(
+    selectedScopes.map(async (kind) => ({
+      files: await collectFiles(kind),
+      kind,
+    }))
+  );
 
-  if (testFiles.length === 0) {
+  if (groups.every(({ files }) => files.length === 0)) {
     await writeMergedLcov(scope, [], deps);
 
     if (scope === "integration") {
@@ -398,25 +412,41 @@ export async function runCoverageForScope(
     return 1;
   }
 
-  await removeFile(sourceLcovPath);
+  const chunks: string[] = [];
+  let exitCode = 0;
+  const runGroup = async ({ files, kind }: (typeof groups)[number]) => {
+    await removeFile(sourceLcovPath);
+    const integration = kind === "integration";
+    const args = [
+      "test",
+      "--env-file=.env.test",
+      ...(integration ? ["--parallel=1", "--isolate"] : ["--parallel"]),
+      ...coverageArgs,
+      ...files.map((filePath) => `./${filePath}`),
+    ];
+    const result = integration
+      ? await withIntegrationContainers(process.cwd(), (env) =>
+          runProcess(args, env)
+        )
+      : await runProcess(args);
 
-  const exitCode = await runProcess([
-    "test",
-    "--env-file=.env.test",
-    ...coverageArgs,
-    ...testFiles.map((filePath) => `./${filePath}`),
-  ]);
+    if (await doesFileExist(sourceLcovPath)) {
+      chunks.push(await readText(sourceLcovPath));
+      exitCode ||= result;
+    } else {
+      logger.error(`Coverage output missing: ${sourceLcovPath}`);
+      exitCode ||= result || 1;
+    }
+  };
 
-  const hasLcov = await doesFileExist(sourceLcovPath);
-
-  if (!hasLcov) {
-    logger.error(`Coverage output missing: ${sourceLcovPath}`);
-    await writeMergedLcov(scope, [], deps);
-    return exitCode === 0 ? 1 : exitCode;
+  for (const group of groups) {
+    if (group.files.length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- Bun writes each group's report to the same LCOV path.
+      await runGroup(group);
+    }
   }
 
-  const lcovContent = await readText(sourceLcovPath);
-  await writeMergedLcov(scope, [lcovContent], deps);
+  await writeMergedLcov(scope, chunks, deps);
 
   return exitCode;
 }

@@ -40,7 +40,6 @@ beforeAll(async () => {
   if (
     process.env.NODE_ENV === "production" ||
     !["localhost", "127.0.0.1"].includes(url.hostname) ||
-    url.port !== "5433" ||
     url.pathname !== "/asocialmedia"
   ) {
     throw new Error("Local development database required");

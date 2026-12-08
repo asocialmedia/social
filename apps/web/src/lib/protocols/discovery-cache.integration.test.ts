@@ -1,0 +1,80 @@
+import { afterAll, expect, test } from "bun:test";
+
+import { redis } from "@asm/db";
+import type { ExternalPost } from "@asm/protocols/contracts";
+
+import {
+  cachedDiscoveryHead,
+  discoveryCacheKey,
+  saveDiscoveryHead,
+} from "./discovery-cache";
+
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error("Run discovery cache tests with bun run test --integration.");
+}
+
+const emptyPage = { cursor: null, items: [], partial: false };
+
+afterAll(() => {
+  redis.disconnect();
+});
+
+test("expired, malformed, or unavailable cache entries fall back to upstream", async () => {
+  const key = discoveryCacheKey("latest", "en", [crypto.randomUUID()]);
+  await redis.set(
+    key,
+    JSON.stringify({ at: Date.now() - 601_000, page: emptyPage })
+  );
+  expect(await cachedDiscoveryHead(key)).toBeNull();
+  await redis.set(key, "invalid json");
+  expect(await cachedDiscoveryHead(key)).toBeNull();
+
+  await saveDiscoveryHead(key, populatedPage());
+  await redis.client("PAUSE", 300, "ALL");
+  try {
+    expect(await cachedDiscoveryHead(key)).toBeNull();
+  } finally {
+    await redis.ping();
+  }
+  const recovered = await cachedDiscoveryHead(key);
+  expect(recovered?.page.items).toHaveLength(1);
+});
+
+function populatedPage() {
+  const time = new Date().toISOString();
+  const post: ExternalPost = {
+    author: {
+      displayName: "Fixture",
+      handle: "fixture.test",
+      id: "did:plc:fixture",
+      labels: [],
+      source: "bluesky",
+      upstreamCounts: {},
+      url: "https://bsky.app/profile/fixture.test",
+    },
+    createdAt: time,
+    id: "at://did:plc:fixture/app.bsky.feed.post/head",
+    indexedAt: time,
+    labels: [],
+    languages: ["en"],
+    media: [],
+    revision: "fixture",
+    segments: [],
+    source: "bluesky",
+    text: "Fixture",
+    upstreamCounts: { likes: 0, quotes: 0, replies: 0, reposts: 0 },
+    url: "https://bsky.app/profile/fixture.test/post/head",
+  };
+  return { ...emptyPage, items: [post] };
+}
+
+test("a populated head gets an expiration and an empty result leaves it intact", async () => {
+  const key = discoveryCacheKey("latest", "en", [crypto.randomUUID()]);
+  const page = populatedPage();
+  await saveDiscoveryHead(key, page);
+  const ttl = await redis.ttl(key);
+  expect(ttl).toBeGreaterThan(0);
+  expect(ttl).toBeLessThanOrEqual(120);
+  await saveDiscoveryHead(key, { ...emptyPage, partial: true });
+  expect(await cachedDiscoveryHead(key)).toMatchObject({ page });
+});

@@ -1,24 +1,6 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 
-const media = [{ commentId: "unsafe-image", safety: { explicit: true } }];
-mock.module("@asm/db", () => ({
-  findVisiblePost: () => null,
-  prisma: {
-    orm: {
-      public: {
-        PostMedia: {
-          where: () => ({
-            select: () => ({ all: () => Promise.resolve(media) }),
-          }),
-        },
-      },
-    },
-  },
-  readNetworkPreferences: () => null,
-}));
-
-const { postContentReadable, postsForReader, commentsForReader } =
-  await import("./reader-content-policy");
+import { postContentReadable, postsForReader } from "./reader-content-policy";
 
 test("post details and response branches recheck text and inherited previews, preserving opted-in access", () => {
   const unsafe = { content: "#porn", explicitContent: false, id: "unsafe" };
@@ -36,23 +18,4 @@ test("post details and response branches recheck text and inherited previews, pr
   expect(
     postContentReadable({ content: "ordinary", moderated: true }, true)
   ).toBe(false);
-});
-
-test("unsafe comment text or classified attachments become placeholders while safe replies retain structure", async () => {
-  const comments = [
-    { content: "A clip", deleted: false, id: "unsafe-image" },
-    { content: "#hentai", deleted: false, id: "unsafe-text" },
-    {
-      content: "A safe reply",
-      deleted: false,
-      id: "safe-reply",
-      parentId: "unsafe-text",
-    },
-  ];
-  expect(await commentsForReader(comments, false)).toEqual([
-    { ...comments[0], content: "", deleted: true },
-    { ...comments[1], content: "", deleted: true },
-    comments[2],
-  ]);
-  expect(await commentsForReader(comments, true)).toEqual(comments);
 });

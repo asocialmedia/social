@@ -1,0 +1,90 @@
+import { afterAll, expect, mock, test } from "bun:test";
+
+import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
+
+import { disposableUsers } from "@/lib/test-support/disposable-users";
+
+const users = disposableUsers("Latest feed tests");
+const tables = prisma.orm.public;
+const communityIds: string[] = [];
+let viewer: string | null = null;
+
+mock.module("@/lib/auth/session", () => ({
+  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+}));
+const { GET } = await import("./route");
+
+afterAll(async () => {
+  try {
+    if (communityIds.length) {
+      await tables.Communities.where((row) =>
+        row.id.in(communityIds)
+      ).deleteAndCount();
+    }
+    await users.clean();
+  } finally {
+    redis.disconnect();
+    await closePrisma();
+  }
+});
+
+function fetchPage(parameters: Record<string, string> = {}) {
+  const url = new URL("http://localhost/api/posts/latest");
+  url.search = new URLSearchParams(parameters).toString();
+  return GET(new Request(url));
+}
+
+test("interleaves subscribed community posts with global posts and responses, preserving timeline filters", async () => {
+  const [author, reader] = await Promise.all([users.create(), users.create()]);
+  const [subscribed, unlisted] = await tables.Communities.createAll(
+    ["Subscribed", "Unsubscribed"].map((name) => ({
+      description: name,
+      name,
+      ownerId: author,
+      slug: crypto.randomUUID(),
+    }))
+  );
+  communityIds.push(subscribed.id, unlisted.id);
+  await tables.CommunitySubscriptions.create({
+    communityId: subscribed.id,
+    userId: reader,
+  });
+  const base = Date.now() + 60_000;
+  const post = (content: string, offset: number) => ({
+    content,
+    createdAt: toPrismaDateTime(new Date(base + offset)),
+    userId: author,
+  });
+  const root = await tables.Posts.create(post("Global post", 1));
+  const [reply, communityPost] = await tables.Posts.createAll([
+    { ...post("Global reply", 2), parentPostId: root.id, rootPostId: root.id },
+    { ...post("Subscribed post", 3), communityId: subscribed.id },
+    { ...post("Unsubscribed post", 4), communityId: unlisted.id },
+    { ...post("Moderated global post", 5), moderated: true },
+    { ...post("Global Gust", 6), isGust: true },
+  ]);
+  viewer = author;
+  const unsubscribed = await fetchPage({ excludeModerated: "1", take: "2" });
+  expect(unsubscribed.status).toBe(200);
+  expect(await unsubscribed.json()).toMatchObject({
+    posts: [{ id: reply.id }, { id: root.id }],
+  });
+
+  viewer = reader;
+  const response = await fetchPage({ excludeModerated: "1", take: "2" });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    nextCursor: reply.id,
+    posts: [
+      expect.objectContaining({ id: communityPost.id }),
+      expect.objectContaining({ id: reply.id }),
+    ],
+  });
+  const second = await fetchPage({
+    cursor: reply.id,
+    excludeModerated: "1",
+    take: "1",
+  });
+  expect(second.status).toBe(200);
+  expect(await second.json()).toMatchObject({ posts: [{ id: root.id }] });
+});

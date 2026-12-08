@@ -5,6 +5,7 @@ import {
   fromPrismaDateTime,
   prisma,
   readNetworkPreferences,
+  toPrismaDateTime,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
@@ -55,12 +56,13 @@ export async function profileExternalActivity(
     )
     .orderBy([(entry) => entry.createdAt.desc(), (entry) => entry.id.desc()]);
   if (cursor) {
+    const cursorAt = toPrismaDateTime(new Date(cursor.at));
     amplifiedQuery = amplifiedQuery.cursor({
-      amplifiedAt: new Date(cursor.at),
+      amplifiedAt: cursorAt,
       externalPostId: cursor.id,
     });
     commentsQuery = commentsQuery.cursor({
-      createdAt: new Date(cursor.at),
+      createdAt: cursorAt,
       id: cursor.id,
     });
   }

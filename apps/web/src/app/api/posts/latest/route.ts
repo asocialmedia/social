@@ -4,6 +4,7 @@ import {
   getSubscribedCommunityIds,
   hydrateViewCounts,
   mapPostData,
+  or,
   prisma,
   readNetworkPreferences,
 } from "@asm/db";
@@ -65,8 +66,10 @@ export async function GET(request: Request) {
       }
       if (subscribedCommunityIds.length > 0) {
         filters.push(
-          post.communityId.isNull(),
-          post.communityId.in(subscribedCommunityIds)
+          or(
+            post.communityId.isNull(),
+            post.communityId.in(subscribedCommunityIds)
+          )
         );
       } else {
         filters.push(post.communityId.isNull());

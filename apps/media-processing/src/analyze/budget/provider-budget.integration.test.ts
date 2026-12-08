@@ -1,50 +1,50 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 
-const { redis: realRedis } = await import("@asm/db");
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error("Run provider budget tests with bun run test --integration.");
+}
 
-const namespace = `test:provider-budget:${crypto.randomUUID()}:`;
-let unavailable = false;
-const settings = {
-  GEMINI_DAILY_REQUESTS: 4,
-  GEMINI_MONTHLY_REQUESTS: 6,
-  PROVIDER_BUDGET_ENABLED: true,
-  VISION_DAILY_IMAGES: 4,
-  VISION_MONTHLY_IMAGES: 6,
-};
-mock.module("../../env", () => ({ workerEnv: settings }));
-mock.module("@asm/db", () => ({
-  redis: {
-    eval: (
-      script: string,
-      count: number,
-      ...arguments_: (string | number)[]
-    ) => {
-      if (unavailable) {
-        return Promise.reject(new Error("Redis unavailable"));
-      }
-      return realRedis.eval(
-        script,
-        count,
-        ...arguments_.map((value, index) =>
-          index < count ? `${namespace}${value}` : value
-        )
-      );
-    },
-  },
-}));
+// Provider-budget caps run as a Lua script inside the real Redis. The outage
+// case exercises a real service interruption via CLIENT PAUSE, which outlasts
+// the app client's command timeout, rather than a mocked rejection. Keys use
+// far-future dates and the current date on a disposable Redis, so no
+// namespacing mock is needed.
+process.env.MEDIA_GEMINI_DAILY_REQUESTS = "4";
+process.env.MEDIA_GEMINI_MONTHLY_REQUESTS = "6";
+process.env.MEDIA_PROVIDER_BUDGET_ENABLED = "1";
+process.env.MEDIA_VISION_DAILY_IMAGES = "100";
+process.env.MEDIA_VISION_MONTHLY_IMAGES = "900";
+
+const { redis } = await import("@asm/db");
 const { reserveProviderRequest, ProviderBudgetDeferredError } =
   await import("./provider-budget");
 const { withAnalysisLane } = await import("../state/analysis-context");
-afterAll(async () => {
-  const keys = await realRedis.keys(`${namespace}*`);
-  if (keys.length) {
-    await realRedis.del(...keys);
+
+async function withRedisPaused<T>(run: () => Promise<T>): Promise<T> {
+  // A real Redis pause outlasts the app client's 3s command timeout.
+  await redis.client("PAUSE", 3500, "ALL");
+  try {
+    return await run();
+  } finally {
+    const probe = redis.duplicate({ commandTimeout: 5000 });
+    try {
+      await probe.ping();
+    } finally {
+      probe.disconnect();
+    }
   }
-  realRedis.disconnect();
+}
+
+afterAll(async () => {
+  const keys = await redis.keys("media:budget:v1:*");
+  if (keys.length > 0) {
+    await redis.del(...keys);
+  }
+  redis.disconnect();
 });
 
 test("atomic caps reserve fresh capacity and separate daily from monthly limits", async () => {
-  const now = new Date();
+  const now = new Date("2099-01-10T12:00:00Z");
   await withAnalysisLane(true, () => reserveProviderRequest("gemini", now));
   await expect(
     withAnalysisLane(true, () => reserveProviderRequest("gemini", now))
@@ -58,24 +58,14 @@ test("atomic caps reserve fresh capacity and separate daily from monthly limits"
   const tomorrow = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
   );
-  // Stay inside the same month for the monthly-boundary assertion.
-  if (tomorrow.getUTCMonth() === now.getUTCMonth()) {
-    await reserveProviderRequest("gemini", tomorrow);
-    await reserveProviderRequest("gemini", tomorrow);
-    await expect(
-      reserveProviderRequest("gemini", tomorrow)
-    ).rejects.toBeInstanceOf(ProviderBudgetDeferredError);
-  }
-  unavailable = true;
-  await expect(reserveProviderRequest("gemini", now)).rejects.toBeInstanceOf(
-    ProviderBudgetDeferredError
-  );
+  await reserveProviderRequest("gemini", tomorrow);
+  await reserveProviderRequest("gemini", tomorrow);
+  await expect(
+    reserveProviderRequest("gemini", tomorrow)
+  ).rejects.toBeInstanceOf(ProviderBudgetDeferredError);
 });
 
 test("Vision backfills allow 50 daily and 550 monthly while respecting shared totals", async () => {
-  unavailable = false;
-  settings.VISION_DAILY_IMAGES = 100;
-  settings.VISION_MONTHLY_IMAGES = 900;
   const firstDay = new Date("2099-06-01T12:00:00Z");
   await Promise.all(
     Array.from({ length: 50 }, () =>
@@ -113,7 +103,6 @@ test("Vision backfills allow 50 daily and 550 monthly while respecting shared to
 });
 
 test("reports the exact worker cap and UTC reset rather than implying a Google quota error", async () => {
-  unavailable = false;
   const now = new Date("2099-02-10T19:00:00Z");
   await withAnalysisLane(true, () => reserveProviderRequest("gemini", now));
   await expect(
@@ -145,8 +134,12 @@ test("reports the exact worker cap and UTC reset rather than implying a Google q
   await expect(
     reserveProviderRequest("gemini", tomorrow)
   ).rejects.toMatchObject({ limit: 6, reason: "monthly-total", used: 6 });
-  unavailable = true;
+});
+
+test("a Redis timeout defers a request with quota available and recovers when Redis responds", async () => {
+  const date = new Date("2099-03-12T12:00:00Z");
   await expect(
-    reserveProviderRequest("gemini", tomorrow)
+    withRedisPaused(() => reserveProviderRequest("gemini", date))
   ).rejects.toMatchObject({ reason: "storage-unavailable" });
+  await reserveProviderRequest("gemini", date);
 });

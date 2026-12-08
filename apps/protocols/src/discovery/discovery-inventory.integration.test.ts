@@ -7,8 +7,12 @@ import { DiscoveryInventory, RedisInventoryStore } from "./discovery-inventory";
 import { discoveryInventoryRetentionMs } from "./discovery-inventory-store";
 import { MemoryDiscoveryStore } from "./discovery-store";
 
+const redisUrl = process.env.REDIS_URL;
+if (process.env.ASM_TEST_CONTAINERS !== "1" || !redisUrl) {
+  throw new Error("Run inventory tests with bun run test --integration.");
+}
 const scope = `asm:protocols:{inventory-test:${crypto.randomUUID()}}`;
-const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
+const redis = new Redis(redisUrl, {
   maxRetriesPerRequest: 1,
 });
 const store = new RedisInventoryStore(redis, scope);

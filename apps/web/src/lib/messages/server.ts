@@ -329,13 +329,4 @@ export async function parseJsonBody(request: Request): Promise<unknown> {
 // a 413-shaped error when the ceiling is exceeded so routes answer 413, not 500.
 export { parseBoundedJsonBody } from "./bounded-json";
 
-// Prisma surfaces unique constraint conflicts as P2002. Prisma 8 does not map
-// driver errors to Prisma codes: they bubble from the pg driver as the
-// PostgreSQL SQLSTATE 23505 (unique_violation), so check both shapes.
-export function isUniqueConstraintViolation(error: unknown): boolean {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
-    return false;
-  }
-  const { code } = error as { code?: unknown };
-  return code === "23505" || code === "P2002";
-}
+export { isUniqueConstraintViolation } from "./database-errors";

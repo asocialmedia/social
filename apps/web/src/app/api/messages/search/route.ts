@@ -64,9 +64,8 @@ export async function GET(request: Request) {
 
   // The candidate's own policy, and whether they follow the caller, are what
   // decide a den row's eligibility - so they are read here rather than by the
-  // picker, which has no business re-deriving a privacy decision. `followsFollows`
-  // is the relation where this user is the one being followed, so a row with this
-  // viewer's id as its follower is exactly "this candidate follows the caller".
+  // picker. `followsFollows` filters the DM picker by whom the viewer follows.
+  // The den policy needs the candidate's outgoing follow to the viewer.
   const baseSelect = [
     "avatarUrl",
     "badge",
@@ -96,8 +95,8 @@ export async function GET(request: Request) {
         )
       )
       .include("messageIdentities", (identity) => identity.select("userId"))
-      .include("followsFollows", (follows) =>
-        follows.where({ followerId: user.id }).select("followerId")
+      .include("follows", (follows) =>
+        follows.where({ followingId: user.id }).select("followingId")
       )
       .limit(10)
       .all();
@@ -114,10 +113,7 @@ export async function GET(request: Request) {
   return Response.json({
     users: users.map((u) => {
       const hasIdentity = u.messageIdentities !== null;
-      const refusal = groupAddRefusal(
-        u.groupAddPolicy,
-        u.followsFollows.length > 0
-      );
+      const refusal = groupAddRefusal(u.groupAddPolicy, u.follows.length > 0);
       return {
         // Null in the messaging context on purpose: the share sheet has no use for
         // it, and reporting a reason there would invite a caller to render a

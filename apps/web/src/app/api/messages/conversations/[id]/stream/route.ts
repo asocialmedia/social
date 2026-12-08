@@ -322,6 +322,10 @@ export async function GET(
 
       try {
         subscription = await subscribeToChannel(channel, onMessage);
+        if (closed) {
+          await subscription.unsubscribe();
+          return;
+        }
         controller.enqueue(
           encoder.encode(
             `event: connected\ndata: {"conversationId":"${id}"}\n\n`

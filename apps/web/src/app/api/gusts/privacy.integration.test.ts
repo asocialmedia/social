@@ -13,7 +13,11 @@ const communityId = crypto.randomUUID();
 const postId = crypto.randomUUID();
 
 beforeAll(async () => {
-  if (!process.env.DATABASE_URL?.includes("localhost:5433/asocialmedia")) {
+  const databaseUrl = new URL(process.env.DATABASE_URL ?? "postgres://invalid");
+  if (
+    !["localhost", "127.0.0.1"].includes(databaseUrl.hostname) ||
+    databaseUrl.pathname !== "/asocialmedia"
+  ) {
     throw new Error("Local test database required");
   }
   await prisma.orm.public.Users.createAll(

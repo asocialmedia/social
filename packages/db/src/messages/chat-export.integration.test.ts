@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
 
 // oxlint-disable no-await-in-loop -- Sequential cryptography, database mutations and bounded streams preserve ordering and memory limits.
 import { requireLifecycleValue } from "@asm/messages";
@@ -14,11 +13,18 @@ import {
   publicKeyJwkToBase64,
   wrapRootKey,
 } from "@asm/messages/crypto";
+import {
+  DeleteBucketPolicyCommand,
+  HeadObjectCommand,
+  PutBucketPolicyCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { unzipSync } from "fflate";
 
 import { keys } from "../../keys";
 import { fromPrismaDateTime, toPrismaDateTime } from "../dates";
 import prisma from "../prisma";
+import { ASMOB_BUCKET, asmobClient } from "../storage";
 import {
   assertChatExportScope,
   claimChatExport,
@@ -29,51 +35,43 @@ import {
   getChatExportStream,
   processNextChatExport,
 } from "./chat-export-worker";
-import type { ChatExportStorage } from "./chat-export-worker";
 import { clearChatHistory, endIncognito, startIncognito } from "./lifecycle";
 
 const owner = `export-owner-${crypto.randomUUID()}`;
 const peer = `export-peer-${crypto.randomUUID()}`;
 const conversationId = crypto.randomUUID();
-const objects = new Map<string, Uint8Array>();
-const storage: ChatExportStorage = {
-  erasePrefix(prefix) {
-    for (const key of objects.keys()) {
-      if (key.startsWith(prefix)) {
-        objects.delete(key);
-      }
-    }
-    return Promise.resolve(true);
-  },
-  read(key) {
-    const bytes = objects.get(key);
-    if (!bytes) {
-      return Promise.resolve(null);
-    }
-    return Promise.resolve(
-      (async function* read() {
-        // Split the authenticated header across chunks to exercise network framing.
-        yield bytes.subarray(0, 7);
-        yield bytes.subarray(7, 19);
-        yield bytes.subarray(19);
-      })()
+async function withDeniedStorage<T>(
+  statement: Record<string, unknown>,
+  run: () => Promise<T>
+) {
+  if (process.env.ASM_TEST_CONTAINERS !== "1") {
+    throw new Error(
+      "Run object-storage policy tests with bun run test --integration."
     );
-  },
-  remove(key) {
-    objects.delete(key);
-    return Promise.resolve();
-  },
-  async write(key, path) {
-    objects.set(key, new Uint8Array(await readFile(path)));
-  },
-};
+  }
+  await asmobClient.send(
+    new PutBucketPolicyCommand({
+      Bucket: ASMOB_BUCKET,
+      Policy: JSON.stringify({
+        Statement: [{ Effect: "Deny", Principal: "*", ...statement }],
+        Version: "2012-10-17",
+      }),
+    })
+  );
+  try {
+    return await run();
+  } finally {
+    await asmobClient.send(
+      new DeleteBucketPolicyCommand({ Bucket: ASMOB_BUCKET })
+    );
+  }
+}
 
 beforeAll(async () => {
   const url = new URL(keys.DATABASE_URL);
   if (
     process.env.NODE_ENV === "production" ||
     !["localhost", "127.0.0.1"].includes(url.hostname) ||
-    url.port !== "5433" ||
     url.pathname !== "/asocialmedia"
   ) {
     throw new Error("Local development database required");
@@ -165,10 +163,10 @@ test("export produces an authenticated TXT/JSON ZIP with only retained readable 
   const status = await requestChatExport(conversationId, owner, {
     includeMedia: false,
   });
-  expect(await processNextChatExport(storage, status.id)).toBe(true);
+  expect(await processNextChatExport(undefined, status.id)).toBe(true);
   const job = await assertChatExportScope(status.id, owner, conversationId);
   expect(job.status).toBe("ready");
-  const stream = await getChatExportStream(job, storage);
+  const stream = await getChatExportStream(job);
   const zip = unzipSync(
     new Uint8Array(await new Response(stream).arrayBuffer())
   );
@@ -196,14 +194,12 @@ test("storage failure is sanitized and does not publish a ready artifact", async
   const status = await requestChatExport(conversationId, owner, {
     includeMedia: false,
   });
-  await processNextChatExport(
+  await withDeniedStorage(
     {
-      ...storage,
-      write() {
-        throw new Error("private-storage-secret");
-      },
+      Action: "s3:PutObject",
+      Resource: `arn:aws:s3:::${ASMOB_BUCKET}/private/chat-exports/${status.id}/*`,
     },
-    status.id
+    () => processNextChatExport(undefined, status.id)
   );
   const job = await prisma.orm.public.MessageExportJobs.where({
     id: status.id,
@@ -232,12 +228,22 @@ test("expiry erases orphaned attempt files as well as the published artifact", a
     includeMedia: false,
   });
   const orphan = `private/chat-exports/${status.id}/interrupted-attempt.enc`;
-  objects.set(orphan, new Uint8Array([1, 2, 3]));
+  await asmobClient.send(
+    new PutObjectCommand({
+      Body: new Uint8Array([1, 2, 3]),
+      Bucket: ASMOB_BUCKET,
+      Key: orphan,
+    })
+  );
   await prisma.orm.public.MessageExportJobs.where({ id: status.id }).update({
     expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
   });
-  await eraseExpiredChatExports(storage, status.id);
-  expect(objects.has(orphan)).toBe(false);
+  await eraseExpiredChatExports(undefined, status.id);
+  await expect(
+    asmobClient.send(
+      new HeadObjectCommand({ Bucket: ASMOB_BUCKET, Key: orphan })
+    )
+  ).rejects.toMatchObject({ $metadata: { httpStatusCode: 404 } });
   expect(
     await prisma.orm.public.MessageExportJobs.where({ id: status.id }).first()
   ).toBeNull();
@@ -250,14 +256,25 @@ test("incomplete object cleanup keeps the durable job for retry", async () => {
   await prisma.orm.public.MessageExportJobs.where({ id: status.id }).update({
     expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
   });
-  await eraseExpiredChatExports(
-    { ...storage, erasePrefix: () => Promise.resolve(false) },
-    status.id
-  );
+  const prefix = `private/chat-exports/${status.id}/`;
+  for (let offset = 0; offset <= 100; offset += 10) {
+    await Promise.all(
+      Array.from({ length: Math.min(10, 101 - offset) }, (_unused, index) =>
+        asmobClient.send(
+          new PutObjectCommand({
+            Body: "orphaned export attempt",
+            Bucket: ASMOB_BUCKET,
+            Key: `${prefix}${offset + index}.enc`,
+          })
+        )
+      )
+    );
+  }
+  await eraseExpiredChatExports(undefined, status.id);
   expect(
     await prisma.orm.public.MessageExportJobs.where({ id: status.id }).first()
   ).not.toBeNull();
-  await eraseExpiredChatExports(storage, status.id);
+  await eraseExpiredChatExports(undefined, status.id);
   expect(
     await prisma.orm.public.MessageExportJobs.where({ id: status.id }).first()
   ).toBeNull();
@@ -297,17 +314,19 @@ test("storage deletion failure preserves the export cleanup record", async () =>
   await prisma.orm.public.MessageExportJobs.where({ id: status.id }).update({
     expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
   });
+  const prefix = `private/chat-exports/${status.id}/`;
   await expect(
-    eraseExpiredChatExports(
+    withDeniedStorage(
       {
-        ...storage,
-        erasePrefix: () => Promise.reject(new Error("private storage failure")),
+        Action: "s3:ListBucket",
+        Condition: { StringLike: { "s3:prefix": `${prefix}*` } },
+        Resource: `arn:aws:s3:::${ASMOB_BUCKET}`,
       },
-      status.id
+      () => eraseExpiredChatExports(undefined, status.id)
     )
   ).rejects.toThrow("Chat export cleanup unavailable");
   expect(
     await prisma.orm.public.MessageExportJobs.where({ id: status.id }).first()
   ).not.toBeNull();
-  await eraseExpiredChatExports(storage, status.id);
+  await eraseExpiredChatExports(undefined, status.id);
 });
