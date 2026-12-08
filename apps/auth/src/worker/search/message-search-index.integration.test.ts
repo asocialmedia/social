@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 
+import * as databaseExports from "@asm/db";
 import {
   closeMessageSearchPool,
   commitMessageIdentityBackupRefresh,
@@ -11,6 +12,7 @@ import {
   listMessageSearchReferences,
   persistSearchDocument,
   prisma,
+  rawExecute,
   recordMessageSearchOutboxFailure,
   readMessageSearchViewerEpochCoverage,
   searchMessageCandidates,
@@ -38,6 +40,9 @@ import {
   processMessageSearchBackfill,
   processMessageSearchOutbox,
 } from "./message-search-index";
+import type { MessageSearchWorkerMetricEvent } from "./message-search-metrics";
+import hideSearchTerms from "./test-sql/hide-search-terms.sql" with { type: "text" };
+import restoreSearchTerms from "./test-sql/restore-search-terms.sql" with { type: "text" };
 
 const runId = crypto.randomUUID();
 const conversationId = crypto.randomUUID();
@@ -229,10 +234,397 @@ afterAll(async () => {
   await closeMessageSearchPool();
 });
 
+async function withSearchConversation(
+  run: (fixtureId: string) => Promise<void>
+): Promise<void> {
+  const fixtureId = crypto.randomUUID();
+  await prisma.orm.public.MessageConversations.create({
+    changeSeq: 4,
+    id: fixtureId,
+  });
+  try {
+    await prisma.orm.public.MessageConversationMembers.createAll(
+      [ownerId, peerId].map((userId) => ({ conversationId: fixtureId, userId }))
+    );
+    await run(fixtureId);
+  } finally {
+    const where = { conversationId: fixtureId };
+    await Promise.all([
+      prisma.orm.public.MessageSearchCoverage.where(where).deleteAndCount(),
+      prisma.orm.public.MessageSearchDocuments.where(where).deleteAndCount(),
+      prisma.orm.public.MessageSearchTerms.where(where).deleteAndCount(),
+      prisma.orm.public.MessageSearchReferences.where(where).deleteAndCount(),
+      prisma.orm.public.MessageSearchOutbox.where(where).deleteAndCount(),
+      prisma.orm.public.MessageSearchGap.where(where).deleteAndCount(),
+    ]);
+    await prisma.orm.public.MessageConversations.where({
+      id: fixtureId,
+    }).deleteAndCount();
+  }
+}
+
+test("stale and deleted outbox revisions settle without exposing ciphertext to the index", async () => {
+  await withSearchConversation(async (fixtureId) => {
+    const timestamp = toPrismaDateTime(new Date());
+    const [edited, deleted] = await prisma.orm.public.Messages.createAll([
+      {
+        ciphertext: "stale text",
+        conversationId: fixtureId,
+        creationSequence: 1,
+        iv: "invalid",
+        keyEpoch: 1,
+        ratchetIndex: 1,
+        revision: 2,
+        senderId: peerId,
+      },
+      {
+        ciphertext: "deleted text",
+        conversationId: fixtureId,
+        creationSequence: 2,
+        deletedAt: timestamp,
+        iv: "invalid",
+        keyEpoch: 1,
+        ratchetIndex: 2,
+        senderId: peerId,
+      },
+    ]);
+    const events = await prisma.orm.public.MessageSearchOutbox.createAll([
+      {
+        changeSequence: 1,
+        conversationId: fixtureId,
+        kind: "upsert",
+        messageId: edited.id,
+        revision: 1,
+      },
+      {
+        changeSequence: 3,
+        conversationId: fixtureId,
+        kind: "delete",
+        messageId: deleted.id,
+        revision: 1,
+      },
+    ]);
+    const warnings: unknown[] = [];
+    await Promise.all(
+      events.map(({ id }) =>
+        processMessageSearchOutbox(id, {
+          warn: (...args) => warnings.push(args),
+        })
+      )
+    );
+    const settled = await prisma.orm.public.MessageSearchOutbox.where({
+      conversationId: fixtureId,
+    }).all();
+    expect(settled).toHaveLength(2);
+    expect(settled.every(({ completedAt }) => completedAt !== null)).toBe(true);
+    expect(
+      await prisma.orm.public.MessageSearchTerms.where({
+        conversationId: fixtureId,
+      }).all()
+    ).toEqual([]);
+    expect(
+      await prisma.orm.public.MessageSearchReferences.where({
+        conversationId: fixtureId,
+      }).all()
+    ).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+});
+
+async function wrapFixtureEpoch(fixtureId: string): Promise<void> {
+  const fanout = await wrapRootKeyForMembers(
+    owner.pair.privateKey,
+    [{ publicKeyBase64: owner.identity.publicKey, userId: ownerId }],
+    fixtureId,
+    rootKey
+  );
+  const [wrap] = fanout.wrapped;
+  if (!wrap) {
+    throw new Error("Missing authenticated wrap");
+  }
+  await prisma.orm.public.MessageConversationKeys.create({
+    conversationId: fixtureId,
+    encryptedKey: wrap.encryptedKey.ciphertext,
+    iv: wrap.encryptedKey.iv,
+    ownerUserId: ownerId,
+    version: 1,
+    wrapperPublicKey: owner.identity.publicKey,
+    wrapperUserId: ownerId,
+  });
+}
+
+test("backfill distinguishes corrupt ciphertext from unavailable and unknown epochs", async () => {
+  await withSearchConversation(async (fixtureId) => {
+    await wrapFixtureEpoch(fixtureId);
+    const rows = await prisma.orm.public.Messages.createAll(
+      [1, 2, 2, null].map((keyEpoch, index) => ({
+        ciphertext: "invalid payload",
+        conversationId: fixtureId,
+        creationSequence: index + 1,
+        iv: "invalid",
+        keyEpoch,
+        ratchetIndex: index + 1,
+        senderId: peerId,
+      }))
+    );
+    const metrics: MessageSearchWorkerMetricEvent[] = [];
+    const warnings: { fields: Record<string, unknown>; message: string }[] = [];
+    const log = {
+      warn: (fields: Record<string, unknown>, message: string) =>
+        warnings.push({ fields, message }),
+    };
+    const first = await processMessageSearchBackfill(fixtureId, log, {
+      record: (event) => metrics.push(event),
+    });
+    expect(first.finished).toBe(false);
+    expect(first.nextCursorMessageId).toBeString();
+    expect(metrics).toMatchObject([
+      { outcome: "unreadable", rows: 4, unreadableRows: 4 },
+    ]);
+    const gaps = await prisma.orm.public.MessageSearchGap.where({
+      conversationId: fixtureId,
+    })
+      .orderBy((gap) => gap.messageId.asc())
+      .all();
+    expect(gaps).toMatchObject(
+      rows
+        .map(({ id, keyEpoch }) => ({
+          keyEpoch,
+          messageId: id,
+          unrecoverableEpoch: keyEpoch === 2,
+        }))
+        .toSorted((left, right) =>
+          left.messageId.localeCompare(right.messageId)
+        )
+    );
+    const coverage = await prisma.orm.public.MessageSearchCoverage.where({
+      conversationId: fixtureId,
+    }).first();
+    expect(coverage).toMatchObject({
+      backfillCursorMessageId: first.nextCursorMessageId,
+      hasUnreadableMessages: true,
+      rowsTraversed: 4,
+      unrecoverableEpochs: 1,
+    });
+    expect(warnings).toHaveLength(4);
+    expect(
+      warnings.every(
+        ({ fields, message }) =>
+          Object.keys(fields).toSorted().join(",") ===
+            "conversationId,messageId" &&
+          message ===
+            "DM search history contains a message without a readable key epoch"
+      )
+    ).toBe(true);
+
+    await expect(
+      processMessageSearchBackfill(fixtureId, logger)
+    ).resolves.toEqual({ finished: true, nextCursorMessageId: null });
+    await expect(
+      processMessageSearchBackfill(fixtureId, logger)
+    ).resolves.toEqual({ finished: true, nextCursorMessageId: null });
+    await expect(
+      processMessageSearchBackfill(crypto.randomUUID(), logger)
+    ).resolves.toEqual({ finished: true, nextCursorMessageId: null });
+  });
+});
+
+test("live indexing only reports the outbox id for an unreadable epoch", async () => {
+  await withSearchConversation(async (fixtureId) => {
+    const message = await prisma.orm.public.Messages.create({
+      ciphertext: "fixture ciphertext",
+      conversationId: fixtureId,
+      creationSequence: 1,
+      iv: "fixture IV",
+      keyEpoch: 3,
+      senderId: peerId,
+    });
+    const event = await prisma.orm.public.MessageSearchOutbox.create({
+      changeSequence: 1,
+      conversationId: fixtureId,
+      kind: "upsert",
+      messageId: message.id,
+      revision: 1,
+    });
+    const warnings: unknown[] = [];
+    await processMessageSearchOutbox(event.id, {
+      warn: (...args) => warnings.push(args),
+    });
+    expect(warnings).toEqual([
+      [
+        { outboxId: event.id },
+        "DM search item is waiting for a readable message-key epoch",
+      ],
+    ]);
+    expect(
+      await prisma.orm.public.MessageSearchGap.where({
+        conversationId: fixtureId,
+        messageId: message.id,
+      }).first()
+    ).toMatchObject({ keyEpoch: 3, unrecoverableEpoch: true });
+    expect(
+      await prisma.orm.public.MessageSearchDocuments.where({
+        messageId: message.id,
+      }).first()
+    ).toBeNull();
+  });
+});
+
+test("a failed worker commit leaves the outbox retryable until PostgreSQL can persist the index", async () => {
+  await withSearchConversation(async (fixtureId) => {
+    await wrapFixtureEpoch(fixtureId);
+    const encrypted = await encryptMessage(rootKey, peerId, 1, fixtureId, {
+      content,
+      type: "text",
+    });
+    const message = await prisma.orm.public.Messages.create({
+      conversationId: fixtureId,
+      creationSequence: 1,
+      keyEpoch: 1,
+      senderId: peerId,
+      ...encrypted,
+    });
+    const event = await prisma.orm.public.MessageSearchOutbox.create({
+      changeSequence: 1,
+      conversationId: fixtureId,
+      kind: "upsert",
+      messageId: message.id,
+      revision: 1,
+    });
+    const metrics: MessageSearchWorkerMetricEvent[] = [];
+    const warnings: unknown[] = [];
+    const capture = {
+      record: (metric: MessageSearchWorkerMetricEvent) => metrics.push(metric),
+    };
+    const log = { warn: (...args: unknown[]) => warnings.push(args) };
+    await rawExecute(hideSearchTerms);
+    try {
+      await expect(
+        processMessageSearchOutbox(event.id, log, capture)
+      ).rejects.toThrow();
+      expect(
+        await prisma.orm.public.MessageSearchOutbox.where({
+          id: event.id,
+        }).first()
+      ).toMatchObject({ completedAt: null });
+      expect(
+        await prisma.orm.public.MessageSearchDocuments.where({
+          messageId: message.id,
+        }).first()
+      ).toBeNull();
+    } finally {
+      await rawExecute(restoreSearchTerms);
+    }
+    await processMessageSearchOutbox(event.id, log, capture);
+    const settled = await prisma.orm.public.MessageSearchOutbox.where({
+      id: event.id,
+    }).first();
+    expect(settled?.completedAt).not.toBeNull();
+    expect(
+      await prisma.orm.public.MessageSearchReferences.where({
+        messageId: message.id,
+      }).all()
+    ).toMatchObject([{ kind: "link", messageId: message.id, ordinal: 0 }]);
+    expect(metrics).toMatchObject([
+      { job: "live-index", outcome: "retry", rows: 1 },
+      { job: "live-index", outcome: "indexed", rows: 1 },
+    ]);
+    expect(
+      metrics.every(
+        (metric) => !("conversationId" in metric) && !("messageId" in metric)
+      )
+    ).toBe(true);
+    expect(warnings).toEqual([]);
+    const backfill = await processMessageSearchBackfill(
+      fixtureId,
+      log,
+      capture
+    );
+    expect(backfill).toEqual({
+      finished: false,
+      nextCursorMessageId: message.id,
+    });
+    expect(metrics.at(-1)).toMatchObject({
+      job: "backfill",
+      outcome: "completed",
+      rows: 1,
+      unreadableRows: 0,
+    });
+  });
+});
+
+test("concurrent backfills let only the committed cursor publish a successor", async () => {
+  await withSearchConversation(async (fixtureId) => {
+    const message = await prisma.orm.public.Messages.create({
+      ciphertext: "undecryptable",
+      conversationId: fixtureId,
+      creationSequence: 1,
+      iv: "invalid",
+      keyEpoch: 1,
+      senderId: peerId,
+    });
+    const commit = databaseExports.commitMessageSearchBackfillBatch;
+    const ready = Promise.withResolvers<boolean>();
+    let arrivals = 0;
+    const gate = spyOn(
+      databaseExports,
+      "commitMessageSearchBackfillBatch"
+    ).mockImplementation(async (args) => {
+      if (args.conversationId === fixtureId) {
+        arrivals += 1;
+        if (arrivals === 2) {
+          ready.resolve(true);
+        }
+        const paired = await Promise.race([
+          ready.promise,
+          Bun.sleep(3000).then(() => false),
+        ]);
+        if (!paired) {
+          throw new Error(
+            "Both workers must read the same stored cursor before committing"
+          );
+        }
+      }
+      return commit(args);
+    });
+    try {
+      const results = await Promise.all([
+        processMessageSearchBackfill(fixtureId, logger),
+        processMessageSearchBackfill(fixtureId, logger),
+      ]);
+      expect(results).toContainEqual({
+        finished: false,
+        nextCursorMessageId: message.id,
+      });
+      expect(results).toContainEqual({
+        finished: false,
+        nextCursorMessageId: null,
+      });
+      expect(
+        await prisma.orm.public.MessageSearchCoverage.where({
+          conversationId: fixtureId,
+        }).first()
+      ).toMatchObject({
+        backfillCursorMessageId: message.id,
+        rowsTraversed: 1,
+      });
+    } finally {
+      gate.mockRestore();
+    }
+  });
+});
+
 describe("authenticated viewer epoch indexing", () => {
   test("recovers stored identities, authenticates ciphertext and admits only verified viewers", async () => {
     expect(await searchIds(ownerId)).toEqual([]);
-    await processMessageSearchOutbox(outboxId, logger);
+    const outcomes: string[] = [];
+    await processMessageSearchOutbox(outboxId, logger, {
+      record: (metric) => {
+        outcomes.push(metric.outcome);
+        throw new Error("Unavailable metrics recorder");
+      },
+    });
+    expect(outcomes).toEqual(["indexed"]);
     expect(await searchIds(ownerId)).toEqual([messageId]);
     expect(await searchIds(peerId)).toEqual([messageId]);
     expect(await countMessageSearchCandidates(await searchInput(ownerId))).toBe(
@@ -244,6 +636,13 @@ describe("authenticated viewer epoch indexing", () => {
     expect(proofs).toHaveLength(2);
     expect(proofs.every((proof) => proof.readable)).toBe(true);
     expect(JSON.stringify(proofs)).not.toContain(content);
+    const stored = await prisma.orm.public.MessageSearchTerms.where({
+      conversationId,
+    }).all();
+    expect(stored.map(({ normalized }) => normalized)).toContain(
+      "https://example.test/needle"
+    );
+    expect(JSON.stringify(stored)).not.toContain(content);
     await processMessageSearchOutbox(outboxId, logger);
     expect(await searchIds(ownerId)).toEqual([messageId]);
     await settleBackfill();

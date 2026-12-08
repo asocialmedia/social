@@ -1,6 +1,16 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, consumeRateLimit, prisma, redis } from "@asm/db";
+import {
+  closePrisma,
+  closeQueueConnections,
+  consumeRateLimit,
+  getQueue,
+  MESSAGE_SEARCH_BACKFILL_QUEUE,
+  MESSAGE_SEARCH_COUNT_QUEUE,
+  prisma,
+  redis,
+  toPrismaDateTime,
+} from "@asm/db";
 
 import {
   clearSearchIndex,
@@ -9,10 +19,7 @@ import {
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 // Service-backed coverage for POST conversation search.
-// Unit keeps the Unicode contract, cursor, snapshot, epoch, and count-token
-// contracts against doubles. This file proves auth, validation, the real
-// fixed-window budget, and an empty-index 200 with honest incomplete coverage
-// against stored rows.
+// Exercise search metadata, cursor scopes, coverage, and queued counts through the disposable services.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run conversation search integration tests with bun run test --integration."
@@ -71,6 +78,17 @@ afterEach(async () => {
   if (viewer) {
     await redis.del(rateKey(viewer));
   }
+  const counts = await tables.MessageSearchCountRequests.where({
+    conversationId,
+  }).all();
+  await Promise.all(
+    counts.map(({ id }) =>
+      getQueue(MESSAGE_SEARCH_COUNT_QUEUE).remove(`dm-search-count-${id}`)
+    )
+  );
+  await getQueue(MESSAGE_SEARCH_BACKFILL_QUEUE).remove(
+    `dm-search-backfill-${conversationId}-null`
+  );
   await clearSearchIndex(conversationId);
   await tables.MessageConversations.where({
     id: conversationId,
@@ -94,6 +112,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  await closeQueueConnections();
   redis.disconnect();
   await closePrisma();
 });
@@ -107,7 +126,9 @@ test("requires an authenticated member before searching", async () => {
 test("bounds bodies and applies the shared Unicode query contract", async () => {
   const tooLong = await call({ query: "x".repeat(300) });
   expect(tooLong.status).toBe(400);
-  const tooShort = await call({ query: "a" });
+  const oversized = await call({ query: "x".repeat(16_385) });
+  expect(oversized.status).toBe(413);
+  const tooShort = await call({ query: "😀" });
   expect(tooShort.status).toBe(400);
 });
 
@@ -120,6 +141,10 @@ test("returns a 200 with honest incomplete coverage on an empty index", async ()
   };
   expect(body.coverage.complete).toBe(false);
   expect(body.hits).toEqual([]);
+  const queued = await getQueue(MESSAGE_SEARCH_BACKFILL_QUEUE).getJob(
+    `dm-search-backfill-${conversationId}-null`
+  );
+  expect(queued?.data).toMatchObject({ conversationId });
 });
 
 test("429s a saturated account from real Redis", async () => {
@@ -150,12 +175,16 @@ test("paginates verified indexed hits and requests a durable exact count", async
   expect(hits.map(({ id }: { id: string }) => id)).toEqual(
     records.slice(0, 20).map(({ id }) => id)
   );
-  expect(
-    await tables.MessageSearchCountRequests.where({
-      conversationId,
-      userId: account,
-    }).all()
-  ).toHaveLength(1);
+  const requests = await tables.MessageSearchCountRequests.where({
+    conversationId,
+    userId: account,
+  }).all();
+  expect(requests).toHaveLength(1);
+  const request = requests.at(0);
+  const queued = await getQueue(MESSAGE_SEARCH_COUNT_QUEUE).getJob(
+    `dm-search-count-${request?.id}`
+  );
+  expect(queued?.data).toMatchObject({ requestId: request?.id });
 
   await tables.MessageConversations.where({ id: conversationId }).update({
     changeSeq: 25,
@@ -181,6 +210,10 @@ test("reports incomplete coverage after stored readability is revoked", async ()
   const complete = await call({ query: "needle" });
   const first = await complete.json();
   expect(first.coverage.complete).toBe(true);
+  expect(first).toHaveProperty("totalMatches", 1);
+  expect(first.countToken).toBeNull();
+  expect(first.hits[0]).toMatchObject({ revision: 1 });
+  expect(first.hits[0]).not.toHaveProperty("ciphertext");
   await tables.MessageSearchEpochReadability.where({
     conversationId,
     userId: account,
@@ -203,4 +236,124 @@ test("rejects an outsider and honors the server search switch", async () => {
   process.env.MESSAGE_SEARCH_SERVER_ENABLED = "0";
   const disabled = await call({ query: "needle" });
   expect(disabled.status).toBe(503);
+});
+
+test("coverage can settle without becoming complete, and pending work stays paused when disabled", async () => {
+  await seedSearchIndex(
+    conversationId,
+    viewer as string,
+    await users.create(),
+    1
+  );
+  await tables.MessageSearchCoverage.where({ conversationId }).update({
+    hasUnreadableMessages: true,
+  });
+  const unsettledContent = await call({ query: "needle" });
+  expect(await unsettledContent.json()).toMatchObject({
+    countToken: null,
+    coverage: { complete: false, settled: true, unrecoverableEpochs: 0 },
+  });
+  await tables.MessageSearchEpochReadability.where({
+    conversationId,
+    userId: viewer as string,
+  }).update({ readable: false });
+  const unavailable = await call({ query: "needle" });
+  expect(await unavailable.json()).toMatchObject({
+    coverage: { complete: false, settled: true, unrecoverableEpochs: 1 },
+  });
+  process.env.MESSAGE_SEARCH_BACKFILL_ENABLED = "0";
+  await tables.MessageSearchCoverage.where({ conversationId }).update({
+    backfillCompletedAt: null,
+  });
+  const paused = await call({ query: "needle" });
+  expect(await paused.json()).toMatchObject({
+    countToken: null,
+    coverage: { complete: false, paused: true, settled: false },
+  });
+  expect(
+    await getQueue(MESSAGE_SEARCH_BACKFILL_QUEUE).getJob(
+      `dm-search-backfill-${conversationId}-null`
+    )
+  ).toBeUndefined();
+});
+
+test("refreshes the same snapshot and queues an exact count only after coverage settles", async () => {
+  const account = viewer as string;
+  await seedSearchIndex(conversationId, account, await users.create(), 21);
+  await tables.MessageSearchCoverage.where({ conversationId }).update({
+    backfillCompletedAt: null,
+  });
+  const response = await call({ query: "needle" });
+  const first = await response.json();
+  expect(response.status).toBe(200);
+  expect(first.countToken).toBeNull();
+  expect(first.snapshotToken).toBeString();
+  await tables.MessageSearchCoverage.where({ conversationId }).update({
+    backfillCompletedAt: toPrismaDateTime(new Date()),
+  });
+  await tables.MessageConversations.where({ id: conversationId }).update({
+    changeSeq: 25,
+  });
+  const refreshed = await call({
+    query: "needle",
+    snapshot: first.snapshotToken,
+  });
+  const second = await refreshed.json();
+  expect(refreshed.status).toBe(200);
+  expect(second.countToken).toBeString();
+  expect(second.snapshotToken).toBe(first.snapshotToken);
+  expect(second.hits).toEqual(first.hits);
+  expect(second.coverage.snapshotSequence).toBe(21);
+  const ambiguous = await call({
+    cursor: second.nextCursor,
+    query: "needle",
+    snapshot: first.snapshotToken,
+  });
+  expect(ambiguous.status).toBe(400);
+  await tables.MessageSearchAccountState.create({
+    recoveryGeneration: 3,
+    userId: account,
+  });
+  const staleSnapshot = await call({
+    query: "needle",
+    snapshot: first.snapshotToken,
+  });
+  const staleCursor = await call({
+    cursor: second.nextCursor,
+    query: "needle",
+  });
+  expect(staleSnapshot.status).toBe(409);
+  expect(staleCursor.status).toBe(409);
+});
+
+test("reverse cursors restore adjacent pages and refuse a sequence beyond the current snapshot", async () => {
+  await seedSearchIndex(
+    conversationId,
+    viewer as string,
+    await users.create(),
+    61
+  );
+  const read = async (cursor?: string) => {
+    const response = await call({ cursor, query: "needle" });
+    expect(response.status).toBe(200);
+    return await response.json();
+  };
+  const first = await read();
+  const second = await read(first.nextCursor);
+  const third = await read(second.nextCursor);
+  expect(first.previousCursor).toBeNull();
+  expect(second.hits).toHaveLength(20);
+  expect(third.hits).toHaveLength(20);
+  const previous = await read(third.previousCursor);
+  expect(previous.hits).toEqual(second.hits);
+  const head = await read(previous.previousCursor);
+  expect(head.hits).toEqual(first.hits);
+  await tables.MessageConversations.where({ id: conversationId }).update({
+    changeSeq: 60,
+  });
+  const futureCursor = await call({
+    cursor: first.nextCursor,
+    query: "needle",
+  });
+  expect(futureCursor.status).toBe(409);
 });
