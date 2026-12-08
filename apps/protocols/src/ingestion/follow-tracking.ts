@@ -122,25 +122,29 @@ export async function runFollowTracking(options: {
     if (!registryUrl || !dids.length) {
       return;
     }
-    const reports = await Promise.all(
-      dids.map(async (did) => {
-        const status = await readBlueskyAccountStatus(did, signal);
-        if (status === "active") {
-          options.client.invalidate(did);
-          const profile = await options.client
-            .getProfile(did)
-            .catch(() => null);
-          return {
-            did,
-            status,
-            ...(profile
-              ? { displayName: profile.displayName, handle: profile.handle }
-              : {}),
-          };
-        }
-        return { did, status };
-      })
-    );
+    const reports = [];
+    for (let offset = 0; offset < dids.length; offset += 2) {
+      const batch = await Promise.all(
+        dids.slice(offset, offset + 2).map(async (did) => {
+          const status = await readBlueskyAccountStatus(did, signal);
+          if (status === "active") {
+            options.client.invalidate(did);
+            const profile = await options.client
+              .getProfile(did)
+              .catch(() => null);
+            return {
+              did,
+              status,
+              ...(profile
+                ? { displayName: profile.displayName, handle: profile.handle }
+                : {}),
+            };
+          }
+          return { did, status };
+        })
+      );
+      reports.push(...batch);
+    }
     const response = await fetch(registryUrl, {
       body: JSON.stringify(reports),
       headers: { ...headers, "content-type": "application/json" },

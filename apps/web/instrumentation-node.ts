@@ -1,6 +1,11 @@
+import dns from "node:dns";
+
 import { loadRootEnv } from "@asm/next";
 
 export async function registerNodeInstrumentation() {
+  // Prefer IPv4 first in containers without IPv6 egress so external CDN fetches
+  // do not fail with ENETUNREACH/ETIMEDOUT before falling back.
+  dns.setDefaultResultOrder("ipv4first");
   loadRootEnv();
   if (process.env.NODE_ENV === "development") {
     let shuttingDown = false;

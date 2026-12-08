@@ -158,9 +158,17 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
       set.status = 400;
       return { error: "invalid_input" };
     })
-    .onError(({ set }) => {
+    .onError(({ error, request, set }) => {
       options.logger.error(
-        { code: "internal" },
+        {
+          code: "internal",
+          errorName: error instanceof Error ? error.name : "unknown",
+          path: new URL(request.url).pathname,
+          reason:
+            error instanceof Error
+              ? error.message.slice(0, 200)
+              : "Unexpected error",
+        },
         "Protocol HTTP handler failed"
       );
       set.status = 500;

@@ -66,6 +66,66 @@ function isIgnoredConsoleMessage(message: string): boolean {
   return IGNORED_CONSOLE_MESSAGES.some((needle) => message.includes(needle));
 }
 
+function parseUpstreamImageFailure(message: string): {
+  isUpstreamImageFailure: boolean;
+  upstreamHost?: string;
+} {
+  const match =
+    /(?:^|\s)upstream image response (?:failed|timed out)(?: for (?<url>https?:\/\/[^\s]+))?/u.exec(
+      message
+    );
+  if (!match) {
+    return { isUpstreamImageFailure: false };
+  }
+  const url = match.groups?.url;
+  if (!url) {
+    return { isUpstreamImageFailure: true };
+  }
+  try {
+    return {
+      isUpstreamImageFailure: true,
+      upstreamHost: new URL(url).hostname,
+    };
+  } catch {
+    return { isUpstreamImageFailure: true };
+  }
+}
+
+export function emitForwardedConsoleLog(
+  logger: PinoLogger,
+  method: ConsoleMethod,
+  args: unknown[]
+): void {
+  const message = toMessage(args);
+  if (isIgnoredConsoleMessage(message)) {
+    return;
+  }
+  const networkErrorCodes =
+    method === "error" ? requestNetworkErrorCodes(args) : [];
+  const { isUpstreamImageFailure, upstreamHost } =
+    method === "error"
+      ? parseUpstreamImageFailure(message)
+      : { isUpstreamImageFailure: false };
+  if (isUpstreamImageFailure) {
+    logger.warn(
+      {
+        ...(networkErrorCodes.length ? { networkErrorCodes } : {}),
+        ...(upstreamHost ? { upstreamHost } : {}),
+      },
+      "Upstream image optimization fetch failed"
+    );
+    return;
+  }
+  if (networkErrorCodes.length) {
+    logger.error(
+      { detail: message.slice(0, 200), networkErrorCodes },
+      "Web dependency connection failed"
+    );
+    return;
+  }
+  logger[CONSOLE_TO_PINO[method]](message);
+}
+
 // Forwards the Next.js server's console output into the pino logger (and thus
 // OpenObserve under the configured stream, e.g. asm_web_logs). The original
 // console methods still run so terminal output and Dokploy logs are unchanged.
@@ -80,20 +140,9 @@ function forwardConsoleOutput(logger: PinoLogger): void {
     if (!original) {
       continue;
     }
-    const pinoLevel = CONSOLE_TO_PINO[method];
     consoleRef[method] = (...args: unknown[]) => {
       original(...args);
-      const message = toMessage(args);
-      if (isIgnoredConsoleMessage(message)) {
-        return;
-      }
-      const networkErrorCodes =
-        method === "error" ? requestNetworkErrorCodes(args) : [];
-      if (networkErrorCodes.length) {
-        logger.error({ networkErrorCodes }, "Web dependency connection failed");
-        return;
-      }
-      logger[pinoLevel](message);
+      emitForwardedConsoleLog(logger, method, args);
     };
   }
 }

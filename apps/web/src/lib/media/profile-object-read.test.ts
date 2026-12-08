@@ -74,3 +74,15 @@ test("a viewer disconnect prevents another storage request", async () => {
   );
   expect(read).toHaveBeenCalledTimes(1);
 });
+
+test("transient DNS or network blips retry once before failing", async () => {
+  const read = mock(() =>
+    Promise.resolve("banner bytes")
+  ).mockRejectedValueOnce({ code: "ENOTFOUND" });
+  const result = await retryProfileObjectRead(
+    read,
+    new AbortController().signal
+  );
+  expect(result).toBe("banner bytes");
+  expect(read).toHaveBeenCalledTimes(2);
+});

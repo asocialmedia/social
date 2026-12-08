@@ -1,6 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { getWebLogger, initWebTelemetry } from "./otel";
+import {
+  emitForwardedConsoleLog,
+  getWebLogger,
+  initWebTelemetry,
+} from "./otel";
 
 const ORIGINAL_CONSOLE = { ...console };
 
@@ -90,5 +94,59 @@ describe("web telemetry", () => {
       expect(exported.headers["stream-name"]).toBe("asm_web_logs");
     }
     await shutdownTelemetry?.();
+  });
+
+  test("downgrades external next/image upstream failures to warn and keeps detail on dependency errors", () => {
+    const logger = {
+      debug: mock(),
+      error: mock(),
+      info: mock(),
+      warn: mock(),
+    };
+    const cdnError = new AggregateError(
+      [
+        Object.assign(new Error("connect ENETUNREACH"), {
+          code: "ENETUNREACH",
+        }),
+        Object.assign(new Error("connect ETIMEDOUT"), { code: "ETIMEDOUT" }),
+      ],
+      "connect failed"
+    );
+    emitForwardedConsoleLog(logger, "error", [
+      "⨯ upstream image response failed for https://cdn.bsky.app/img/avatar/plain/did:plc:example/cid?w=48",
+      cdnError,
+    ]);
+    emitForwardedConsoleLog(logger, "error", [
+      "⨯ upstream image response timed out for https://cdn.bsky.app/img/avatar/plain/did:plc:example/cid",
+    ]);
+    expect(logger.warn).toHaveBeenNthCalledWith(
+      1,
+      {
+        networkErrorCodes: ["ENETUNREACH", "ETIMEDOUT"],
+        upstreamHost: "cdn.bsky.app",
+      },
+      "Upstream image optimization fetch failed"
+    );
+    expect(logger.warn).toHaveBeenNthCalledWith(
+      2,
+      { upstreamHost: "cdn.bsky.app" },
+      "Upstream image optimization fetch failed"
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+
+    const redisError = Object.assign(new Error("connect ECONNREFUSED"), {
+      code: "ECONNREFUSED",
+    });
+    emitForwardedConsoleLog(logger, "error", [
+      "Redis connection failed",
+      redisError,
+    ]);
+    expect(logger.error).toHaveBeenCalledWith(
+      {
+        detail: expect.stringContaining("Redis connection failed"),
+        networkErrorCodes: ["ECONNREFUSED"],
+      },
+      "Web dependency connection failed"
+    );
   });
 });
