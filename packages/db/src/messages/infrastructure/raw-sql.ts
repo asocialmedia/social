@@ -1,6 +1,6 @@
+import type { AffectedCount } from "@prisma/orm-family-sql/relational-core/expression";
+import type { SqlQueryPlan } from "@prisma/orm-family-sql/relational-core/plan";
 import { ParamRef } from "@prisma/orm-postgres/relational-core/ast";
-import type { AffectedCount } from "@prisma/orm-postgres/relational-core/expression";
-import type { SqlQueryPlan } from "@prisma/orm-postgres/relational-core/plan";
 
 import { fromPrismaDateTime } from "../../dates";
 import prisma from "../../prisma";

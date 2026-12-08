@@ -1,6 +1,6 @@
 {
   "name": "@asm/protocols",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Protocol adapters and safe external-content contracts for asocialmedia",
   "license": "AGPL-3.0",
@@ -16,7 +16,7 @@
   },
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test": "bun test src"
+    "test": "bun ../../scripts/testing/run-tests.ts --unit --workspace=packages/protocols"
   },
   "dependencies": {
     "@atproto/lex": "0.3.14",

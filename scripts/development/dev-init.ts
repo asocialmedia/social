@@ -44,17 +44,8 @@ const DB_DIR = path.join(ROOT, "packages", "db");
 const CONTRACT_SOURCE = path.join(DB_DIR, "prisma", "contract.prisma");
 const CONTRACT_JSON = path.join(DB_DIR, "generated", "prisma", "contract.json");
 const CONTRACT_DTS = path.join(DB_DIR, "generated", "prisma", "contract.d.ts");
-// The managed copy `prisma skills sync` actually writes when run from
-// packages/db. The repo-root .claude/skills copy is orphaned (stuck at an old
-// library_version), so gating on it re-ran the sync on every start even though
-// the CLI reported "already current".
-const SKILL_FILE = path.join(
-  DB_DIR,
-  ".claude",
-  "skills",
-  "prisma-8",
-  "SKILL.md"
-);
+// Prisma discovers the workspace root when syncing skills from packages/db.
+const SKILL_FILE = path.join(ROOT, ".claude", "skills", "prisma-8", "SKILL.md");
 
 // Display order for `docker compose ps`. Init containers are one-shot (they
 // exit 0 after creating extensions/buckets) so they sort last.
@@ -363,7 +354,10 @@ async function main() {
     // conflicts (FK rewrites, data transforms), while `db migrate` applies the
     // reviewed package that already resolves them. `db migrate --show` is
     // read-only, so checking it first costs nothing.
-    const show = await prisma(["db", "migrate", "--show"], "../../.env.test");
+    const show = await prisma(
+      ["db", "migrate", "--show", "--json"],
+      "../../.env.test"
+    );
     const pending = parsePendingMigrations(show.stdout);
 
     if (pending.length > 0) {
@@ -381,10 +375,7 @@ async function main() {
       stop("· migrations applied");
     } else {
       start("applying schema");
-      const applied = await prisma(
-        ["db", "update", "--confirm", "asocialmedia"],
-        "../../.env.test"
-      );
+      const applied = await prisma(["db", "update"], "../../.env.test");
       if (applied.exitCode !== 0) {
         const failure = formatPrismaFailure(
           applied.stdout,

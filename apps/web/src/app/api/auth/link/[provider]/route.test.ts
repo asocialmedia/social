@@ -2,31 +2,11 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { NextRequest } from "next/server";
 
-import { asmDbMockBase } from "@/posts/test-support/asm-db-mock";
-
 const mockGetSession = mock();
-const mockUserFindUnique = mock();
-const mockAccountFindFirst = mock();
 const fetchMock = mock();
 
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: mockGetSession,
-}));
-
-mock.module("@asm/db", () => ({
-  ...asmDbMockBase,
-  prisma: {
-    orm: {
-      public: {
-        Accounts: {
-          select: () => ({ where: () => ({ first: mockAccountFindFirst }) }),
-        },
-        Users: {
-          select: () => ({ where: () => ({ first: mockUserFindUnique }) }),
-        },
-      },
-    },
-  },
 }));
 
 globalThis.fetch = fetchMock;
@@ -42,16 +22,9 @@ const googleContext = { params: Promise.resolve({ provider: "google" }) };
 describe("GET /api/auth/link/:provider", () => {
   beforeEach(() => {
     mockGetSession.mockReset();
-    mockUserFindUnique.mockReset();
-    mockAccountFindFirst.mockReset();
     fetchMock.mockReset();
 
     mockGetSession.mockResolvedValue({ user: { id: "user-1" } });
-    mockUserFindUnique.mockResolvedValue({
-      email: "member@example.com",
-      emailVerified: true,
-    });
-    mockAccountFindFirst.mockResolvedValue({ password: "scrypt$hash" });
     fetchMock.mockResolvedValue(
       new Response(null, {
         headers: { location: "https://accounts.google.com/o/oauth2/auth" },
@@ -70,12 +43,7 @@ describe("GET /api/auth/link/:provider", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test("allows a signed-in OAuth-only account to link another provider", async () => {
-    mockAccountFindFirst.mockResolvedValue(null);
-    mockUserFindUnique.mockResolvedValue({
-      email: "id@reddit.placeholder.invalid",
-      emailVerified: true,
-    });
+  test("allows a signed-in session to link another provider", async () => {
     const response = await GET(linkRequest(), googleContext);
     expect(response.status).toBe(307);
     expect(fetchMock).toHaveBeenCalledTimes(1);

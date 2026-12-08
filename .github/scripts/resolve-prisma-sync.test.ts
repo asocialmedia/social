@@ -29,6 +29,7 @@ describe("resolve-prisma-sync", () => {
     "docker/prisma.lock",
     "docker/prisma-marker.sql",
     "scripts/maintenance/prisma-checkpoint-upgrade.ts",
+    "scripts/maintenance/prisma-legacy-marker.sql",
   ])("rebuilds the schema-sync image when %s changes", (file) => {
     expect(isPrismaSyncFile(file)).toBe(true);
   });

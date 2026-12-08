@@ -27,7 +27,7 @@ services:
 
   postgres-dev:
     container_name: asmdb
-    image: postgres:18.3
+    image: docker.io/library/postgres:18.3
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -51,7 +51,7 @@ services:
   postgres-init:
     profiles: ["init"]
     container_name: asmdev-db-init
-    image: postgres:18.3
+    image: docker.io/library/postgres:18.3
     environment:
       PGPASSWORD: postgres
     networks:
@@ -74,7 +74,7 @@ services:
 
   redis-dev:
     container_name: asmdev-redis
-    image: redis:8.6.2
+    image: docker.io/library/redis:8.6.2
     ports:
       - "${REDIS_PORT:-6379}:6379"
     command: >
@@ -93,7 +93,7 @@ services:
   redis-insight:
     profiles: ["studio"]
     container_name: asmdev-redis-insight
-    image: redislabs/redisinsight:latest
+    image: docker.io/redislabs/redisinsight:latest
     ports:
       - "5540:5540"
     environment:
@@ -112,7 +112,7 @@ services:
 
   asmob-dev:
     container_name: asmdev-asmob
-    image: rustfs/rustfs:latest
+    image: docker.io/rustfs/rustfs:latest
     ports:
       - "9090:9000"
       - "9001:9001"
@@ -138,7 +138,7 @@ services:
   asmob-init:
     profiles: ["init"]
     container_name: asmdev-asmob-init
-    image: amazon/aws-cli:2.17.53
+    image: docker.io/amazon/aws-cli:2.17.53
     depends_on:
       asmob-dev:
         condition: service_healthy
@@ -191,7 +191,7 @@ services:
 
   clamav-dev:
     container_name: asmdev-clamav
-    image: clamav/clamav:latest
+    image: docker.io/clamav/clamav:latest
     environment:
       CLAMD_CONF_StreamMaxLength: 300M
       CLAMD_CONF_MaxFileSize: 300M

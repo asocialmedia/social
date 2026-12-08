@@ -1,0 +1,360 @@
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+
+import { closePrisma, findExternalPost, prisma, redis } from "@asm/db";
+import type { ExternalPost } from "@asm/protocols/contracts";
+
+import { post as externalFixture } from "@/lib/protocols/following-feed-fixtures";
+import { protocolRequestHeaders } from "@/lib/test-support/protocol-request-headers";
+
+// Service-backed coverage for the interactions GET.
+// Keep provider replies deterministic and use real retention, library, and budget state.
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error(
+    "Run interactions integration tests with bun run test --integration."
+  );
+}
+
+const tables = prisma.orm.public;
+let viewer: string | null;
+let account: string;
+let external: ReturnType<typeof externalFixture>;
+const fixtures = new Set<string>();
+const providerPosts = new Map<string, ExternalPost>();
+const withheld = new Set<string>();
+const lookup = mock(
+  (
+    uris: string[],
+    _signal: AbortSignal,
+    _requestId: string,
+    _recommendations = false,
+    requireComplete = false
+  ) => {
+    if (requireComplete && uris.some((uri) => withheld.has(uri))) {
+      return Promise.reject(new Error("Provider withheld a source"));
+    }
+    return Promise.resolve(
+      uris.flatMap((uri) => {
+        const source = providerPosts.get(uri);
+        return source && !withheld.has(uri) ? [source] : [];
+      })
+    );
+  }
+);
+const thread = mock(() =>
+  Promise.resolve<{ post: ExternalPost | null; replies: ExternalPost[] }>({
+    post: null,
+    replies: [],
+  })
+);
+
+mock.module("server-only", () => ({}));
+mock.module("@/lib/auth/session", () => ({
+  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+}));
+mock.module("@/lib/protocols/service", () => ({
+  readBlueskyPosts: lookup,
+  readBlueskyThread: thread,
+}));
+const { GET, POST } = await import("./route");
+
+async function createUser(id: string): Promise<void> {
+  await tables.Users.create({
+    displayName: id,
+    email: `${id}@example.test`,
+    id,
+    username: id,
+  });
+}
+
+beforeEach(async () => {
+  viewer = `interactions-${crypto.randomUUID()}`;
+  account = viewer;
+  external = externalFixture(
+    `did:plc:${crypto.randomUUID().replaceAll("-", "")}`,
+    1
+  );
+  providerPosts.set(external.id, external);
+  fixtures.add(external.id);
+  lookup.mockClear();
+  thread.mockClear();
+  await createUser(account);
+});
+
+afterEach(async () => {
+  const keys = await redis.keys(`ratelimit:protocols:*:${account}`);
+  if (keys.length > 0) {
+    await redis.del(...keys);
+  }
+  await tables.Users.where({ id: account }).deleteAndCount();
+  await tables.ExternalPosts.where((row) =>
+    row.uri.in([...fixtures])
+  ).deleteAndCount();
+  providerPosts.clear();
+  fixtures.clear();
+  withheld.clear();
+});
+
+afterAll(async () => {
+  redis.disconnect();
+  await closePrisma();
+});
+
+function call(query: string) {
+  return GET(
+    new Request(
+      `http://localhost/api/protocols/bluesky/interactions?${query}`,
+      { headers: protocolRequestHeaders() }
+    )
+  );
+}
+
+test("requires sign-in for library kinds", async () => {
+  viewer = null;
+  const response = await call("kind=bookmarks");
+  expect(response.status).toBe(401);
+});
+
+test("rejects invalid queries before reading", async () => {
+  viewer = viewer as string;
+  const response = await call("kind=responses&uri=not-a-uri");
+  expect(response.status).toBe(400);
+});
+
+test("returns an empty responses page from real storage", async () => {
+  const uri = `at://did:plc:author/app.bsky.feed.post/${crypto.randomUUID().replaceAll("-", "").slice(0, 8)}`;
+  const response = await call(`kind=responses&uri=${encodeURIComponent(uri)}`);
+  expect(response.status).toBe(200);
+  const body = (await response.json()) as {
+    comments?: unknown[];
+    items?: unknown[];
+  };
+  expect(body).toBeDefined();
+});
+
+function mutate(body: unknown, origin = "http://localhost") {
+  const headers = protocolRequestHeaders();
+  headers.set("content-type", "application/json");
+  headers.set("origin", origin);
+  return POST(
+    new Request("http://localhost/api/protocols/bluesky/interactions", {
+      body: JSON.stringify(body),
+      headers,
+      method: "POST",
+    })
+  );
+}
+
+test("only a verified provider post can be retained and its bookmark can be removed offline", async () => {
+  const body = { action: "bookmark", active: true, uri: external.id };
+  const forged = await mutate({ ...body, post: { text: "forged" } });
+  expect(forged.status).toBe(400);
+  const crossSite = await mutate(body, "https://example.test");
+  expect(crossSite.status).toBe(403);
+  expect(await findExternalPost(external.id)).toBeNull();
+  expect(lookup).not.toHaveBeenCalled();
+  const first = await mutate(body);
+  expect(first.status).toBe(200);
+  const stored = await findExternalPost(external.id);
+  expect(stored?.snapshot).toMatchObject({
+    id: external.id,
+    text: external.text,
+  });
+  expect(
+    await tables.ExternalEngagements.where({ userId: account }).first()
+  ).toMatchObject({ bookmarked: true });
+  lookup.mockClear();
+  const removed = await mutate({ ...body, active: false });
+  expect(removed.status).toBe(200);
+  expect(lookup).not.toHaveBeenCalled();
+  const engagement = await tables.ExternalEngagements.where({
+    userId: account,
+  }).first();
+  expect(engagement?.bookmarked ?? false).toBe(false);
+});
+
+test("a failed provider lookup preserves a retained reference while confirmed absence clears it", async () => {
+  const created = await mutate({
+    action: "bookmark",
+    active: true,
+    uri: external.id,
+  });
+  expect(created.status).toBe(200);
+  lookup.mockRejectedValueOnce(new Error("Provider unavailable"));
+  const outage = await call("kind=bookmarks");
+  expect(outage.status).toBe(503);
+  expect(await findExternalPost(external.id)).toMatchObject({
+    available: true,
+  });
+  lookup.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+  const missing = await call("kind=bookmarks");
+  expect(missing.status).toBe(200);
+  const record = await tables.ExternalPosts.where({ uri: external.id }).first();
+  expect(record?.available).toBe(false);
+});
+
+function detail(kind?: string) {
+  const params = new URLSearchParams({ uri: external.id });
+  if (kind) {
+    params.set("kind", kind);
+  }
+  return call(params.toString());
+}
+
+test("verified thread fallback serves a preview, but verified absence cannot resurrect a retained source", async () => {
+  const created = await mutate({
+    action: "bookmark",
+    active: true,
+    uri: external.id,
+  });
+  expect(created.status).toBe(200);
+  lookup.mockRejectedValueOnce(new Error("Provider lookup outage"));
+  thread.mockResolvedValueOnce({ post: external, replies: [] });
+  const preview = await detail("post");
+  expect(preview.status).toBe(200);
+  expect(await preview.json()).toMatchObject({ post: { id: external.id } });
+  providerPosts.delete(external.id);
+  thread.mockResolvedValueOnce({ post: external, replies: [] });
+  const absent = await detail();
+  expect(absent.status).toBe(200);
+  expect(await absent.json()).toEqual({
+    comments: { cursor: null, items: [] },
+    post: null,
+  });
+  expect(await findExternalPost(external.id)).toMatchObject({
+    available: false,
+  });
+  const unknown = externalFixture(
+    `did:plc:${crypto.randomUUID().replaceAll("-", "")}`,
+    4
+  ).id;
+  const amplify = await mutate({
+    action: "amplify",
+    active: true,
+    uri: unknown,
+  });
+  expect(amplify.status).toBe(410);
+  expect(await findExternalPost(unknown)).toBeNull();
+  expect(
+    await tables.ExternalEngagements.where({ userId: account }).first()
+  ).toMatchObject({ amplified: false });
+});
+
+test.each(["bookmarks", "amplified"] as const)(
+  "a withheld %s item preserves its healthy peer and its retained source state",
+  async (kind) => {
+    const other = externalFixture(
+      `did:plc:${crypto.randomUUID().replaceAll("-", "")}`,
+      2
+    );
+    providerPosts.set(other.id, other);
+    fixtures.add(other.id);
+    const action = kind === "bookmarks" ? "bookmark" : "amplify";
+    const first = await mutate({ action, active: true, uri: external.id });
+    const second = await mutate({ action, active: true, uri: other.id });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    withheld.add(other.id);
+    lookup.mockClear();
+    const limited = await call(`kind=${kind}`);
+    expect(limited.status).toBe(200);
+    const body = await limited.json();
+    expect(body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          post: expect.objectContaining({ id: external.id }),
+          uri: external.id,
+        }),
+        expect.objectContaining({ post: null, uri: other.id }),
+      ])
+    );
+    expect(
+      lookup.mock.calls.filter((args) => args[4]).map(([uris]) => uris)
+    ).toEqual([[other.id]]);
+    expect(await findExternalPost(other.id)).toMatchObject({ available: true });
+    withheld.clear();
+    providerPosts.delete(other.id);
+    const absent = await call(`kind=${kind}`);
+    expect(absent.status).toBe(200);
+    expect(await findExternalPost(other.id)).toMatchObject({
+      available: false,
+    });
+    expect(await findExternalPost(external.id)).toMatchObject({
+      available: true,
+    });
+  }
+);
+
+test("a fully withheld library remains readable, while detail reads retry without marking it missing", async () => {
+  const created = await mutate({
+    action: "bookmark",
+    active: true,
+    uri: external.id,
+  });
+  expect(created.status).toBe(200);
+  withheld.add(external.id);
+  const library = await call("kind=bookmarks");
+  expect(library.status).toBe(200);
+  expect(await library.json()).toMatchObject({
+    items: [{ post: null, uri: external.id }],
+  });
+  const response = await detail();
+  expect(response.status).toBe(503);
+  expect(response.headers.get("retry-after")).toBe("2");
+  expect(await findExternalPost(external.id)).toMatchObject({
+    available: true,
+  });
+});
+
+test("guest discussions never read source presence and map the provider reply tree", async () => {
+  viewer = null;
+  const noWrite = await mutate({
+    action: "bookmark",
+    active: true,
+    uri: external.id,
+  });
+  expect(noWrite.status).toBe(401);
+  lookup.mockClear();
+  thread.mockRejectedValueOnce(new Error("Upstream outage"));
+  const comments = await detail("comments");
+  expect(comments.status).toBe(200);
+  expect(await comments.json()).toEqual({
+    comments: { cursor: null, items: [] },
+  });
+  expect(lookup).not.toHaveBeenCalled();
+  expect(await findExternalPost(external.id)).toBeNull();
+
+  const direct = {
+    ...externalFixture("did:plc:parent", 2),
+    replyTo: external.id,
+    text: "Direct reply",
+  };
+  const nested = {
+    ...externalFixture("did:plc:child", 3),
+    replyTo: direct.id,
+    text: "Nested reply",
+  };
+  thread.mockResolvedValueOnce({ post: external, replies: [direct, nested] });
+  const discussion = await detail("comments");
+  expect(discussion.status).toBe(200);
+  expect(await discussion.json()).toMatchObject({
+    comments: {
+      items: [
+        {
+          content: direct.text,
+          id: direct.id,
+          parentId: null,
+          rootId: external.id,
+          source: "bluesky",
+        },
+        {
+          content: nested.text,
+          id: nested.id,
+          parentId: direct.id,
+          rootId: external.id,
+          source: "bluesky",
+        },
+      ],
+    },
+  });
+  expect(lookup).not.toHaveBeenCalled();
+});

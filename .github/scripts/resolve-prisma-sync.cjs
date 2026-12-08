@@ -12,6 +12,7 @@ const PRISMA_PATHS = new Set([
   "scripts/ci/prisma-sync-deploy.sh",
   "scripts/maintenance/sync-trending-scores.ts",
   "scripts/maintenance/prisma-checkpoint-upgrade.ts",
+  "scripts/maintenance/prisma-legacy-marker.sql",
 ]);
 
 const PRISMA_PREFIXES = ["packages/db/"];

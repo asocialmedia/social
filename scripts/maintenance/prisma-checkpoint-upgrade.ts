@@ -3,11 +3,21 @@
 import { Client } from "pg";
 
 import markerSql from "../../docker/prisma-marker.sql" with { type: "text" };
+import convertedCheckpointHashes from "../../packages/db/prisma/legacy-checkpoints/rc26-hashes.json" with { type: "json" };
+import legacyMarkerSql from "./prisma-legacy-marker.sql" with { type: "text" };
 
 export const LEGACY_PRISMA_CHECKPOINT =
   "5250d26200dc4cdf6845809e9519810e8c329a6c3dc48725e0f1d897034551f0";
 export const CANONICAL_PRISMA_CHECKPOINT =
-  "d1e4b3353eba935e395ef107d463a1f8a0924657f3e1f7ef98743232e8f0c158";
+  "303da6f25f5f290f4c76847fefe653d147231513cabf82a5978ee533b51a16dc";
+
+const checkpointConversions = new Map(
+  Object.entries(convertedCheckpointHashes)
+);
+checkpointConversions.set(
+  LEGACY_PRISMA_CHECKPOINT,
+  CANONICAL_PRISMA_CHECKPOINT
+);
 
 export async function readPrismaCheckpoint(
   query: () => Promise<{ rows: { storageHash: string }[] }>
@@ -31,9 +41,11 @@ export async function upgradeLegacyPrismaCheckpoint(dependencies: {
   readMarker: () => Promise<string | null>;
   signVerifiedCheckpoint: (hash: string) => Promise<void>;
 }): Promise<boolean> {
-  if ((await dependencies.readMarker()) !== LEGACY_PRISMA_CHECKPOINT)
-    return false;
-  await dependencies.signVerifiedCheckpoint(CANONICAL_PRISMA_CHECKPOINT);
+  const oldHash = await dependencies.readMarker();
+  const newHash =
+    oldHash === null ? undefined : checkpointConversions.get(oldHash);
+  if (!newHash) return false;
+  await dependencies.signVerifiedCheckpoint(newHash);
   return true;
 }
 
@@ -42,10 +54,13 @@ if (import.meta.main) {
   try {
     await client.connect();
     const upgraded = await upgradeLegacyPrismaCheckpoint({
-      readMarker: () =>
-        readPrismaCheckpoint(() =>
+      readMarker: async () =>
+        (await readPrismaCheckpoint(() =>
           client.query<{ storageHash: string }>(markerSql, ["app"])
-        ),
+        )) ??
+        (await readPrismaCheckpoint(() =>
+          client.query<{ storageHash: string }>(legacyMarkerSql, ["app"])
+        )),
       signVerifiedCheckpoint: async (hash) => {
         const child = Bun.spawn(
           [
@@ -57,6 +72,7 @@ if (import.meta.main) {
             "--contract",
             hash,
             "--no-advance-ref",
+            "--force",
           ],
           {
             stdout: "inherit",
@@ -70,9 +86,7 @@ if (import.meta.main) {
       },
     });
     if (upgraded)
-      console.log(
-        "Verified legacy Prisma serialization checkpoint normalized; pending migrations still apply normally."
-      );
+      console.log("Verified and converted the legacy Prisma signature.");
   } catch (error) {
     console.error(error);
     process.exitCode = 1;

@@ -35,7 +35,6 @@ function assertLocalTestDatabase(): void {
   if (
     process.env.NODE_ENV === "production" ||
     !["localhost", "127.0.0.1", "::1"].includes(databaseUrl.hostname) ||
-    databaseUrl.port !== "5433" ||
     databaseUrl.pathname.replace(/^\//, "") !== "asocialmedia"
   ) {
     throw new Error(

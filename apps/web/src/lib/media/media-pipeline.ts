@@ -27,6 +27,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 
 import { checkWallpaperUpload } from "@/lib/messages/conversation-wallpaper-upload";
+import { isUniqueConstraintViolation } from "@/lib/messages/database-errors";
 
 import { env } from "../../../env";
 import {
@@ -520,7 +521,7 @@ export async function createInitiatedUpload(input: {
                 ...(audioOverlayId ? { audioOverlayId } : {}),
               });
             } catch (error: unknown) {
-              if ((error as { code?: string }).code === "P2002") {
+              if (isUniqueConstraintViolation(error)) {
                 throw new UploadPolicyError(
                   "That sound is already attached to another gust",
                   409
@@ -726,7 +727,7 @@ export async function createInitiatedUpload(input: {
       ...(height ? { height } : {}),
     });
   } catch (error: unknown) {
-    if ((error as { code?: string }).code === "P2002") {
+    if (isUniqueConstraintViolation(error)) {
       throw new UploadPolicyError(
         "That sound is already attached to another gust",
         409
@@ -927,7 +928,7 @@ export async function attachAudioOverlay(input: {
     });
   } catch (error: unknown) {
     // audioOverlayId is @unique: one sound can back exactly one video.
-    if ((error as { code?: string }).code === "P2002") {
+    if (isUniqueConstraintViolation(error)) {
       throw new UploadPolicyError(
         "That sound is already attached to another gust",
         409
@@ -950,7 +951,7 @@ export async function attachAudioOverlay(input: {
   );
   await prisma.orm.public.PostMediaDerivatives.where({
     mediaId: video.id,
-  }).delete();
+  }).deleteAndCount();
   await enqueueMediaProcess(video.id, {
     jobIdSuffix: `overlay-${Date.now()}`,
   });

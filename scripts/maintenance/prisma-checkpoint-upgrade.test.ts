@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 
+import convertedCheckpointHashes from "../../packages/db/prisma/legacy-checkpoints/rc26-hashes.json" with { type: "json" };
 import {
   CANONICAL_PRISMA_CHECKPOINT,
   LEGACY_PRISMA_CHECKPOINT,
@@ -99,6 +100,27 @@ test("normalization signs only the verified equivalent checkpoint, never the pen
     CANONICAL_PRISMA_CHECKPOINT
   );
 });
+
+test.each(Object.entries(convertedCheckpointHashes))(
+  "signs RC checkpoint %s at its converted snapshot",
+  async (oldHash, newHash) => {
+    const snapshot = await Bun.file(
+      new URL(
+        `../../packages/db/prisma/migrations/snapshots/${newHash}/contract.json`,
+        import.meta.url
+      )
+    ).json();
+    expect(snapshot.storage.storageHash).toBe(newHash);
+    const signVerifiedCheckpoint = mock(() => Promise.resolve());
+    expect(
+      await upgradeLegacyPrismaCheckpoint({
+        readMarker: () => Promise.resolve(oldHash),
+        signVerifiedCheckpoint,
+      })
+    ).toBe(true);
+    expect(signVerifiedCheckpoint).toHaveBeenCalledWith(newHash);
+  }
+);
 
 test("failed schema verification stops normalization and the following migration", async () => {
   await expect(

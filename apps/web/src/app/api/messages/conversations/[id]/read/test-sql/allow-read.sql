@@ -1,0 +1,1 @@
+ALTER TABLE public.message_conversation_members DROP CONSTRAINT asm_test_reject_read

@@ -1,0 +1,173 @@
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
+
+import {
+  closeQueueConnections,
+  getQueue,
+  redis,
+  externalMediaSafetyInput,
+  releaseExternalMediaSafetyClaim,
+  EXTERNAL_MEDIA_SAFETY_QUEUE,
+} from "@asm/db";
+import type { ExternalPost } from "@asm/protocols/contracts";
+
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error(
+    "Run protocol service tests with bun run test --integration."
+  );
+}
+afterAll(async () => {
+  await closeQueueConnections();
+  redis.disconnect();
+});
+
+mock.module("server-only", () => ({}));
+let sessionReads = 0;
+mock.module("@/lib/auth/session", () => ({
+  getSessionFromApi: () => {
+    sessionReads += 1;
+    return Promise.resolve(null);
+  },
+}));
+const { readBlueskyProfileResource, readBlueskyPosts } =
+  await import("./service");
+const originalFetch = globalThis.fetch;
+const originalService = process.env.PROTOCOLS_SERVICE_URL;
+const originalToken = process.env.PROTOCOLS_INTERNAL_TOKEN;
+afterEach(() => {
+  sessionReads = 0;
+  globalThis.fetch = originalFetch;
+  if (originalService === undefined) {
+    delete process.env.PROTOCOLS_SERVICE_URL;
+  } else {
+    process.env.PROTOCOLS_SERVICE_URL = originalService;
+  }
+  if (originalToken === undefined) {
+    delete process.env.PROTOCOLS_INTERNAL_TOKEN;
+  } else {
+    process.env.PROTOCOLS_INTERNAL_TOKEN = originalToken;
+  }
+});
+
+test("public SSR post reads never consult viewer cookies or enable explicit media", async () => {
+  process.env.PROTOCOLS_SERVICE_URL = "http://protocols.test";
+  process.env.PROTOCOLS_INTERNAL_TOKEN = "test-fixture";
+  globalThis.fetch = Object.assign(
+    mock((input: string | URL | Request) => {
+      const query = new URL(String(input)).searchParams;
+      expect(query.has("explicit")).toBe(false);
+      expect(query.get("presence")).toBe("1");
+      return Promise.resolve(Response.json([]));
+    }),
+    { preconnect: originalFetch.preconnect }
+  );
+  expect(
+    await readBlueskyPosts(
+      ["at://did:plc:author/app.bsky.feed.post/example"],
+      undefined,
+      "seo-test",
+      false,
+      true,
+      false
+    )
+  ).toEqual([]);
+  expect(sessionReads).toBe(0);
+});
+
+test.each(["profile", "author-feed"] as const)(
+  "%s preserves the source cooldown so automatic recovery waits until it can succeed",
+  async (kind) => {
+    process.env.PROTOCOLS_SERVICE_URL = "http://protocols.test";
+    process.env.PROTOCOLS_INTERNAL_TOKEN = "test-fixture";
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: mock(() =>
+        Promise.resolve(
+          Response.json(
+            { error: "capacity" },
+            {
+              headers: { "retry-after": "4" },
+              status: 503,
+            }
+          )
+        )
+      ),
+      writable: true,
+    });
+    await expect(
+      readBlueskyProfileResource(
+        kind,
+        new URLSearchParams({ actor: "bsky.app" }),
+        AbortSignal.timeout(1000),
+        "test",
+        false
+      )
+    ).rejects.toMatchObject({
+      code: "profile_capacity",
+      retryAfter: 4,
+      status: 503,
+    });
+  }
+);
+
+test("withheld media is retryable and confirmed source absence remains empty", async () => {
+  process.env.PROTOCOLS_SERVICE_URL = "http://protocols.test";
+  process.env.PROTOCOLS_INTERNAL_TOKEN = "test-fixture";
+  const uri = "at://did:plc:author/app.bsky.feed.post/example";
+  const post: ExternalPost = {
+    author: {
+      displayName: "Author",
+      handle: "author.bsky.social",
+      id: "did:plc:author",
+      labels: [],
+      source: "bluesky",
+      upstreamCounts: {},
+      url: "https://bsky.app/profile/did:plc:author",
+    },
+    createdAt: "2026-10-16T10:00:00.000Z",
+    id: uri,
+    indexedAt: "2026-10-16T10:00:00.000Z",
+    labels: [],
+    languages: ["en"],
+    media: [
+      {
+        alt: "",
+        type: "image",
+        url: `https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:author/${crypto.randomUUID()}`,
+      },
+    ],
+    revision: "cid",
+    segments: [{ text: "Existing original" }],
+    source: "bluesky",
+    text: "Existing original",
+    upstreamCounts: { likes: 0, quotes: 0, replies: 0, reposts: 0 },
+    url: "https://bsky.app/profile/did:plc:author/post/example",
+  };
+  let present = true;
+  globalThis.fetch = Object.assign(
+    mock((url: string | URL | Request) => {
+      expect(new URL(String(url)).searchParams.get("presence")).toBe("1");
+      return Promise.resolve(Response.json(present ? [post] : []));
+    }),
+    { preconnect: originalFetch.preconnect }
+  );
+  const assessment = externalMediaSafetyInput(post);
+  const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
+  const jobId = assessment.key.split(":").at(-1) ?? "";
+  try {
+    await expect(
+      readBlueskyPosts([uri], undefined, "test", false, true)
+    ).rejects.toMatchObject({ code: "media_assessment_pending", status: 503 });
+    expect(await queue.getJob(jobId)).toBeDefined();
+    present = false;
+    expect(
+      await readBlueskyPosts([uri], undefined, "test", false, true)
+    ).toEqual([]);
+  } finally {
+    const job = await queue.getJob(jobId);
+    if (job) {
+      await releaseExternalMediaSafetyClaim(job.data);
+      await job.remove();
+    }
+    await redis.del(assessment.key, `${assessment.key}:queued`);
+  }
+});

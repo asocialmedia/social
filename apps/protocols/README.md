@@ -103,14 +103,15 @@ SIGINT/SIGTERM stop the stream, release ownership, stop Elysia, disconnect Redis
 From the repository root:
 
 ```sh
-bun test packages/protocols/src apps/protocols/src
+bun run --cwd packages/protocols test
+bun run --cwd apps/protocols test
 bun run check
 bun run check-types
 ```
 
 The suite exercises official SDK response validation, safe normalization, UTF-8 facets, visibility restrictions, cache capacity and TTLs, concurrent request coalescing, timeouts, upstream cooldown, Elysia authentication/validation/errors, a real loopback WebSocket, replay/checkpoint behavior, standby ownership, cancellation, and Pino/OTLP correlation with a local collector.
 
-Set `PROTOCOLS_TEST_REDIS_URL` explicitly to a test Redis to run real lease-fencing and discovery-storage integration tests. They use unique test keys and remove only those keys; they never flush a database. Without that explicit URL these integration tests are skipped. Tests do not need Bluesky credentials or internet access. Recovery tests cover bounded retries, circuit opening and a single recovery probe, cancellation of stalled transports, lease-renewal loss, a thousand coalesced discovery readers, cross-replica continuation reuse, and Redis byte/entry limits and expiration.
+The app test command runs through the root test runner, which provisions disposable services for integration tests. Pass `--integration` to run only the app's integration tests. Lease fencing, discovery storage, and the worker roster ACL tests use the provisioned Redis endpoints. Recovery tests cover bounded retries, circuit opening and a single recovery probe, cancellation of stalled transports, lease-renewal loss, a thousand coalesced discovery readers, cross-replica continuation reuse, and Redis byte/entry limits and expiration.
 
 ## Latest local validation
 
@@ -227,7 +228,7 @@ Search uses dedicated Bluesky clients, separate from feed/profile traffic, with 
 
 Search profiles expire after 30 seconds, posts after 15 seconds, and ASM results after 15 seconds. Cache entries and leases are held in Redis, with an additional bounded in-process cache. Keys include the query, result limit, operation, and explicit-content policy. Publication and release compare the owner token atomically, so an expired lease cannot overwrite another replica's result. Concurrent identical requests coalesce within and across replicas. Redis failures fall back to the bounded local queue. The ASM route admits at most eight simultaneous database search batches. Cached search results contain public data and no per-viewer engagement state; they do not create durable external records.
 
-Run the deterministic component load test with `BUN_CONFIG_MAX_HTTP_REQUESTS=2048 bun apps/protocols/scripts/bench-search.ts`. It uses the real HTTP service and adapters with a simulated 600ms upstream returning six profiles and six posts. Scenarios cover shared queries, cold bursts of 100 and 200 searches, 1,000 distinct queries at 25 searches per second, overload, and an independent feed read during overload. Output is written to `/tmp/asm-search-hardened-load.json`, or `SEARCH_BENCH_OUTPUT`. It makes no requests to Bluesky. Run the Redis fencing/coalescing integration check with `bun test --env-file=.env.test apps/protocols/src/http/search-cache.integration.test.ts`.
+Run the deterministic component load test with `BUN_CONFIG_MAX_HTTP_REQUESTS=2048 bun apps/protocols/scripts/bench-search.ts`. It uses the real HTTP service and adapters with a simulated 600ms upstream returning six profiles and six posts. Scenarios cover shared queries, cold bursts of 100 and 200 searches, 1,000 distinct queries at 25 searches per second, overload, and an independent feed read during overload. Output is written to `/tmp/asm-search-hardened-load.json`, or `SEARCH_BENCH_OUTPUT`. It makes no requests to Bluesky. The Redis fencing and coalescing checks run with `bun run --cwd apps/protocols test --integration`.
 
 A passing component benchmark is not a release capacity guarantee. Release acceptance still needs a production build on the target deployment resources, representative database size, realistic simultaneous search and feed traffic, real upstream latency/rate-limit behavior, and sustained p95/error-rate and resource monitoring. The 1,000-user target must specify simultaneous activity and searches per second; it does not imply that one replica can complete 1,000 different cold upstream searches at once.
 

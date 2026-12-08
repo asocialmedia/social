@@ -3,6 +3,8 @@ node_modules
 .pnp.js
 strix_runs/
 .claude
+/.cursor/skills/
+/.devin/skills/
 .dev-init
 .env
 .env.local
@@ -14,6 +16,8 @@ test-timings.json
 .turbo
 .cache
 .codex
+.cursor
+.devin
 .pi
 .vercel
 docs/

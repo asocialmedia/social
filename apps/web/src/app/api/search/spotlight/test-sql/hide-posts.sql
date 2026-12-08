@@ -1,0 +1,1 @@
+ALTER TABLE public.posts RENAME TO asm_test_spotlight_posts_unavailable

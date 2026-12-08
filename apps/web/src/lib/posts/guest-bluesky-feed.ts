@@ -4,7 +4,6 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   abortable,
   blueskyMediaIsExplicit,
-  discoveryLocaleSchema,
   hasRestrictedDiscoveryLabels,
   isExternalTrendingPost,
   isFreshDiscoveryTimestamp,
@@ -15,19 +14,7 @@ import {
   discoveryCacheKey,
 } from "@/lib/protocols/discovery-cache";
 
-export function guestDiscoveryLocale(
-  languageHeader: string | null,
-  country: string | null
-) {
-  const candidate =
-    languageHeader?.split(",")[0]?.split(";")[0]?.trim() ?? "en";
-  const parsed = discoveryLocaleSchema.safeParse(candidate);
-  const locale = parsed.success && parsed.data !== "all" ? parsed.data : "en";
-  const region = country?.toUpperCase();
-  return region && /^[A-Z]{2}$/.test(region) && region !== "XX"
-    ? `${locale.split("-")[0]}-${region}`
-    : locale;
-}
+export { guestDiscoveryLocale } from "./guest-discovery-locale";
 
 function isPublicPost(post: ExternalPost, now: number) {
   if (

@@ -79,6 +79,7 @@ test.skipIf(!localDatabase)(
         "prisma",
         "db",
         "migrate",
+        "--no-advance-ref",
         "--to",
         CANONICAL_PRISMA_CHECKPOINT,
       ]);
@@ -109,7 +110,13 @@ test.skipIf(!localDatabase)(
         "app",
       ]);
       expect(marker.rows[0]?.storageHash).toBe(CANONICAL_PRISMA_CHECKPOINT);
-      const applied = await run(["x", "prisma", "db", "migrate"]);
+      const applied = await run([
+        "x",
+        "prisma",
+        "db",
+        "migrate",
+        "--no-advance-ref",
+      ]);
       expect(applied.output).not.toContain('"ok":false');
       expect(applied.code).toBe(0);
       const verified = await run(["x", "prisma", "db", "verify"]);

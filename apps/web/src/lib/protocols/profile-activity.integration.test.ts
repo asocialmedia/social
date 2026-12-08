@@ -3,12 +3,16 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import {
   closePrisma,
   prisma,
+  readNetworkPreferences,
   redis,
+  saveNetworkPreferences,
+  toPrismaDateTime,
   upsertExternalPostSnapshot,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 
 const userId = crypto.randomUUID();
+const viewerId = crypto.randomUUID();
 const uri = `at://did:plc:author/app.bsky.feed.post/${crypto.randomUUID()}`;
 const post: ExternalPost = {
   author: {
@@ -36,33 +40,43 @@ const post: ExternalPost = {
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => Promise.resolve({ user: { id: userId } }),
 }));
-mock.module("./service", () => ({
-  readBlueskyPosts: () => Promise.resolve([post]),
-}));
+const upstream = mock((): Promise<ExternalPost[]> => Promise.resolve([post]));
+mock.module("./service", () => ({ readBlueskyPosts: upstream }));
 const { profileExternalActivity } = await import("./profile-activity");
 const { GET: responses } =
   await import("@/app/api/users/[userId]/responses/route");
 let externalId = "";
 let responseId = "";
+let commentId = "";
+const createdExternalIds: string[] = [];
 
 beforeAll(async () => {
-  await prisma.orm.public.Users.create({
-    displayName: "Profile fixture",
-    id: userId,
-    username: `profile-${userId}`,
-  });
+  if (process.env.ASM_TEST_CONTAINERS !== "1") {
+    throw new Error(
+      "Run profile activity integration tests with bun run test --integration."
+    );
+  }
+  await prisma.orm.public.Users.createAll(
+    [userId, viewerId].map((id) => ({
+      displayName: "Profile fixture",
+      id,
+      username: `profile-${id}`,
+    }))
+  );
   externalId = await upsertExternalPostSnapshot(post);
+  createdExternalIds.push(externalId);
   await prisma.orm.public.ExternalEngagements.create({
     amplified: true,
     externalPostId: externalId,
     userId,
   });
-  await prisma.orm.public.ExternalComments.create({
+  const comment = await prisma.orm.public.ExternalComments.create({
     content: "An eddie on Bluesky",
     externalPostId: externalId,
     requestId: crypto.randomUUID(),
     userId,
   });
+  commentId = comment.id;
   const response = await prisma.orm.public.Posts.create({
     content: "A Fleet responding to Bluesky",
     externalParentId: externalId,
@@ -72,9 +86,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.orm.public.Users.where({ id: userId }).delete();
-  if (externalId) {
-    await prisma.orm.public.ExternalPosts.where({ id: externalId }).delete();
+  await prisma.orm.public.Users.where((row) =>
+    row.id.in([userId, viewerId])
+  ).deleteAndCount();
+  if (createdExternalIds.length > 0) {
+    await prisma.orm.public.ExternalPosts.where((row) =>
+      row.id.in(createdExternalIds)
+    ).deleteAndCount();
   }
   await closePrisma();
   redis.disconnect();
@@ -97,6 +115,152 @@ test("persisted Bluesky amplifications and eddies appear in their profile activi
   );
   expect(eddies.items[0]?.comment?.content).toBe("An eddie on Bluesky");
   expect(eddies.items[0]?.post?.id).toBe(uri);
+});
+
+test("another reader sees the owner's activity with their own interaction state", async () => {
+  const { signal } = new AbortController();
+  const amplified = await profileExternalActivity(
+    userId,
+    viewerId,
+    "amplified",
+    signal
+  );
+  expect(amplified.items[0]).toMatchObject({
+    post: { asm: { amplified: false }, id: uri },
+  });
+  const eddies = await profileExternalActivity(
+    userId,
+    viewerId,
+    "eddies",
+    signal
+  );
+  expect(eddies.items[0]).toMatchObject({
+    comment: {
+      content: "An eddie on Bluesky",
+      id: commentId,
+      user: {
+        avatarUrl: null,
+        displayName: "Profile fixture",
+        id: userId,
+        username: `profile-${userId}`,
+      },
+    },
+    post: { id: uri },
+  });
+});
+
+test("known missing sources stay hidden, while an upstream outage preserves an available snapshot", async () => {
+  const entry = prisma.orm.public.ExternalPosts.where({ id: externalId });
+  const stored = await entry.first();
+  if (!stored) {
+    throw new Error("Missing stored external post");
+  }
+  const page = () =>
+    profileExternalActivity(
+      userId,
+      viewerId,
+      "amplified",
+      new AbortController().signal
+    );
+  upstream.mockClear();
+  try {
+    await entry.update({ available: false });
+    const knownMissing = await page();
+    expect(knownMissing.items[0]?.post).toBeNull();
+    expect(upstream).not.toHaveBeenCalled();
+
+    await entry.update({
+      available: true,
+      checkedAt: toPrismaDateTime(new Date(0)),
+    });
+    upstream.mockResolvedValueOnce([]);
+    const confirmedMissing = await page();
+    expect(confirmedMissing.items[0]?.post).toBeNull();
+
+    upstream.mockRejectedValueOnce(new Error("Provider unavailable"));
+    const outage = await page();
+    expect(outage.items[0]?.post?.id).toBe(uri);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  } finally {
+    await entry.update({
+      available: stored.available,
+      checkedAt: stored.checkedAt,
+    });
+  }
+});
+
+test("stored viewer preferences withhold avoided posts and explicit eddie text", async () => {
+  const { preferences, revision } = await readNetworkPreferences(viewerId);
+  await saveNetworkPreferences(
+    viewerId,
+    { ...preferences, avoidedTopics: ["fixture"], showExplicitContent: false },
+    revision
+  );
+  await prisma.orm.public.ExternalComments.where({ id: commentId }).update({
+    content: "#nsfw explicit pornography",
+  });
+  const { signal } = new AbortController();
+  const amplified = await profileExternalActivity(
+    userId,
+    viewerId,
+    "amplified",
+    signal
+  );
+  expect(amplified.items[0]?.post).toBeNull();
+  const eddies = await profileExternalActivity(
+    userId,
+    viewerId,
+    "eddies",
+    signal
+  );
+  expect(eddies.items[0]?.comment).toMatchObject({
+    content: "",
+    withheld: true,
+  });
+});
+
+test("the continuation starts after the last served amplification", async () => {
+  const created = await Promise.all(
+    Array.from({ length: 21 }, async () => {
+      const id = await upsertExternalPostSnapshot({
+        ...post,
+        id: `at://did:plc:author/app.bsky.feed.post/${crypto.randomUUID()}`,
+      });
+      createdExternalIds.push(id);
+      return id;
+    })
+  );
+  const at = toPrismaDateTime(new Date(Date.now() + 60_000));
+  await prisma.orm.public.ExternalEngagements.createAll(
+    created.map((id) => ({
+      amplified: true,
+      amplifiedAt: at,
+      externalPostId: id,
+      userId,
+    }))
+  );
+  const ordered = created.toSorted().toReversed();
+  const { signal } = new AbortController();
+  const first = await profileExternalActivity(
+    userId,
+    userId,
+    "amplified",
+    signal
+  );
+  expect(first.items.map((item) => item.id)).toEqual(ordered.slice(0, 20));
+  expect(first.nextCursor?.id).toBe(ordered[19]);
+  const second = await profileExternalActivity(
+    userId,
+    userId,
+    "amplified",
+    signal,
+    first.nextCursor ?? undefined
+  );
+  expect(second.items.map((item) => item.id)).toEqual([
+    ordered[20],
+    externalId,
+  ]);
+  expect(second.nextCursor).toBeNull();
 });
 
 test("Responses includes a Fleet whose only parent is a Bluesky reference", async () => {

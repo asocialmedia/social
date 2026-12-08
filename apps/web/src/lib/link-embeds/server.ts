@@ -143,7 +143,7 @@ async function guardedFetch(
     }
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => null);
       if (!location) {
         return null;
       }
@@ -155,7 +155,7 @@ async function guardedFetch(
       continue;
     }
     if (!response.ok || !response.body) {
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => null);
       return null;
     }
     const contentType = response.headers.get("content-type");
@@ -163,7 +163,7 @@ async function guardedFetch(
     // Post-follow re-validation: the URL the bytes actually came from.
     const finalGuard = await validatePublicHttpUrl(finalUrl, signal);
     if (!finalGuard) {
-      await response.body.cancel();
+      await response.body.cancel().catch(() => null);
       return null;
     }
     return {

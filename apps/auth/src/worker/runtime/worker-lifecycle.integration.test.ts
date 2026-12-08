@@ -42,11 +42,12 @@ describe("BullMQ worker failure boundaries", () => {
   }, 5000);
 
   test("retries preserve processing capacity without persisting sensitive source errors", async () => {
+    const redisUrl = process.env.REDIS_URL;
+    if (process.env.ASM_TEST_CONTAINERS !== "1" || !redisUrl) {
+      throw new Error("Run worker tests with bun run test --integration.");
+    }
     const queueName = `dm-worker-retry-${randomUUID()}`;
-    const connection = new Redis(
-      process.env.REDIS_URL ?? "redis://127.0.0.1:6379",
-      { maxRetriesPerRequest: null }
-    );
+    const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
     const queue = new Queue(queueName, { connection });
     const logs: { fields: Record<string, unknown>; message: string }[] = [];
     const finished = Promise.withResolvers<undefined>();

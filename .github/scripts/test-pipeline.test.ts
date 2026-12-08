@@ -91,18 +91,17 @@ test("unit shards use the same immutable timings snapshot and separate timing ou
   expect(jobs["save-test-timings"].needs).toBe("unit-tests");
 });
 
-test("integration tests have their own local database, migrations, Redis and serial runner", () => {
+test("each integration shard delegates infrastructure provisioning to the serial runner", () => {
   const integration = jobs["integration-tests"];
-  expect(integration.env?.DATABASE_URL).toBe(
-    "postgresql://postgres:postgres@localhost:5433/asocialmedia"
-  );
-  expect(integration.services?.postgres.ports).toEqual(["5433:5432"]);
-  expect(integration.services?.redis.image).toBe("redis:7-alpine");
-  expect(
-    integration.steps.some((step) => step.run?.includes("prisma db migrate"))
-  ).toBe(true);
+  expect(integration.strategy?.matrix.shard).toEqual([1, 2]);
+  expect(integration.strategy?.["max-parallel"]).toBe(2);
+  expect(integration.services).toBeUndefined();
+  expect(integration.env?.DATABASE_URL).toBeUndefined();
+  expect(integration.env?.REDIS_URL).toBeUndefined();
   const command = integration.steps.at(-1)?.run;
-  expect(command).toContain("--integration --parallel=1");
+  expect(command).toContain(
+    `--integration --parallel=1 --shard=\${{ matrix.shard }}/2`
+  );
   expect(command).not.toContain("--unit");
 });
 

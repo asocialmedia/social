@@ -1,6 +1,6 @@
 {
   "name": "@asm/protocols-app",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Elysia protocol service and live network consumers for asocialmedia",
   "license": "AGPL-3.0",
@@ -9,7 +9,7 @@
     "dev": "bun --no-env-file ../../scripts/development/kill-dev-ports.ts 3012 && NODE_ENV=development bun --no-env-file --no-orphans ../../scripts/development/watch-service.ts --no-env-file src/index.ts",
     "start": "bun --no-env-file run src/index.ts",
     "check-types": "tsc --noEmit",
-    "test": "bun test src"
+    "test": "bun ../../scripts/testing/run-tests.ts --workspace=apps/protocols"
   },
   "dependencies": {
     "@asm/logger": "workspace:*",

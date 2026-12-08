@@ -1,1 +1,1 @@
-SELECT core_hash AS "storageHash" FROM prisma_contract.marker WHERE space = $1
+SELECT core_hash AS "storageHash" FROM prisma.signatures WHERE space = $1

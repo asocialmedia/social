@@ -7,17 +7,38 @@ import {
   joinCommunity,
   prisma,
   redis,
+  unreadNotificationCache,
 } from "@asm/db";
-import type { PushDelivery } from "@asm/notifications/server";
+import type { DispatchDeps, PushDelivery } from "@asm/notifications/server";
 
 const delivered: PushDelivery[] = [];
+const deliveryTargets: {
+  browser: string[];
+  native: string[];
+  userId: string;
+}[] = [];
+let retryable = false;
 mock.module("@asm/notifications/server", () => ({
-  dispatchNotificationPush: (notification: PushDelivery) => {
-    delivered.push(notification);
-    return Promise.resolve({
-      device: { failed: 0, sent: 0, unregistered: [] },
-      web: { expired: [], failed: 0, sent: 1 },
+  dispatchNotificationPush: async (
+    notification: PushDelivery,
+    deps: DispatchDeps
+  ) => {
+    const userId = notification.recipientId;
+    const [subscriptions, tokens] = await Promise.all([
+      deps.listSubscriptions(userId),
+      deps.listDeviceTokens(userId),
+    ]);
+    deliveryTargets.push({
+      browser: subscriptions.map(({ endpoint }) => endpoint),
+      native: tokens.map(({ token }) => token),
+      userId,
     });
+    delivered.push(notification);
+    return {
+      device: { failed: 0, sent: tokens.length, unregistered: [] },
+      retryable,
+      web: { expired: [], failed: 0, sent: subscriptions.length },
+    };
   },
 }));
 const { processNotificationCreated } = await import("./runtime/jobs");
@@ -28,6 +49,8 @@ const moderator = randomUUID();
 const member = randomUUID();
 const applicant = randomUUID();
 const users = [owner, moderator, member, applicant];
+const browserEndpoint = "https://fcm.googleapis.com/fcm/send/browser-fixture";
+const nativeToken = crypto.randomUUID();
 let requestId = "";
 let ownerNotification = "";
 let moderatorNotification = "";
@@ -55,6 +78,17 @@ beforeAll(async () => {
     { communityId, role: "MODERATOR", status: "ACTIVE", userId: moderator },
     { communityId, role: "PARTICIPANT", status: "ACTIVE", userId: member },
   ]);
+  await prisma.orm.public.DevicePushTokens.create({
+    platform: "android",
+    token: nativeToken,
+    userId: owner,
+  });
+  await prisma.orm.public.PushSubscriptions.create({
+    auth: "auth-fixture",
+    endpoint: browserEndpoint,
+    p256dh: "public-key-fixture",
+    userId: owner,
+  });
   await joinCommunity(communityId, applicant);
   const request = await prisma.orm.public.CommunityMembers.where({
     communityId,
@@ -79,6 +113,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   delivered.length = 0;
+  deliveryTargets.length = 0;
+  retryable = false;
   await prisma.orm.public.CommunityChatSanctions.where({
     communityId,
   }).deleteAndCount();
@@ -135,6 +171,11 @@ test("a real application produces push deliveries for its owner and moderator on
   expect(delivered.map((row) => row.recipientId).toSorted()).toEqual(
     [owner, moderator].toSorted()
   );
+  expect(deliveryTargets).toContainEqual({
+    browser: [browserEndpoint],
+    native: [],
+    userId: owner,
+  });
   for (const row of delivered) {
     expect(row).toMatchObject({
       membershipRequestId: requestId,
@@ -206,4 +247,87 @@ test("a decision completed before the worker runs suppresses the request push", 
     recipientId: owner,
   });
   expect(delivered).toHaveLength(0);
+});
+
+test("read requests and requests without current private-community context stay in-app", async () => {
+  const data = {
+    _type: "COMMUNITY_JOIN_REQUEST" as const,
+    issuerId: applicant,
+    recipientId: owner,
+  };
+  const rows = await Promise.all([
+    prisma.orm.public.Notifications.create({
+      ...data,
+      communityId,
+      membershipRequestId: requestId,
+      read: true,
+    }),
+    prisma.orm.public.Notifications.create({ ...data, communityId }),
+    prisma.orm.public.Notifications.create({
+      ...data,
+      membershipRequestId: requestId,
+    }),
+  ]);
+  await Promise.all(
+    rows.map(({ id }) =>
+      processNotificationCreated({ notificationId: id, recipientId: owner })
+    )
+  );
+  await prisma.orm.public.Communities.where({ id: communityId }).update({
+    _type: "RESTRICTED",
+  });
+  try {
+    await processNotificationCreated({
+      notificationId: ownerNotification,
+      recipientId: owner,
+    });
+    expect(delivered).toHaveLength(0);
+  } finally {
+    await prisma.orm.public.Communities.where({ id: communityId }).update({
+      _type: "PRIVATE",
+    });
+    await redis.del(...rows.map(({ id }) => `unread:notif:event:${id}`));
+  }
+});
+
+test("approval and decline decisions stay in-app while ordinary notifications load native registrations", async () => {
+  const rows = await prisma.orm.public.Notifications.createAll([
+    {
+      _type: "COMMUNITY_JOIN_APPROVED",
+      communityId,
+      issuerId: owner,
+      recipientId: applicant,
+    },
+    {
+      _type: "COMMUNITY_JOIN_DECLINED",
+      communityId,
+      issuerId: owner,
+      recipientId: applicant,
+    },
+    { _type: "FOLLOW", communityId, issuerId: applicant, recipientId: owner },
+  ]);
+  await Promise.all(
+    rows.map(({ id, recipientId }) =>
+      processNotificationCreated({ notificationId: id, recipientId })
+    )
+  );
+  expect(delivered).toEqual([expect.objectContaining({ type: "FOLLOW" })]);
+  expect(deliveryTargets).toEqual([
+    { browser: [browserEndpoint], native: [nativeToken], userId: owner },
+  ]);
+});
+
+test("retryable transport failures leave the same unread count after retried delivery", async () => {
+  await unreadNotificationCache.reset(owner);
+  await redis.del(`unread:notif:event:${ownerNotification}`);
+  const job = { notificationId: ownerNotification, recipientId: owner };
+  retryable = true;
+  await expect(processNotificationCreated(job)).rejects.toThrow(
+    "Push dispatch infrastructure unavailable"
+  );
+  expect(await unreadNotificationCache.get(owner)).toBe(1);
+  retryable = false;
+  await processNotificationCreated(job);
+  expect(delivered).toHaveLength(2);
+  expect(await unreadNotificationCache.get(owner)).toBe(1);
 });

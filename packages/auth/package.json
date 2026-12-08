@@ -1,6 +1,6 @@
 {
   "name": "@asm/auth",
-  "version": "1.2.27",
+  "version": "1.2.40",
   "private": true,
   "description": "asocialmedia authentication & email service package",
   "license": "AGPL-3.0",
@@ -28,21 +28,27 @@
     "@asm/logger": "workspace:*",
     "@better-auth/expo": "^1.7.5",
     "@better-auth/passkey": "^1.7.5",
-    "@prisma/orm-postgres": "8.0.0-rc.24",
+    "@prisma/orm-family-sql": "8.0.0-rc.28",
+    "@prisma/orm-framework": "8.0.0-rc.28",
+    "@prisma/orm-postgres": "8.0.0-rc.28",
+    "@prisma/orm-target-postgres": "8.0.0-rc.28",
+    "@prisma/orm-toolchain": "8.0.0-rc.28",
     "@simplewebauthn/server": "^13.3.1",
     "@t3-oss/env-core": "^0.13.11",
     "better-auth": "^1.7.5",
     "disposable-email-domains": "^1.0.62",
     "email-validator": "^2.0.4",
     "jose": "^6.2.12",
-    "pg": "8.18.0",
+    "pg": "8.22.0",
     "react": "19.3.0",
+    "temporal-polyfill": "^1.0.8",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@asm/config": "workspace:*",
     "@types/bun": "^1.4.0",
     "@types/disposable-email-domains": "^1.0.6",
+    "@types/pg": "^8.21.0",
     "bun-types": "^1.4.0",
     "typescript": "^7.0.2"
   }

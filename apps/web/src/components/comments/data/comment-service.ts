@@ -479,7 +479,7 @@ export async function softDeleteComment(
         notification.commentId.eq(commentId),
         notification._type.in(["COMMENT", "AMPLIFY"])
       )
-    ).delete();
+    ).deleteAndCount();
     const notificationRecipientIds = [
       ...new Set(commentNotifications.map((n) => n.recipientId)),
     ];

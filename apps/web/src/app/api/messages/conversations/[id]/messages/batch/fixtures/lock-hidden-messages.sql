@@ -1,0 +1,1 @@
+LOCK TABLE public.message_hidden IN ACCESS EXCLUSIVE MODE NOWAIT

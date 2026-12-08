@@ -13,25 +13,6 @@ const diagnostics = readSqlBundle(diagnosticsSql, {
     "selectSettings",
   ],
   readSequence: ["advanceSequence", "incrementUnread"],
-  scaleReadFreshSearchIndexFootprint: [
-    "createDmSearchScaleDocuments",
-    "createDmSearchScaleDocumentsPkey",
-    "createDmSearchScaleDocumentsConversationCreatedIdx",
-    "createDmSearchScaleDocumentsTermIdsIdx",
-    "createDmSearchScaleTerms",
-    "createDmSearchScaleTermsPkey",
-    "createDmSearchScaleTermsConversationNormalizedIdx",
-    "createDmSearchScaleTermsConversationIdIdx",
-    "createDmSearchScaleTermsOrphanedIdx",
-    "createDmSearchScaleTermsGramKeysIdx",
-    "createDmSearchScaleReferences",
-    "createDmSearchScaleReferencesPkey",
-    "createDmSearchScaleReferencesConversationKindCreatedIdx",
-    "indexSizes",
-    "documentStats",
-  ],
-  scaleReadSearchIndexStorageSnapshot: ["indexBytes", "walBytes"],
-  scaleSeedConversation: ["analyzeDocuments"],
 } as const);
 
 const denFaults = readSqlBundle(denFaultsSql, {

@@ -91,7 +91,7 @@ export function createWorkerShutdown(input: {
   };
 }
 
-const CONNECTION_ERROR_CODES = new Set([
+const WORKER_ERROR_CODES = new Set([
   "ECONNREFUSED",
   "ECONNRESET",
   "EPIPE",
@@ -102,6 +102,9 @@ const CONNECTION_ERROR_CODES = new Set([
   "ENETUNREACH",
   "UND_ERR_CONNECT_TIMEOUT",
   "UND_ERR_HEADERS_TIMEOUT",
+  "QUEUE_LOCK_LOST",
+  "QUEUE_LOCK_RENEWAL_FAILED",
+  "REDIS_COMMAND_TIMEOUT",
 ]);
 
 export function messageWorkerErrorFields(error: unknown): {
@@ -119,10 +122,21 @@ export function messageWorkerErrorFields(error: unknown): {
     ]) {
       if (
         typeof code === "string" &&
-        (CONNECTION_ERROR_CODES.has(code) ||
+        (WORKER_ERROR_CODES.has(code) ||
           /^(?:\d{2}[\dA-Z]{3}|XX\d{3}|P\d{4})$/.test(code))
       ) {
         return { errorCode: code };
+      }
+    }
+    if (candidate instanceof Error) {
+      if (candidate.message === "Command timed out") {
+        return { errorCode: "REDIS_COMMAND_TIMEOUT" };
+      }
+      if (candidate.message.startsWith("could not renew lock for job ")) {
+        return { errorCode: "QUEUE_LOCK_RENEWAL_FAILED" };
+      }
+      if (candidate.message.startsWith("Missing lock for job ")) {
+        return { errorCode: "QUEUE_LOCK_LOST" };
       }
     }
     if ("cause" in candidate && candidate.cause) {
@@ -138,15 +152,21 @@ export function messageWorkerErrorFields(error: unknown): {
 export async function runMessageSearchJob<T>(
   task: () => T | Promise<T>
 ): Promise<T> {
+  return await runPrivateWorkerJob(task, "Message search processing failed");
+}
+
+export async function runPrivateWorkerJob<T>(
+  task: () => T | Promise<T>,
+  message: string
+): Promise<T> {
   try {
     return await task();
   } catch (error) {
     const { errorCode } = messageWorkerErrorFields(error);
     // BullMQ persists failed reasons and stacks in Redis; never pass source errors to it.
-    throw Object.assign(
-      new Error(`Message search processing failed (${errorCode})`),
-      { code: errorCode }
-    );
+    throw Object.assign(new Error(`${message} (${errorCode})`), {
+      code: errorCode,
+    });
   }
 }
 

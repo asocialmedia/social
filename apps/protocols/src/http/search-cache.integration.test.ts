@@ -8,10 +8,13 @@ import {
 } from "@asm/protocols/discovery";
 import Redis from "ioredis";
 
-const redisUrl = process.env.PROTOCOLS_TEST_REDIS_URL ?? process.env.REDIS_URL;
-describe.skipIf(!redisUrl)("shared search cache against Redis", () => {
+const redisUrl = process.env.PROTOCOLS_TEST_REDIS_URL;
+if (process.env.ASM_TEST_CONTAINERS !== "1" || !redisUrl) {
+  throw new Error("Run Redis tests with bun run test --integration.");
+}
+describe("shared search cache against Redis", () => {
   test("replicas coalesce reads and stale owners cannot publish or release another lease", async () => {
-    const redis = new Redis(redisUrl ?? "", {
+    const redis = new Redis(redisUrl, {
       commandTimeout: 1000,
       maxRetriesPerRequest: 0,
     });

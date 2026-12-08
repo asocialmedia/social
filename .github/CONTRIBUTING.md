@@ -50,7 +50,15 @@ Pre-commit runs formatting, lint, and cached workspace type checks. Pre-push run
 
 Push checks read `test-timings.json` to schedule slower files earlier without rewriting it. Both CI shards receive the same timings snapshot; their disjoint measurements are merged and cached only after both succeed.
 
-Run `bun scripts/testing/run-affected-tests.ts apps/mobile/src/lib/network/http-get.ts` to check a specific change locally. Run `bun run test --unit --parallel=2` for all unit tests with limited parallelism. `bun run test` defaults to half the available CPU threads, bounded to one through eight workers for unit files, followed by integration files with one isolated worker when PostgreSQL and Redis are reachable. An explicit `--parallel=N` overrides the worker count. Run `bun run test --integration` for a strict integration-only check with one isolated worker. CI runs lint/types, then two unit-test shards with two workers each and a separate PostgreSQL/Redis integration job. The existing required quality check waits for all of them. Integration files run serially with isolation and fail if either service is unavailable; explicitly opt-in audit, browser and scale cases still need their documented environment flags. Tests named `.integration.test.ts` are excluded from the push hook; other tests may still need Redis, ffmpeg, or local test servers.
+Run `bun scripts/testing/run-affected-tests.ts apps/mobile/src/lib/network/http-get.ts` to check a specific change locally. Run `bun run test --unit --parallel=2` for all unit tests with limited parallelism. `bun run test` runs unit tests with up to eight workers, then runs integration files serially with file isolation. `bun run test --integration` starts disposable PostgreSQL, Redis, and RustFS containers, applies the Prisma migrations, and passes the mapped endpoints to the test process. CI and `bun run test:coverage integration` use the same setup. Start Docker before running integration tests. On Linux with rootless Podman, point Testcontainers at the active Podman socket.
+
+```sh
+export DOCKER_HOST="unix://$(podman info --format '{{.Host.RemoteSocket.Path}}')"
+export TESTCONTAINERS_RYUK_DISABLED=true
+bun run test --integration
+```
+
+Explicitly opt-in audit, browser, and scale cases still need their documented environment flags. The push hook runs affected unit files.
 
 The selector uses workspace manifests. Keep shared dependencies declared so transitive consumers are included. CI remains the full-suite gate for cross-workspace behavior.
 

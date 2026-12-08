@@ -1,10 +1,17 @@
 import "dotenv/config";
-import { defineConfig as definePostgresConfig } from "@prisma/orm-postgres/config";
+import {
+  defineConfig as definePostgresConfig,
+  postgres18,
+  postgresDriver,
+} from "@prisma/orm-postgres/config";
 import { definePrismaConfig } from "prisma/config";
 
 const config: ReturnType<typeof definePrismaConfig> = definePrismaConfig({
   orm: definePostgresConfig({
-    contract: "prisma/contract.prisma",
+    contract: {
+      path: "prisma/contract.prisma",
+      requiredCapabilities: [...postgres18, ...postgresDriver],
+    },
     db: {
       connection: process.env.DATABASE_URL,
     },
