@@ -673,4 +673,109 @@ describe("Dokploy deployment authentication", () => {
       "DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-prisma-sync@${{ steps.build_image.outputs.digest }}"
     );
   });
+
+  test("regional preflight stays read-only even when DOKPLOY_DOCKER_IMAGE is provided", async () => {
+    const result = await runDeployment(
+      [{ body: protocolsApplication, status: 200 }],
+      {
+        ...regionalOptions,
+        checkOnly: true,
+        env: {
+          ...regionalOptions.env,
+          DOKPLOY_DOCKER_IMAGE: pinnedProtocolsImage,
+        },
+      }
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.calls).toHaveLength(1);
+    expect(result.calls[0]?.method).toBe("GET");
+    expect(result.calls[0]?.path).toBe(
+      "/us-east/api/application.one?applicationId=us-east-protocols"
+    );
+  });
+
+  test("resolve-ghcr-digest resolves a published tag to an immutable digest", async () => {
+    const certificate = path.join(fixtureDirectory, "cert.pem");
+    const outputFile = path.join(fixtureDirectory, "ghcr-output");
+    const expectedDigest = `sha256:${sampleDigest}`;
+    const requests: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: {
+        cert: Bun.file(certificate),
+        key: Bun.file(path.join(fixtureDirectory, "key.pem")),
+      },
+      fetch(request) {
+        const url = new URL(request.url);
+        requests.push(`${request.method} ${url.pathname}${url.search}`);
+        if (url.pathname === "/token") {
+          return Response.json({ token: "registry-pull-token" });
+        }
+        if (
+          url.pathname === "/v2/asocialmedia/asm-protocols/manifests/latest" &&
+          request.headers.get("authorization") === "Bearer registry-pull-token"
+        ) {
+          return new Response(null, {
+            headers: { "docker-content-digest": expectedDigest },
+            status: 200,
+          });
+        }
+        return new Response(null, { status: 404 });
+      },
+    });
+    try {
+      const child = Bun.spawn(
+        [
+          await bashCommand(),
+          "scripts/ci/resolve-ghcr-digest.sh",
+          "asocialmedia/asm-protocols",
+          "latest",
+        ],
+        {
+          cwd: repositoryRoot,
+          env: {
+            ...process.env,
+            CURL_CA_BUNDLE: certificate,
+            GHCR_ORIGIN: server.url.origin,
+            GITHUB_OUTPUT: outputFile,
+          },
+          stderr: "pipe",
+          stdout: "pipe",
+        }
+      );
+      const [exitCode, stdout, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(stderr).toBe("");
+      expect(exitCode).toBe(0);
+      expect(stdout.trim()).toBe(pinnedProtocolsImage);
+      expect(requests).toEqual([
+        "GET /token?scope=repository:asocialmedia/asm-protocols:pull",
+        "HEAD /v2/asocialmedia/asm-protocols/manifests/latest",
+      ]);
+      const outputs = await Bun.file(outputFile).text();
+      expect(outputs).toContain(`digest=${expectedDigest}\n`);
+      expect(outputs).toContain(`docker_image=${pinnedProtocolsImage}\n`);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("manual regional workflow resolves the latest digest and keeps --check read-only", async () => {
+    const workflow = await Bun.file(
+      path.join(repositoryRoot, ".github/workflows/deploy-protocols.yml")
+    ).text();
+    expect(workflow).toContain(
+      'bash scripts/ci/resolve-ghcr-digest.sh "${{ github.repository_owner }}/asm-protocols" latest'
+    );
+    expect(workflow).toContain(
+      "DOKPLOY_DOCKER_IMAGE: ${{ needs.resolve.outputs.docker_image }}"
+    );
+    expect(workflow).toContain(
+      "bash scripts/ci/deploy-protocols-region.sh --check"
+    );
+  });
 });
