@@ -560,4 +560,117 @@ describe("Dokploy deployment authentication", () => {
       "run: bash scripts/ci/prisma-sync-deploy.sh --check"
     );
   });
+
+  const sampleDigest = "a".repeat(64);
+  const pinnedProtocolsImage = `ghcr.io/asocialmedia/asm-protocols@sha256:${sampleDigest}`;
+  const pinnedClassifierImage = `ghcr.io/asocialmedia/asm-classifier@sha256:${sampleDigest}`;
+  const pinnedWebImage = `ghcr.io/asocialmedia/asm-web@sha256:${sampleDigest}`;
+
+  test("dokploy-deploy updates dockerImage to the SHA digest before deploying", async () => {
+    const result = await runDeployment(
+      [
+        { body: {}, status: 200 },
+        { body: {}, status: 200 },
+      ],
+      {
+        env: { DOKPLOY_DOCKER_IMAGE: pinnedWebImage },
+        script: "scripts/ci/dokploy-deploy.sh",
+      }
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.calls).toHaveLength(2);
+    expect(result.calls[0]?.path).toBe("/api/application.update");
+    expect(result.calls[0]?.body).toBe(
+      JSON.stringify({
+        applicationId: "web-app",
+        dockerImage: pinnedWebImage,
+      })
+    );
+    expect(result.calls[1]?.path).toBe("/api/application.deploy");
+  });
+
+  test("dokploy-deploy refuses unpinned :latest image references", async () => {
+    const result = await runDeployment([], {
+      env: { DOKPLOY_DOCKER_IMAGE: "ghcr.io/asocialmedia/asm-web:latest" },
+      script: "scripts/ci/dokploy-deploy.sh",
+    });
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain("Refusing unpinned");
+    expect(result.calls).toHaveLength(0);
+  });
+
+  test("regional protocols deploy updates a digest-pinned app and refuses mutable tags", async () => {
+    const result = await runDeployment(
+      [
+        {
+          body: { ...protocolsApplication, dockerImage: pinnedProtocolsImage },
+          status: 200,
+        },
+        { body: {}, status: 200 },
+        { body: {}, status: 200 },
+      ],
+      {
+        ...regionalOptions,
+        env: {
+          ...regionalOptions.env,
+          DOKPLOY_DOCKER_IMAGE: pinnedProtocolsImage,
+        },
+      }
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.calls.map((request) => request.path)).toEqual([
+      "/us-east/api/application.one?applicationId=us-east-protocols",
+      "/us-east/api/application.update",
+      "/us-east/api/application.deploy",
+    ]);
+
+    const rejected = await runDeployment([], {
+      ...regionalOptions,
+      env: {
+        ...regionalOptions.env,
+        DOKPLOY_DOCKER_IMAGE: "ghcr.io/asocialmedia/asm-protocols:latest",
+      },
+    });
+    expect(rejected.exitCode).not.toBe(0);
+    expect(rejected.calls).toHaveLength(0);
+  });
+
+  test("classifier deploy accepts an already-pinned image and updates to a new digest", async () => {
+    const result = await runDeployment(
+      [
+        {
+          body: {
+            applicationId: "classifier-app",
+            dockerImage: pinnedClassifierImage,
+            sourceType: "docker",
+          },
+          status: 200,
+        },
+        { body: {}, status: 200 },
+        { body: {}, status: 200 },
+      ],
+      {
+        env: {
+          DOKPLOY_APP_ID: "classifier-app",
+          DOKPLOY_DOCKER_IMAGE: pinnedClassifierImage,
+        },
+        script: "scripts/ci/deploy-classifier.sh",
+      }
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.calls[1]?.path).toBe("/api/application.update");
+    expect(result.calls[2]?.path).toBe("/api/application.deploy");
+  });
+
+  test("CI workflow passes immutable image digests to every Dokploy deploy step", async () => {
+    const workflow = await Bun.file(
+      path.join(repositoryRoot, ".github/workflows/ci.yml")
+    ).text();
+    expect(workflow).toContain(
+      "DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}"
+    );
+    expect(workflow).toContain(
+      "DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-prisma-sync@${{ steps.build_image.outputs.digest }}"
+    );
+  });
 });

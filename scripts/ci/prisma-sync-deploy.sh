@@ -30,6 +30,10 @@ fi
 API_URL="$(dokploy_base_url "${DOKPLOY_API_URL}")"
 APP_ID="${DOKPLOY_PRISMA_APP_ID}"
 
+if [ -n "${DOKPLOY_DOCKER_IMAGE:-}" ]; then
+  dokploy_validate_pinned_image "${DOKPLOY_DOCKER_IMAGE}" "ghcr.io/asocialmedia/asm-prisma-sync"
+fi
+
 # The baseline must be read reliably: an empty value means "no deployment yet",
 # so mistaking a failed request for an empty list would let the wait loop below
 # match a stale deployment and report success before the new run starts.
@@ -74,6 +78,11 @@ echo "Baseline deployment (pre-trigger): ${BASELINE:-none}"
 if [ "${CHECK_ONLY}" = true ]; then
   echo "Dokploy authentication and Prisma application access verified; no deployment triggered."
   exit 0
+fi
+
+if [ -n "${DOKPLOY_DOCKER_IMAGE:-}" ]; then
+  dokploy_update_docker_image "${API_URL}" "${DOKPLOY_API_TOKEN}" "${APP_ID}" "${DOKPLOY_DOCKER_IMAGE}"
+  echo "Pinned Prisma sync application ${APP_ID} to ${DOKPLOY_DOCKER_IMAGE}."
 fi
 
 dokploy_api_request -X 'POST' \

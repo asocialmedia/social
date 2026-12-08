@@ -85,3 +85,43 @@ dokploy_api_request() {
       ;;
   esac
 }
+
+# Rejects mutable tags such as :latest so Dokploy always pulls an immutable OCI digest.
+dokploy_validate_pinned_image() {
+  local image="${1:-}"
+  local expected_repo="${2:-}"
+  local pattern='^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}$'
+
+  if [ -n "${expected_repo}" ]; then
+    local escaped_repo
+    escaped_repo=$(printf '%s' "${expected_repo}" | sed 's/[.[\*^$()+?{|]/\\&/g')
+    pattern="^${escaped_repo}@sha256:[0-9a-f]{64}\$"
+  fi
+
+  if ! printf '%s' "${image}" | grep -Eq "${pattern}"; then
+    echo "Refusing unpinned or unexpected Docker image reference '${image}'; expected an immutable @sha256 digest${expected_repo:+ for ${expected_repo}}." >&2
+    return 1
+  fi
+}
+
+# Updates only dockerImage so stored registry credentials on the Dokploy app are preserved.
+dokploy_update_docker_image() {
+  local api_url="${1:?api_url is required}"
+  local api_token="${2:?api_token is required}"
+  local app_id="${3:?app_id is required}"
+  local docker_image="${4:?docker_image is required}"
+  local payload
+
+  payload=$(jq -nc --arg applicationId "${app_id}" --arg dockerImage "${docker_image}" \
+    '{applicationId: $applicationId, dockerImage: $dockerImage}')
+
+  dokploy_api_request -X 'POST' \
+    --retry 3 \
+    --retry-delay 5 \
+    --retry-connrefused \
+    "${api_url}/api/application.update" \
+    -H 'accept: application/json' \
+    -H 'Content-Type: application/json' \
+    -H "x-api-key: ${api_token}" \
+    -d "${payload}" >/dev/null
+}
