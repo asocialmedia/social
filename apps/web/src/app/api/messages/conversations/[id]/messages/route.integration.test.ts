@@ -1,8 +1,27 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import {
   toPrismaDateTime,
+  and,
+  fromPrismaDateTime,
   closePrisma,
+  closeQueueConnections,
+  DEN_LIMITS,
+  getQueue,
+  MESSAGE_SEARCH_LIVE_QUEUE,
+  messageActivityChannel,
+  messageChannel,
+  NOTIFICATIONS_QUEUE,
+  parseMessageEvent,
+  rawExecute,
   consumeRateLimitSliding,
   prisma,
   redis,
@@ -13,13 +32,14 @@ import {
   DEN_MESSAGE_SEND_HOUR_RATE_LIMIT,
   DEN_MESSAGE_SEND_RATE_LIMIT,
 } from "@/lib/messages/den-rate-limit";
+import * as messageServer from "@/lib/messages/server";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
+import hideNotifications from "./test-sql/hide-notifications.sql" with { type: "text" };
+import restoreNotifications from "./test-sql/restore-notifications.sql" with { type: "text" };
+
 // Service-backed coverage for GET/POST message transcript.
-// Unit keeps the query-shape, stint-window, mute, badge-branch, CAS, and
-// validation contracts against doubles. This file proves send persistence,
-// ratchet enforcement, membership gates, and both send budgets against stored
-// rows and real Redis, with unique identities.
+// Verify transcript windows, send transactions, and side effects through the disposable services.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run message transcript integration tests with bun run test --integration."
@@ -32,6 +52,8 @@ const burst = DEN_MESSAGE_SEND_RATE_LIMIT;
 const sustained = DEN_MESSAGE_SEND_HOUR_RATE_LIMIT;
 let viewer: string | null;
 let peer: string;
+let sender: string;
+const extraUsers = new Set<string>();
 let conversationId: string;
 const burstKey = (id: string) => `ratelimit:${burst.bucket}:${id}:sliding`;
 const sustainedKey = (id: string) =>
@@ -67,6 +89,7 @@ function validSend(overrides: Record<string, unknown> = {}) {
 
 beforeEach(async () => {
   [viewer, peer] = await Promise.all([users.create(), users.create()]);
+  sender = viewer;
   ({ id: conversationId } = await tables.MessageConversations.create({}));
   await tables.MessageConversationMembers.createAll([
     { conversationId, userId: viewer as string },
@@ -75,28 +98,74 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  if (viewer) {
-    await redis.del(burstKey(viewer), sustainedKey(viewer));
-  }
-  await unreadMessageCache.resetMany([viewer as string, peer]);
+  const readers = [
+    ...new Set([sender, peer, ...extraUsers, ...(viewer ? [viewer] : [])]),
+  ];
+  const rateKeys = await redis.keys("ratelimit:messages-*");
+  const historyKeys = rateKeys.filter((key) =>
+    readers.some((id) => key.includes(`:${id}:`))
+  );
+  await redis.del(
+    ...readers.flatMap((id) => [burstKey(id), sustainedKey(id)]),
+    ...historyKeys
+  );
+  await unreadMessageCache.resetMany(readers);
+  const queue = getQueue(NOTIFICATIONS_QUEUE);
+  const notifications = await tables.Notifications.where({
+    conversationId,
+  }).all();
+  const messages = await tables.Messages.select("id")
+    .where({ conversationId })
+    .all();
+  const outbox = await tables.MessageSearchOutbox.where({
+    conversationId,
+  }).all();
+  await Promise.all([
+    ...notifications.map(({ id }) =>
+      queue.remove(`notification-created-${id}`)
+    ),
+    ...messages.flatMap(({ id }) =>
+      readers.map((reader) => queue.remove(`message-push-${id}-${reader}`))
+    ),
+    ...outbox.map(({ id }) =>
+      getQueue(MESSAGE_SEARCH_LIVE_QUEUE).remove(`dm-search-${id}`)
+    ),
+  ]);
+  await tables.MessageSearchOutbox.where({ conversationId }).deleteAndCount();
+  await tables.MessageConversationChanges.where({
+    conversationId,
+  }).deleteAndCount();
   await tables.MessageConversations.where({
     id: conversationId,
   }).deleteAndCount();
+  if (extraUsers.size) {
+    await tables.Users.where((row) =>
+      row.id.in([...extraUsers])
+    ).deleteAndCount();
+    extraUsers.clear();
+  }
   await users.clean();
 });
 
 afterAll(async () => {
+  await closeQueueConnections();
   redis.disconnect();
   await closePrisma();
 });
 
-test("requires auth and rejects invalid payloads before spending budget", async () => {
+test("requires auth and rejects an outsider and invalid payloads", async () => {
   viewer = null;
   const guest = await validSend();
   expect(guest.status).toBe(401);
   viewer = await users.create();
   const missing = await validSend();
   expect(missing.status).toBe(404);
+  viewer = sender;
+  const invalid = await validSend({ ciphertext: "" });
+  expect(invalid.status).toBe(400);
+  const oversized = await validSend({ ciphertext: "x".repeat(150_000) });
+  expect(oversized.status).toBe(413);
+  expect(await tables.Messages.where({ conversationId }).all()).toEqual([]);
 });
 
 test("persists a DM send and exposes it on the transcript", async () => {
@@ -108,6 +177,18 @@ test("persists a DM send and exposes it on the transcript", async () => {
   };
   expect(createdBody.message.senderId).toBe(viewer);
   expect(await unreadMessageCache.get(peer)).toBe(1);
+  expect(await redis.zcard(burstKey(sender))).toBe(1);
+  expect(await redis.zcard(sustainedKey(sender))).toBe(1);
+  expect(await tables.Notifications.where({ conversationId }).all()).toEqual(
+    []
+  );
+  const push = await getQueue(NOTIFICATIONS_QUEUE).getJob(
+    `message-push-${createdBody.message.id}-${peer}`
+  );
+  expect(push?.data).toMatchObject({
+    messageId: createdBody.message.id,
+    recipientId: peer,
+  });
   const page = await GET(
     new Request(
       `http://localhost:3000/api/messages/conversations/${conversationId}/messages`
@@ -145,6 +226,7 @@ test("429s a saturated burst budget before reading the conversation", async () =
   );
   expect(seeded.every(({ allowed }) => allowed)).toBe(true);
   const denied = await validSend();
+  expect(await redis.zcard(sustainedKey(sender))).toBe(0);
   expect(denied.status).toBe(429);
   expect(Number(denied.headers.get("retry-after"))).toBeGreaterThan(0);
   const stored = await tables.Messages.where({ conversationId }).all();
@@ -156,7 +238,6 @@ test("the burst and sustained send budgets are separate buckets", () => {
 });
 
 test("a stored block prevents sending and a committed send advances the durable unread counter", async () => {
-  const sender = viewer as string;
   await tables.Blocks.create({ blockedId: sender, blockerId: peer });
   const denied = await validSend();
   expect(denied.status).toBe(403);
@@ -191,13 +272,6 @@ test("history pages seek by timestamp and return disjoint message IDs", async ()
       senderId: peer,
     }))
   );
-  const read = (query: string) =>
-    GET(
-      new Request(
-        `http://localhost/api/messages/conversations/${conversationId}/messages?${query}`
-      ),
-      { params: Promise.resolve({ id: conversationId }) }
-    );
   const first = await read("limit=2");
   expect(first.status).toBe(200);
   const { messages: page, previousCursor } = await first.json();
@@ -219,4 +293,472 @@ test("history pages seek by timestamp and return disjoint message IDs", async ()
       .map(({ id }) => id)
       .toSorted()
   );
+});
+
+async function makeDen(
+  peerState: {
+    mutedAt?: ReturnType<typeof toPrismaDateTime>;
+    leftAt?: ReturnType<typeof toPrismaDateTime>;
+  } = {}
+) {
+  await tables.MessageConversations.where({ id: conversationId }).update({
+    _type: "DEN",
+    membershipSeq: 7,
+    name: "Real Den",
+    ownerId: sender,
+  });
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: sender,
+  }).update({ role: "OWNER" });
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: peer,
+  }).update({ ...peerState, role: "MEMBER", unreadCount: 0 });
+}
+
+async function addReaders(
+  count: number,
+  mutedAt?: ReturnType<typeof toPrismaDateTime>
+) {
+  const ids = Array.from({ length: count }, () => crypto.randomUUID());
+  await tables.Users.createAll(
+    ids.map((id) => ({ displayName: "Transcript fixture", id, username: id }))
+  );
+  for (const id of ids) {
+    extraUsers.add(id);
+  }
+  await tables.MessageConversationMembers.createAll(
+    ids.map((userId) => ({ conversationId, mutedAt, unreadCount: 0, userId }))
+  );
+  return ids;
+}
+
+function read(query = "") {
+  return GET(
+    new Request(
+      `http://localhost/api/messages/conversations/${conversationId}/messages?${query}`
+    ),
+    { params: Promise.resolve({ id: conversationId }) }
+  );
+}
+
+function seedTranscript(count: number, ciphertextSize?: number) {
+  const start = Date.now() - (count + 5) * 1000;
+  return tables.Messages.createAll(
+    Array.from({ length: count }, (_, index) => ({
+      ciphertext: ciphertextSize
+        ? "x".repeat(ciphertextSize)
+        : `entry-${index}`,
+      conversationId,
+      createdAt: toPrismaDateTime(new Date(start + index * 1000)),
+      creationSequence: index + 1,
+      iv: "iv",
+      ratchetIndex: index,
+      senderId: peer,
+    }))
+  );
+}
+
+test("a send advances only the latest key epoch and echoes the committed roster sequence", async () => {
+  await makeDen();
+  await tables.MessageConversationKeys.createAll(
+    [1, 2].map((version) => ({
+      conversationId,
+      encryptedKey: "fixture",
+      iv: "iv",
+      ownerUserId: sender,
+      ratchetCounter: 0,
+      version,
+    }))
+  );
+  const result = await validSend();
+  expect(result.status).toBe(201);
+  const body = await result.json();
+  expect(body).toMatchObject({
+    membershipSeq: 7,
+    message: { keyEpoch: 2, ratchetIndex: 0 },
+  });
+  const epochs = await tables.MessageConversationKeys.where({
+    conversationId,
+    ownerUserId: sender,
+  })
+    .orderBy((key) => key.version.asc())
+    .all();
+  expect(epochs.map(({ ratchetCounter }) => ratchetCounter)).toEqual([0, 1]);
+});
+
+test("concurrent sends at the same ratchet index commit one row and retry with the fresh index", async () => {
+  const getIndex = messageServer.nextRatchetIndex;
+  const ready = Promise.withResolvers<boolean>();
+  let arrivals = 0;
+  const gate = spyOn(messageServer, "nextRatchetIndex").mockImplementation(
+    async (id, userId) => {
+      const index = await getIndex(id, userId);
+      arrivals += 1;
+      if (arrivals === 2) {
+        ready.resolve(true);
+      }
+      if (
+        arrivals <= 2 &&
+        !(await Promise.race([
+          ready.promise,
+          Bun.sleep(3000).then(() => false),
+        ]))
+      ) {
+        throw new Error("Both sends must read the same ratchet position");
+      }
+      return index;
+    }
+  );
+  try {
+    const results = await Promise.all([
+      validSend({ ciphertext: "one" }),
+      validSend({ ciphertext: "two" }),
+    ]);
+    expect(results.map(({ status }) => status).toSorted()).toEqual([201, 409]);
+    const rejected = results.find(({ status }) => status === 409);
+    expect(await rejected?.json()).toMatchObject({ expectedIndex: 1 });
+    expect(await tables.Messages.where({ conversationId }).all()).toHaveLength(
+      1
+    );
+    expect(
+      await tables.MessageSearchOutbox.where({ conversationId }).all()
+    ).toHaveLength(1);
+  } finally {
+    gate.mockRestore();
+  }
+});
+
+test("a Den send notifies only eligible readers, folds the next send and publishes the committed message", async () => {
+  const mutedAt = toPrismaDateTime(new Date());
+  await makeDen({ mutedAt });
+  const [active, departed] = await addReaders(2);
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: departed,
+  }).update({ leftAt: mutedAt });
+  await tables.Blocks.create({ blockedId: sender, blockerId: active });
+  const subscriber = redis.duplicate();
+  try {
+    const event = Promise.withResolvers<string>();
+    const conversationEvents = messageChannel(conversationId);
+    const recipients = [sender, active, peer].map(messageActivityChannel);
+    const departedChannel = messageActivityChannel(departed);
+    const activity = new Set<string>();
+    const complete = Promise.withResolvers<boolean>();
+    subscriber.on("message", (channel, payload: string) => {
+      if (channel === conversationEvents) {
+        event.resolve(payload);
+      } else {
+        activity.add(channel);
+        if (recipients.every((recipient) => activity.has(recipient))) {
+          complete.resolve(true);
+        }
+      }
+    });
+    await subscriber.subscribe(
+      conversationEvents,
+      ...recipients,
+      departedChannel
+    );
+    const result = await validSend();
+    expect(result.status).toBe(201);
+    const body = await result.json();
+    const published = await Promise.race([
+      event.promise.then(parseMessageEvent),
+      Bun.sleep(1500).then(() => null),
+    ]);
+    expect(published).toMatchObject({
+      conversationId,
+      kind: "message.created",
+      message: { id: body.message.id },
+    });
+    const received = await Promise.race([
+      complete.promise,
+      Bun.sleep(1500).then(() => false),
+    ]);
+    expect(received).toBe(true);
+    expect(activity.has(departedChannel)).toBe(false);
+    const first = await tables.Notifications.where({ conversationId }).all();
+    expect(first).toMatchObject([{ recipientId: active }]);
+    expect(await unreadMessageCache.get(active)).toBe(1);
+    expect(await unreadMessageCache.get(peer)).toBeNull();
+    expect(await unreadMessageCache.get(departed)).toBeNull();
+    const next = await validSend({ ratchetIndex: 1 });
+    expect(next.status).toBe(201);
+    expect(
+      await tables.Notifications.where({ conversationId }).all()
+    ).toHaveLength(1);
+    expect(await unreadMessageCache.get(active)).toBe(2);
+    expect(await unreadMessageCache.get(sender)).toBeNull();
+  } finally {
+    subscriber.disconnect();
+  }
+});
+
+test("a Den at the member ceiling updates all readers and muted rosters stay silent", async () => {
+  await makeDen();
+  const gained = await addReaders(DEN_LIMITS.membersMax - 2);
+  const first = await validSend();
+  expect(first.status).toBe(201);
+  const active = await tables.MessageConversationMembers.where({
+    conversationId,
+    unreadCount: 1,
+  }).all();
+  expect(active.map(({ userId }) => userId).toSorted()).toEqual(
+    [peer, ...gained].toSorted()
+  );
+  expect(
+    await tables.Notifications.where({ conversationId }).all()
+  ).toHaveLength(DEN_LIMITS.membersMax - 1);
+  await tables.MessageConversationMembers.where((row) =>
+    and(row.conversationId.eq(conversationId), row.userId.neq(sender))
+  ).updateAndCount({ mutedAt: toPrismaDateTime(new Date()) });
+  const second = await validSend({ ratchetIndex: 1 });
+  expect(second.status).toBe(201);
+  expect(
+    await tables.MessageConversationMembers.where({
+      conversationId,
+      unreadCount: 2,
+    }).all()
+  ).toEqual([]);
+  expect(
+    await tables.Notifications.where({ conversationId }).all()
+  ).toHaveLength(DEN_LIMITS.membersMax - 1);
+});
+
+test("failure writing Den notifications rolls the message, counter and outbox back", async () => {
+  await makeDen();
+  await rawExecute(hideNotifications);
+  try {
+    await expect(validSend()).rejects.toThrow();
+    expect(await tables.Messages.where({ conversationId }).all()).toEqual([]);
+    expect(
+      await tables.MessageSearchOutbox.where({ conversationId }).all()
+    ).toEqual([]);
+    expect(
+      await tables.MessageConversationMembers.where({
+        conversationId,
+        userId: peer,
+      }).first()
+    ).toMatchObject({ unreadCount: 0 });
+  } finally {
+    await rawExecute(restoreNotifications);
+  }
+  expect(await tables.Notifications.where({ conversationId }).all()).toEqual(
+    []
+  );
+  const recovered = await validSend();
+  expect(recovered.status).toBe(201);
+});
+
+test("Redis and BullMQ interruptions cannot undo a committed send", async () => {
+  const push = getQueue(NOTIFICATIONS_QUEUE);
+  await push.waitUntilReady();
+  await push.close();
+  const resolveIndex = messageServer.nextRatchetIndex;
+  const gate = spyOn(messageServer, "nextRatchetIndex").mockImplementation(
+    async (id, userId) => {
+      const index = await resolveIndex(id, userId);
+      redis.disconnect();
+      return index;
+    }
+  );
+  try {
+    const response = await validSend();
+    expect(response.status).toBe(201);
+    expect(await tables.Messages.where({ conversationId }).all()).toHaveLength(
+      1
+    );
+    expect(
+      await tables.MessageSearchOutbox.where({ conversationId }).all()
+    ).toHaveLength(1);
+  } finally {
+    gate.mockRestore();
+    if (redis.status !== "ready") {
+      await redis.connect();
+    }
+    await closeQueueConnections();
+  }
+});
+
+test("a saturated sustained send budget prevents writes and is separate by account", async () => {
+  await Promise.all(
+    Array.from({ length: sustained.limit }, () =>
+      consumeRateLimitSliding({ ...sustained, identifier: sender })
+    )
+  );
+  const denied = await validSend();
+  expect(denied.status).toBe(429);
+  expect(await tables.Messages.where({ conversationId }).all()).toEqual([]);
+  expect(await redis.zcard(burstKey(sender))).toBe(1);
+  viewer = peer;
+  const other = await validSend();
+  expect(other.status).toBe(201);
+  expect(await redis.zcard(sustainedKey(peer))).toBe(1);
+});
+
+test("transcript limits cap ordinary and walked pages and bound large responses", async () => {
+  const rows = await seedTranscript(103);
+  const normal = await read("limit=NaN");
+  const standard = await normal.json();
+  expect(standard.messages).toHaveLength(30);
+  const large = await read("walk=1&limit=10000");
+  const expanded = await large.json();
+  expect(expanded.messages).toHaveLength(100);
+  expect(expanded.previousCursor).toBeString();
+  expect(expanded.messages.map(({ id }: { id: string }) => id)).toEqual(
+    rows.slice(3).map(({ id }) => id)
+  );
+  await tables.Messages.where({ conversationId }).deleteAndCount();
+  await seedTranscript(16, 90_000);
+  const packed = await read();
+  const raw = await packed.text();
+  const bounded = JSON.parse(raw);
+  expect(new TextEncoder().encode(raw).byteLength).toBeLessThanOrEqual(
+    1024 * 1024
+  );
+  expect(bounded.messages.length).toBeLessThan(16);
+  expect(bounded.messages.length).toBeGreaterThan(0);
+  expect(bounded.previousCursor).toBeString();
+  const continued = await read(`cursor=${bounded.previousCursor}`);
+  expect(continued.status).toBe(200);
+  const after = await continued.json();
+  expect(after.messages.length + bounded.messages.length).toBe(16);
+});
+
+test("anchored and newer paging preserve chronological order and exclude hidden messages", async () => {
+  const rows = await seedTranscript(10);
+  const anchor = rows.at(4);
+  const hidden = rows.at(3);
+  if (!anchor || !hidden) {
+    throw new Error("Missing paging fixtures");
+  }
+  await tables.MessageHiddens.create({ messageId: hidden.id, userId: sender });
+  const around = await read(`around=${anchor.id}&limit=5`);
+  const window = await around.json();
+  expect(around.status).toBe(200);
+  expect(window.anchorIndex).toBe(2);
+  expect(window.messages.map(({ id }: { id: string }) => id)).toEqual([
+    rows[1]?.id,
+    rows[2]?.id,
+    anchor.id,
+    rows[5]?.id,
+    rows[6]?.id,
+  ]);
+  expect(window.previousCursor).toBeString();
+  expect(window.nextCursor).toBeString();
+  const newer = await read(`after=${window.nextCursor}&limit=2`);
+  const next = await newer.json();
+  expect(next.messages.map(({ id }: { id: string }) => id)).toEqual(
+    rows.slice(7, 9).map(({ id }) => id)
+  );
+  const newest = await read(`after=${next.nextCursor}&limit=2`);
+  expect(await newest.json()).toMatchObject({
+    messages: [{ id: rows.at(-1)?.id }],
+    nextCursor: null,
+  });
+  const notVisible = await read(`around=${hidden.id}&limit=5`);
+  expect(await notVisible.json()).toMatchObject({ anchorIndex: -1 });
+  const ambiguous = await read(`after=${anchor.id}&around=${anchor.id}`);
+  expect(ambiguous.status).toBe(400);
+});
+
+test("stored join, leave, removal and rejoin events constrain Den history but never floor a DM", async () => {
+  const rows = await seedTranscript(9);
+  const first = rows.at(0);
+  if (!first) {
+    throw new Error("Missing transcript fixture");
+  }
+  const at = (offset: number) =>
+    toPrismaDateTime(
+      new Date(fromPrismaDateTime(first.createdAt).getTime() + offset)
+    );
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: sender,
+  }).update({ createdAt: at(1500) });
+  const dm = await read();
+  expect(await dm.json()).toMatchObject({
+    messages: rows.map(({ id }) => ({ id })),
+  });
+  await makeDen();
+  const joined = await read();
+  expect(await joined.json()).toMatchObject({
+    messages: rows.slice(2).map(({ id }) => ({ id })),
+  });
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: sender,
+  }).update({ leftAt: at(2500) });
+  const departed = await read();
+  expect(await departed.json()).toMatchObject({
+    messages: [{ id: rows[2]?.id }],
+  });
+  const refused = await validSend();
+  expect(refused.status).toBe(403);
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: sender,
+  }).update({ leftAt: null });
+  await tables.MessageConversationMembershipEvents.createAll([
+    { action: "JOINED", actorId: sender, conversationId, createdAt: at(1500) },
+    { action: "LEFT", actorId: sender, conversationId, createdAt: at(2500) },
+    {
+      action: "JOINED",
+      actorId: sender,
+      conversationId,
+      createdAt: at(3500),
+    },
+    {
+      action: "REMOVED",
+      actorId: peer,
+      conversationId,
+      createdAt: at(4500),
+      targetUserId: sender,
+    },
+    {
+      action: "JOINED",
+      actorId: sender,
+      conversationId,
+      createdAt: at(5500),
+    },
+  ]);
+  const stints = await read();
+  expect(await stints.json()).toMatchObject({
+    messages: [rows[2], rows[4], ...rows.slice(6)].map(({ id }) => ({ id })),
+  });
+});
+
+test("ordinary and anchored reads avoid the Redis paging budgets, while page and walk budgets are separate", async () => {
+  const [entry] = await seedTranscript(1);
+  const paging = "messages-page";
+  const walking = "messages-history-walk";
+  const buckets = async () => {
+    const keys = await redis.keys("ratelimit:messages-*");
+    return keys.filter((key) => key.includes(`:${sender}:`));
+  };
+  const newest = await read();
+  const anchored = await read(`around=${entry.id}`);
+  expect(newest.status).toBe(200);
+  expect(anchored.status).toBe(200);
+  expect(await buckets()).toEqual([]);
+  const window = Math.floor(Date.now() / 60_000);
+  await redis.mset(
+    `ratelimit:${paging}:${sender}:${window}`,
+    "600",
+    `ratelimit:${walking}:${sender}:${window}`,
+    "400"
+  );
+  const trappedPage = await read(`cursor=${entry.id}`);
+  const trappedWalk = await read("walk=1");
+  expect(trappedPage.status).toBe(429);
+  expect(trappedWalk.status).toBe(429);
+  viewer = peer;
+  const accepted = await read("walk=1");
+  expect(accepted.status).toBe(200);
+  viewer = null;
+  const denied = await read("walk=1");
+  expect(denied.status).toBe(401);
 });

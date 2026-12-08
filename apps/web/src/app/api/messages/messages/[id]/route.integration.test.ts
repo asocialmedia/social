@@ -1,7 +1,21 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
+import * as databaseExports from "@asm/db";
 import {
   closePrisma,
+  closeQueueConnections,
+  getQueue,
+  MESSAGE_SEARCH_LIVE_QUEUE,
+  messageChannel,
+  parseMessageEvent,
   consumeRateLimitSliding,
   prisma,
   redis,
@@ -15,9 +29,7 @@ import {
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 // Service-backed coverage for PATCH/DELETE message mutations.
-// Unit keeps the block-gate matrix, window, payload, and publish-failure
-// contracts against doubles. This file proves the edit/delete transaction,
-// revision handling, and both budgets against stored rows and real Redis.
+// Use actual message rows, Pub/Sub and BullMQ to verify mutations and races.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run message mutation integration tests with bun run test --integration."
@@ -82,6 +94,15 @@ afterEach(async () => {
   if (viewer) {
     await redis.del(editKey(viewer), deleteKey(viewer));
   }
+  const outbox = await tables.MessageSearchOutbox.where({
+    conversationId,
+  }).all();
+  await Promise.all(
+    outbox.map(({ id }) =>
+      getQueue(MESSAGE_SEARCH_LIVE_QUEUE).remove(`dm-search-${id}`)
+    )
+  );
+  await tables.MessageSearchOutbox.where({ conversationId }).deleteAndCount();
   await tables.MessageConversations.where({
     id: conversationId,
   }).deleteAndCount();
@@ -89,6 +110,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  await closeQueueConnections();
   redis.disconnect();
   await closePrisma();
 });
@@ -105,23 +127,63 @@ test("requires auth and refuses another sender", async () => {
   expect(otherDelete.status).toBe(403);
 });
 
-test("rewrites the ciphertext in place and publishes the edit", async () => {
-  viewer = viewer as string;
-  const response = await patch({ ciphertext: "new-cipher", iv: "new-iv" });
+async function captureMessageEvent(run: () => Promise<Response>) {
+  const subscriber = redis.duplicate();
+  const event = Promise.withResolvers<string>();
+  subscriber.once("message", (_channel, payload: string) =>
+    event.resolve(payload)
+  );
+  try {
+    await subscriber.subscribe(messageChannel(conversationId));
+    const response = await run();
+    const payload = await Promise.race([
+      event.promise,
+      Bun.sleep(1500).then(() => ""),
+    ]);
+    return { published: parseMessageEvent(payload), response };
+  } finally {
+    subscriber.disconnect();
+  }
+}
+
+test("rewrites ciphertext without moving the inbox and publishes the edit", async () => {
+  const original = await tables.MessageConversations.where({
+    id: conversationId,
+  }).first();
+  const { response, published } = await captureMessageEvent(() =>
+    patch({ ciphertext: "new-cipher", iv: "new-iv" })
+  );
   expect(response.status).toBe(200);
-  const stored = await tables.Messages.where({ id: messageId }).first();
-  expect(stored?.ciphertext).toBe("new-cipher");
-  expect(stored?.revision).toBe(2);
-  expect(await redis.zcard(editKey(viewer))).toBe(1);
+  expect(await tables.Messages.where({ id: messageId }).first()).toMatchObject({
+    ciphertext: "new-cipher",
+    iv: "new-iv",
+    ratchetIndex: 0,
+    revision: 2,
+  });
+  expect(published).toMatchObject({
+    conversationId,
+    kind: "message.edited",
+    message: { id: messageId, revision: 2 },
+  });
+  const current = await tables.MessageConversations.where({
+    id: conversationId,
+  }).first();
+  expect(current?.updatedAt.toString()).toBe(original?.updatedAt.toString());
+  expect(await redis.zcard(editKey(viewer as string))).toBe(1);
 });
 
-test("soft-deletes the sender's own message", async () => {
-  const response = await remove();
+test("soft-deletes the sender's message and broadcasts its revision", async () => {
+  const { response, published } = await captureMessageEvent(() => remove());
   expect(response.status).toBe(200);
   const stored = await tables.Messages.where({ id: messageId }).first();
   expect(stored?.deletedAt).not.toBeNull();
-  const id = viewer as string;
-  expect(await redis.zcard(deleteKey(id))).toBe(1);
+  expect(published).toMatchObject({
+    conversationId,
+    kind: "message.deleted",
+    message: { id: messageId, revision: 2 },
+  });
+  expect(await redis.zcard(deleteKey(viewer as string))).toBe(1);
+  expect(await redis.zcard(editKey(viewer as string))).toBe(0);
 });
 
 test("refuses a blocked DM edit but admits a den edit over a block", async () => {
@@ -215,4 +277,77 @@ test("a blocked DM cannot be deleted but the same pair can delete in a den", asy
   });
   const removed = await remove();
   expect(removed.status).toBe(200);
+});
+
+test.each(["deleted", "expired"] as const)(
+  "a message changed to %s after the read rejects the persisted edit",
+  async (reason) => {
+    const commit = databaseExports.commitMessageSearchMutation;
+    const gate = spyOn(
+      databaseExports,
+      "commitMessageSearchMutation"
+    ).mockImplementation(async (input) => {
+      const time = toPrismaDateTime(
+        reason === "deleted" ? new Date() : new Date(0)
+      );
+      await tables.Messages.where({ id: messageId }).update(
+        reason === "deleted" ? { deletedAt: time } : { createdAt: time }
+      );
+      return commit(input);
+    });
+    try {
+      const response = await patch({ ciphertext: "racing", iv: "iv" });
+      expect(response.status).toBe(409);
+      expect(
+        await tables.Messages.where({ id: messageId }).first()
+      ).toMatchObject({ ciphertext: "original", revision: 1 });
+      expect(
+        await tables.MessageSearchOutbox.where({ conversationId }).all()
+      ).toEqual([]);
+    } finally {
+      gate.mockRestore();
+    }
+  }
+);
+
+test("a BullMQ connection interruption leaves a committed edit in the durable outbox", async () => {
+  const queue = getQueue(MESSAGE_SEARCH_LIVE_QUEUE);
+  await queue.waitUntilReady();
+  await queue.close();
+  try {
+    const response = await patch({ ciphertext: "committed", iv: "iv" });
+    expect(response.status).toBe(200);
+    expect(
+      await tables.Messages.where({ id: messageId }).first()
+    ).toMatchObject({ ciphertext: "committed", revision: 2 });
+    expect(
+      await tables.MessageSearchOutbox.where({ conversationId }).first()
+    ).toMatchObject({ completedAt: null, messageId, revision: 2 });
+  } finally {
+    await closeQueueConnections();
+  }
+});
+
+test("interrupting the Redis publish connection after PostgreSQL commits does not fail an edit", async () => {
+  const commit = databaseExports.commitMessageSearchMutation;
+  const gate = spyOn(
+    databaseExports,
+    "commitMessageSearchMutation"
+  ).mockImplementation(async (input) => {
+    const mutation = await commit(input);
+    redis.disconnect();
+    return mutation;
+  });
+  try {
+    const response = await patch({ ciphertext: "committed", iv: "iv" });
+    expect(response.status).toBe(200);
+    expect(
+      await tables.Messages.where({ id: messageId }).first()
+    ).toMatchObject({ ciphertext: "committed", revision: 2 });
+  } finally {
+    gate.mockRestore();
+    if (redis.status !== "ready") {
+      await redis.connect();
+    }
+  }
 });
