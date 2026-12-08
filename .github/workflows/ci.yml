@@ -341,6 +341,7 @@ jobs:
           DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
           DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
           DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_WORKER_APP_ID }}
+          DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
         run: bash scripts/ci/dokploy-deploy.sh
 
       # Fire-and-forget observability only. The edge blocks everything but

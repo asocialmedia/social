@@ -25,5 +25,6 @@ export function resolveClassifierEndpoint(
     throw new Error("Invalid classifier endpoint");
   }
   const basePath = parsed.pathname.replace(/\/+$/, "");
-  return new URL(`${basePath}${route}`, parsed.origin);
+  parsed.pathname = `${basePath}${route}`;
+  return parsed;
 }
