@@ -62,6 +62,23 @@ test("normal discovery expiry is debug telemetry while malformed requests still 
   expect(logger.warn).toHaveBeenCalledTimes(1);
 });
 
+test("expected restricted responses in request handler log at debug instead of warn", async () => {
+  const logger = { debug: mock(), error: mock(), info: mock(), warn: mock() };
+  const request = new Request("http://protocols/v1/bluesky/profile");
+  await expect(
+    observeRequest("bluesky.profile", request, "test-restricted", logger, () =>
+      Promise.reject(
+        new ProtocolError(
+          "restricted",
+          "This account requires an adult-content opt-in"
+        )
+      )
+    )
+  ).rejects.toThrow("adult-content opt-in");
+  expect(logger.debug).toHaveBeenCalledTimes(1);
+  expect(logger.warn).not.toHaveBeenCalled();
+});
+
 test("expected restrictions and retry scheduling do not duplicate upstream outage warnings", () => {
   const logger = { debug: mock(), error: mock(), info: mock(), warn: mock() };
   const observe = createProtocolObserver(logger);

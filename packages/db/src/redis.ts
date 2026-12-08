@@ -1444,7 +1444,7 @@ export const postViewsCache = {
 
       return newCount;
     } catch (error) {
-      console.error("Error incrementing post view:", error);
+      console.warn("Error incrementing post view:", error);
       return 0;
     }
   },

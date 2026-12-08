@@ -2,22 +2,27 @@ import { setTimeout } from "node:timers/promises";
 
 import { isStorageBucketMissing } from "@asm/media";
 
-const storageErrorCodes = new Set([
-  "AccessDenied",
+const transientStorageErrorCodes = new Set([
   "EAI_AGAIN",
   "ECONNREFUSED",
   "ECONNRESET",
+  "EHOSTUNREACH",
   "ETIMEDOUT",
   "ENETUNREACH",
   "ENOTFOUND",
   "InternalError",
-  "InvalidAccessKeyId",
-  "NoSuchBucket",
   "RequestTimeout",
   "ServiceUnavailable",
-  "SignatureDoesNotMatch",
   "SlowDown",
   "TimeoutError",
+]);
+
+const storageErrorCodes = new Set([
+  "AccessDenied",
+  "InvalidAccessKeyId",
+  "NoSuchBucket",
+  "SignatureDoesNotMatch",
+  ...transientStorageErrorCodes,
 ]);
 
 export function profileObjectErrorDetails(error: unknown) {
@@ -33,7 +38,8 @@ export function profileObjectErrorDetails(error: unknown) {
   };
   // Provider messages, stacks and request metadata may include signed URLs.
   const knownCode = [Code, code, name, cause?.code].find(
-    (value) => typeof value === "string" && storageErrorCodes.has(value)
+    (value): value is string =>
+      typeof value === "string" && storageErrorCodes.has(value)
   );
   const status = $metadata?.httpStatusCode;
   return {
@@ -63,7 +69,11 @@ export async function retryProfileObjectRead<T>(
   try {
     return await read();
   } catch (error) {
-    if (!isStorageBucketMissing(error) || signal.aborted) {
+    const details = profileObjectErrorDetails(error);
+    const shouldRetry =
+      isStorageBucketMissing(error) ||
+      transientStorageErrorCodes.has(details.code);
+    if (!shouldRetry || signal.aborted) {
       throw error;
     }
     await setTimeout(250, undefined, { signal });

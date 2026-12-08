@@ -183,7 +183,8 @@ export function observeRequest<T>(
           failure instanceof ProtocolError ? failure.code : "internal";
         const deferred = options.isDeferredError?.(error) === true;
         const rateLimited = code === "rate_limited";
-        const expected = deferred || cancelled || rateLimited;
+        const restricted = code === "restricted";
+        const expected = deferred || cancelled || rateLimited || restricted;
         outcome = "error";
         let message = "Protocol request failed";
         if (deferred) {

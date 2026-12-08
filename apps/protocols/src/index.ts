@@ -77,9 +77,10 @@ export async function startProtocols() {
     reportUpstream(event);
     upstreamHealth.observe(event);
   };
+  const pooledConcurrency = Math.min(32, 16 + config.workers.length * 8);
   const client = new BlueskyClient({
     fetch: pool?.fetch,
-    maxConcurrentRequests: 16,
+    maxConcurrentRequests: pooledConcurrency,
     maxRetries: 0,
     observe,
     repositoryFetch: globalThis.fetch,
@@ -171,8 +172,11 @@ export async function startProtocols() {
   const { createCachedBlueskyClient } = await import("./cache/cache-client");
   const { DiscoveryInventory, RedisInventoryStore } =
     await import("./discovery/discovery-inventory");
-  const { createDiscoveryIngestion, hydrateDiscoveryBatch } =
-    await import("./discovery/discovery-ingestion");
+  const {
+    createDiscoveryIngestion,
+    createHydrationReader,
+    hydrateDiscoveryBatch,
+  } = await import("./discovery/discovery-ingestion");
   const { createBlueskySearch } = await import("./http/search");
   const {
     createRedisReadStore,
@@ -202,12 +206,19 @@ export async function startProtocols() {
       : new MemoryDiscoveryStore(),
   });
   const inventoryStore = redis ? new RedisInventoryStore(redis) : undefined;
+  // Keep background Jetstream hydration bounded so interactive reads retain headroom.
+  const hydrationReads =
+    inventoryStore && redis
+      ? createHydrationReader(effectiveClient, 4)
+      : undefined;
+  const closeHydrationReads = hydrationReads?.close;
   let ingestionQueue: ProtocolIngestionQueue | undefined;
   if (
     config.ingestionQueueEnabled &&
     redis &&
     config.redisUrl &&
-    inventoryStore
+    inventoryStore &&
+    hydrationReads
   ) {
     const { createIngestionQueue } =
       await import("./ingestion/ingestion-queue");
@@ -218,7 +229,7 @@ export async function startProtocols() {
       hydrate: (ids, startedAt) =>
         hydrateDiscoveryBatch(
           {
-            client: effectiveClient,
+            client: hydrationReads.client,
             publish: () =>
               connection.publish(
                 FEED_EVENTS_CHANNEL,
@@ -253,9 +264,12 @@ export async function startProtocols() {
         )
       : undefined;
   const ingestion =
-    inventoryStore && redis
+    inventoryStore && redis && hydrationReads
       ? createDiscoveryIngestion({
-          client: effectiveClient,
+          client: {
+            ...hydrationReads.client,
+            invalidate: (target) => effectiveClient.invalidate(target),
+          },
           dispatch: ingestionQueue?.enqueue,
           logger,
           publish: () =>
@@ -712,6 +726,7 @@ export async function startProtocols() {
   } catch (error) {
     abort.abort();
     await stopLive?.();
+    closeHydrationReads?.();
     await ingestionQueue?.close();
     client.close();
     explicitClient.close();
@@ -752,6 +767,7 @@ export async function startProtocols() {
       health.draining = true;
       abort.abort();
       await stopLive?.();
+      closeHydrationReads?.();
       await ingestionQueue?.close();
       client.close();
       explicitClient.close();

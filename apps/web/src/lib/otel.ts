@@ -66,6 +66,92 @@ function isIgnoredConsoleMessage(message: string): boolean {
   return IGNORED_CONSOLE_MESSAGES.some((needle) => message.includes(needle));
 }
 
+function parseUpstreamImageFailure(
+  message: string,
+  networkErrorCodes: string[]
+): {
+  failureKind?: "http_error" | "network_error" | "timeout";
+  isUpstreamImageFailure: boolean;
+  upstreamHost?: string;
+  upstreamStatus?: number;
+} {
+  const match =
+    /(?:^|\s)upstream image response (?<kind>failed|timed out)(?: for (?<url>https?:\/\/[^\s]+)(?: (?<status>\d{3}))?)?/u.exec(
+      message
+    );
+  if (!match) {
+    return { isUpstreamImageFailure: false };
+  }
+  const kind = match.groups?.kind;
+  const rawStatus = match.groups?.status;
+  const parsedStatus = rawStatus ? Number(rawStatus) : undefined;
+  const upstreamStatus =
+    parsedStatus !== undefined &&
+    Number.isInteger(parsedStatus) &&
+    parsedStatus >= 400 &&
+    parsedStatus <= 599
+      ? parsedStatus
+      : undefined;
+  let failureKind: "http_error" | "network_error" | "timeout" = "http_error";
+  if (kind === "timed out") {
+    failureKind = "timeout";
+  } else if (networkErrorCodes.length) {
+    failureKind = "network_error";
+  }
+  const url = match.groups?.url;
+  let upstreamHost: string | undefined;
+  if (url) {
+    try {
+      upstreamHost = new URL(url).hostname;
+    } catch {
+      upstreamHost = undefined;
+    }
+  }
+  return {
+    failureKind,
+    isUpstreamImageFailure: true,
+    ...(upstreamHost ? { upstreamHost } : {}),
+    ...(upstreamStatus === undefined ? {} : { upstreamStatus }),
+  };
+}
+
+export function emitForwardedConsoleLog(
+  logger: PinoLogger,
+  method: ConsoleMethod,
+  args: unknown[]
+): void {
+  const message = toMessage(args);
+  if (isIgnoredConsoleMessage(message)) {
+    return;
+  }
+  const networkErrorCodes =
+    method === "error" ? requestNetworkErrorCodes(args) : [];
+  const { failureKind, isUpstreamImageFailure, upstreamHost, upstreamStatus } =
+    method === "error"
+      ? parseUpstreamImageFailure(message, networkErrorCodes)
+      : { isUpstreamImageFailure: false };
+  if (isUpstreamImageFailure) {
+    logger.warn(
+      {
+        ...(failureKind ? { failureKind } : {}),
+        ...(networkErrorCodes.length ? { networkErrorCodes } : {}),
+        ...(upstreamHost ? { upstreamHost } : {}),
+        ...(upstreamStatus === undefined ? {} : { upstreamStatus }),
+      },
+      "Upstream image optimization fetch failed"
+    );
+    return;
+  }
+  if (networkErrorCodes.length) {
+    logger.error(
+      { detail: message.slice(0, 200), networkErrorCodes },
+      "Web dependency connection failed"
+    );
+    return;
+  }
+  logger[CONSOLE_TO_PINO[method]](message);
+}
+
 // Forwards the Next.js server's console output into the pino logger (and thus
 // OpenObserve under the configured stream, e.g. asm_web_logs). The original
 // console methods still run so terminal output and Dokploy logs are unchanged.
@@ -80,20 +166,9 @@ function forwardConsoleOutput(logger: PinoLogger): void {
     if (!original) {
       continue;
     }
-    const pinoLevel = CONSOLE_TO_PINO[method];
     consoleRef[method] = (...args: unknown[]) => {
       original(...args);
-      const message = toMessage(args);
-      if (isIgnoredConsoleMessage(message)) {
-        return;
-      }
-      const networkErrorCodes =
-        method === "error" ? requestNetworkErrorCodes(args) : [];
-      if (networkErrorCodes.length) {
-        logger.error({ networkErrorCodes }, "Web dependency connection failed");
-        return;
-      }
-      logger[pinoLevel](message);
+      emitForwardedConsoleLog(logger, method, args);
     };
   }
 }
