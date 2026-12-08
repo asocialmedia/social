@@ -1,39 +1,39 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
+
+import {
+  closeQueueConnections,
+  getQueue,
+  redis,
+  externalMediaSafetyInput,
+  releaseExternalMediaSafetyClaim,
+  EXTERNAL_MEDIA_SAFETY_QUEUE,
+} from "@asm/db";
+import type { ExternalPost } from "@asm/protocols/contracts";
+
+if (process.env.ASM_TEST_CONTAINERS !== "1") {
+  throw new Error(
+    "Run protocol service tests with bun run test --integration."
+  );
+}
+afterAll(async () => {
+  await closeQueueConnections();
+  redis.disconnect();
+});
 
 mock.module("server-only", () => ({}));
-let withholdMedia = false;
 let sessionReads = 0;
-mock.module("@asm/db", () => ({
-  filterExternalMediaSafety: <T>(posts: T[]) =>
-    Promise.resolve(withholdMedia ? [] : posts),
-  readNetworkPreferences: () => Promise.resolve(null),
-}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => {
     sessionReads += 1;
     return Promise.resolve(null);
   },
 }));
-class ProtocolGatewayError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly retryAfter: number;
-  constructor(status: number, code: string, retryAfter = 2) {
-    super(code);
-    this.name = "ProtocolGatewayError";
-    this.status = status;
-    this.code = code;
-    this.retryAfter = retryAfter;
-  }
-}
-mock.module("./gateway", () => ({ ProtocolGatewayError }));
 const { readBlueskyProfileResource, readBlueskyPosts } =
   await import("./service");
 const originalFetch = globalThis.fetch;
 const originalService = process.env.PROTOCOLS_SERVICE_URL;
 const originalToken = process.env.PROTOCOLS_INTERNAL_TOKEN;
 afterEach(() => {
-  withholdMedia = false;
   sessionReads = 0;
   globalThis.fetch = originalFetch;
   if (originalService === undefined) {
@@ -113,7 +113,7 @@ test("withheld media is retryable and confirmed source absence remains empty", a
   process.env.PROTOCOLS_SERVICE_URL = "http://protocols.test";
   process.env.PROTOCOLS_INTERNAL_TOKEN = "test-fixture";
   const uri = "at://did:plc:author/app.bsky.feed.post/example";
-  const post = {
+  const post: ExternalPost = {
     author: {
       displayName: "Author",
       handle: "author.bsky.social",
@@ -128,7 +128,13 @@ test("withheld media is retryable and confirmed source absence remains empty", a
     indexedAt: "2026-10-16T10:00:00.000Z",
     labels: [],
     languages: ["en"],
-    media: [],
+    media: [
+      {
+        alt: "",
+        type: "image",
+        url: `https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:author/${crypto.randomUUID()}`,
+      },
+    ],
     revision: "cid",
     segments: [{ text: "Existing original" }],
     source: "bluesky",
@@ -144,12 +150,24 @@ test("withheld media is retryable and confirmed source absence remains empty", a
     }),
     { preconnect: originalFetch.preconnect }
   );
-  withholdMedia = true;
-  await expect(
-    readBlueskyPosts([uri], undefined, "test", false, true)
-  ).rejects.toMatchObject({ code: "media_assessment_pending", status: 503 });
-  present = false;
-  expect(await readBlueskyPosts([uri], undefined, "test", false, true)).toEqual(
-    []
-  );
+  const assessment = externalMediaSafetyInput(post);
+  const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
+  const jobId = assessment.key.split(":").at(-1) ?? "";
+  try {
+    await expect(
+      readBlueskyPosts([uri], undefined, "test", false, true)
+    ).rejects.toMatchObject({ code: "media_assessment_pending", status: 503 });
+    expect(await queue.getJob(jobId)).toBeDefined();
+    present = false;
+    expect(
+      await readBlueskyPosts([uri], undefined, "test", false, true)
+    ).toEqual([]);
+  } finally {
+    const job = await queue.getJob(jobId);
+    if (job) {
+      await releaseExternalMediaSafetyClaim(job.data);
+      await job.remove();
+    }
+    await redis.del(assessment.key, `${assessment.key}:queued`);
+  }
 });
