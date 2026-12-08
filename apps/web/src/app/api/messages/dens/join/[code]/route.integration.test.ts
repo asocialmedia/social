@@ -4,6 +4,8 @@ import {
   toPrismaDateTime,
   consumeRateLimit,
   closePrisma,
+  DEN_LIMITS,
+  rawExecute,
   prisma,
   redis,
 } from "@asm/db";
@@ -11,13 +13,15 @@ import {
 import {
   DEN_JOIN_PREVIEW_RATE_LIMIT,
   DEN_JOIN_RATE_LIMIT,
+  denJoinPreviewIdentifier,
 } from "@/lib/messages/den-rate-limit";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
+import hideDens from "./test-sql/hide-dens.sql" with { type: "text" };
+import restoreDens from "./test-sql/restore-dens.sql" with { type: "text" };
+
 // Service-backed coverage for the den invite door.
-// Unit keeps the oracle, retired-code, short-code gate, ban, and full-den
-// contracts against doubles. This file proves live preview and join against
-// stored dens, identities, and the real fixed-window budgets.
+// Verify disclosure, membership, capacity, and budgets against disposable services.
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run den join integration tests with bun run test --integration."
@@ -89,9 +93,19 @@ afterAll(async () => {
   await closePrisma();
 });
 
-function previewRequest(code = linkCode) {
+function previewRequest(code = linkCode, address = "198.51.100.57") {
+  const headers = { "cf-connecting-ip": address };
+  const identifier = denJoinPreviewIdentifier(
+    new Headers(headers),
+    viewer ?? undefined
+  );
+  rateKeys.add(
+    previewBucketKey(DEN_JOIN_PREVIEW_RATE_LIMIT.bucket, identifier)
+  );
   return GET(
-    new Request(`http://localhost:3000/api/messages/dens/join/${code}`),
+    new Request(`http://localhost:3000/api/messages/dens/join/${code}`, {
+      headers,
+    }),
     {
       params: Promise.resolve({ code }),
     }
@@ -99,6 +113,9 @@ function previewRequest(code = linkCode) {
 }
 
 function joinRequest(code = linkCode) {
+  if (viewer) {
+    rateKeys.add(previewBucketKey(DEN_JOIN_RATE_LIMIT.bucket, viewer));
+  }
   return POST(
     new Request(`http://localhost:3000/api/messages/dens/join/${code}`, {
       method: "POST",
@@ -122,9 +139,6 @@ test("previews a live link without a session and without a roster", async () => 
   });
   expect(body.isMember).toBe(false);
   expect(JSON.stringify(body)).not.toContain("inviteCode");
-  rateKeys.add(
-    previewBucketKey(DEN_JOIN_PREVIEW_RATE_LIMIT.bucket, "a:unknown")
-  );
 });
 
 test("tells a signed-in member they are inside and a stranger they are not", async () => {
@@ -239,12 +253,21 @@ test("short codes hide the den from guests and join a signed-in reader", async (
   });
   viewer = null;
   const guest = await previewRequest(code.toLowerCase());
+  const shortKey = previewBucketKey(
+    DEN_JOIN_PREVIEW_RATE_LIMIT.bucket,
+    denJoinPreviewIdentifier(
+      new Headers({ "cf-connecting-ip": "198.51.100.57" })
+    )
+  );
+  expect(await redis.get(shortKey)).toBeNull();
   const unknown = await previewRequest("ZZZZZZ");
   expect(guest.status).toBe(404);
   expect(await guest.text()).toBe(await unknown.text());
   viewer = newcomer;
   const identified = await previewRequest(code);
   expect(identified.status).toBe(200);
+  const invalid = await joinRequest("ZZZZZZ");
+  expect(invalid.status).toBe(404);
   const joined = await joinRequest(code);
   expect(joined.status).toBe(201);
 });
@@ -292,4 +315,160 @@ test("the live preview reports a stored ban only for the restricted account", as
     isBanned: false,
     isMember: true,
   });
+});
+
+test("live previews expose only the Den image and the four preview facts", async () => {
+  const initial = await previewRequest();
+  expect(await initial.json()).toEqual({
+    den: { avatarMediaId: null, id: denId, memberCount: 1, name: "Game night" },
+    isBanned: false,
+    isMember: false,
+  });
+  const image = await tables.PostMedia.create({
+    _type: "IMAGE",
+    mimeType: "image/png",
+    status: "READY",
+    url: "https://fixture.example.test/avatar.png",
+    userId: owner,
+  });
+  try {
+    await tables.MessageConversations.where({ id: denId }).update({
+      avatarMediaId: image.id,
+    });
+    const result = await previewRequest();
+    expect(await result.json()).toEqual({
+      den: {
+        avatarMediaId: image.id,
+        id: denId,
+        memberCount: 1,
+        name: "Game night",
+      },
+      isBanned: false,
+      isMember: false,
+    });
+  } finally {
+    await tables.PostMedia.where({ id: image.id }).deleteAndCount();
+  }
+});
+
+test("retired previews distinguish active and departed readers without disclosing guest membership", async () => {
+  const retired = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  await tables.MessageConversationInviteCodes.create({
+    code: retired,
+    conversationId: denId,
+    retiredAt: toPrismaDateTime(new Date()),
+  });
+  viewer = newcomer;
+  const joined = await joinRequest();
+  expect(joined.status).toBe(201);
+  const active = await previewRequest(retired);
+  expect(await active.json()).toEqual({
+    den: { id: denId, memberCount: 2, name: "Game night", ownerId: owner },
+    expired: true,
+    isMember: true,
+  });
+  viewer = null;
+  const guest = await previewRequest(retired);
+  expect(await guest.json()).toMatchObject({ expired: true, isMember: false });
+  await tables.MessageConversationMembers.where({
+    conversationId: denId,
+    userId: newcomer,
+  }).update({ leftAt: toPrismaDateTime(new Date()) });
+  viewer = newcomer;
+  const departed = await previewRequest();
+  expect(await departed.json()).toMatchObject({
+    den: { memberCount: 1 },
+    isMember: false,
+  });
+  await tables.MessageConversations.where({ id: denId }).update({
+    ownerId: null,
+  });
+  const orphaned = await previewRequest(retired);
+  expect(await orphaned.json()).toEqual({
+    den: { id: denId, memberCount: 1, name: "Game night", ownerId: null },
+    expired: true,
+    isMember: false,
+  });
+});
+
+test("a full Den and an unknown link produce byte-identical refusals", async () => {
+  const filler = Array.from({ length: DEN_LIMITS.membersMax - 1 }, () =>
+    crypto.randomUUID()
+  );
+  await tables.Users.createAll(
+    filler.map((id) => ({ displayName: "Capacity fixture", id, username: id }))
+  );
+  try {
+    await tables.MessageConversationMembers.createAll(
+      filler.map((userId) => ({
+        conversationId: denId,
+        role: "MEMBER",
+        userId,
+      }))
+    );
+    viewer = newcomer;
+    const preview = await previewRequest();
+    expect(await preview.json()).toMatchObject({
+      den: { memberCount: DEN_LIMITS.membersMax },
+    });
+    const full = await joinRequest();
+    const dead = await joinRequest("zzzzzzzzzzzz");
+    expect(full.status).toBe(404);
+    expect(dead.status).toBe(404);
+    expect(await full.text()).toBe(await dead.text());
+    expect(
+      await tables.MessageConversationMembers.where({
+        conversationId: denId,
+        userId: newcomer,
+      }).first()
+    ).toBeNull();
+  } finally {
+    await tables.Users.where((row) => row.id.in(filler)).deleteAndCount();
+  }
+});
+
+test("preview budgets are keyed by ingress for guests and account for signed-in readers", async () => {
+  const unauthorized = await joinRequest();
+  expect(unauthorized.status).toBe(401);
+  const guest = await previewRequest(linkCode, "198.51.100.58");
+  expect(guest.status).toBe(200);
+  viewer = newcomer;
+  const signedIn = await previewRequest(linkCode, "198.51.100.59");
+  expect(signedIn.status).toBe(200);
+  const signedInAgain = await previewRequest(linkCode, "198.51.100.60");
+  expect(signedInAgain.status).toBe(200);
+  const guestKey = previewBucketKey(
+    DEN_JOIN_PREVIEW_RATE_LIMIT.bucket,
+    denJoinPreviewIdentifier(
+      new Headers({ "cf-connecting-ip": "198.51.100.58" })
+    )
+  );
+  const userKey = previewBucketKey(
+    DEN_JOIN_PREVIEW_RATE_LIMIT.bucket,
+    `u:${newcomer}`
+  );
+  expect(await redis.get(guestKey)).toBe("1");
+  expect(await redis.get(userKey)).toBe("2");
+  expect(
+    await redis.get(previewBucketKey(DEN_JOIN_RATE_LIMIT.bucket, newcomer))
+  ).toBeNull();
+});
+
+test("a PostgreSQL join query failure is distinguishable from an invalid code", async () => {
+  viewer = newcomer;
+  await rawExecute(hideDens);
+  try {
+    const failed = await joinRequest();
+    expect(failed.status).toBe(500);
+  } finally {
+    await rawExecute(restoreDens);
+  }
+  expect(
+    await tables.MessageConversationMembers.where({
+      conversationId: denId,
+      userId: newcomer,
+    }).first()
+  ).toBeNull();
+  const recovered = await joinRequest();
+  expect(recovered.status).toBe(201);
 });

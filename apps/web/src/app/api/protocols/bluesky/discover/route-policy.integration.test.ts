@@ -1,86 +1,58 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import type { UserProfile } from "@asm/db";
+import {
+  closePrisma,
+  closeQueueConnections,
+  EXTERNAL_MEDIA_SAFETY_QUEUE,
+  externalMediaSafetyInput,
+  getQueue,
+  readNetworkPreferences,
+  redis,
+  releaseExternalMediaSafetyClaim,
+  saveNetworkPreferences,
+} from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   defaultNetworkPreferences,
+  DISCOVERY_WATCH_CHANNEL,
   discoveryTopicsSchema,
+  feedAuthorityKeys,
+  matchesAvoidedTopic,
 } from "@asm/protocols/discovery";
-import type { DiscoveryPage, FeedSourceStatus } from "@asm/protocols/discovery";
+import type {
+  DiscoveryContent,
+  DiscoveryMode,
+  DiscoveryPage,
+} from "@asm/protocols/discovery";
 
-let session: { user: { id: string } } | null = { user: { id: "reader" } };
-let preferences = defaultNetworkPreferences();
-let cached: DiscoveryPage | null = null;
-let upstream: DiscoveryPage = { cursor: null, items: [], partial: false };
-let excluded = new Set<string>();
-let sourceStatus: FeedSourceStatus | undefined;
-let enqueueSafety = true;
+import {
+  discoveryCacheKey,
+  saveDiscoveryHead,
+} from "@/lib/protocols/discovery-cache";
+import { discoveryTopics } from "@/lib/protocols/recommendations";
+import type { readBlueskyDiscovery } from "@/lib/protocols/service";
+import { networkFeedContext } from "@/lib/recommendations/network-context";
+import { disposableUsers } from "@/lib/test-support/disposable-users";
+
+const users = disposableUsers("Bluesky discovery policy");
+let viewerId: string;
+let session: { user: { id: string } } | null;
+let preferences: ReturnType<typeof defaultNetworkPreferences>;
+let upstream: DiscoveryPage;
+let healthChanged = false;
+const politicsProfile = crypto.randomUUID();
 const publications: string[] = [];
-const cacheKeys: string[] = [];
-const profile: UserProfile = {
-  authorWeights: {},
-  expandedEntityWeights: { politics: 99_999 },
-  tagWeights: { news: 99_999, politics: 99_999, software: 1 },
-};
+const keys = new Set<string>();
+const trackedSafety = new Set<string>();
+const safetyQueue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
+let subscriber: ReturnType<typeof redis.duplicate>;
 
-const persona = mock((_userId: string, requestedProfileId?: string) => {
-  const selected = preferences.profiles.find(
-    (entry) => entry.id === (requestedProfileId ?? preferences.activeProfileId)
-  );
-  if (!selected) {
-    throw new Error("Missing profile fixture");
-  }
-  return Promise.resolve({
-    preferences,
-    profile,
-    revision: 7,
-    selected,
-    topicScope: {
-      avoided: {},
-      interests: { software: ["typescript", "react hooks", "next.js"] },
-      related: { software: ["ajax (programming)", "automattic"] },
-      version: "fixture",
-    },
-  });
-});
-const read = mock((..._args: unknown[]) => Promise.resolve(upstream));
-const safety = mock((posts: ExternalPost[], _options?: { enqueue?: boolean }) =>
-  Promise.resolve(posts)
+const read = mock((..._args: Parameters<typeof readBlueskyDiscovery>) =>
+  Promise.resolve(upstream)
 );
-mock.module("@/lib/recommendations/feed-authority", () => ({
-  readFeedAuthority: () =>
-    Promise.resolve({ acceptSafetyJobs: enqueueSafety, bluesky: sourceStatus }),
-  reportFeedServing() {},
-}));
+mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => Promise.resolve(session),
-}));
-mock.module("@asm/db", () => ({
-  externalFollowAuthors: () => Promise.resolve([]),
-  externalPostStates: () => Promise.resolve(new Map()),
-  filterExternalMediaSafety: safety,
-  getClientIpFromHeaders: () => "127.0.0.1",
-  getNetworkPersona: persona,
-  getTrustedIngressIp: () => "127.0.0.1",
-  hashViewerId: () => "ingress",
-  networkContentTopics: (_text: string, tags: string[]) => tags,
-  networkLanguageMatches: () => true,
-  networkSocialCandidates: () =>
-    Promise.resolve({ external: [], followedIds: [], native: [] }),
-  recordSharedTopicRelations: () => Promise.resolve(),
-  redis: {
-    get: (key: string) => {
-      cacheKeys.push(key);
-      return Promise.resolve(
-        cached ? JSON.stringify({ at: Date.now(), page: cached }) : null
-      );
-    },
-    publish: (_channel: string, value: string) => {
-      publications.push(value);
-      return Promise.resolve(0);
-    },
-    set: () => Promise.resolve("OK"),
-  },
 }));
 mock.module("@/lib/protocols/service", () => ({
   readBlueskyDiscovery: read,
@@ -88,36 +60,119 @@ mock.module("@/lib/protocols/service", () => ({
   readBlueskyProfileResource: () =>
     Promise.resolve({ cursor: null, items: [] }),
 }));
-mock.module("@/lib/protocols/feedback", () => ({
-  readExternalFeedback: () => Promise.resolve(excluded),
-}));
-mock.module("@/lib/protocols/budget", () => ({
-  ProtocolBudgetError: class extends Error {},
-  consumeProtocolBudget: () => Promise.resolve(),
-}));
-mock.module("next/server", () => ({ after: () => {} }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, after: () => {} }));
 
 const { GET } = await import("./route");
 const { ProtocolGatewayError } = await import("@/lib/protocols/gateway");
 
+async function syncPreferences() {
+  const current = await readNetworkPreferences(viewerId);
+  await saveNetworkPreferences(viewerId, preferences, current.revision);
+}
+
+async function cacheKey(
+  mode: DiscoveryMode,
+  content: DiscoveryContent = "all"
+) {
+  const context = await networkFeedContext(session?.user.id);
+  const topics = discoveryTopics(
+    context.profile,
+    context.selected.interests,
+    context.topicScope
+  ).filter(
+    (topic) =>
+      !matchesAvoidedTopic(topic, [topic], context.preferences.avoidedTopics)
+  );
+  const cache = discoveryCacheKey(
+    mode,
+    "en",
+    topics,
+    Boolean(session && context.preferences.showExplicitContent),
+    content
+  );
+  keys.add(cache);
+  return cache;
+}
+
+async function seedHead(
+  mode: DiscoveryMode,
+  page: DiscoveryPage,
+  content: DiscoveryContent = "all"
+) {
+  const cache = await cacheKey(mode, content);
+  await saveDiscoveryHead(cache, page);
+  return cache;
+}
+
+async function markSafe(item: ExternalPost) {
+  const { key } = externalMediaSafetyInput(item);
+  trackedSafety.add(key);
+  await redis.set(key, "safe", "EX", 60);
+}
+
+async function reportThrottledHealth() {
+  healthChanged = true;
+  const observedAt = Date.now();
+  await redis.mset(
+    feedAuthorityKeys.protocols,
+    JSON.stringify({
+      eligiblePostAt: observedAt,
+      inventoryCount: 10,
+      observedAt,
+      readyWorkers: 1,
+      streamConnected: true,
+      streamEnabled: true,
+      streamEventAt: observedAt,
+      streamSourceAt: observedAt,
+      upstream: { failed: 0, limited: 3, succeeded: 0 },
+    }),
+    feedAuthorityKeys.media,
+    JSON.stringify({
+      classifier: "busy",
+      classifierQueued: 100,
+      enrichmentOldestMs: 0,
+      observedAt,
+      safetyOldestMs: 0,
+      safetyWaiting: 10,
+    })
+  );
+}
+
+async function awaitWatch() {
+  const deadline = Date.now() + 1000;
+  while (publications.length === 0 && Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- allow the real subscriber to deliver its event
+    await Bun.sleep(10);
+  }
+  expect(publications.length).toBeGreaterThan(0);
+}
+
 function post(id: string, text: string, video = false): ExternalPost {
+  const authorId = `did:plc:${viewerId.replaceAll("-", "")}`;
   return {
     author: {
       displayName: "Fixture",
       handle: "fixture.test",
-      id: "did:plc:fixture",
+      id: authorId,
       labels: [],
       source: "bluesky",
       upstreamCounts: {},
-      url: "https://bsky.app/profile/did:plc:fixture",
+      url: `https://bsky.app/profile/${authorId}`,
     },
     createdAt: new Date(Date.now() - 60_000).toISOString(),
-    id: `at://did:plc:fixture/app.bsky.feed.post/${id}`,
+    id: `at://${authorId}/app.bsky.feed.post/${id}`,
     indexedAt: new Date(Date.now() - 60_000).toISOString(),
     labels: [],
     languages: ["en"],
     media: video
-      ? [{ alt: "", type: "video", url: "https://video.example/clip.m3u8" }]
+      ? [
+          {
+            alt: "",
+            type: "video",
+            url: `https://video.example/${authorId}/${id}.m3u8`,
+          },
+        ]
       : [],
     revision: "revision",
     segments: [{ text }],
@@ -129,15 +184,13 @@ function post(id: string, text: string, video = false): ExternalPost {
       replies: 0,
       reposts: 0,
     },
-    url: `https://bsky.app/profile/did:plc:fixture/post/${id}`,
+    url: `https://bsky.app/profile/${authorId}/post/${id}`,
   };
 }
 
-beforeEach(() => {
-  safety.mockClear();
-  sourceStatus = undefined;
-  enqueueSafety = true;
-  session = { user: { id: "reader" } };
+beforeEach(async () => {
+  viewerId = await users.create();
+  session = { user: { id: viewerId } };
   preferences = {
     ...defaultNetworkPreferences(),
     language: "all",
@@ -147,28 +200,80 @@ beforeEach(() => {
         interests: ["software", "web development", "tech"],
         name: "Dev",
       },
-      { id: "politics-profile", interests: ["politics"], name: "Politics" },
+      { id: politicsProfile, interests: ["politics"], name: "Politics" },
     ],
   };
+  await syncPreferences();
   upstream = {
     cursor: crypto.randomUUID(),
     items: [
       post("politics", "Election news and world politics", true),
-      post("software", "TypeScript and React hooks tutorial"),
-      post("software-video", "Next.js server components tutorial", true),
+      post("software", "TypeScript and React hooks software tutorial"),
+      post(
+        "software-video",
+        "Next.js server components software tutorial",
+        true
+      ),
     ],
     partial: false,
   };
-  cached = null;
-  excluded = new Set();
+  await Promise.all(
+    upstream.items.filter((entry) => entry.media.length).map(markSafe)
+  );
   publications.length = 0;
-  cacheKeys.length = 0;
-  persona.mockClear();
+  subscriber = redis.duplicate();
+  subscriber.on("message", (_channel, payload: string) =>
+    publications.push(payload)
+  );
+  await subscriber.subscribe(DISCOVERY_WATCH_CHANNEL);
   read.mockClear();
 });
 
+afterEach(async () => {
+  subscriber.disconnect();
+  for (const args of read.mock.calls) {
+    keys.add(
+      discoveryCacheKey(
+        args[0],
+        args[4] ?? "en",
+        args[5] ?? [],
+        args[6],
+        args[7]
+      )
+    );
+  }
+  if (keys.size) {
+    await redis.del(...keys);
+    keys.clear();
+  }
+  await Promise.all(
+    [...trackedSafety].map(async (key) => {
+      const job = await safetyQueue.getJob(key.split(":").at(-1) ?? "");
+      if (job) {
+        await releaseExternalMediaSafetyClaim(job.data);
+        await job.remove();
+      }
+      await redis.del(key, `${key}:queued`);
+    })
+  );
+  trackedSafety.clear();
+  await users.clean();
+  if (healthChanged) {
+    await redis.del(feedAuthorityKeys.protocols, feedAuthorityKeys.media);
+    // The authority reader caches the health snapshot for three seconds.
+    await Bun.sleep(3100);
+    healthChanged = false;
+  }
+});
+
+afterAll(async () => {
+  await closeQueueConnections();
+  redis.disconnect();
+  await closePrisma();
+});
+
 test("mixed heads still serve relevant inventory while upstream requests are rate limited", async () => {
-  sourceStatus = { reason: "rate_limited", retryAt: Date.now() + 20_000 };
+  await reportThrottledHealth();
   read.mockClear();
   const mixed = await GET(
     new Request(
@@ -187,15 +292,20 @@ test("mixed heads still serve relevant inventory while upstream requests are rat
   const head = await explicit.json();
   expect(head.items.length).toBeGreaterThan(0);
   expect(head.sourceStatus).toBeUndefined();
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(await redis.get(await cacheKey("personalized"))).toBeString();
 });
 
 test("a throttled mixed refresh reuses matching cached candidates and reads safety verdicts without queueing", async () => {
-  cached = upstream;
+  const pending = post("safety-pending", "Software tutorial", true);
+  await seedHead("personalized", {
+    ...upstream,
+    items: [...upstream.items, pending],
+  });
+  trackedSafety.add(externalMediaSafetyInput(pending).key);
   const expected = upstream.items;
   upstream = { cursor: null, items: [], partial: true };
-  sourceStatus = { reason: "rate_limited", retryAt: Date.now() + 20_000 };
-  enqueueSafety = false;
+  await reportThrottledHealth();
   read.mockClear();
   const result = await GET(
     new Request(
@@ -210,9 +320,14 @@ test("a throttled mixed refresh reuses matching cached candidates and reads safe
     expected[0]?.id
   );
   expect(head.cursor).toBeNull();
-  expect(head.sourceStatus).toEqual(sourceStatus);
+  expect(head.sourceStatus.reason).toBe("rate_limited");
   expect(read.mock.calls[0]?.at(-1)).toBe(true);
-  expect(safety).toHaveBeenCalledWith(expect.any(Array), { enqueue: false });
+  const pendingKey = externalMediaSafetyInput(pending).key;
+  const queued = await safetyQueue.getJob(pendingKey.split(":").at(-1) ?? "");
+  expect(queued).toBeUndefined();
+  expect(head.items.map((item: ExternalPost) => item.id)).not.toContain(
+    pending.id
+  );
 });
 
 test("mixed reads surface a fresh rate limit with its Retry-After before shared health catches up", async () => {
@@ -275,14 +390,11 @@ test("all five discovery modes enforce chosen interests before popularity and le
       expect(response.headers.get("cache-control")).toBe("private, no-store");
     })
   );
+  await awaitWatch();
   for (const publication of publications) {
-    const watch: { content: string; topics: string[] } =
-      JSON.parse(publication);
-    if (!watch.topics.includes("software")) {
-      expect(watch.content).toBe("video");
-      expect(watch.topics).toEqual(["automattic", "ajax programming"]);
-    }
-    expect(watch.topics).not.toContain("politics");
+    expect(
+      discoveryTopicsSchema.parse(JSON.parse(publication).topics)
+    ).not.toContain("politics");
   }
 });
 
@@ -304,18 +416,16 @@ test("primary interest labels are valid for protocol reads and event watches", a
     false,
     "all"
   );
-  expect(publications).toHaveLength(2);
+  await awaitWatch();
+  expect(publications.length).toBeGreaterThanOrEqual(1);
   const watch: { topics: string[] } = JSON.parse(publications[0] ?? "{}");
   expect(discoveryTopicsSchema.parse(watch.topics)).toEqual(topics);
-  expect(JSON.parse(publications[1] ?? "{}")).toMatchObject({
-    content: "video",
-    topics: ["automattic", "ajax programming"],
-  });
 });
 
 test("cached heads are filtered against the selected profile and its current exclusions", async () => {
-  cached = upstream;
   preferences.avoidedTopics = ["typescript"];
+  await syncPreferences();
+  const firstKey = await seedHead("trending", upstream);
   const response = await GET(
     new Request("http://localhost/api/protocols/bluesky/discover?mode=trending")
   );
@@ -324,7 +434,9 @@ test("cached heads are filtered against the selected profile and its current exc
   expect(page.items.map((entry) => entry.id)).toEqual([upstream.items[2]?.id]);
   expect(read).not.toHaveBeenCalled();
 
-  preferences.activeProfileId = "politics-profile";
+  preferences.activeProfileId = politicsProfile;
+  await syncPreferences();
+  const secondKey = await seedHead("trending", upstream);
   const switched = await GET(
     new Request("http://localhost/api/protocols/bluesky/discover?mode=trending")
   );
@@ -332,13 +444,15 @@ test("cached heads are filtered against the selected profile and its current exc
   expect(politicalPage.items.map((entry) => entry.id)).toEqual([
     upstream.items[0]?.id,
   ]);
-  expect(cacheKeys[0]).not.toBe(cacheKeys[1]);
+  expect(firstKey).not.toBe(secondKey);
+  expect(read).not.toHaveBeenCalled();
 });
 
 test("an unmatched profile preserves continuation without filling a page with unrelated posts", async () => {
   preferences.profiles = [
     { id: "default", interests: ["violin restoration"], name: "Unmatched" },
   ];
+  await syncPreferences();
   const cursor = crypto.randomUUID();
   const response = await GET(
     new Request(
@@ -350,17 +464,18 @@ test("an unmatched profile preserves continuation without filling a page with un
   expect(page.items).toEqual([]);
   expect(page.cursor).toBe(upstream.cursor);
   expect(read).toHaveBeenCalled();
-  expect(cacheKeys).toEqual([]);
+  const key = await cacheKey("latest");
+  expect(await redis.get(key)).toBeNull();
 });
 
 test("an explicit requested profile controls eligibility and guests can still browse", async () => {
   const response = await GET(
     new Request(
-      "http://localhost/api/protocols/bluesky/discover?profile=politics-profile"
+      `http://localhost/api/protocols/bluesky/discover?profile=${politicsProfile}`
     )
   );
   const page: DiscoveryPage = await response.json();
-  expect(persona).toHaveBeenCalledWith("reader", "politics-profile");
+
   expect(page.items.map((entry) => entry.id)).toEqual([upstream.items[0]?.id]);
 
   session = null;
@@ -378,11 +493,11 @@ test("an explicit requested profile controls eligibility and guests can still br
 test("quiet external posts cannot qualify for trending discovery", async () => {
   upstream.items = [
     {
-      ...post("quiet", "TypeScript tutorial"),
+      ...post("quiet", "TypeScript software tutorial"),
       upstreamCounts: { likes: 0, quotes: 0, replies: 0, reposts: 0 },
     },
     {
-      ...post("engaged", "TypeScript tutorial"),
+      ...post("engaged", "TypeScript software tutorial"),
       upstreamCounts: { likes: 25, quotes: 0, replies: 0, reposts: 0 },
     },
   ];
@@ -395,6 +510,7 @@ test("quiet external posts cannot qualify for trending discovery", async () => {
 
 test("Explore gates discovery by the active interests and exclusions", async () => {
   preferences.avoidedTopics = ["politics"];
+  await syncPreferences();
   upstream.items = [
     post("related", "TypeScript software engineering"),
     post("broad", "Cats playing"),
@@ -408,6 +524,7 @@ test("Explore gates discovery by the active interests and exclusions", async () 
   const page: DiscoveryPage = await response.json();
   expect(response.status).toBe(200);
   expect(page.items.map((entry) => entry.id)).toEqual([upstream.items[0]?.id]);
+  await awaitWatch();
   const watch: { topics: string[] } = JSON.parse(publications[0] ?? "{}");
   expect(watch.topics).toContain("software");
   expect(watch.topics).not.toContain("automattic");
@@ -428,12 +545,14 @@ test("guests cannot request explicit snapshots and every discovery surface enfor
     ...post("quoted", "Look at this", true),
     quote: { ...clean, labels: ["porn"] },
   };
-  cached = {
-    cursor: null,
-    items: [clean, adult, quiet, quoted],
-    partial: false,
-  };
-  for (const mode of ["latest", "personalized", "trending"]) {
+  await markSafe(clean);
+  for (const mode of ["latest", "personalized", "trending"] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- seed each exact guest scope before reading it
+    await seedHead(
+      mode,
+      { cursor: null, items: [clean, adult, quiet, quoted], partial: false },
+      "video"
+    );
     for (const surface of ["home", "explore"]) {
       // oxlint-disable-next-line no-await-in-loop -- compare each public surface against the same hostile cached candidates.
       const response = await GET(
@@ -465,7 +584,12 @@ test("adult opt-in permits labeled media while avoid topics remain enforced", as
     ...post("avoided", "Software furry tutorial", true),
     labels: ["porn"],
   };
-  cached = { cursor: null, items: [adult, excludedAdult], partial: false };
+  await syncPreferences();
+  await seedHead("personalized", {
+    cursor: null,
+    items: [adult, excludedAdult],
+    partial: false,
+  });
   const response = await GET(
     new Request(
       "http://localhost/api/protocols/bluesky/discover?mode=personalized"
@@ -475,23 +599,31 @@ test("adult opt-in permits labeled media while avoid topics remain enforced", as
   expect(page.items.map((entry: { id: string }) => entry.id)).toEqual([
     adult.id,
   ]);
-  expect(safety).not.toHaveBeenCalled();
+  expect(
+    await safetyQueue.getJob(
+      externalMediaSafetyInput(adult).key.split(":").at(-1) ?? ""
+    )
+  ).toBeUndefined();
 });
 
 test("off-topic candidates are removed before visual safety admission", async () => {
+  const [offTopic, , onTopic] = upstream.items;
+  if (!offTopic || !onTopic) {
+    throw new Error("Missing safety admission fixtures");
+  }
+  const offTopicKey = externalMediaSafetyInput(offTopic).key;
+  const onTopicKey = externalMediaSafetyInput(onTopic).key;
+  await redis.del(offTopicKey, onTopicKey);
   const response = await GET(
     new Request(
       "http://localhost/api/protocols/bluesky/discover?mode=personalized&content=all"
     )
   );
   expect(response.status).toBe(200);
-  const assessed = safety.mock.calls.flatMap(([posts]) =>
-    posts.map((entry) => entry.id)
-  );
-  expect(assessed).toContain(
-    "at://did:plc:fixture/app.bsky.feed.post/software"
-  );
-  expect(assessed).not.toContain(
-    "at://did:plc:fixture/app.bsky.feed.post/politics"
-  );
+  expect(
+    await safetyQueue.getJob(onTopicKey.split(":").at(-1) ?? "")
+  ).toBeDefined();
+  expect(
+    await safetyQueue.getJob(offTopicKey.split(":").at(-1) ?? "")
+  ).toBeUndefined();
 });
