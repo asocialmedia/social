@@ -1,6 +1,19 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, consumeRateLimit, redis } from "@asm/db";
+import {
+  closePrisma,
+  consumeRateLimit,
+  prisma,
+  redis,
+  saveNetworkPreferences,
+} from "@asm/db";
+import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+
+import { discoveryTopics } from "@/lib/protocols/recommendations";
+import {
+  networkFeedContext,
+  networkRegionalLocale,
+} from "@/lib/recommendations/network-context";
 
 // Service-backed coverage for GET recommendations trending.
 // Unit keeps interest-merge and topic-filter pure logic. This file proves the
@@ -31,9 +44,9 @@ function stubFetch(): void {
   );
 }
 
-function call(ip: string): Promise<Response> {
+function call(ip: string, query = ""): Promise<Response> {
   return GET(
-    new Request("http://localhost/api/recommendations/trending", {
+    new Request(`http://localhost/api/recommendations/trending${query}`, {
       headers: { "cf-connecting-ip": ip },
     })
   );
@@ -76,4 +89,102 @@ test("429s a saturated account from real Redis", async () => {
   }
   const response = await call("198.51.100.7");
   expect(response.status).toBe(429);
+});
+
+test("uses popular posts from the Redis head for the selected persisted profile", async () => {
+  stubFetch();
+  const id = `trending-${runId}-${crypto.randomUUID()}`;
+  const profileId = crypto.randomUUID();
+  const { discoveryCacheKey, saveDiscoveryHead } =
+    await import("@/lib/protocols/discovery-cache");
+  await prisma.orm.public.Users.create({
+    displayName: "Trending fixture",
+    id,
+    username: id,
+  });
+  const keys: string[] = [];
+  try {
+    await saveNetworkPreferences(
+      id,
+      {
+        ...defaultNetworkPreferences(),
+        profiles: [
+          { id: "default", interests: ["gardening"], name: "Default" },
+          { id: profileId, interests: ["astronomy"], name: "Astronomy" },
+        ],
+      },
+      0
+    );
+    const profiles = [
+      ["default", "gardening"],
+      [profileId, "astronomy"],
+    ] as const;
+    await Promise.all(
+      profiles.map(async ([selected, interest]) => {
+        const context = await networkFeedContext(id, selected);
+        const topics = discoveryTopics(
+          context.profile,
+          context.selected.interests,
+          context.topicScope
+        );
+        const key = discoveryCacheKey(
+          "personalized",
+          networkRegionalLocale(context, "en"),
+          topics
+        );
+        keys.push(key);
+        const timestamp = new Date().toISOString();
+        const uri = `at://did:plc:trending/app.bsky.feed.post/${interest}`;
+        await saveDiscoveryHead(key, {
+          cursor: null,
+          items: [
+            {
+              author: {
+                displayName: "Science",
+                handle: "science.test",
+                id: "did:plc:trending",
+                labels: [],
+                source: "bluesky",
+                upstreamCounts: {},
+                url: "https://bsky.app/profile/science.test",
+              },
+              createdAt: timestamp,
+              id: uri,
+              indexedAt: timestamp,
+              labels: [],
+              languages: ["en"],
+              media: [],
+              revision: "fixture",
+              segments: [{ text: interest }],
+              source: "bluesky",
+              text: `${interest} projects from this week`,
+              upstreamCounts: {
+                likes: 200,
+                quotes: 0,
+                replies: 0,
+                reposts: 10,
+              },
+              url: `https://bsky.app/profile/science.test/post/${interest}`,
+            },
+          ],
+          partial: false,
+        });
+      })
+    );
+    viewer = id;
+    const response = await call("198.51.100.7", `?profile=${profileId}`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.items).toContainEqual(
+      expect.objectContaining({ topic: "astronomy", type: "bluesky_topic" })
+    );
+    expect(body.items).not.toContainEqual(
+      expect.objectContaining({ topic: "gardening" })
+    );
+  } finally {
+    if (keys.length) {
+      await redis.del(...keys);
+    }
+    await prisma.orm.public.Users.where({ id }).deleteAndCount();
+  }
 });
