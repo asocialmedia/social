@@ -36,7 +36,7 @@ afterAll(async () => {
   await closePrisma();
 });
 
-test("flushes counters and awards one durable milestone under concurrent reads", async () => {
+test("flushes counters and keeps old Redis counts display-only under concurrent reads", async () => {
   const key = `${POST_VIEWS_KEY_PREFIX}${postId}`;
   const missing = crypto.randomUUID();
   const missingKey = `${POST_VIEWS_KEY_PREFIX}${missing}`;
@@ -46,28 +46,18 @@ test("flushes counters and awards one durable milestone under concurrent reads",
     flushViewDeltas([postId, postId, missing]),
     flushViewDeltas([postId]),
   ]);
-
   expect(flushes.reduce((sum, result) => sum + result.flushedPosts, 0)).toBe(1);
-  expect(flushes.reduce((sum, result) => sum + result.auraAwarded, 0)).toBe(1);
+  expect(flushes.reduce((sum, result) => sum + result.auraAwarded, 0)).toBe(0);
   expect(await redis.mget(key, missingKey)).toEqual([null, null]);
   expect(
     await prisma.orm.public.Posts.where({ id: postId }).first()
   ).toMatchObject({
-    aura: 6,
-    lastAwardedViewCount: 52,
+    aura: 5,
+    lastAwardedViewCount: 40,
     viewCount: 52,
   });
   expect(
     await prisma.orm.public.Users.where({ id: userId }).first()
-  ).toMatchObject({ aura: 11 });
-  expect(
-    await prisma.orm.public.AuraLogs.where({ postId }).all()
-  ).toMatchObject([
-    {
-      _type: "POST_VIEWS_MILESTONE",
-      amount: 1,
-      issuerId: userId,
-      targetUserId: userId,
-    },
-  ]);
+  ).toMatchObject({ aura: 10 });
+  expect(await prisma.orm.public.AuraLogs.where({ postId }).all()).toEqual([]);
 });

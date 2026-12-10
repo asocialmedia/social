@@ -1,29 +1,40 @@
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, postViewsCache, prisma, redis } from "@asm/db";
+import {
+  closePrisma,
+  POST_VIEWS_KEY_PREFIX,
+  postViewsCache,
+  prisma,
+  redis,
+} from "@asm/db";
 
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("View batch tests");
 let viewer: string;
 let author: string;
-const session = mock(() => ({ user: { id: viewer } }));
+const session = mock<() => { user: { id: string } } | null>(() => ({
+  user: { id: viewer },
+}));
 mock.module("@/lib/auth/session", () => ({ getSessionFromApi: session }));
 const { POST } = await import("./route");
+const { POST: incrementSingleView } =
+  await import("../../posts/[postId]/views/route");
 const url = "http://localhost/api/views/batch";
 const posts = prisma.orm.public.Posts;
 const create = (viewCount: number, userId = author) =>
   posts.create({ content: "View fixture", userId, viewCount });
 const view = (...postIds: string[]) =>
   POST(new Request(url, { body: JSON.stringify({ postIds }), method: "POST" }));
+const singleView = (postId: string) =>
+  incrementSingleView(
+    new Request(`http://localhost/api/posts/${postId}/views`, {
+      method: "POST",
+    }),
+    {
+      params: Promise.resolve({ postId }),
+    }
+  );
 
 beforeEach(async () => {
   [viewer, author] = await Promise.all([users.create(), users.create()]);
@@ -35,7 +46,7 @@ afterAll(async () => {
   await closePrisma();
 });
 
-test("adds real Redis deltas to persisted totals and deduplicates views per viewer", async () => {
+test("persists views and deduplicates views per viewer", async () => {
   const [first, second] = await Promise.all([create(100), create(5)]);
   const response = await view(first.id, second.id, first.id);
   expect(response.status).toBe(200);
@@ -44,33 +55,23 @@ test("adds real Redis deltas to persisted totals and deduplicates views per view
     success: true,
   };
   expect(await response.json()).toEqual(expected);
-  expect(await postViewsCache.getViews(first.id)).toBe(1);
-  expect(await postViewsCache.getViews(second.id)).toBe(1);
+  expect(await posts.first({ id: first.id })).toMatchObject({ viewCount: 101 });
+  expect(await posts.first({ id: second.id })).toMatchObject({ viewCount: 6 });
   const repeated = await view(second.id, first.id);
   expect(await repeated.json()).toEqual(expected);
 });
 
-test("loads persisted counts before incrementing the Redis delta", async () => {
+test("includes pending display deltas during rollout", async () => {
   const post = await create(100);
-  const increment = postViewsCache.incrementView;
-  const flush = spyOn(postViewsCache, "incrementView").mockImplementation(
-    async (...args) => {
-      await posts.where({ id: post.id }).update({ viewCount: 120 });
-      return increment(...args);
-    }
-  );
-  try {
-    const response = await view(post.id);
-    expect(await response.json()).toEqual({
-      results: { [post.id]: 101 },
-      success: true,
-    });
-    expect(await posts.first({ id: post.id })).toMatchObject({
-      viewCount: 120,
-    });
-  } finally {
-    flush.mockRestore();
-  }
+  const key = `${POST_VIEWS_KEY_PREFIX}${post.id}`;
+  await redis.set(key, 20, "EX", 60);
+  const response = await view(post.id);
+  expect(await response.json()).toEqual({
+    results: { [post.id]: 121 },
+    success: true,
+  });
+  expect(await posts.first({ id: post.id })).toMatchObject({ viewCount: 101 });
+  await redis.del(key);
 });
 
 test("malformed and interrupted bodies return before session lookup", async () => {
@@ -92,13 +93,16 @@ test("malformed and interrupted bodies return before session lookup", async () =
   expect(session).not.toHaveBeenCalled();
 });
 
-test("unknown posts have zero persisted views", async () => {
+test("unknown posts have zero views and leave Redis untouched", async () => {
   const missing = crypto.randomUUID();
   const response = await view(missing);
   expect(await response.json()).toEqual({
-    results: { [missing]: 1 },
+    results: { [missing]: 0 },
     success: true,
   });
+  const singleResponse = await singleView(missing);
+  expect(singleResponse.status).toBe(404);
+  expect(await postViewsCache.isInViewSet(missing)).toBe(false);
 });
 
 test("a full Redis rate-limit window returns 429 before incrementing views", async () => {
@@ -108,6 +112,8 @@ test("a full Redis rate-limit window returns 429 before incrementing views", asy
   const response = await view(post.id);
   expect(response.status).toBe(429);
   expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
+  const singleResponse = await singleView(post.id);
+  expect(singleResponse.status).toBe(429);
   expect(await postViewsCache.getViews(post.id)).toBe(0);
 });
 
@@ -118,5 +124,43 @@ test("self-views return persisted counts without incrementing Redis", async () =
     results: { [post.id]: 42 },
     success: true,
   });
+  const singleResponse = await singleView(post.id);
+  expect(singleResponse.status).toBe(200);
   expect(await postViewsCache.getViews(post.id)).toBe(0);
+});
+
+test("guest requests do not contribute to a post's views", async () => {
+  const post = await create(42);
+  session.mockReturnValueOnce(null).mockReturnValueOnce(null);
+  const response = await view(post.id);
+  expect(await response.json()).toEqual({
+    results: {},
+    success: true,
+  });
+  const singleResponse = await singleView(post.id);
+  expect(singleResponse.status).toBe(401);
+  expect(await postViewsCache.isInViewSet(post.id)).toBe(false);
+});
+
+test("concurrent requests share a rolling daily view claim across both routes", async () => {
+  const post = await create(0);
+  const responses = await Promise.all([view(post.id), singleView(post.id)]);
+  expect(responses.map((response) => response.status)).toEqual([200, 200]);
+  expect(await posts.first({ id: post.id })).toMatchObject({ viewCount: 1 });
+  expect(
+    await prisma.orm.public.PostViewReaders.where({ postId: post.id }).all()
+  ).toHaveLength(1);
+});
+
+test("moderated posts do not accept views", async () => {
+  const post = await create(42);
+  await posts.where({ id: post.id }).update({ moderated: true });
+  const response = await view(post.id);
+  expect(await response.json()).toEqual({
+    results: { [post.id]: 0 },
+    success: true,
+  });
+  const singleResponse = await singleView(post.id);
+  expect(singleResponse.status).toBe(404);
+  expect(await postViewsCache.isInViewSet(post.id)).toBe(false);
 });

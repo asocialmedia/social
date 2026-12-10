@@ -1,10 +1,15 @@
+import { hybridSessionStore } from "@asm/auth/core";
 import {
   and,
   BADGES,
   BadgeLimitError,
+  confirmViewAbuse,
   fromPrismaDateTime,
   grantBadge,
+  isViewAbuseReviewer,
   prisma,
+  reviewViewAura,
+  reverseViewAura,
   revokeBadge,
   toPrismaDateTime,
   userCache,
@@ -13,7 +18,7 @@ import type { PrismaOrm, PrismaTransaction } from "@asm/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { adminProcedure, router, t } from "../../trpc";
+import { adminProcedure, protectedProcedure, router, t } from "../../trpc";
 import type { User } from "../../types";
 
 type UsersCollection = PrismaOrm["public"]["Users"];
@@ -471,6 +476,20 @@ const timingMiddleware = t.middleware(async ({ next, path }) => {
 
 const timedAdminProcedure = rateLimitedAdminProcedure.use(timingMiddleware);
 
+const moderationReason = z.string().trim().min(10).max(1000);
+const viewAbuseReviewProcedure = protectedProcedure.use(
+  async ({ ctx, next }) => {
+    if (ctx.user.role !== "admin" && !isViewAbuseReviewer(ctx.user.id)) {
+      throw new TRPCError({ code: "FORBIDDEN" });
+    }
+    const rateLimit = await userCache.checkRateLimit(ctx.user.id);
+    if (!rateLimit.allowed) {
+      throw new TRPCError({ code: "TOO_MANY_REQUESTS" });
+    }
+    return next();
+  }
+);
+
 export const adminRouter = router({
   banUser: rateLimitedAdminProcedure
     .input(
@@ -797,6 +816,31 @@ export const adminRouter = router({
         });
         throw trpcError;
       }
+    }),
+
+  confirmViewAbuse: viewAbuseReviewProcedure
+    .input(
+      z.object({
+        evidence: z.string().trim().min(30).max(2000),
+        postId: z.string(),
+        userId: z.string(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const result = await confirmViewAbuse({
+        ...input,
+        moderatorId: ctx.user.id,
+      });
+      if (!result) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "The account must be linked to a held post.",
+        });
+      }
+      if (result.banned) {
+        await hybridSessionStore.deleteByUserId(input.userId);
+      }
+      return result;
     }),
 
   getAnalytics: rateLimitedAdminProcedure
@@ -1217,6 +1261,29 @@ export const adminRouter = router({
       return result;
     }),
 
+  heldViewAura: viewAbuseReviewProcedure
+    .input(z.object({ after: z.string().optional() }))
+    .query(
+      async ({ input }) =>
+        await prisma.orm.public.Posts.select(
+          "id",
+          "userId",
+          "viewCount",
+          "eligibleViewCount",
+          "reviewedEligibleViewCount",
+          "viewAuraHoldReason"
+        )
+          .where((post) =>
+            and(
+              post.viewAuraHoldReason.isNotNull(),
+              ...(input.after ? [post.id.gt(input.after)] : [])
+            )
+          )
+          .orderBy((post) => post.id.asc())
+          .limit(50)
+          .all()
+    ),
+
   listUserSessions: rateLimitedAdminProcedure
     .input(z.object({ userId: z.string() }))
     .query(async ({ input }) => {
@@ -1249,6 +1316,47 @@ export const adminRouter = router({
       await userCache.invalidateUserList();
       await userCache.invalidateUserStats();
       return { success: true };
+    }),
+
+  reverseViewAura: rateLimitedAdminProcedure
+    .input(z.object({ awardId: z.string(), reason: moderationReason }))
+    .mutation(async ({ ctx, input }) => {
+      const result = await reverseViewAura(
+        input.awardId,
+        ctx.user.id,
+        input.reason
+      );
+      if (!result) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "The award is unavailable or was already reversed.",
+        });
+      }
+      return result;
+    }),
+
+  reviewViewAura: rateLimitedAdminProcedure
+    .input(
+      z.object({
+        action: z.enum(["hold", "release", "reject"]),
+        postId: z.string(),
+        reason: moderationReason,
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const result = await reviewViewAura(
+        input.postId,
+        input.action,
+        ctx.user.id,
+        input.reason
+      );
+      if (!result) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "The post cannot be reviewed in its current state.",
+        });
+      }
+      return result;
     }),
 
   revokeUserSession: rateLimitedAdminProcedure
@@ -1430,5 +1538,54 @@ export const adminRouter = router({
       await userCache.invalidateUserStats();
       await userCache.invalidateSearchCache();
       return updatedUser;
+    }),
+
+  viewAuraHistory: rateLimitedAdminProcedure
+    .input(
+      z.object({
+        limit: z.number().int().min(1).max(100).default(50),
+        postId: z.string(),
+      })
+    )
+    .query(async ({ input }) => {
+      const post = await prisma.orm.public.Posts.select("userId")
+        .where({ id: input.postId })
+        .first();
+      if (!post) {
+        throw new TRPCError({ code: "NOT_FOUND" });
+      }
+      return prisma.orm.public.AuraLogs.where({
+        _type: "POST_VIEWS_MILESTONE",
+        postId: input.postId,
+        userId: post.userId,
+      })
+        .orderBy((log) => log.createdAt.desc())
+        .limit(input.limit)
+        .all();
+    }),
+
+  viewAuraReaders: viewAbuseReviewProcedure
+    .input(z.object({ after: z.string().optional(), postId: z.string() }))
+    .query(async ({ input }) => {
+      const post = await prisma.orm.public.Posts.select("viewAuraHoldReason")
+        .where({ id: input.postId })
+        .first();
+      if (!post?.viewAuraHoldReason) {
+        throw new TRPCError({ code: "NOT_FOUND" });
+      }
+      return prisma.orm.public.PostViewReaders.select(
+        "userId",
+        "firstViewedAt",
+        "eligibleAt"
+      )
+        .where((reader) =>
+          and(
+            reader.postId.eq(input.postId),
+            ...(input.after ? [reader.userId.gt(input.after)] : [])
+          )
+        )
+        .orderBy((reader) => reader.userId.asc())
+        .limit(100)
+        .all();
     }),
 });

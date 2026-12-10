@@ -10,6 +10,8 @@ export * from "./cache/tag-cache";
 export * from "./cache/user-cache";
 export * from "./constants/cache-keys";
 export * from "./src/aura";
+export * from "./src/aura/view-awards";
+export * from "./src/aura/view-abuse";
 export * from "./src/communities/aura";
 export * from "./src/communities/chat";
 export * from "./src/communities/chat-inbox";

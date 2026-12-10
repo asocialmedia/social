@@ -1,9 +1,9 @@
 import {
-  and,
   getBlockingRedisClient,
   POST_VIEWS_KEY_PREFIX,
   POST_VIEWS_SET,
   prisma,
+  rawExecute,
   redis,
   VIEWS_CONSUMER_PREFIX,
   VIEWS_GROUP,
@@ -39,67 +39,22 @@ interface FlushResult {
   flushedPosts: number;
 }
 
-interface ViewUpdate {
-  auraDelta: number;
-  id: string;
-  lastAwardedViewCount: number;
-  userId: string;
-  viewCount: number;
-}
-
-class ConcurrentUpdateError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ConcurrentUpdateError";
-  }
-}
-
-function isRetryableTransactionConflict(error: unknown): boolean {
-  if (error instanceof ConcurrentUpdateError) {
-    return true;
-  }
-  if (!(error instanceof Error)) {
-    return false;
-  }
-  if ("sqlState" in error) {
-    return error.sqlState === "40001" || error.sqlState === "40P01";
-  }
-  return error.message.includes("could not serialize");
-}
-
-async function runTransactionWithRetry<T>(
-  operation: () => Promise<T>,
-  attemptsRemaining = 4
-): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    if (!isRetryableTransactionConflict(error) || attemptsRemaining <= 1) {
-      throw error;
-    }
-    return await runTransactionWithRetry(operation, attemptsRemaining - 1);
-  }
-}
-
-// Reads the buffered view counters for the given post ids (GETDEL) and applies
-// the deltas to Postgres, awarding view-milestone aura in the same batch.
-export async function flushViewDeltas(
+// Drain display-only counters from older web instances during rollout.
+export function flushViewDeltas(
   postIds: string[],
   logger?: WorkerLogger
 ): Promise<FlushResult> {
   const log = resolveLogger(logger);
+  const uniqueIds = [...new Set(postIds)].toSorted();
   const result: FlushResult = {
     auraAwarded: 0,
     deletedKeys: 0,
     flushedPosts: 0,
   };
-
-  const uniqueIds = [...new Set(postIds)];
   if (uniqueIds.length === 0) {
-    return result;
+    return Promise.resolve(result);
   }
-
-  return await withSpan(
+  return withSpan(
     "view-flush",
     async () => {
       const pipeline = redis.pipeline();
@@ -107,156 +62,35 @@ export async function flushViewDeltas(
         pipeline.getdel(`${POST_VIEWS_KEY_PREFIX}${postId}`);
       }
       const counters = await pipeline.exec();
+      const deltas = uniqueIds.flatMap((postId, index): ViewDelta[] => {
+        const delta = Math.trunc(Number(counters?.[index]?.[1] ?? 0));
+        return delta > 0 ? [{ delta, postId }] : [];
+      });
 
-      const deltas: ViewDelta[] = [];
-      for (let index = 0; index < uniqueIds.length; index += 1) {
-        const postId = uniqueIds[index];
-        const value = counters?.[index]?.[1];
-        const delta = Math.trunc(Number(String(value ?? "0")));
-        if (delta > 0) {
-          deltas.push({ delta, postId });
+      result.flushedPosts = await prisma.transaction(async (tx) => {
+        let flushed = 0;
+        for (const { delta, postId } of deltas) {
+          // oxlint-disable-next-line no-await-in-loop -- retain deterministic lock order in the transaction.
+          const updated = await rawExecute(
+            'UPDATE "posts" SET "viewCount" = "viewCount" + $1::int WHERE id = $2',
+            [delta, postId],
+            tx
+          );
+          flushed += updated.affectedRows;
         }
+        return flushed;
+      });
+      result.deletedKeys = deltas.length;
+      await redis.srem(POST_VIEWS_SET, ...uniqueIds);
+      if (result.flushedPosts) {
+        log.info(
+          { flushedPosts: result.flushedPosts },
+          "legacy view counts flushed"
+        );
       }
-
-      if (deltas.length === 0) {
-        return result;
-      }
-
-      const updates = await runTransactionWithRetry(() =>
-        prisma.transaction(async (tx) => {
-          const posts = await tx.orm.public.Posts.select(
-            "aura",
-            "id",
-            "lastAwardedViewCount",
-            "userId",
-            "viewCount"
-          )
-            .where((post) => post.id.in(deltas.map((delta) => delta.postId)))
-            .all();
-          const postMap = new Map(posts.map((post) => [post.id, post]));
-          const auraByUser = new Map<string, number>();
-          const auraAwards: {
-            amount: number;
-            postId: string;
-            userId: string;
-          }[] = [];
-          let nextUpdatesPromise = Promise.resolve<ViewUpdate[]>([]);
-
-          for (const { postId, delta } of deltas) {
-            nextUpdatesPromise = nextUpdatesPromise.then(
-              async (nextUpdates) => {
-                const post = postMap.get(postId);
-                if (!post) {
-                  return nextUpdates;
-                }
-                const newTotal = post.viewCount + delta;
-                const { aura, lastAwardedViewCount } = computeViewAura(
-                  post.lastAwardedViewCount,
-                  newTotal
-                );
-                const claimed = await tx.orm.public.Posts.where((candidate) =>
-                  and(
-                    candidate.id.eq(post.id),
-                    candidate.aura.eq(post.aura),
-                    candidate.viewCount.eq(post.viewCount),
-                    candidate.lastAwardedViewCount.eq(post.lastAwardedViewCount)
-                  )
-                ).updateAndCount({
-                  aura: post.aura + aura,
-                  lastAwardedViewCount,
-                  viewCount: newTotal,
-                });
-                if (claimed !== 1) {
-                  throw new ConcurrentUpdateError("post view state changed");
-                }
-                nextUpdates.push({
-                  auraDelta: aura,
-                  id: postId,
-                  lastAwardedViewCount,
-                  userId: post.userId,
-                  viewCount: newTotal,
-                });
-                if (aura > 0) {
-                  auraByUser.set(
-                    post.userId,
-                    (auraByUser.get(post.userId) ?? 0) + aura
-                  );
-                  auraAwards.push({
-                    amount: aura,
-                    postId,
-                    userId: post.userId,
-                  });
-                }
-                return nextUpdates;
-              }
-            );
-          }
-          const nextUpdates = await nextUpdatesPromise;
-
-          let userUpdates = Promise.resolve();
-          for (const [userId, auraDelta] of auraByUser) {
-            userUpdates = userUpdates.then(async () => {
-              const user = await tx.orm.public.Users.select("aura")
-                .where({ id: userId })
-                .first();
-              if (!user) {
-                throw new ConcurrentUpdateError("view milestone user missing");
-              }
-              const claimed = await tx.orm.public.Users.where((candidate) =>
-                and(candidate.id.eq(userId), candidate.aura.eq(user.aura))
-              ).updateAndCount({ aura: user.aura + auraDelta });
-              if (claimed !== 1) {
-                throw new ConcurrentUpdateError("user aura changed");
-              }
-            });
-          }
-          await userUpdates;
-
-          if (auraAwards.length > 0) {
-            await tx.orm.public.AuraLogs.createAll(
-              auraAwards.map((award) => ({
-                _type: "POST_VIEWS_MILESTONE" as const,
-                amount: award.amount,
-                issuerId: award.userId,
-                postId: award.postId,
-                targetUserId: award.userId,
-                userId: award.userId,
-              }))
-            );
-          }
-
-          return nextUpdates;
-        })
-      );
-
-      if (updates.length === 0) {
-        return result;
-      }
-
-      result.flushedPosts = updates.length;
-      result.auraAwarded = updates.reduce((sum, u) => sum + u.auraDelta, 0);
-
-      const clearedPipeline = redis.pipeline();
-      for (const postId of uniqueIds) {
-        clearedPipeline.srem(POST_VIEWS_SET, postId);
-      }
-      await clearedPipeline.exec();
-      result.deletedKeys = uniqueIds.length;
-
-      log.info(
-        {
-          auraAwarded: result.auraAwarded,
-          batchSize: uniqueIds.length,
-          flushedPosts: result.flushedPosts,
-        },
-        "view counts flushed"
-      );
-
       return result;
     },
-    {
-      "batch.size": uniqueIds.length,
-    }
+    { "batch.size": uniqueIds.length }
   );
 }
 

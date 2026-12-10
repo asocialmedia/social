@@ -47,6 +47,7 @@ import {
   flushNotificationEvents,
   newNotificationEvents,
 } from "@/lib/notifications/deferred-events";
+import { recordPostViews } from "@/lib/posts/record-views";
 import {
   recordRecommendationInteraction,
   recordExternalResponseInteraction,
@@ -881,18 +882,14 @@ export async function submitPost(input: CreatePostInput) {
 }
 
 export async function incrementPostView(postId: string) {
-  const [{ getClientIpFromHeaders, hashViewerId }, { headers }, sessionModule] =
-    await Promise.all([
-      import("@asm/db"),
-      import("next/headers"),
-      import("@/lib/auth/session"),
-    ]);
-  const sessionData = await sessionModule.getSessionFromApi();
-  const userId = sessionData?.user?.id;
-  const viewerHash = userId
-    ? undefined
-    : hashViewerId(getClientIpFromHeaders(await headers()));
-  return await postViewsCache.incrementView(postId, { userId, viewerHash });
+  const { getSessionFromApi } = await import("@/lib/auth/session");
+  const session = await getSessionFromApi();
+  const userId = session?.user?.id;
+  if (!userId || typeof postId !== "string" || !postId) {
+    return 0;
+  }
+  const result = await recordPostViews([postId], userId);
+  return result.allowed ? (result.counts.get(postId)?.viewCount ?? 0) : 0;
 }
 
 export async function getPostViews(postId: string) {

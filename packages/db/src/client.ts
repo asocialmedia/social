@@ -444,12 +444,16 @@ export interface PostData extends Omit<
   | "comments"
   | "communityPostShares"
   | "createdAt"
+  | "eligibleViewCount"
   | "hnStoryShares"
   | "parentPost"
   | "postMedias"
   | "postToTags"
   | "posts"
+  | "rankedViewCount"
+  | "reviewedEligibleViewCount"
   | "user"
+  | "viewAuraHoldReason"
   | "votes"
 > {
   recommendation?: { requestId: string };
@@ -508,11 +512,15 @@ export function mapPostData(post: PostQueryData): PostData {
   const {
     bookmarks,
     communityPostShares,
+    eligibleViewCount: _eligibleViewCount,
     hnStoryShares,
     postMedias,
     posts,
     postToTags,
+    rankedViewCount: _rankedViewCount,
+    reviewedEligibleViewCount: _reviewedEligibleViewCount,
     user,
+    viewAuraHoldReason: _viewAuraHoldReason,
     votes,
     ...scalarsAndRelations
   } = post;

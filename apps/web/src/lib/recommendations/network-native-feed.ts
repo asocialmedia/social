@@ -602,6 +602,15 @@ async function buildNetworkNativeFeed(
     );
   stopFiltering();
   if (buildBatch) {
+    const rankedViewCounts =
+      !userId && posts.length
+        ? await prisma.orm.public.Posts.select("id", "rankedViewCount")
+            .where((post) => post.id.in(posts.map(({ id }) => id)))
+            .all()
+        : [];
+    const rankedViewsByPost = new Map(
+      rankedViewCounts.map((post) => [post.id, post.rankedViewCount])
+    );
     const stopInference = timing.start("inference");
     const inferredTopics = new Map(
       posts.map((post) => [post.id, topicsOf(post)])
@@ -668,7 +677,10 @@ async function buildNetworkNativeFeed(
         post.aura > 0 ? Math.min(6, Math.log10(post.aura + 1) * 2) : 0;
       const guestQualityBoost = userId
         ? 0
-        : trend * 6 + Math.log1p(post.viewCount) * 1.5 + mediaBoost + auraBoost;
+        : trend * 6 +
+          Math.log1p(rankedViewsByPost.get(post.id) ?? 0) * 1.5 +
+          mediaBoost +
+          auraBoost;
       return {
         authorId: post.userId,
         fit,

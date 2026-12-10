@@ -479,6 +479,18 @@ test("production read replicas require shared continuation storage", () => {
   ).toThrow("REDIS_URL");
 });
 
+test("a discovery storage timeout returns a retryable upstream failure", async () => {
+  const { request } = fixture({
+    discover: async () => {
+      throw new Error("Command timed out");
+    },
+  });
+  const response = await request("/v1/bluesky/discover");
+  expect(response.status).toBe(502);
+  expect(response.headers.get("retry-after")).toBe("2");
+  expect(await response.json()).toEqual({ error: "unavailable" });
+});
+
 test("the internal discovery boundary preserves repeated interest terms and rejects oversized arrays", async () => {
   const seen: unknown[] = [];
   const { request } = fixture({

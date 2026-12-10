@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 
 import {
   closePrisma,
@@ -53,8 +53,9 @@ async function createPosts(count: number, date = createdAt) {
       content: "Trending score fixture",
       createdAt: toPrismaDateTime(date),
       id,
+      rankedViewCount: viewCount,
       userId,
-      viewCount,
+      viewCount: 50_000,
     }))
   );
   return ids;
@@ -139,6 +140,22 @@ test("an empty window leaves the previous Redis generation active", async () => 
   expect(page?.entries).toEqual([{ id: "previous", score: 10 }]);
 });
 
+test("retries a rolled-back score update before publishing", async () => {
+  const [id] = await createPosts(1);
+  const transaction = spyOn(prisma, "transaction").mockRejectedValueOnce(
+    Object.assign(new Error("deadlock detected"), { sqlState: "40P01" })
+  );
+  try {
+    const result = await flushTrendingScores(undefined, now);
+    expect(result.publishedToSnapshot).toBe(1);
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(await prisma.orm.public.Posts.first({ id })).toMatchObject({
+      trendingScore: score,
+    });
+  } finally {
+    transaction.mockRestore();
+  }
+});
 test("database scores persist when Redis rejects an invalid pointer type", async () => {
   const [id] = await createPosts(1);
   await redis.del(TRENDING_SNAPSHOT_GEN_KEY);

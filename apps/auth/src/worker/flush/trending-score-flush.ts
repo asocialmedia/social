@@ -26,6 +26,36 @@ interface TrendingBatchState {
   postsUpdated: number;
 }
 
+async function persistTrendingScores(
+  scores: { id: string; score: number }[],
+  retries = 2
+): Promise<void> {
+  try {
+    await prisma.transaction(async (tx) => {
+      let updates: Promise<unknown> = Promise.resolve();
+      for (const entry of scores) {
+        updates = updates.then(() =>
+          tx.orm.public.Posts.where({ id: entry.id }).update({
+            trendingScore: entry.score,
+          })
+        );
+      }
+      await updates;
+    });
+  } catch (error) {
+    if (
+      retries &&
+      error instanceof Error &&
+      "sqlState" in error &&
+      (error.sqlState === "40P01" || error.sqlState === "40001")
+    ) {
+      await persistTrendingScores(scores, retries - 1);
+      return;
+    }
+    throw error;
+  }
+}
+
 export async function flushTrendingScores(
   logger?: WorkerLogger,
   now?: Date
@@ -48,7 +78,7 @@ export async function flushTrendingScores(
         "aura",
         "createdAt",
         "id",
-        "viewCount"
+        "rankedViewCount"
       )
         .include("bookmarks", (bookmarks) => bookmarks.count())
         .include("comments", (comments) => comments.count())
@@ -76,20 +106,10 @@ export async function flushTrendingScores(
           commentCount: post.comments,
           createdAt: fromPrismaDateTime(post.createdAt),
           now: effectiveNow,
-          viewCount: post.viewCount,
+          viewCount: post.rankedViewCount,
         }),
       }));
-      await prisma.transaction(async (tx) => {
-        let updates: Promise<unknown> = Promise.resolve();
-        for (const entry of scored) {
-          updates = updates.then(() =>
-            tx.orm.public.Posts.where({ id: entry.id }).update({
-              trendingScore: entry.score,
-            })
-          );
-        }
-        await updates;
-      });
+      await persistTrendingScores(scored);
 
       scoredEntries.push(...scored);
       const nextState = {

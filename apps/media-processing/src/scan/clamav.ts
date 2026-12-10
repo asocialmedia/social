@@ -11,6 +11,8 @@
 // control: stdin write() blocks until consumed, so framing is guaranteed.
 // nc ships in the worker image (netcat-openbsd, see Dockerfile).
 
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { workerEnv } from "../env";
 import { ClamAvSizeLimitError } from "./clamav-size-limit-error";
 
@@ -33,6 +35,11 @@ export class ClamAvUnavailableError extends Error {
 export function parseResponse(raw: string): ClamAvVerdict {
   // Responses look like "stream: OK\0" or "stream: Eicar-Signature FOUND\0".
   const trimmed = raw.replaceAll("\0", "").trim();
+  if (!trimmed) {
+    throw new ClamAvUnavailableError(
+      "clamd closed the connection before returning a verdict"
+    );
+  }
   if (/^stream: OK$/i.test(trimmed) || /^OK$/i.test(trimmed)) {
     return { clean: true };
   }
@@ -50,53 +57,45 @@ export function parseResponse(raw: string): ClamAvVerdict {
 
 export async function scanStream(
   source: ReadableStream<Uint8Array>,
-  timeoutMs: number
+  timeoutMs: number,
+  endpoint?: { host: string; port: number }
 ): Promise<ClamAvVerdict> {
-  if (!workerEnv.CLAMAV_HOST) {
+  const host = endpoint?.host ?? workerEnv.CLAMAV_HOST;
+  const port = endpoint?.port ?? workerEnv.CLAMAV_PORT;
+  if (!host) {
     throw new ClamAvUnavailableError("CLAMAV_HOST is not configured");
   }
 
   let proc;
   try {
-    proc = Bun.spawn(
-      ["nc", workerEnv.CLAMAV_HOST, String(workerEnv.CLAMAV_PORT)],
-      { stderr: "pipe", stdin: "pipe", stdout: "pipe" }
-    );
+    proc = Bun.spawn(["nc", host, String(port)], {
+      stderr: "ignore",
+      stdin: "pipe",
+      stdout: "pipe",
+    });
   } catch (error) {
     // Spawn failure is a scanner-availability problem, never evidence
     // about the file being scanned.
-    throw new ClamAvUnavailableError(
-      `nc bridge failed to start for ${workerEnv.CLAMAV_HOST}:${workerEnv.CLAMAV_PORT}: ${String(error)}`
-    );
+    throw new ClamAvUnavailableError("Could not start the clamd connection", {
+      cause: error,
+    });
   }
 
   const reader = source.getReader();
-  // Overall deadline covers the WHOLE exchange - source reads and INSTREAM
-  // writes included. A daemon stalling mid-transfer must not pin the media
-  // row in SCANNING forever.
-  const deadline = Date.now() + timeoutMs;
-  const assertTimeLeft = (): void => {
-    if (Date.now() > deadline) {
-      throw new ClamAvUnavailableError(
-        `clamd INSTREAM exchange exceeded ${timeoutMs}ms`
-      );
-    }
+  const deadline = new AbortController();
+  const expire = async (): Promise<never> => {
+    await sleep(timeoutMs, null, { signal: deadline.signal });
+    throw new ClamAvUnavailableError(
+      `clamd INSTREAM exchange exceeded ${timeoutMs}ms`
+    );
   };
-
-  const readResponse = (async () => {
-    const response = await new Response(proc.stdout).text();
-    return parseResponse(response);
-  })();
-
-  try {
-    assertTimeLeft();
+  const send = async () => {
     // stdin.write returns a Promise that resolves under real backpressure,
     // so the ordered INSTREAM framing cannot desync the way the raw socket
     // writes could.
     await proc.stdin.write(new TextEncoder().encode("zINSTREAM\0"));
 
     for (;;) {
-      assertTimeLeft();
       // oxlint-disable-next-line no-await-in-loop -- ordered stream consumption
       const { done, value } = await reader.read();
       if (done) {
@@ -111,20 +110,32 @@ export async function scanStream(
       // oxlint-disable-next-line no-await-in-loop -- ordered socket framing
       await proc.stdin.write(framed);
     }
-    assertTimeLeft();
     // Zero-length chunk terminates the stream; the verdict follows.
     await proc.stdin.write(new Uint8Array(4));
     await proc.stdin.end();
-
-    return await readResponse;
+  };
+  const read = async () =>
+    parseResponse(await new Response(proc.stdout).text());
+  try {
+    const [verdict] = await Promise.race([
+      Promise.all([read(), send()]),
+      expire(),
+    ]);
+    return verdict;
   } catch (error) {
-    // Drop the race loser so a stuck exchange cannot leak the process.
     proc.kill();
-    throw error;
+    void Promise.allSettled([reader.cancel()]);
+    if (
+      error instanceof ClamAvUnavailableError ||
+      error instanceof ClamAvSizeLimitError
+    ) {
+      throw error;
+    }
+    throw new ClamAvUnavailableError("clamd transport failed during scanning", {
+      cause: error,
+    });
   } finally {
+    deadline.abort();
     reader.releaseLock();
   }
-  // readResponse is not awaited in finally on the success path; on timeout
-  // or error the kill above terminates nc and the response promise settles
-  // discarded (any rejection is prevented by the kill closing stdout).
 }
