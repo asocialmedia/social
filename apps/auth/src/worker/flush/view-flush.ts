@@ -1,9 +1,9 @@
 import {
   getBlockingRedisClient,
+  incrementLegacyPostViewCount,
   POST_VIEWS_KEY_PREFIX,
   POST_VIEWS_SET,
   prisma,
-  rawExecute,
   redis,
   VIEWS_CONSUMER_PREFIX,
   VIEWS_GROUP,
@@ -71,12 +71,7 @@ export function flushViewDeltas(
         let flushed = 0;
         for (const { delta, postId } of deltas) {
           // oxlint-disable-next-line no-await-in-loop -- retain deterministic lock order in the transaction.
-          const updated = await rawExecute(
-            'UPDATE "posts" SET "viewCount" = "viewCount" + $1::int WHERE id = $2',
-            [delta, postId],
-            tx
-          );
-          flushed += updated.affectedRows;
+          flushed += await incrementLegacyPostViewCount(tx, postId, delta);
         }
         return flushed;
       });

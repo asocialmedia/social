@@ -1,6 +1,6 @@
 {
   "name": "@asm/auth",
-  "version": "1.2.41",
+  "version": "1.2.42",
   "private": true,
   "description": "asocialmedia authentication & email service package",
   "license": "AGPL-3.0",
