@@ -1,7 +1,11 @@
 import { consumeRateLimit, getClientIpFromRequest } from "@asm/db";
 import { abortable } from "@asm/protocols/discovery";
 
-import { getTrendingFeed } from "@/components/home/sidebars/right/trending-actions";
+import {
+  fetchBlueskyTrendingTopics,
+  getTrendingFeed,
+} from "@/components/home/sidebars/right/trending-actions";
+import type { TrendingFeed } from "@/components/home/sidebars/right/trending-actions";
 import {
   filterTrendingForInterests,
   weaveTrendingItems,
@@ -22,9 +26,11 @@ import {
 export async function GET(request: Request) {
   const headers = { "cache-control": "private, no-store", vary: "Cookie" };
   const query = new URL(request.url).searchParams;
+  const nativeOnly = query.get("part") === "asm";
+  const blueskyOnly = query.get("part") === "bluesky";
   const session = await getSessionFromApi();
   const rate = await consumeRateLimit({
-    bucket: "sidebar-trending",
+    bucket: blueskyOnly ? "sidebar-trending-bluesky" : "sidebar-trending",
     identifier: session?.user.id ?? `guest:${getClientIpFromRequest(request)}`,
     limit: session ? 30 : 10,
     windowSeconds: 60,
@@ -39,7 +45,14 @@ export async function GET(request: Request) {
     );
   }
   const refresh = query.get("refresh") === "1";
-  const global = Promise.allSettled([getTrendingFeed(refresh, true)]);
+  const loadSharedTrends = async (): Promise<TrendingFeed> => {
+    if (blueskyOnly) {
+      const topics = await fetchBlueskyTrendingTopics(refresh);
+      return { items: topics, topAura: [], unavailable: [] };
+    }
+    return getTrendingFeed(refresh, !nativeOnly);
+  };
+  const global = Promise.allSettled([loadSharedTrends()]);
   const context = await networkFeedContext(
     session?.user.id,
     query.get("profile") ?? undefined
@@ -58,7 +71,7 @@ export async function GET(request: Request) {
   const [[globalResult], [personalized]] = await Promise.all([
     global,
     Promise.allSettled([
-      focused
+      focused && !nativeOnly
         ? (async () => {
             const cached = await cachedDiscoveryHead(
               discoveryCacheKey("personalized", locale, topics, explicit)
@@ -94,7 +107,7 @@ export async function GET(request: Request) {
   ]);
   if (
     globalResult.status === "rejected" &&
-    (!focused || personalized.status === "rejected")
+    (nativeOnly || !focused || personalized.status === "rejected")
   ) {
     return Response.json(
       { error: "Trending is temporarily unavailable" },
@@ -107,7 +120,9 @@ export async function GET(request: Request) {
       : {
           items: [],
           topAura: [],
-          unavailable: ["hashtags", "mentions", "aura"] as const,
+          unavailable: blueskyOnly
+            ? (["bluesky"] as const)
+            : (["hashtags", "mentions", "aura"] as const),
         };
   let items = filterTrendingForInterests(
     data.items,
@@ -148,6 +163,7 @@ export async function GET(request: Request) {
             (source) => source !== "bluesky" || !hasBluesky
           ),
           ...(focused &&
+          !nativeOnly &&
           (personalized.status === "rejected" || personalized.value.partial)
             ? ["bluesky"]
             : []),

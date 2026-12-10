@@ -5,11 +5,8 @@ import { renderToReadableStream } from "react-dom/server";
 
 let session: { user: { id: string } } | null = null;
 const readGuestFeed = mock(() =>
-  Promise.resolve([{ text: "Public network conversation" }])
+  Promise.reject(new Error("Bluesky snapshot unavailable"))
 );
-mock.module("next/headers", () => ({
-  headers: () => Promise.resolve(new Headers()),
-}));
 mock.module("@/lib/posts/guest-bluesky-feed", () => ({
   getGuestBlueskyFeed: readGuestFeed,
   guestDiscoveryLocale: () => "en",
@@ -22,7 +19,11 @@ mock.module("@/hooks/users/use-user-data", () => ({
   getUserData: (id: string) => Promise.resolve({ id }),
 }));
 mock.module("@/lib/posts/server-feed", () => ({
-  getRecentPostDataForCrawl: () => Promise.resolve([]),
+  getRecentPostDataForCrawl: () =>
+    Promise.resolve([{ content: "Earlier ASM post", id: "native" }]),
+}));
+mock.module("@/lib/seo/seo", () => ({
+  getPostUrl: () => "https://asocialmedia.cc/posts/native",
 }));
 mock.module("@/components/posts/editor/post-editor", () => ({
   default: () => <form aria-label="Home composer" />,
@@ -33,28 +34,29 @@ mock.module("@/components/layouts/skeletons/home-skeleton", () => ({
 mock.module("./client-home", () => ({
   default: ({
     composer,
-    initialGuestExternalPosts,
+    initialGuestPosts,
   }: {
     composer?: ReactNode;
-    initialGuestExternalPosts?: { text: string }[];
+    initialGuestPosts?: { content: string }[];
   }) => (
     <main>
       {composer}
-      {initialGuestExternalPosts?.map((post) => (
-        <p key={post.text}>{post.text}</p>
+      {initialGuestPosts?.map((post) => (
+        <p key={post.content}>{post.content}</p>
       ))}
     </main>
   ),
 }));
 const { default: Page } = await import("./page");
 
-test("guest home does not serialize the account-gated composer", async () => {
+test("guest home renders earlier ASM posts without waiting for a Bluesky snapshot", async () => {
   session = null;
   const html = await new Response(
     await renderToReadableStream(<Page />)
   ).text();
   expect(html).not.toContain('aria-label="Home composer"');
-  expect(html).toContain("Public network conversation");
+  expect(html).toContain("Earlier ASM post");
+  expect(readGuestFeed).not.toHaveBeenCalled();
 });
 
 test("signed-in home retains the composer in its server-rendered slot", async () => {

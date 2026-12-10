@@ -24,20 +24,24 @@ import type {
   TrendingFeed,
   TrendingItem,
 } from "./trending-actions";
-import { mergeTrendingFeed } from "./trending-utils";
+import { mergeTrendingFeed, weaveTrendingItems } from "./trending-utils";
 
 // The sidebar rail is fixed-width, and a valid username can be 50 characters, so
 // the handle is clipped to a length that keeps the aura figure beside it on one
 // line. A `min-w-0 truncate` wrapper below is the responsive backstop.
 const TOP_AURA_USERNAME_MAX_LENGTH = 18;
 
+const trendingParts = ["asm", "bluesky"] as const;
+type TrendingPart = (typeof trendingParts)[number];
+
 async function readTrending(
+  part: TrendingPart,
   refresh = false,
   signal?: AbortSignal
 ): Promise<TrendingFeed> {
   const timeout = AbortSignal.timeout(8000);
   const response = await fetch(
-    `/api/recommendations/trending${refresh ? "?refresh=1" : ""}`,
+    `/api/recommendations/trending?part=${part}${refresh ? "&refresh=1" : ""}`,
     {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     }
@@ -193,48 +197,57 @@ const TrendingTopics: React.FC<{ mediaQuery?: string }> = ({ mediaQuery }) => {
   const { user } = useSession();
   const isLoggedIn = Boolean(user);
   const queryKey = trendingFeedQueryKey(user?.id);
-  const { data, isError, isFetching, isPending } = useQuery<TrendingFeed>({
-    enabled,
-    queryFn: async ({ signal }) => {
-      const fresh = mergeTrendingFeed(
-        queryClient.getQueryData<TrendingFeed>(queryKey),
-        await readTrending(false, signal)
-      );
-      if (
-        !fresh.items.length &&
-        !fresh.topAura.length &&
-        fresh.unavailable.length
-      ) {
-        throw new Error("Couldn't load trending topics");
-      }
-      return fresh;
-    },
-    queryKey,
-    retry: 1,
-    retryDelay: 1000,
-    ...CARD_QUERY_POLICY,
-  });
+  const queryOptions = (part: TrendingPart) =>
+    ({
+      enabled,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const fresh = mergeTrendingFeed(
+          queryClient.getQueryData<TrendingFeed>([...queryKey, part]),
+          await readTrending(part, false, signal)
+        );
+        if (
+          !fresh.items.length &&
+          !fresh.topAura.length &&
+          fresh.unavailable.length
+        ) {
+          throw new Error("Couldn't load trending topics");
+        }
+        return fresh;
+      },
+      queryKey: [...queryKey, part],
+      retry: part === "asm" ? 1 : false,
+      retryDelay: 1000,
+      ...CARD_QUERY_POLICY,
+    }) as const;
+  const native = useQuery(queryOptions("asm"));
+  const network = useQuery(queryOptions("bluesky"));
 
-  const items = data?.items ?? [];
-  const topAura = data?.topAura ?? [];
+  const items = weaveTrendingItems(
+    native.data?.items.filter((item) => item.type !== "bluesky_topic") ?? [],
+    network.data?.items.filter((item) => item.type === "bluesky_topic") ?? []
+  );
+  const topAura = native.data?.topAura ?? [];
 
   const refresh = useMutation({
-    mutationFn: (_variables: {
-      key: ReturnType<typeof trendingFeedQueryKey>;
-    }) => readTrending(true),
-    onSuccess: (fresh, variables) =>
-      queryClient.setQueryData<TrendingFeed>(variables.key, (previous) =>
-        mergeTrendingFeed(previous, fresh)
+    mutationFn: (key: ReturnType<typeof trendingFeedQueryKey>) =>
+      Promise.allSettled(
+        trendingParts.map(async (part) => {
+          const fresh = await readTrending(part, true);
+          queryClient.setQueryData<TrendingFeed>([...key, part], (previous) =>
+            mergeTrendingFeed(previous, fresh)
+          );
+        })
       ),
   });
-  const refreshing = isFetching || refresh.isPending;
-  const degraded = Boolean(
-    isError || refresh.isError || data?.unavailable.length
-  );
-  const failedToLoad = !items.length && degraded;
-  const handleRefresh = () => refresh.mutate({ key: queryKey });
+  const refreshing =
+    native.isFetching || network.isFetching || refresh.isPending;
+  const hasContent = items.length > 0 || topAura.length > 0;
+  const pending = native.isPending || network.isPending;
+  const failedToLoad =
+    !hasContent && !pending && (native.isError || network.isError);
+  const handleRefresh = () => refresh.mutate(queryKey);
 
-  if (!enabled || (isPending && !data)) {
+  if (!enabled || (!hasContent && pending)) {
     return <TrendingTopicsSkeleton />;
   }
 
@@ -280,11 +293,6 @@ const TrendingTopics: React.FC<{ mediaQuery?: string }> = ({ mediaQuery }) => {
           </Button>
         </div>
       ) : null}
-      {data && items.length > 0 && degraded ? (
-        <output className="text-muted-foreground block px-2.5 py-2 text-xs">
-          Some trending sources are temporarily unavailable.
-        </output>
-      ) : null}
       {!failedToLoad && items.length > 0 ? (
         <div className="flex flex-col gap-0.5">
           {items.slice(0, 7).map((item) => (
@@ -292,7 +300,7 @@ const TrendingTopics: React.FC<{ mediaQuery?: string }> = ({ mediaQuery }) => {
           ))}
         </div>
       ) : null}
-      {!failedToLoad && items.length === 0 ? (
+      {!failedToLoad && !pending && !hasContent ? (
         <p className="text-muted-foreground px-2.5 py-2 text-sm">
           No trending topics are available right now.
         </p>

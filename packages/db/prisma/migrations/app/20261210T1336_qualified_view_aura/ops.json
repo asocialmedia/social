@@ -16,9 +16,7 @@
       {
         "description": "ensure table \"post_view_readers\" does not exist",
         "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"post_view_readers\""
-        ],
+        "params": ["\"public\".\"post_view_readers\""],
         "expectation": {
           "expects": "absent",
           "object": "table \"post_view_readers\""
@@ -36,11 +34,7 @@
       {
         "description": "verify table \"post_view_readers\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
-        "params": [
-          "\"public\".\"post_view_readers\"",
-          "r",
-          "p"
-        ],
+        "params": ["\"public\".\"post_view_readers\"", "r", "p"],
         "expectation": {
           "expects": "present",
           "object": "table \"post_view_readers\""
@@ -65,9 +59,7 @@
       {
         "description": "ensure table \"view_abuse_confirmations\" does not exist",
         "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"view_abuse_confirmations\""
-        ],
+        "params": ["\"public\".\"view_abuse_confirmations\""],
         "expectation": {
           "expects": "absent",
           "object": "table \"view_abuse_confirmations\""
@@ -85,11 +77,7 @@
       {
         "description": "verify table \"view_abuse_confirmations\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
-        "params": [
-          "\"public\".\"view_abuse_confirmations\"",
-          "r",
-          "p"
-        ],
+        "params": ["\"public\".\"view_abuse_confirmations\"", "r", "p"],
         "expectation": {
           "expects": "present",
           "object": "table \"view_abuse_confirmations\""
@@ -114,11 +102,7 @@
       {
         "description": "ensure column \"eligibleViews\" is missing",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "aura_logs",
-          "eligibleViews"
-        ],
+        "params": ["public", "aura_logs", "eligibleViews"],
         "expectation": {
           "expects": "absent",
           "object": "column \"eligibleViews\" on \"aura_logs\""
@@ -135,11 +119,7 @@
       {
         "description": "verify column \"eligibleViews\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "aura_logs",
-          "eligibleViews"
-        ],
+        "params": ["public", "aura_logs", "eligibleViews"],
         "expectation": {
           "expects": "present",
           "object": "column \"eligibleViews\" on \"aura_logs\""
@@ -148,12 +128,7 @@
       {
         "description": "verify column \"eligibleViews\" has type \"integer\"",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
-        "params": [
-          "public",
-          "aura_logs",
-          "eligibleViews",
-          "integer"
-        ]
+        "params": ["public", "aura_logs", "eligibleViews", "integer"]
       }
     ]
   },
@@ -174,11 +149,7 @@
       {
         "description": "ensure column \"moderationReason\" is missing",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "aura_logs",
-          "moderationReason"
-        ],
+        "params": ["public", "aura_logs", "moderationReason"],
         "expectation": {
           "expects": "absent",
           "object": "column \"moderationReason\" on \"aura_logs\""
@@ -195,11 +166,7 @@
       {
         "description": "verify column \"moderationReason\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "aura_logs",
-          "moderationReason"
-        ],
+        "params": ["public", "aura_logs", "moderationReason"],
         "expectation": {
           "expects": "present",
           "object": "column \"moderationReason\" on \"aura_logs\""
@@ -208,12 +175,7 @@
       {
         "description": "verify column \"moderationReason\" has type \"text\"",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
-        "params": [
-          "public",
-          "aura_logs",
-          "moderationReason",
-          "text"
-        ]
+        "params": ["public", "aura_logs", "moderationReason", "text"]
       }
     ]
   },
@@ -234,11 +196,7 @@
       {
         "description": "ensure column \"reversesAuraLogId\" is missing",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "aura_logs",
-          "reversesAuraLogId"
-        ],
+        "params": ["public", "aura_logs", "reversesAuraLogId"],
         "expectation": {
           "expects": "absent",
           "object": "column \"reversesAuraLogId\" on \"aura_logs\""
@@ -255,11 +213,7 @@
       {
         "description": "verify column \"reversesAuraLogId\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "aura_logs",
-          "reversesAuraLogId"
-        ],
+        "params": ["public", "aura_logs", "reversesAuraLogId"],
         "expectation": {
           "expects": "present",
           "object": "column \"reversesAuraLogId\" on \"aura_logs\""
@@ -268,12 +222,7 @@
       {
         "description": "verify column \"reversesAuraLogId\" has type \"text\"",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
-        "params": [
-          "public",
-          "aura_logs",
-          "reversesAuraLogId",
-          "text"
-        ]
+        "params": ["public", "aura_logs", "reversesAuraLogId", "text"]
       }
     ]
   },
@@ -294,11 +243,7 @@
       {
         "description": "ensure column \"eligibleViewCount\" is missing",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "eligibleViewCount"
-        ],
+        "params": ["public", "posts", "eligibleViewCount"],
         "expectation": {
           "expects": "absent",
           "object": "column \"eligibleViewCount\" on \"posts\""
@@ -315,11 +260,7 @@
       {
         "description": "verify column \"eligibleViewCount\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "eligibleViewCount"
-        ],
+        "params": ["public", "posts", "eligibleViewCount"],
         "expectation": {
           "expects": "present",
           "object": "column \"eligibleViewCount\" on \"posts\""
@@ -328,22 +269,12 @@
       {
         "description": "verify column \"eligibleViewCount\" has type \"integer\"",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "eligibleViewCount",
-          "integer"
-        ]
+        "params": ["public", "posts", "eligibleViewCount", "integer"]
       },
       {
         "description": "verify column \"eligibleViewCount\" is NOT NULL",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "eligibleViewCount",
-          "NO"
-        ]
+        "params": ["public", "posts", "eligibleViewCount", "NO"]
       }
     ]
   },
@@ -364,11 +295,7 @@
       {
         "description": "ensure column \"rankedViewCount\" is missing",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "rankedViewCount"
-        ],
+        "params": ["public", "posts", "rankedViewCount"],
         "expectation": {
           "expects": "absent",
           "object": "column \"rankedViewCount\" on \"posts\""
@@ -385,11 +312,7 @@
       {
         "description": "verify column \"rankedViewCount\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "rankedViewCount"
-        ],
+        "params": ["public", "posts", "rankedViewCount"],
         "expectation": {
           "expects": "present",
           "object": "column \"rankedViewCount\" on \"posts\""
@@ -398,22 +321,12 @@
       {
         "description": "verify column \"rankedViewCount\" has type \"integer\"",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "rankedViewCount",
-          "integer"
-        ]
+        "params": ["public", "posts", "rankedViewCount", "integer"]
       },
       {
         "description": "verify column \"rankedViewCount\" is NOT NULL",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "rankedViewCount",
-          "NO"
-        ]
+        "params": ["public", "posts", "rankedViewCount", "NO"]
       }
     ]
   },
@@ -434,11 +347,7 @@
       {
         "description": "ensure column \"reviewedEligibleViewCount\" is missing",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "reviewedEligibleViewCount"
-        ],
+        "params": ["public", "posts", "reviewedEligibleViewCount"],
         "expectation": {
           "expects": "absent",
           "object": "column \"reviewedEligibleViewCount\" on \"posts\""
@@ -455,11 +364,7 @@
       {
         "description": "verify column \"reviewedEligibleViewCount\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "reviewedEligibleViewCount"
-        ],
+        "params": ["public", "posts", "reviewedEligibleViewCount"],
         "expectation": {
           "expects": "present",
           "object": "column \"reviewedEligibleViewCount\" on \"posts\""
@@ -468,22 +373,12 @@
       {
         "description": "verify column \"reviewedEligibleViewCount\" has type \"integer\"",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "reviewedEligibleViewCount",
-          "integer"
-        ]
+        "params": ["public", "posts", "reviewedEligibleViewCount", "integer"]
       },
       {
         "description": "verify column \"reviewedEligibleViewCount\" is NOT NULL",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "reviewedEligibleViewCount",
-          "NO"
-        ]
+        "params": ["public", "posts", "reviewedEligibleViewCount", "NO"]
       }
     ]
   },
@@ -504,11 +399,7 @@
       {
         "description": "ensure column \"viewAuraHoldReason\" is missing",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "viewAuraHoldReason"
-        ],
+        "params": ["public", "posts", "viewAuraHoldReason"],
         "expectation": {
           "expects": "absent",
           "object": "column \"viewAuraHoldReason\" on \"posts\""
@@ -525,11 +416,7 @@
       {
         "description": "verify column \"viewAuraHoldReason\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "viewAuraHoldReason"
-        ],
+        "params": ["public", "posts", "viewAuraHoldReason"],
         "expectation": {
           "expects": "present",
           "object": "column \"viewAuraHoldReason\" on \"posts\""
@@ -538,12 +425,7 @@
       {
         "description": "verify column \"viewAuraHoldReason\" has type \"text\"",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
-        "params": [
-          "public",
-          "posts",
-          "viewAuraHoldReason",
-          "text"
-        ]
+        "params": ["public", "posts", "viewAuraHoldReason", "text"]
       }
     ]
   },
@@ -660,9 +542,7 @@
       {
         "description": "ensure index \"post_view_readers_userId_idx_a489d58a\" does not exist",
         "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"post_view_readers_userId_idx_a489d58a\""
-        ],
+        "params": ["\"public\".\"post_view_readers_userId_idx_a489d58a\""],
         "expectation": {
           "expects": "absent",
           "object": "index \"post_view_readers_userId_idx_a489d58a\""

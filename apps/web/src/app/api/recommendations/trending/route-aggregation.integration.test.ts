@@ -54,6 +54,9 @@ const discovery = mock(() =>
     ? Promise.reject(new Error("upstream unavailable"))
     : Promise.resolve({ cursor: null, items: posts, partial })
 );
+const sharedBluesky = mock(() =>
+  Promise.resolve(globalItems.filter((item) => item.type === "bluesky_topic"))
+);
 mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => Promise.resolve(session),
@@ -64,6 +67,7 @@ mock.module("@/lib/protocols/service", () => ({
 // Inject the aggregate error at the application boundary. Service-backed coverage
 // for the real aggregate is exercised through the sibling route integration file.
 mock.module("@/components/home/sidebars/right/trending-actions", () => ({
+  fetchBlueskyTrendingTopics: sharedBluesky,
   getTrendingFeed: globalRead,
 }));
 const { GET } = await import("./route");
@@ -127,10 +131,11 @@ beforeEach(async () => {
   posts = [];
   globalRead.mockClear();
   discovery.mockClear();
+  sharedBluesky.mockClear();
 });
 afterEach(async () => {
   await removeHeads();
-  const rateKeys = await redis.keys("ratelimit:sidebar-trending:*");
+  const rateKeys = await redis.keys("ratelimit:sidebar-trending*:*");
   const created = rateKeys.filter(
     (key) => key.includes(viewer) || key.includes(`guest:${ip}:`)
   );
@@ -234,6 +239,31 @@ test("public topics matching the active profile survive a discovery outage", asy
   expect(response.status).toBe(200);
   const data = await response.json();
   expect(data.items).toEqual([globalItems[0]]);
+});
+
+test("ASM trends and the independent Bluesky request never wait on each other", async () => {
+  session = null;
+  globalItems = [{ count: 4, hashtag: "#asm", type: "hashtag" }];
+  const native = await GET(request("?part=asm"));
+  expect(native.status).toBe(200);
+  expect(await native.json()).toMatchObject({ items: globalItems });
+  expect(globalRead).toHaveBeenCalledWith(false, false);
+  expect(discovery).not.toHaveBeenCalled();
+  expect(sharedBluesky).not.toHaveBeenCalled();
+
+  globalRead.mockClear();
+  globalItems = [
+    {
+      displayName: "Anime",
+      source: "bluesky",
+      topic: "anime",
+      type: "bluesky_topic",
+    },
+  ];
+  const external = await GET(request("?part=bluesky"));
+  expect(external.status).toBe(200);
+  expect(await external.json()).toMatchObject({ items: globalItems });
+  expect(globalRead).not.toHaveBeenCalled();
 });
 
 test("guest discovery stays global and excessive refreshes retain a retry boundary", async () => {

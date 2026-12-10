@@ -1,17 +1,11 @@
-import { discoveryMaxAgeMs } from "@asm/protocols/discovery";
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
 import HomePageSkeleton from "@/components/layouts/skeletons/home-skeleton";
 import JsonLd from "@/components/seo/json-ld";
 import { getSessionFromApi } from "@/lib/auth/session";
-import {
-  getGuestBlueskyFeed,
-  guestDiscoveryLocale,
-} from "@/lib/posts/guest-bluesky-feed";
 import { getRecentPostDataForCrawl } from "@/lib/posts/server-feed";
 import { getPostUrl } from "@/lib/seo/seo";
 
@@ -81,17 +75,7 @@ async function HomeContent() {
     return <ClientHome composer={<HomeComposer />} />;
   }
 
-  const requestHeaders = await headers();
-  const locale = guestDiscoveryLocale(
-    requestHeaders.get("accept-language"),
-    requestHeaders.get("cf-ipcountry")
-  );
-  const [recentPosts, guestExternalPosts] = await Promise.all([
-    getRecentPostDataForCrawl(12, {
-      maxAgeMs: discoveryMaxAgeMs("latest"),
-    }),
-    getGuestBlueskyFeed(locale),
-  ]);
+  const recentPosts = await getRecentPostDataForCrawl(12);
 
   const itemListJsonLd =
     recentPosts.length > 0
@@ -111,10 +95,7 @@ async function HomeContent() {
   return (
     <>
       {itemListJsonLd ? <JsonLd data={itemListJsonLd} /> : null}
-      <ClientHome
-        initialGuestExternalPosts={guestExternalPosts}
-        initialGuestPosts={recentPosts}
-      />
+      <ClientHome initialGuestPosts={recentPosts} />
     </>
   );
 }
