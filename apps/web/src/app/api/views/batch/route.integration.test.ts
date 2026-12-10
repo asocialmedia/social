@@ -61,13 +61,13 @@ test("persists views and deduplicates views per viewer", async () => {
   expect(await repeated.json()).toEqual(expected);
 });
 
-test("includes pending display deltas during rollout", async () => {
+test("returns the persisted count without adding a pending legacy delta", async () => {
   const post = await create(100);
   const key = `${POST_VIEWS_KEY_PREFIX}${post.id}`;
   await redis.set(key, 20, "EX", 60);
   const response = await view(post.id);
   expect(await response.json()).toEqual({
-    results: { [post.id]: 121 },
+    results: { [post.id]: 101 },
     success: true,
   });
   expect(await posts.first({ id: post.id })).toMatchObject({ viewCount: 101 });
@@ -93,11 +93,11 @@ test("malformed and interrupted bodies return before session lookup", async () =
   expect(session).not.toHaveBeenCalled();
 });
 
-test("unknown posts have zero views and leave Redis untouched", async () => {
+test("unavailable posts are omitted and leave Redis untouched", async () => {
   const missing = crypto.randomUUID();
   const response = await view(missing);
   expect(await response.json()).toEqual({
-    results: { [missing]: 0 },
+    results: {},
     success: true,
   });
   const singleResponse = await singleView(missing);
@@ -129,6 +129,17 @@ test("self-views return persisted counts without incrementing Redis", async () =
   expect(await postViewsCache.getViews(post.id)).toBe(0);
 });
 
+test("a failed rate-limit command refuses view writes", async () => {
+  const post = await create(5);
+  const window = Math.floor(Date.now() / 60_000);
+  const key = `ratelimit:views-batch:${viewer}:${window}`;
+  await redis.set(key, "invalid-counter", "EX", 60);
+  const response = await view(post.id);
+  expect(response.status).toBe(503);
+  expect(await posts.first({ id: post.id })).toMatchObject({ viewCount: 5 });
+  await redis.del(key);
+});
+
 test("guest requests do not contribute to a post's views", async () => {
   const post = await create(42);
   session.mockReturnValueOnce(null).mockReturnValueOnce(null);
@@ -157,7 +168,7 @@ test("moderated posts do not accept views", async () => {
   await posts.where({ id: post.id }).update({ moderated: true });
   const response = await view(post.id);
   expect(await response.json()).toEqual({
-    results: { [post.id]: 0 },
+    results: {},
     success: true,
   });
   const singleResponse = await singleView(post.id);

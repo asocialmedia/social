@@ -1,17 +1,24 @@
 import { createLogger } from "@asm/logger";
 import { and } from "@prisma/orm-postgres/orm-client";
 
+import { communityVisibilityWhere } from "../communities/visibility";
 import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../prisma";
 import type { PrismaTransaction } from "../prisma";
 import { computeViewMilestoneAura } from "./engine";
 import { invalidateAuraSignals } from "./signals";
+import { clearPendingViewAbuseConfirmations } from "./view-abuse";
 
 const logger = createLogger({ serviceName: "view-aura" });
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const AUTOMATIC_DAILY_AURA = 200;
 
-function lockPost(tx: PrismaTransaction, id: string) {
+function lockPost(
+  tx: PrismaTransaction,
+  id: string,
+  reader?: { id: string; showExplicitContent: boolean }
+) {
+  const visible = reader ? communityVisibilityWhere(reader.id) : null;
   return tx.orm.public.Posts.select(
     "aura",
     "eligibleViewCount",
@@ -23,7 +30,15 @@ function lockPost(tx: PrismaTransaction, id: string) {
     "viewAuraHoldReason",
     "viewCount"
   )
-    .where({ id })
+    .where((post) =>
+      and(
+        post.id.eq(id),
+        ...(visible ? [visible(post), post.moderated.eq(false)] : []),
+        ...(reader && !reader.showExplicitContent
+          ? [post.explicitContent.eq(false)]
+          : [])
+      )
+    )
     .forNoKeyUpdate()
     .first();
 }
@@ -45,6 +60,16 @@ async function settleAward(
     post.reviewedEligibleViewCount,
     eligibleViews
   );
+  const author =
+    release || aura > 0
+      ? await tx.orm.public.Users.select("aura", "banned")
+          .where({ id: post.userId })
+          .forNoKeyUpdate()
+          .first()
+      : null;
+  if ((release || aura > 0) && (!author || author.banned)) {
+    return { amount: 0, held: Boolean(post.viewAuraHoldReason) };
+  }
   if (aura === 0) {
     if (release) {
       await tx.orm.public.Posts.where({ id: post.id }).update({
@@ -53,12 +78,8 @@ async function settleAward(
     }
     return { amount: 0, held: false };
   }
-  const author = await tx.orm.public.Users.select("aura", "banned")
-    .where({ id: post.userId })
-    .forNoKeyUpdate()
-    .first();
-  if (!author || author.banned) {
-    return { amount: 0, held: false };
+  if (!author) {
+    throw new Error("Expected a locked author for a view award");
   }
 
   if (!release) {
@@ -132,10 +153,14 @@ async function settleAward(
 export async function recordQualifiedPostView(
   postId: string,
   userId: string,
-  now = new Date()
+  now = new Date(),
+  showExplicitContent = false
 ) {
   const result = await prisma.transaction(async (tx) => {
-    const post = await lockPost(tx, postId);
+    const post = await lockPost(tx, postId, {
+      id: userId,
+      showExplicitContent,
+    });
     if (!post || post.moderated) {
       return { outcome: "unavailable" as const, viewCount: 0 };
     }
@@ -150,7 +175,7 @@ export async function recordQualifiedPostView(
       .where({ id: userId })
       .first();
     if (!viewer || viewer.banned) {
-      return { outcome: "ineligible" as const, viewCount: post.viewCount };
+      return { outcome: "unavailable" as const, viewCount: 0 };
     }
     const claims = tx.orm.public.PostViewReaders;
     const claim = await claims.where({ postId, userId }).first();
@@ -231,10 +256,7 @@ export async function reviewViewAura(
       return null;
     }
     if (action === "release") {
-      const author = await tx.orm.public.Users.select("banned")
-        .where({ id: post.userId })
-        .first();
-      if (post.moderated || !author || author.banned) {
+      if (post.moderated) {
         return null;
       }
       const award = await settleAward(
@@ -244,16 +266,21 @@ export async function reviewViewAura(
         new Date(),
         true
       );
+      if (award.held) {
+        return null;
+      }
+      await clearPendingViewAbuseConfirmations(tx, postId);
       return { ...award, userId: post.userId };
     }
     await tx.orm.public.Posts.where({ id: postId }).update(
       action === "hold"
         ? { viewAuraHoldReason: reason }
         : {
-            reviewedEligibleViewCount: post.eligibleViewCount,
+            eligibleViewCount: post.reviewedEligibleViewCount,
             viewAuraHoldReason: null,
           }
     );
+    await clearPendingViewAbuseConfirmations(tx, postId);
     return { amount: 0, held: action === "hold", userId: post.userId };
   });
   if (result) {
@@ -285,8 +312,10 @@ export async function reverseViewAura(
       .first();
     if (
       !author ||
+      (await tx.orm.public.ViewAuraReversals.where({ awardId }).first()) ||
       (await tx.orm.public.AuraLogs.where({
         reversesAuraLogId: awardId,
+        userId: award.userId,
       }).first())
     ) {
       return null;
@@ -294,12 +323,17 @@ export async function reverseViewAura(
     const reversal = await tx.orm.public.AuraLogs.create({
       _type: "POST_VIEWS_MILESTONE",
       amount: -award.amount,
-      issuerId: moderatorId,
+      issuerId: award.userId,
       moderationReason: reason,
       postId: post?.id ?? null,
       reversesAuraLogId: awardId,
       targetUserId: award.userId,
       userId: award.userId,
+    });
+    await tx.orm.public.ViewAuraReversals.create({
+      awardId,
+      moderatorId,
+      reversalId: reversal.id,
     });
     await tx.orm.public.Users.where({ id: award.userId }).update({
       aura: author.aura - award.amount,

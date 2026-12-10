@@ -34,6 +34,21 @@ const TOP_AURA_USERNAME_MAX_LENGTH = 18;
 const trendingParts = ["asm", "bluesky"] as const;
 type TrendingPart = (typeof trendingParts)[number];
 
+function mergeAvailableTrending(
+  previous: TrendingFeed | undefined,
+  incoming: TrendingFeed
+) {
+  const fresh = mergeTrendingFeed(previous, incoming);
+  if (
+    !fresh.items.length &&
+    !fresh.topAura.length &&
+    fresh.unavailable.length
+  ) {
+    throw new Error("Couldn't load trending topics");
+  }
+  return fresh;
+}
+
 async function readTrending(
   part: TrendingPart,
   refresh = false,
@@ -200,20 +215,11 @@ const TrendingTopics: React.FC<{ mediaQuery?: string }> = ({ mediaQuery }) => {
   const queryOptions = (part: TrendingPart) =>
     ({
       enabled,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        const fresh = mergeTrendingFeed(
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        mergeAvailableTrending(
           queryClient.getQueryData<TrendingFeed>([...queryKey, part]),
           await readTrending(part, false, signal)
-        );
-        if (
-          !fresh.items.length &&
-          !fresh.topAura.length &&
-          fresh.unavailable.length
-        ) {
-          throw new Error("Couldn't load trending topics");
-        }
-        return fresh;
-      },
+        ),
       queryKey: [...queryKey, part],
       retry: part === "asm" ? 1 : false,
       retryDelay: 1000,
@@ -234,7 +240,7 @@ const TrendingTopics: React.FC<{ mediaQuery?: string }> = ({ mediaQuery }) => {
         trendingParts.map(async (part) => {
           const fresh = await readTrending(part, true);
           queryClient.setQueryData<TrendingFeed>([...key, part], (previous) =>
-            mergeTrendingFeed(previous, fresh)
+            mergeAvailableTrending(previous, fresh)
           );
         })
       ),
@@ -244,7 +250,11 @@ const TrendingTopics: React.FC<{ mediaQuery?: string }> = ({ mediaQuery }) => {
   const hasContent = items.length > 0 || topAura.length > 0;
   const pending = native.isPending || network.isPending;
   const failedToLoad =
-    !hasContent && !pending && (native.isError || network.isError);
+    !hasContent &&
+    !pending &&
+    (native.isError ||
+      network.isError ||
+      refresh.data?.some((part) => part.status === "rejected"));
   const handleRefresh = () => refresh.mutate(queryKey);
 
   if (!enabled || (!hasContent && pending)) {

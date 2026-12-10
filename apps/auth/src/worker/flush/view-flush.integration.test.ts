@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 
 import { closePrisma, POST_VIEWS_KEY_PREFIX, prisma, redis } from "@asm/db";
 
@@ -60,4 +60,20 @@ test("flushes counters and keeps old Redis counts display-only under concurrent 
     await prisma.orm.public.Users.where({ id: userId }).first()
   ).toMatchObject({ aura: 10 });
   expect(await prisma.orm.public.AuraLogs.where({ postId }).all()).toEqual([]);
+});
+
+test("retries a rolled-back transaction with the captured Redis delta", async () => {
+  await redis.set(`${POST_VIEWS_KEY_PREFIX}${postId}`, "12");
+  const transaction = spyOn(prisma, "transaction").mockRejectedValueOnce(
+    Object.assign(new Error("deadlock detected"), { sqlState: "40P01" })
+  );
+  try {
+    expect(await flushViewDeltas([postId])).toMatchObject({ flushedPosts: 1 });
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(await prisma.orm.public.Posts.first({ id: postId })).toMatchObject({
+      viewCount: 52,
+    });
+  } finally {
+    transaction.mockRestore();
+  }
 });

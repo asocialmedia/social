@@ -367,7 +367,7 @@ export default function HomeFeed({
           kyInstance.get("/api/posts/latest", {
             retry: 0,
             searchParams: {
-              excludeModerated: "1",
+              archive: "1",
               ...(cursor ? { cursor } : {}),
             },
             signal,
@@ -385,12 +385,13 @@ export default function HomeFeed({
     }
     const visible = new Set(visibleGlobalPosts.map((post) => post.id));
     return flattenUniquePosts(archive.data?.pages, excludePostId).filter(
-      (post) => !visible.has(post.id)
+      (post) => !visible.has(post.id) && (!isTrending || isTrendingPost(post))
     );
   }, [
     allowExternal,
     archive.data?.pages,
     excludePostId,
+    isTrending,
     source,
     visibleGlobalPosts,
   ]);
@@ -557,7 +558,11 @@ export default function HomeFeed({
   const communityFailed = Boolean(communitySlug) && communityStatus === "error";
   const retryFailedSources = useCallback(() => {
     if (useArchive && archive.isError) {
-      void archive.refetch();
+      if (archive.isFetchNextPageError && archive.hasNextPage) {
+        void archive.fetchNextPage({ cancelRefetch: false });
+      } else {
+        void archive.refetch();
+      }
     }
     if (communityFailed) {
       if (communityHasNextPage) {
@@ -604,11 +609,16 @@ export default function HomeFeed({
     (source !== "bluesky" && visibleGlobalPosts.length > 0) ||
     (allowExternal && source !== "asm" && externalPosts.length > 0);
   const sourceFailed =
+    (useArchive && archive.isError) ||
     (source !== "bluesky" && (communityFailed || globalStatus === "error")) ||
     (allowExternal && includeBluesky && external.isError);
 
   const waitingForBluesky =
-    allowExternal && includeBluesky && !hasAnyPosts && external.sourceDeferred;
+    allowExternal &&
+    includeBluesky &&
+    !hasAnyPosts &&
+    external.sourceDeferred &&
+    !(useArchive && archive.isError);
   const availability = feedAvailability({
     count: hasAnyPosts ? 1 : 0,
     externalEnabled: allowExternal && includeBluesky,
@@ -618,7 +628,10 @@ export default function HomeFeed({
       waitingForBluesky ||
       (external.isFetching && !external.isFetchingNextPage),
     nativeEnabled: source !== "bluesky",
-    nativeError: communityFailed || globalStatus === "error",
+    nativeError:
+      communityFailed ||
+      globalStatus === "error" ||
+      (useArchive && archive.isError),
     nativeLoading:
       communityPending ||
       globalStatus === "pending" ||
@@ -829,6 +842,9 @@ export default function HomeFeed({
             : 0,
           allowExternal && includeBluesky && external.hasNextPage
             ? feedContinuationDelay(external.data?.pages, (page) => page.items)
+            : 0,
+          useArchive && archive.hasNextPage
+            ? feedContinuationDelay(archive.data?.pages, (page) => page.posts)
             : 0
         )}
         onBottomReached={handleBottomReached}
@@ -885,6 +901,7 @@ export default function HomeFeed({
             showEmpty={false}
             sortBy="newest"
             source="asm"
+            trending={isTrending}
           />
         ) : null}
         {initialSourceLoading && !hasGuestBootstrap ? (
@@ -899,6 +916,7 @@ export default function HomeFeed({
         {sourceFailed &&
         !sourceFetching &&
         (communityFailed ||
+          (useArchive && archive.isError) ||
           (globalStatus === "error" && archivePosts.length === 0) ||
           (external.isError && externalPosts.length > 0) ||
           source === "bluesky") ? (

@@ -20,10 +20,14 @@ export async function POST(
     const result = await recordPostViews([postId], userId);
     if (!result.allowed) {
       return Response.json(
-        { error: "Too many view requests. Please slow down." },
+        {
+          error: result.unavailable
+            ? "View recording is temporarily unavailable."
+            : "Too many view requests. Please slow down.",
+        },
         {
           headers: { "retry-after": String(result.retryAfter) },
-          status: 429,
+          status: result.unavailable ? 503 : 429,
         }
       );
     }

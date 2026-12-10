@@ -48,21 +48,22 @@ export async function POST(request: Request) {
     const result = await recordPostViews(postIds, userId);
     if (!result.allowed) {
       return Response.json(
-        { error: "Too many view requests. Please slow down." },
+        {
+          error: result.unavailable
+            ? "View recording is temporarily unavailable."
+            : "Too many view requests. Please slow down.",
+        },
         {
           headers: {
             "retry-after": String(result.retryAfter),
           },
-          status: 429,
+          status: result.unavailable ? 503 : 429,
         }
       );
     }
 
     const results = Object.fromEntries(
-      postIds.map((postId) => [
-        postId,
-        result.counts.get(postId)?.viewCount ?? 0,
-      ])
+      Array.from(result.counts, ([postId, count]) => [postId, count.viewCount])
     );
     return Response.json({ results, success: true });
   } catch (error) {

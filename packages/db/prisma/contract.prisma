@@ -530,7 +530,7 @@ END)
     issuerId     String
     amount       Int
     eligibleViews Int?
-    reversesAuraLogId String?          @unique
+    reversesAuraLogId String?
     moderationReason String?
     _type        pg.enum(AuraType) @map("type")
     postId       String?
@@ -1632,6 +1632,15 @@ END)
 
     @@id([userId, moderatorId, postId])
     @@map("view_abuse_confirmations")
+  }
+
+  model ViewAuraReversals {
+    awardId     String @id
+    moderatorId String
+    reversalId String
+    createdAt TimestampTemporal(3) @default(now())
+
+    @@map("view_aura_reversals")
   }
 
   model PushSubscriptions {

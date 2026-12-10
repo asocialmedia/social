@@ -1,11 +1,29 @@
 import { createLogger } from "@asm/logger";
-import { and } from "@prisma/orm-postgres/orm-client";
 
 import { userCache } from "../../cache/user-cache";
-import prisma, { toPrismaDateTime } from "../prisma";
+import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../prisma";
+import type { PrismaTransaction } from "../prisma";
 
 const logger = createLogger({ serviceName: "view-abuse" });
 const DAY = 24 * 60 * 60 * 1000;
+const CONFIRMATION_WINDOW_MS = 7 * DAY;
+
+// The caller holds the post lock shared by review decisions and confirmations.
+export async function clearPendingViewAbuseConfirmations(
+  tx: PrismaTransaction,
+  postId: string
+) {
+  const confirmations = tx.orm.public.ViewAbuseConfirmations.where({ postId });
+  const pending = await confirmations
+    .groupBy("userId")
+    .aggregate((group) => ({ decisions: group.count() }));
+  const users = pending
+    .filter((entry) => entry.decisions === 1)
+    .map((entry) => entry.userId);
+  if (users.length) {
+    await confirmations.where((row) => row.userId.in(users)).deleteAndCount();
+  }
+}
 
 export function isViewAbuseReviewer(userId: string): boolean {
   return (process.env.VIEW_ABUSE_REVIEWER_IDS ?? "")
@@ -59,45 +77,44 @@ export async function confirmViewAbuse(input: {
       return null;
     }
     const confirmations = tx.orm.public.ViewAbuseConfirmations;
-    if (
-      await confirmations
-        .select("userId")
-        .where({ moderatorId, postId, userId })
-        .first()
-    ) {
-      return { banned: false, recorded: false };
-    }
     const now = Date.now();
+    const decisions = await confirmations
+      .select("createdAt", "moderatorId")
+      .where({ postId, userId })
+      .all();
+    const [previous] = decisions;
     if (isAdmin) {
-      await confirmations.create({ evidence, moderatorId, postId, userId });
+      if (
+        decisions.length > 1 ||
+        (previous &&
+          now - fromPrismaDateTime(previous.createdAt).getTime() <=
+            CONFIRMATION_WINDOW_MS)
+      ) {
+        return { banned: false, recorded: false };
+      }
+      if (previous) {
+        // A replacement admin starts a fresh confirmation after expiry.
+        await confirmations.where({ postId, userId }).deleteAndCount();
+      }
+      await confirmations.create({
+        createdAt: toPrismaDateTime(new Date(now)),
+        evidence,
+        moderatorId,
+        postId,
+        userId,
+      });
       return { banned: false, recorded: true };
     }
     const admin = await tx.orm.public.Users.select("id")
       .where({ banned: false, role: "admin" })
       .first();
-    const decisions = await confirmations
-      .select("moderatorId")
-      .where((row) => and(row.userId.eq(userId), row.postId.eq(postId)))
-      .all();
     if (
       !admin ||
       decisions.length !== 1 ||
-      decisions[0]?.moderatorId !== admin.id
+      previous?.moderatorId !== admin.id ||
+      now - fromPrismaDateTime(previous.createdAt).getTime() >
+        CONFIRMATION_WINDOW_MS
     ) {
-      return { banned: false, recorded: false };
-    }
-    const adminDecision = await confirmations
-      .select("userId")
-      .where((row) =>
-        and(
-          row.userId.eq(userId),
-          row.postId.eq(postId),
-          row.moderatorId.eq(admin.id),
-          row.createdAt.gte(toPrismaDateTime(new Date(now - 7 * DAY)))
-        )
-      )
-      .first();
-    if (!adminDecision) {
       return { banned: false, recorded: false };
     }
     await confirmations.create({ evidence, moderatorId, postId, userId });

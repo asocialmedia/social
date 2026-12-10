@@ -1,0 +1,95 @@
+[
+  {
+    "id": "dropConstraint.aura_logs.aura_logs_reversesAuraLogId_key",
+    "label": "Drop constraint \"aura_logs_reversesAuraLogId_key\" on \"aura_logs\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "aura_logs_reversesAuraLogId_key",
+        "table": "aura_logs"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"aura_logs_reversesAuraLogId_key\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "aura_logs_reversesAuraLogId_key",
+          "public",
+          "\"public\".\"aura_logs\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"aura_logs_reversesAuraLogId_key\" on \"aura_logs\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"aura_logs_reversesAuraLogId_key\"",
+        "sql": "ALTER TABLE \"public\".\"aura_logs\" DROP CONSTRAINT \"aura_logs_reversesAuraLogId_key\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"aura_logs_reversesAuraLogId_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "aura_logs_reversesAuraLogId_key",
+          "public",
+          "\"public\".\"aura_logs\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"aura_logs_reversesAuraLogId_key\" on \"aura_logs\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.view_aura_reversals",
+    "label": "Create table \"view_aura_reversals\"",
+    "summary": "Creates table \"view_aura_reversals\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "view_aura_reversals"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"view_aura_reversals\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"view_aura_reversals\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"view_aura_reversals\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"view_aura_reversals\"",
+        "sql": "CREATE TABLE \"public\".\"view_aura_reversals\" (\n  \"awardId\" text NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"moderatorId\" text NOT NULL,\n  \"reversalId\" text NOT NULL,\n  PRIMARY KEY (\"awardId\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"view_aura_reversals\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": ["\"public\".\"view_aura_reversals\"", "r", "p"],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"view_aura_reversals\""
+        }
+      }
+    ]
+  }
+]

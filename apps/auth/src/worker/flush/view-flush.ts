@@ -39,6 +39,32 @@ interface FlushResult {
   flushedPosts: number;
 }
 
+async function persistViewDeltas(
+  deltas: ViewDelta[],
+  retries = 2
+): Promise<number> {
+  try {
+    return await prisma.transaction(async (tx) => {
+      let flushed = 0;
+      for (const { delta, postId } of deltas) {
+        // oxlint-disable-next-line no-await-in-loop -- retain deterministic lock order in the transaction.
+        flushed += await incrementLegacyPostViewCount(tx, postId, delta);
+      }
+      return flushed;
+    });
+  } catch (error) {
+    if (
+      retries &&
+      error instanceof Error &&
+      "sqlState" in error &&
+      (error.sqlState === "40001" || error.sqlState === "40P01")
+    ) {
+      return await persistViewDeltas(deltas, retries - 1);
+    }
+    throw error;
+  }
+}
+
 // Drain display-only counters from older web instances during rollout.
 export function flushViewDeltas(
   postIds: string[],
@@ -67,14 +93,7 @@ export function flushViewDeltas(
         return delta > 0 ? [{ delta, postId }] : [];
       });
 
-      result.flushedPosts = await prisma.transaction(async (tx) => {
-        let flushed = 0;
-        for (const { delta, postId } of deltas) {
-          // oxlint-disable-next-line no-await-in-loop -- retain deterministic lock order in the transaction.
-          flushed += await incrementLegacyPostViewCount(tx, postId, delta);
-        }
-        return flushed;
-      });
+      result.flushedPosts = deltas.length ? await persistViewDeltas(deltas) : 0;
       result.deletedKeys = deltas.length;
       await redis.srem(POST_VIEWS_SET, ...uniqueIds);
       if (result.flushedPosts) {

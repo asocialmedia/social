@@ -88,3 +88,42 @@ test("interleaves subscribed community posts with global posts and responses, pr
   expect(second.status).toBe(200);
   expect(await second.json()).toMatchObject({ posts: [{ id: root.id }] });
 });
+
+test("archive excludes durable dismissals, bans and blocks in either direction", async () => {
+  const [reader, author, blocked, blocker, banned] = await Promise.all(
+    Array.from({ length: 5 }, () => users.create())
+  );
+  viewer = reader;
+  await Promise.all([
+    tables.Blocks.createAll([
+      { blockedId: blocked, blockerId: reader },
+      { blockedId: reader, blockerId: blocker },
+    ]),
+    tables.Users.where({ id: banned }).update({ banned: true }),
+  ]);
+  const [allowed, dismissed, byBlocked, byBlocker, byBanned] =
+    await tables.Posts.createAll(
+      [author, author, blocked, blocker, banned].map((userId) => ({
+        content: "Archive fixture for a readable older post",
+        createdAt: toPrismaDateTime(new Date(Date.now() + 120_000)),
+        userId,
+      }))
+    );
+  await tables.RecommendationEvents.create({
+    eventType: "NOT_INTERESTED",
+    postId: dismissed.id,
+    userId: reader,
+  });
+
+  const response = await fetchPage({ archive: "1" });
+  expect(response.status).toBe(200);
+  const page = await response.json();
+  expect(page.posts).toContainEqual(
+    expect.objectContaining({ id: allowed.id })
+  );
+  for (const post of [dismissed, byBlocked, byBlocker, byBanned]) {
+    expect(page.posts).not.toContainEqual(
+      expect.objectContaining({ id: post.id })
+    );
+  }
+});

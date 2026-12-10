@@ -117,6 +117,42 @@ test("young and unverified readers count as display views while authors do not",
   });
 });
 
+test("a private community view requires an active membership on each request", async () => {
+  const [author, reader] = await Promise.all([createUser(), createUser()]);
+  const community = await tables.Communities.create({
+    _type: "PRIVATE",
+    description: "Private view integration fixture",
+    name: "Private views",
+    ownerId: author.id,
+    slug: crypto.randomUUID(),
+  });
+  const post = await tables.Posts.create({
+    communityId: community.id,
+    content: "Private community post",
+    userId: author.id,
+  });
+  const membership = await tables.CommunityMembers.create({
+    communityId: community.id,
+    userId: reader.id,
+  });
+  expect(await recordQualifiedPostView(post.id, reader.id, now)).toMatchObject({
+    outcome: "qualified",
+    viewCount: 1,
+  });
+  await tables.CommunityMembers.where({ id: membership.id }).delete();
+  expect(
+    await recordQualifiedPostView(
+      post.id,
+      reader.id,
+      new Date(now.getTime() + day)
+    )
+  ).toEqual({ outcome: "unavailable", viewCount: 0 });
+  expect(await tables.Posts.first({ id: post.id })).toMatchObject({
+    eligibleViewCount: 1,
+    viewCount: 1,
+  });
+});
+
 test("pays a real milestone once and permits only one linked reversal", async () => {
   const post = await createPost();
   const reviewer = await createUser("admin");
@@ -150,6 +186,12 @@ test("pays a real milestone once and permits only one linked reversal", async ()
   expect(
     await tables.AuraLogs.first({ reversesAuraLogId: award.id })
   ).toMatchObject({ amount: -1, moderationReason: reason });
+  await tables.Users.where({ id: reviewer.id }).deleteAndCount();
+  const replacement = await createUser("admin");
+  expect(await reverseViewAura(award.id, replacement.id, reason)).toBeNull();
+  expect(
+    await tables.ViewAuraReversals.first({ awardId: award.id })
+  ).toMatchObject({ moderatorId: reviewer.id });
 });
 
 test("holds payouts over the author budget and releases or rejects pending awards", async () => {
@@ -177,9 +219,24 @@ test("holds payouts over the author budget and releases or rejects pending award
   ).toMatchObject({ amount: 0, held: false });
   expect(await tables.Posts.first({ id: post.id })).toMatchObject({
     aura: 1,
+    eligibleViewCount: 10,
     rankedViewCount: 10,
-    reviewedEligibleViewCount: 20,
+    reviewedEligibleViewCount: 10,
     viewAuraHoldReason: null,
+  });
+});
+
+test("rejected pending views do not count toward later bonus thresholds", async () => {
+  const post = await createPost();
+  const reviewer = await createUser("admin");
+  await tables.Posts.where({ id: post.id }).update({ eligibleViewCount: 999 });
+  await reviewViewAura(post.id, "hold", reviewer.id, reason);
+  await reviewViewAura(post.id, "reject", reviewer.id, reason);
+  await viewWithReaders(post.id, 1);
+  expect(await tables.Posts.first({ id: post.id })).toMatchObject({
+    aura: 0,
+    eligibleViewCount: 1,
+    reviewedEligibleViewCount: 0,
   });
 });
 
@@ -236,6 +293,15 @@ test("a suspension requires independent confirmations and a link to a held post"
   expect(await report(second.id)).toEqual({ banned: false, recorded: false });
   expect(await report(first.id)).toEqual({ banned: false, recorded: true });
   expect(await report(first.id)).toEqual({ banned: false, recorded: false });
+  await reviewViewAura(post.id, "reject", first.id, reason);
+  await reviewViewAura(post.id, "hold", first.id, reason);
+  expect(await report(second.id)).toEqual({ banned: false, recorded: false });
+  expect(await report(first.id)).toEqual({ banned: false, recorded: true });
+  await tables.ViewAbuseConfirmations.where({ postId: post.id }).update({
+    createdAt: toPrismaDateTime(new Date(now.getTime() - 8 * day)),
+  });
+  expect(await report(second.id)).toEqual({ banned: false, recorded: false });
+  expect(await report(first.id)).toEqual({ banned: false, recorded: true });
   expect(await tables.Users.first({ id: post.userId })).toMatchObject({
     banned: false,
   });

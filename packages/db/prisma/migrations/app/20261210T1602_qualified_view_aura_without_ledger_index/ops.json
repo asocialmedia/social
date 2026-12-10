@@ -1,0 +1,673 @@
+[
+  {
+    "id": "table.post_view_readers",
+    "label": "Create table \"post_view_readers\"",
+    "summary": "Creates table \"post_view_readers\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "post_view_readers"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"post_view_readers\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"post_view_readers\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"post_view_readers\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"post_view_readers\"",
+        "sql": "CREATE TABLE \"public\".\"post_view_readers\" (\n  \"eligibleAt\" timestamp(3),\n  \"firstViewedAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"lastViewedAt\" timestamp(3) NOT NULL,\n  \"postId\" text NOT NULL,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"postId\", \"userId\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"post_view_readers\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": ["\"public\".\"post_view_readers\"", "r", "p"],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"post_view_readers\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.view_abuse_confirmations",
+    "label": "Create table \"view_abuse_confirmations\"",
+    "summary": "Creates table \"view_abuse_confirmations\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "view_abuse_confirmations"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"view_abuse_confirmations\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"view_abuse_confirmations\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"view_abuse_confirmations\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"view_abuse_confirmations\"",
+        "sql": "CREATE TABLE \"public\".\"view_abuse_confirmations\" (\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"evidence\" text NOT NULL,\n  \"moderatorId\" text NOT NULL,\n  \"postId\" text NOT NULL,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"userId\", \"moderatorId\", \"postId\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"view_abuse_confirmations\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": ["\"public\".\"view_abuse_confirmations\"", "r", "p"],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"view_abuse_confirmations\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.view_aura_reversals",
+    "label": "Create table \"view_aura_reversals\"",
+    "summary": "Creates table \"view_aura_reversals\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "view_aura_reversals"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"view_aura_reversals\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"view_aura_reversals\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"view_aura_reversals\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"view_aura_reversals\"",
+        "sql": "CREATE TABLE \"public\".\"view_aura_reversals\" (\n  \"awardId\" text NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"moderatorId\" text NOT NULL,\n  \"reversalId\" text NOT NULL,\n  PRIMARY KEY (\"awardId\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"view_aura_reversals\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": ["\"public\".\"view_aura_reversals\"", "r", "p"],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"view_aura_reversals\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.aura_logs.eligibleViews",
+    "label": "Add column \"eligibleViews\" to \"aura_logs\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "eligibleViews",
+        "table": "aura_logs"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"eligibleViews\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "aura_logs", "eligibleViews"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"eligibleViews\" on \"aura_logs\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"eligibleViews\"",
+        "sql": "ALTER TABLE \"public\".\"aura_logs\" ADD COLUMN \"eligibleViews\" int4"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"eligibleViews\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "aura_logs", "eligibleViews"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"eligibleViews\" on \"aura_logs\""
+        }
+      },
+      {
+        "description": "verify column \"eligibleViews\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "aura_logs", "eligibleViews", "integer"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.aura_logs.moderationReason",
+    "label": "Add column \"moderationReason\" to \"aura_logs\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "moderationReason",
+        "table": "aura_logs"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"moderationReason\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "aura_logs", "moderationReason"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"moderationReason\" on \"aura_logs\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"moderationReason\"",
+        "sql": "ALTER TABLE \"public\".\"aura_logs\" ADD COLUMN \"moderationReason\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"moderationReason\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "aura_logs", "moderationReason"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"moderationReason\" on \"aura_logs\""
+        }
+      },
+      {
+        "description": "verify column \"moderationReason\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "aura_logs", "moderationReason", "text"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.aura_logs.reversesAuraLogId",
+    "label": "Add column \"reversesAuraLogId\" to \"aura_logs\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "reversesAuraLogId",
+        "table": "aura_logs"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"reversesAuraLogId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "aura_logs", "reversesAuraLogId"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"reversesAuraLogId\" on \"aura_logs\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"reversesAuraLogId\"",
+        "sql": "ALTER TABLE \"public\".\"aura_logs\" ADD COLUMN \"reversesAuraLogId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"reversesAuraLogId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "aura_logs", "reversesAuraLogId"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"reversesAuraLogId\" on \"aura_logs\""
+        }
+      },
+      {
+        "description": "verify column \"reversesAuraLogId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "aura_logs", "reversesAuraLogId", "text"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.posts.eligibleViewCount",
+    "label": "Add column \"eligibleViewCount\" to \"posts\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "eligibleViewCount",
+        "table": "posts"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"eligibleViewCount\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "eligibleViewCount"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"eligibleViewCount\" on \"posts\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"eligibleViewCount\"",
+        "sql": "ALTER TABLE \"public\".\"posts\" ADD COLUMN \"eligibleViewCount\" int4 DEFAULT 0 NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"eligibleViewCount\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "eligibleViewCount"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"eligibleViewCount\" on \"posts\""
+        }
+      },
+      {
+        "description": "verify column \"eligibleViewCount\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "posts", "eligibleViewCount", "integer"]
+      },
+      {
+        "description": "verify column \"eligibleViewCount\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "posts", "eligibleViewCount", "NO"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.posts.rankedViewCount",
+    "label": "Add column \"rankedViewCount\" to \"posts\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "rankedViewCount",
+        "table": "posts"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"rankedViewCount\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "rankedViewCount"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"rankedViewCount\" on \"posts\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"rankedViewCount\"",
+        "sql": "ALTER TABLE \"public\".\"posts\" ADD COLUMN \"rankedViewCount\" int4 DEFAULT 0 NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"rankedViewCount\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "rankedViewCount"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"rankedViewCount\" on \"posts\""
+        }
+      },
+      {
+        "description": "verify column \"rankedViewCount\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "posts", "rankedViewCount", "integer"]
+      },
+      {
+        "description": "verify column \"rankedViewCount\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "posts", "rankedViewCount", "NO"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.posts.reviewedEligibleViewCount",
+    "label": "Add column \"reviewedEligibleViewCount\" to \"posts\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "reviewedEligibleViewCount",
+        "table": "posts"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"reviewedEligibleViewCount\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "reviewedEligibleViewCount"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"reviewedEligibleViewCount\" on \"posts\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"reviewedEligibleViewCount\"",
+        "sql": "ALTER TABLE \"public\".\"posts\" ADD COLUMN \"reviewedEligibleViewCount\" int4 DEFAULT 0 NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"reviewedEligibleViewCount\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "reviewedEligibleViewCount"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"reviewedEligibleViewCount\" on \"posts\""
+        }
+      },
+      {
+        "description": "verify column \"reviewedEligibleViewCount\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "posts", "reviewedEligibleViewCount", "integer"]
+      },
+      {
+        "description": "verify column \"reviewedEligibleViewCount\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "posts", "reviewedEligibleViewCount", "NO"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.posts.viewAuraHoldReason",
+    "label": "Add column \"viewAuraHoldReason\" to \"posts\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "viewAuraHoldReason",
+        "table": "posts"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"viewAuraHoldReason\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "viewAuraHoldReason"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"viewAuraHoldReason\" on \"posts\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"viewAuraHoldReason\"",
+        "sql": "ALTER TABLE \"public\".\"posts\" ADD COLUMN \"viewAuraHoldReason\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"viewAuraHoldReason\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "viewAuraHoldReason"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"viewAuraHoldReason\" on \"posts\""
+        }
+      },
+      {
+        "description": "verify column \"viewAuraHoldReason\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "posts", "viewAuraHoldReason", "text"]
+      }
+    ]
+  },
+  {
+    "id": "index.post_view_readers.post_view_readers_postId_firstViewedAt_idx_4e81ee2c",
+    "label": "Create index \"post_view_readers_postId_firstViewedAt_idx_4e81ee2c\" on \"post_view_readers\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "post_view_readers_postId_firstViewedAt_idx_4e81ee2c",
+        "table": "post_view_readers"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"post_view_readers_postId_firstViewedAt_idx_4e81ee2c\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"post_view_readers_postId_firstViewedAt_idx_4e81ee2c\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"post_view_readers_postId_firstViewedAt_idx_4e81ee2c\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"post_view_readers_postId_firstViewedAt_idx_4e81ee2c\"",
+        "sql": "CREATE INDEX \"post_view_readers_postId_firstViewedAt_idx_4e81ee2c\" ON \"public\".\"post_view_readers\" (\"postId\", \"firstViewedAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"post_view_readers_postId_firstViewedAt_idx_4e81ee2c\" exists on \"post_view_readers\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"post_view_readers_postId_firstViewedAt_idx_4e81ee2c\"",
+          "i",
+          "I",
+          "\"public\".\"post_view_readers\"",
+          "btree",
+          "[\"postId\",\"firstViewedAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.post_view_readers.post_view_readers_userId_idx_a489d58a",
+    "label": "Create index \"post_view_readers_userId_idx_a489d58a\" on \"post_view_readers\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "post_view_readers_userId_idx_a489d58a",
+        "table": "post_view_readers"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"post_view_readers_userId_idx_a489d58a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"post_view_readers_userId_idx_a489d58a\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"post_view_readers_userId_idx_a489d58a\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"post_view_readers_userId_idx_a489d58a\"",
+        "sql": "CREATE INDEX \"post_view_readers_userId_idx_a489d58a\" ON \"public\".\"post_view_readers\" (\"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"post_view_readers_userId_idx_a489d58a\" exists on \"post_view_readers\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"post_view_readers_userId_idx_a489d58a\"",
+          "i",
+          "I",
+          "\"public\".\"post_view_readers\"",
+          "btree",
+          "[\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.post_view_readers.post_view_readers_userId_fkey",
+    "label": "Add foreign key \"post_view_readers_userId_fkey\" on \"post_view_readers\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "post_view_readers_userId_fkey",
+        "table": "post_view_readers"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"post_view_readers_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "post_view_readers_userId_fkey",
+          "public",
+          "\"public\".\"post_view_readers\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"post_view_readers_userId_fkey\" on \"post_view_readers\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"post_view_readers_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"post_view_readers\"\nADD CONSTRAINT \"post_view_readers_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"post_view_readers_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "post_view_readers_userId_fkey",
+          "public",
+          "\"public\".\"post_view_readers\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"users\"",
+          "[\"id\"]",
+          "c",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.post_view_readers.post_view_readers_postId_fkey",
+    "label": "Add foreign key \"post_view_readers_postId_fkey\" on \"post_view_readers\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "post_view_readers_postId_fkey",
+        "table": "post_view_readers"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"post_view_readers_postId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "post_view_readers_postId_fkey",
+          "public",
+          "\"public\".\"post_view_readers\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"post_view_readers_postId_fkey\" on \"post_view_readers\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"post_view_readers_postId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"post_view_readers\"\nADD CONSTRAINT \"post_view_readers_postId_fkey\"\nFOREIGN KEY (\"postId\")\nREFERENCES \"public\".\"posts\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"post_view_readers_postId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "post_view_readers_postId_fkey",
+          "public",
+          "\"public\".\"post_view_readers\"",
+          "f",
+          "[\"postId\"]",
+          "\"public\".\"posts\"",
+          "[\"id\"]",
+          "c",
+          "a"
+        ]
+      }
+    ]
+  }
+]
