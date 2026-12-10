@@ -13,12 +13,14 @@ export interface RateLimitResult {
   remaining: number;
   resetAt: number;
   retryAfterSeconds: number;
+  unavailable?: true;
 }
 
 export interface RateLimitOptions {
   // Logical bucket, e.g. "api", "search", "upload". Combined with the
   // identifier into the Redis key.
   bucket: string;
+  failClosed?: boolean;
   // Unique caller identity (hashed ip, user id, ...).
   identifier: string;
   // Maximum hits inside the window.
@@ -51,7 +53,15 @@ export async function consumeRateLimit(
     pipeline.incr(key);
     pipeline.expire(key, windowSeconds + 1);
     const results = await pipeline.exec();
-    const count = Number(results?.[0]?.[1] ?? 0);
+    const count = results?.[0]?.[1];
+    if (
+      typeof count !== "number" ||
+      results?.[0]?.[0] ||
+      results?.[1]?.[0] ||
+      results?.[1]?.[1] !== 1
+    ) {
+      throw new Error("Redis did not record the rate-limit window");
+    }
 
     return {
       allowed: count <= limit,
@@ -62,13 +72,16 @@ export async function consumeRateLimit(
   } catch (error) {
     logger.error(
       { bucket, error },
-      "rate-limit redis unavailable, failing open"
+      options.failClosed
+        ? "rate-limit redis unavailable, rejecting request"
+        : "rate-limit redis unavailable, failing open"
     );
     return {
-      allowed: true,
-      remaining: limit,
+      allowed: !options.failClosed,
+      remaining: options.failClosed ? 0 : limit,
       resetAt,
-      retryAfterSeconds: 0,
+      retryAfterSeconds: options.failClosed ? 1 : 0,
+      unavailable: true,
     };
   }
 }

@@ -322,17 +322,12 @@ export default function HomeFeed({
     retry: () => fetchNextPage({ cancelRefetch: false }),
     updatedAt: dataUpdatedAt,
   });
-  const globalPosts = useMemo(
-    () =>
-      flattenUniquePosts(
-        data?.pages ??
-          (canUseGuestBootstrap && initialGuestPosts
-            ? [{ nextCursor: null, posts: initialGuestPosts }]
-            : undefined),
-        excludePostId
-      ),
-    [data?.pages, excludePostId, canUseGuestBootstrap, initialGuestPosts]
-  );
+  const globalPosts = useMemo(() => {
+    const posts = flattenUniquePosts(data?.pages, excludePostId);
+    return posts.length || !canUseGuestBootstrap
+      ? posts
+      : (initialGuestPosts ?? []);
+  }, [data?.pages, excludePostId, canUseGuestBootstrap, initialGuestPosts]);
   // A post can sit in the community query and the global query's window at the
   // same time; the community copy already leads, so drop the duplicate.
   const { communityPosts: leadPosts, globalPosts: visibleGlobalPosts } =
@@ -348,6 +343,58 @@ export default function HomeFeed({
     () => new Set(leadPosts.map((post) => post.id)),
     [leadPosts]
   );
+  const useArchive =
+    source === "all" &&
+    allowExternal &&
+    !excludePostId &&
+    network.ready &&
+    (external.sourceDeferred || external.isError) &&
+    (globalStatus === "error" ||
+      (globalStatus === "success" && !globalHasNextPage));
+  const archiveKey = [
+    "home-asm-archive",
+    feedKey,
+    user?.id ?? "guest",
+    network.scope,
+  ];
+  const archive = useInfiniteQuery({
+    enabled: useArchive,
+    getNextPageParam: (page: PostsPage) => page.nextCursor,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      readFeedPage<PostsPage>(
+        (cursor) =>
+          kyInstance.get("/api/posts/latest", {
+            retry: 0,
+            searchParams: {
+              archive: "1",
+              ...(cursor ? { cursor } : {}),
+            },
+            signal,
+            throwHttpErrors: false,
+          }),
+        pageParam,
+        new Set()
+      ),
+    queryKey: archiveKey,
+    ...HOME_FEED_QUERY_BEHAVIOR,
+  });
+  const archivePosts = useMemo(() => {
+    if (source !== "all" || !allowExternal || excludePostId) {
+      return [];
+    }
+    const visible = new Set(visibleGlobalPosts.map((post) => post.id));
+    return flattenUniquePosts(archive.data?.pages, excludePostId).filter(
+      (post) => !visible.has(post.id) && (!isTrending || isTrendingPost(post))
+    );
+  }, [
+    allowExternal,
+    archive.data?.pages,
+    excludePostId,
+    isTrending,
+    source,
+    visibleGlobalPosts,
+  ]);
 
   // The first global fetch after the community segment finishes; counted as a
   // pending page so the end-of-feed marker does not flash before it lands.
@@ -361,7 +408,8 @@ export default function HomeFeed({
       (communityStillLeading ||
         globalInitialLoading ||
         Boolean(globalHasNextPage))) ||
-    (allowExternal && source !== "asm" && Boolean(external.hasNextPage));
+    (allowExternal && source !== "asm" && Boolean(external.hasNextPage)) ||
+    (useArchive && Boolean(archive.hasNextPage));
 
   const feedRootRef = useRef<HTMLDivElement>(null);
 
@@ -464,9 +512,18 @@ export default function HomeFeed({
       ) {
         fetchNextPage({ cancelRefetch: false });
       }
+      if (
+        useArchive &&
+        archive.hasNextPage &&
+        !archive.isFetching &&
+        (!archive.isError || retry)
+      ) {
+        void archive.fetchNextPage({ cancelRefetch: false });
+      }
     },
     [
       allowExternal,
+      archive,
       source,
       external,
       globalStatus,
@@ -477,6 +534,7 @@ export default function HomeFeed({
       hasCommunityLead,
       isFetching,
       isFetchingNextCommunityPage,
+      useArchive,
     ]
   );
 
@@ -499,6 +557,13 @@ export default function HomeFeed({
     Boolean(communitySlug) && communityStatus === "pending";
   const communityFailed = Boolean(communitySlug) && communityStatus === "error";
   const retryFailedSources = useCallback(() => {
+    if (useArchive && archive.isError) {
+      if (archive.isFetchNextPageError && archive.hasNextPage) {
+        void archive.fetchNextPage({ cancelRefetch: false });
+      } else {
+        void archive.refetch();
+      }
+    }
     if (communityFailed) {
       if (communityHasNextPage) {
         void fetchNextCommunityPage({ cancelRefetch: false });
@@ -522,6 +587,7 @@ export default function HomeFeed({
     }
   }, [
     allowExternal,
+    archive,
     includeBluesky,
     source,
     communityFailed,
@@ -534,18 +600,25 @@ export default function HomeFeed({
     queryClient,
     queryKey,
     refetchCommunity,
+    useArchive,
   ]);
   const showCommunitySection = hasCommunityLead && !communityFailed;
   const hasAnyPosts =
     showCommunitySection ||
+    archivePosts.length > 0 ||
     (source !== "bluesky" && visibleGlobalPosts.length > 0) ||
     (allowExternal && source !== "asm" && externalPosts.length > 0);
   const sourceFailed =
+    (useArchive && archive.isError) ||
     (source !== "bluesky" && (communityFailed || globalStatus === "error")) ||
     (allowExternal && includeBluesky && external.isError);
 
   const waitingForBluesky =
-    allowExternal && includeBluesky && !hasAnyPosts && external.sourceDeferred;
+    allowExternal &&
+    includeBluesky &&
+    !hasAnyPosts &&
+    external.sourceDeferred &&
+    !(useArchive && archive.isError);
   const availability = feedAvailability({
     count: hasAnyPosts ? 1 : 0,
     externalEnabled: allowExternal && includeBluesky,
@@ -555,8 +628,14 @@ export default function HomeFeed({
       waitingForBluesky ||
       (external.isFetching && !external.isFetchingNextPage),
     nativeEnabled: source !== "bluesky",
-    nativeError: communityFailed || globalStatus === "error",
-    nativeLoading: communityPending || globalStatus === "pending",
+    nativeError:
+      communityFailed ||
+      globalStatus === "error" ||
+      (useArchive && archive.isError),
+    nativeLoading:
+      communityPending ||
+      globalStatus === "pending" ||
+      (useArchive && archive.isPending),
   });
   const headNotice = useSeamlessFeedHead<PresentedPost>({
     count:
@@ -646,6 +725,7 @@ export default function HomeFeed({
           <div className="flex justify-center p-4">
             <Button
               onClick={() => {
+                retryFailedSources();
                 void external.refetch();
               }}
               variant="premium"
@@ -717,6 +797,7 @@ export default function HomeFeed({
   const isFetchingNextPage =
     isFetchingNextCommunityPage ||
     isFetchingNextGlobalPage ||
+    (useArchive && archive.isFetchingNextPage) ||
     (allowExternal && includeBluesky && external.isFetchingNextPage);
   const sourceFetching =
     (source !== "bluesky" && (isFetching || isFetchingCommunity)) ||
@@ -761,6 +842,9 @@ export default function HomeFeed({
             : 0,
           allowExternal && includeBluesky && external.hasNextPage
             ? feedContinuationDelay(external.data?.pages, (page) => page.items)
+            : 0,
+          useArchive && archive.hasNextPage
+            ? feedContinuationDelay(archive.data?.pages, (page) => page.posts)
             : 0
         )}
         onBottomReached={handleBottomReached}
@@ -809,6 +893,17 @@ export default function HomeFeed({
             sortBy={isTrending || isPersonalized ? "server" : "newest"}
           />
         ) : null}
+        {archivePosts.length > 0 ? (
+          <FeedView
+            cacheKey={archiveKey}
+            observeCache={false}
+            posts={archivePosts}
+            showEmpty={false}
+            sortBy="newest"
+            source="asm"
+            trending={isTrending}
+          />
+        ) : null}
         {initialSourceLoading && !hasGuestBootstrap ? (
           <LoadMoreSkeleton
             count={1}
@@ -818,20 +913,18 @@ export default function HomeFeed({
         {isFetchingNextPage && !initialSourceLoading ? (
           <LoadMoreSkeleton count={4} source={nextSkeletonSource} />
         ) : null}
-        {sourceFailed && !sourceFetching ? (
+        {sourceFailed &&
+        !sourceFetching &&
+        (communityFailed ||
+          (useArchive && archive.isError) ||
+          (globalStatus === "error" && archivePosts.length === 0) ||
+          (external.isError && externalPosts.length > 0) ||
+          source === "bluesky") ? (
           <FeedErrorState
             compact
             message="Some posts couldn’t load. Your loaded posts are still here—please try again."
             onRetry={retryFailedSources}
           />
-        ) : null}
-        {external.sourceDeferred &&
-        hasAnyPosts &&
-        !sourceFailed &&
-        !sourceFetching ? (
-          <output className="text-muted-foreground block px-4 py-3 text-sm">
-            Bluesky is temporarily unavailable. ASM posts are still available.
-          </output>
         ) : null}
         {!isFetchingNextPage && !initialSourceLoading
           ? manualContinuation

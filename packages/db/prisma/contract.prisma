@@ -132,6 +132,10 @@ namespace public {
     aura                                   Int                    @default(0)
     viewCount                              Int                    @default(0)
     lastAwardedViewCount                   Int                    @default(0)
+    eligibleViewCount                      Int                    @default(0)
+    reviewedEligibleViewCount              Int                    @default(0)
+    rankedViewCount                        Int                    @default(0)
+    viewAuraHoldReason                     String?
     lastAwardedShareCount                  Int                    @default(0)
     trendingScore                          Float                  @default(0)
     isGust                                 Boolean                @default(false)
@@ -157,6 +161,7 @@ namespace public {
     notifications                          Notifications[]
     postMedias                             PostMedia[]
     postVisits                             PostVisits[]
+    viewReaders                            PostViewReaders[]
     recommendationEvents                   RecommendationEvents[]
     shareStats                             ShareStats[]
     votes                                  Votes[]
@@ -443,6 +448,7 @@ namespace public {
     passkeys                          Passkey[]
     passwordResetTokens               PasswordResetTokens[]
     postVisits                        PostVisits[]
+    postViewReaders                   PostViewReaders[]
     posts                             Posts[]
     pushSubscriptions                 PushSubscriptions[]
     recommendationEvents              RecommendationEvents[]
@@ -523,6 +529,9 @@ END)
     userId       String
     issuerId     String
     amount       Int
+    eligibleViews Int?
+    reversesAuraLogId String?
+    moderationReason String?
     _type        pg.enum(AuraType) @map("type")
     postId       String?
     commentId    String?
@@ -1598,6 +1607,40 @@ END)
     @@unique([userId, postId], map: "post_visits_userId_postId_key")
     @@index([userId, visitedAt], map: "post_visits_userId_visitedAt_idx")
     @@map("post_visits")
+  }
+
+  model PostViewReaders {
+    postId          String
+    userId          String
+    firstViewedAt   TimestampTemporal(3) @default(now())
+    lastViewedAt    TimestampTemporal(3)
+    eligibleAt      TimestampTemporal(3)?
+    post            Posts @relation(fields: [postId], references: [id], onDelete: Cascade, index: false)
+    user            Users @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@id([postId, userId])
+    @@index([postId, firstViewedAt])
+    @@map("post_view_readers")
+  }
+
+  model ViewAbuseConfirmations {
+    userId      String
+    moderatorId String
+    postId      String
+    evidence    String
+    createdAt   TimestampTemporal(3) @default(now())
+
+    @@id([userId, moderatorId, postId])
+    @@map("view_abuse_confirmations")
+  }
+
+  model ViewAuraReversals {
+    awardId     String @id
+    moderatorId String
+    reversalId String
+    createdAt TimestampTemporal(3) @default(now())
+
+    @@map("view_aura_reversals")
   }
 
   model PushSubscriptions {

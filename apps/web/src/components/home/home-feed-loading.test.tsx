@@ -185,3 +185,55 @@ test("completion appears only after both mixed-feed sources finish", () => {
   expect(html).not.toContain('aria-label="Loading feed"');
   client.clear();
 });
+
+test("a deferred mixed feed renders older ASM content without a source banner", () => {
+  const client = new QueryClient();
+  const native = {
+    ...externalPostView(source),
+    createdAt: new Date("2026-01-01"),
+    external: undefined,
+    id: "older-native",
+  };
+  client.setQueryData(
+    ["post-feed", "latest", "guest", networkScope, "en", "focused"],
+    { pageParams: [null], pages: [{ nextCursor: null, posts: [] }] }
+  );
+  client.setQueryData(["home-asm-archive", "latest", "guest", networkScope], {
+    pageParams: [null],
+    pages: [{ nextCursor: null, posts: [native] }],
+  });
+  client.setQueryData(
+    [
+      "bluesky-discovery",
+      "latest",
+      "guest",
+      "en",
+      networkScope,
+      "all",
+      "progressive-v9",
+      "home",
+      "mixed",
+    ],
+    {
+      pageParams: [{ cursor: null, level: 0, pages: 0, topicPage: 0 }],
+      pages: [
+        {
+          cursor: null,
+          items: [],
+          sourceStatus: {
+            reason: "upstream_unavailable",
+            retryAt: Date.now() + 3000,
+          },
+        },
+      ],
+    }
+  );
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <HomeFeed variant="latest" />
+    </QueryClientProvider>
+  );
+  expect(html).toContain('data-post-id="older-native"');
+  expect(html).not.toContain("Bluesky is temporarily unavailable");
+  client.clear();
+});

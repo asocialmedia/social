@@ -690,7 +690,7 @@ export const VideoPreview = ({
             isVideoActive ? "opacity-0" : "opacity-100"
           )}
           fill
-          loading="eager"
+          loading={media.id.startsWith("https://") ? "lazy" : "eager"}
           onError={handlePosterError}
           onLoad={(event) => {
             if (

@@ -397,7 +397,7 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
               request,
               String(set.headers["x-request-id"]),
               options.logger,
-              () => {
+              async () => {
                 if (!options.discover) {
                   throw new ProtocolError(
                     "unavailable",
@@ -408,14 +408,28 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
                   new URL(request.url).searchParams.get("explicit") === "1"
                     ? (options.explicitDiscover ?? options.discover)
                     : options.discover;
-                return discover(
-                  query.mode ?? "latest",
-                  query.cursor,
-                  query.locale,
-                  query.topic,
-                  query.content,
-                  ...(query.inventory === "1" ? ([true] as const) : [])
-                );
+                try {
+                  return await discover(
+                    query.mode ?? "latest",
+                    query.cursor,
+                    query.locale,
+                    query.topic,
+                    query.content,
+                    ...(query.inventory === "1" ? ([true] as const) : [])
+                  );
+                } catch (error) {
+                  if (
+                    error instanceof Error &&
+                    error.message === "Command timed out"
+                  ) {
+                    throw new ProtocolError(
+                      "unavailable",
+                      "Discovery storage is temporarily unavailable",
+                      2
+                    );
+                  }
+                  throw error;
+                }
               }
             )
         )

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { once } from "node:events";
+import { createServer } from "node:net";
 
-import { parseResponse } from "./clamav";
+import { ClamAvUnavailableError, parseResponse, scanStream } from "./clamav";
 
 describe("clamd response parsing", () => {
   test("clean verdicts", () => {
@@ -18,4 +20,42 @@ describe("clamd response parsing", () => {
     expect(() => parseResponse("UNKNOWN PROTOCOL STATE\0")).toThrow();
     expect(() => parseResponse("\0")).toThrow();
   });
+});
+
+test("bounds a scan when the input stream stalls without a verdict", async () => {
+  const server = createServer();
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected a TCP address.");
+  }
+  const input = new ReadableStream<Uint8Array>({});
+  try {
+    await expect(
+      scanStream(input, 100, { host: "127.0.0.1", port: address.port })
+    ).rejects.toThrow("clamd INSTREAM exchange exceeded");
+    expect(input.locked).toBe(false);
+  } finally {
+    server.close();
+  }
+});
+
+test("an empty daemon reply is retryable and cannot pass a scan", async () => {
+  const server = createServer((socket) => socket.end());
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected a TCP address.");
+  }
+  try {
+    const input = new Response("scan fixture").body;
+    if (!input) {
+      throw new Error("Expected a readable body.");
+    }
+    await expect(
+      scanStream(input, 2000, { host: "127.0.0.1", port: address.port })
+    ).rejects.toBeInstanceOf(ClamAvUnavailableError);
+  } finally {
+    server.close();
+  }
 });

@@ -1340,12 +1340,9 @@ export async function claimOnce(
   }
 }
 
-// View deduplication windows: both anonymous clients (hashed IP) and signed-in
-// users (userId) deduplicate per post for 15 minutes. Repeat views after the
-// window reflect genuine return engagement, while short-interval refresh loops
-// or scripted pings are deduplicated atomically.
+// A signed-in reader can contribute one view per post within a rolling day.
 const ANON_VIEW_DEDUP_TTL_SECONDS = 900;
-const USER_VIEW_DEDUP_TTL_SECONDS = 900;
+const USER_VIEW_DEDUP_TTL_SECONDS = 86_400;
 
 // Atomically claims the dedupe key and increments the counter in one script so
 // a duplicate claim can never race an increment (no double-count window).
@@ -1406,9 +1403,6 @@ export const postViewsCache = {
     viewer?: { userId?: string; viewerHash?: string }
   ): Promise<number> {
     try {
-      // Deduplicate views: signed-in viewers dedupe per user+post; anonymous
-      // viewers dedupe per hashed IP+post (15 minutes). Both fail open, so
-      // genuine views are never lost to an infrastructure hiccup.
       let dedupeKey = "";
       let ttlSeconds = ANON_VIEW_DEDUP_TTL_SECONDS;
       if (viewer?.userId) {
