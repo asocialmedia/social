@@ -341,6 +341,24 @@ jobs:
           DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
         run: bash scripts/ci/deploy-classifier.sh
 
+      - name: Deploy old-primary worker
+        if: ${{ always() && (matrix.app == 'protocols' || matrix.app == 'classifier') && steps.build_image.outcome == 'success' }}
+        env:
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.app == 'protocols' && 'DOKPLOY_OLD_PRIMARY_PROTOCOLS_APP_ID' || 'DOKPLOY_OLD_PRIMARY_CLASSIFIER_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
+        run: |
+          if [ -z "$DOKPLOY_APP_ID" ]; then
+            echo "Old-primary worker is not configured"
+            exit 0
+          fi
+          if [ "${{ matrix.app }}" = "protocols" ]; then
+            bash scripts/ci/deploy-protocols-region.sh
+          else
+            bash scripts/ci/deploy-classifier.sh
+          fi
+
       - name: Trigger worker deployment via API
         if: success() && matrix.app == 'auth'
         env:

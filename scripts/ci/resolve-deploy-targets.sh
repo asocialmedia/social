@@ -12,12 +12,15 @@ if [ "${1:-}" = "--site" ]; then
   app="${2:?app name is required}"
   region="${3:-primary}"
   site="DOKPLOY"
+  app_site=""
   if [ "${region}" = "us-east" ]; then
     site="DOKPLOY_US_EAST"
+  elif [ "${region}" = "old-primary" ]; then
+    app_site="DOKPLOY_OLD_PRIMARY"
   elif [ "${DOKPLOY_LINODE_ENABLED:-}" = "true" ] && { [ "${app}" = "web" ] || [ "${app}" = "protocols" ]; }; then
     site="DOKPLOY_LINODE"
   fi
-  printf 'prefix=%s\n' "${site}" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+  printf 'prefix=%s\napp_prefix=%s\n' "${site}" "${app_site:-${site}}" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
   exit 0
 fi
 

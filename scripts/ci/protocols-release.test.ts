@@ -93,5 +93,16 @@ test.each([
       ["--site", app, region]
     );
     expect(outputs.prefix).toBe(site);
+    expect(outputs.app_prefix).toBe(site);
   }
 );
+
+test("old-primary uses the original Dokploy instance with its worker app ID", async () => {
+  const outputs = await runMetadataScript(
+    "scripts/ci/resolve-deploy-targets.sh",
+    { DOKPLOY_LINODE_ENABLED: "true" },
+    ["--site", "protocols", "old-primary"]
+  );
+  expect(outputs.prefix).toBe("DOKPLOY");
+  expect(outputs.app_prefix).toBe("DOKPLOY_OLD_PRIMARY");
+});
