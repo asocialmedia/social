@@ -51,13 +51,9 @@ function flattenObject(obj: Record<string, unknown>): OtlpAttribute[] {
     .map(([key, value]) => ({ key, value: toAttributeValue(value) }));
 }
 
-function toOtlpLogRecord(line: Record<string, unknown>, serviceName: string) {
+function toOtlpLogRecord(line: Record<string, unknown>) {
   const level = String(line.level ?? 30);
   const severity = LEVELS[level] ?? { severityNumber: 9, severityText: "INFO" };
-  const recordService =
-    typeof line.service === "string" && line.service.length > 0
-      ? line.service
-      : serviceName;
   const attributes: OtlpAttribute[] = [];
 
   for (const [key, value] of Object.entries(line)) {
@@ -79,11 +75,6 @@ function toOtlpLogRecord(line: Record<string, unknown>, serviceName: string) {
   return {
     attributes,
     body: { stringValue: String(line.msg ?? "") },
-    resource: {
-      attributes: [
-        { key: "service.name", value: { stringValue: recordService } },
-      ],
-    },
     severityNumber: severity.severityNumber,
     severityText: severity.severityText,
     timeUnixNano: toNanoSeconds(String(line.time ?? Date.now())),
@@ -111,24 +102,26 @@ export function createOtlpLogDestination(
     if (queue.length === 0) {
       return;
     }
-    const records = queue.splice(0);
+    const recordsByService = new Map<
+      string,
+      ReturnType<typeof toOtlpLogRecord>[]
+    >();
+    for (const record of queue.splice(0)) {
+      const name =
+        typeof record.service === "string" && record.service.length > 0
+          ? record.service
+          : serviceName;
+      const records = recordsByService.get(name) ?? [];
+      records.push(toOtlpLogRecord(record));
+      recordsByService.set(name, records);
+    }
     const payload = {
-      resourceLogs: [
-        {
-          resource: {
-            attributes: [
-              { key: "service.name", value: { stringValue: serviceName } },
-            ],
-          },
-          scopeLogs: [
-            {
-              logRecords: records.map((record) =>
-                toOtlpLogRecord(record, serviceName)
-              ),
-            },
-          ],
+      resourceLogs: Array.from(recordsByService, ([name, logRecords]) => ({
+        resource: {
+          attributes: [{ key: "service.name", value: { stringValue: name } }],
         },
-      ],
+        scopeLogs: [{ logRecords }],
+      })),
     };
 
     try {

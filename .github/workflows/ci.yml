@@ -223,8 +223,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.determine-build-matrix.outputs.matrix) }}
-    env:
-      DOKPLOY_SITE: ${{ vars.DOKPLOY_LINODE_ENABLED == 'true' && (matrix.app == 'web' || matrix.app == 'protocols') && 'DOKPLOY_LINODE' || 'DOKPLOY' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -290,15 +288,21 @@ jobs:
             ${{ matrix.app == 'web' && 'NEXT_PUBLIC_AUTH_URL=https://auth.asocialmedia.cc' || '' }}
             ${{ matrix.app == 'web' && 'NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAEuKQSsPABv2HAdA' || '' }}
 
+      - name: Select Dokploy instance
+        id: dokploy-site
+        env:
+          DOKPLOY_LINODE_ENABLED: ${{ vars.DOKPLOY_LINODE_ENABLED }}
+        run: bash scripts/ci/resolve-deploy-targets.sh --site "${{ matrix.app }}"
+
       - name: Resolve deploy targets
         id: deploy-targets
         env:
-          DOKPLOY_API_URL: ${{ secrets[format('{0}_API_URL', env.DOKPLOY_SITE)] }}
-          DOKPLOY_API_TOKEN: ${{ secrets[format('{0}_API_TOKEN', env.DOKPLOY_SITE)] }}
-          DOKPLOY_WEB_APP_ID: ${{ secrets[format('{0}_WEB_APP_ID', env.DOKPLOY_SITE)] }}
+          DOKPLOY_API_URL: ${{ secrets[format('{0}_API_URL', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_API_TOKEN: ${{ secrets[format('{0}_API_TOKEN', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_WEB_APP_ID: ${{ secrets[format('{0}_WEB_APP_ID', steps.dokploy-site.outputs.prefix)] }}
           DOKPLOY_AUTH_APP_ID: ${{ secrets.DOKPLOY_AUTH_APP_ID }}
           DOKPLOY_MEDIA_APP_ID: ${{ secrets.DOKPLOY_MEDIA_APP_ID }}
-          DOKPLOY_PROTOCOLS_APP_ID: ${{ secrets[format('{0}_PROTOCOLS_APP_ID', env.DOKPLOY_SITE)] }}
+          DOKPLOY_PROTOCOLS_APP_ID: ${{ secrets[format('{0}_PROTOCOLS_APP_ID', steps.dokploy-site.outputs.prefix)] }}
           WEB_HEALTH_URL: ${{ secrets.WEB_HEALTH_URL }}
           AUTH_HEALTH_URL: ${{ secrets.AUTH_HEALTH_URL }}
           MEDIA_HEALTH_URL: ${{ secrets.MEDIA_HEALTH_URL }}
@@ -308,8 +312,8 @@ jobs:
       - name: Trigger Dokploy deployment via API
         if: success() && (matrix.app == 'protocols' || steps.deploy-targets.outputs.deploy_enabled == 'true')
         env:
-          DOKPLOY_API_URL: ${{ secrets[format('{0}_API_URL', env.DOKPLOY_SITE)] }}
-          DOKPLOY_API_TOKEN: ${{ secrets[format('{0}_API_TOKEN', env.DOKPLOY_SITE)] }}
+          DOKPLOY_API_URL: ${{ secrets[format('{0}_API_URL', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_API_TOKEN: ${{ secrets[format('{0}_API_TOKEN', steps.dokploy-site.outputs.prefix)] }}
           DOKPLOY_APP_ID: ${{ steps.deploy-targets.outputs.app_id }}
           DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
         run: |

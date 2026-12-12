@@ -51,26 +51,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - region: primary
-            api_url_secret: DOKPLOY_API_URL
-            api_token_secret: DOKPLOY_API_TOKEN
-            app_id_secret: DOKPLOY_PROTOCOLS_APP_ID
-          - region: us-east
-            api_url_secret: DOKPLOY_US_EAST_API_URL
-            api_token_secret: DOKPLOY_US_EAST_API_TOKEN
-            app_id_secret: DOKPLOY_US_EAST_PROTOCOLS_APP_ID
+        region: [primary, us-east]
     steps:
       - name: Checkout repository
         if: inputs.region == 'all' || inputs.region == matrix.region
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
+      - name: Select Dokploy instance
+        id: dokploy-site
+        if: inputs.region == 'all' || inputs.region == matrix.region
+        env:
+          DOKPLOY_LINODE_ENABLED: ${{ vars.DOKPLOY_LINODE_ENABLED }}
+        run: bash scripts/ci/resolve-deploy-targets.sh --site protocols "${{ matrix.region }}"
+
       - name: Deploy selected region
         if: inputs.region == 'all' || inputs.region == matrix.region
         env:
-          DOKPLOY_API_URL: ${{ secrets[matrix.region == 'primary' && vars.DOKPLOY_LINODE_ENABLED == 'true' && 'DOKPLOY_LINODE_API_URL' || matrix.api_url_secret] }}
-          DOKPLOY_API_TOKEN: ${{ secrets[matrix.region == 'primary' && vars.DOKPLOY_LINODE_ENABLED == 'true' && 'DOKPLOY_LINODE_API_TOKEN' || matrix.api_token_secret] }}
-          DOKPLOY_APP_ID: ${{ secrets[matrix.region == 'primary' && vars.DOKPLOY_LINODE_ENABLED == 'true' && 'DOKPLOY_LINODE_PROTOCOLS_APP_ID' || matrix.app_id_secret] }}
+          DOKPLOY_API_URL: ${{ secrets[format('{0}_API_URL', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_API_TOKEN: ${{ secrets[format('{0}_API_TOKEN', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_APP_ID: ${{ secrets[format('{0}_PROTOCOLS_APP_ID', steps.dokploy-site.outputs.prefix)] }}
           DOKPLOY_DOCKER_IMAGE: ${{ needs.resolve.outputs.docker_image }}
           CHECK_ONLY: ${{ inputs.check_only }}
         run: |

@@ -259,8 +259,9 @@ test("a disappeared remote consumer has its unfinished batch reclaimed locally",
   const scope = `protocol-hydration-recovery-${crypto.randomUUID()}`;
   const claimed = Promise.withResolvers<undefined>();
   const blocked = Promise.withResolvers<number>();
+  const nodes = ["remote"];
   const primary = createIngestionQueue({
-    allowedNodes: ["remote"],
+    allowedNodes: nodes,
     coordinator: true,
     hydrate: () => Promise.resolve(1),
     lockDuration: 1000,
@@ -288,7 +289,6 @@ test("a disappeared remote consumer has its unfinished batch reclaimed locally",
   try {
     await primary.worker.waitUntilReady();
     await primary.refresh();
-    await primary.worker.pause();
     await remote.refresh();
     expect(remote.status().permitted).toBe(true);
     expect(await primary.enqueue([id], Date.now())).toBe(true);
@@ -302,7 +302,8 @@ test("a disappeared remote consumer has its unfinished batch reclaimed locally",
     const draining = remote.refresh();
     await Bun.sleep(25);
     await remote.close();
-    await primary.worker.resume();
+    nodes.splice(0);
+    await primary.refresh();
     await until(() => primary.status().completed === 1);
     expect(primary.status().completed).toBe(1);
     blocked.resolve(0);
