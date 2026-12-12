@@ -156,22 +156,23 @@ test("shared ingestion batches run remotely and node removal returns work to the
   try {
     await primary.worker.waitUntilReady();
     await primary.refresh();
-    await primary.worker.pause();
     await remote.refresh();
+    expect(primary.status().permitted).toBe(false);
     expect(remote.status().permitted).toBe(true);
     expect(await primary.enqueue([id], Date.now())).toBe(true);
     await until(() => remote.status().completed === 1);
     nodes.splice(0);
     await primary.refresh();
     await remote.refresh();
+    expect(primary.status().permitted).toBe(true);
     expect(remote.status().permitted).toBe(false);
     expect(await primary.enqueue([id], Date.now())).toBe(true);
     await until(() => primary.status().completed === 1);
     expect(remote.status().completed).toBe(1);
     nodes.push("remote");
     await primary.refresh();
-    await primary.worker.pause();
     await remote.refresh();
+    expect(primary.status().permitted).toBe(false);
     expect(remote.status().permitted).toBe(true);
     expect(await primary.enqueue([id], Date.now())).toBe(true);
     await until(() => remote.status().completed === 2);

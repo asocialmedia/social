@@ -89,7 +89,7 @@
     },
     "apps/media-processing": {
       "name": "@asm/media-processing",
-      "version": "1.1.49",
+      "version": "1.1.50",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/db": "workspace:*",
@@ -209,7 +209,7 @@
     },
     "apps/protocols": {
       "name": "@asm/protocols-app",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "dependencies": {
         "@asm/logger": "workspace:*",
         "@asm/protocols": "workspace:*",
@@ -414,7 +414,7 @@
     },
     "packages/logger": {
       "name": "@asm/logger",
-      "version": "1.0.26",
+      "version": "1.0.27",
       "dependencies": {
         "@opentelemetry/api": "^1.9.1",
         "@opentelemetry/api-logs": "^0.221.0",
@@ -493,7 +493,7 @@
     },
     "packages/protocols": {
       "name": "@asm/protocols",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "dependencies": {
         "@atproto/lex": "0.3.14",
         "@atproto/syntax": "^0.7.7",

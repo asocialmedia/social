@@ -141,7 +141,7 @@ if (import.meta.main) {
         throw error;
       }
     },
-    { concurrency: 2, connection: bullConnection(), lockDuration: 120_000 }
+    { concurrency: 4, connection: bullConnection(), lockDuration: 120_000 }
   );
   externalSafetyWorker.on("error", (error) =>
     mediaLogger.warn(
@@ -174,7 +174,7 @@ if (import.meta.main) {
   };
   const safetyWarmupTimer = setInterval(() => {
     void warmSafety();
-  }, 10_000);
+  }, 30_000);
   safetyWarmupTimer.unref();
   void warmSafety();
 

@@ -54,6 +54,10 @@ function flattenObject(obj: Record<string, unknown>): OtlpAttribute[] {
 function toOtlpLogRecord(line: Record<string, unknown>, serviceName: string) {
   const level = String(line.level ?? 30);
   const severity = LEVELS[level] ?? { severityNumber: 9, severityText: "INFO" };
+  const recordService =
+    typeof line.service === "string" && line.service.length > 0
+      ? line.service
+      : serviceName;
   const attributes: OtlpAttribute[] = [];
 
   for (const [key, value] of Object.entries(line)) {
@@ -77,7 +81,7 @@ function toOtlpLogRecord(line: Record<string, unknown>, serviceName: string) {
     body: { stringValue: String(line.msg ?? "") },
     resource: {
       attributes: [
-        { key: "service.name", value: { stringValue: serviceName } },
+        { key: "service.name", value: { stringValue: recordService } },
       ],
     },
     severityNumber: severity.severityNumber,

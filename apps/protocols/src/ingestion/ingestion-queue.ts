@@ -119,7 +119,7 @@ export function createIngestionQueue(options: {
   const name = options.scope ?? queueName;
   const controlKey = options.scope ? `${name}:workers` : nodesKey;
   let stopped = false;
-  let permitted = options.coordinator;
+  let permitted = options.coordinator && options.allowedNodes === undefined;
   let started = false;
   let completed = 0;
   let failed = 0;
@@ -315,16 +315,15 @@ export function createIngestionQueue(options: {
         return;
       }
       if (options.coordinator) {
-        await options.redis.set(
-          controlKey,
-          JSON.stringify(
-            typeof options.allowedNodes === "function"
-              ? options.allowedNodes()
-              : (options.allowedNodes ?? [])
-          ),
-          "EX",
-          30
-        );
+        const ids =
+          typeof options.allowedNodes === "function"
+            ? options.allowedNodes()
+            : (options.allowedNodes ?? []);
+        await options.redis.set(controlKey, JSON.stringify(ids), "EX", 30);
+        permitted =
+          options.allowedNodes === undefined ||
+          ids.includes(options.node) ||
+          ids.length === 0;
       } else {
         const raw = await options.redis.get(controlKey);
         const ids: unknown = raw ? JSON.parse(raw) : [];

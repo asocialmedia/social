@@ -27,6 +27,19 @@ describe("otel-config", () => {
     expect(config.enabled).toBe(false);
   });
 
+  test("disables telemetry when OTEL_SDK_DISABLED or OPENOBSERVE_ENABLED=false", () => {
+    expect(
+      readOtelConfig({ NODE_ENV: "production", OTEL_SDK_DISABLED: "true" })
+        .enabled
+    ).toBe(false);
+    expect(
+      readOtelConfig({
+        NODE_ENV: "production",
+        OPENOBSERVE_ENABLED: "false",
+      }).enabled
+    ).toBe(false);
+  });
+
   test("parses OTEL_EXPORTER_OTLP_HEADERS", () => {
     const config = readOtelConfig({
       NODE_ENV: "production",
