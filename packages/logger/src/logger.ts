@@ -1,3 +1,5 @@
+import type { Writable } from "node:stream";
+
 import { trace } from "@opentelemetry/api";
 import pino from "pino";
 import pretty from "pino-pretty";
@@ -5,6 +7,7 @@ import pretty from "pino-pretty";
 import {
   buildOpenObserveAuth,
   getOtlpEndpoints,
+  readOtelConfig,
   resolveLogStreamName,
 } from "./otel-config";
 import { createOtlpLogDestination } from "./otlp-log-destination";
@@ -51,12 +54,57 @@ function bindTraceContext(): Record<string, unknown> {
   }
 }
 
+const sharedDestinationsKey = Symbol.for("@asm/logger/shared-destinations");
+const loggerGlobals = globalThis as typeof globalThis & {
+  [sharedDestinationsKey]?: {
+    otlp: Map<string, Writable>;
+    stdout?: pino.DestinationStream;
+  };
+};
+
+function getSharedDestinations() {
+  loggerGlobals[sharedDestinationsKey] ??= {
+    otlp: new Map<string, Writable>(),
+  };
+  return loggerGlobals[sharedDestinationsKey];
+}
+
+function getSharedOtlpDestination(options: {
+  endpoint: string;
+  headers: Record<string, string>;
+  serviceName?: string;
+}): Writable {
+  const shared = getSharedDestinations();
+  const sortedHeaders = Object.keys(options.headers)
+    .toSorted()
+    .map((key) => [key, options.headers[key]]);
+  const cacheKey = JSON.stringify([options.endpoint, sortedHeaders]);
+  let destination = shared.otlp.get(cacheKey);
+  if (!destination || destination.writableEnded || destination.destroyed) {
+    destination = createOtlpLogDestination({
+      batchSize: 100,
+      endpoint: options.endpoint,
+      flushIntervalMs: process.env.NODE_ENV === "production" ? 5000 : 2000,
+      headers: options.headers,
+      serviceName: options.serviceName,
+    });
+    shared.otlp.set(cacheKey, destination);
+  }
+  return destination;
+}
+
+function getSharedStdoutDestination(): pino.DestinationStream {
+  const shared = getSharedDestinations();
+  shared.stdout ??= pino.destination(1);
+  return shared.stdout;
+}
+
 function buildStreams(options: LoggerOptions): pino.DestinationStream[] {
   const streams: pino.DestinationStream[] = [];
 
   if (options.otlpEndpoint) {
     streams.push(
-      createOtlpLogDestination({
+      getSharedOtlpDestination({
         endpoint: options.otlpEndpoint,
         headers: options.otlpHeaders ?? {},
         serviceName: options.serviceName,
@@ -73,24 +121,38 @@ function buildStreams(options: LoggerOptions): pino.DestinationStream[] {
       })
     );
   } else {
-    streams.push(pino.destination(1));
+    streams.push(getSharedStdoutDestination());
   }
 
   return streams;
 }
 
 // Creates a pino logger. In production, logs are streamed to stdout as JSON
-// and optionally shipped to OpenObserve via an OTLP destination. In dev the
-// output is human-readable via pino-pretty.
+// and optionally shipped to OpenObserve via a shared OTLP destination. In dev
+// the output is human-readable via pino-pretty.
 export function createLogger(options: LoggerOptions = {}): Logger {
   const level = options.level ?? process.env.LOG_LEVEL ?? "info";
 
+  const disabled =
+    process.env.OTEL_SDK_DISABLED === "true" ||
+    process.env.OPENOBSERVE_ENABLED === "false";
+  const explicitEndpoint = Boolean(
+    process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT ??
+    process.env.OPENOBSERVE_LOGS_ENDPOINT ??
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT ??
+    process.env.OPENOBSERVE_ENDPOINT ??
+    process.env.ZO_ENDPOINT
+  );
+  const otelLogEnabled =
+    !disabled && (explicitEndpoint || readOtelConfig().enabled);
   const endpoints = getOtlpEndpoints();
   const endpoint =
     options.otlpEndpoint ??
-    process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT ??
-    process.env.OPENOBSERVE_LOGS_ENDPOINT ??
-    endpoints.logs;
+    (otelLogEnabled
+      ? (process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT ??
+        process.env.OPENOBSERVE_LOGS_ENDPOINT ??
+        endpoints.logs)
+      : undefined);
 
   const auth = buildOpenObserveAuth();
   // Route pino logs to the same OpenObserve stream the SDK exporters use so
@@ -133,5 +195,18 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   );
 }
 
-// Default logger instance for the auth service.
-export const logger = createLogger({ serviceName: "auth" });
+let defaultAuthLogger: Logger | undefined;
+
+// Default logger instance for the auth service, initialized lazily on first use
+// so importing @asm/logger never spawns unused OTLP batch timers.
+export const logger: Logger = new Proxy({} as Logger, {
+  get(_target, prop) {
+    defaultAuthLogger ??= createLogger({ serviceName: "auth" });
+    const value = Reflect.get(defaultAuthLogger, prop);
+    return typeof value === "function" ? value.bind(defaultAuthLogger) : value;
+  },
+  set(_target, prop, value: unknown) {
+    defaultAuthLogger ??= createLogger({ serviceName: "auth" });
+    return Reflect.set(defaultAuthLogger, prop, value);
+  },
+});

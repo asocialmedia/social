@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, jest, test } from "bun:test";
 
 import { Window } from "happy-dom";
 import { act, useRef } from "react";
@@ -187,19 +187,32 @@ test("idle scrolling persists its final position and anchor", async () => {
 test("successive scrolls move the idle deadline to the end of the gesture", async () => {
   const feed = createFeed();
   await feed.render("latest");
-  await act(() => feed.container()?.dispatchEvent(new dom.Event("wheel")));
-  await feed.scroll(100);
-  await feed.flushFrames();
-  await act(() => Bun.sleep(200));
-  await feed.scroll(640);
-  await feed.flushFrames();
-  await act(() => Bun.sleep(150));
-  expect(useFeedPositionStore.getState().positions.latest).toBeUndefined();
-  await act(() => Bun.sleep(200));
-  expect(useFeedPositionStore.getState().positions.latest?.scrollTop).toBe(640);
-  expect(useFeedPositionStore.getState().positions.latest?.anchorPostId).toBe(
-    "latest-post"
-  );
+  jest.useFakeTimers();
+  try {
+    await act(() => feed.container()?.dispatchEvent(new dom.Event("wheel")));
+    await feed.scroll(100);
+    await feed.flushFrames();
+    await act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    await feed.scroll(640);
+    await feed.flushFrames();
+    await act(() => {
+      jest.advanceTimersByTime(150);
+    });
+    expect(useFeedPositionStore.getState().positions.latest).toBeUndefined();
+    await act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(useFeedPositionStore.getState().positions.latest?.scrollTop).toBe(
+      640
+    );
+    expect(useFeedPositionStore.getState().positions.latest?.anchorPostId).toBe(
+      "latest-post"
+    );
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("backgrounding flushes pending scroll memory and cancels the idle capture", async () => {

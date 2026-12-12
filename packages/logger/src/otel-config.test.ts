@@ -27,6 +27,19 @@ describe("otel-config", () => {
     expect(config.enabled).toBe(false);
   });
 
+  test("disables telemetry when OTEL_SDK_DISABLED or OPENOBSERVE_ENABLED=false", () => {
+    expect(
+      readOtelConfig({ NODE_ENV: "production", OTEL_SDK_DISABLED: "true" })
+        .enabled
+    ).toBe(false);
+    expect(
+      readOtelConfig({
+        NODE_ENV: "production",
+        OPENOBSERVE_ENABLED: "false",
+      }).enabled
+    ).toBe(false);
+  });
+
   test("parses OTEL_EXPORTER_OTLP_HEADERS", () => {
     const config = readOtelConfig({
       NODE_ENV: "production",
@@ -67,11 +80,11 @@ describe("resolve-log-stream-name", () => {
 });
 
 describe("otlp-log-destination", () => {
-  test("builds an OTLP log payload and posts it", async () => {
-    const posted: { url: string; body: string }[] = [];
+  test("posts a shared batch with a distinct OTLP resource for each service", async () => {
+    const posted = Promise.withResolvers<{ url: string; body: string }>();
 
     globalThis.fetch = ((url: string | URL | Request, init?: RequestInit) => {
-      posted.push({
+      posted.resolve({
         body: String(init?.body ?? ""),
         url: String(url),
       });
@@ -79,7 +92,7 @@ describe("otlp-log-destination", () => {
     }) as typeof fetch;
 
     const dest = createOtlpLogDestination({
-      batchSize: 1,
+      batchSize: 2,
       endpoint: "http://localhost:5080/api/default/v1/logs",
       flushIntervalMs: 100,
       headers: { Authorization: "Basic abc" },
@@ -95,13 +108,51 @@ describe("otlp-log-destination", () => {
       })
     );
 
-    // Give the batching stream time to flush the single queued record.
-    await Bun.sleep(100);
+    dest.write(
+      JSON.stringify({
+        level: 40,
+        msg: "moderation alert",
+        service: "communities",
+        time: "2026-01-01T00:00:00.000Z",
+      })
+    );
 
-    expect(posted.length).toBeGreaterThan(0);
-    const [record] = posted;
+    const record = await posted.promise;
     expect(record.url).toContain("/v1/logs");
-    expect(record.body).toContain("hello");
-    expect(record.body).toContain("severityText");
+    expect(JSON.parse(record.body)).toMatchObject({
+      resourceLogs: [
+        {
+          resource: {
+            attributes: [
+              { key: "service.name", value: { stringValue: "auth" } },
+            ],
+          },
+          scopeLogs: [
+            {
+              logRecords: [
+                { body: { stringValue: "hello" }, severityText: "INFO" },
+              ],
+            },
+          ],
+        },
+        {
+          resource: {
+            attributes: [
+              { key: "service.name", value: { stringValue: "communities" } },
+            ],
+          },
+          scopeLogs: [
+            {
+              logRecords: [
+                {
+                  body: { stringValue: "moderation alert" },
+                  severityText: "WARN",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
   });
 });

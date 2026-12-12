@@ -263,6 +263,7 @@ export async function startProtocols() {
           }
         )
       : undefined;
+  const invalidationOrigin = crypto.randomUUID();
   const ingestion =
     inventoryStore && redis && hydrationReads
       ? createDiscoveryIngestion({
@@ -283,6 +284,7 @@ export async function startProtocols() {
               JSON.stringify({
                 did: event.did,
                 kind: event.kind,
+                origin: invalidationOrigin,
                 ...(event.kind === "commit" &&
                 event.commit.collection === "app.bsky.feed.post"
                   ? {
@@ -502,18 +504,19 @@ export async function startProtocols() {
         try {
           const event = JSON.parse(raw) as {
             did?: string;
+            origin?: string;
             uri?: string;
             operation?: string;
           };
           if (event.did) {
-            client.invalidate(event.uri ?? event.did);
-            explicitClient.invalidate(event.uri ?? event.did);
-            void inventoryStore
-              ?.invalidate(event.uri ?? event.did)
-              .catch(() => null);
-            void explicitInventoryStore
-              ?.invalidate(event.uri ?? event.did)
-              .catch(() => null);
+            const target = event.uri ?? event.did;
+            // The publishing coordinator already invalidated client and inventoryStore locally.
+            if (event.origin !== invalidationOrigin) {
+              client.invalidate(target);
+              void inventoryStore?.invalidate(target).catch(() => null);
+            }
+            explicitClient.invalidate(target);
+            void explicitInventoryStore?.invalidate(target).catch(() => null);
           }
         } catch {
           // Malformed notifications cannot invalidate the whole shared cache.

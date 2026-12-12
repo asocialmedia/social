@@ -84,7 +84,11 @@ export function readOtelConfig(
     headers.organization = organization;
   }
 
-  const enabled = env.OPENOBSERVE_ENABLED === "true" || env.NODE_ENV !== "test";
+  const disabled =
+    env.OTEL_SDK_DISABLED === "true" || env.OPENOBSERVE_ENABLED === "false";
+  const enabled =
+    !disabled &&
+    (env.OPENOBSERVE_ENABLED === "true" || env.NODE_ENV !== "test");
 
   return {
     enabled,

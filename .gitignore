@@ -22,6 +22,7 @@ test-timings.json
 .vercel
 docs/
 .next/
+dbdump/
 out/
 build
 dist

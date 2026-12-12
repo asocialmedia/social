@@ -668,7 +668,7 @@ describe("Dokploy deployment authentication", () => {
     ).text();
     const matrixDigestRef =
       "DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}";
-    expect(workflow.split(matrixDigestRef).length - 1).toBe(4);
+    expect(workflow.split(matrixDigestRef).length - 1).toBe(5);
     expect(workflow).toContain(
       "DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-prisma-sync@${{ steps.build_image.outputs.digest }}"
     );

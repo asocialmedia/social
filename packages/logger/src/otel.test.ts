@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { shouldDropSpan } from "./otel";
+import {
+  AlwaysOffSampler,
+  AlwaysOnSampler,
+  ParentBasedSampler,
+} from "@opentelemetry/sdk-trace-base";
+
+import { resolveTraceSampler, shouldDropSpan } from "./otel";
 
 // Minimal ReadableSpan shape: only the fields the filter reads.
 function span(name: string, attributes: Record<string, unknown> = {}) {
@@ -56,5 +62,52 @@ describe("shouldDropSpan", () => {
         "/api/health",
       ])
     ).toBe(true);
+  });
+});
+
+describe("resolveTraceSampler", () => {
+  test("defaults to sampled ratio in production and always_on otherwise", () => {
+    expect(resolveTraceSampler({ NODE_ENV: "production" })).toBeInstanceOf(
+      ParentBasedSampler
+    );
+    expect(resolveTraceSampler({ NODE_ENV: "test" })).toBeInstanceOf(
+      AlwaysOnSampler
+    );
+  });
+
+  test("honors OTEL_TRACES_SAMPLER overrides", () => {
+    expect(
+      resolveTraceSampler({
+        NODE_ENV: "production",
+        OTEL_TRACES_SAMPLER: "always_off",
+      })
+    ).toBeInstanceOf(AlwaysOffSampler);
+    expect(
+      resolveTraceSampler({
+        NODE_ENV: "production",
+        OTEL_TRACES_SAMPLER: "always_on",
+      })
+    ).toBeInstanceOf(AlwaysOnSampler);
+  });
+
+  test("treats blank sampler settings as unset while preserving zero", () => {
+    expect(
+      resolveTraceSampler({ NODE_ENV: "test", OTEL_TRACES_SAMPLER: " " })
+    ).toBeInstanceOf(AlwaysOnSampler);
+
+    const defaults = resolveTraceSampler({ NODE_ENV: "production" }).toString();
+    expect(
+      resolveTraceSampler({
+        NODE_ENV: "production",
+        OTEL_TRACES_SAMPLER: "",
+        OTEL_TRACES_SAMPLER_ARG: " ",
+      }).toString()
+    ).toBe(defaults);
+    expect(
+      resolveTraceSampler({
+        NODE_ENV: "production",
+        OTEL_TRACES_SAMPLER_ARG: "0",
+      }).toString()
+    ).toContain("TraceIdRatioBased{0}");
   });
 });

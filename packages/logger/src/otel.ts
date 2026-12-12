@@ -6,16 +6,23 @@ import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import {
+  BatchLogRecordProcessor,
   LoggerProvider,
-  SimpleLogRecordProcessor,
 } from "@opentelemetry/sdk-logs";
 import {
   MeterProvider,
   PeriodicExportingMetricReader,
 } from "@opentelemetry/sdk-metrics";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import {
+  AlwaysOffSampler,
+  AlwaysOnSampler,
+  BatchSpanProcessor,
+  ParentBasedSampler,
+  TraceIdRatioBasedSampler,
+} from "@opentelemetry/sdk-trace-base";
 import type {
   ReadableSpan,
+  Sampler,
   Span,
   SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
@@ -33,12 +40,45 @@ import {
 import type { OtelConfig } from "./otel-config";
 import { bindTelemetryExport } from "./telemetry-context";
 
-// Container health probes hit /api/health every 30s per replica. Next traces
-// each one into a full request span, so four health-check spans a minute per
-// container swamped the trace stream with zero diagnostic value. Dropping them
-// at the span processor removes the volume before it reaches the wire without
-// touching application instrumentation.
-const DEFAULT_DROP_SPAN_PATTERNS = ["/api/health"];
+// Container health probes hit /api/health, /health, and /ready repeatedly.
+// Dropping them at the span processor removes the volume before it reaches the
+// wire without touching application instrumentation.
+const DEFAULT_DROP_SPAN_PATTERNS = ["/api/health", "/health", "/ready"];
+
+export function resolveTraceSampler(
+  env: NodeJS.ProcessEnv = process.env
+): Sampler {
+  const defaultSampler =
+    env.NODE_ENV === "production" ? "parentbased_traceidratio" : "always_on";
+  const kind = env.OTEL_TRACES_SAMPLER?.trim().toLowerCase() || defaultSampler;
+  const rawArg = Number(env.OTEL_TRACES_SAMPLER_ARG?.trim() || "0.1");
+  const ratio = Number.isFinite(rawArg)
+    ? Math.min(1, Math.max(0, rawArg))
+    : 0.1;
+
+  switch (kind) {
+    case "always_off": {
+      return new AlwaysOffSampler();
+    }
+    case "always_on": {
+      return new AlwaysOnSampler();
+    }
+    case "traceidratio": {
+      return new TraceIdRatioBasedSampler(ratio);
+    }
+    case "parentbased_always_off": {
+      return new ParentBasedSampler({ root: new AlwaysOffSampler() });
+    }
+    case "parentbased_always_on": {
+      return new ParentBasedSampler({ root: new AlwaysOnSampler() });
+    }
+    default: {
+      return new ParentBasedSampler({
+        root: new TraceIdRatioBasedSampler(ratio),
+      });
+    }
+  }
+}
 
 function readDropSpanPatterns(): string[] {
   const configured = process.env.OTEL_DROP_SPAN_PATTERNS;
@@ -213,9 +253,14 @@ export function initTelemetry(options: {
 
   const tracerProvider = new NodeTracerProvider({
     resource,
+    sampler: resolveTraceSampler(),
     spanProcessors: [
       new DroppingSpanProcessor(
-        new BatchSpanProcessor(traceExporter),
+        new BatchSpanProcessor(traceExporter, {
+          maxExportBatchSize: 512,
+          maxQueueSize: 2048,
+          scheduledDelayMillis: 5000,
+        }),
         readDropSpanPatterns(),
         options.shouldDropSpan
       ),
@@ -235,7 +280,15 @@ export function initTelemetry(options: {
   metrics.setGlobalMeterProvider(meterProvider);
 
   const loggerProvider = new LoggerProvider({
-    processors: [new SimpleLogRecordProcessor({ exporter: logExporter })],
+    processors: [
+      new BatchLogRecordProcessor({
+        exportTimeoutMillis: 3500,
+        exporter: logExporter,
+        maxExportBatchSize: 128,
+        maxQueueSize: 1024,
+        scheduledDelayMillis: 5000,
+      }),
+    ],
     resource,
   });
   logs.setGlobalLoggerProvider(loggerProvider);

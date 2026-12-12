@@ -288,15 +288,21 @@ jobs:
             ${{ matrix.app == 'web' && 'NEXT_PUBLIC_AUTH_URL=https://auth.asocialmedia.cc' || '' }}
             ${{ matrix.app == 'web' && 'NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAEuKQSsPABv2HAdA' || '' }}
 
+      - name: Select Dokploy instance
+        id: dokploy-site
+        env:
+          DOKPLOY_LINODE_ENABLED: ${{ vars.DOKPLOY_LINODE_ENABLED }}
+        run: bash scripts/ci/resolve-deploy-targets.sh --site "${{ matrix.app }}"
+
       - name: Resolve deploy targets
         id: deploy-targets
         env:
-          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
-          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
-          DOKPLOY_WEB_APP_ID: ${{ secrets.DOKPLOY_WEB_APP_ID }}
+          DOKPLOY_API_URL: ${{ secrets[format('{0}_API_URL', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_API_TOKEN: ${{ secrets[format('{0}_API_TOKEN', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_WEB_APP_ID: ${{ secrets[format('{0}_WEB_APP_ID', steps.dokploy-site.outputs.prefix)] }}
           DOKPLOY_AUTH_APP_ID: ${{ secrets.DOKPLOY_AUTH_APP_ID }}
           DOKPLOY_MEDIA_APP_ID: ${{ secrets.DOKPLOY_MEDIA_APP_ID }}
-          DOKPLOY_PROTOCOLS_APP_ID: ${{ secrets.DOKPLOY_PROTOCOLS_APP_ID }}
+          DOKPLOY_PROTOCOLS_APP_ID: ${{ secrets[format('{0}_PROTOCOLS_APP_ID', steps.dokploy-site.outputs.prefix)] }}
           WEB_HEALTH_URL: ${{ secrets.WEB_HEALTH_URL }}
           AUTH_HEALTH_URL: ${{ secrets.AUTH_HEALTH_URL }}
           MEDIA_HEALTH_URL: ${{ secrets.MEDIA_HEALTH_URL }}
@@ -306,8 +312,8 @@ jobs:
       - name: Trigger Dokploy deployment via API
         if: success() && (matrix.app == 'protocols' || steps.deploy-targets.outputs.deploy_enabled == 'true')
         env:
-          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
-          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
+          DOKPLOY_API_URL: ${{ secrets[format('{0}_API_URL', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_API_TOKEN: ${{ secrets[format('{0}_API_TOKEN', steps.dokploy-site.outputs.prefix)] }}
           DOKPLOY_APP_ID: ${{ steps.deploy-targets.outputs.app_id }}
           DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
         run: |
@@ -334,6 +340,24 @@ jobs:
           DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_US_EAST_CLASSIFIER_APP_ID }}
           DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
         run: bash scripts/ci/deploy-classifier.sh
+
+      - name: Deploy old-primary worker
+        if: ${{ always() && (matrix.app == 'protocols' || matrix.app == 'classifier') && steps.build_image.outcome == 'success' }}
+        env:
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.app == 'protocols' && 'DOKPLOY_OLD_PRIMARY_PROTOCOLS_APP_ID' || 'DOKPLOY_OLD_PRIMARY_CLASSIFIER_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
+        run: |
+          if [ -z "$DOKPLOY_APP_ID" ]; then
+            echo "Old-primary worker is not configured"
+            exit 0
+          fi
+          if [ "${{ matrix.app }}" = "protocols" ]; then
+            bash scripts/ci/deploy-protocols-region.sh
+          else
+            bash scripts/ci/deploy-classifier.sh
+          fi
 
       - name: Trigger worker deployment via API
         if: success() && matrix.app == 'auth'

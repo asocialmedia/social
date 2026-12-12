@@ -7,11 +7,15 @@ import { bashCommand } from "../testing/bash-command";
 
 const repositoryRoot = path.resolve(import.meta.dir, "../..");
 
-async function runMetadataScript(script: string, env: Record<string, string>) {
+async function runMetadataScript(
+  script: string,
+  env: Record<string, string>,
+  args = ["protocols"]
+) {
   const directory = await mkdtemp(path.join(tmpdir(), "asm-protocols-ci-"));
   const output = path.join(directory, "outputs");
   try {
-    const child = Bun.spawn([await bashCommand(), script, "protocols"], {
+    const child = Bun.spawn([await bashCommand(), script, ...args], {
       cwd: repositoryRoot,
       env: { ...process.env, ...env, GITHUB_OUTPUT: output },
       stderr: "pipe",
@@ -69,4 +73,36 @@ test("image publishing does not require a configured protocols deployment", asyn
   );
   expect(outputs.deploy_enabled).toBe("false");
   expect(outputs.health_enabled).toBe("false");
+});
+
+test.each([
+  ["web", "primary", "", "DOKPLOY"],
+  ["web", "primary", "true", "DOKPLOY_LINODE"],
+  ["protocols", "primary", "false", "DOKPLOY"],
+  ["protocols", "primary", "true", "DOKPLOY_LINODE"],
+  ["protocols", "us-east", "false", "DOKPLOY_US_EAST"],
+  ["protocols", "us-east", "true", "DOKPLOY_US_EAST"],
+  ["auth", "primary", "true", "DOKPLOY"],
+  ["media-processing", "primary", "true", "DOKPLOY"],
+])(
+  "routes %s (%s) with Linode set to %s",
+  async (app, region, enabled, site) => {
+    const outputs = await runMetadataScript(
+      "scripts/ci/resolve-deploy-targets.sh",
+      { DOKPLOY_LINODE_ENABLED: enabled },
+      ["--site", app, region]
+    );
+    expect(outputs.prefix).toBe(site);
+    expect(outputs.app_prefix).toBe(site);
+  }
+);
+
+test("old-primary uses the original Dokploy instance with its worker app ID", async () => {
+  const outputs = await runMetadataScript(
+    "scripts/ci/resolve-deploy-targets.sh",
+    { DOKPLOY_LINODE_ENABLED: "true" },
+    ["--site", "protocols", "old-primary"]
+  );
+  expect(outputs.prefix).toBe("DOKPLOY");
+  expect(outputs.app_prefix).toBe("DOKPLOY_OLD_PRIMARY");
 });

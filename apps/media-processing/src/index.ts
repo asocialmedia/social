@@ -54,7 +54,8 @@ if (import.meta.main) {
     await import("./analyze/sources/deferred");
   const { ClassifierDeferredError } =
     await import("./analyze/classification/deferred");
-  const { configureAnalysisQueues } = await import("./analysis-queues");
+  const { configureAnalysisQueues, EXTERNAL_SAFETY_CONCURRENCY } =
+    await import("./analysis-queues");
   const { processPostAnalyze } = await import("./jobs/analysis/analyze-post");
   const { warmExternalMediaSafety } =
     await import("./jobs/safety/warm-external-media-safety");
@@ -141,7 +142,11 @@ if (import.meta.main) {
         throw error;
       }
     },
-    { concurrency: 2, connection: bullConnection(), lockDuration: 120_000 }
+    {
+      concurrency: EXTERNAL_SAFETY_CONCURRENCY,
+      connection: bullConnection(),
+      lockDuration: 120_000,
+    }
   );
   externalSafetyWorker.on("error", (error) =>
     mediaLogger.warn(
@@ -174,7 +179,7 @@ if (import.meta.main) {
   };
   const safetyWarmupTimer = setInterval(() => {
     void warmSafety();
-  }, 10_000);
+  }, 30_000);
   safetyWarmupTimer.unref();
   void warmSafety();
 

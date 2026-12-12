@@ -14,11 +14,15 @@ test("two worker replicas obey the same Redis concurrency and rate budget", asyn
   let active = 0;
   let maximumActive = 0;
   const started: number[] = [];
+  const firstPairStarted = Promise.withResolvers<undefined>();
   const run = async () => {
     active += 1;
     maximumActive = Math.max(maximumActive, active);
     started.push(Date.now());
-    await Bun.sleep(25);
+    if (started.length === 2) {
+      firstPairStarted.resolve();
+    }
+    await firstPairStarted.promise;
     active -= 1;
   };
   const first = new Worker(name, run, {
@@ -41,10 +45,12 @@ test("two worker replicas obey the same Redis concurrency and rate budget", asyn
     void first.run();
     void second.run();
     await Promise.all(completions);
-    expect(maximumActive).toBe(1);
+    expect(await safety.getGlobalConcurrency()).toBe(2);
+    expect(maximumActive).toBe(2);
     expect(started).toHaveLength(4);
     expect((started[2] ?? 0) - (started[0] ?? 0)).toBeGreaterThanOrEqual(900);
   } finally {
+    firstPairStarted.resolve();
     await Promise.all([first.close(), second.close(), events.close()]);
     await Promise.all([
       safety.obliterate({ force: true }),
