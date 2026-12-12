@@ -68,9 +68,9 @@ jobs:
       - name: Deploy selected region
         if: inputs.region == 'all' || inputs.region == matrix.region
         env:
-          DOKPLOY_API_URL: ${{ secrets[matrix.api_url_secret] }}
-          DOKPLOY_API_TOKEN: ${{ secrets[matrix.api_token_secret] }}
-          DOKPLOY_APP_ID: ${{ secrets[matrix.app_id_secret] }}
+          DOKPLOY_API_URL: ${{ secrets[matrix.region == 'primary' && vars.DOKPLOY_LINODE_ENABLED == 'true' && 'DOKPLOY_LINODE_API_URL' || matrix.api_url_secret] }}
+          DOKPLOY_API_TOKEN: ${{ secrets[matrix.region == 'primary' && vars.DOKPLOY_LINODE_ENABLED == 'true' && 'DOKPLOY_LINODE_API_TOKEN' || matrix.api_token_secret] }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.region == 'primary' && vars.DOKPLOY_LINODE_ENABLED == 'true' && 'DOKPLOY_LINODE_PROTOCOLS_APP_ID' || matrix.app_id_secret] }}
           DOKPLOY_DOCKER_IMAGE: ${{ needs.resolve.outputs.docker_image }}
           CHECK_ONLY: ${{ inputs.check_only }}
         run: |
