@@ -200,9 +200,13 @@ let defaultAuthLogger: Logger | undefined;
 // Default logger instance for the auth service, initialized lazily on first use
 // so importing @asm/logger never spawns unused OTLP batch timers.
 export const logger: Logger = new Proxy({} as Logger, {
-  get(_target, prop, receiver) {
+  get(_target, prop) {
     defaultAuthLogger ??= createLogger({ serviceName: "auth" });
-    const value = Reflect.get(defaultAuthLogger, prop, receiver);
+    const value = Reflect.get(defaultAuthLogger, prop);
     return typeof value === "function" ? value.bind(defaultAuthLogger) : value;
+  },
+  set(_target, prop, value: unknown) {
+    defaultAuthLogger ??= createLogger({ serviceName: "auth" });
+    return Reflect.set(defaultAuthLogger, prop, value);
   },
 });

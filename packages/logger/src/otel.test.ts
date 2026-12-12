@@ -89,4 +89,25 @@ describe("resolveTraceSampler", () => {
       })
     ).toBeInstanceOf(AlwaysOnSampler);
   });
+
+  test("treats blank sampler settings as unset while preserving zero", () => {
+    expect(
+      resolveTraceSampler({ NODE_ENV: "test", OTEL_TRACES_SAMPLER: " " })
+    ).toBeInstanceOf(AlwaysOnSampler);
+
+    const defaults = resolveTraceSampler({ NODE_ENV: "production" }).toString();
+    expect(
+      resolveTraceSampler({
+        NODE_ENV: "production",
+        OTEL_TRACES_SAMPLER: "",
+        OTEL_TRACES_SAMPLER_ARG: " ",
+      }).toString()
+    ).toBe(defaults);
+    expect(
+      resolveTraceSampler({
+        NODE_ENV: "production",
+        OTEL_TRACES_SAMPLER_ARG: "0",
+      }).toString()
+    ).toContain("TraceIdRatioBased{0}");
+  });
 });

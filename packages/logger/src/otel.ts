@@ -50,8 +50,8 @@ export function resolveTraceSampler(
 ): Sampler {
   const defaultSampler =
     env.NODE_ENV === "production" ? "parentbased_traceidratio" : "always_on";
-  const kind = (env.OTEL_TRACES_SAMPLER ?? defaultSampler).trim().toLowerCase();
-  const rawArg = Number(env.OTEL_TRACES_SAMPLER_ARG ?? "0.1");
+  const kind = env.OTEL_TRACES_SAMPLER?.trim().toLowerCase() || defaultSampler;
+  const rawArg = Number(env.OTEL_TRACES_SAMPLER_ARG?.trim() || "0.1");
   const ratio = Number.isFinite(rawArg)
     ? Math.min(1, Math.max(0, rawArg))
     : 0.1;
