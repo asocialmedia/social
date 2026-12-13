@@ -24,7 +24,7 @@ COPY packages/protocols/package.json ./packages/protocols/package.json
 COPY packages/ui/package.json ./packages/ui/package.json
 RUN bun install --ignore-scripts
 COPY packages/ ./packages/
-RUN cd packages/db && bunx prisma contract emit
+RUN bun run --cwd packages/db db:gen
 COPY apps/web/ ./apps/web/
 WORKDIR /app/apps/web
 ARG NEXT_PUBLIC_URL

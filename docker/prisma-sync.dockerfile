@@ -3,7 +3,7 @@
 FROM docker.io/oven/bun:1.4.5 AS build
 WORKDIR /app
 
-COPY package.json bun.lock ./
+COPY package.json bun.lock bunfig.toml ./
 COPY patches/ ./patches/
 COPY apps/auth/package.json ./apps/auth/package.json
 COPY apps/web/package.json ./apps/web/package.json
@@ -23,7 +23,7 @@ RUN bun install --ignore-scripts
 COPY scripts ./scripts
 COPY docker/prisma-marker.sql ./docker/prisma-marker.sql
 COPY packages ./packages
-RUN cd packages/db && bunx prisma contract emit
+RUN bun run --cwd packages/db db:gen
 
 RUN bun build scripts/maintenance/sync-trending-scores.ts \
       --target=bun \

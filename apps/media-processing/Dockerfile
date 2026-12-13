@@ -6,12 +6,12 @@ LABEL org.opencontainers.image.title="Asocialmedia Media Processing" \
       org.opencontainers.image.vendor="Asocialmedia"
 WORKDIR /app
 ENV NODE_ENV=production
-COPY package.json bun.lock ./
+COPY package.json bun.lock bunfig.toml ./
 COPY patches/ ./patches/
 COPY packages/ ./packages/
 COPY apps/media-processing/ ./apps/media-processing/
-RUN bun install
-RUN cd packages/db && bunx prisma contract emit
+RUN bun install --ignore-scripts
+RUN bun run --cwd packages/db db:gen
 ARG TARGETARCH
 RUN bun run ./apps/media-processing/scripts/ensure-c2pa-binary.ts "$TARGETARCH"
 
