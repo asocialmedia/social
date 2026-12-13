@@ -46,14 +46,12 @@ async function BookmarksContent() {
   const [userBookmarks, hnBookmarkCount, externalBookmarkCount] =
     await Promise.all([
       // Fetch user's bookmarks with post's isGust flag to partition counts efficiently in memory
-      prisma.orm.public.Bookmarks.where({ userId: session.user.id })
-        .select("id")
-        .include("post", (post) => post.select("isGust"))
-        .all()
-        .then(
-          (items) => items,
-          () => []
-        ),
+      Promise.resolve(
+        prisma.orm.public.Bookmarks.where({ userId: session.user.id })
+          .select("id")
+          .include("post", (post) => post.select("isGust"))
+          .all()
+      ).catch(() => []),
       prisma.orm.public.HNBookmark.where({ userId: session.user.id })
         .aggregate((aggregate) => ({ count: aggregate.count() }))
         .then((result) => result.count)

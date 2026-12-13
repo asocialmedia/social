@@ -88,10 +88,9 @@ test("queue rejects invalid jobs and reschedules delayed work without refreshing
     { ids: [id], startedAt: 10_000 },
     hydrate,
     () => 310_001
-  ).then(
-    () => null,
-    (error: unknown) => error
-  );
+  )
+    .then(() => null)
+    .catch((error: unknown) => error);
   expect(expired).toBeInstanceOf(HydrationLifetimeExpiredError);
   expect(expired).toBeInstanceOf(UnrecoverableError);
   expect(

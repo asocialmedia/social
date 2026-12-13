@@ -149,23 +149,24 @@ test("another reader sees the owner's activity with their own interaction state"
   });
 });
 
+const readAmplifiedActivity = () =>
+  profileExternalActivity(
+    userId,
+    viewerId,
+    "amplified",
+    new AbortController().signal
+  );
+
 test("known missing sources stay hidden, while an upstream outage preserves an available snapshot", async () => {
   const entry = prisma.orm.public.ExternalPosts.where({ id: externalId });
   const stored = await entry.first();
   if (!stored) {
     throw new Error("Missing stored external post");
   }
-  const page = () =>
-    profileExternalActivity(
-      userId,
-      viewerId,
-      "amplified",
-      new AbortController().signal
-    );
   upstream.mockClear();
   try {
     await entry.update({ available: false });
-    const knownMissing = await page();
+    const knownMissing = await readAmplifiedActivity();
     expect(knownMissing.items[0]?.post).toBeNull();
     expect(upstream).not.toHaveBeenCalled();
 
@@ -174,11 +175,11 @@ test("known missing sources stay hidden, while an upstream outage preserves an a
       checkedAt: toPrismaDateTime(new Date(0)),
     });
     upstream.mockResolvedValueOnce([]);
-    const confirmedMissing = await page();
+    const confirmedMissing = await readAmplifiedActivity();
     expect(confirmedMissing.items[0]?.post).toBeNull();
 
     upstream.mockRejectedValueOnce(new Error("Provider unavailable"));
-    const outage = await page();
+    const outage = await readAmplifiedActivity();
     expect(outage.items[0]?.post?.id).toBe(uri);
     expect(upstream).toHaveBeenCalledTimes(2);
   } finally {

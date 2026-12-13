@@ -11,14 +11,12 @@ export async function GET() {
   const userId = session.user.id;
 
   const [userBookmarks, hnBookmarks, externalBookmarks] = await Promise.all([
-    prisma.orm.public.Bookmarks.where({ userId })
-      .select("id")
-      .include("post", (post) => post.select("isGust"))
-      .all()
-      .then(
-        (items) => items,
-        () => []
-      ),
+    Promise.resolve(
+      prisma.orm.public.Bookmarks.where({ userId })
+        .select("id")
+        .include("post", (post) => post.select("isGust"))
+        .all()
+    ).catch(() => []),
     prisma.orm.public.HNBookmark.where({ userId })
       .aggregate((aggregate) => ({ count: aggregate.count() }))
       .then((result) => result.count)

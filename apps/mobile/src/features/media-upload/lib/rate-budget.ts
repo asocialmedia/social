@@ -15,8 +15,8 @@ export interface RateBudgetOptions {
 }
 
 // A failed turn must not stall the waiters queued behind it.
-function ignoreFailure(): undefined {
-  return undefined;
+async function ignoreFailure(): Promise<void> {
+  /* empty */
 }
 
 export class RateBudget {
@@ -51,21 +51,23 @@ export class RateBudget {
     return Math.max(0, this.windowMs - (now - oldest));
   }
 
+  private async takeSlot(): Promise<void> {
+    for (;;) {
+      const delay = this.delayUntilSlot();
+      if (delay === 0) {
+        this.stamps.push(this.now());
+        return;
+      }
+      // eslint-disable-next-line no-await-in-loop -- each wait must elapse before re-checking the window
+      await this.wait(delay);
+    }
+  }
+
   // Resolves when the caller may send; waiters are served in order.
   acquire(): Promise<void> {
     // Waiters chain on the previous turn so they are served strictly FIFO.
     // oxlint-disable-next-line promise/prefer-await-to-then -- the FIFO queue is a promise chain by construction
-    const turn = this.queue.then(async () => {
-      for (;;) {
-        const delay = this.delayUntilSlot();
-        if (delay === 0) {
-          this.stamps.push(this.now());
-          return;
-        }
-        // eslint-disable-next-line no-await-in-loop -- each wait must elapse before re-checking the window
-        await this.wait(delay);
-      }
-    });
+    const turn = this.queue.then(() => this.takeSlot());
     // oxlint-disable-next-line promise/prefer-await-to-then -- keep the chain alive past a failed turn
     this.queue = turn.catch(ignoreFailure);
     return turn;

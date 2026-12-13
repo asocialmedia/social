@@ -15,7 +15,7 @@ function deferredStorage(): GustMuteStorage & {
     release: () => release(),
     setItem: (_key: string, value: string) => {
       values.push(value);
-      return gate.then(() => {});
+      return gate;
     },
     values,
   };

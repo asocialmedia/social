@@ -223,10 +223,10 @@ describe("message decryptor", () => {
   });
 
   test("clearErrors returns entries to unrequested so they can be retried", async () => {
-    let calls = 0;
+    let _calls = 0;
     const decryptor = createDecryptor({
       decrypt: () => {
-        calls += 1;
+        _calls += 1;
         return Promise.reject(new Error("nope"));
       },
     });

@@ -241,12 +241,9 @@ function searchWrite(
     body: body === undefined ? undefined : JSON.stringify(body),
     headers,
     method,
-  }).then(
-    (response) => response.ok,
-    // A history write is never worth an error path; the caller does not await
-    // its outcome and an unhandled rejection here would surface as a crash.
-    () => false
-  );
+  })
+    .then((response) => response.ok)
+    .catch(() => false);
 }
 
 export function recordSearchQuery(

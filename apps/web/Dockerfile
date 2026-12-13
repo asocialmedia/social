@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:24-slim AS build
+FROM docker.io/library/node:26.15.0-trixie-slim AS build
 LABEL org.opencontainers.image.title="Asocialmedia Web App" \
       org.opencontainers.image.description="Main web application for Asocialmedia" \
       org.opencontainers.image.vendor="Asocialmedia"
@@ -19,9 +19,8 @@ ENV NEXT_PUBLIC_URL=${NEXT_PUBLIC_URL}
 ENV NEXT_PUBLIC_AUTH_URL=${NEXT_PUBLIC_AUTH_URL}
 ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=${NEXT_PUBLIC_TURNSTILE_SITE_KEY}
 ENV NODE_ENV=production
-RUN apt-get update && apt-get install -y openssl curl unzip && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL https://bun.sh/install | bash
-ENV PATH="/root/.bun/bin:${PATH}"
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=docker.io/oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY patches/ ./patches/
@@ -29,19 +28,22 @@ COPY packages/ ./packages/
 COPY apps/web/ ./apps/web/
 RUN bun install
 RUN cd packages/db && bunx prisma contract emit
+WORKDIR /app/apps/web
 RUN --mount=type=secret,id=next_server_actions_key,required=true \
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$(cat /run/secrets/next_server_actions_key)" \
-    node /app/apps/web/node_modules/next/dist/bin/next build apps/web
+    node "$(node -p 'require.resolve("next/dist/bin/next")')" build
 
-FROM node:24-alpine AS runtime
+FROM docker.io/library/node:26.15.0-trixie-slim AS runtime
 ARG SOURCE_REVISION
 ENV NEXT_DEPLOYMENT_ID=${SOURCE_REVISION}
-RUN apk add --no-cache \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     openssl \
+    ca-certificates \
     curl \
     ffmpeg \
-    && addgroup -g 1001 -S nodejs \
-    && adduser -S nextjs -u 1001
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 1001 nodejs \
+    && useradd --uid 1001 --gid nodejs --create-home nextjs
 WORKDIR /app
 COPY --from=build --chown=nextjs:nodejs /app/node_modules ./node_modules
 COPY --from=build --chown=nextjs:nodejs /app/packages ./packages
@@ -51,6 +53,6 @@ USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV NODE_ENV=production
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:3000/api/health || exit 1
-CMD ["node", "/app/apps/web/node_modules/next/dist/bin/next", "start"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=45s --retries=3 \
+    CMD ["curl", "-fsS", "--max-time", "9", "-o", "/dev/null", "http://127.0.0.1:3000/favicon/favicon-16x16.png"]
+CMD ["sh", "-c", "exec node \"$(node -p 'require.resolve(\"next/dist/bin/next\")')\" start"]

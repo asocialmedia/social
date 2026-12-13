@@ -26,17 +26,18 @@ function state() {
     })),
   };
 }
+const read = (did: string, cursor: string | null) =>
+  did === members[0]
+    ? {
+        cursor: cursor ? null : "next",
+        items: cursor
+          ? [post(did, 8), post(did, 6)]
+          : [post(did, 10), post("did:web:foreign.test", 50)],
+      }
+    : { cursor: null, items: [post(did, 9), post(did, 7)] };
+
 test("chronological merge replenishes each author before selecting the next head and removes duplicates and foreign reposts", async () => {
   const snapshot = state();
-  const read = (did: string, cursor: string | null) =>
-    did === members[0]
-      ? {
-          cursor: cursor ? null : "next",
-          items: cursor
-            ? [post(did, 8), post(did, 6)]
-            : [post(did, 10), post("did:web:foreign.test", 50)],
-        }
-      : { cursor: null, items: [post(did, 9), post(did, 7)] };
   const first = await mergeFollowingPage(snapshot, read, 3);
   expect(
     first.items.map((item) => new Date(item.createdAt).getUTCSeconds())

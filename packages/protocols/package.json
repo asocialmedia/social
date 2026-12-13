@@ -1,6 +1,6 @@
 {
   "name": "@asm/protocols",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "description": "Protocol adapters and safe external-content contracts for asocialmedia",
   "license": "AGPL-3.0",
@@ -20,15 +20,15 @@
   },
   "dependencies": {
     "@atproto/lex": "0.3.14",
-    "@atproto/syntax": "^0.7.7",
+    "@atproto/syntax": "^0.8.0",
     "@bsky/jetstream": "^1.0.0",
     "@bsky/sdk": "1.2.0",
-    "wikibase-sdk": "^11.6.6",
-    "zod": "^4.4.3"
+    "wikibase-sdk": "^12.0.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@asm/config": "workspace:*",
-    "@types/bun": "^1.4.0",
+    "@types/bun": "^1.4.5",
     "typescript": "^7.0.2"
   }
 }

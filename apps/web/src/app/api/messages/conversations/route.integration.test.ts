@@ -193,6 +193,9 @@ test("lists only visible threads and hides a blocked DM", async () => {
   expect(hidden.items).toEqual([]);
 });
 
+const read = () =>
+  GET(new Request("http://localhost/api/messages/conversations"));
+
 test("an empty DM stays out of the inbox while a stored den is listed with its invite redacted", async () => {
   const direct = await postDm(peer);
   expect(direct.status).toBe(201);
@@ -208,8 +211,6 @@ test("an empty DM stays out of the inbox while a stored den is listed with its i
     { conversationId: den.id, role: "MEMBER", userId: account },
     { conversationId: den.id, role: "OWNER", userId: peer },
   ]);
-  const read = () =>
-    GET(new Request("http://localhost/api/messages/conversations"));
   const listed = await read();
   const { items } = await listed.json();
   expect(items).toHaveLength(1);

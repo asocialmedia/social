@@ -56,6 +56,10 @@ const HN_CHIP_SHADOWS_DARK =
 const HN_MARK_SHADOWS =
   "inset 0 1px 1px rgba(255, 255, 255, 0.35), 0 1px 2px rgba(154, 52, 18, 0.3)";
 
+function renderExternalParent(source: ExternalPost | null, post: FeedPost) {
+  return <ResponseParentRow externalSource={source} post={post} />;
+}
+
 // `externalSource` is the Bluesky post an ASM response replies to, once
 // ExternalResponseParent has read it; web renders that through this same row
 // (ExternalResponseParentRow), so both sources look identical. `null` means the
@@ -78,7 +82,9 @@ export function ResponseParentRow({
   } | null>(null);
 
   if (post.externalParent && !external && externalSource === undefined) {
-    return <ExternalResponseParent post={post} />;
+    return (
+      <ExternalResponseParent post={post} renderParent={renderExternalParent} />
+    );
   }
 
   const sourceUri = post.externalParent?.uri;

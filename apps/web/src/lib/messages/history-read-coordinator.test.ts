@@ -14,9 +14,7 @@ describe("history read coordinator", () => {
     expect(coordinator.isBusy()).toBe(true);
 
     let idle = false;
-    const waiting = coordinator.whenIdle().then(() => {
-      idle = true;
-    });
+    const waiting = coordinator.whenIdle().then(() => (idle = true));
     await Promise.resolve();
     expect(idle).toBe(false);
 
@@ -29,9 +27,7 @@ describe("history read coordinator", () => {
   test("whenIdle on an idle coordinator resumes without a release", async () => {
     const coordinator = createHistoryReadCoordinator();
     let idle = false;
-    const waiting = coordinator.whenIdle().then(() => {
-      idle = true;
-    });
+    const waiting = coordinator.whenIdle().then(() => (idle = true));
     // Not synchronous: a caller that loops on this must not be able to spin a
     // tight synchronous cycle through an already-idle wait.
     expect(idle).toBe(false);
@@ -45,9 +41,7 @@ describe("history read coordinator", () => {
     const second = coordinator.acquire();
 
     let idle = false;
-    const waiting = coordinator.whenIdle().then(() => {
-      idle = true;
-    });
+    const waiting = coordinator.whenIdle().then(() => (idle = true));
     await Promise.resolve();
 
     coordinator.release(first);
@@ -69,9 +63,7 @@ describe("history read coordinator", () => {
     const live = coordinator.acquire();
 
     let idle = false;
-    const waiting = coordinator.whenIdle().then(() => {
-      idle = true;
-    });
+    const waiting = coordinator.whenIdle().then(() => (idle = true));
 
     coordinator.release(stale);
     coordinator.release(stale);
@@ -126,15 +118,9 @@ describe("history read coordinator", () => {
     const token = coordinator.acquire();
     let woken = 0;
     const waits = [
-      coordinator.whenIdle().then(() => {
-        woken += 1;
-      }),
-      coordinator.whenIdle().then(() => {
-        woken += 1;
-      }),
-      coordinator.whenIdle().then(() => {
-        woken += 1;
-      }),
+      coordinator.whenIdle().then(() => (woken += 1)),
+      coordinator.whenIdle().then(() => (woken += 1)),
+      coordinator.whenIdle().then(() => (woken += 1)),
     ];
     await Promise.resolve();
     expect(woken).toBe(0);

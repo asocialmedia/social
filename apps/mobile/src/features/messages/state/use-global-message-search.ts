@@ -156,16 +156,14 @@ export function useGlobalMessageSearch(input: {
             : "Message search is temporarily unavailable. Try again.";
         const retryAt =
           error instanceof GlobalSearchRequestError ? error.retryAt : 0;
+        const restartRequired =
+          error instanceof GlobalSearchRequestError && error.restartRequired;
         setState((current) =>
           current.searchKey === searchKey
             ? {
                 ...current,
                 error: message,
-                hasMore:
-                  error instanceof GlobalSearchRequestError &&
-                  error.restartRequired
-                    ? false
-                    : current.hasMore,
+                hasMore: !restartRequired && current.hasMore,
                 loading: false,
                 loadingMore: false,
                 retryAt,

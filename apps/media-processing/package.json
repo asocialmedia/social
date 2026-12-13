@@ -1,6 +1,6 @@
 {
   "name": "@asm/media-processing",
-  "version": "1.1.50",
+  "version": "1.1.51",
   "private": true,
   "description": "asocialmedia media pipeline worker: scan, validate, transcode, publish",
   "license": "AGPL-3.0",
@@ -15,19 +15,19 @@
     "@asm/logger": "workspace:*",
     "@asm/media": "workspace:*",
     "@asm/protocols": "workspace:*",
-    "@contentauth/c2pa-node": "^0.9.1",
-    "@opentelemetry/api": "^1.9.1",
+    "@contentauth/c2pa-node": "^0.12.3",
+    "@opentelemetry/api": "^1.10.0",
     "@t3-oss/env-core": "^0.13.11",
-    "bullmq": "^6.1.0",
+    "bullmq": "^6.7.14",
     "cross-env": "^10.1.0",
-    "dotenv": "^17.4.2",
-    "sharp": "^0.35.5",
-    "unzipper": "^0.12.3",
-    "zod": "^4.4.3"
+    "dotenv": "^18.0.10",
+    "sharp": "^0.35.6",
+    "unzipper": "^0.12.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.0",
-    "bun-types": "^1.4.0",
+    "@types/bun": "^1.4.5",
+    "bun-types": "^1.4.5",
     "prisma": "8.0.0-rc.40",
     "typescript": "^7.0.2"
   }

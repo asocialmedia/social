@@ -83,7 +83,7 @@ export function getMessageGroupMeta(
     };
   }
 
-  const previous = index > 0 ? messages[index - 1] : undefined;
+  const previous = messages[index - 1];
   const next = index < messages.length - 1 ? messages[index + 1] : undefined;
 
   const currentTime = toTime(current.createdAt);

@@ -1296,22 +1296,23 @@ describe("dissolving a den", () => {
   });
 });
 
+async function denAvatarMedia(label: string): Promise<string> {
+  const media = await prisma.orm.public.PostMedia.create({
+    id: `media-${label}-${RUN_ID}`,
+    mimeType: "image/png",
+    status: "READY",
+    url: `https://example.test/${label}.png`,
+    userId: OWNER_ID,
+  });
+  mediaIds.push(media.id);
+  return media.id;
+}
+
 describe("invite codes", () => {
   // A den's `avatarMediaId` is a real foreign key into post_media, so a test that
   // wants the join screen to have a picture to show has to make one. READY, because
   // a den avatar that is still in a pre-READY pipeline state is a case the avatar
   // route refuses rather than serves.
-  async function denAvatarMedia(label: string): Promise<string> {
-    const media = await prisma.orm.public.PostMedia.create({
-      id: `media-${label}-${RUN_ID}`,
-      mimeType: "image/png",
-      status: "READY",
-      url: `https://example.test/${label}.png`,
-      userId: OWNER_ID,
-    });
-    mediaIds.push(media.id);
-    return media.id;
-  }
 
   test("a live code carries the den's own image", async () => {
     // The join screen's picture. Read from the den's live row, so it is a property
@@ -1751,6 +1752,18 @@ function actionOf(item: Announcement | undefined): string | null {
   return item?.event?.membershipAction ?? null;
 }
 
+async function announceDen(memberIds: string[], name: string): Promise<string> {
+  const den = await createDen({
+    creatorId: ANNOUNCE_IDS.owner,
+    memberIds,
+    name: `${name} ${RUN_ID}`,
+  });
+  announceDenIds.push(den.id);
+  return den.id;
+}
+
+const everyone = (): string[] => Object.values(ANNOUNCE_IDS);
+
 describe("membership changes are announced in real time", () => {
   beforeAll(async () => {
     await Promise.all(
@@ -1768,21 +1781,6 @@ describe("membership changes are announced in real time", () => {
       user.id.in(Object.values(ANNOUNCE_IDS))
     ).deleteAndCount();
   });
-
-  async function announceDen(
-    memberIds: string[],
-    name: string
-  ): Promise<string> {
-    const den = await createDen({
-      creatorId: ANNOUNCE_IDS.owner,
-      memberIds,
-      name: `${name} ${RUN_ID}`,
-    });
-    announceDenIds.push(den.id);
-    return den.id;
-  }
-
-  const everyone = (): string[] => Object.values(ANNOUNCE_IDS);
 
   test("creation reaches every new member's activity channel", async () => {
     // A brand-new den has no open thread to reach, but every member has a

@@ -32,9 +32,7 @@ test("launch waits for every local cache, tolerates failure and never waits on n
     ],
     500
   );
-  void preparation.then(() => {
-    finished = true;
-  });
+  void preparation.then(() => (finished = true));
   await Bun.sleep(10);
   expect(finished).toBe(false);
   release();

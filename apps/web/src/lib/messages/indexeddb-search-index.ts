@@ -258,6 +258,7 @@ export async function runTransaction<T>(
         result = value;
         workSettled = true;
         settle();
+        return value;
       })
       .catch(failWork);
   });

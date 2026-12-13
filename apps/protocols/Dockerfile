@@ -1,4 +1,4 @@
-FROM oven/bun:1.4 AS dependencies
+FROM docker.io/oven/bun:1.4.5 AS dependencies
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY patches/ ./patches/
@@ -6,7 +6,7 @@ COPY packages/ ./packages/
 COPY apps/ ./apps/
 RUN bun install --frozen-lockfile --production --ignore-scripts --filter @asm/protocols-app
 
-FROM oven/bun:1.4-slim AS runtime
+FROM docker.io/oven/bun:1.4.5-slim AS runtime
 WORKDIR /app
 LABEL org.opencontainers.image.title="Asocialmedia Protocols" \
       org.opencontainers.image.description="Public protocol reads and bounded live network consumers" \

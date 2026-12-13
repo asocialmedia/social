@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM oven/bun:1.4 AS build
+FROM docker.io/oven/bun:1.4.5 AS build
 LABEL org.opencontainers.image.title="Asocialmedia Media Processing" \
       org.opencontainers.image.description="Media pipeline worker: scan, validate, transcode, publish" \
       org.opencontainers.image.vendor="Asocialmedia"
@@ -15,7 +15,7 @@ RUN cd packages/db && bunx prisma contract emit
 ARG TARGETARCH
 RUN bun run ./apps/media-processing/scripts/ensure-c2pa-binary.ts "$TARGETARCH"
 
-FROM debian:13-slim AS runtime
+FROM docker.io/library/debian:trixie-20261123-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \

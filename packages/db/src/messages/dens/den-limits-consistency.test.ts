@@ -221,6 +221,9 @@ const files = DEN_SURFACE_ROOTS.flatMap((dir) => sourceFiles(root, dir)).filter(
 );
 const offences = files.flatMap((path) => scanFile(root, path));
 
+const read = (relative: string) =>
+  readFileSync(nodePath.resolve(root, relative), "utf-8");
+
 describe("DEN_LIMITS is the only place a den limit is written down", () => {
   test("the scan covers the den surface, so it is not vacuously green", () => {
     // A guard that found no files would pass every assertion below for the wrong
@@ -256,8 +259,6 @@ describe("DEN_LIMITS is the only place a den limit is written down", () => {
     // shape of the same drift: a call site that stopped consulting DEN_LIMITS at
     // all, and now has its own idea of the ceiling. Named individually, because
     // each of these is a place a reader would otherwise have to check by hand.
-    const read = (relative: string) =>
-      readFileSync(nodePath.resolve(root, relative), "utf-8");
 
     // The roster route's page clamp.
     expect(
@@ -310,9 +311,6 @@ describe("DEN_LIMITS is the only place a den limit is written down", () => {
   // out, assert none of them does, and then exercise the table end to end so a
   // role added in the wrong place still fails.
   test("no call site spells the role table out instead of reading it", () => {
-    const read = (relative: string) =>
-      readFileSync(nodePath.resolve(root, relative), "utf-8");
-
     // The three copies that existed. Each is asserted on the HELPER it must call,
     // not merely on the absence of a comparison, because a file that stopped
     // asking the question at all would satisfy a negative check and be just as

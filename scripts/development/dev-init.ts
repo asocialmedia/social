@@ -24,6 +24,7 @@ import {
   fingerprintContract,
   formatComposeFailure,
   formatPrismaFailure,
+  hasSubordinateIdMapping,
   parseExtensionList,
   parseContainerList,
   parseMarker,
@@ -219,6 +220,35 @@ async function main() {
       log.info(
         `Created missing Podman image policy at ${created} for the dev stack registries.`
       );
+    }
+    const rootless = await runCmd([
+      "podman",
+      "info",
+      "--format",
+      "{{.Host.Security.Rootless}}",
+    ]);
+    if (rootless.exitCode !== 0) {
+      fatal(formatComposeFailure(rootless.stdout, rootless.stderr));
+    }
+    if (rootless.stdout === "true") {
+      const mappings = await Promise.all(
+        ["uid_map", "gid_map"].map((mapping) =>
+          runCmd(["podman", "unshare", "cat", `/proc/self/${mapping}`])
+        )
+      );
+      for (const ids of mappings) {
+        if (ids.exitCode !== 0) {
+          fatal(formatComposeFailure(ids.stdout, ids.stderr));
+        }
+        if (!hasSubordinateIdMapping(ids.stdout)) {
+          fatal(
+            formatComposeFailure(
+              "",
+              "Podman has insufficient UIDs or GIDs for unpacking images."
+            )
+          );
+        }
+      }
     }
   }
 

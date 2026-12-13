@@ -191,24 +191,24 @@ describe("conversation key wrapping", () => {
 // A den is one root key fanned out to every member. These tests pin the two
 // properties the whole group design rests on: each member's wrap is paired with
 // that member alone, and every one of them resolves to the SAME root, so the
+async function makeMembers(count: number) {
+  const pairs = await Promise.all(
+    Array.from({ length: count }, () => identityPair())
+  );
+  const publicKeys = await Promise.all(
+    pairs.map((pair) => exportPublicKeyJwk(pair.publicKey))
+  );
+  return pairs.map((pair, index) => ({
+    pair,
+    recipient: {
+      publicKeyBase64: publicKeyJwkToBase64(publicKeys[index] ?? {}),
+      userId: `member-${index}`,
+    } satisfies WrapRecipient,
+  }));
+}
+
 // members never hold per-member message keys.
 describe("multi-member wrap fan-out", () => {
-  async function makeMembers(count: number) {
-    const pairs = await Promise.all(
-      Array.from({ length: count }, () => identityPair())
-    );
-    const publicKeys = await Promise.all(
-      pairs.map((pair) => exportPublicKeyJwk(pair.publicKey))
-    );
-    return pairs.map((pair, index) => ({
-      pair,
-      recipient: {
-        publicKeyBase64: publicKeyJwkToBase64(publicKeys[index] ?? {}),
-        userId: `member-${index}`,
-      } satisfies WrapRecipient,
-    }));
-  }
-
   test("every member unwraps its own wrap to the same root key", async () => {
     const rotator = await identityPair();
     const members = await makeMembers(4);

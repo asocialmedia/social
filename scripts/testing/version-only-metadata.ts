@@ -18,13 +18,11 @@ function normalizedMetadata(filePath: string, contents: string) {
   if (filePath === "package.json") {
     return withoutVersion(parsed);
   }
-  if (
-    !(
-      filePath === "bun.lock" &&
-      isRecord(parsed) &&
-      isRecord(parsed.workspaces)
-    )
-  ) {
+  if (!(
+    filePath === "bun.lock" &&
+    isRecord(parsed) &&
+    isRecord(parsed.workspaces)
+  )) {
     throw new TypeError("Expected a Bun lockfile with workspaces");
   }
   return {

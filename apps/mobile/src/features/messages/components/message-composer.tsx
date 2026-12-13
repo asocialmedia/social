@@ -1028,29 +1028,28 @@ async function runSend(input: {
     postId: input.postId,
     replyTo: input.replyTo,
   });
-  await delivery.then(
-    () => {
-      input.onSuccess();
-    },
-    (error: unknown) => {
-      // The draft stays in the field. Losing what someone typed because a send
-      // failed is the one outcome a composer must never produce.
-      //
-      // Web raises the same pair from its send path
-      // (`apps/web/src/components/messages/message-composer.tsx`): "Message not
-      // sent", with the thrown message as the description when there is one. The
-      // draft surviving is not a substitute for saying so -- without this the
-      // send fails silently and the only symptom is the text still sitting there.
-      const message =
-        error instanceof Error ? error.message : "Couldn't send message";
-      toast({
-        description: message,
-        title: "Message not sent",
-        variant: "destructive",
-      });
-      input.onFailure(message);
-    }
-  );
+  try {
+    await delivery;
+  } catch (error) {
+    // The draft stays in the field. Losing what someone typed because a send
+    // failed is the one outcome a composer must never produce.
+    //
+    // Web raises the same pair from its send path
+    // (`apps/web/src/components/messages/message-composer.tsx`): "Message not
+    // sent", with the thrown message as the description when there is one. The
+    // draft surviving is not a substitute for saying so -- without this the
+    // send fails silently and the only symptom is the text still sitting there.
+    const message =
+      error instanceof Error ? error.message : "Couldn't send message";
+    toast({
+      description: message,
+      title: "Message not sent",
+      variant: "destructive",
+    });
+    input.onFailure(message);
+    return;
+  }
+  input.onSuccess();
 }
 
 /**

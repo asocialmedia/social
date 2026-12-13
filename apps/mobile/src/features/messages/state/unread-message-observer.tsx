@@ -61,6 +61,7 @@ export function UnreadMessageObserver() {
                     }
                     void delivery.receive(row.conversation.id, last, userId);
                   }
+                  return list;
                 })
                 .catch(() => {
                   // A failed list read must not discard an authoritative badge response.

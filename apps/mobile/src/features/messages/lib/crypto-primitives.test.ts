@@ -353,7 +353,7 @@ describe("base64", () => {
       crypto.getRandomValues(bytes);
       expect(
         bytesToBase64Url(bytes).replaceAll("-", "+").replaceAll("_", "/")
-      ).toBe(Buffer.from(bytes).toString("base64").replace(/=+$/, ""));
+      ).toBe(Buffer.from(bytes).toString("base64").replace(/[=]+$/, ""));
     }
   });
 

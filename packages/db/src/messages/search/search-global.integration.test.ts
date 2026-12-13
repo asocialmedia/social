@@ -207,29 +207,30 @@ afterAll(async () => {
   await closeMessageSearchPool();
 });
 
-describe("global message search readers", () => {
-  async function fixtureInput(): Promise<
-    Parameters<typeof searchGlobalMessageCandidates>[0]
-  > {
-    const rows = await listGlobalMessageSearchScope({
-      conversationType: "ALL",
-      userId: OWNER_ID,
-    });
-    return {
-      fragments: normalizeMessageSearchQuery("alpha beta").tokens.map(
-        (text) => ({ grams: messageSearchQueryGramKeys(text), text })
-      ),
-      limit: 1,
-      scope: rows.map((row) => ({
-        conversationId: row.conversationId,
-        membershipSequence: row.membershipSequence,
-        snapshotSequence: row.snapshotSequence,
-        windows: [{ after: null, before: null }],
-      })),
-      userId: OWNER_ID,
-    };
-  }
+async function fixtureInput(): Promise<
+  Parameters<typeof searchGlobalMessageCandidates>[0]
+> {
+  const rows = await listGlobalMessageSearchScope({
+    conversationType: "ALL",
+    userId: OWNER_ID,
+  });
+  return {
+    fragments: normalizeMessageSearchQuery("alpha beta").tokens.map((text) => ({
+      grams: messageSearchQueryGramKeys(text),
+      text,
+    })),
+    limit: 1,
+    scope: rows.map((row) => ({
+      conversationId: row.conversationId,
+      membershipSequence: row.membershipSequence,
+      snapshotSequence: row.snapshotSequence,
+      windows: [{ after: null, before: null }],
+    })),
+    userId: OWNER_ID,
+  };
+}
 
+describe("global message search readers", () => {
   test("merges conversation pages in global order and continues without duplicates", async () => {
     const input = await fixtureInput();
     const first = await searchGlobalMessageCandidates(input);

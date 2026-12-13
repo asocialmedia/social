@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM oven/bun:1.4 AS build
+FROM docker.io/oven/bun:1.4.5 AS build
 LABEL org.opencontainers.image.title="Asocialmedia Auth Service" \
       org.opencontainers.image.description="Authentication and background worker service for Asocialmedia" \
       org.opencontainers.image.vendor="Asocialmedia"
@@ -16,7 +16,7 @@ WORKDIR /app/apps/auth
 
 RUN bun run build
 RUN bun run build:worker
-FROM alpine:3.20 AS runtime-base
+FROM docker.io/library/alpine:3.25.0 AS runtime-base
 RUN apk add --no-cache \
     curl \
     libgcc \

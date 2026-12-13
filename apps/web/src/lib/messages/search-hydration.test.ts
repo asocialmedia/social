@@ -29,6 +29,13 @@ function row(hit: SearchHydrationHit) {
 const failedFetcher: typeof fetch = () =>
   Response.json({ error: "Unavailable" }, { status: 503 });
 
+const partiallyAvailableFetcher: typeof fetch = () =>
+  Response.json({
+    deferredIds: [],
+    messages: [row(newestHit)],
+    unavailableIds: [middleHit.id],
+  });
+
 describe("hydrateSearchHits", () => {
   test("hydrates only current readable results and preserves search order", async () => {
     const fetcher: typeof fetch = () =>
@@ -98,15 +105,9 @@ describe("hydrateSearchHits", () => {
   });
 
   test("drops a result that became unavailable before hydration", async () => {
-    const fetcher: typeof fetch = () =>
-      Response.json({
-        deferredIds: [],
-        messages: [row(newestHit)],
-        unavailableIds: [middleHit.id],
-      });
     const messages = await hydrateSearchHits({
       conversationId,
-      fetcher,
+      fetcher: partiallyAvailableFetcher,
       hits,
     });
     expect(messages.map((message) => message.id)).toEqual(["message-newest"]);

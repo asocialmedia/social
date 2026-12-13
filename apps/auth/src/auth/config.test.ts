@@ -87,12 +87,9 @@ describe("auth config wrappers", () => {
   test("emailService methods wrap properly", async () => {
     const { emailService } = authConfig;
 
-    if (
-      !(
-        emailService?.sendVerificationEmail &&
-        emailService.sendPasswordResetEmail
-      )
-    ) {
+    if (!(
+      emailService?.sendVerificationEmail && emailService.sendPasswordResetEmail
+    )) {
       throw new Error("Expected emailService to be configured");
     }
 

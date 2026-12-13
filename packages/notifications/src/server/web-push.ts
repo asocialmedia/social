@@ -10,7 +10,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { PushSubscription } from "web-push";
-import webpush from "web-push";
+import { sendNotification } from "web-push";
 
 import { isAllowedPushEndpoint } from "../shared/push-endpoint";
 import { describePushError, endpointHost } from "./log";
@@ -148,7 +148,7 @@ export async function sendWebPush(
   const send =
     options.sendNotification ??
     ((subscription: PushSubscription, data: string) =>
-      webpush.sendNotification(subscription, data, {
+      sendNotification(subscription, data, {
         TTL: 24 * 60 * 60,
         // A hung push service must not hold the worker slot.
         timeout: SEND_TIMEOUT_MS,

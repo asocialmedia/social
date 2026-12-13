@@ -255,23 +255,23 @@ describe("a den message push", () => {
   });
 });
 
-describe("private community join request push", () => {
-  function request(overrides: Partial<NotificationRecord> = {}) {
-    return base({
-      community: {
-        id: "private-1",
-        name: "Private circle",
-        slug: "private-circle",
-      },
-      communityId: "private-1",
-      membershipRequestId: "request-1",
-      post: null,
-      postId: null,
-      type: "COMMUNITY_JOIN_REQUEST",
-      ...overrides,
-    });
-  }
+function request(overrides: Partial<NotificationRecord> = {}) {
+  return base({
+    community: {
+      id: "private-1",
+      name: "Private circle",
+      slug: "private-circle",
+    },
+    communityId: "private-1",
+    membershipRequestId: "request-1",
+    post: null,
+    postId: null,
+    type: "COMMUNITY_JOIN_REQUEST",
+    ...overrides,
+  });
+}
 
+describe("private community join request push", () => {
   test("names the applicant and opens join-request review", () => {
     expect(buildPushPayload(request())).toEqual({
       body: "requested to join a/private-circle",

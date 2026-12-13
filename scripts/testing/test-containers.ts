@@ -6,10 +6,10 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { RedisContainer } from "@testcontainers/redis";
 import { GenericContainer, Wait } from "testcontainers";
 
-const POSTGRES_IMAGE = "docker.io/library/postgres:18.3";
-const REDIS_IMAGE = "docker.io/library/redis:8.6.2";
+const POSTGRES_IMAGE = "docker.io/library/postgres:19.0";
+const REDIS_IMAGE = "docker.io/library/redis:8.12.2";
 const STORAGE_IMAGE = "docker.io/rustfs/rustfs:1.0.7";
-const CLAMAV_IMAGE = "docker.io/clamav/clamav:latest";
+const CLAMAV_IMAGE = "docker.io/clamav/clamav:1.5.5";
 // Production roster key from packages/protocols/src/feed-authority.ts.
 // The ACL below mirrors apps/protocols/README.md: reader gets only +get,
 // operator gets +get/+set/+del, default user is disabled.

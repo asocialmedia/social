@@ -10,7 +10,7 @@
 // not impossible; Media.aiGenerated in Postgres is the authoritative flag.
 
 import { MEDIA_PIPELINE_VERSION } from "@asm/media";
-import { Builder, Reader } from "@contentauth/c2pa-node";
+import { Builder, Context, Reader } from "@contentauth/c2pa-node";
 
 import { workerEnv } from "../env";
 import { mediaLogger } from "../log";
@@ -48,20 +48,21 @@ export async function stampAiGenerated(
   // development identities, and downstream C2PA inspectors evaluate chains
   // themselves anyway. The manifest signature remains cryptographically
   // verifiable regardless.
-  const builder = Builder.new({
+  const sdkContext = new Context({
     verify: {
-      verify_after_reading: false,
-      verify_after_sign: false,
-      verify_trust: false,
+      verifyAfterReading: false,
+      verifyAfterSign: false,
+      verifyTrust: false,
     },
   });
+  const builder = await Builder.newAsync(sdkContext);
 
   // Keep whatever provenance chain the upload already had: its manifests
   // become ingredients of ours instead of being discarded.
   try {
     const source = await Reader.fromAsset(
       { mimeType: context.mime, path: inputPath },
-      { verify: { verify_after_reading: false, verify_trust: false } }
+      sdkContext
     );
     if (source?.getActive()) {
       builder.addIngredientFromReader(source);

@@ -303,6 +303,15 @@ export function securityHeaders(): Record<string, string> {
   return { ...SECURITY_HEADERS };
 }
 
+const headers = (): Record<string, string> => ({ ...SECURITY_HEADERS });
+
+const rejectRateLimited = (retryAfterSeconds: number): SecurityDecision =>
+  buildReject(
+    429,
+    { error: "rate-limited", retryAfter: retryAfterSeconds },
+    retryAfterSeconds
+  );
+
 // Builds the security guard that runs before any request is routed. It
 // rejects requests from disallowed origins, requests without the internal
 // secret when they carry no browser origin, oversized bodies, and floods from
@@ -315,8 +324,6 @@ export function createSecurity(
   config: SecurityConfig,
   store: AsyncRateLimitStore = new InMemoryRateLimitStore()
 ): Security {
-  const headers = (): Record<string, string> => ({ ...SECURITY_HEADERS });
-
   // Browser cross-origin calls carry an Origin header. Server-to-server calls
   // from the web app do not, so they must present the internal secret. OAuth
   // callbacks are browser redirects (GET, no Origin) and are allowed through
@@ -458,13 +465,6 @@ export function createSecurity(
 
     return { allowed: true };
   };
-
-  const rejectRateLimited = (retryAfterSeconds: number): SecurityDecision =>
-    buildReject(
-      429,
-      { error: "rate-limited", retryAfter: retryAfterSeconds },
-      retryAfterSeconds
-    );
 
   return { check, headers };
 }

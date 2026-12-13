@@ -292,18 +292,18 @@ describe("buildConversationMediaIndex", () => {
   });
 });
 
-describe("buildConversationMediaWindow", () => {
-  function fixture(count: number) {
-    const list = messages(
-      ...Array.from({ length: count }, (_, index) => `m${index}`)
-    );
-    const entries: Record<string, ReturnType<typeof mediaPayload>> = {};
-    for (let index = 0; index < count; index += 1) {
-      entries[`m${index}`] = mediaPayload([`/api/media/${index}`]);
-    }
-    return { entries, list };
+function fixture(count: number) {
+  const list = messages(
+    ...Array.from({ length: count }, (_, index) => `m${index}`)
+  );
+  const entries: Record<string, ReturnType<typeof mediaPayload>> = {};
+  for (let index = 0; index < count; index += 1) {
+    entries[`m${index}`] = mediaPayload([`/api/media/${index}`]);
   }
+  return { entries, list };
+}
 
+describe("buildConversationMediaWindow", () => {
   test("keeps a centered 100-item window and reports stable absolute position", () => {
     const { entries, list } = fixture(250);
     const window = buildConversationMediaWindow(

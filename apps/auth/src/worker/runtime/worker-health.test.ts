@@ -131,47 +131,47 @@ describe("per-process worker health", () => {
   });
 });
 
-describe("health probe entry point", () => {
-  async function probe(role: string, binary?: string) {
-    const child = Bun.spawn(
-      binary
-        ? [binary, "--health-check"]
-        : [
-            process.execPath,
-            path.join(import.meta.dirname, "../../worker.ts"),
-            "--health-check",
-          ],
-      {
-        cwd: directory,
-        env: {
-          ...process.env,
-          DATABASE_URL: "postgresql://invalid:invalid@127.0.0.1:1/invalid",
-          MESSAGE_SEARCH_WORKER_ONLY: role,
-          NODE_ENV: "production",
-          REDIS_URL: "redis://127.0.0.1:1",
-          WORKER_HEALTH_PATH: healthPath,
-        },
-        stderr: "pipe",
-        stdout: "pipe",
-      }
-    );
-    const timeout = setTimeout(() => {
-      child.kill("SIGKILL");
-    }, 3000);
-    try {
-      const [code, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ]);
-      expect(stdout).toBe("");
-      expect(stderr).toBe("");
-      return code;
-    } finally {
-      clearTimeout(timeout);
+async function probe(role: string, binary?: string) {
+  const child = Bun.spawn(
+    binary
+      ? [binary, "--health-check"]
+      : [
+          process.execPath,
+          path.join(import.meta.dirname, "../../worker.ts"),
+          "--health-check",
+        ],
+    {
+      cwd: directory,
+      env: {
+        ...process.env,
+        DATABASE_URL: "postgresql://invalid:invalid@127.0.0.1:1/invalid",
+        MESSAGE_SEARCH_WORKER_ONLY: role,
+        NODE_ENV: "production",
+        REDIS_URL: "redis://127.0.0.1:1",
+        WORKER_HEALTH_PATH: healthPath,
+      },
+      stderr: "pipe",
+      stdout: "pipe",
     }
+  );
+  const timeout = setTimeout(() => {
+    child.kill("SIGKILL");
+  }, 3000);
+  try {
+    const [code, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(stdout).toBe("");
+    expect(stderr).toBe("");
+    return code;
+  } finally {
+    clearTimeout(timeout);
   }
+}
 
+describe("health probe entry point", () => {
   test("the compiled production entry point probes health without evaluating service clients", async () => {
     const binary = path.join(directory, "worker");
     const build = Bun.spawn(

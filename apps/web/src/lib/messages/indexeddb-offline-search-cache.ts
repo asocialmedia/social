@@ -357,6 +357,7 @@ async function runTransaction<T>(
         result = value;
         workSettled = true;
         settle();
+        return value;
       })
       .catch((error: unknown) => {
         failed = true;
@@ -460,718 +461,700 @@ function newFirst(
   return right.createdAt - left.createdAt || right.id.localeCompare(left.id);
 }
 
-export function createIndexedDbOfflineSearchCacheStore(): IndexedDbOfflineSearchCacheStore {
-  async function activateScope(
-    scope: OfflineSearchCacheScope
-  ): Promise<boolean> {
-    if (!validScope(scope)) {
-      return false;
-    }
-    try {
-      return await runTransaction(
-        [
-          OFFLINE_SEARCH_DOCUMENTS_STORE,
-          OFFLINE_SEARCH_PAYLOADS_STORE,
-          OFFLINE_SEARCH_STATE_STORE,
-          OFFLINE_SEARCH_TOMBSTONES_STORE,
-        ],
-        "readwrite",
-        async (transaction) => {
-          const state = transaction.objectStore(OFFLINE_SEARCH_STATE_STORE);
-          const active = await requestAsPromise(state.get(SCOPE_KEY));
-          if (scopeMatches(active, scope)) {
-            return true;
-          }
-          transaction.objectStore(OFFLINE_SEARCH_DOCUMENTS_STORE).clear();
-          transaction.objectStore(OFFLINE_SEARCH_PAYLOADS_STORE).clear();
-          transaction.objectStore(OFFLINE_SEARCH_TOMBSTONES_STORE).clear();
-          state.clear();
-          state.put(
-            { id: SCOPE_KEY, ...scope } satisfies OfflineSearchScopeState,
-            SCOPE_KEY
-          );
+async function activateScope(scope: OfflineSearchCacheScope): Promise<boolean> {
+  if (!validScope(scope)) {
+    return false;
+  }
+  try {
+    return await runTransaction(
+      [
+        OFFLINE_SEARCH_DOCUMENTS_STORE,
+        OFFLINE_SEARCH_PAYLOADS_STORE,
+        OFFLINE_SEARCH_STATE_STORE,
+        OFFLINE_SEARCH_TOMBSTONES_STORE,
+      ],
+      "readwrite",
+      async (transaction) => {
+        const state = transaction.objectStore(OFFLINE_SEARCH_STATE_STORE);
+        const active = await requestAsPromise(state.get(SCOPE_KEY));
+        if (scopeMatches(active, scope)) {
           return true;
         }
-      );
-    } catch {
-      return false;
+        transaction.objectStore(OFFLINE_SEARCH_DOCUMENTS_STORE).clear();
+        transaction.objectStore(OFFLINE_SEARCH_PAYLOADS_STORE).clear();
+        transaction.objectStore(OFFLINE_SEARCH_TOMBSTONES_STORE).clear();
+        state.clear();
+        state.put(
+          { id: SCOPE_KEY, ...scope } satisfies OfflineSearchScopeState,
+          SCOPE_KEY
+        );
+        return true;
+      }
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function putBatch(input: {
+  activeConversationId: string;
+  records: readonly OfflineSearchCacheRecord[];
+  scope: OfflineSearchCacheScope;
+}): Promise<OfflineSearchWriteResult> {
+  if (!validScope(input.scope)) {
+    return failedWrite("invalid-record");
+  }
+  if (input.records.length > OFFLINE_SEARCH_MAX_WRITE_BATCH_MESSAGES) {
+    return failedWrite("batch-limit");
+  }
+  let inputBytes = 0;
+  try {
+    for (const record of input.records) {
+      if (!validRecord(record)) {
+        return failedWrite("invalid-record");
+      }
+      inputBytes += estimateOfflineSearchRecordBytes(record);
     }
+  } catch {
+    return failedWrite("invalid-record");
+  }
+  if (inputBytes > OFFLINE_SEARCH_MAX_WRITE_BATCH_BYTES) {
+    return failedWrite("batch-limit");
   }
 
-  async function putBatch(input: {
-    activeConversationId: string;
-    records: readonly OfflineSearchCacheRecord[];
-    scope: OfflineSearchCacheScope;
-  }): Promise<OfflineSearchWriteResult> {
-    if (!validScope(input.scope)) {
-      return failedWrite("invalid-record");
-    }
-    if (input.records.length > OFFLINE_SEARCH_MAX_WRITE_BATCH_MESSAGES) {
-      return failedWrite("batch-limit");
-    }
-    let inputBytes = 0;
-    try {
-      for (const record of input.records) {
-        if (!validRecord(record)) {
-          return failedWrite("invalid-record");
+  try {
+    return await runTransaction(
+      [
+        OFFLINE_SEARCH_DOCUMENTS_STORE,
+        OFFLINE_SEARCH_PAYLOADS_STORE,
+        OFFLINE_SEARCH_STATE_STORE,
+        OFFLINE_SEARCH_TOMBSTONES_STORE,
+      ],
+      "readwrite",
+      async (transaction) => {
+        const documentStore = transaction.objectStore(
+          OFFLINE_SEARCH_DOCUMENTS_STORE
+        );
+        const payloadStore = transaction.objectStore(
+          OFFLINE_SEARCH_PAYLOADS_STORE
+        );
+        const stateStore = transaction.objectStore(OFFLINE_SEARCH_STATE_STORE);
+        const tombstoneStore = transaction.objectStore(
+          OFFLINE_SEARCH_TOMBSTONES_STORE
+        );
+        const state = await requestAsPromise(stateStore.get(SCOPE_KEY));
+        if (!scopeMatches(state, input.scope)) {
+          return failedWrite("scope-mismatch");
         }
-        inputBytes += estimateOfflineSearchRecordBytes(record);
-      }
-    } catch {
-      return failedWrite("invalid-record");
-    }
-    if (inputBytes > OFFLINE_SEARCH_MAX_WRITE_BATCH_BYTES) {
-      return failedWrite("batch-limit");
-    }
 
-    try {
-      return await runTransaction(
-        [
-          OFFLINE_SEARCH_DOCUMENTS_STORE,
-          OFFLINE_SEARCH_PAYLOADS_STORE,
-          OFFLINE_SEARCH_STATE_STORE,
-          OFFLINE_SEARCH_TOMBSTONES_STORE,
-        ],
-        "readwrite",
-        async (transaction) => {
-          const documentStore = transaction.objectStore(
-            OFFLINE_SEARCH_DOCUMENTS_STORE
-          );
-          const payloadStore = transaction.objectStore(
-            OFFLINE_SEARCH_PAYLOADS_STORE
-          );
-          const stateStore = transaction.objectStore(
-            OFFLINE_SEARCH_STATE_STORE
-          );
-          const tombstoneStore = transaction.objectStore(
-            OFFLINE_SEARCH_TOMBSTONES_STORE
-          );
-          const state = await requestAsPromise(stateStore.get(SCOPE_KEY));
-          if (!scopeMatches(state, input.scope)) {
-            return failedWrite("scope-mismatch");
+        const incomingByKey = new Map<string, OfflineSearchCacheRecord>();
+        for (const record of input.records) {
+          const key = messageKey(record.conversationId, record.id);
+          const prior = incomingByKey.get(key);
+          if (!prior || record.revision > prior.revision) {
+            incomingByKey.set(key, record);
           }
+        }
+        const tombstoneValues = await Promise.all(
+          [...incomingByKey.values()].map((record) =>
+            requestAsPromise(
+              tombstoneStore.get(tombstoneKey(record.conversationId, record.id))
+            )
+          )
+        );
+        const eligibleByKey = new Map<string, OfflineSearchCacheRecord>();
+        let tombstoneIndex = 0;
+        for (const [key, record] of incomingByKey) {
+          const tombstone = tombstoneValues[tombstoneIndex] as
+            | OfflineSearchTombstone
+            | undefined;
+          tombstoneIndex += 1;
+          if (!tombstone) {
+            eligibleByKey.set(key, record);
+            continue;
+          }
+          if (
+            tombstone.unavailable ||
+            (tombstone.revisionFloor !== null &&
+              record.revision < tombstone.revisionFloor)
+          ) {
+            continue;
+          }
+          eligibleByKey.set(key, record);
+        }
+        const touchedConversationIds = [
+          ...new Set(
+            [...eligibleByKey.values()].map((record) => record.conversationId)
+          ),
+        ];
+        const existingByConversation = new Map<
+          string,
+          OfflineSearchDocument[]
+        >();
+        const oldDocuments = await Promise.all(
+          [...eligibleByKey.values()].map((record) =>
+            requestAsPromise(
+              documentStore.get(messageKey(record.conversationId, record.id))
+            )
+          )
+        );
+        const oldDocumentByKey = new Map<string, OfflineSearchDocument>();
+        let oldIndex = 0;
+        for (const record of eligibleByKey.values()) {
+          const old = oldDocuments[oldIndex] as
+            | OfflineSearchDocument
+            | undefined;
+          oldIndex += 1;
+          if (old) {
+            oldDocumentByKey.set(
+              messageKey(record.conversationId, record.id),
+              old
+            );
+          }
+        }
+        await Promise.all(
+          touchedConversationIds.map(async (conversationId) => {
+            existingByConversation.set(
+              conversationId,
+              await documentsForConversation(documentStore, conversationId)
+            );
+          })
+        );
 
-          const incomingByKey = new Map<string, OfflineSearchCacheRecord>();
-          for (const record of input.records) {
-            const key = messageKey(record.conversationId, record.id);
-            const prior = incomingByKey.get(key);
-            if (!prior || record.revision > prior.revision) {
-              incomingByKey.set(key, record);
-            }
+        const incomingAccepted = [...eligibleByKey.values()].filter(
+          (record) => {
+            const old = oldDocumentByKey.get(
+              messageKey(record.conversationId, record.id)
+            );
+            return !old || record.revision > old.revision;
           }
-          const tombstoneValues = await Promise.all(
-            [...incomingByKey.values()].map((record) =>
-              requestAsPromise(
-                tombstoneStore.get(
-                  tombstoneKey(record.conversationId, record.id)
-                )
-              )
+        );
+        const docByConversation = new Map<
+          string,
+          Map<string, OfflineSearchDocument>
+        >();
+        for (const conversationId of touchedConversationIds) {
+          docByConversation.set(
+            conversationId,
+            new Map(
+              (existingByConversation.get(conversationId) ?? []).map((doc) => [
+                doc.id,
+                doc,
+              ])
             )
           );
-          const eligibleByKey = new Map<string, OfflineSearchCacheRecord>();
-          let tombstoneIndex = 0;
-          for (const [key, record] of incomingByKey) {
-            const tombstone = tombstoneValues[tombstoneIndex] as
-              | OfflineSearchTombstone
-              | undefined;
-            tombstoneIndex += 1;
-            if (!tombstone) {
-              eligibleByKey.set(key, record);
-              continue;
+        }
+        for (const record of incomingAccepted) {
+          docByConversation
+            .get(record.conversationId)
+            ?.set(record.id, documentFromRecord(record));
+        }
+
+        const evicted = new Map<
+          string,
+          { conversationId: string; id: string }
+        >();
+        const finalByConversation = new Map<string, OfflineSearchDocument[]>();
+        const now = Date.now();
+        for (const conversationId of touchedConversationIds) {
+          const docs = [
+            ...(docByConversation.get(conversationId)?.values() ?? []),
+          ].toSorted(newFirst);
+          const finalDocs = docs.slice(
+            0,
+            OFFLINE_SEARCH_MAX_MESSAGES_PER_CONVERSATION
+          );
+          const keepIds = new Set(finalDocs.map((doc) => doc.id));
+          for (const doc of docs) {
+            if (!keepIds.has(doc.id)) {
+              evicted.set(messageKey(conversationId, doc.id), {
+                conversationId,
+                id: doc.id,
+              });
             }
+          }
+          finalByConversation.set(conversationId, finalDocs);
+        }
+
+        const acceptedByKey = new Map(
+          incomingAccepted.map((record) => [
+            messageKey(record.conversationId, record.id),
+            record,
+          ])
+        );
+        for (const conversationId of touchedConversationIds) {
+          const priorDocs = existingByConversation.get(conversationId) ?? [];
+          const keepIds = new Set(
+            (finalByConversation.get(conversationId) ?? []).map((doc) => doc.id)
+          );
+          for (const old of priorDocs) {
+            const replacement = acceptedByKey.get(
+              messageKey(conversationId, old.id)
+            );
+            if (!keepIds.has(old.id) || replacement) {
+              const key = messageKey(conversationId, old.id);
+              documentStore.delete(key);
+              payloadStore.delete(key);
+            }
+          }
+          for (const record of incomingAccepted) {
             if (
-              tombstone.unavailable ||
-              (tombstone.revisionFloor !== null &&
-                record.revision < tombstone.revisionFloor)
+              record.conversationId !== conversationId ||
+              !keepIds.has(record.id)
             ) {
               continue;
             }
-            eligibleByKey.set(key, record);
+            const key = messageKey(conversationId, record.id);
+            documentStore.put(documentFromRecord(record), key);
+            payloadStore.put(payloadFromRecord(record), key);
           }
-          const touchedConversationIds = [
-            ...new Set(
-              [...eligibleByKey.values()].map((record) => record.conversationId)
-            ),
-          ];
-          const existingByConversation = new Map<
-            string,
-            OfflineSearchDocument[]
-          >();
-          const oldDocuments = await Promise.all(
-            [...eligibleByKey.values()].map((record) =>
-              requestAsPromise(
-                documentStore.get(messageKey(record.conversationId, record.id))
-              )
-            )
+          writeConversationState(
+            stateStore,
+            conversationId,
+            finalByConversation.get(conversationId) ?? [],
+            now
           );
-          const oldDocumentByKey = new Map<string, OfflineSearchDocument>();
-          let oldIndex = 0;
-          for (const record of eligibleByKey.values()) {
-            const old = oldDocuments[oldIndex] as
-              | OfflineSearchDocument
-              | undefined;
-            oldIndex += 1;
-            if (old) {
-              oldDocumentByKey.set(
-                messageKey(record.conversationId, record.id),
-                old
-              );
-            }
+        }
+
+        const stateValues = await requestAsPromise(stateStore.getAll());
+        const conversationStates = new Map<
+          string,
+          OfflineSearchConversationState
+        >();
+        for (const value of stateValues) {
+          const summary = asConversationState(value);
+          if (summary) {
+            conversationStates.set(summary.conversationId, summary);
           }
-          await Promise.all(
-            touchedConversationIds.map(async (conversationId) => {
-              existingByConversation.set(
-                conversationId,
-                await documentsForConversation(documentStore, conversationId)
-              );
-            })
+        }
+        let totalBytes = [...conversationStates.values()].reduce(
+          (sum, summary) => sum + summary.byteLength,
+          0
+        );
+        const candidates = [...conversationStates.values()]
+          .filter(
+            (summary) => summary.conversationId !== input.activeConversationId
+          )
+          .toSorted(
+            (left, right) => left.lastAccessedAt - right.lastAccessedAt
           );
-
-          const incomingAccepted = [...eligibleByKey.values()].filter(
-            (record) => {
-              const old = oldDocumentByKey.get(
-                messageKey(record.conversationId, record.id)
-              );
-              return !old || record.revision > old.revision;
+        const evictFromConversation = (
+          conversationId: string,
+          docs: OfflineSearchDocument[],
+          currentBytes: number
+        ): number => {
+          let bytes = currentBytes;
+          for (const doc of docs.toSorted(oldestFirst)) {
+            if (totalBytes <= OFFLINE_SEARCH_MAX_ACCOUNT_BYTES) {
+              break;
             }
+            const key = messageKey(conversationId, doc.id);
+            documentStore.delete(key);
+            payloadStore.delete(key);
+            evicted.set(key, { conversationId, id: doc.id });
+            bytes -= doc.byteLength;
+            totalBytes -= doc.byteLength;
+          }
+          const kept = docs.filter(
+            (doc) => !evicted.has(messageKey(conversationId, doc.id))
           );
-          const docByConversation = new Map<
-            string,
-            Map<string, OfflineSearchDocument>
-          >();
-          for (const conversationId of touchedConversationIds) {
-            docByConversation.set(
-              conversationId,
-              new Map(
-                (existingByConversation.get(conversationId) ?? []).map(
-                  (doc) => [doc.id, doc]
-                )
-              )
-            );
-          }
-          for (const record of incomingAccepted) {
-            docByConversation
-              .get(record.conversationId)
-              ?.set(record.id, documentFromRecord(record));
-          }
-
-          const evicted = new Map<
-            string,
-            { conversationId: string; id: string }
-          >();
-          const finalByConversation = new Map<
-            string,
-            OfflineSearchDocument[]
-          >();
-          const now = Date.now();
-          for (const conversationId of touchedConversationIds) {
-            const docs = [
-              ...(docByConversation.get(conversationId)?.values() ?? []),
-            ].toSorted(newFirst);
-            const finalDocs = docs.slice(
-              0,
-              OFFLINE_SEARCH_MAX_MESSAGES_PER_CONVERSATION
-            );
-            const keepIds = new Set(finalDocs.map((doc) => doc.id));
-            for (const doc of docs) {
-              if (!keepIds.has(doc.id)) {
-                evicted.set(messageKey(conversationId, doc.id), {
-                  conversationId,
-                  id: doc.id,
-                });
-              }
-            }
-            finalByConversation.set(conversationId, finalDocs);
-          }
-
-          const acceptedByKey = new Map(
-            incomingAccepted.map((record) => [
-              messageKey(record.conversationId, record.id),
-              record,
-            ])
+          writeConversationState(
+            stateStore,
+            conversationId,
+            kept,
+            conversationStates.get(conversationId)?.lastAccessedAt ?? now
           );
-          for (const conversationId of touchedConversationIds) {
-            const priorDocs = existingByConversation.get(conversationId) ?? [];
-            const keepIds = new Set(
-              (finalByConversation.get(conversationId) ?? []).map(
-                (doc) => doc.id
-              )
-            );
-            for (const old of priorDocs) {
-              const replacement = acceptedByKey.get(
-                messageKey(conversationId, old.id)
-              );
-              if (!keepIds.has(old.id) || replacement) {
-                const key = messageKey(conversationId, old.id);
-                documentStore.delete(key);
-                payloadStore.delete(key);
-              }
-            }
-            for (const record of incomingAccepted) {
-              if (
-                record.conversationId !== conversationId ||
-                !keepIds.has(record.id)
-              ) {
-                continue;
-              }
-              const key = messageKey(conversationId, record.id);
-              documentStore.put(documentFromRecord(record), key);
-              payloadStore.put(payloadFromRecord(record), key);
-            }
-            writeConversationState(
-              stateStore,
-              conversationId,
-              finalByConversation.get(conversationId) ?? [],
-              now
-            );
-          }
+          return bytes;
+        };
 
-          const stateValues = await requestAsPromise(stateStore.getAll());
-          const conversationStates = new Map<
-            string,
-            OfflineSearchConversationState
-          >();
-          for (const value of stateValues) {
-            const summary = asConversationState(value);
-            if (summary) {
-              conversationStates.set(summary.conversationId, summary);
-            }
+        // oxlint-disable no-await-in-loop -- eviction order depends on each prior byte update
+        for (const summary of candidates) {
+          if (totalBytes <= OFFLINE_SEARCH_MAX_ACCOUNT_BYTES) {
+            break;
           }
-          let totalBytes = [...conversationStates.values()].reduce(
-            (sum, summary) => sum + summary.byteLength,
-            0
+          const docs = await documentsForConversation(
+            documentStore,
+            summary.conversationId
           );
-          const candidates = [...conversationStates.values()]
-            .filter(
-              (summary) => summary.conversationId !== input.activeConversationId
-            )
-            .toSorted(
-              (left, right) => left.lastAccessedAt - right.lastAccessedAt
-            );
-          const evictFromConversation = (
-            conversationId: string,
-            docs: OfflineSearchDocument[],
-            currentBytes: number
-          ): number => {
-            let bytes = currentBytes;
-            for (const doc of docs.toSorted(oldestFirst)) {
-              if (totalBytes <= OFFLINE_SEARCH_MAX_ACCOUNT_BYTES) {
-                break;
-              }
-              const key = messageKey(conversationId, doc.id);
-              documentStore.delete(key);
-              payloadStore.delete(key);
-              evicted.set(key, { conversationId, id: doc.id });
-              bytes -= doc.byteLength;
-              totalBytes -= doc.byteLength;
-            }
-            const kept = docs.filter(
-              (doc) => !evicted.has(messageKey(conversationId, doc.id))
-            );
-            writeConversationState(
-              stateStore,
-              conversationId,
-              kept,
-              conversationStates.get(conversationId)?.lastAccessedAt ?? now
-            );
-            return bytes;
-          };
-
-          // oxlint-disable no-await-in-loop -- eviction order depends on each prior byte update
-          for (const summary of candidates) {
+          evictFromConversation(
+            summary.conversationId,
+            docs,
+            summary.byteLength
+          );
+        }
+        if (totalBytes > OFFLINE_SEARCH_MAX_ACCOUNT_BYTES) {
+          for (const conversationId of new Set([
+            input.activeConversationId,
+            ...touchedConversationIds,
+          ])) {
             if (totalBytes <= OFFLINE_SEARCH_MAX_ACCOUNT_BYTES) {
               break;
             }
             const docs = await documentsForConversation(
               documentStore,
-              summary.conversationId
+              conversationId
             );
+            const summary = conversationStates.get(conversationId);
             evictFromConversation(
-              summary.conversationId,
+              conversationId,
               docs,
-              summary.byteLength
+              summary?.byteLength ?? 0
             );
           }
-          if (totalBytes > OFFLINE_SEARCH_MAX_ACCOUNT_BYTES) {
-            for (const conversationId of new Set([
-              input.activeConversationId,
-              ...touchedConversationIds,
-            ])) {
-              if (totalBytes <= OFFLINE_SEARCH_MAX_ACCOUNT_BYTES) {
-                break;
-              }
-              const docs = await documentsForConversation(
-                documentStore,
-                conversationId
-              );
-              const summary = conversationStates.get(conversationId);
-              evictFromConversation(
-                conversationId,
-                docs,
-                summary?.byteLength ?? 0
-              );
-            }
-          }
-          // oxlint-enable no-await-in-loop
-
-          return {
-            evictedMessageIds: [...evicted.values()],
-            stored: true,
-            totalBytes: Math.max(0, totalBytes),
-          };
         }
-      );
-    } catch {
-      return failedWrite("unavailable");
-    }
-  }
+        // oxlint-enable no-await-in-loop
 
-  async function search(input: {
-    after?: OfflineSearchCursor;
-    before?: OfflineSearchCursor;
-    conversationId: string;
-    limit?: number;
-    query: string;
-    scope: OfflineSearchCacheScope;
-  }): Promise<OfflineSearchCachePage | null> {
-    if (!validScope(input.scope)) {
-      return null;
-    }
-    try {
-      return await runTransaction(
-        [
-          OFFLINE_SEARCH_DOCUMENTS_STORE,
-          OFFLINE_SEARCH_PAYLOADS_STORE,
-          OFFLINE_SEARCH_STATE_STORE,
-          OFFLINE_SEARCH_TOMBSTONES_STORE,
-        ],
-        "readwrite",
-        async (transaction) => {
-          const documentStore = transaction.objectStore(
-            OFFLINE_SEARCH_DOCUMENTS_STORE
-          );
-          const payloadStore = transaction.objectStore(
-            OFFLINE_SEARCH_PAYLOADS_STORE
-          );
-          const stateStore = transaction.objectStore(
-            OFFLINE_SEARCH_STATE_STORE
-          );
-          const activeScope = await requestAsPromise(stateStore.get(SCOPE_KEY));
-          if (!scopeMatches(activeScope, input.scope)) {
-            return null;
-          }
-          const documents = await documentsForConversation(
-            documentStore,
-            input.conversationId
-          );
-          const page = offlineSearchRecords(documents, {
-            after: input.after,
-            before: input.before,
-            limit: input.limit,
-            query: input.query,
-          });
-          const payloadRows = await Promise.all(
-            page.hits.map((document) =>
-              requestAsPromise(
-                payloadStore.get(messageKey(input.conversationId, document.id))
-              )
-            )
-          );
-          const missingIds = page.hits
-            .filter((_, index) => !payloadRows[index])
-            .map((document) => document.id);
-          if (missingIds.length > 0) {
-            const missing = new Set(missingIds);
-            for (const id of missingIds) {
-              const key = messageKey(input.conversationId, id);
-              documentStore.delete(key);
-              payloadStore.delete(key);
-            }
-            writeConversationState(
-              stateStore,
-              input.conversationId,
-              documents.filter((document) => !missing.has(document.id)),
-              Date.now()
-            );
-            return null;
-          }
-          const summary = asConversationState(
-            await requestAsPromise(
-              stateStore.get(conversationStateKey(input.conversationId))
-            )
-          );
-          if (summary) {
-            stateStore.put(
-              { ...summary, lastAccessedAt: Date.now() },
-              summary.id
-            );
-          }
-          return {
-            ...page,
-            hits: page.hits.map((document, index) =>
-              recordFromParts(
-                document as OfflineSearchDocument,
-                payloadRows[index] as OfflineSearchStoredPayload
-              )
-            ),
-          };
+        return {
+          evictedMessageIds: [...evicted.values()],
+          stored: true,
+          totalBytes: Math.max(0, totalBytes),
+        };
+      }
+    );
+  } catch {
+    return failedWrite("unavailable");
+  }
+}
+
+async function search(input: {
+  after?: OfflineSearchCursor;
+  before?: OfflineSearchCursor;
+  conversationId: string;
+  limit?: number;
+  query: string;
+  scope: OfflineSearchCacheScope;
+}): Promise<OfflineSearchCachePage | null> {
+  if (!validScope(input.scope)) {
+    return null;
+  }
+  try {
+    return await runTransaction(
+      [
+        OFFLINE_SEARCH_DOCUMENTS_STORE,
+        OFFLINE_SEARCH_PAYLOADS_STORE,
+        OFFLINE_SEARCH_STATE_STORE,
+        OFFLINE_SEARCH_TOMBSTONES_STORE,
+      ],
+      "readwrite",
+      async (transaction) => {
+        const documentStore = transaction.objectStore(
+          OFFLINE_SEARCH_DOCUMENTS_STORE
+        );
+        const payloadStore = transaction.objectStore(
+          OFFLINE_SEARCH_PAYLOADS_STORE
+        );
+        const stateStore = transaction.objectStore(OFFLINE_SEARCH_STATE_STORE);
+        const activeScope = await requestAsPromise(stateStore.get(SCOPE_KEY));
+        if (!scopeMatches(activeScope, input.scope)) {
+          return null;
         }
-      );
-    } catch {
-      return null;
-    }
-  }
-
-  async function getMessages(
-    scope: OfflineSearchCacheScope,
-    conversationId: string,
-    messageIds: readonly string[]
-  ): Promise<Map<string, OfflineSearchPayload>> {
-    if (!validScope(scope) || messageIds.length === 0) {
-      return new Map();
-    }
-    try {
-      return await runTransaction(
-        [OFFLINE_SEARCH_PAYLOADS_STORE, OFFLINE_SEARCH_STATE_STORE],
-        "readonly",
-        async (transaction) => {
-          const state = await requestAsPromise(
-            transaction.objectStore(OFFLINE_SEARCH_STATE_STORE).get(SCOPE_KEY)
-          );
-          if (!scopeMatches(state, scope)) {
-            return new Map();
-          }
-          const payloadStore = transaction.objectStore(
-            OFFLINE_SEARCH_PAYLOADS_STORE
-          );
-          const rows = await Promise.all(
-            messageIds.map((id) =>
-              requestAsPromise(payloadStore.get(messageKey(conversationId, id)))
+        const documents = await documentsForConversation(
+          documentStore,
+          input.conversationId
+        );
+        const page = offlineSearchRecords(documents, {
+          after: input.after,
+          before: input.before,
+          limit: input.limit,
+          query: input.query,
+        });
+        const payloadRows = await Promise.all(
+          page.hits.map((document) =>
+            requestAsPromise(
+              payloadStore.get(messageKey(input.conversationId, document.id))
             )
-          );
-          const result = new Map<string, OfflineSearchPayload>();
-          for (let index = 0; index < messageIds.length; index += 1) {
-            const row = rows[index] as OfflineSearchStoredPayload | undefined;
-            const messageId = messageIds[index];
-            if (row && messageId) {
-              result.set(messageId, {
-                ciphertext: row.ciphertext,
-                iv: row.iv,
-                keyEpoch: row.keyEpoch,
-                ratchetIndex: row.ratchetIndex,
-                senderId: row.senderId,
-              });
-            }
-          }
-          return result;
-        }
-      );
-    } catch {
-      return new Map();
-    }
-  }
-
-  async function removeMessages(
-    scope: OfflineSearchCacheScope,
-    conversationId: string,
-    messageIds: readonly string[],
-    removals: readonly OfflineSearchCacheRemoval[] = []
-  ): Promise<boolean> {
-    if (!validScope(scope)) {
-      return false;
-    }
-    try {
-      return await runTransaction(
-        [
-          OFFLINE_SEARCH_DOCUMENTS_STORE,
-          OFFLINE_SEARCH_PAYLOADS_STORE,
-          OFFLINE_SEARCH_STATE_STORE,
-          OFFLINE_SEARCH_TOMBSTONES_STORE,
-        ],
-        "readwrite",
-        async (transaction) => {
-          const documentStore = transaction.objectStore(
-            OFFLINE_SEARCH_DOCUMENTS_STORE
-          );
-          const payloadStore = transaction.objectStore(
-            OFFLINE_SEARCH_PAYLOADS_STORE
-          );
-          const stateStore = transaction.objectStore(
-            OFFLINE_SEARCH_STATE_STORE
-          );
-          const tombstoneStore = transaction.objectStore(
-            OFFLINE_SEARCH_TOMBSTONES_STORE
-          );
-          const state = await requestAsPromise(stateStore.get(SCOPE_KEY));
-          if (!scopeMatches(state, scope)) {
-            return false;
-          }
-          const removalById = new Map(
-            removals.map((removal) => [removal.id, removal])
-          );
-          const tombstones = await Promise.all(
-            messageIds.map((id) =>
-              requestAsPromise(
-                tombstoneStore.get(tombstoneKey(conversationId, id))
-              )
-            )
-          );
-          for (let index = 0; index < messageIds.length; index += 1) {
-            const id = messageIds[index];
-            if (!id) {
-              continue;
-            }
-            const proposedRemoval = removalById.get(id) ?? {
-              id,
-              revisionFloor: null,
-              sequence: null,
-              unavailable: true,
-            };
-            const removal =
-              (proposedRemoval.revisionFloor === null ||
-                (Number.isSafeInteger(proposedRemoval.revisionFloor) &&
-                  proposedRemoval.revisionFloor >= 0)) &&
-              (proposedRemoval.sequence === null ||
-                (Number.isSafeInteger(proposedRemoval.sequence) &&
-                  proposedRemoval.sequence >= 0)) &&
-              (proposedRemoval.unavailable ||
-                proposedRemoval.revisionFloor !== null)
-                ? proposedRemoval
-                : {
-                    id,
-                    revisionFloor: null,
-                    sequence: null,
-                    unavailable: true,
-                  };
-            const prior = tombstones[index] as
-              | OfflineSearchTombstone
-              | undefined;
-            if (
-              prior?.sequence !== null &&
-              prior?.sequence !== undefined &&
-              (removal.sequence === null || removal.sequence < prior.sequence)
-            ) {
-              continue;
-            }
-            const key = messageKey(conversationId, id);
+          )
+        );
+        const missingIds = page.hits
+          .filter((_, index) => !payloadRows[index])
+          .map((document) => document.id);
+        if (missingIds.length > 0) {
+          const missing = new Set(missingIds);
+          for (const id of missingIds) {
+            const key = messageKey(input.conversationId, id);
             documentStore.delete(key);
             payloadStore.delete(key);
-            const tombstone: OfflineSearchTombstone = {
-              conversationId,
-              id,
-              revisionFloor: removal.revisionFloor,
-              sequence: removal.sequence,
-              unavailable: removal.unavailable,
-            };
-            tombstoneStore.put(tombstone, tombstoneKey(conversationId, id));
           }
-          const remaining = await documentsForConversation(
-            documentStore,
-            conversationId
-          );
           writeConversationState(
             stateStore,
-            conversationId,
-            remaining,
+            input.conversationId,
+            documents.filter((document) => !missing.has(document.id)),
             Date.now()
           );
-          return true;
+          return null;
         }
-      );
-    } catch {
-      return false;
-    }
-  }
-
-  async function clearConversation(
-    scope: OfflineSearchCacheScope,
-    conversationId: string
-  ): Promise<boolean> {
-    if (!validScope(scope)) {
-      return false;
-    }
-    try {
-      return await runTransaction(
-        [
-          OFFLINE_SEARCH_DOCUMENTS_STORE,
-          OFFLINE_SEARCH_PAYLOADS_STORE,
-          OFFLINE_SEARCH_STATE_STORE,
-          OFFLINE_SEARCH_TOMBSTONES_STORE,
-        ],
-        "readwrite",
-        async (transaction) => {
-          const documentStore = transaction.objectStore(
-            OFFLINE_SEARCH_DOCUMENTS_STORE
+        const summary = asConversationState(
+          await requestAsPromise(
+            stateStore.get(conversationStateKey(input.conversationId))
+          )
+        );
+        if (summary) {
+          stateStore.put(
+            { ...summary, lastAccessedAt: Date.now() },
+            summary.id
           );
-          const payloadStore = transaction.objectStore(
-            OFFLINE_SEARCH_PAYLOADS_STORE
-          );
-          const stateStore = transaction.objectStore(
-            OFFLINE_SEARCH_STATE_STORE
-          );
-          const state = await requestAsPromise(stateStore.get(SCOPE_KEY));
-          if (!scopeMatches(state, scope)) {
-            return false;
-          }
-          const documents = await documentsForConversation(
-            documentStore,
-            conversationId
-          );
-          const tombstones = await tombstonesForConversation(
-            transaction.objectStore(OFFLINE_SEARCH_TOMBSTONES_STORE),
-            conversationId
-          );
-          for (const document of documents) {
-            const key = messageKey(conversationId, document.id);
-            documentStore.delete(key);
-            payloadStore.delete(key);
-          }
-          const tombstoneStore = transaction.objectStore(
-            OFFLINE_SEARCH_TOMBSTONES_STORE
-          );
-          for (const tombstone of tombstones) {
-            tombstoneStore.delete(tombstoneKey(conversationId, tombstone.id));
-          }
-          stateStore.delete(conversationStateKey(conversationId));
-          return true;
         }
-      );
-    } catch {
-      return false;
-    }
+        return {
+          ...page,
+          hits: page.hits.map((document, index) =>
+            recordFromParts(
+              document as OfflineSearchDocument,
+              payloadRows[index] as OfflineSearchStoredPayload
+            )
+          ),
+        };
+      }
+    );
+  } catch {
+    return null;
   }
+}
 
-  async function clearScope(scope: OfflineSearchCacheScope): Promise<boolean> {
-    if (!validScope(scope)) {
-      return false;
-    }
-    try {
-      return await runTransaction(
-        [
-          OFFLINE_SEARCH_DOCUMENTS_STORE,
-          OFFLINE_SEARCH_PAYLOADS_STORE,
-          OFFLINE_SEARCH_STATE_STORE,
-          OFFLINE_SEARCH_TOMBSTONES_STORE,
-        ],
-        "readwrite",
-        async (transaction) => {
-          const state = transaction.objectStore(OFFLINE_SEARCH_STATE_STORE);
-          const activeScope = await requestAsPromise(state.get(SCOPE_KEY));
-          if (!scopeMatches(activeScope, scope)) {
-            return false;
-          }
-          transaction.objectStore(OFFLINE_SEARCH_DOCUMENTS_STORE).clear();
-          transaction.objectStore(OFFLINE_SEARCH_PAYLOADS_STORE).clear();
-          transaction.objectStore(OFFLINE_SEARCH_TOMBSTONES_STORE).clear();
-          state.clear();
-          return true;
+async function getMessages(
+  scope: OfflineSearchCacheScope,
+  conversationId: string,
+  messageIds: readonly string[]
+): Promise<Map<string, OfflineSearchPayload>> {
+  if (!validScope(scope) || messageIds.length === 0) {
+    return new Map();
+  }
+  try {
+    return await runTransaction(
+      [OFFLINE_SEARCH_PAYLOADS_STORE, OFFLINE_SEARCH_STATE_STORE],
+      "readonly",
+      async (transaction) => {
+        const state = await requestAsPromise(
+          transaction.objectStore(OFFLINE_SEARCH_STATE_STORE).get(SCOPE_KEY)
+        );
+        if (!scopeMatches(state, scope)) {
+          return new Map();
         }
-      );
-    } catch {
-      return false;
-    }
+        const payloadStore = transaction.objectStore(
+          OFFLINE_SEARCH_PAYLOADS_STORE
+        );
+        const rows = await Promise.all(
+          messageIds.map((id) =>
+            requestAsPromise(payloadStore.get(messageKey(conversationId, id)))
+          )
+        );
+        const result = new Map<string, OfflineSearchPayload>();
+        for (let index = 0; index < messageIds.length; index += 1) {
+          const row = rows[index] as OfflineSearchStoredPayload | undefined;
+          const messageId = messageIds[index];
+          if (row && messageId) {
+            result.set(messageId, {
+              ciphertext: row.ciphertext,
+              iv: row.iv,
+              keyEpoch: row.keyEpoch,
+              ratchetIndex: row.ratchetIndex,
+              senderId: row.senderId,
+            });
+          }
+        }
+        return result;
+      }
+    );
+  } catch {
+    return new Map();
   }
+}
 
+async function removeMessages(
+  scope: OfflineSearchCacheScope,
+  conversationId: string,
+  messageIds: readonly string[],
+  removals: readonly OfflineSearchCacheRemoval[] = []
+): Promise<boolean> {
+  if (!validScope(scope)) {
+    return false;
+  }
+  try {
+    return await runTransaction(
+      [
+        OFFLINE_SEARCH_DOCUMENTS_STORE,
+        OFFLINE_SEARCH_PAYLOADS_STORE,
+        OFFLINE_SEARCH_STATE_STORE,
+        OFFLINE_SEARCH_TOMBSTONES_STORE,
+      ],
+      "readwrite",
+      async (transaction) => {
+        const documentStore = transaction.objectStore(
+          OFFLINE_SEARCH_DOCUMENTS_STORE
+        );
+        const payloadStore = transaction.objectStore(
+          OFFLINE_SEARCH_PAYLOADS_STORE
+        );
+        const stateStore = transaction.objectStore(OFFLINE_SEARCH_STATE_STORE);
+        const tombstoneStore = transaction.objectStore(
+          OFFLINE_SEARCH_TOMBSTONES_STORE
+        );
+        const state = await requestAsPromise(stateStore.get(SCOPE_KEY));
+        if (!scopeMatches(state, scope)) {
+          return false;
+        }
+        const removalById = new Map(
+          removals.map((removal) => [removal.id, removal])
+        );
+        const tombstones = await Promise.all(
+          messageIds.map((id) =>
+            requestAsPromise(
+              tombstoneStore.get(tombstoneKey(conversationId, id))
+            )
+          )
+        );
+        for (let index = 0; index < messageIds.length; index += 1) {
+          const id = messageIds[index];
+          if (!id) {
+            continue;
+          }
+          const proposedRemoval = removalById.get(id) ?? {
+            id,
+            revisionFloor: null,
+            sequence: null,
+            unavailable: true,
+          };
+          const removal =
+            (proposedRemoval.revisionFloor === null ||
+              (Number.isSafeInteger(proposedRemoval.revisionFloor) &&
+                proposedRemoval.revisionFloor >= 0)) &&
+            (proposedRemoval.sequence === null ||
+              (Number.isSafeInteger(proposedRemoval.sequence) &&
+                proposedRemoval.sequence >= 0)) &&
+            (proposedRemoval.unavailable ||
+              proposedRemoval.revisionFloor !== null)
+              ? proposedRemoval
+              : {
+                  id,
+                  revisionFloor: null,
+                  sequence: null,
+                  unavailable: true,
+                };
+          const prior = tombstones[index] as OfflineSearchTombstone | undefined;
+          if (
+            prior?.sequence !== null &&
+            prior?.sequence !== undefined &&
+            (removal.sequence === null || removal.sequence < prior.sequence)
+          ) {
+            continue;
+          }
+          const key = messageKey(conversationId, id);
+          documentStore.delete(key);
+          payloadStore.delete(key);
+          const tombstone: OfflineSearchTombstone = {
+            conversationId,
+            id,
+            revisionFloor: removal.revisionFloor,
+            sequence: removal.sequence,
+            unavailable: removal.unavailable,
+          };
+          tombstoneStore.put(tombstone, tombstoneKey(conversationId, id));
+        }
+        const remaining = await documentsForConversation(
+          documentStore,
+          conversationId
+        );
+        writeConversationState(
+          stateStore,
+          conversationId,
+          remaining,
+          Date.now()
+        );
+        return true;
+      }
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function clearConversation(
+  scope: OfflineSearchCacheScope,
+  conversationId: string
+): Promise<boolean> {
+  if (!validScope(scope)) {
+    return false;
+  }
+  try {
+    return await runTransaction(
+      [
+        OFFLINE_SEARCH_DOCUMENTS_STORE,
+        OFFLINE_SEARCH_PAYLOADS_STORE,
+        OFFLINE_SEARCH_STATE_STORE,
+        OFFLINE_SEARCH_TOMBSTONES_STORE,
+      ],
+      "readwrite",
+      async (transaction) => {
+        const documentStore = transaction.objectStore(
+          OFFLINE_SEARCH_DOCUMENTS_STORE
+        );
+        const payloadStore = transaction.objectStore(
+          OFFLINE_SEARCH_PAYLOADS_STORE
+        );
+        const stateStore = transaction.objectStore(OFFLINE_SEARCH_STATE_STORE);
+        const state = await requestAsPromise(stateStore.get(SCOPE_KEY));
+        if (!scopeMatches(state, scope)) {
+          return false;
+        }
+        const documents = await documentsForConversation(
+          documentStore,
+          conversationId
+        );
+        const tombstones = await tombstonesForConversation(
+          transaction.objectStore(OFFLINE_SEARCH_TOMBSTONES_STORE),
+          conversationId
+        );
+        for (const document of documents) {
+          const key = messageKey(conversationId, document.id);
+          documentStore.delete(key);
+          payloadStore.delete(key);
+        }
+        const tombstoneStore = transaction.objectStore(
+          OFFLINE_SEARCH_TOMBSTONES_STORE
+        );
+        for (const tombstone of tombstones) {
+          tombstoneStore.delete(tombstoneKey(conversationId, tombstone.id));
+        }
+        stateStore.delete(conversationStateKey(conversationId));
+        return true;
+      }
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function clearScope(scope: OfflineSearchCacheScope): Promise<boolean> {
+  if (!validScope(scope)) {
+    return false;
+  }
+  try {
+    return await runTransaction(
+      [
+        OFFLINE_SEARCH_DOCUMENTS_STORE,
+        OFFLINE_SEARCH_PAYLOADS_STORE,
+        OFFLINE_SEARCH_STATE_STORE,
+        OFFLINE_SEARCH_TOMBSTONES_STORE,
+      ],
+      "readwrite",
+      async (transaction) => {
+        const state = transaction.objectStore(OFFLINE_SEARCH_STATE_STORE);
+        const activeScope = await requestAsPromise(state.get(SCOPE_KEY));
+        if (!scopeMatches(activeScope, scope)) {
+          return false;
+        }
+        transaction.objectStore(OFFLINE_SEARCH_DOCUMENTS_STORE).clear();
+        transaction.objectStore(OFFLINE_SEARCH_PAYLOADS_STORE).clear();
+        transaction.objectStore(OFFLINE_SEARCH_TOMBSTONES_STORE).clear();
+        state.clear();
+        return true;
+      }
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function createIndexedDbOfflineSearchCacheStore(): IndexedDbOfflineSearchCacheStore {
   return {
     activateScope,
     clearConversation,

@@ -30,4 +30,14 @@ describe("proxy middleware matcher config", () => {
     expect(matcherPattern.test("/manifest.json")).toBe(false);
     expect(matcherPattern.test("/_next/static/chunks/main.js")).toBe(false);
   });
+
+  test("serves the container liveness probe from a static asset outside the proxy", async () => {
+    const livenessPath = "/favicon/favicon-16x16.png";
+    expect(matcherPattern.test(livenessPath)).toBe(false);
+    expect(
+      await Bun.file(
+        new URL(`../public${livenessPath}`, import.meta.url)
+      ).exists()
+    ).toBe(true);
+  });
 });

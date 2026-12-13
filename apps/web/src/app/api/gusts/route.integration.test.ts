@@ -91,17 +91,18 @@ test("returns the requested gust at the top via real storage", async () => {
   expect(body.posts[0]?.id).toBe(postId);
 });
 
+const readFollowingGusts = () =>
+  GET(new Request("http://localhost/api/gusts?mode=following"));
+
 test("following mode reads only eligible followed Gusts", async () => {
-  const read = () =>
-    GET(new Request("http://localhost/api/gusts?mode=following"));
-  const before = await read();
+  const before = await readFollowingGusts();
   expect(before.status).toBe(200);
   expect(await before.json()).toMatchObject({ mode: "following", posts: [] });
   await tables.Follows.create({
     followerId: fixtureViewer,
     followingId: author,
   });
-  const after = await read();
+  const after = await readFollowingGusts();
   expect(after.status).toBe(200);
   expect(await after.json()).toMatchObject({
     mode: "following",

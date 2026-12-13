@@ -120,6 +120,17 @@ describe("DenBannedSection", () => {
   });
 });
 
+const row = (overrides: Partial<DenBannedMember>) =>
+  visible(
+    renderToString(
+      <DenBannedRow
+        ban={ban({ id: "u-1", ...overrides })}
+        busy={false}
+        onUnban={() => {}}
+      />
+    )
+  );
+
 describe("DenBannedRow", () => {
   test("a row names the person", () => {
     const html = visible(
@@ -139,16 +150,6 @@ describe("DenBannedRow", () => {
   // may render a blank row, because a blank row in a moderation list is a row a
   // manager cannot act on.
   test("falls back through display name, username, then a plain phrase", () => {
-    const row = (overrides: Partial<DenBannedMember>) =>
-      visible(
-        renderToString(
-          <DenBannedRow
-            ban={ban({ id: "u-1", ...overrides })}
-            busy={false}
-            onUnban={() => {}}
-          />
-        )
-      );
     expect(row({ displayName: "Grace" })).toContain("Grace");
     expect(row({ displayName: null, username: "hopper" })).toContain("hopper");
     expect(row({ displayName: null, username: null })).toContain(

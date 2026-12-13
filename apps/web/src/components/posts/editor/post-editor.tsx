@@ -909,14 +909,12 @@ export default function PostEditor({
         : {}),
     };
 
-    if (
-      !(
-        payload.content ||
-        isHnSharing ||
-        communityShareTarget ||
-        payload.mediaIds.length > 0
-      )
-    ) {
+    if (!(
+      payload.content ||
+      isHnSharing ||
+      communityShareTarget ||
+      payload.mediaIds.length > 0
+    )) {
       return;
     }
     if (isGust && !hasGustVideo) {

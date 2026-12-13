@@ -5,7 +5,7 @@
 
 // oxlint-disable no-bitwise -- IP-range classification is bitwise math by nature.
 
-import LinkifyIt from "linkify-it";
+import { LinkifyIt } from "linkify-it";
 
 // Hard cap on embed cards rendered below a post (mirrors Discord's behavior
 // of collapsing link previews past the first few).
@@ -31,7 +31,7 @@ export interface LinkEmbed {
   videoId?: string | null;
 }
 
-const linkify = new LinkifyIt();
+const linkify = new LinkifyIt({ fuzzyLink: true });
 
 // Display-side caps shared with the OG parser (kept here so client-side
 // stored-embed validation and server-side scraping cannot drift).

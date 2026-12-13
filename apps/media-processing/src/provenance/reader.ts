@@ -9,7 +9,7 @@ import {
   detectAiFromXmp,
   readMediaIdentityXmp,
 } from "@asm/media";
-import { Reader } from "@contentauth/c2pa-node";
+import { Context, Reader } from "@contentauth/c2pa-node";
 import sharp from "sharp";
 
 import { mediaLogger } from "../log";
@@ -54,7 +54,7 @@ export async function inspectAssetProvenance(
       { mimeType: mime, path: filePath },
       // We classify structure, not trust chains: uploads signed by unknown
       // generators must still yield their manifests for classification.
-      { verify: { verify_after_reading: false, verify_trust: false } }
+      new Context({ verify: { verifyAfterReading: false, verifyTrust: false } })
     );
   } catch (error) {
     // No manifest (or unsupported type) - the overwhelmingly common case

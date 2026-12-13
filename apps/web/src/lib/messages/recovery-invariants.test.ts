@@ -183,27 +183,23 @@ describe("messages recovery invariants", () => {
 // The same three rules, in a den. "The peer" is now every other member, the epoch
 // is fanned out to all of them, and recovery has to survive a wrap that was made
 // by somebody else entirely — so each case here drives the actual wrap primitives
+async function fanOutEpoch(
+  rootKey: Uint8Array,
+  rotator: CryptoKeyPair,
+  members: readonly CryptoKeyPair[]
+) {
+  return await Promise.all(
+    members.map(
+      async (member) =>
+        await wrapRootKey(rotator.privateKey, member.publicKey, DEN_ID, rootKey)
+    )
+  );
+}
+
 // rather than asserting on shapes.
 describe("messages recovery invariants in a den", () => {
   // An epoch, fanned out: one root key, one independent wrap per member, each
   // paired with the member alone. Mirrors what the client posts for one version.
-  async function fanOutEpoch(
-    rootKey: Uint8Array,
-    rotator: CryptoKeyPair,
-    members: readonly CryptoKeyPair[]
-  ) {
-    return await Promise.all(
-      members.map(
-        async (member) =>
-          await wrapRootKey(
-            rotator.privateKey,
-            member.publicKey,
-            DEN_ID,
-            rootKey
-          )
-      )
-    );
-  }
 
   test("a fresh device recovers its den epoch from the stored row alone", async () => {
     // Invariant 1, group version. A member's den epoch was wrapped by somebody

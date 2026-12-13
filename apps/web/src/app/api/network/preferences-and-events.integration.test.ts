@@ -253,8 +253,9 @@ test("records valid signed events, ignores short dwell and removes persisted neg
 
 test("rejects forged, cross-account, stale and unknown-profile receipts", async () => {
   const { revision } = await readNetworkPreferences(reader);
+  const anotherUser = await users.create();
   const [wrongUser, stale, unknownProfile] = await Promise.all([
-    token(revision, await users.create()),
+    token(revision, anotherUser),
     token(revision + 1),
     token(revision, reader, "unknown"),
   ]);

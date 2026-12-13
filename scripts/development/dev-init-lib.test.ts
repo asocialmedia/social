@@ -5,6 +5,7 @@ import {
   developmentInitServices,
   fingerprintContract,
   formatComposeFailure,
+  hasSubordinateIdMapping,
   formatPrismaFailure,
   missingExtensions,
   normalizeSkillVersion,
@@ -479,4 +480,21 @@ test("compose failure names the rootless host repair after an image unpack fails
   expect(detail).toContain("podman system migrate");
   expect(detail).toContain("STEP 1");
   expect(formatComposeFailure("", "network failure")).toBe("network failure");
+});
+
+test("rootless Podman needs an ID allocation beyond the current user", () => {
+  expect(hasSubordinateIdMapping("         0       1000          1")).toBe(
+    false
+  );
+  expect(hasSubordinateIdMapping("0 1000 1\n1 100000 65536")).toBe(true);
+  expect(hasSubordinateIdMapping("")).toBe(false);
+});
+
+test("compose failure reports which Podman storage can be repaired", () => {
+  const detail = formatComposeFailure(
+    "",
+    "overlay: recover stale temp dirs: error removing stale temp dir: permission denied"
+  );
+  expect(detail).toContain("failed image extraction");
+  expect(detail).toContain("Keep the named volumes");
 });

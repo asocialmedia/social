@@ -27,7 +27,7 @@ services:
 
   postgres-dev:
     container_name: asmdb
-    image: docker.io/library/postgres:18.3
+    image: docker.io/library/postgres:19.0
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -51,7 +51,7 @@ services:
   postgres-init:
     profiles: ["init"]
     container_name: asmdev-db-init
-    image: docker.io/library/postgres:18.3
+    image: docker.io/library/postgres:19.0
     environment:
       PGPASSWORD: postgres
     networks:
@@ -74,7 +74,7 @@ services:
 
   redis-dev:
     container_name: asmdev-redis
-    image: docker.io/library/redis:8.6.2
+    image: docker.io/library/redis:8.12.2
     ports:
       - "${REDIS_PORT:-6379}:6379"
     command: >
@@ -93,7 +93,7 @@ services:
   redis-insight:
     profiles: ["studio"]
     container_name: asmdev-redis-insight
-    image: docker.io/redislabs/redisinsight:latest
+    image: docker.io/redislabs/redisinsight:3.10.2
     ports:
       - "5540:5540"
     environment:
@@ -112,7 +112,7 @@ services:
 
   asmob-dev:
     container_name: asmdev-asmob
-    image: docker.io/rustfs/rustfs:latest
+    image: docker.io/rustfs/rustfs:1.0.7
     ports:
       - "9090:9000"
       - "9001:9001"
@@ -138,7 +138,7 @@ services:
   asmob-init:
     profiles: ["init"]
     container_name: asmdev-asmob-init
-    image: docker.io/amazon/aws-cli:2.17.53
+    image: docker.io/amazon/aws-cli:2.43.7
     depends_on:
       asmob-dev:
         condition: service_healthy
@@ -191,7 +191,7 @@ services:
 
   clamav-dev:
     container_name: asmdev-clamav
-    image: docker.io/clamav/clamav:latest
+    image: docker.io/clamav/clamav:1.5.5
     environment:
       CLAMD_CONF_StreamMaxLength: 300M
       CLAMD_CONF_MaxFileSize: 300M
@@ -211,7 +211,7 @@ services:
 
   openobserve-dev:
     container_name: asmdev-openobserve
-    image: public.ecr.aws/zinclabs/openobserve-enterprise:v1.0.3
+    image: public.ecr.aws/zinclabs/openobserve-enterprise:v1.2.0
     ports:
       - "5080:5080"
     environment:
@@ -234,7 +234,7 @@ networks:
 
 volumes:
   postgres_data_dev:
-    name: asmdev-postgres18-data
+    name: asmdev-postgres19-data
   redis_data_dev:
     name: asmdev-redis-data
   asmob_data_dev:
