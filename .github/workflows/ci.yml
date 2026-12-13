@@ -187,6 +187,8 @@ jobs:
     outputs:
       matrix: ${{ steps.changed-apps.outputs.matrix }}
       has-app-changes: ${{ steps.changed-apps.outputs.has-app-changes }}
+      has-service-changes: ${{ steps.changed-apps.outputs.has-service-changes }}
+      has-web-changes: ${{ steps.changed-apps.outputs.has-web-changes }}
       has-mobile-changes: ${{ steps.changed-apps.outputs.has-mobile-changes }}
       selected-apps: ${{ steps.changed-apps.outputs.selected-apps }}
     steps:
@@ -208,6 +210,197 @@ jobs:
               prNumber: Number('${{ needs.detect-pr-merge.outputs.merge-pr-number }}'),
             })
 
+  build-web:
+    name: Build web image (${{ matrix.arch }})
+    needs:
+      - quality
+      - detect-pr-merge
+      - determine-build-matrix
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') && needs.detect-pr-merge.outputs.should-build == 'true' && needs.determine-build-matrix.outputs.has-web-changes == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Print merged PR context
+        run: |
+          echo "Building the web Docker image for merged PR #${{ needs.detect-pr-merge.outputs.merge-pr-number }}"
+          echo "Commit: ${{ github.sha }}"
+
+      - name: Read app version metadata
+        id: version
+        run: bash scripts/ci/app-version.sh web
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web
+          tags: |
+            type=raw,value=${{ steps.version.outputs.tag_name }}
+            type=sha,prefix=web-sha-
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=asm-web
+            org.opencontainers.image.version=${{ steps.version.outputs.app_version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            io.asm.app=web
+            io.asm.app-version=${{ steps.version.outputs.app_version }}
+            io.asm.root-version=${{ steps.version.outputs.root_version }}
+            io.asm.pr-number=${{ needs.detect-pr-merge.outputs.merge-pr-number }}
+
+      - name: Build and push web image by digest
+        id: build_image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          cache-from: type=gha,scope=web-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=web-${{ matrix.arch }},ignore-error=true
+          context: .
+          file: ./apps/web/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web,push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ steps.meta.outputs.labels }}
+          secrets: |
+            next_server_actions_key=${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
+          build-args: |
+            SOURCE_REVISION=${{ github.sha }}
+            NEXT_PUBLIC_URL=https://asocialmedia.cc
+            NEXT_PUBLIC_AUTH_URL=https://auth.asocialmedia.cc
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAEuKQSsPABv2HAdA
+
+      - name: Record platform digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.build_image.outputs.digest }}
+        run: printf '%s\n' "$DIGEST" > "web-$ARCH.digest"
+
+      - name: Upload platform digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: web-digest-${{ matrix.arch }}
+          path: web-${{ matrix.arch }}.digest
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  publish-web:
+    name: Publish and deploy web image
+    needs:
+      - build-web
+      - prisma-sync
+    if: ${{ !cancelled() && needs.build-web.result == 'success' && (needs.prisma-sync.result == 'success' || needs.prisma-sync.result == 'skipped') }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read app version metadata
+        id: version
+        run: bash scripts/ci/app-version.sh web
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web
+          tags: |
+            type=raw,value=${{ steps.version.outputs.tag_name }}
+            type=sha,prefix=web-sha-
+            type=raw,value=latest
+
+      - name: Download web platform digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: web-digest-*
+          merge-multiple: true
+          path: web-digests
+
+      - name: Publish web image index
+        id: build_image
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+          WEB_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web
+        run: bash scripts/ci/publish-web-image.sh
+
+      - name: Select Dokploy instance
+        id: dokploy-site
+        env:
+          DOKPLOY_LINODE_ENABLED: ${{ vars.DOKPLOY_LINODE_ENABLED }}
+        run: bash scripts/ci/resolve-deploy-targets.sh --site web
+
+      - name: Resolve deploy targets
+        id: deploy-targets
+        env:
+          DOKPLOY_API_URL: ${{ secrets[format('{0}_API_URL', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_API_TOKEN: ${{ secrets[format('{0}_API_TOKEN', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_WEB_APP_ID: ${{ secrets[format('{0}_WEB_APP_ID', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_AUTH_APP_ID: ${{ secrets.DOKPLOY_AUTH_APP_ID }}
+          DOKPLOY_MEDIA_APP_ID: ${{ secrets.DOKPLOY_MEDIA_APP_ID }}
+          DOKPLOY_PROTOCOLS_APP_ID: ${{ secrets[format('{0}_PROTOCOLS_APP_ID', steps.dokploy-site.outputs.prefix)] }}
+          WEB_HEALTH_URL: ${{ secrets.WEB_HEALTH_URL }}
+          AUTH_HEALTH_URL: ${{ secrets.AUTH_HEALTH_URL }}
+          MEDIA_HEALTH_URL: ${{ secrets.MEDIA_HEALTH_URL }}
+          PROTOCOLS_HEALTH_URL: ${{ secrets.PROTOCOLS_HEALTH_URL }}
+        run: bash scripts/ci/resolve-deploy-targets.sh web
+
+      - name: Trigger Dokploy deployment via API
+        if: steps.deploy-targets.outputs.deploy_enabled == 'true'
+        env:
+          DOKPLOY_API_URL: ${{ secrets[format('{0}_API_URL', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_API_TOKEN: ${{ secrets[format('{0}_API_TOKEN', steps.dokploy-site.outputs.prefix)] }}
+          DOKPLOY_APP_ID: ${{ steps.deploy-targets.outputs.app_id }}
+          DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web@${{ steps.build_image.outputs.digest }}
+        run: bash scripts/ci/dokploy-deploy.sh
+
+      # Fire-and-forget observability only. The edge blocks everything but
+      # app traffic, so GitHub runners can never reach the public health URL;
+      # Dokploy's own container healthcheck gates rollout. This probe must
+      # therefore never fail the workflow.
+      - name: Observe deployment health (non-blocking)
+        if: success() && steps.deploy-targets.outputs.health_enabled == 'true'
+        continue-on-error: true
+        env:
+          HEALTH_URL: ${{ steps.deploy-targets.outputs.health_url }}
+          HEALTH_INITIAL_DELAY: ${{ steps.deploy-targets.outputs.health_initial_delay }}
+          HEALTH_RETRIES: ${{ steps.deploy-targets.outputs.health_retries }}
+          HEALTH_RETRY_INTERVAL: ${{ steps.deploy-targets.outputs.health_retry_interval }}
+        run: bash scripts/ci/observe-health.sh
+
   build-and-push:
     name: Build and Push (${{ matrix.app }})
     needs:
@@ -215,7 +408,7 @@ jobs:
       - detect-pr-merge
       - determine-build-matrix
       - prisma-sync
-    if: ${{ always() && github.ref == 'refs/heads/main' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') && needs.detect-pr-merge.outputs.should-build == 'true' && needs.determine-build-matrix.outputs.has-app-changes == 'true' && (needs.prisma-sync.result == 'success' || needs.prisma-sync.result == 'skipped') }}
+    if: ${{ always() && github.ref == 'refs/heads/main' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') && needs.detect-pr-merge.outputs.should-build == 'true' && needs.determine-build-matrix.outputs.has-service-changes == 'true' && (needs.prisma-sync.result == 'success' || needs.prisma-sync.result == 'skipped') }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -280,13 +473,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          secrets: |
-            next_server_actions_key=${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
-          build-args: |
-            SOURCE_REVISION=${{ github.sha }}
-            ${{ matrix.app == 'web' && 'NEXT_PUBLIC_URL=https://asocialmedia.cc' || '' }}
-            ${{ matrix.app == 'web' && 'NEXT_PUBLIC_AUTH_URL=https://auth.asocialmedia.cc' || '' }}
-            ${{ matrix.app == 'web' && 'NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAEuKQSsPABv2HAdA' || '' }}
+          build-args: SOURCE_REVISION=${{ github.sha }}
 
       - name: Select Dokploy instance
         id: dokploy-site
@@ -384,8 +571,8 @@ jobs:
 
   cleanup-old-images:
     name: Cleanup old GHCR images
-    needs: build-and-push
-    if: github.ref == 'refs/heads/main'
+    needs: [build-and-push, publish-web]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') && (needs.publish-web.result == 'success' || needs.publish-web.result == 'skipped') && (needs.build-and-push.result == 'success' || needs.publish-web.result == 'success') }}
     runs-on: ubuntu-26.04
     permissions:
       packages: write
@@ -648,9 +835,10 @@ jobs:
       - detect-pr-merge
       - determine-build-matrix
       - build-and-push
+      - publish-web
       - prisma-sync
       - build-mobile-apk
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') && needs.detect-pr-merge.outputs.should-build == 'true' && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') && (needs.prisma-sync.result == 'success' || needs.prisma-sync.result == 'skipped') && (needs.build-mobile-apk.result == 'success' || needs.build-mobile-apk.result == 'skipped') }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') && needs.detect-pr-merge.outputs.should-build == 'true' && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') && (needs.determine-build-matrix.outputs.has-web-changes != 'true' || needs.publish-web.result == 'success') && (needs.prisma-sync.result == 'success' || needs.prisma-sync.result == 'skipped') && (needs.build-mobile-apk.result == 'success' || needs.build-mobile-apk.result == 'skipped') }}
     runs-on: ubuntu-26.04
     permissions:
       contents: write

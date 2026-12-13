@@ -159,6 +159,18 @@ test("shared protocol changes rebuild all service images", async () => {
     "media-processing",
     "protocols",
   ]);
+  expect(outputs["has-web-changes"]).toBe("true");
+  expect(outputs["has-service-changes"]).toBe("true");
+  expect(JSON.parse(outputs.matrix ?? "{}").include).toHaveLength(3);
+});
+
+test("web-only changes select native web builds and leave the service matrix empty", async () => {
+  const outputs = await select(["apps/web/Dockerfile"]);
+  expect(outputs["has-app-changes"]).toBe("true");
+  expect(outputs["has-web-changes"]).toBe("true");
+  expect(outputs["has-service-changes"]).toBe("false");
+  expect(outputs["selected-apps"]).toBe("web");
+  expect(JSON.parse(outputs.matrix ?? "{}")).toEqual({ include: [] });
 });
 
 test("unrelated docs do not publish service images", async () => {

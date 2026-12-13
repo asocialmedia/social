@@ -30,8 +30,12 @@ test("active workflows use GitHub-hosted Ubuntu and the GitHub Actions build cac
     const workflow = Bun.YAML.parse(
       await Bun.file(path.join(workflowDirectory, filename)).text()
     ) as Workflow;
-    for (const job of Object.values(workflow.jobs)) {
-      expect(job["runs-on"]).toBe("ubuntu-26.04");
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      expect(job["runs-on"]).toBe(
+        filename === "ci.yml" && name === "build-web"
+          ? "${{ matrix.runner }}"
+          : "ubuntu-26.04"
+      );
       for (const step of job.steps) {
         expect(step.uses ?? "").not.toMatch(/^useblacksmith\//);
         if (step.uses?.startsWith("docker/build-push-action@")) {

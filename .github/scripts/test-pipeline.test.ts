@@ -24,6 +24,30 @@ const workflow = Bun.YAML.parse(
 ) as { jobs: Record<string, Job> };
 const { jobs } = workflow;
 
+test("web images build natively and publish only after both architectures and Prisma", () => {
+  const web = jobs["build-web"];
+  const publish = jobs["publish-web"];
+  expect(web.strategy?.matrix).toEqual({
+    include: [
+      { arch: "amd64", runner: "ubuntu-26.04" },
+      { arch: "arm64", runner: "ubuntu-24.04-arm" },
+    ],
+  });
+  expect(web.needs).not.toContain("prisma-sync");
+  expect(web.steps.some((step) => step.uses?.includes("setup-qemu"))).toBe(
+    false
+  );
+  const build = web.steps.find((step) =>
+    step.uses?.startsWith("docker/build-push-action@")
+  );
+  expect(build?.with?.platforms).toBe(`linux/\${{ matrix.arch }}`);
+  expect(build?.with?.outputs).toContain("push-by-digest=true");
+  expect(publish.needs).toContain("build-web");
+  expect(publish.needs).toContain("prisma-sync");
+  expect(jobs["create-release"].needs).toContain("publish-web");
+  expect(jobs["cleanup-old-images"].needs).toContain("publish-web");
+});
+
 test("the existing required check waits for lint, both unit shards and integration tests", () => {
   expect(jobs.quality.name).toBe("Lint and Typecheck");
   expect(jobs.quality.needs).toEqual([

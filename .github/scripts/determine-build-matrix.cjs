@@ -151,17 +151,12 @@ module.exports = async function determineBuildMatrix({
   core.setOutput("has-mobile-changes", hasMobileChanges ? "true" : "false");
   core.info(`Mobile app changes: ${hasMobileChanges}`);
 
-  if (selectedApps.length === 0) {
-    core.setOutput("matrix", JSON.stringify({ include: [] }));
-    core.setOutput("has-app-changes", "false");
-    core.setOutput("selected-apps", "");
-    core.info("No app-specific changes detected; skipping Docker builds.");
-    return;
-  }
-
   const selectedAppNames = selectedApps.map(({ app }) => app);
-  core.setOutput("matrix", JSON.stringify({ include: selectedApps }));
-  core.setOutput("has-app-changes", "true");
+  const serviceImages = selectedApps.filter(({ app }) => app !== "web");
+  core.setOutput("matrix", JSON.stringify({ include: serviceImages }));
+  core.setOutput("has-service-changes", String(serviceImages.length > 0));
+  core.setOutput("has-web-changes", String(selectedAppNames.includes("web")));
+  core.setOutput("has-app-changes", String(selectedApps.length > 0));
   core.setOutput("selected-apps", selectedAppNames.join(","));
   core.info(`Selected Docker image builds: ${selectedAppNames.join(", ")}`);
 };
