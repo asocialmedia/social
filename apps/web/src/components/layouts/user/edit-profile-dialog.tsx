@@ -17,7 +17,6 @@ import {
   FormMessage,
 } from "@asm/ui/shadui/form";
 import { Input } from "@asm/ui/shadui/input";
-import { Label } from "@asm/ui/shadui/label";
 import avatarPlaceholder from "@assets/general/avatar-placeholder.png";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
@@ -432,14 +431,12 @@ export default function EditProfileDialog({
         hasProfileChanges,
       } = checkForChanges(values);
 
-      if (
-        !(
-          hasProfileChanges ||
-          hasAvatarChanges ||
-          hasAvatarDeleted ||
-          hasBannerChanges
-        )
-      ) {
+      if (!(
+        hasProfileChanges ||
+        hasAvatarChanges ||
+        hasAvatarDeleted ||
+        hasBannerChanges
+      )) {
         toast({
           description: "Looks like nothing changed, make a tweak and save!",
           title: "No Changes",
@@ -580,8 +577,8 @@ export default function EditProfileDialog({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-          <div className="space-y-1.5">
-            <Label>Header image</Label>
+          <fieldset className="space-y-1.5">
+            <legend className="text-sm font-medium">Header image</legend>
             <BannerInput
               canRemove={Boolean(user.bannerUrl || user.bannerKey)}
               isRemoved={bannerRemoved}
@@ -597,10 +594,10 @@ export default function EditProfileDialog({
               }
               user={user}
             />
-          </div>
+          </fieldset>
 
-          <div className="mt-4 space-y-1.5">
-            <Label>Avatar</Label>
+          <fieldset className="mt-4 space-y-1.5">
+            <legend className="text-sm font-medium">Avatar</legend>
             <AvatarInput
               canDelete={Boolean(user.avatarUrl || user.avatarKey)}
               isDeleted={avatarDeleted}
@@ -619,7 +616,7 @@ export default function EditProfileDialog({
               }
               user={user}
             />
-          </div>
+          </fieldset>
 
           <div className="mt-4">
             <Form {...form}>

@@ -409,9 +409,9 @@ export function normalizePost(
           );
           result.unavailableQuote = false;
         } catch (error) {
-          if (
-            !(error instanceof ProtocolError && error.code === "restricted")
-          ) {
+          if (!(
+            error instanceof ProtocolError && error.code === "restricted"
+          )) {
             throw error;
           }
         }

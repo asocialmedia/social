@@ -451,14 +451,12 @@ export default function ProfileSettings({
       Boolean(croppedBanner || bannerGif) ||
       (bannerRemoved && Boolean(bannerState.url || bannerState.key));
 
-    if (
-      !(
-        hasProfileChanges ||
-        hasAvatarChanges ||
-        hasAvatarDeleted ||
-        hasBannerChanges
-      )
-    ) {
+    if (!(
+      hasProfileChanges ||
+      hasAvatarChanges ||
+      hasAvatarDeleted ||
+      hasBannerChanges
+    )) {
       toast({
         description: "Looks like nothing changed, make a tweak and save!",
         title: "No Changes",

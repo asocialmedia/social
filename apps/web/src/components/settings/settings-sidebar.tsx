@@ -17,6 +17,8 @@ import { useUserDataQuery } from "@/hooks/users/use-user-data-query";
 import { cn, formatNumber } from "@/lib/utils";
 import { getSecureImageUrl } from "@/lib/utils/image-url";
 
+const COPYRIGHT_YEAR = new Date().getFullYear();
+
 const FOOTER_LINKS = [
   { href: "/toc", label: "Terms" },
   { href: "/privacy", label: "Privacy" },
@@ -130,7 +132,7 @@ const SettingsSidebar: React.FC<SettingsSidebarProps> = ({ user }) => {
         <SponsorProjectCard />
 
         <footer className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 px-3 pt-1 text-xs">
-          <span>© {new Date().getFullYear()} asocialmedia</span>
+          <span>© {COPYRIGHT_YEAR} asocialmedia</span>
           {FOOTER_LINKS.map(({ href, label }) => (
             <Link
               className="hover:text-foreground transition-colors"

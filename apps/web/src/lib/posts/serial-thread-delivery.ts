@@ -7,6 +7,18 @@ export function serialThreadDelivery(
   let pending = Promise.resolve();
   let queued = 0;
   let closed = false;
+  async function deliverQueued(message: string): Promise<void> {
+    try {
+      if (!closed) {
+        await deliver(message);
+      }
+    } catch {
+      closed = true;
+      close();
+    } finally {
+      queued -= 1;
+    }
+  }
   return (message: string) => {
     if (closed) {
       return pending;
@@ -18,18 +30,7 @@ export function serialThreadDelivery(
     }
     queued += 1;
     // oxlint-disable-next-line promise/prefer-await-to-then -- chain each event behind the preceding policy check.
-    pending = pending.then(async () => {
-      try {
-        if (!closed) {
-          await deliver(message);
-        }
-      } catch {
-        closed = true;
-        close();
-      } finally {
-        queued -= 1;
-      }
-    });
+    pending = pending.then(() => deliverQueued(message));
     return pending;
   };
 }

@@ -4,7 +4,7 @@
 // "AI Generated" assertion — the DB remains authoritative for that flag.
 
 import { MEDIA_ENCODER_VERSION, MEDIA_PIPELINE_VERSION } from "@asm/media";
-import { Builder, Reader } from "@contentauth/c2pa-node";
+import { Builder, Context, Reader } from "@contentauth/c2pa-node";
 
 import { workerEnv } from "../env";
 import { mediaLogger } from "../log";
@@ -28,18 +28,19 @@ export async function stampPlatformProvenance(
     return false;
   }
 
-  const builder = Builder.new({
+  const sdkContext = new Context({
     verify: {
-      verify_after_reading: false,
-      verify_after_sign: false,
-      verify_trust: false,
+      verifyAfterReading: false,
+      verifyAfterSign: false,
+      verifyTrust: false,
     },
   });
+  const builder = await Builder.newAsync(sdkContext);
 
   try {
     const source = await Reader.fromAsset(
       { mimeType: context.mime, path: inputPath },
-      { verify: { verify_after_reading: false, verify_trust: false } }
+      sdkContext
     );
     if (source?.getActive()) {
       builder.addIngredientFromReader(source);

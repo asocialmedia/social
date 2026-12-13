@@ -2498,6 +2498,16 @@ async function sendOnce(
   });
 }
 
+async function makeEchoFixture(id: string) {
+  const alice = await makeIdentity();
+  const bob = await makeIdentity();
+  const den = makeDenConversation(id, [alice, bob]);
+  den.membershipSeq = 0;
+  const rootKey = generateRootKey();
+  await fanOutEpoch(den, rootKey, alice, 1);
+  return { alice, bob, den, rootKey };
+}
+
 describe("a roster counter learned from a response", () => {
   const originalFetch = globalThis.fetch;
   let detailPayload: MessageConversationData | null = null;
@@ -2559,15 +2569,6 @@ describe("a roster counter learned from a response", () => {
 
   // A two-member den holding one healthy epoch, which is what every case below
   // starts from: the subject is the client's bookkeeping, not the crypto.
-  async function makeEchoFixture(id: string) {
-    const alice = await makeIdentity();
-    const bob = await makeIdentity();
-    const den = makeDenConversation(id, [alice, bob]);
-    den.membershipSeq = 0;
-    const rootKey = generateRootKey();
-    await fanOutEpoch(den, rootKey, alice, 1);
-    return { alice, bob, den, rootKey };
-  }
 
   // The tab's starting position: it holds a detail read taken while the roster was
   // still at 0, which is the only thing a real client has before anything moves.

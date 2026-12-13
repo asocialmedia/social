@@ -97,6 +97,16 @@ export const MediaGalleryLocked: React.FC<{ bare?: boolean }> = ({
 // Fixed-aspect skeleton tiles (masonry style) that tile down the full height of
 // the sidebar. The column height is measured and enough tiles are rendered to
 // fill it, so the count scales dynamically instead of tiles stretching.
+const renderTile = (index: number) => (
+  <div
+    className="bg-border/60 rounded-xl"
+    key={`media-skeleton-${index}`}
+    style={{
+      aspectRatio: SKELETON_ASPECTS[index % SKELETON_ASPECTS.length],
+    }}
+  />
+);
+
 const MediaSkeletonGrid: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [tilesPerColumn, setTilesPerColumn] = useState(4);
@@ -126,16 +136,6 @@ const MediaSkeletonGrid: React.FC = () => {
   const rightTiles = Array.from(
     { length: tilesPerColumn },
     (_, index) => index + tilesPerColumn
-  );
-
-  const renderTile = (index: number) => (
-    <div
-      className="bg-border/60 rounded-xl"
-      key={`media-skeleton-${index}`}
-      style={{
-        aspectRatio: SKELETON_ASPECTS[index % SKELETON_ASPECTS.length],
-      }}
-    />
   );
 
   return (

@@ -442,6 +442,8 @@ test.each(["pool", "worker"] as const)(
   }
 );
 
+const generator = (id: number) => `${throttledFeed}-${id}`;
+
 test.each(["coordinator", "worker"] as const)(
   "%s pauses the generator endpoint when several distinct generators throttle",
   async (kind) => {
@@ -462,7 +464,6 @@ test.each(["coordinator", "worker"] as const)(
       kind === "coordinator"
         ? createReadWorkerPool({ ...options, logger: logger(), nodes: [] })
         : createWorkerReader(options);
-    const generator = (id: number) => `${throttledFeed}-${id}`;
     const burst = await Promise.all(
       [1, 2, 3].map((id) => reader.fetch(generator(id), {}))
     );

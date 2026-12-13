@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM oven/bun:1.4 AS build
+FROM docker.io/oven/bun:1.4.5 AS build
 WORKDIR /app
 
 COPY package.json bun.lock ./
@@ -43,7 +43,7 @@ RUN bun build scripts/maintenance/prisma-checkpoint-upgrade.ts \
       --external pg \
       --outfile /app/dist/prisma-checkpoint-upgrade.js
 
-FROM oven/bun:1.4
+FROM docker.io/oven/bun:1.4.5
 LABEL org.opencontainers.image.title="Asocialmedia Prisma Schema Sync" \
       org.opencontainers.image.description="Prisma 8 migration service for the PostgreSQL database" \
       org.opencontainers.image.vendor="Asocialmedia"

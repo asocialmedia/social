@@ -1,6 +1,12 @@
-import { metrics, trace } from "@opentelemetry/api";
+import { context, metrics, propagation, trace } from "@opentelemetry/api";
 import type { Context } from "@opentelemetry/api";
 import { logs } from "@opentelemetry/api-logs";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import {
+  CompositePropagator,
+  W3CBaggagePropagator,
+  W3CTraceContextPropagator,
+} from "@opentelemetry/core";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
@@ -19,14 +25,14 @@ import {
   BatchSpanProcessor,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
-} from "@opentelemetry/sdk-trace-base";
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
 import type {
   ReadableSpan,
   Sampler,
   Span,
   SpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+} from "@opentelemetry/sdk-trace";
 import {
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
@@ -159,7 +165,7 @@ class DroppingSpanProcessor implements SpanProcessor {
 
 export interface Telemetry {
   shutdown: () => Promise<void>;
-  tracerProvider: NodeTracerProvider | null;
+  tracerProvider: TracerProvider | null;
 }
 
 function buildHeaders(
@@ -251,12 +257,13 @@ export function initTelemetry(options: {
     logExporter.export.bind(logExporter)
   );
 
-  const tracerProvider = new NodeTracerProvider({
+  const tracerProvider = new TracerProvider({
     resource,
     sampler: resolveTraceSampler(),
     spanProcessors: [
       new DroppingSpanProcessor(
-        new BatchSpanProcessor(traceExporter, {
+        new BatchSpanProcessor({
+          exporter: traceExporter,
           maxExportBatchSize: 512,
           maxQueueSize: 2048,
           scheduledDelayMillis: 5000,
@@ -266,7 +273,18 @@ export function initTelemetry(options: {
       ),
     ],
   });
-  tracerProvider.register();
+  trace.setGlobalTracerProvider(tracerProvider);
+  context.setGlobalContextManager(
+    new AsyncLocalStorageContextManager().enable()
+  );
+  propagation.setGlobalPropagator(
+    new CompositePropagator({
+      propagators: [
+        new W3CTraceContextPropagator(),
+        new W3CBaggagePropagator(),
+      ],
+    })
+  );
 
   const meterProvider = new MeterProvider({
     readers: [

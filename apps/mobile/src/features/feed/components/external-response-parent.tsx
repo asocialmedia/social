@@ -4,6 +4,8 @@
 // skeleton while loading and an inline retry when the source is unavailable.
 // otherwise the same ResponseParentRow a native parent uses, so a Bluesky
 // source reads like any other parent (avatar on the rail, name, handle, time).
+import type { ExternalPost } from "@asm/protocols/contracts";
+import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 
@@ -16,7 +18,6 @@ import { useAppTheme } from "@/theme";
 import { cachedExternalPost } from "../lib/external-cache";
 import { readExternalParent } from "../lib/external-interactions";
 import type { FeedPost } from "../lib/feed-types";
-import { ResponseParentRow } from "./post-embeds";
 
 function ParentSkeleton() {
   const { theme } = useAppTheme();
@@ -37,7 +38,13 @@ function ParentSkeleton() {
   );
 }
 
-export function ExternalResponseParent({ post }: { post: FeedPost }) {
+export function ExternalResponseParent({
+  post,
+  renderParent,
+}: {
+  post: FeedPost;
+  renderParent: (source: ExternalPost | null, post: FeedPost) => ReactNode;
+}) {
   const { user } = useSessionContext();
   const { theme } = useAppTheme();
   const uri = post.externalParent?.uri ?? "";
@@ -71,7 +78,7 @@ export function ExternalResponseParent({ post }: { post: FeedPost }) {
       </View>
     );
   }
-  return <ResponseParentRow externalSource={source ?? null} post={post} />;
+  return renderParent(source ?? null, post);
 }
 
 const styles = StyleSheet.create({

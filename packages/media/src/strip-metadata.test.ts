@@ -269,11 +269,12 @@ describe("stripImageMetadata: PNG", () => {
   });
 });
 
+function vp8x(flags: number): Uint8Array {
+  return u8(flags, 0, 0, 0, 1, 0, 0, 1, 0, 0); // flags + reserved + canvas 1x1
+}
+
 describe("stripImageMetadata: WebP", () => {
   // VP8X flags byte: ICC=0x20, alpha=0x10, EXIF=0x08, XMP=0x04, animation=0x02.
-  function vp8x(flags: number): Uint8Array {
-    return u8(flags, 0, 0, 0, 1, 0, 0, 1, 0, 0); // flags + reserved + canvas 1x1
-  }
 
   test("drops EXIF/XMP chunks, clears their VP8X bits, keeps ICCP", () => {
     const source = buildWebp([

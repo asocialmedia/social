@@ -3,14 +3,16 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { context, trace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { isTracingSuppressed } from "@opentelemetry/core";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { TracerProvider } from "@opentelemetry/sdk-trace";
 
 import { bindTelemetryExport } from "./telemetry-context";
 
 // Isolate SDK global registration from the application's other telemetry tests.
-const provider = new NodeTracerProvider();
-provider.register();
+const provider = new TracerProvider();
+trace.setGlobalTracerProvider(provider);
+context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
 const requestStore = new AsyncLocalStorage<string>();
 const span = provider.getTracer("test").startSpan("request");
 try {

@@ -627,10 +627,9 @@ const ReplyRow = memo(
 
     const confirmDelete = async () => {
       setDeleting(true);
-      const ok = await deleteEddie(item.id).then(
-        () => true,
-        () => false
-      );
+      const ok = await deleteEddie(item.id)
+        .then(() => true)
+        .catch(() => false);
       setDeleting(false);
       if (ok) {
         setDeleteOpen(false);

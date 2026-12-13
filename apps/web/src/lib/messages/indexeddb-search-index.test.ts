@@ -1639,6 +1639,13 @@ describe("planTokenListUpdates", () => {
   });
 });
 
+const snapshot = async () => {
+  const keys = await rawKeyList(POSTINGS_STORE);
+  // Each read is its own transaction, so they are independent and batched.
+  const lists = await Promise.all(keys.map((key) => rawRowList(key)));
+  return new Map(keys.map((key, index) => [key, lists[index] ?? []]));
+};
+
 describe("posting write batching", () => {
   beforeEach(async () => {
     await resetIndexedDbSearchIndexStoreForTests();
@@ -1696,12 +1703,6 @@ describe("posting write batching", () => {
         ["m3", entry("unrelated", 3)],
       ])
     );
-    const snapshot = async () => {
-      const keys = await rawKeyList(POSTINGS_STORE);
-      // Each read is its own transaction, so they are independent and batched.
-      const lists = await Promise.all(keys.map((key) => rawRowList(key)));
-      return new Map(keys.map((key, index) => [key, lists[index] ?? []]));
-    };
     const before = await snapshot();
     await store.removeEntries("c1", ["m1"]);
     const after = await snapshot();

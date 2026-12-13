@@ -8,6 +8,8 @@ import SearchField from "@/components/layouts/navigation/search-field";
 import PostHistoryCard from "@/components/posts/views/post-history-card";
 import { formatNumber } from "@/lib/utils";
 
+const COPYRIGHT_YEAR = new Date().getFullYear();
+
 const FOOTER_LINKS = [
   { href: "/toc", label: "Terms" },
   { href: "/privacy", label: "Privacy" },
@@ -82,7 +84,7 @@ const BookmarksSidebar: React.FC<BookmarksSidebarProps> = ({
         <PostHistoryCard mediaQuery="(min-width: 80rem)" />
 
         <footer className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 px-3 pt-1 text-xs">
-          <span>© {new Date().getFullYear()} asocialmedia</span>
+          <span>© {COPYRIGHT_YEAR} asocialmedia</span>
           {FOOTER_LINKS.map(({ href, label }) => (
             <Link
               className="hover:text-foreground transition-colors"

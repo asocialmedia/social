@@ -33,6 +33,7 @@ export function GET(request: Request) {
       throw new ProtocolGatewayError(503, "stream_capacity");
     }
     const session = await getSessionFromApi();
+
     const network = session?.user.id
       ? await getNetworkPersona(session.user.id).catch(() => null)
       : null;
@@ -44,6 +45,24 @@ export function GET(request: Request) {
         )
       : [];
     let followedAuthors = new Set<string>();
+
+    const watch = async () => {
+      if (session?.user.id) {
+        const authors = await externalFollowAuthors(session.user.id);
+        followedAuthors = new Set(authors.map((author) => author.did));
+      }
+      await redis.publish(
+        DISCOVERY_WATCH_CHANNEL,
+        JSON.stringify({
+          explicit: Boolean(
+            session?.user.id && network?.preferences.showExplicitContent
+          ),
+          locale: locale.data,
+          renew: true,
+          topics,
+        })
+      );
+    };
     if (openStreams >= 256) {
       throw new ProtocolGatewayError(503, "stream_capacity");
     }
@@ -92,23 +111,6 @@ export function GET(request: Request) {
           } catch {
             close();
           }
-        };
-        const watch = async () => {
-          if (session?.user.id) {
-            const authors = await externalFollowAuthors(session.user.id);
-            followedAuthors = new Set(authors.map((author) => author.did));
-          }
-          await redis.publish(
-            DISCOVERY_WATCH_CHANNEL,
-            JSON.stringify({
-              explicit: Boolean(
-                session?.user.id && network?.preferences.showExplicitContent
-              ),
-              locale: locale.data,
-              renew: true,
-              topics,
-            })
-          );
         };
         const heartbeat = setInterval(() => {
           send(": keep-alive\n\n");

@@ -166,6 +166,11 @@ async function idsFor(
   return [...resolved.values()].map((facts) => facts.messageId);
 }
 
+const fetchPage = () => ({
+  messages: [message("message-with-link", 1)],
+  previousCursor: null,
+});
+
 describe("message index backfill", () => {
   let harness: Harness;
 
@@ -353,10 +358,6 @@ describe("message index backfill", () => {
         getPayload: (id) => payloads.get(id),
         store,
       });
-    const fetchPage = () => ({
-      messages: [message("message-with-link", 1)],
-      previousCursor: null,
-    });
     const first = createMessageIndexBackfill({
       awaitDecrypts: async () => {},
       conversationId: CONVO,

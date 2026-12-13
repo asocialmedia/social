@@ -261,13 +261,13 @@ describe("createCachedBlueskyClient", () => {
       }),
     } as unknown as Redis;
 
-    let targetCalls = 0;
+    let _targetCalls = 0;
     const { promise: readPending, resolve: finishRead } =
       Promise.withResolvers<boolean>();
 
     const mockClient = {
       getProfile: mock(async (actor: string) => {
-        targetCalls += 1;
+        _targetCalls += 1;
         await readPending;
         return {
           displayName: "Old Alice",

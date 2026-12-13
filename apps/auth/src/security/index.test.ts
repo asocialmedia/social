@@ -38,6 +38,21 @@ function baseConfig(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const makeReq = (withSession = false) =>
+  new Request("http://localhost:3001/api/auth/get-session", {
+    headers: {
+      "x-internal-secret": TEST_SECRET,
+      ...(withSession ? { cookie: "better-auth.session_token=abc" } : {}),
+    },
+    method: "GET",
+  });
+
+const makeStrictReq = () =>
+  new Request("http://localhost:3001/api/auth/sign-in/email", {
+    headers: { "x-internal-secret": TEST_SECRET },
+    method: "POST",
+  });
+
 describe("createSecurity", () => {
   beforeEach(() => {
     // Reset module-level env between tests
@@ -241,11 +256,6 @@ describe("createSecurity", () => {
     const security = createSecurity(
       baseConfig({ anonRateLimitMax: 3, anonRateLimitWindowMs: 60_000 })
     );
-    const makeReq = () =>
-      new Request("http://localhost:3001/api/auth/get-session", {
-        headers: { "x-internal-secret": TEST_SECRET },
-        method: "GET",
-      });
 
     for (let i = 0; i < 3; i += 1) {
       // Sequential hits are the point: each request consumes budget.
@@ -267,15 +277,6 @@ describe("createSecurity", () => {
         burstRateLimitMax: 100,
       })
     );
-    const makeReq = (withSession: boolean) =>
-      new Request("http://localhost:3001/api/auth/get-session", {
-        headers: {
-          "x-internal-secret": TEST_SECRET,
-          ...(withSession ? { cookie: "better-auth.session_token=abc" } : {}),
-        },
-        method: "GET",
-      });
-
     // Anonymous: trips after 3.
     for (let i = 0; i < 3; i += 1) {
       // Sequential hits are the point: each request consumes budget.
@@ -299,12 +300,6 @@ describe("createSecurity", () => {
     const security = createSecurity(
       baseConfig({ burstRateLimitMax: 2, burstRateLimitWindowMs: 60_000 })
     );
-    const makeReq = () =>
-      new Request("http://localhost:3001/api/auth/get-session", {
-        headers: { "x-internal-secret": TEST_SECRET },
-        method: "GET",
-      });
-
     const burstHit = await security.check(makeReq(), "3.3.3.3");
     expect(burstHit.allowed).toBe(true);
     const burstHitAgain = await security.check(makeReq(), "3.3.3.3");
@@ -316,17 +311,11 @@ describe("createSecurity", () => {
 
   test("applies strict limits on sensitive paths", async () => {
     const security = createSecurity(baseConfig({ strictRateLimitMax: 2 }));
-    const makeReq = () =>
-      new Request("http://localhost:3001/api/auth/sign-in/email", {
-        headers: { "x-internal-secret": TEST_SECRET },
-        method: "POST",
-      });
-
-    const strictHit = await security.check(makeReq(), "5.5.5.5");
+    const strictHit = await security.check(makeStrictReq(), "5.5.5.5");
     expect(strictHit.allowed).toBe(true);
-    const strictHitAgain = await security.check(makeReq(), "5.5.5.5");
+    const strictHitAgain = await security.check(makeStrictReq(), "5.5.5.5");
     expect(strictHitAgain.allowed).toBe(true);
-    const strictBlocked = await security.check(makeReq(), "5.5.5.5");
+    const strictBlocked = await security.check(makeStrictReq(), "5.5.5.5");
     expect(strictBlocked.allowed).toBe(false);
     expect(strictBlocked.response?.status).toBe(429);
   });
@@ -335,12 +324,6 @@ describe("createSecurity", () => {
     const security = createSecurity(
       baseConfig({ anonRateLimitMax: 2, anonRateLimitWindowMs: 60_000 })
     );
-    const makeReq = () =>
-      new Request("http://localhost:3001/api/auth/get-session", {
-        headers: { "x-internal-secret": TEST_SECRET },
-        method: "GET",
-      });
-
     const firstIpFirstHit = await security.check(makeReq(), "1.1.1.1");
     expect(firstIpFirstHit.allowed).toBe(true);
     const firstIpSecondHit = await security.check(makeReq(), "1.1.1.1");

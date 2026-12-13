@@ -52,12 +52,12 @@ import { firstUnreadMessageId, UNREAD_DIVIDER_LABEL } from "./unread-marker";
 
 const NOW = new Date(2026, 5, 15, 14, 30, 0);
 
-describe("message grouping", () => {
-  const at = (minutesAgo: number, senderId = "alice") => ({
-    createdAt: new Date(NOW.getTime() - minutesAgo * 60_000),
-    senderId,
-  });
+const at = (minutesAgo: number, senderId = "alice") => ({
+  createdAt: new Date(NOW.getTime() - minutesAgo * 60_000),
+  senderId,
+});
 
+describe("message grouping", () => {
   test("a run from one sender groups, and the last row carries the avatar", () => {
     const messages = [at(3), at(2), at(1)];
     expect(getMessageGroupMeta(messages, 0)).toEqual({

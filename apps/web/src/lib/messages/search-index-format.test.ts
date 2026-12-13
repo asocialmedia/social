@@ -655,6 +655,10 @@ describe("intersectPostingListsWindow", () => {
   });
 });
 
+function entryPair(id: string, text: string): [string, SearchIndexEntry] {
+  return [id, entry(text, 1)];
+}
+
 describe("memory search index store", () => {
   let store: Store;
 
@@ -1053,10 +1057,6 @@ describe("memory search index store", () => {
     const emptyStats = await store.readStats("nope");
     expect(emptyStats.indexedRowCount).toBe(0);
   });
-
-  function entryPair(id: string, text: string): [string, SearchIndexEntry] {
-    return [id, entry(text, 1)];
-  }
 });
 
 // Removes `indexedDB` for the duration of a test and puts it back.
@@ -1113,6 +1113,12 @@ describe("search index backend selection", () => {
     resetSearchIndexStoreForTests();
   });
 });
+
+const timeOne = async (store: SearchIndexStore) => {
+  const start = performance.now();
+  await queryStore(store, "c1", ["deploy", "latency"]);
+  return performance.now() - start;
+};
 
 describe("query performance budget", () => {
   // Guards the three shapes that actually blew the budget once already:
@@ -1208,11 +1214,6 @@ describe("query performance budget", () => {
   test("a query does not scale with the size of the conversation", async () => {
     const small = await buildIndex(2000);
     const large = await buildIndex(20_000);
-    const timeOne = async (store: SearchIndexStore) => {
-      const start = performance.now();
-      await queryStore(store, "c1", ["deploy", "latency"]);
-      return performance.now() - start;
-    };
     const smallMs = Math.min(await timeOne(small), await timeOne(small));
     const largeMs = Math.min(await timeOne(large), await timeOne(large));
     // 10x the conversation must not mean anything like 10x the query: the read

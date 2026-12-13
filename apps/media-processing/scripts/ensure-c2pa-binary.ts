@@ -15,14 +15,14 @@ import { pipeline } from "node:stream/promises";
 
 const require = createRequire(import.meta.url);
 
-const C2PA_VERSION = "0.9.1";
+const C2PA_VERSION = "0.12.3";
 const GITHUB_RELEASE_BASE = `https://github.com/contentauth/c2pa-js/releases/download/%40contentauth%2Fc2pa-node%40${C2PA_VERSION}`;
 
 const C2PA_SHA256: Record<string, string> = {
   "aarch64-unknown-linux-gnu":
-    "a73c401fdb1a1a9a1f4b811422cd1260e006aec2215bcf949caecf9c239caf3a",
+    "f417816b9a9aa86d7444386b96c9803ac0088ada409268b0dd7222d8cffeabfc",
   "x86_64-unknown-linux-gnu":
-    "eb679c2f38575df622d105b7fac0c39e128473394b1e4475a1c1a9ecba11b2fd",
+    "bc6af5c051c4f8973bf9689c9dbb45cd4bd0368038355b2304da94c00707328e",
 };
 
 function resolveTargetPlatform(requested?: string): {

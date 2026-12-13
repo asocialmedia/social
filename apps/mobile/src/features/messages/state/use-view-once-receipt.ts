@@ -122,12 +122,13 @@ export function useViewOnceReceipt(
         }
       } catch (error) {
         if (!controller.signal.aborted) {
+          const receiptError: unknown = error;
           setState((current) => ({
             data: current.scope === scope ? current.data : undefined,
-            error,
+            error: receiptError,
             scope,
           }));
-          if (isViewOnceUnavailable(error)) {
+          if (isViewOnceUnavailable(receiptError)) {
             clearInterval(timer);
           }
         }

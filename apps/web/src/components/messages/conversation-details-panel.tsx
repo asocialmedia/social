@@ -476,10 +476,7 @@ export function ConversationDetailsBody({
       // subsequent tap, and the panel would look wedged for the rest of the
       // session. The viewer is skipped in that case, because it anchors on a
       // message this device may not have paged in.
-      const jumped = await jump.then(
-        () => true,
-        () => false
-      );
+      const jumped = await jump.then(() => true).catch(() => false);
       setOpeningMedia(false);
       if (!jumped) {
         return;

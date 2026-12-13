@@ -17,16 +17,13 @@ import { useAppTheme } from "@/theme";
 const REPOSITORY = "https://github.com/asocialmedia/social";
 
 /** A reader with no browser still reads the notice, so a refusal is silent. */
-function openRepository(): void {
-  const open = async () => {
-    try {
-      await Linking.openURL(REPOSITORY);
-    } catch {
-      // Nothing to say: the notice itself still reads, and interrupting a
-      // reader over a link they cannot open is worse than the silence.
-    }
-  };
-  void open();
+async function openRepository(): Promise<void> {
+  try {
+    await Linking.openURL(REPOSITORY);
+  } catch {
+    // Nothing to say: the notice itself still reads, and interrupting a
+    // reader over a link they cannot open is worse than the silence.
+  }
 }
 
 export function FossBanner() {

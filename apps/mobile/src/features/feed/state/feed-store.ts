@@ -81,13 +81,13 @@ export function reconcileFeedHead(
 // was actually asked for consumes it, so switching to Latest for any other
 // reason is untouched.
 let pendingFeedTop: string | null = null;
-let topRequestVersion = 0;
+let _topRequestVersion = 0;
 const topRequestListeners = new Set<() => void>();
 
 // Asks the named feed to scroll to the top the next time it is shown.
 export function requestFeedTop(variant: string): void {
   pendingFeedTop = variant;
-  topRequestVersion += 1;
+  _topRequestVersion += 1;
   for (const listener of topRequestListeners) {
     listener();
   }

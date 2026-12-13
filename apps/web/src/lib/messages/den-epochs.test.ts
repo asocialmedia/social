@@ -1306,14 +1306,15 @@ describe("den root-key epochs end to end", () => {
   });
 });
 
+const dm = (members: readonly Member[]) =>
+  snapshot(members, { id: DM_ID, type: "DM" });
+
 describe("DM root-key epochs", () => {
   // A DM's two membership rows are written in the same transaction as the
   // conversation, so no message under any DM epoch predates the peer. That is what
   // keeps the whole epoch discipline a den-only concern: a peer holding no wrap at
   // all is a partial write to repair, never an arrival to lock out, so the DM path
   // still heals where a den rotates.
-  const dm = (members: readonly Member[]) =>
-    snapshot(members, { id: DM_ID, type: "DM" });
 
   test("heals a missing peer wrap instead of rotating a DM", async () => {
     const [alice, bob] = await makeMembers(2);

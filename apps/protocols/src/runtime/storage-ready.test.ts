@@ -11,9 +11,7 @@ test("workers wait for writable Redis without leaving listeners after ready or s
   const abort = new AbortController();
   let started = false;
   const waiting = waitForStorageReady(connection, abort.signal).then(
-    (ready) => {
-      started = ready;
-    }
+    (ready) => (started = ready)
   );
   await Promise.resolve();
   expect(started).toBe(false);

@@ -12,7 +12,7 @@ import {
   Item,
   ItemIndicator,
   ItemText,
-  Label,
+  Label as RadixSelectLabel,
   Portal,
   Root,
   ScrollDownButton,
@@ -137,16 +137,16 @@ const SelectLabel = ({
   className,
   ref,
   ...props
-}: React.ComponentPropsWithoutRef<typeof Label> & {
-  ref?: React.Ref<React.ElementRef<typeof Label> | null>;
+}: React.ComponentPropsWithoutRef<typeof RadixSelectLabel> & {
+  ref?: React.Ref<React.ElementRef<typeof RadixSelectLabel> | null>;
 }) => (
-  <Label
+  <RadixSelectLabel
     className={cn("px-2 py-2 text-sm font-semibold", className)}
     ref={ref}
     {...props}
   />
 );
-SelectLabel.displayName = Label.displayName;
+SelectLabel.displayName = RadixSelectLabel.displayName;
 
 const SelectItem = ({
   className,

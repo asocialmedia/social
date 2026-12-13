@@ -1,13 +1,13 @@
 import {
   AtUri,
   isAtIdentifierString,
-  isAtUriString,
+  isPublicAtUriString,
   isValidDid,
 } from "@atproto/syntax";
 import type {
   AtIdentifierString,
-  AtUriString,
   DidString,
+  PublicAtUriString,
 } from "@atproto/syntax";
 import { z } from "zod";
 
@@ -24,8 +24,8 @@ function recordUriSchema(collection: string) {
     .string()
     .max(2300)
     .pipe(
-      z.custom<AtUriString>((value) => {
-        if (!isAtUriString(value)) {
+      z.custom<PublicAtUriString>((value) => {
+        if (!isPublicAtUriString(value)) {
           return false;
         }
         const uri = new AtUri(value);

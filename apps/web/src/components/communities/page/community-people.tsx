@@ -259,7 +259,7 @@ export function CommunityPeople({
       <ul className="flex flex-col gap-0.5">
         {visible.map((member, index) => {
           const label = groupLabel(member.role);
-          const previous = index > 0 ? visible[index - 1] : undefined;
+          const previous = visible[index - 1];
           const showGroupLabel =
             label !== null &&
             (!previous || groupLabel(previous.role) !== label);

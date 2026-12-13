@@ -54,13 +54,11 @@ const settings = find("Settings");
 if (profile.filter((node) => node.label === "Share profile").length !== 1) {
   throw new Error("The profile must have exactly one share control");
 }
-if (
-  !(
-    back.bounds[2] < search.bounds[0] &&
-    search.bounds[2] <= share.bounds[0] &&
-    share.bounds[2] <= settings.bounds[0]
-  )
-) {
+if (!(
+  back.bounds[2] < search.bounds[0] &&
+  search.bounds[2] <= share.bounds[0] &&
+  share.bounds[2] <= settings.bounds[0]
+)) {
   throw new Error(
     "Top controls must be ordered back, search, share, settings without overlap"
   );

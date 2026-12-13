@@ -223,6 +223,9 @@ function compoundTopicMatches(candidate: string, topic: string): boolean {
   });
 }
 
+const normalizeAvoidedTopic = (value: string) =>
+  normalizeInterest(value).replaceAll(/[-_]+/gu, " ");
+
 // Whole words cover prose; compound tags preserve the topic while changing its
 // format. Co-occurrence alone is not a synonym and must not block unrelated art.
 export function matchesAvoidedTopic(
@@ -233,10 +236,8 @@ export function matchesAvoidedTopic(
   if (!avoided.length) {
     return false;
   }
-  const normalize = (value: string) =>
-    normalizeInterest(value).replaceAll(/[-_]+/gu, " ");
-  const content = normalize(text);
-  const declared = new Set(topics.map(normalize));
+  const content = normalizeAvoidedTopic(text);
+  const declared = new Set(topics.map(normalizeAvoidedTopic));
   const candidates = [
     ...new Set(
       [...declared, ...(content.match(/[\p{L}\p{N}\p{M}]+/gu) ?? [])].map(
@@ -245,7 +246,7 @@ export function matchesAvoidedTopic(
     ),
   ].filter((value) => value.length >= 2 && value.length <= 128);
   return avoided.some((raw) => {
-    const topic = normalize(raw);
+    const topic = normalizeAvoidedTopic(raw);
     if (!topic) {
       return false;
     }

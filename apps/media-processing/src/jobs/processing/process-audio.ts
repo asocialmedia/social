@@ -141,7 +141,6 @@ export async function processMediaAudio(input: {
       // Embedded cover art, if present.
       try {
         const coverPath = `${input.sourcePath}-cover.jpg`;
-        let extractedCover = false;
         await runFfmpeg(
           [
             "-i",
@@ -156,25 +155,21 @@ export async function processMediaAudio(input: {
             coverPath,
           ],
           30_000
-        ).then(() => {
-          extractedCover = true;
+        );
+        const coverKey = derivativeKey(
+          MEDIA_PIPELINE_VERSION,
+          input.storageId ?? input.mediaId,
+          derivativeName("cover", "default", "jpg")
+        );
+        await s3.write(coverKey, Bun.file(coverPath));
+        input.uploadedKeys?.push(coverKey);
+        derivatives.push({
+          key: coverKey,
+          kind: "cover",
+          mimeType: "image/jpeg",
+          pipelineVersion: MEDIA_PIPELINE_VERSION,
+          variant: "default",
         });
-        if (extractedCover) {
-          const coverKey = derivativeKey(
-            MEDIA_PIPELINE_VERSION,
-            input.storageId ?? input.mediaId,
-            derivativeName("cover", "default", "jpg")
-          );
-          await s3.write(coverKey, Bun.file(coverPath));
-          input.uploadedKeys?.push(coverKey);
-          derivatives.push({
-            key: coverKey,
-            kind: "cover",
-            mimeType: "image/jpeg",
-            pipelineVersion: MEDIA_PIPELINE_VERSION,
-            variant: "default",
-          });
-        }
       } catch {
         // Cover art is optional; absence is not a failure.
       }

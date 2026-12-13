@@ -1,7 +1,7 @@
 "use client";
 
 import type { TextSegment } from "@asm/protocols/contracts";
-import LinkifyIt from "linkify-it";
+import { LinkifyIt } from "linkify-it";
 import { Hash } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode, Ref } from "react";
@@ -29,7 +29,7 @@ import { LinkBadge, findEmbedForUrl, hostLabel } from "../embeds/link-badge";
 // import cycle (post-linked-content -> user-tooltip -> post-linked-content).
 // Callers that want enriched mentions pass `renderMention`.
 
-const linkify = new LinkifyIt();
+const linkify = new LinkifyIt({ fuzzyLink: true });
 const EXTERNAL_INLINE_TOKEN_PATTERN =
   /@[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+|#[\p{L}\p{N}_-]+/gu;
 const BLANK_LINE_PATTERN = /\r?\n(?:[\t ]*\r?\n)+/;

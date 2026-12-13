@@ -401,6 +401,18 @@ export function ConversationDetails({
     pending.current = false;
     setBusy(false);
   };
+  const leave = async () => {
+    try {
+      await leaveDen(conversation.id, {
+        apiBase: getApiBaseUrl(),
+        cookie: await authClient.getCookie(),
+      });
+      onClose();
+      onRefresh();
+    } catch {
+      setError("Couldn't leave this den. Try again.");
+    }
+  };
   const handleLeave = () =>
     Alert.alert(
       "Leave den?",
@@ -409,18 +421,6 @@ export function ConversationDetails({
         { style: "cancel", text: "Cancel" },
         {
           onPress: () => {
-            const leave = async () => {
-              try {
-                await leaveDen(conversation.id, {
-                  apiBase: getApiBaseUrl(),
-                  cookie: await authClient.getCookie(),
-                });
-                onClose();
-                onRefresh();
-              } catch {
-                setError("Couldn't leave this den. Try again.");
-              }
-            };
             void leave();
           },
           style: "destructive",

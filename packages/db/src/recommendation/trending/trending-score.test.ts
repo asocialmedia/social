@@ -8,6 +8,42 @@ function hoursAgo(hours: number): Date {
   return new Date(NOW.getTime() - hours * 3_600_000);
 }
 
+const scoreOf = (aura: number) =>
+  computeTrendingScore({
+    aura,
+    bookmarkCount: 0,
+    commentCount: 0,
+    createdAt: hoursAgo(3),
+    now: NOW,
+    viewCount: 40,
+  });
+
+const scoreAtAge = (ageHours: number) =>
+  computeTrendingScore({
+    aura: 40,
+    bookmarkCount: 3,
+    commentCount: 6,
+    createdAt: hoursAgo(ageHours),
+    now: NOW,
+    viewCount: 0,
+  });
+
+const scoreFor = (patch: {
+  aura?: number;
+  bookmarkCount?: number;
+  commentCount?: number;
+  viewCount?: number;
+}) =>
+  computeTrendingScore({
+    aura: 0,
+    bookmarkCount: 0,
+    commentCount: 0,
+    createdAt: hoursAgo(0),
+    now: NOW,
+    viewCount: 0,
+    ...patch,
+  });
+
 describe("computeTrendingScore", () => {
   test("scores a brand-new post with zero engagement at exactly 0", () => {
     const score = computeTrendingScore({
@@ -49,15 +85,6 @@ describe("computeTrendingScore", () => {
   });
 
   test("a downvoted post ranks below an ignored post of the same age", () => {
-    const scoreOf = (aura: number) =>
-      computeTrendingScore({
-        aura,
-        bookmarkCount: 0,
-        commentCount: 0,
-        createdAt: hoursAgo(3),
-        now: NOW,
-        viewCount: 40,
-      });
     expect(scoreOf(-30)).toBeLessThan(scoreOf(0));
   });
 
@@ -75,17 +102,8 @@ describe("computeTrendingScore", () => {
   });
 
   test("ranks identical signals on newer posts above older posts", () => {
-    const scoreOf = (ageHours: number) =>
-      computeTrendingScore({
-        aura: 40,
-        bookmarkCount: 3,
-        commentCount: 6,
-        createdAt: hoursAgo(ageHours),
-        now: NOW,
-        viewCount: 0,
-      });
-    expect(scoreOf(1)).toBeGreaterThan(scoreOf(24));
-    expect(scoreOf(24)).toBeGreaterThan(scoreOf(24 * 7));
+    expect(scoreAtAge(1)).toBeGreaterThan(scoreAtAge(24));
+    expect(scoreAtAge(24)).toBeGreaterThan(scoreAtAge(24 * 7));
   });
 
   test("lets a fresh modest post outrank a stale champion", () => {
@@ -126,21 +144,6 @@ describe("computeTrendingScore", () => {
   });
 
   test("weights bookmarks > comments > aura > views per unit", () => {
-    const scoreFor = (patch: {
-      aura?: number;
-      bookmarkCount?: number;
-      commentCount?: number;
-      viewCount?: number;
-    }) =>
-      computeTrendingScore({
-        aura: 0,
-        bookmarkCount: 0,
-        commentCount: 0,
-        createdAt: hoursAgo(0),
-        now: NOW,
-        viewCount: 0,
-        ...patch,
-      });
     const oneBookmark = scoreFor({ bookmarkCount: 1 });
     const oneComment = scoreFor({ commentCount: 1 });
     const oneAura = scoreFor({ aura: 1 });

@@ -149,24 +149,23 @@ describe("fetchHnPage", () => {
 describe("setHnBookmark", () => {
   const options = { apiBase: "https://api.test" };
 
-  test("posts to bookmark and deletes to unbookmark", () => {
+  test("posts to bookmark and deletes to unbookmark", async () => {
     const methods: string[] = [];
     const baseFetch = ((url: RequestInfo | URL, init?: RequestInit) => {
       methods.push(`${init?.method} ${String(url)}`);
       return Promise.resolve(new Response("", { status: 200 }));
     }) as unknown as typeof fetch;
 
-    return Promise.all([
+    const [added, removed] = await Promise.all([
       setHnBookmark(7, true, { ...options, baseFetch }),
       setHnBookmark(7, false, { ...options, baseFetch }),
-    ]).then(([added, removed]) => {
-      expect(methods).toEqual([
-        "POST https://api.test/api/hackernews/7/bookmark",
-        "DELETE https://api.test/api/hackernews/7/bookmark",
-      ]);
-      expect(added).toBe(true);
-      expect(removed).toBe(true);
-    });
+    ]);
+    expect(methods).toEqual([
+      "POST https://api.test/api/hackernews/7/bookmark",
+      "DELETE https://api.test/api/hackernews/7/bookmark",
+    ]);
+    expect(added).toBe(true);
+    expect(removed).toBe(true);
   });
 
   test("reports failure instead of throwing, so the row can roll back", async () => {

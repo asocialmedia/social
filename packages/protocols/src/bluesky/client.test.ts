@@ -438,10 +438,10 @@ describe("Bluesky public read boundary", () => {
       },
       now: () => now,
     });
-    const firstError = await client.getProfile("bsky.app").then(
-      () => null,
-      (error: { code?: string; retryAfterSeconds?: number }) => error
-    );
+    const firstError = await client
+      .getProfile("bsky.app")
+      .then(() => null)
+      .catch((error: { code?: string; retryAfterSeconds?: number }) => error);
     expect(firstError?.code).toBe("rate_limited");
     // Nonnegative jitter keeps the cooldown at or above the capped 300s retry-after.
     expect(firstError?.retryAfterSeconds).toBeGreaterThanOrEqual(300);

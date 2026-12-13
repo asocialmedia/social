@@ -11,8 +11,9 @@ export function abortable<T>(
     } else {
       signal.addEventListener("abort", abort, { once: true });
     }
-    work
-      .then(resolve, reject)
+    void work
+      .then(resolve)
+      .catch(reject)
       .finally(() => signal.removeEventListener("abort", abort));
   });
 }

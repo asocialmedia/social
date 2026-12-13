@@ -137,24 +137,23 @@ async function awardShareMilestones(
         );
       }
 
+      async function updateUserAura(userId: string, auraDelta: number) {
+        const user = await tx.orm.public.Users.select("aura")
+          .where({ id: userId })
+          .first();
+        if (!user) {
+          throw new ConcurrentShareUpdateError("share milestone user missing");
+        }
+        const claimed = await tx.orm.public.Users.where((candidate) =>
+          and(candidate.id.eq(userId), candidate.aura.eq(user.aura))
+        ).updateAndCount({ aura: user.aura + auraDelta });
+        if (claimed !== 1) {
+          throw new ConcurrentShareUpdateError("user aura changed");
+        }
+      }
       let userUpdates = Promise.resolve();
       for (const [userId, auraDelta] of auraByUser) {
-        userUpdates = userUpdates.then(async () => {
-          const user = await tx.orm.public.Users.select("aura")
-            .where({ id: userId })
-            .first();
-          if (!user) {
-            throw new ConcurrentShareUpdateError(
-              "share milestone user missing"
-            );
-          }
-          const claimed = await tx.orm.public.Users.where((candidate) =>
-            and(candidate.id.eq(userId), candidate.aura.eq(user.aura))
-          ).updateAndCount({ aura: user.aura + auraDelta });
-          if (claimed !== 1) {
-            throw new ConcurrentShareUpdateError("user aura changed");
-          }
-        });
+        userUpdates = userUpdates.then(() => updateUserAura(userId, auraDelta));
       }
       await userUpdates;
 
@@ -229,39 +228,40 @@ export async function flushShareDeltas(
 
       await runTransactionWithRetry(() =>
         prisma.transaction(async (tx) => {
+          async function updateShareStats(row: ShareDelta) {
+            const existing = await tx.orm.public.ShareStats.select(
+              "clicks",
+              "shares"
+            )
+              .where({ platform: row.platform, postId: row.postId })
+              .first();
+            if (!existing) {
+              await tx.orm.public.ShareStats.create({
+                clicks: row.clicks,
+                platform: row.platform,
+                postId: row.postId,
+                shares: row.shares,
+              });
+              return;
+            }
+            const claimed = await tx.orm.public.ShareStats.where((stats) =>
+              and(
+                stats.postId.eq(row.postId),
+                stats.platform.eq(row.platform),
+                stats.shares.eq(existing.shares),
+                stats.clicks.eq(existing.clicks)
+              )
+            ).updateAndCount({
+              clicks: existing.clicks + row.clicks,
+              shares: existing.shares + row.shares,
+            });
+            if (claimed !== 1) {
+              throw new ConcurrentShareUpdateError("share stats changed");
+            }
+          }
           let statUpdates = Promise.resolve();
           for (const row of shareRowsByKey.values()) {
-            statUpdates = statUpdates.then(async () => {
-              const existing = await tx.orm.public.ShareStats.select(
-                "clicks",
-                "shares"
-              )
-                .where({ platform: row.platform, postId: row.postId })
-                .first();
-              if (!existing) {
-                await tx.orm.public.ShareStats.create({
-                  clicks: row.clicks,
-                  platform: row.platform,
-                  postId: row.postId,
-                  shares: row.shares,
-                });
-                return;
-              }
-              const claimed = await tx.orm.public.ShareStats.where((stats) =>
-                and(
-                  stats.postId.eq(row.postId),
-                  stats.platform.eq(row.platform),
-                  stats.shares.eq(existing.shares),
-                  stats.clicks.eq(existing.clicks)
-                )
-              ).updateAndCount({
-                clicks: existing.clicks + row.clicks,
-                shares: existing.shares + row.shares,
-              });
-              if (claimed !== 1) {
-                throw new ConcurrentShareUpdateError("share stats changed");
-              }
-            });
+            statUpdates = statUpdates.then(() => updateShareStats(row));
           }
           await statUpdates;
         })

@@ -200,7 +200,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // throwing, but if that ever changes a stuck slot would stall every later
     // refresh (and the 5-minute poller) forever.
     // oxlint-disable-next-line promise/prefer-await-to-then -- observe completion without awaiting the shared promise in this synchronous callback
-    void flight.then(clearFlight, clearFlight);
+    void flight.finally(clearFlight).catch(() => {
+      /* empty */
+    });
     return flight;
   }, [refetch]);
 

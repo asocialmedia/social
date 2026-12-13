@@ -16,57 +16,58 @@ export function createPublicLookup(
     options: { all: true; verbatim: true }
   ) => Promise<LookupAddress[]> = lookup
 ): LookupFunction {
-  return (hostname, options, callback) => {
-    void resolve(hostname, { all: true, verbatim: true }).then(
-      (records) => {
-        if (
-          !records.length ||
-          records.some((record) => isPrivateOrReservedHost(record.address))
-        ) {
-          callback(
-            new Error(
-              "Link target does not resolve exclusively to public addresses"
-            ),
-            "",
-            0
-          );
-          return;
-        }
-        let { family } = options;
-        if (family === "IPv4") {
-          family = 4;
-        }
-        if (family === "IPv6") {
-          family = 6;
-        }
-        const matching = records.filter(
-          (record) => !family || record.family === family
-        );
-        if (!matching.length) {
-          callback(
-            new Error("No public address matches the requested family"),
-            "",
-            0
-          );
-          return;
-        }
-        if (options.all) {
-          return callback(null, matching);
-        }
-        const [first] = matching;
-        if (first) {
-          return callback(null, first.address, first.family);
-        }
-      },
-      (error: unknown) =>
-        callback(
-          error instanceof Error
-            ? error
-            : new Error("Link target DNS lookup failed"),
-          "",
-          0
-        )
+  return async (hostname, options, callback) => {
+    let records: LookupAddress[];
+    try {
+      records = await resolve(hostname, { all: true, verbatim: true });
+    } catch (error) {
+      callback(
+        error instanceof Error
+          ? error
+          : new Error("Link target DNS lookup failed"),
+        "",
+        0
+      );
+      return;
+    }
+    if (
+      !records.length ||
+      records.some((record) => isPrivateOrReservedHost(record.address))
+    ) {
+      callback(
+        new Error(
+          "Link target does not resolve exclusively to public addresses"
+        ),
+        "",
+        0
+      );
+      return;
+    }
+    let { family } = options;
+    if (family === "IPv4") {
+      family = 4;
+    }
+    if (family === "IPv6") {
+      family = 6;
+    }
+    const matching = records.filter(
+      (record) => !family || record.family === family
     );
+    if (!matching.length) {
+      callback(
+        new Error("No public address matches the requested family"),
+        "",
+        0
+      );
+      return;
+    }
+    if (options.all) {
+      return callback(null, matching);
+    }
+    const [first] = matching;
+    if (first) {
+      return callback(null, first.address, first.family);
+    }
   };
 }
 

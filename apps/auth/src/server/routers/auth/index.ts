@@ -143,14 +143,13 @@ export const authRouter = router({
           debugLog.api("logout:selective-sessions", { ip, userId });
         }
 
-        const deletedCount = await prisma.orm.public.Sessions.where(
-          (session) =>
-            deleteConditions.ipAddress
-              ? and(
-                  session.userId.eq(deleteConditions.userId),
-                  session.ipAddress.eq(deleteConditions.ipAddress)
-                )
-              : session.userId.eq(deleteConditions.userId)
+        const deletedCount = await prisma.orm.public.Sessions.where((session) =>
+          deleteConditions.ipAddress
+            ? and(
+                session.userId.eq(deleteConditions.userId),
+                session.ipAddress.eq(deleteConditions.ipAddress)
+              )
+            : session.userId.eq(deleteConditions.userId)
         ).deleteAndCount();
 
         debugLog.api("logout:db-sessions-deleted", {

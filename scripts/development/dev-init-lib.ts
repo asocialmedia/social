@@ -588,5 +588,15 @@ export function formatComposeFailure(stdout: string, stderr: string): string {
   if (/insufficient UIDs or GIDs|lchown .*invalid argument/.test(detail)) {
     return `${detail}\n\nRootless Podman has no usable subordinate UID/GID range. If running inside an agent sandbox or restricted user namespace, retry from a normal host terminal first. If the host also fails, configure this user's subUidRanges and subGidRanges (NixOS), or /etc/subuid and /etc/subgid. Apply the host configuration, then run \`podman system migrate\` and retry \`bun run docker:dev\`. A single-ID namespace cannot unpack the dev images.`;
   }
+  if (/recover stale temp dirs:.*permission denied/.test(detail)) {
+    return `${detail}\n\nPodman is blocked by a failed image extraction. Repair the reported temporary directory on the host or move it out of Podman's overlay tempdirs directory. Keep the named volumes and image storage in place.`;
+  }
   return detail;
+}
+
+export function hasSubordinateIdMapping(mapping: string): boolean {
+  return mapping
+    .trim()
+    .split("\n")
+    .some((entry) => Number(entry.trim().split(/\s+/)[2]) > 1);
 }

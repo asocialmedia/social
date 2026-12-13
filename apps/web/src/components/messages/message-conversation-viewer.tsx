@@ -676,7 +676,7 @@ export function ConversationMediaViewer({
   // Re-resolve the numeric position from the key every render: discovering
   // older media prepends items, and keying by flatKey keeps the current image
   // put instead of shifting out from under the user.
-  const item = activeIndex >= 0 ? items[activeIndex] : undefined;
+  const item = items[activeIndex];
 
   // Report the current position to the thread so it can bound loaded history
   // without the viewer needing to know about React Query pages.

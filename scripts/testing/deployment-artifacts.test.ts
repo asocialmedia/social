@@ -165,9 +165,7 @@ describe("Prisma sync deployment artifact", () => {
     );
     expect(searchWorkerStage).not.toContain("HEALTHCHECK NONE");
     expect(authDockerfile).toContain('CMD ["./docker-entrypoint.sh"]');
-    const runtimeBase = authDockerfile.split(
-      "FROM alpine:3.20 AS runtime-base"
-    )[1];
+    const runtimeBase = authDockerfile.split(/^FROM .+ AS runtime-base$/m)[1];
     expect(
       runtimeBase?.split("FROM runtime-base AS message-search-worker")[0]
     ).toContain("ENV NODE_ENV=production");

@@ -1,6 +1,6 @@
 {
   "name": "@asm/notifications",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "private": true,
   "description": "asocialmedia notification domain: grouping, copy, and push delivery",
   "license": "AGPL-3.0",
@@ -24,14 +24,14 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "jose": "^6.2.12",
-    "web-push": "^3.6.7"
+    "jose": "^6.3.1",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@asm/config": "workspace:*",
-    "@types/bun": "^1.4.0",
+    "@types/bun": "^1.4.5",
     "@types/web-push": "^3.6.4",
-    "bun-types": "^1.4.0",
+    "bun-types": "^1.4.5",
     "typescript": "^7.0.2"
   }
 }

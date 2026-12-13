@@ -66,6 +66,17 @@ function topic(title: string, description?: string): NetworkTopic | null {
 
 const comparable = (text: string) => normalizeInterest(text).replace(/s$/u, "");
 
+function wikiUrl(parameters: Record<string, string>) {
+  const url = new URL(encyclopedia);
+  url.search = new URLSearchParams({
+    action: "query",
+    format: "json",
+    maxlag: "5",
+    ...parameters,
+  }).toString();
+  return url.toString();
+}
+
 // Only public topic metadata is read. No post bodies or viewer information are sent upstream.
 export function createKnowledgeTopicProvider(
   options: {
@@ -94,16 +105,6 @@ export function createKnowledgeTopicProvider(
       throw new Error("Topic provider is temporarily unavailable");
     }
     return readJsonBounded(response, 512 * 1024, bounded);
-  }
-  function wikiUrl(parameters: Record<string, string>) {
-    const url = new URL(encyclopedia);
-    url.search = new URLSearchParams({
-      action: "query",
-      format: "json",
-      maxlag: "5",
-      ...parameters,
-    }).toString();
-    return url.toString();
   }
   async function members(title: string, signal?: AbortSignal) {
     const data = querySchema.parse(
