@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import type { LinkEmbed } from "@/lib/link-embeds/shared";
+import { browserGcTime } from "@/lib/query-retention";
 
 // Bound origin requests across the transcript and sidebar. Mounted sidebar rows
 // arrive newest first; later rows wait rather than racing the first screen.
@@ -79,7 +80,7 @@ export function fetchLinkPreview(url: string, signal: AbortSignal) {
 // All web preview surfaces share both successful and unavailable results.
 export function linkPreviewQueryOptions(url: string) {
   return queryOptions({
-    gcTime: 30 * 60 * 1000,
+    gcTime: browserGcTime(30 * 60 * 1000),
     queryFn: ({ signal }) => fetchLinkPreview(url, signal),
     queryKey: ["link-preview", url],
     retry: false,

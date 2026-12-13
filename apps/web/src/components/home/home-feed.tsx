@@ -422,6 +422,7 @@ export default function HomeFeed({
     newItems: newPosts,
     probeNow,
   } = useNewContentProbe({
+    feedQueryKey: queryKey,
     enabled:
       network.ready &&
       globalStatus === "success" &&

@@ -60,3 +60,5 @@ ref/
 .next-windows-smoke/
 /audits/
 .bun-cache
+
+/obs/

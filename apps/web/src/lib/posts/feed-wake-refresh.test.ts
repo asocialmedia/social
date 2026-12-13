@@ -48,3 +48,21 @@ test("waking after eighteen hours refreshes heads without replaying expired curs
   });
   client.clear();
 });
+
+test("a focus event during head replacement leaves the pending read alone", async () => {
+  const client = new QueryClient();
+  const queryKey = ["post-feed", "for-you", "viewer"];
+  const data = { pageParams: [null, "older"], pages: [1, 2] };
+  client.setQueryData(queryKey, data, { updatedAt: 1 });
+  const pending = Promise.withResolvers<typeof data>();
+  const replacement = client.fetchQuery({
+    queryKey,
+    queryFn: () => pending.promise,
+  });
+  await refreshExpiredFeeds(client);
+  expect(client.getQueryData(queryKey)).toEqual(data);
+  expect(client.getQueryState(queryKey)?.isInvalidated).toBe(false);
+  pending.resolve(data);
+  await replacement;
+  client.clear();
+});

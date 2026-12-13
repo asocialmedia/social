@@ -3,7 +3,6 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import HackerNewsPageSkeleton from "@/components/layouts/skeletons/hackernews-page-skeleton";
-import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
 
 import ClientHackerNews from "./client-hackernews";
@@ -37,11 +36,5 @@ async function HackerNewsContent() {
     redirect("/login");
   }
 
-  const userData = await getUserData(session.user.id);
-
-  if (!userData) {
-    return <p className="text-destructive">Unable to load user data.</p>;
-  }
-
-  return <ClientHackerNews userData={userData} />;
+  return <ClientHackerNews />;
 }

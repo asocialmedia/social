@@ -1,7 +1,7 @@
 "use client";
 
 import type { HNStory as HnStoryType } from "@asm/aggregator/hackernews";
-import type { PostData, PostsPage, UserData } from "@asm/db";
+import type { PostData, PostsPage } from "@asm/db";
 import { Separator } from "@asm/ui/shadui/separator";
 import { Tabs, TabsContent, TabsList } from "@asm/ui/shadui/tabs";
 import noBookmarksImage from "@assets/general/nonotibook.png";
@@ -39,7 +39,7 @@ interface BookmarksProps {
   gustBookmarkCount: number;
   hnBookmarkCount: number;
   postBookmarkCount: number;
-  userData: UserData;
+  viewerId: string;
 }
 
 // Swipe order mirrors the rendered tab strip order.
@@ -156,7 +156,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
   gustBookmarkCount,
   hnBookmarkCount,
   postBookmarkCount,
-  userData,
+  viewerId,
 }) => {
   const feedScrollRef = useRef<HTMLDivElement>(null);
   const goBack = useGoBack();
@@ -207,7 +207,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
         .json<PostsPage>();
       return response;
     },
-    queryKey: ["post-feed", "bookmarks", userData.id],
+    queryKey: ["post-feed", "bookmarks", viewerId],
     staleTime: 30_000,
   });
 
@@ -254,7 +254,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     }
   }, [fetchNextHn, hasNextHn, isFetchingHn]);
 
-  if (!userData) {
+  if (!viewerId) {
     return null;
   }
 
@@ -335,7 +335,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                   onBottomReached={handleBottomReachedPosts}
                   posts={posts}
                   status={postsStatus}
-                  viewer={userData.id}
+                  viewer={viewerId}
                 />
               </TabsContent>
 

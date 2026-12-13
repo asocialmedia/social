@@ -6,7 +6,6 @@ import { Suspense } from "react";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
 import { MessageIdentityProvider } from "@/components/messages/message-identity-provider";
 import { MessagesSkeleton } from "@/components/messages/messages-skeleton";
-import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
 
 import ClientMessages from "./client-messages";
@@ -33,9 +32,8 @@ async function MessagesContent() {
   await connection();
 
   const session = await getSessionFromApi();
-  const userData = session?.user ? await getUserData(session.user.id) : null;
 
-  if (!userData) {
+  if (!session?.user) {
     redirect("/login");
   }
 

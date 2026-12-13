@@ -23,6 +23,8 @@ export async function refreshExpiredFeeds(
       (query) =>
         FEED_KINDS.has(String(query.queryKey[0])) &&
         query.state.status === "success" &&
+        query.state.fetchStatus === "idle" &&
+        !query.state.isInvalidated &&
         now - query.state.dataUpdatedAt >= FEED_WAKE_AGE_MS
     );
   for (const query of stale) {

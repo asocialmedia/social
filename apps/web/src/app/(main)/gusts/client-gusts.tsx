@@ -1,5 +1,5 @@
 "use client";
-import type { GustsPage, PostData, UserData } from "@asm/db";
+import type { GustsPage, PostData } from "@asm/db";
 import { filterExternalRecommendations } from "@asm/protocols/discovery";
 import {
   advanceGustHeader,
@@ -91,7 +91,6 @@ import {
 
 interface ClientGustsProps {
   initialGuestPost?: PostData;
-  loggedInUserData: UserData | null;
 }
 
 // The exact 3D metallic hover the Home tab strip uses (see
@@ -714,6 +713,7 @@ const GustStream = ({
   // badge without replacing the reel or moving the viewer. Only the badge tap
   // merges them in. The video filter matches what the reel actually renders.
   const { clearNewItems, newItems: newGusts } = useNewContentProbe({
+    feedQueryKey: queryKey,
     enabled:
       gustTab === "following" &&
       includeNative &&

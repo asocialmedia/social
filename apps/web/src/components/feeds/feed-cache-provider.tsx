@@ -3,17 +3,23 @@
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
 import { useQueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import type { PersistedClient } from "@tanstack/react-query-persist-client";
 import type { ReactNode } from "react";
 import { useEffect, useMemo } from "react";
 
 import { refreshExpiredFeeds } from "@/lib/posts/feed-wake-refresh";
-import { parseApiJson } from "@/lib/posts/parse-api-json";
-import { shouldPersistFeed } from "@/lib/posts/persisted-feeds";
+import {
+  FEED_SNAPSHOT_AGE,
+  restoreFeedSnapshot,
+  serializeFeedSnapshot,
+  shouldPersistFeed,
+} from "@/lib/posts/persisted-feeds";
 
-function feedStorage() {
+function feedStorage(viewer: string) {
   try {
-    return typeof window === "undefined" ? undefined : window.sessionStorage;
+    if (typeof window === "undefined") {
+      return;
+    }
+    return viewer === "guest" ? window.sessionStorage : window.localStorage;
   } catch {
     // Storage may be disabled by the browser's privacy settings.
   }
@@ -22,9 +28,11 @@ function feedStorage() {
 export function FeedCacheProvider({
   children,
   viewer,
+  sessionStart,
 }: {
   children: ReactNode;
   viewer: string;
+  sessionStart: string;
 }) {
   const client = useQueryClient();
   useEffect(() => {
@@ -44,12 +52,12 @@ export function FeedCacheProvider({
     };
   }, [client]);
   const persistOptions = useMemo(() => {
-    const storage = feedStorage();
+    const storage = feedStorage(viewer);
     const persister = createSyncStoragePersister({
-      deserialize: (text) => parseApiJson(text) as PersistedClient,
-      key: `asm:feeds:v1:${viewer}`,
+      deserialize: (text) => restoreFeedSnapshot(text, viewer),
+      key: `asm:feeds:v2:${viewer}`,
       retry: ({ persistedClient }) => {
-        const queries = persistedClient.clientState.queries.slice(1);
+        const queries = persistedClient.clientState.queries.slice(0, -1);
         return queries.length
           ? {
               ...persistedClient,
@@ -57,52 +65,25 @@ export function FeedCacheProvider({
             }
           : undefined;
       },
-      serialize: (saved) =>
-        JSON.stringify({
-          ...saved,
-          clientState: {
-            ...saved.clientState,
-            queries: saved.clientState.queries.map((query) => {
-              const data = query.state.data as
-                | { pages?: unknown[]; pageParams?: unknown[] }
-                | undefined;
-              return data?.pages && data.pageParams
-                ? {
-                    ...query,
-                    state: {
-                      ...query.state,
-                      data: {
-                        ...data,
-                        pageParams: data.pageParams.slice(0, 3),
-                        pages: data.pages.slice(0, 3),
-                      },
-                    },
-                  }
-                : query;
-            }),
-          },
-        }),
+      serialize: serializeFeedSnapshot,
       storage,
       throttleTime: 1000,
     });
     return {
-      buster: "web-feeds-v4",
+      buster: `web-feeds-v5:${sessionStart}`,
       dehydrateOptions: {
+        shouldDehydrateMutation: () => false,
         shouldDehydrateQuery: (
           query: Parameters<typeof shouldPersistFeed>[0]
         ) => shouldPersistFeed(query, viewer),
       },
-      maxAge: 10 * 60 * 1000,
+      maxAge: FEED_SNAPSHOT_AGE,
       persister,
     };
-  }, [viewer]);
+  }, [viewer, sessionStart]);
 
   return (
-    <PersistQueryClientProvider
-      client={client}
-      persistOptions={persistOptions}
-      onSuccess={() => refreshExpiredFeeds(client)}
-    >
+    <PersistQueryClientProvider client={client} persistOptions={persistOptions}>
       {children}
     </PersistQueryClientProvider>
   );

@@ -7,6 +7,8 @@ import {
   waitForReadRetry,
 } from "@asm/protocols/discovery";
 import type { DiscoveryMode } from "@asm/protocols/discovery";
+import { useQueryClient } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useFeedEvents } from "./use-feed-events";
@@ -48,6 +50,7 @@ export function findUnseenRankedItems<T extends NewContentItem>(
 }
 
 interface UseNewContentProbeOptions<T extends NewContentItem> {
+  feedQueryKey?: QueryKey;
   eventSource?: "asm" | "bluesky" | "bluesky-following";
   eventMode?: DiscoveryMode;
   // Skip probing entirely (e.g. a deep-linked detail feed that is not the
@@ -88,6 +91,7 @@ export function useNewContentProbe<T extends NewContentItem>({
   enabled = true,
   eventSource,
   eventMode,
+  feedQueryKey,
   fetchHead,
   readHeadUpdatedAt,
   filter,
@@ -113,6 +117,8 @@ export function useNewContentProbe<T extends NewContentItem>({
 
   // Latest values live in refs so the polling interval keeps one stable
   // identity and is not torn down/recreated on every render.
+  const client = useQueryClient();
+  const queryKeyRef = useRef(feedQueryKey);
   const visibleRef = useRef(visible);
   const fetchHeadRef = useRef(fetchHead);
   const readHeadUpdatedAtRef = useRef(readHeadUpdatedAt);
@@ -138,10 +144,11 @@ export function useNewContentProbe<T extends NewContentItem>({
   }, [visible]);
 
   useEffect(() => {
+    queryKeyRef.current = feedQueryKey;
     fetchHeadRef.current = fetchHead;
     readHeadUpdatedAtRef.current = readHeadUpdatedAt;
     filterRef.current = filter;
-  }, [fetchHead, filter, readHeadUpdatedAt]);
+  }, [feedQueryKey, fetchHead, filter, readHeadUpdatedAt]);
 
   useEffect(() => {
     if (!enabled) {
@@ -160,6 +167,13 @@ export function useNewContentProbe<T extends NewContentItem>({
     };
     const probe = async () => {
       if (inFlight || !active || document.visibilityState === "hidden") {
+        return;
+      }
+      // The infinite query owns the first read of an invalidated snapshot.
+      // Its replacement head becomes the baseline for subsequent arrivals.
+      const key = queryKeyRef.current;
+      const state = key && client.getQueryState(key);
+      if (state?.isInvalidated && state.status === "success") {
         return;
       }
       let fresh: T[];
@@ -253,7 +267,7 @@ export function useNewContentProbe<T extends NewContentItem>({
       window.removeEventListener("network:learned", scheduler.schedule);
       window.clearInterval(interval);
     };
-  }, [enabled, intervalMs, probeOnMount, ranked, resetKey]);
+  }, [client, enabled, intervalMs, probeOnMount, ranked, resetKey]);
 
   const clearNewItems = useCallback(() => {
     setBadge((previous) => ({ ...previous, items: [] }));

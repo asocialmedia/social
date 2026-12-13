@@ -84,6 +84,7 @@ export default function FollowingFeed() {
   // Head-only probe so cached pages stay visible while new follows arrive as an
   // avatar badge. Reveal them on a badge click or an upward return to the head.
   const { clearNewItems, newItems, probeNow } = useNewContentProbe({
+    feedQueryKey: queryKey,
     enabled: network.ready && source !== "bluesky" && status === "success",
     eventSource: "asm",
     fetchHead: async (signal) => {

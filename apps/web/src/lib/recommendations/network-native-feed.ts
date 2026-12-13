@@ -57,6 +57,7 @@ import type { NetworkFeedContext } from "./network-context";
 import { networkFeedContext } from "./network-context";
 import { signNetworkObservation } from "./network-observation";
 import { readServedIds, recordServedIds, servedSetKey } from "./served-set";
+import { containsTopic } from "./topic-match";
 
 const snapshotSchema = z.object({
   anchor: z.string().default(() => new Date().toISOString()),
@@ -85,14 +86,7 @@ export function networkTopicAffinity(
   };
   for (const [raw, weight] of Object.entries(weights)) {
     const topic = raw.toLowerCase().replaceAll("-", " ");
-    const escaped = topic.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (
-      declared.has(topic) ||
-      new RegExp(
-        `(?:^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`,
-        "u"
-      ).test(normalized)
-    ) {
+    if (declared.has(topic) || containsTopic(normalized, topic)) {
       affinity += Math.max(0, weight);
     }
   }

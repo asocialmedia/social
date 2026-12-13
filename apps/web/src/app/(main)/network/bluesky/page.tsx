@@ -1,8 +1,10 @@
 import { externalUriSchema } from "@asm/protocols/discovery";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import PostDetailSkeleton from "@/components/layouts/skeletons/post-detail-skeleton";
 import { ExternalPostPage } from "@/components/protocols/external-post-page";
 import JsonLd from "@/components/seo/json-ld";
 import {
@@ -37,6 +39,12 @@ async function PublicBlueskyPost({ searchParams }: PageProps) {
   if (!externalUriSchema.safeParse(uri).success) {
     notFound();
   }
+  // Client navigations can render the viewer's feed copy immediately. Full
+  // document requests still include the public preview and structured data.
+  const requestHeaders = await headers();
+  if (requestHeaders.get("rsc") === "1") {
+    return <ExternalPostPage />;
+  }
   const post = await getPublicBlueskyPost(uri);
   if (!post) {
     // Keep local discussions and opted-in reads available when the public source is absent or restricted.
@@ -52,7 +60,7 @@ async function PublicBlueskyPost({ searchParams }: PageProps) {
 
 export default function Page(props: PageProps) {
   return (
-    <Suspense>
+    <Suspense fallback={<PostDetailSkeleton />}>
       <PublicBlueskyPost {...props} />
     </Suspense>
   );

@@ -13,7 +13,6 @@ import { Suspense } from "react";
 
 import { GustCardSkeleton } from "@/components/gusts/gust-card-skeleton";
 import JsonLd from "@/components/seo/json-ld";
-import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { postContentReadable } from "@/lib/posts/reader-content-policy";
 import { getRecentGustsForCrawl } from "@/lib/posts/server-feed";
@@ -214,11 +213,7 @@ async function GustsContent({ searchParams }: GustsPageProps) {
   if (!session?.user && id && !id.startsWith("at://") && !selectedPost) {
     notFound();
   }
-  const loggedInUserData = session?.user
-    ? await getUserData(session.user.id)
-    : null;
-
-  const gusts = await getRecentGustsForCrawl(16);
+  const gusts = session?.user ? [] : await getRecentGustsForCrawl(16);
 
   const itemListJsonLd =
     gusts.length > 0
@@ -266,7 +261,6 @@ async function GustsContent({ searchParams }: GustsPageProps) {
         initialGuestPost={
           session?.user ? undefined : (selectedPost ?? undefined)
         }
-        loggedInUserData={loggedInUserData}
       />
       {/* Visible crawlable fallback below the interactive area on no-JS */}
       {selectedPost ? (

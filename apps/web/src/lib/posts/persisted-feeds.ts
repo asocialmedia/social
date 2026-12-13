@@ -1,25 +1,97 @@
+import type { PersistedClient } from "@tanstack/react-query-persist-client";
+
+import { FEED_WAKE_AGE_MS } from "./feed-wake-refresh";
+import { parseApiJson } from "./parse-api-json";
+
+export const FEED_SNAPSHOT_AGE = 7 * 24 * 60 * 60_000;
 interface FeedQuery {
   queryKey: readonly unknown[];
   state: { status: string; dataUpdatedAt: number };
 }
 
-// Keep private caches separate for every signed-in account and exclude non-feed data.
 export function shouldPersistFeed(query: FeedQuery, viewer: string) {
   const [kind, name, owner] = query.queryKey;
+  const age = Date.now() - query.state.dataUpdatedAt;
   if (
     query.state.status !== "success" ||
-    Date.now() - query.state.dataUpdatedAt > 10 * 60 * 1000
+    !(age >= 0 && age < FEED_SNAPSHOT_AGE)
   ) {
     return false;
   }
+  if (kind === "network-settings") {
+    return name === viewer && viewer !== "guest";
+  }
+  if (owner !== viewer) {
+    return false;
+  }
+  if (kind === "trending-feed") {
+    return true;
+  }
   if (kind === "bluesky-discovery") {
-    return owner === viewer && query.queryKey[5] !== "video";
+    return query.queryKey[5] !== "video" && query.queryKey[7] !== "explore";
   }
   return (
     kind === "post-feed" &&
-    owner === viewer &&
-    ["latest", "for-you", "trending", "bookmarks", "following"].includes(
-      String(name)
-    )
+    ["latest", "for-you", "trending", "following"].includes(String(name))
   );
+}
+
+export function serializeFeedSnapshot(saved: PersistedClient) {
+  const queries = saved.clientState.queries
+    .toSorted(
+      (left, right) =>
+        Number(right.queryKey[0] === "network-settings") -
+          Number(left.queryKey[0] === "network-settings") ||
+        right.state.dataUpdatedAt - left.state.dataUpdatedAt
+    )
+    .slice(0, 12)
+    .map((query) => {
+      const data = query.state.data as
+        | { pages?: unknown[]; pageParams?: unknown[] }
+        | undefined;
+      if (!data?.pages || !data.pageParams) {
+        return query;
+      }
+      return {
+        ...query,
+        state: {
+          ...query.state,
+          data: {
+            pages: data.pages.slice(0, 3),
+            pageParams: data.pageParams.slice(0, 3),
+          },
+        },
+      };
+    });
+  return JSON.stringify({ ...saved, clientState: { mutations: [], queries } });
+}
+
+export function restoreFeedSnapshot(text: string, viewer: string) {
+  const saved = parseApiJson(text) as PersistedClient;
+  const queries = saved.clientState.queries.filter((query) =>
+    shouldPersistFeed(query, viewer)
+  );
+  for (const query of queries) {
+    const data = query.state.data as
+      | { pages?: Record<string, unknown>[]; pageParams?: unknown[] }
+      | undefined;
+    if (
+      !data?.pages ||
+      !data.pageParams ||
+      Date.now() - query.state.dataUpdatedAt < FEED_WAKE_AGE_MS
+    ) {
+      continue;
+    }
+    // Keep the previous head visible, but never let an intersection observer replay an expired cursor.
+    const [head] = data.pages;
+    if (!head) {
+      continue;
+    }
+    data.pages = [
+      { ...head, cursor: null, nextCursor: null, nextPosition: null },
+    ];
+    data.pageParams = data.pageParams.slice(0, 1);
+    query.state.isInvalidated = true;
+  }
+  return { ...saved, clientState: { mutations: [], queries } };
 }

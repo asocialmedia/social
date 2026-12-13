@@ -1,16 +1,16 @@
 import type { PostData } from "@asm/db";
 import { externalPostSchema } from "@asm/protocols/discovery";
-import type { PostPreviewSource } from "@asm/ui/lib/post-preview-layout";
 
 import { normalizePostData } from "./post-normalize";
+import type { PresentedPost } from "./presentation";
 import { externalPostView } from "./presentation";
 
-const previews = new WeakMap<object, PostPreviewSource>();
+const previews = new WeakMap<object, PresentedPost>();
 
 export function cachedPostPreview(
   data: unknown,
   postId: string
-): PostPreviewSource | undefined {
+): PresentedPost | undefined {
   if (!data || typeof data !== "object") {
     return undefined;
   }

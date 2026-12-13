@@ -16,7 +16,8 @@ export default function SessionProvider({
   return (
     <SessionContext.Provider value={value}>
       <FeedCacheProvider
-        key={value?.user?.id ?? "guest"}
+        key={value?.session?.id ?? "guest"}
+        sessionStart={String(value?.session?.createdAt ?? "guest")}
         viewer={value?.user?.id ?? "guest"}
       >
         <NetworkSettingsSync />

@@ -206,6 +206,7 @@ export function useBlueskyFeed(
   const eventSource = following ? "bluesky-following" : "bluesky";
   const intervalMs = mode === "latest" || following ? 20_000 : 180_000;
   const probe = useNewContentProbe({
+    feedQueryKey: queryKey,
     enabled: enabled && network.ready && Boolean(query.data),
     eventMode: following ? undefined : mode,
     eventSource: homeVideo ? undefined : eventSource,

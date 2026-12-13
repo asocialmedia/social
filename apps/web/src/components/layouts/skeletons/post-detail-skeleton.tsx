@@ -1,6 +1,6 @@
 import { Skeleton } from "@asm/ui/shadui/skeleton";
 
-import { CachedPostCardSkeleton } from "./cached-post-card-skeleton";
+import { CachedDetailCard } from "./cached-detail-card";
 import { PostCardSkeleton } from "./post-card-skeleton";
 
 // Mirrors the post detail page exactly: back button + "Post" title, then the
@@ -20,7 +20,7 @@ export default function PostDetailSkeleton() {
               <Skeleton className="h-5 w-12" />
             </div>
 
-            <CachedPostCardSkeleton />
+            <CachedDetailCard />
 
             {/* "View more content" heading */}
             <div className="flex items-center justify-between px-4 py-2">
