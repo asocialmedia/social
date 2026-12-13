@@ -10,6 +10,7 @@ import {
 import {
   shouldPersistFeed,
   FEED_SNAPSHOT_AGE,
+  restoredFeedIds,
   restoreFeedSnapshot,
   serializeFeedSnapshot,
 } from "./persisted-feeds";
@@ -123,6 +124,9 @@ test("a days-old home feed renders during refresh and reads only the head", asyn
     expect(observer.getCurrentResult().data?.pages[0]?.posts).toEqual([
       oldPost,
     ]);
+    const restored = observer.getCurrentResult().data?.pages[0]?.posts ?? [];
+    expect([...restoredFeedIds(restored)]).toEqual(["cached"]);
+    expect(restoredFeedIds([oldPost]).size).toBe(0);
     expect(observer.getCurrentResult().hasNextPage).toBe(false);
     pending.resolve({
       posts: [{ ...oldPost, id: "fresh" }],

@@ -66,6 +66,22 @@ export function serializeFeedSnapshot(saved: PersistedClient) {
   return JSON.stringify({ ...saved, clientState: { mutations: [], queries } });
 }
 
+// Only objects actually hydrated from this viewer's snapshot qualify for replay.
+// A fresh result with the same ID still goes through normal exposure filtering.
+const restoredPosts = new WeakSet<object>();
+
+export function restoredFeedIds(...groups: (readonly { id: string }[])[]) {
+  const ids = new Set<string>();
+  for (const group of groups) {
+    for (const post of group) {
+      if (restoredPosts.has(post)) {
+        ids.add(post.id);
+      }
+    }
+  }
+  return ids;
+}
+
 export function restoreFeedSnapshot(text: string, viewer: string) {
   const saved = parseApiJson(text) as PersistedClient;
   const queries = saved.clientState.queries.filter((query) =>
@@ -75,11 +91,20 @@ export function restoreFeedSnapshot(text: string, viewer: string) {
     const data = query.state.data as
       | { pages?: Record<string, unknown>[]; pageParams?: unknown[] }
       | undefined;
-    if (
-      !data?.pages ||
-      !data.pageParams ||
-      Date.now() - query.state.dataUpdatedAt < FEED_WAKE_AGE_MS
-    ) {
+    if (!Array.isArray(data?.pages) || !data.pageParams) {
+      continue;
+    }
+    for (const page of data.pages) {
+      const posts = page?.items ?? page?.posts;
+      if (Array.isArray(posts)) {
+        for (const post of posts) {
+          if (post && typeof post === "object") {
+            restoredPosts.add(post);
+          }
+        }
+      }
+    }
+    if (Date.now() - query.state.dataUpdatedAt < FEED_WAKE_AGE_MS) {
       continue;
     }
     // Keep the previous head visible, but never let an intersection observer replay an expired cursor.

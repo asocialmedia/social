@@ -40,6 +40,7 @@ export function useSeamlessFeedHead<T extends { id: string }>({
   scope = "",
   refreshing = false,
   paging = false,
+  preserveRestoredHead = false,
 }: {
   root: RefObject<HTMLDivElement | null>;
   enabled: boolean;
@@ -50,6 +51,7 @@ export function useSeamlessFeedHead<T extends { id: string }>({
   scope?: string;
   refreshing?: boolean;
   paging?: boolean;
+  preserveRestoredHead?: boolean;
 }) {
   const tracksUnread = pendingItems !== EMPTY_PENDING_ITEMS;
   const [notice, setNotice] = useState<{
@@ -77,7 +79,9 @@ export function useSeamlessFeedHead<T extends { id: string }>({
   const refreshBusy = useRef(false);
   const admitRef = useRef<(() => void) | null>(null);
   const frame = useRef<number | null>(null);
+  const acceptedScope = useRef<string | null>(null);
   const acknowledge = useCallback(() => {
+    acceptedScope.current = scope;
     setNotice({ items: [], scope, seenPending: new Set() });
   }, [scope]);
   useEffect(() => {
@@ -295,6 +299,19 @@ export function useSeamlessFeedHead<T extends { id: string }>({
           return { items, scope: current.scope, seenPending };
         });
       };
+      // On a warm reopen, let the reader choose when to leave the saved head.
+      if (!atHead) {
+        acceptedScope.current = scope;
+      }
+      if (
+        admitHead &&
+        atHead &&
+        preserveRestoredHead &&
+        acceptedScope.current !== scope &&
+        feed.querySelector("[data-post-id]")
+      ) {
+        return;
+      }
       if (admitHead && atHead) {
         updateNotice();
         current.merge();
@@ -345,6 +362,9 @@ export function useSeamlessFeedHead<T extends { id: string }>({
       });
     };
     admitRef.current = schedule;
+    if (latest.current.count > 0) {
+      schedule();
+    }
     const onScroll = () => {
       const { current } = latest;
       if (
@@ -387,7 +407,7 @@ export function useSeamlessFeedHead<T extends { id: string }>({
         onPostVisible
       );
     };
-  }, [enabled, root, scope, tracksUnread]);
+  }, [enabled, root, scope, tracksUnread, preserveRestoredHead]);
 
   useEffect(() => {
     if (
