@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 
 const queues = [
   "notifications",
+  "external-media-safety",
   "asm-protocols-hydration-v1",
   "chat-exports",
   "chat-lifecycle",
@@ -23,7 +24,8 @@ type Role = "state" | "cache" | "queues";
 export function checkRedis(
   role: Role,
   info: Record<string, string>,
-  depths: Record<string, Depth>
+  depths: Record<string, Depth>,
+  safetyAgeMs = 0
 ) {
   const alerts: string[] = [];
   const durable = role !== "cache";
@@ -49,6 +51,12 @@ export function checkRedis(
     if (name.startsWith("chat-") && d.completed > 900)
       alerts.push(name + "-retention");
   }
+  if (
+    (depths["external-media-safety"]?.wait ?? 0) >= 400 ||
+    safetyAgeMs >= 120_000
+  ) {
+    alerts.push("media-safety-admission");
+  }
   return alerts;
 }
 
@@ -72,6 +80,10 @@ function sample(role: Role, name: string) {
     for (const queue of queues)
       for (const [key, cmd] of Object.entries(commands))
         queries.push(cmd + " bull:" + queue + ":" + key);
+    // Inspect just the oldest pending job without reading any media payloads.
+    queries.push(
+      "EVAL_RO \"local id=redis.call('LINDEX',KEYS[1],-1); if not id then return 0 end; return redis.call('HGET','bull:external-media-safety:'..id,'timestamp') or -1\" 1 bull:external-media-safety:wait"
+    );
   }
   const lines = docker(
     [
@@ -86,10 +98,16 @@ function sample(role: Role, name: string) {
   ).split(lineBreak);
   const info: Record<string, string> = {};
   const depths: Record<string, Depth> = {};
+  let safetyAgeMs = 0;
   if (role === "queues") {
-    const values = lines.splice(1 - queries.length).map(Number);
+    const timestamp = Number(lines.pop());
+    if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+      throw new Error("Invalid safety queue timestamp");
+    }
+    safetyAgeMs = timestamp ? Math.max(0, Date.now() - timestamp) : 0;
+    const values = lines.splice(2 - queries.length).map(Number);
     if (
-      values.length !== queries.length - 1 ||
+      values.length !== queues.length * Object.keys(commands).length ||
       !values.every(Number.isSafeInteger)
     )
       throw new Error("Invalid queue metrics");
@@ -105,7 +123,7 @@ function sample(role: Role, name: string) {
     const index = line.indexOf(":");
     if (index > 0) info[line.slice(0, index)] = line.slice(index + 1);
   }
-  const alerts = checkRedis(role, info, depths);
+  const alerts = checkRedis(role, info, depths, safetyAgeMs);
   const metrics = Object.fromEntries(
     [
       "used_memory",
@@ -116,7 +134,9 @@ function sample(role: Role, name: string) {
       "rdb_last_save_time",
     ].map((key) => [key, info[key]])
   );
-  console.log(JSON.stringify({ role, alerts, depths, ...metrics }));
+  console.log(
+    JSON.stringify({ role, alerts, depths, safetyAgeMs, ...metrics })
+  );
   return alerts.length > 0;
 }
 

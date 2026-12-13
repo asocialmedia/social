@@ -44,3 +44,23 @@ test("LFU and no persistence are allowed only for cache", () => {
   expect(checkRedis("cache", info, {})).toEqual([]);
   expect(checkRedis("state", info, {})).toContain("eviction-policy");
 });
+
+test("media admission alerts match the feed's age and depth thresholds", () => {
+  const depth = {
+    wait: 120,
+    active: 2,
+    delayed: 0,
+    prioritized: 0,
+    completed: 0,
+  };
+  const alerts = (wait: number, age: number) =>
+    checkRedis(
+      "queues",
+      {},
+      { "external-media-safety": { ...depth, wait } },
+      age
+    );
+  expect(alerts(120, 119999)).not.toContain("media-safety-admission");
+  expect(alerts(120, 120000)).toContain("media-safety-admission");
+  expect(alerts(400, 1000)).toContain("media-safety-admission");
+});
