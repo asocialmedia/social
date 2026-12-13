@@ -153,6 +153,11 @@ module.exports = async function determineBuildMatrix({
 
   const selectedAppNames = selectedApps.map(({ app }) => app);
   const serviceImages = selectedApps.filter(({ app }) => app !== "web");
+  const platforms = serviceImages.flatMap((image) => [
+    { ...image, arch: "amd64", runner: "ubuntu-26.04" },
+    { ...image, arch: "arm64", runner: "ubuntu-24.04-arm" },
+  ]);
+  core.setOutput("platforms", JSON.stringify({ include: platforms }));
   core.setOutput("matrix", JSON.stringify({ include: serviceImages }));
   core.setOutput("has-service-changes", String(serviceImages.length > 0));
   core.setOutput("has-web-changes", String(selectedAppNames.includes("web")));

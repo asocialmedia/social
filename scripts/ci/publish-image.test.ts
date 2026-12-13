@@ -11,7 +11,7 @@ const index = `sha256:${"c".repeat(64)}`;
 async function publish(availableArchitectures: string[], armDigest = arm64) {
   const workdir = await mkdtemp(path.join(tmpdir(), "asm-web-publish-"));
   try {
-    const digestDir = path.join(workdir, "web-digests");
+    const digestDir = path.join(workdir, "platform-digests");
     const mockDocker = path.join(workdir, "docker");
     const outputFile = path.join(workdir, "output");
     const commandLog = path.join(workdir, "commands");
@@ -46,7 +46,7 @@ fi
     ]);
     await chmod(mockDocker, 0o755);
     const process = Bun.spawn(
-      ["bash", path.join(import.meta.dir, "publish-web-image.sh")],
+      ["bash", path.join(import.meta.dir, "publish-image.sh")],
       {
         cwd: workdir,
         env: {
@@ -55,7 +55,8 @@ fi
           GITHUB_OUTPUT: outputFile,
           IMAGE_TAGS: `${repository}:latest\n${repository}:web-v1.0.0`,
           PATH: `${workdir}:${Bun.env.PATH}`,
-          WEB_IMAGE: repository,
+          IMAGE_APP: "web",
+          IMAGE_REPOSITORY: repository,
         },
         stderr: "ignore",
         stdout: "ignore",
