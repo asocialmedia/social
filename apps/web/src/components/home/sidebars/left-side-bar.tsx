@@ -296,6 +296,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
       <Link
         className={className}
         href={href}
+        prefetch={href === "/" ? null : false}
         onNavigate={(event) =>
           reselectFeedNavigation(href, pathname, event, searchParams)
         }
@@ -353,6 +354,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
           aria-label={label}
           className={className}
           href={href}
+          prefetch={href === "/" ? null : false}
           onNavigate={(event) =>
             reselectFeedNavigation(href, pathname, event, searchParams)
           }

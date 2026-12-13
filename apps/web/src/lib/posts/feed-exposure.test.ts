@@ -102,3 +102,28 @@ test("switching Home modes excludes viewed content while the currently scrolling
     ).has("viewed-in-for-you")
   ).toBe(true);
 });
+
+test("a cached Home preview can replay its own mode while fresh discovery and other surfaces still suppress seen posts", () => {
+  const snapshot = JSON.stringify(
+    ["personalized", "trending"].map((feed) => ({
+      id: feed,
+      at: 1000,
+      session: "old",
+      surface: "home",
+      feed,
+    }))
+  );
+  const ids = new Set(["personalized", "trending"]);
+  const exposure = (surface: "home" | "explore", restored?: Set<string>) =>
+    otherFeedExposures(
+      "viewer",
+      surface,
+      3000,
+      snapshot,
+      "personalized",
+      restored
+    );
+  expect([...exposure("home", ids)]).toEqual(["trending"]);
+  expect(exposure("home")).toEqual(ids);
+  expect(exposure("explore", ids)).toEqual(ids);
+});

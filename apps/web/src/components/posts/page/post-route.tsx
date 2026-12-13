@@ -15,7 +15,6 @@ import { cache } from "react";
 
 import ClientPost from "@/app/(main)/posts/[postId]/client-post";
 import JsonLd from "@/components/seo/json-ld";
-import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import {
@@ -242,15 +241,15 @@ export async function PostRoute({ params }: { params: PostRouteParams }) {
 
   const { post, session } = await resolveCanonicalPost(params);
 
-  const userData = session?.user ? await getUserData(session.user.id) : null;
-
-  const ancestorPosts = post.parentPostId
-    ? await getPostAncestors(post.parentPostId, session?.user?.id ?? "")
+  const viewer = session?.user?.id ?? "";
+  const ancestors = post.parentPostId
+    ? await Promise.all([
+        getPostAncestors(post.parentPostId, viewer),
+        explicitContentEnabled(viewer),
+      ]).then(([parents, includeExplicit]) =>
+        postsForReader(parents, includeExplicit)
+      )
     : [];
-  const ancestors = postsForReader(
-    ancestorPosts,
-    await explicitContentEnabled(session?.user?.id ?? "")
-  );
 
   const authorUsername = post.user?.username || "unknown";
   const authorDisplayName =
@@ -314,7 +313,7 @@ export async function PostRoute({ params }: { params: PostRouteParams }) {
   return (
     <>
       <JsonLd data={[postJsonLd, breadcrumbJsonLd]} />
-      <ClientPost ancestors={ancestors} post={post} userData={userData} />
+      <ClientPost ancestors={ancestors} post={post} userData={null} />
       {post.attachments.some((media) => media.type === "VIDEO") ? (
         <nav aria-label="Watch videos" className="px-4 py-3 text-sm">
           {post.attachments

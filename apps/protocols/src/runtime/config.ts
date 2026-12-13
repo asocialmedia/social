@@ -19,6 +19,8 @@ export interface ProtocolsConfig {
   port: number;
   token?: string;
   redisUrl?: string;
+  stateRedisUrl?: string;
+  cacheRedisUrl?: string;
   workerRosterRedisUrl?: string;
   jetstreamEnabled: boolean;
   dids: string[];
@@ -143,6 +145,21 @@ export function readConfig(
     );
   }
   const redisUrl = env.REDIS_URL;
+  const stateRedisUrl = env.REDIS_STATE_URL;
+  const cacheRedisUrl = env.REDIS_CACHE_URL;
+  for (const roleUrl of [stateRedisUrl, cacheRedisUrl]) {
+    if (
+      roleUrl !== undefined &&
+      (!redisUrl ||
+        !URL.canParse(roleUrl) ||
+        !["redis:", "rediss:"].includes(new URL(roleUrl).protocol) ||
+        !new URL(roleUrl).hostname)
+    ) {
+      throw new Error(
+        "Redis roles require a valid Redis endpoint and REDIS_URL"
+      );
+    }
+  }
   if (
     mode === "coordinator" &&
     env.NODE_ENV === "production" &&
@@ -220,6 +237,8 @@ export function readConfig(
     mode,
     port,
     redisUrl,
+    stateRedisUrl,
+    cacheRedisUrl,
     searchConcurrency,
     token,
     workerConcurrency,

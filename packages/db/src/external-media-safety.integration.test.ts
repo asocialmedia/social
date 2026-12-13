@@ -121,13 +121,13 @@ test("completed assessments free capacity exactly once without releasing a newer
   const previous = await redis.get(bucket);
   try {
     await redis.set(`${input.key}:queued`, "current-owner", "EX", 60);
-    await redis.set(bucket, "500", "EX", 60);
+    await redis.set(bucket, "120", "EX", 60);
     await releaseExternalMediaSafetyClaim({
       ...input,
       owner: "old-owner",
       queuedAt,
     });
-    expect(await redis.get(bucket)).toBe("500");
+    expect(await redis.get(bucket)).toBe("120");
     expect(await redis.get(`${input.key}:queued`)).toBe("current-owner");
 
     await releaseExternalMediaSafetyClaim({
@@ -140,10 +140,10 @@ test("completed assessments free capacity exactly once without releasing a newer
       owner: "current-owner",
       queuedAt,
     });
-    expect(await redis.get(bucket)).toBe("499");
+    expect(await redis.get(bucket)).toBe("119");
     await filterExternalMediaSafety([admitted.post]);
     expect(await queue.getJob(admitted.jobId)).toBeDefined();
-    expect(await redis.get(bucket)).toBe("500");
+    expect(await redis.get(bucket)).toBe("120");
     await filterExternalMediaSafety([blocked.post]);
     expect(await queue.getJob(blocked.jobId)).toBeUndefined();
   } finally {
@@ -300,4 +300,24 @@ test("enqueueLimit skips text, cached, and already-queued posts before capping n
   expect(result).toEqual([text, safe.post]);
   expect(await queue.getJob(firstFresh.jobId)).toBeDefined();
   expect(await queue.getJob(secondFresh.jobId)).toBeUndefined();
+});
+
+test("a large read leaves room for other safety callers", async () => {
+  const posts = Array.from(
+    { length: 20 },
+    (_, i) => imageFixture(`bounded-${i}`).post
+  );
+  expect(await filterExternalMediaSafety(posts)).toEqual([]);
+  expect(await queue.getWaitingCount()).toBe(12);
+});
+
+test("a saturated safety queue keeps unverified media hidden without adding jobs", async () => {
+  const count = spyOn(queue, "getWaitingCount").mockResolvedValue(120);
+  try {
+    const { post, jobId } = imageFixture("saturation");
+    expect(await filterExternalMediaSafety([post])).toEqual([]);
+    expect(await queue.getJob(jobId)).toBeUndefined();
+  } finally {
+    count.mockRestore();
+  }
 });

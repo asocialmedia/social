@@ -93,13 +93,13 @@ test("unit shards use the same immutable timings snapshot and separate timing ou
   const unit = jobs["unit-tests"];
   expect(unit.strategy?.matrix.shard).toEqual([1, 2]);
   expect(unit.strategy?.["max-parallel"]).toBe(2);
-  expect(unit.needs).toBe("lint-types");
+  expect(unit.needs).toBe("prepare-timings");
   const snapshot = unit.steps.find((step) =>
     step.uses?.startsWith("actions/download-artifact@")
   );
   expect(snapshot?.with?.name).toBe("test-timings-baseline");
   expect(
-    jobs["lint-types"].steps.some(
+    jobs["prepare-timings"].steps.some(
       (step) => step.with?.name === snapshot?.with?.name
     )
   ).toBe(true);
@@ -117,6 +117,7 @@ test("unit shards use the same immutable timings snapshot and separate timing ou
 
 test("each integration shard delegates infrastructure provisioning to the serial runner", () => {
   const integration = jobs["integration-tests"];
+  expect(integration.needs).toBe("detect-pr-merge");
   expect(integration.strategy?.matrix.shard).toEqual([1, 2]);
   expect(integration.strategy?.["max-parallel"]).toBe(2);
   expect(integration.services).toBeUndefined();
@@ -134,4 +135,23 @@ test("type checks use the available CPU count inside Turbo", async () => {
   expect(manifest.scripts["check-types"]).toBe(
     "turbo run check-types check-types:scripts --concurrency=100%"
   );
+});
+
+test("native service builds overlap Prisma and deployment waits for both", () => {
+  const build = jobs["build-services"];
+  const publish = jobs["build-and-push"];
+  expect(build.needs).toContain("quality");
+  expect(build.needs).not.toContain("prisma-sync");
+  const image = build.steps.find((step) =>
+    step.uses?.startsWith("docker/build-push-action@")
+  );
+  expect(image?.with?.platforms).toBe(`linux/\${{ matrix.arch }}`);
+  expect(image?.with?.outputs).toContain("push-by-digest=true");
+  expect(image?.with?.tags).toBeUndefined();
+  expect(publish.needs).toContain("build-services");
+  expect(publish.needs).toContain("prisma-sync");
+  expect(
+    publish.steps.find((step) => step.name === "Publish service image index")
+      ?.run
+  ).toBe("bash scripts/ci/publish-image.sh");
 });

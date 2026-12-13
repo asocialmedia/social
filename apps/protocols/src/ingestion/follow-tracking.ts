@@ -85,6 +85,7 @@ export class FollowSubscriptionSupervisor {
 export async function runFollowTracking(options: {
   config: ProtocolsConfig;
   redis: Redis;
+  checkpointRedis?: Redis;
   client: BlueskyClient;
   health: ProtocolsHealth;
   logger: ProtocolLogger;
@@ -212,7 +213,7 @@ export async function runFollowTracking(options: {
             }
           },
           signal: AbortSignal.any([signal, shardSignal]),
-          store: new RedisCheckpointStore(redis, {
+          store: new RedisCheckpointStore(options.checkpointRedis ?? redis, {
             collections: followedCollections,
             dids,
             endpoint: config.endpoint,

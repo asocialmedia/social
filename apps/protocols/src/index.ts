@@ -130,44 +130,59 @@ export async function startProtocols() {
     inventoryCursorCapacity,
   } = await import("./discovery/discovery-store");
   let redis: RedisConnection | undefined;
+  let state: RedisConnection | undefined;
+  let cache: RedisConnection | undefined;
   if (config.redisUrl) {
     const { default: Redis } = await import("ioredis");
-    redis = new Redis(config.redisUrl, {
-      commandTimeout: 2000,
-      connectTimeout: 3000,
-      enableOfflineQueue: false,
-      lazyConnect: true,
-      maxRetriesPerRequest: 1,
-      retryStrategy: (attempt) => Math.min(attempt * 250, 5000),
-    });
-    let lastErrorAt = 0;
-    redis.on("error", () => {
-      if (Date.now() - lastErrorAt > 30_000) {
-        lastErrorAt = Date.now();
-        logger.warn(
-          { event: "redis.unavailable" },
-          "Protocols storage unavailable; reconnecting"
-        );
+    const connect = (url: string) =>
+      new Redis(url, {
+        commandTimeout: 2000,
+        connectTimeout: 3000,
+        enableOfflineQueue: false,
+        lazyConnect: true,
+        maxRetriesPerRequest: 1,
+        retryStrategy: (attempt) => Math.min(attempt * 250, 5000),
+      });
+    redis = connect(config.redisUrl);
+    state = config.stateRedisUrl ? connect(config.stateRedisUrl) : redis;
+    cache = config.cacheRedisUrl ? connect(config.cacheRedisUrl) : redis;
+    const connections = new Set([redis, state, cache]);
+    for (const connection of connections) {
+      let role = "queue";
+      if (connection !== redis) {
+        role = connection === state ? "state" : "cache";
       }
-    });
-    redis.on("ready", () =>
-      logger.info({ event: "redis.ready" }, "Protocols storage ready")
-    );
-    const connection = redis;
-    closeRedis = async () => {
-      try {
-        if (connection.status === "ready") {
-          const { abortable } = await import("@asm/protocols/discovery");
-          await abortable(connection.quit(), AbortSignal.timeout(2500));
+      let lastErrorAt = 0;
+      connection.on("error", () => {
+        if (Date.now() - lastErrorAt > 30_000) {
+          lastErrorAt = Date.now();
+          logger.warn(
+            { event: "redis.unavailable", role },
+            "Protocols storage unavailable; reconnecting"
+          );
         }
-      } finally {
-        connection.disconnect();
-      }
+      });
+      connection.on("ready", () =>
+        logger.info({ event: "redis.ready", role }, "Protocols storage ready")
+      );
+      void connection.connect().catch(() => {
+        // ioredis retries in the background.
+      });
+    }
+    closeRedis = async () => {
+      const { abortable } = await import("@asm/protocols/discovery");
+      await Promise.all(
+        [...connections].map(async (connection) => {
+          try {
+            if (connection.status === "ready") {
+              await abortable(connection.quit(), AbortSignal.timeout(2500));
+            }
+          } finally {
+            connection.disconnect();
+          }
+        })
+      );
     };
-    // oxlint-disable-next-line promise/prefer-await-to-then -- startup must serve health while Redis reconnects.
-    void redis.connect().catch(() => {
-      // Ioredis reconnects in the background; readiness stays unavailable until it recovers.
-    });
   }
   const { createCachedBlueskyClient } = await import("./cache/cache-client");
   const { DiscoveryInventory, RedisInventoryStore } =
@@ -187,15 +202,15 @@ export async function startProtocols() {
     client: searchClient,
     concurrency: config.searchConcurrency,
     explicitClient: explicitSearchClient,
-    store: redis ? createRedisReadStore(redis) : undefined,
+    store: cache ? createRedisReadStore(cache) : undefined,
   });
-  const effectiveClient = redis
-    ? createCachedBlueskyClient(client, redis)
+  const effectiveClient = cache
+    ? createCachedBlueskyClient(client, cache)
     : client;
-  const effectiveExplicitClient = redis
+  const effectiveExplicitClient = cache
     ? createCachedBlueskyClient(
         explicitClient,
-        redis,
+        cache,
         "asm:protocols:cache:explicit-v2"
       )
     : explicitClient;
@@ -265,7 +280,7 @@ export async function startProtocols() {
       : undefined;
   const invalidationOrigin = crypto.randomUUID();
   const ingestion =
-    inventoryStore && redis && hydrationReads
+    inventoryStore && redis && state && hydrationReads
       ? createDiscoveryIngestion({
           client: {
             ...hydrationReads.client,
@@ -279,7 +294,7 @@ export async function startProtocols() {
               JSON.stringify({ source: "bluesky" })
             ),
           publishInvalidation: (event) =>
-            redis?.publish(
+            state.publish(
               PROTOCOL_INVALIDATIONS_CHANNEL,
               JSON.stringify({
                 did: event.did,
@@ -432,7 +447,7 @@ export async function startProtocols() {
     return readExplicitSource(mode, cursor, locale, topics, content);
   };
   let stopLive: (() => void) | undefined;
-  if (redis) {
+  if (redis && state) {
     const { createDiscoveryLive, discoveryWatchSchema } =
       await import("./discovery/discovery-live");
     const { warmDiscoveryInventory, createDiscoveryWarmupRunner } =
@@ -499,7 +514,7 @@ export async function startProtocols() {
       },
       store: new RedisDiscoveryStore(redis, discoveryStoreCapacity),
     });
-    subscriber.on("message", (channel, raw) => {
+    const onMessage = (channel: string, raw: string) => {
       if (channel === PROTOCOL_INVALIDATIONS_CHANNEL) {
         try {
           const event = JSON.parse(raw) as {
@@ -538,18 +553,29 @@ export async function startProtocols() {
           // Invalid watch hints carry no work.
         }
       }
-    });
-    const subscribe = () => {
-      void subscriber
-        .subscribe(DISCOVERY_WATCH_CHANNEL, PROTOCOL_INVALIDATIONS_CHANNEL)
-        .catch(() => {
+    };
+    // Checkpoints publish on the same Redis connection as their lease and cursor.
+    const invalidations =
+      state === redis ? subscriber : state.duplicate({ lazyConnect: true });
+    const subscriptions = new Map([[subscriber, [DISCOVERY_WATCH_CHANNEL]]]);
+    subscriptions.set(invalidations, [
+      ...(subscriptions.get(invalidations) ?? []),
+      PROTOCOL_INVALIDATIONS_CHANNEL,
+    ]);
+    for (const [connection, channels] of subscriptions) {
+      connection.on("message", onMessage);
+      connection.on("error", () => {
+        // The command client reports endpoint availability.
+      });
+      connection.on("ready", () => {
+        void connection.subscribe(...channels).catch(() => {
           // Reconnect resubscribes on ready.
         });
-    };
-    subscriber.on("ready", subscribe);
-    void subscriber.connect().catch(() => {
-      // The subscriber reconnects in the background.
-    });
+      });
+      void connection.connect().catch(() => {
+        // The subscriber reconnects in the background.
+      });
+    }
     let renewPublicWatchAt = 0;
     let workerRoster: RedisConnection | undefined;
     if (config.workerRosterRedisUrl) {
@@ -642,7 +668,9 @@ export async function startProtocols() {
     stopLive = () => {
       clearInterval(timer);
       live.stop();
-      subscriber.disconnect();
+      for (const connection of subscriptions.keys()) {
+        connection.disconnect();
+      }
       workerRoster?.disconnect();
     };
   }
@@ -663,7 +691,9 @@ export async function startProtocols() {
           }
         : undefined,
       ingestion: ingestionQueue?.status(),
-      storageReady: redis ? redis.status === "ready" : true,
+      storageReady: redis
+        ? redis.status === "ready" && state?.status === "ready"
+        : true,
       workers: pool?.status(),
     }),
     logger,
@@ -672,8 +702,13 @@ export async function startProtocols() {
   });
   try {
     app.listen({ hostname: config.hostname, port: config.port });
-    if (redis && (config.jetstreamEnabled || (config.asmUrl && config.token))) {
+    if (
+      redis &&
+      state &&
+      (config.jetstreamEnabled || (config.asmUrl && config.token))
+    ) {
       const connection = redis;
+      const checkpointRedis = state;
       worker = (async () => {
         const { waitForStorageReady } = await import("./runtime/storage-ready");
         if (!(await waitForStorageReady(connection, abort.signal))) {
@@ -691,6 +726,7 @@ export async function startProtocols() {
           },
           logger,
           redis: connection,
+          checkpointRedis,
           signal: abort.signal,
         });
         const publicDiscovery =
@@ -715,7 +751,7 @@ export async function startProtocols() {
                   logger,
                   processEvent: ingestion.event,
                   signal: abort.signal,
-                  store: new RedisCheckpointStore(connection, {
+                  store: new RedisCheckpointStore(checkpointRedis, {
                     ...streamOptions,
                     publishInvalidations: false,
                   }),

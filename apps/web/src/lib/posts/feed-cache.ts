@@ -6,10 +6,12 @@ import type {
 } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
 
+import { browserGcTime } from "@/lib/query-retention";
+
 // How long feed pages survive in cache without an observer. Outlives a
 // post/media detour so coming back renders the cached pages instantly (no
 // skeleton, no top-of-feed reset) instead of refetching.
-export const FEED_CACHE_RETENTION_MS = 30 * 60 * 1000;
+export const FEED_CACHE_RETENTION_MS = browserGcTime(30 * 60 * 1000);
 
 // Shared cache lifecycle for the timeline feeds (home tabs, following, gusts).
 // staleTime is `Infinity` so time passing - or flipping back and forth between

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { UserProfile } from "@asm/db";
 
-import { suggestionAffinity } from "./suggestion-ranking";
+import { createSuggestionScorer } from "./suggestion-ranking";
 import { mixSuggestionSources } from "./suggestion-types";
 
 test("the same persona ranks textual, tagged and author evidence across protocols and penalizes negative topics", () => {
@@ -11,25 +11,19 @@ test("the same persona ranks textual, tagged and author evidence across protocol
     negativeTagWeights: { politics: 8 },
     tagWeights: { software: 5 },
   };
-  const text = suggestionAffinity(
-    profile,
-    "Software tutorials",
-    [],
-    "asm:person"
-  );
+  const suggestionAffinity = createSuggestionScorer(profile);
+  const text = suggestionAffinity("Software tutorials", [], "asm:person");
   expect(text).toBeGreaterThan(0);
   expect(
-    suggestionAffinity(profile, "Latest updates", ["software"], "asm:person")
+    suggestionAffinity("Latest updates", ["software"], "asm:person")
   ).toBeGreaterThan(text);
   expect(
-    suggestionAffinity(profile, "Software politics", [], "asm:person")
+    suggestionAffinity("Software politics", [], "asm:person")
   ).toBeLessThan(0);
   expect(
-    suggestionAffinity(profile, "Latest updates", [], "bluesky:did:plc:tech")
+    suggestionAffinity("Latest updates", [], "bluesky:did:plc:tech")
   ).toBeGreaterThan(0);
-  expect(
-    suggestionAffinity(profile, "Softwarex unrelated", [], "asm:person")
-  ).toBe(0);
+  expect(suggestionAffinity("Softwarex unrelated", [], "asm:person")).toBe(0);
 });
 
 test("source mixing preserves relevance within each network, deduplicates identities and never invents a missing source", () => {

@@ -58,7 +58,19 @@ export async function closeQueueConnections(): Promise<void> {
 export function getQueue(name: string): Queue {
   let queue = queueInstances.get(name);
   if (!queue) {
-    queue = new Queue(name, { connection: bullConnection() });
+    const chatSweep =
+      name === CHAT_LIFECYCLE_QUEUE || name === CHAT_EXPORT_QUEUE;
+    queue = new Queue(name, {
+      connection: bullConnection(),
+      // Limit removals per completion even when upgrading a queue with a large history.
+      defaultJobOptions:
+        chatSweep || name === MAINTENANCE_QUEUE
+          ? {
+              removeOnComplete: { age: chatSweep ? 3600 : 86_400, limit: 250 },
+              removeOnFail: { age: 604_800, limit: 250 },
+            }
+          : undefined,
+    });
     queueInstances.set(name, queue);
   }
   return queue;

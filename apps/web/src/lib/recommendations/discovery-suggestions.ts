@@ -4,6 +4,7 @@ import {
   and,
   or,
   prisma,
+  cacheRedis,
   redis,
   networkSql,
   rawQuery,
@@ -43,7 +44,7 @@ import { profilePath } from "@/lib/users/profile-path";
 
 import { networkFeedContext } from "./network-context";
 import { readSuggestionPublicSearch } from "./suggestion-public-search";
-import { suggestionAffinity } from "./suggestion-ranking";
+import { createSuggestionScorer } from "./suggestion-ranking";
 import { suggestionReason } from "./suggestion-reason";
 import {
   discoverySuggestionsSchema,
@@ -64,7 +65,7 @@ const cache = new SharedReadCache({
   deadlineMs: 9000,
   parse: (value) => discoverySuggestionsSchema.parse(value),
   queue,
-  store: createRedisReadStore(redis),
+  store: createRedisReadStore(cacheRedis),
   ttlMs: 30_000,
 });
 
@@ -128,8 +129,9 @@ export async function buildDiscoverySuggestions(
       author,
       context.topicScope
     );
+  const suggestionAffinity = createSuggestionScorer(context.profile);
   const affinityFor = (text: string, topics: string[], author: string) =>
-    suggestionAffinity(context.profile, text, topics, author) +
+    suggestionAffinity(text, topics, author) +
     Math.min(
       1,
       networkInterestScore(

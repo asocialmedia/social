@@ -143,11 +143,18 @@ test("automatic head admission preserves the unread pill and waits for paginatio
   }
 });
 
-function FeedAtHead({ scope = "all" }: { scope?: string }) {
+function FeedAtHead({
+  scope = "all",
+  restored = false,
+}: {
+  scope?: string;
+  restored?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState([{ id: "live" }]);
   const notice = useSeamlessFeedHead({
     count: pending.length,
+    preserveRestoredHead: restored,
     enabled: true,
     merge: () => setPending([]),
     pendingItems: pending,
@@ -157,6 +164,16 @@ function FeedAtHead({ scope = "all" }: { scope?: string }) {
   });
   return (
     <div ref={ref}>
+      {restored ? <article data-post-id="cached" /> : null}
+      <button
+        type="button"
+        onClick={() => {
+          notice.acknowledge();
+          setPending([]);
+        }}
+      >
+        Reveal
+      </button>
       <output>{notice.unreadItems.length}</output>
       {pending.length === 0 ? <article data-post-id="live" /> : null}
     </div>
@@ -213,6 +230,28 @@ test("changing sources reschedules a queued merge even when the unread count is 
     await act(() => root.unmount());
     cancel.mockRestore();
     schedule.mockRestore();
+    host.remove();
+  }
+});
+
+test("a restored head stays in place until the viewer accepts the new posts pill", async () => {
+  const host = dom.document.createElement("div");
+  host.style.overflowY = "auto";
+  dom.document.body.append(host);
+  const root = createRoot(host as unknown as HTMLElement);
+  try {
+    await act(() => root.render(<FeedAtHead restored />));
+    await act(async () => {
+      await Bun.sleep(40);
+    });
+    expect(host.querySelector("output")?.textContent).toBe("1");
+    expect(host.querySelector('[data-post-id="live"]')).toBeNull();
+    expect(host.querySelector('[data-post-id="cached"]')).toBeTruthy();
+    await act(() => host.querySelector("button")?.click());
+    expect(host.querySelector("output")?.textContent).toBe("0");
+    expect(host.querySelector('[data-post-id="live"]')).toBeTruthy();
+  } finally {
+    await act(() => root.unmount());
     host.remove();
   }
 });

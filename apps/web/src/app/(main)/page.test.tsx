@@ -12,6 +12,9 @@ mock.module("@/lib/posts/guest-bluesky-feed", () => ({
   guestDiscoveryLocale: () => "en",
 }));
 mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
+mock.module("@/lib/auth/session-context", () => ({
+  useSession: () => session ?? { user: null },
+}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => Promise.resolve(session),
 }));

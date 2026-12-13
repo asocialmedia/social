@@ -21,7 +21,8 @@ function subscribe(listener: () => void) {
 export function useFeedExposures(
   viewer: string,
   surface: FeedExposureSurface,
-  feed?: string
+  feed?: string,
+  restored?: ReadonlySet<string>
 ) {
   const snapshot = useSyncExternalStore(
     subscribe,
@@ -29,7 +30,8 @@ export function useFeedExposures(
       feedExposureSnapshot(
         viewer,
         surface,
-        feed ? canonicalExposureFeed(feed) : undefined
+        feed ? canonicalExposureFeed(feed) : undefined,
+        restored
       ),
     () => "[]"
   );

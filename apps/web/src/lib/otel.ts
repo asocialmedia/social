@@ -142,6 +142,22 @@ export function emitForwardedConsoleLog(
     );
     return;
   }
+  const [error] = args;
+  if (
+    method === "error" &&
+    args.length === 1 &&
+    error instanceof Error &&
+    error.message === "aborted" &&
+    "code" in error &&
+    error.code === "ECONNRESET" &&
+    error.stack?.includes("at abortIncoming (node:internal/http/server:")
+  ) {
+    logger.info(
+      { event: "web.request_aborted", networkErrorCodes },
+      "Incoming HTTP request disconnected"
+    );
+    return;
+  }
   if (networkErrorCodes.length) {
     logger.error(
       { detail: message.slice(0, 200), networkErrorCodes },

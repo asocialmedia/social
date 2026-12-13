@@ -13,23 +13,23 @@ function exposureStorage() {
 export function feedExposureSnapshot(
   viewer: string,
   surface?: Surface,
-  feed?: string
+  feed?: string,
+  restored?: ReadonlySet<string>
 ): string {
   try {
     const raw =
       exposureStorage().getItem(`asm:feed-exposure:${viewer}`) ?? "[]";
     return surface
-      ? JSON.stringify(
-          readExposures(viewer, Date.now(), raw)
-            .filter(
-              (entry) =>
-                entry.surface !== surface ||
-                Boolean(feed && entry.feed && entry.feed !== feed) ||
-                (Boolean(entry.session) && entry.session !== browsingSession) ||
-                Date.now() - entry.at >= REVISIT_EXCLUSION_MS
-            )
-            .map((entry) => entry.id)
-        )
+      ? JSON.stringify([
+          ...otherFeedExposures(
+            viewer,
+            surface,
+            Date.now(),
+            raw,
+            feed,
+            restored
+          ),
+        ])
       : raw;
   } catch {
     return "[]";
@@ -121,17 +121,31 @@ export function otherFeedExposures(
   surface: Surface,
   now = Date.now(),
   snapshot?: string,
-  feed?: string
+  feed?: string,
+  restored?: ReadonlySet<string>
 ): Set<string> {
   return new Set(
     readExposures(viewer, now, snapshot)
-      .filter(
-        (entry) =>
+      .filter((entry) => {
+        if (
           entry.surface !== surface ||
-          Boolean(feed && entry.feed && entry.feed !== feed) ||
+          (feed && entry.feed && entry.feed !== feed)
+        ) {
+          return true;
+        }
+        if (
+          surface === "home" &&
+          feed &&
+          entry.feed === feed &&
+          restored?.has(entry.id)
+        ) {
+          return false;
+        }
+        return (
           (Boolean(entry.session) && entry.session !== browsingSession) ||
           now - entry.at >= REVISIT_EXCLUSION_MS
-      )
+        );
+      })
       .map((entry) => entry.id)
   );
 }

@@ -255,6 +255,62 @@ describe("Bluesky public read boundary", () => {
     expect(calls).toBe(7);
   });
 
+  test("visibility failures neither admit recommendations nor block independent profiles", async () => {
+    const client = new BlueskyClient({
+      allowExplicitMedia: true,
+      fetch: async (url) =>
+        new URL(url).pathname.endsWith("getRecord")
+          ? new Response(null, { status: 503 })
+          : Response.json(profileFixture),
+      maxRetries: 0,
+    });
+    try {
+      for (let index = 0; index < 5; index += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- exercise consecutive failures.
+        await expect(
+          client.allowsRecommendations(`did:plc:visibility${index}`)
+        ).rejects.toMatchObject({ code: "unavailable" });
+      }
+      const profile = await client.getProfile("bsky.app");
+      expect(profile.handle).toBe(profileFixture.handle);
+    } finally {
+      client.close();
+    }
+  });
+
+  test("a rejected actor gets a bounded cooldown without delaying other profiles", async () => {
+    let now = 1000;
+    let failedReads = 0;
+    const client = new BlueskyClient({
+      fetch: async (url) => {
+        if (new URL(url).searchParams.get("actor") === "missing.test") {
+          failedReads += 1;
+          return Response.json({ error: "ProfileNotFound" }, { status: 400 });
+        }
+        return Response.json(profileFixture);
+      },
+      now: () => now,
+    });
+    try {
+      await expect(client.getProfile("missing.test")).rejects.toMatchObject({
+        code: "invalid_input",
+      });
+      await expect(client.getProfile("missing.test")).rejects.toMatchObject({
+        code: "invalid_input",
+      });
+      expect(failedReads).toBe(1);
+      const profile = await client.getProfile("bsky.app");
+      expect(profile.handle).toBe(profileFixture.handle);
+      now += 300_001;
+      await expect(client.getProfile("missing.test")).rejects.toMatchObject({
+        code: "invalid_input",
+      });
+      expect(failedReads).toBe(2);
+    } finally {
+      client.close();
+    }
+  });
+
   test("shutdown releases a stalled read without requiring fetch to honor abort", async () => {
     let calls = 0;
     const client = new BlueskyClient({

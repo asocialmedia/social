@@ -1,4 +1,9 @@
-import { fromPrismaDateTime, prisma, redis, toPrismaDateTime } from "@asm/db";
+import {
+  fromPrismaDateTime,
+  prisma,
+  stateRedis,
+  toPrismaDateTime,
+} from "@asm/db";
 
 export interface HybridSession {
   country?: string | null;
@@ -93,7 +98,7 @@ async function updateInPostgreSQL(
 }
 
 export class HybridSessionStore {
-  private readonly redisClient = redis;
+  private readonly redisClient = stateRedis;
   private syncInterval: NodeJS.Timeout | null = null;
   private readonly syncIntervalMs = 5 * 60 * 1000;
 

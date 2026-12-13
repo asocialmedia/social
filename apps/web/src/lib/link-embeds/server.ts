@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 
-import { redis } from "@asm/db";
+import { cacheRedis } from "@asm/db";
 import { abortable } from "@asm/protocols/discovery";
 
 import { parseOgMeta } from "./og-parse";
@@ -399,7 +399,7 @@ export async function resolveLinkEmbed(
   }
 
   try {
-    const cached = await redis.get(embedCacheKey(url));
+    const cached = await cacheRedis.get(embedCacheKey(url));
     if (cached) {
       const entry = JSON.parse(cached) as CacheEntry;
       return entry.embed;
@@ -416,7 +416,7 @@ export async function resolveLinkEmbed(
   }
 
   try {
-    await redis.set(
+    await cacheRedis.set(
       embedCacheKey(url),
       JSON.stringify({ embed } satisfies CacheEntry),
       "EX",

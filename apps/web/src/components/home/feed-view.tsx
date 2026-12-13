@@ -32,6 +32,7 @@ import {
   networkPostRecommended,
   externalNetworkPostRecommended,
 } from "@/lib/posts/network-content-policy";
+import { restoredFeedIds } from "@/lib/posts/persisted-feeds";
 import { normalizePostsData } from "@/lib/posts/post-normalize";
 import { isTrendingPost } from "@/lib/posts/trending-eligibility";
 
@@ -98,7 +99,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const oppositeSeen = useFeedExposures(
     user?.id ?? "guest",
     "home",
-    String(cacheKey[1])
+    String(cacheKey[1]),
+    useMemo(
+      () => restoredFeedIds(initialPosts, externalPosts),
+      [initialPosts, externalPosts]
+    )
   );
   const router = useRouter();
   const normalizedInitial = useMemo(

@@ -10,7 +10,7 @@ import { getRecentPostDataForCrawl } from "@/lib/posts/server-feed";
 import { getPostUrl } from "@/lib/seo/seo";
 
 import ClientHome from "./client-home";
-import HomeComposer from "./home-composer";
+import HomeEntry from "./home-entry";
 
 export const metadata: Metadata = {
   alternates: {
@@ -46,18 +46,17 @@ export const metadata: Metadata = {
   title: { absolute: `${siteConfig.name} — ${siteConfig.brandLine}` },
 };
 
-// The page shell is synchronous so the router can stream it immediately; the
-// session and user lookups resolve inside the Suspense boundary and replace
-// the skeleton when ready.
 export default function Page() {
   return (
     <Suspense fallback={<HomePageSkeleton />}>
-      <HomeContent />
+      <HomeEntry>
+        <GuestHome />
+      </HomeEntry>
     </Suspense>
   );
 }
 
-async function HomeContent() {
+async function GuestHome() {
   // Marks this subtree request-bound before any read. Prisma 8 stamps every
   // query with a crypto.randomUUID() plan id, and Next's Cache Components
   // prerender rejects an uncached value it cannot bake into a static shell, so
@@ -72,7 +71,7 @@ async function HomeContent() {
   // Guests can browse the home feed; the client decides which tabs and
   // interactive features are available without an account.
   if (session?.user) {
-    return <ClientHome composer={<HomeComposer />} />;
+    return null;
   }
 
   const recentPosts = await getRecentPostDataForCrawl(12);

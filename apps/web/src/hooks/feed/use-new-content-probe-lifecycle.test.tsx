@@ -80,6 +80,7 @@ function createProbe() {
     host.remove();
   });
   return {
+    client,
     items: () => host.textContent,
     probe: () =>
       act(async () => {
@@ -321,4 +322,30 @@ test("mode-specific live arrivals wake the Home badge before the long polling in
   });
   expect(fetchHead).toHaveBeenCalledTimes(1);
   expect(probe.items()).toBe("arrived");
+});
+
+test("an expired snapshot gets one replacement head and later arrivals still raise the pill", async () => {
+  const probe = createProbe();
+  const feedQueryKey = ["post-feed", "for-you", "viewer"];
+  const cached = [{ id: "old" }];
+  const refreshed = [{ id: "current" }];
+  const fetchHead = mock(() => Promise.resolve([{ id: "new" }, ...refreshed]));
+  probe.client.setQueryData(feedQueryKey, cached);
+  await probe.client.invalidateQueries({ queryKey: feedQueryKey });
+  await probe.render({ feedQueryKey, fetchHead, visible: cached });
+  expect(fetchHead).toHaveBeenCalledTimes(0);
+  const pending = Promise.withResolvers<Item[]>();
+  const replacement = probe.client.fetchQuery({
+    queryKey: feedQueryKey,
+    queryFn: () => pending.promise,
+  });
+  await probe.probe();
+  expect(fetchHead).toHaveBeenCalledTimes(0);
+  pending.resolve(refreshed);
+  await replacement;
+  await probe.render({ feedQueryKey, fetchHead, visible: refreshed });
+  expect(probe.items()).toBe("");
+  await probe.probe();
+  expect(fetchHead).toHaveBeenCalledTimes(1);
+  expect(probe.items()).toBe("new");
 });

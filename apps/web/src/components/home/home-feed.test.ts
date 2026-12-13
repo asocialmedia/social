@@ -45,6 +45,8 @@ describe("HomeFeed query freshness", () => {
     // 30 minutes comfortably outlives opening a post and its media viewer, so
     // coming back renders the cached pages instantly instead of refetching
     // from the top with a skeleton.
-    expect(HOME_FEED_QUERY_BEHAVIOR.gcTime).toBe(30 * 60 * 1000);
+    expect(HOME_FEED_QUERY_BEHAVIOR.gcTime).toBe(
+      typeof window === "undefined" ? Infinity : 30 * 60 * 1000
+    );
   });
 });

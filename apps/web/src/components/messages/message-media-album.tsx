@@ -31,6 +31,7 @@ import type {
   MessagePayload,
 } from "@/lib/messages/crypto";
 import { getMediaAttachments, getMediaImages } from "@/lib/messages/crypto";
+import { browserGcTime } from "@/lib/query-retention";
 import { cn } from "@/lib/utils";
 import { getMessageMediaVariantUrl } from "@/lib/utils/image-url";
 
@@ -83,7 +84,7 @@ function ViewOncePhoto({
   );
   const receipt = useQuery({
     enabled: Boolean(user && conversationId && inView),
-    gcTime: 60_000,
+    gcTime: browserGcTime(60_000),
     queryFn: ({ signal }) =>
       fetchViewOnceReceipt(conversationId ?? "", mediaId, signal),
     queryKey: receiptKey,

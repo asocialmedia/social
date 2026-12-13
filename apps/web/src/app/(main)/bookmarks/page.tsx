@@ -5,7 +5,6 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import BookmarksSkeleton from "@/components/layouts/skeletons/bookmarks-skeleton";
-import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
 
 import Bookmarks from "./bookmarks";
@@ -35,12 +34,6 @@ async function BookmarksContent() {
 
   if (!session?.user) {
     redirect("/login");
-  }
-
-  const userData = await getUserData(session.user.id);
-
-  if (!userData) {
-    return <p className="text-destructive">Unable to load user data.</p>;
   }
 
   const [userBookmarks, hnBookmarkCount, externalBookmarkCount] =
@@ -82,7 +75,7 @@ async function BookmarksContent() {
       gustBookmarkCount={gustBookmarkCount}
       hnBookmarkCount={hnBookmarkCount}
       postBookmarkCount={totalPostBookmarks}
-      userData={userData}
+      viewerId={session.user.id}
     />
   );
 }

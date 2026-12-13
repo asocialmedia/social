@@ -162,4 +162,39 @@ describe("web telemetry", () => {
       "Web dependency connection failed"
     );
   });
+
+  test("distinguishes a disconnected incoming request from an upstream socket reset", () => {
+    const logger = {
+      debug: mock(),
+      error: mock(),
+      info: mock(),
+      warn: mock(),
+    };
+    const incoming = Object.assign(new Error("aborted"), {
+      code: "ECONNRESET",
+      stack:
+        "Error: aborted\n    at abortIncoming (node:internal/http/server:943:17)",
+    });
+    const upstream = Object.assign(new Error("aborted"), {
+      code: "ECONNRESET",
+      stack:
+        "Error: aborted\n    at Socket.socketCloseListener (node:_http_client:485:14)",
+    });
+
+    emitForwardedConsoleLog(logger, "error", [incoming]);
+    emitForwardedConsoleLog(logger, "error", [upstream]);
+
+    expect(logger.info).toHaveBeenCalledWith(
+      { event: "web.request_aborted", networkErrorCodes: ["ECONNRESET"] },
+      "Incoming HTTP request disconnected"
+    );
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledWith(
+      {
+        detail: expect.stringContaining("node:_http_client"),
+        networkErrorCodes: ["ECONNRESET"],
+      },
+      "Web dependency connection failed"
+    );
+  });
 });

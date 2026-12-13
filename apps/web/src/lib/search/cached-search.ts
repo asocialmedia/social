@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
-  redis,
+  cacheRedis,
   searchCommunitiesForSearch,
   searchPosts,
   searchUsers,
@@ -28,7 +28,7 @@ const cache = new SharedReadCache({
   deadlineMs: 4000,
   parse: (value) => resultSchema.parse(value),
   queue,
-  store: createRedisReadStore(redis),
+  store: createRedisReadStore(cacheRedis),
   ttlMs: 15_000,
 });
 

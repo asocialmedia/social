@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { networkSql, rawQuery, redis } from "@asm/db";
+import { networkSql, rawQuery, cacheRedis } from "@asm/db";
 import {
   BoundedReadQueue,
   SharedReadCache,
@@ -20,7 +20,7 @@ const candidates = new SharedReadCache({
     maxQueued: 128,
     maxWaitMs: 3000,
   }),
-  store: createRedisReadStore(redis),
+  store: createRedisReadStore(cacheRedis),
   ttlMs: 5000,
 });
 

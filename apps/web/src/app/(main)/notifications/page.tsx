@@ -8,7 +8,6 @@ import TrendingTopics from "@/components/home/sidebars/right/trending-topics";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
 import NotificationsSkeleton from "@/components/layouts/skeletons/notifications-skeleton";
 import PostHistoryCard from "@/components/posts/views/post-history-card";
-import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
 
 import Notifications from "./notifications";
@@ -35,9 +34,8 @@ async function NotificationsContent() {
   await connection();
 
   const session = await getSessionFromApi();
-  const userData = session?.user ? await getUserData(session.user.id) : null;
 
-  if (!userData) {
+  if (!session?.user) {
     redirect("/login");
   }
 

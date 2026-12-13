@@ -51,6 +51,7 @@ import {
   networkPostRecommended,
   networkPostAllowed,
 } from "@/lib/posts/network-content-policy";
+import { restoredFeedIds } from "@/lib/posts/persisted-feeds";
 import type { PresentedPost } from "@/lib/posts/presentation";
 import { externalPostView } from "@/lib/posts/presentation";
 import { readFeedPage } from "@/lib/posts/read-feed-page";
@@ -280,6 +281,7 @@ export default function HomeFeed({
     data,
     fetchNextPage,
     hasNextPage: globalHasNextPage,
+    isFetchedAfterMount,
     isFetching,
     isFetchingNextPage: isFetchingNextGlobalPage,
     status: globalStatus,
@@ -422,6 +424,7 @@ export default function HomeFeed({
     newItems: newPosts,
     probeNow,
   } = useNewContentProbe({
+    feedQueryKey: queryKey,
     enabled:
       network.ready &&
       globalStatus === "success" &&
@@ -474,7 +477,7 @@ export default function HomeFeed({
       ),
     intervalMs: isRankedFeed ? 180_000 : 20_000,
     order: isRankedFeed ? "ranked" : "newest-first",
-    probeOnMount: true,
+    probeOnMount: !isFetchedAfterMount,
     readHeadUpdatedAt: () => readFeedHeadUpdatedAt(queryClient, queryKey),
     resetKey: `${feedKey}:${user?.id ?? "guest"}:${network.scope}:${locale}`,
     visible: globalPosts,
@@ -637,7 +640,16 @@ export default function HomeFeed({
       globalStatus === "pending" ||
       (useArchive && archive.isPending),
   });
+  const restoredHead = useMemo(
+    () =>
+      restoredFeedIds(
+        source === "bluesky" ? [] : visibleGlobalPosts.slice(0, 1),
+        source === "asm" ? [] : externalPosts.slice(0, 1)
+      ).size > 0,
+    [source, visibleGlobalPosts, externalPosts]
+  );
   const headNotice = useSeamlessFeedHead<PresentedPost>({
+    preserveRestoredHead: restoredHead,
     count:
       (source === "bluesky" ? 0 : newPosts.length) +
       (source === "asm" ? 0 : external.newItems.length),
@@ -847,6 +859,7 @@ export default function HomeFeed({
             ? feedContinuationDelay(archive.data?.pages, (page) => page.posts)
             : 0
         )}
+        prefetchDistance={isTrending ? 3200 : undefined}
         onBottomReached={handleBottomReached}
       >
         {/* Community segment leads. `showCommunity={false}` because every post
@@ -911,7 +924,10 @@ export default function HomeFeed({
           />
         ) : null}
         {isFetchingNextPage && !initialSourceLoading ? (
-          <LoadMoreSkeleton count={4} source={nextSkeletonSource} />
+          <LoadMoreSkeleton
+            count={hasAnyPosts ? 1 : 4}
+            source={nextSkeletonSource}
+          />
         ) : null}
         {sourceFailed &&
         !sourceFetching &&

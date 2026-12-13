@@ -8,6 +8,20 @@ import { redis } from "./redis";
 
 const logger = createLogger({ serviceName: "db-rate-limit" });
 
+function redisErrorFields(error: unknown) {
+  if (!(error instanceof Error)) {
+    return { errorName: "UnknownError" };
+  }
+
+  return {
+    errorName: error.name,
+    errorMessage: error.message,
+    ...("code" in error && typeof error.code === "string"
+      ? { errorCode: error.code }
+      : {}),
+  };
+}
+
 export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
@@ -53,13 +67,12 @@ export async function consumeRateLimit(
     pipeline.incr(key);
     pipeline.expire(key, windowSeconds + 1);
     const results = await pipeline.exec();
+    const commandError = results?.[0]?.[0] ?? results?.[1]?.[0];
+    if (commandError) {
+      throw commandError;
+    }
     const count = results?.[0]?.[1];
-    if (
-      typeof count !== "number" ||
-      results?.[0]?.[0] ||
-      results?.[1]?.[0] ||
-      results?.[1]?.[1] !== 1
-    ) {
+    if (typeof count !== "number" || results?.[1]?.[1] !== 1) {
       throw new Error("Redis did not record the rate-limit window");
     }
 
@@ -71,7 +84,7 @@ export async function consumeRateLimit(
     };
   } catch (error) {
     logger.error(
-      { bucket, error },
+      { bucket, ...redisErrorFields(error) },
       options.failClosed
         ? "rate-limit redis unavailable, rejecting request"
         : "rate-limit redis unavailable, failing open"
@@ -186,7 +199,7 @@ export async function consumeRateLimitSliding(
     };
   } catch (error) {
     logger.error(
-      { bucket, error },
+      { bucket, ...redisErrorFields(error) },
       "sliding rate-limit redis unavailable, failing open"
     );
     return {

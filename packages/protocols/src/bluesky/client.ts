@@ -776,6 +776,7 @@ export class BlueskyClient {
             ["unavailable", "invalid_response"].includes(error.code) &&
             ![
               "app.bsky.feed.getFeed",
+              "content_visibility",
               "com.atproto.repo.listRecords",
               "repo_identity",
               "app.bsky.feed.searchPosts",
@@ -805,7 +806,8 @@ export class BlueskyClient {
                 error.code === "invalid_response") ||
               (operation === "com.atproto.repo.listRecords" &&
                 error.code === "invalid_input") ||
-              (operation === "repo_identity" &&
+              ((operation === "repo_identity" ||
+                operation === "app.bsky.actor.getProfile") &&
                 error.code === "invalid_input") ||
               (operation === "app.bsky.feed.getFeed" &&
                 error.code === "invalid_input" &&

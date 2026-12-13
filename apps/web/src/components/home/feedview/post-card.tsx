@@ -118,6 +118,7 @@ function PostAuthorTooltip({
 }
 
 interface PostCardProps {
+  preview?: boolean;
   detail?: boolean;
   hasThreadChild?: boolean;
   hasThreadParent?: boolean;
@@ -966,6 +967,7 @@ const PostCard: React.FC<PostCardProps> = ({
   isJoined = false,
   mobileLayout = false,
   post: initialPost,
+  preview = false,
   showCommunity = true,
   showCommunityReason = false,
 }) => {
@@ -1105,7 +1107,7 @@ const PostCard: React.FC<PostCardProps> = ({
       onKeyDown={handleCardKeyDown}
       tabIndex={detail ? -1 : 0}
     >
-      {post.external ? null : <ViewTracker postId={post.id} />}
+      {preview || post.external ? null : <ViewTracker postId={post.id} />}
       {isJoined ? (
         <div className="group/post relative rounded-none bg-[hsl(var(--background-alt))]">
           {showRail ? (

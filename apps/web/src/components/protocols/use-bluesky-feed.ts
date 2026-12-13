@@ -30,6 +30,7 @@ import {
   externalNetworkPostAllowed,
   externalNetworkPostRecommended,
 } from "@/lib/posts/network-content-policy";
+import { restoredFeedIds } from "@/lib/posts/persisted-feeds";
 import {
   initialDiscoveryPosition,
   readProgressiveDiscovery,
@@ -206,6 +207,7 @@ export function useBlueskyFeed(
   const eventSource = following ? "bluesky-following" : "bluesky";
   const intervalMs = mode === "latest" || following ? 20_000 : 180_000;
   const probe = useNewContentProbe({
+    feedQueryKey: queryKey,
     enabled: enabled && network.ready && Boolean(query.data),
     eventMode: following ? undefined : mode,
     eventSource: homeVideo ? undefined : eventSource,
@@ -278,7 +280,7 @@ export function useBlueskyFeed(
           )),
     intervalMs: homeVideo ? feedHeadFreshMs : intervalMs,
     order: mode === "latest" ? "newest-first" : "ranked",
-    probeOnMount: true,
+    probeOnMount: !query.isFetchedAfterMount,
     readHeadUpdatedAt:
       !following && surface === "home"
         ? () => readFeedHeadUpdatedAt(queryClient, queryKey)
@@ -326,6 +328,18 @@ export function useBlueskyFeed(
     );
     probe.clearNewItems();
   };
+  // Exposures still suppress duplicates for new requests and the live pill.
+  const restored = useMemo(
+    () =>
+      restoredFeedIds(...(query.data?.pages.map((page) => page.items) ?? [])),
+    [query.data]
+  );
+  const displayExposures = useFeedExposures(
+    viewer,
+    exposureSurface,
+    mode,
+    restored
+  );
   const data = useMemo(
     () =>
       !following && query.data
@@ -335,7 +349,7 @@ export function useBlueskyFeed(
               ...page,
               items: page.items.filter(
                 (item) =>
-                  (mode === "latest" || !oppositeSeen.has(item.id)) &&
+                  (mode === "latest" || !displayExposures.has(item.id)) &&
                   externalNetworkPostAllowed(
                     item,
                     network.settings.preferences,
@@ -349,7 +363,7 @@ export function useBlueskyFeed(
       following,
       mode,
       query.data,
-      oppositeSeen,
+      displayExposures,
       network.settings.preferences,
       network.settings.topicScope,
     ]

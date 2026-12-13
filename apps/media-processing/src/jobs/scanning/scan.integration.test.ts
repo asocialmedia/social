@@ -193,7 +193,7 @@ test("a missing S3 object releases the claim and can be retried after upload", a
   });
 });
 
-test("an unreachable configured scanner leaves the upload private and retryable", async () => {
+test("an unreachable scanner leaves the upload private until a later scan succeeds", async () => {
   const fixture = await createUpload();
   const restore = overrideScanner({ CLAMAV_HOST: "127.0.0.1", CLAMAV_PORT: 1 });
   try {
@@ -204,6 +204,15 @@ test("an unreachable configured scanner leaves the upload private and retryable"
   } finally {
     restore();
   }
+  expect(await processMediaScan(fixture.job)).toMatchObject({
+    outcome: "published",
+  });
+  expect(await fixture.row()).toMatchObject({
+    failureCode: null,
+    failureDetail: null,
+    status: "READY",
+    techMetadata: { avScanned: true },
+  });
 });
 
 test("developer mode can publish verified data without a configured scanner", async () => {

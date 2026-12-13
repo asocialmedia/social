@@ -1,6 +1,5 @@
 "use client";
 
-import type { UserData } from "@asm/db";
 import { Tabs, TabsList, TabsTrigger } from "@asm/ui/shadui/tabs";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type React from "react";
@@ -22,11 +21,7 @@ import { useHideOnScroll } from "@/hooks/use-hide-on-scroll";
 // Swipe order mirrors the rendered tab strip order.
 const TAB_ORDER: HNSortOption[] = ["score", "time", "comments"];
 
-interface ClientHackerNewsProps {
-  userData: UserData;
-}
-
-const ClientHackerNews: React.FC<ClientHackerNewsProps> = ({ userData }) => {
+const ClientHackerNews: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -74,10 +69,6 @@ const ClientHackerNews: React.FC<ClientHackerNewsProps> = ({ userData }) => {
   // folds away on scroll down and returns on scroll up, leaving the sort tabs
   // pinned below it.
   const hideTopBar = useHideOnScroll(feedScrollRef);
-
-  if (!userData) {
-    return null;
-  }
 
   return (
     <>

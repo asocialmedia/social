@@ -221,3 +221,24 @@ test("classifier release-only version stamps do not publish another image", asyn
   ]);
   expect(outputs["selected-apps"]?.split(",")).not.toContain("classifier");
 });
+
+test("each service gets two native builds and one deployment, preserving custom contexts", async () => {
+  const outputs = await select([
+    "apps/classifier/Dockerfile",
+    "apps/media-processing/Dockerfile",
+    "apps/web/Dockerfile",
+  ]);
+  const services = JSON.parse(outputs.matrix ?? "{}").include as {
+    app: string;
+  }[];
+  expect(services.map(({ app }) => app)).toEqual([
+    "media-processing",
+    "classifier",
+  ]);
+  expect(JSON.parse(outputs.platforms ?? "{}").include).toEqual(
+    services.flatMap((service) => [
+      { ...service, arch: "amd64", runner: "ubuntu-26.04" },
+      { ...service, arch: "arm64", runner: "ubuntu-24.04-arm" },
+    ])
+  );
+});

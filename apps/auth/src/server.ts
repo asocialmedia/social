@@ -34,11 +34,11 @@ if (import.meta.main) {
   // Keep per-IP rate-limit budgets in Redis when available so they survive
   // restarts and deploys; fall back to the in-memory store otherwise.
   let securityStore;
-  if (process.env.REDIS_URL) {
+  if (process.env.REDIS_STATE_URL || process.env.REDIS_URL) {
     const { createRedisRateLimitStore } =
       await import("./security/redis-store");
-    const { getRedisClient } = await import("@asm/db");
-    securityStore = createRedisRateLimitStore(getRedisClient);
+    const { getStateRedisClient } = await import("@asm/db");
+    securityStore = createRedisRateLimitStore(getStateRedisClient);
     logger.info("security: using redis-backed rate limit store");
   }
   const security = createSecurity(securityConfig, securityStore);

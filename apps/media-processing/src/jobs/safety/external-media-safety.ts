@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   EXTERNAL_MEDIA_SAFETY_VERSION,
   redis,
+  cacheRedis,
   releaseExternalMediaSafetyClaim,
 } from "@asm/db";
 import { FEED_EVENTS_CHANNEL, retryAfterMs } from "@asm/protocols/discovery";
@@ -150,7 +151,7 @@ export async function processExternalMediaSafety(raw: unknown) {
     !workerEnv.EXTERNAL_CLEF_ENABLED &&
     !(workerEnv.CLASSIFIER_URL && workerEnv.CLASSIFIER_API_TOKEN)
   ) {
-    await redis.set(input.key, "uncertain", "EX", 300);
+    await cacheRedis.set(input.key, "uncertain", "EX", 300);
     await releaseExternalMediaSafetyClaim(input);
     return;
   }
@@ -186,11 +187,11 @@ export async function processExternalMediaSafety(raw: unknown) {
       }
     }
     if (!explicit && uncertain) {
-      await redis.set(input.key, "uncertain", "EX", 300);
+      await cacheRedis.set(input.key, "uncertain", "EX", 300);
       await releaseExternalMediaSafetyClaim(input);
       return;
     }
-    await redis.set(
+    await cacheRedis.set(
       input.key,
       explicit ? "explicit" : "safe",
       "EX",
@@ -208,7 +209,7 @@ export async function processExternalMediaSafety(raw: unknown) {
       workerEnv.CLASSIFIER_API_TOKEN
     ) {
       // Unknown visual content remains withheld without occupying the cheap-classification queue until quota reset.
-      await redis.set(input.key, "uncertain", "EX", 300);
+      await cacheRedis.set(input.key, "uncertain", "EX", 300);
       await releaseExternalMediaSafetyClaim(input);
       return;
     }
@@ -216,7 +217,7 @@ export async function processExternalMediaSafety(raw: unknown) {
       error instanceof ExternalMediaDownloadDeferredError &&
       [404, 410, 422].includes(error.status ?? 0)
     ) {
-      await redis.set(input.key, "unavailable", "EX", 300);
+      await cacheRedis.set(input.key, "unavailable", "EX", 300);
       await releaseExternalMediaSafetyClaim(input);
       return;
     }

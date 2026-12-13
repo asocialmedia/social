@@ -60,6 +60,8 @@ if (import.meta.main) {
   const { warmExternalMediaSafety } =
     await import("./jobs/safety/warm-external-media-safety");
   const { processMediaScan } = await import("./jobs/scanning/scan");
+  const { assertClamAvReady, ClamAvUnavailableError } =
+    await import("./scan/clamav");
   const { processMedia } = await import("./jobs/processing/process");
   const { processStorageDeferral } =
     await import("./jobs/processing/storage-retry");
@@ -191,7 +193,29 @@ if (import.meta.main) {
     async (job) => {
       switch (job.name) {
         case MEDIA_JOB_NAMES.scan: {
-          return await processMediaScan(job.data as MediaScanJobData);
+          try {
+            return await processMediaScan(job.data as MediaScanJobData);
+          } catch (error) {
+            if (!(error instanceof ClamAvUnavailableError) || !job.token) {
+              throw error;
+            }
+            const retryAt =
+              Date.now() + 60_000 + Math.floor(Math.random() * 30_000);
+            try {
+              await job.moveToDelayed(retryAt, job.token);
+            } catch (deferralError) {
+              mediaLogger.error(
+                { error: String(deferralError), mediaId: job.data.mediaId },
+                "Could not defer media scan after scanner failure"
+              );
+              throw error;
+            }
+            mediaLogger.warn(
+              { error: error.message, mediaId: job.data.mediaId, retryAt },
+              "Media scan deferred because ClamAV returned no verdict"
+            );
+            throw new DelayedError();
+          }
         }
         case MEDIA_JOB_NAMES.cleanup: {
           return await processMediaCleanup(job.data as MediaCleanupJobData);
@@ -464,6 +488,9 @@ if (import.meta.main) {
       return;
     }
     if (job?.name === MEDIA_JOB_NAMES.scan) {
+      if (error instanceof ClamAvUnavailableError) {
+        return;
+      }
       await prisma.orm.public.PostMedia.where((media) =>
         and(media.id.eq(mediaId), media.status.in(["SCANNING", "QUARANTINED"]))
       )
@@ -593,6 +620,7 @@ if (import.meta.main) {
               redis.ping(),
               getS3().list({ maxKeys: 1 }),
               prisma.orm.public.PostMedia.select("id").limit(1).all(),
+              assertClamAvReady(),
             ]),
             2000,
             "readiness timed out"
@@ -608,6 +636,12 @@ if (import.meta.main) {
             { status: ready ? 200 : 503 }
           );
         } catch (error) {
+          if (error instanceof ClamAvUnavailableError) {
+            return Response.json(
+              { reason: "scanner_unavailable", status: "not-ready" },
+              { status: 503 }
+            );
+          }
           if (isStorageBucketMissing(error)) {
             return Response.json(
               { reason: "storage_bucket_missing", status: "not-ready" },
