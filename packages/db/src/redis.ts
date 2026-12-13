@@ -62,20 +62,43 @@ const getRedisClient = (): IoRedis => {
 // store). Most code should use the `redis` proxy above instead.
 export { getRedisClient };
 
-const redis = new Proxy({} as IoRedis, {
-  get(_target, property) {
-    const client = getRedisClient();
-    const value = Reflect.get(client, property, client);
-
-    if (typeof value === "function") {
-      return value.bind(client);
+// REDIS_URL remains the durable queue and coordination endpoint. A configured
+// role never fails over to it during an outage, which would split ownership.
+function roleClient(variable: "REDIS_STATE_URL" | "REDIS_CACHE_URL") {
+  let client: IoRedis | undefined;
+  return () => {
+    const url = process.env[variable];
+    if (url === undefined) {
+      return getRedisClient();
     }
+    if (!client || client.status === "end") {
+      client = new IoRedis(
+        createRedisConnectionOptions(url, createRedisConfig())
+      );
+      client.on("error", () =>
+        console.error(variable, "connection unavailable")
+      );
+    }
+    return client;
+  };
+}
 
-    return value;
-  },
-});
+export const getStateRedisClient = roleClient("REDIS_STATE_URL");
+export const getCacheRedisClient = roleClient("REDIS_CACHE_URL");
 
-export { redis };
+function lazyRedis(connect: () => IoRedis) {
+  return new Proxy({} as IoRedis, {
+    get(_target, property) {
+      const client = connect();
+      const value = Reflect.get(client, property, client);
+      return typeof value === "function" ? value.bind(client) : value;
+    },
+  });
+}
+
+export const redis = lazyRedis(getRedisClient);
+export const stateRedis = lazyRedis(getStateRedisClient);
+export const cacheRedis = lazyRedis(getCacheRedisClient);
 
 // A dedicated ioredis connection for blocking commands (XREADGROUP with BLOCK,
 // XADD waiting, etc.). The shared client sets a commandTimeout, which would
@@ -320,7 +343,7 @@ const BACKUP_TTL = 86_400;
 export const trendingTopicsCache = {
   async get(): Promise<TrendingTopic[]> {
     try {
-      const topics = await redis.get(TRENDING_TOPICS_KEY);
+      const topics = await cacheRedis.get(TRENDING_TOPICS_KEY);
       return topics ? JSON.parse(topics) : [];
     } catch (error) {
       console.error("Error getting trending topics from cache:", error);
@@ -330,7 +353,7 @@ export const trendingTopicsCache = {
 
   async getBackup(): Promise<TrendingTopic[]> {
     try {
-      const backupTopics = await redis.get(TRENDING_TOPICS_BACKUP_KEY);
+      const backupTopics = await cacheRedis.get(TRENDING_TOPICS_BACKUP_KEY);
       return backupTopics ? JSON.parse(backupTopics) : [];
     } catch (error) {
       console.error("Error getting trending topics from backup cache:", error);
@@ -340,7 +363,7 @@ export const trendingTopicsCache = {
 
   async invalidate(): Promise<void> {
     try {
-      const pipeline = redis.pipeline();
+      const pipeline = cacheRedis.pipeline();
       pipeline.del(TRENDING_TOPICS_KEY);
       pipeline.del(`${TRENDING_TOPICS_KEY}:last_updated`);
       await pipeline.exec();
@@ -354,7 +377,7 @@ export const trendingTopicsCache = {
 
   async set(topics: TrendingTopic[]): Promise<void> {
     try {
-      const pipeline = redis.pipeline();
+      const pipeline = cacheRedis.pipeline();
 
       pipeline.set(
         TRENDING_TOPICS_KEY,
@@ -385,7 +408,7 @@ export const trendingTopicsCache = {
 
   async shouldRefresh(): Promise<boolean> {
     try {
-      const lastUpdated = await redis.get(
+      const lastUpdated = await cacheRedis.get(
         `${TRENDING_TOPICS_KEY}:last_updated`
       );
       if (!lastUpdated) {
@@ -1545,7 +1568,7 @@ export const jwtSessionCache = {
 
   async getJWKS(): Promise<JSONWebKeySet | null> {
     try {
-      const cached = await redis.get(JWKS_CACHE_KEY);
+      const cached = await stateRedis.get(JWKS_CACHE_KEY);
       if (cached) {
         console.log("Retrieved JWKS from cache");
         return JSON.parse(cached);
@@ -1559,7 +1582,9 @@ export const jwtSessionCache = {
 
   async getValidatedSession(tokenHash: string): Promise<CachedSession | null> {
     try {
-      const cached = await redis.get(`${SESSION_CACHE_KEY_PREFIX}${tokenHash}`);
+      const cached = await stateRedis.get(
+        `${SESSION_CACHE_KEY_PREFIX}${tokenHash}`
+      );
       if (cached) {
         console.log(
           `Retrieved validated session from cache for token hash: ${tokenHash.slice(0, 8)}...`
@@ -1579,7 +1604,7 @@ export const jwtSessionCache = {
 
   async invalidateSession(tokenHash: string): Promise<void> {
     try {
-      await redis.del(`${SESSION_CACHE_KEY_PREFIX}${tokenHash}`);
+      await stateRedis.del(`${SESSION_CACHE_KEY_PREFIX}${tokenHash}`);
       console.log(
         `Invalidated cached session for token hash: ${tokenHash.slice(0, 8)}...`
       );
@@ -1590,7 +1615,11 @@ export const jwtSessionCache = {
 
   async setJWKS(jwks: JSONWebKeySet): Promise<void> {
     try {
-      await redis.setex(JWKS_CACHE_KEY, JWKS_CACHE_TTL, JSON.stringify(jwks));
+      await stateRedis.setex(
+        JWKS_CACHE_KEY,
+        JWKS_CACHE_TTL,
+        JSON.stringify(jwks)
+      );
       console.log("Cached JWKS in Redis");
     } catch (error) {
       console.error("Error caching JWKS:", error);
@@ -1602,7 +1631,7 @@ export const jwtSessionCache = {
     sessionData: CachedSession
   ): Promise<void> {
     try {
-      await redis.setex(
+      await stateRedis.setex(
         `${SESSION_CACHE_KEY_PREFIX}${tokenHash}`,
         SESSION_CACHE_TTL,
         JSON.stringify(sessionData)

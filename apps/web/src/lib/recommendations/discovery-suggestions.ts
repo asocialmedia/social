@@ -4,6 +4,7 @@ import {
   and,
   or,
   prisma,
+  cacheRedis,
   redis,
   networkSql,
   rawQuery,
@@ -64,7 +65,7 @@ const cache = new SharedReadCache({
   deadlineMs: 9000,
   parse: (value) => discoverySuggestionsSchema.parse(value),
   queue,
-  store: createRedisReadStore(redis),
+  store: createRedisReadStore(cacheRedis),
   ttlMs: 30_000,
 });
 

@@ -12,7 +12,7 @@ import {
   fromPrismaDateTime,
   isReservedUsername,
   prisma,
-  redis,
+  stateRedis as redis,
   toPrismaDateTime,
 } from "@asm/db";
 import { createLogger, getTelemetryApi } from "@asm/logger";

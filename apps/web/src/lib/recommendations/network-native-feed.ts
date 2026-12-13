@@ -14,6 +14,7 @@ import {
   networkRegionalAffinity,
   networkSql,
   prisma,
+  cacheRedis,
   redis,
   scoreCandidate,
   networkSocialCandidates,
@@ -109,7 +110,7 @@ const headCache = new SharedReadCache({
     maxQueued: 128,
     maxWaitMs: 5000,
   }),
-  store: createRedisReadStore(redis),
+  store: createRedisReadStore(cacheRedis),
   ttlMs: 15_000,
 });
 

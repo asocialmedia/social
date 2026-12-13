@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-import { redis } from "@asm/db";
+import { redis, cacheRedis } from "@asm/db";
 
 import { workerEnv } from "../../env";
 import { recordMediaMetric } from "../../metrics";
@@ -51,7 +51,7 @@ async function cachedSwiftformer(path: string) {
 }
 
 async function readOrEvaluateSwiftformer(key: string, path: string) {
-  const cached = await redis.get(key).catch(() => {
+  const cached = await cacheRedis.get(key).catch(() => {
     throw new ClassifierDeferredError();
   });
   if (cached) {
@@ -105,7 +105,7 @@ async function readOrEvaluateSwiftformer(key: string, path: string) {
   leaseTimer.unref();
   try {
     // Recheck after claiming: another worker may have filled the cache between GET and SET.
-    const completed = await redis.get(key).catch(() => {
+    const completed = await cacheRedis.get(key).catch(() => {
       throw new ClassifierDeferredError();
     });
     if (completed) {
@@ -122,7 +122,7 @@ async function readOrEvaluateSwiftformer(key: string, path: string) {
       throw new ClassifierDeferredError();
     }
     await recordMediaMetric("classifier.request", performance.now() - started);
-    await redis
+    await cacheRedis
       .set(key, JSON.stringify(result), "EX", 7 * 24 * 60 * 60)
       .catch(() => {
         throw new ClassifierDeferredError();

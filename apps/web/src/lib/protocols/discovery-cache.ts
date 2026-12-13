@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { redis } from "@asm/db";
+import { cacheRedis } from "@asm/db";
 import { abortable, discoveryPageSchema } from "@asm/protocols/discovery";
 import type { DiscoveryContent, DiscoveryMode } from "@asm/protocols/discovery";
 
@@ -20,7 +20,10 @@ export function discoveryCacheKey(
 
 export async function cachedDiscoveryHead(key: string) {
   try {
-    const saved = await abortable(redis.get(key), AbortSignal.timeout(150));
+    const saved = await abortable(
+      cacheRedis.get(key),
+      AbortSignal.timeout(150)
+    );
     if (!saved) {
       return null;
     }
@@ -42,7 +45,7 @@ export async function cachedDiscoveryHead(key: string) {
 export async function saveDiscoveryHead(key: string, page: unknown) {
   const parsed = discoveryPageSchema.parse(page);
   if (parsed.items.length) {
-    await redis.set(
+    await cacheRedis.set(
       key,
       JSON.stringify({ at: Date.now(), page: parsed }),
       "EX",

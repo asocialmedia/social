@@ -4,7 +4,7 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import { abortable } from "@asm/protocols/discovery";
 
 import { getQueue } from "../queue";
-import { redis } from "./redis";
+import { redis, cacheRedis } from "./redis";
 
 export const EXTERNAL_MEDIA_SAFETY_QUEUE = "external-media-safety";
 export const EXTERNAL_MEDIA_SAFETY_VERSION = "v1";
@@ -55,6 +55,11 @@ export function externalMediaSafetyInput(post: ExternalPost) {
 }
 
 // Unknown or failed assessments never become safe through a cache miss or provider outage.
+// At two checks per second, 120 waiting jobs represent about a minute of work.
+// Keep headroom below discovery's 120-second cutoff even for non-feed callers.
+const MAX_WAITING = 120;
+const DEFAULT_ADMISSION_BATCH = 12;
+
 export async function filterExternalMediaSafety(
   posts: ExternalPost[],
   options: { enqueue?: boolean; enqueueLimit?: number } = {}
@@ -68,7 +73,7 @@ export async function filterExternalMediaSafety(
   try {
     const keys = [...new Set(visual.map((input) => input.key))];
     const values = await abortable(
-      redis.mget(...keys),
+      cacheRedis.mget(...keys),
       AbortSignal.timeout(250)
     );
     for (const [index, key] of keys.entries()) {
@@ -88,7 +93,7 @@ export async function filterExternalMediaSafety(
     });
     const enqueueLimit =
       options.enqueueLimit === undefined
-        ? Number.POSITIVE_INFINITY
+        ? DEFAULT_ADMISSION_BATCH
         : Math.max(0, Math.floor(options.enqueueLimit));
     if (pending.length && options.enqueue !== false && enqueueLimit > 0) {
       const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
@@ -96,16 +101,16 @@ export async function filterExternalMediaSafety(
         queue.getWaitingCount(),
         AbortSignal.timeout(250)
       );
-      if (waiting < 500) {
-        let candidates = pending;
-        if (Number.isFinite(enqueueLimit)) {
-          const claims = await abortable(
-            redis.mget(...pending.map((input) => `${input.key}:queued`)),
-            AbortSignal.timeout(250)
-          );
-          candidates = pending.filter((_, index) => !claims[index]);
-        }
-        const batchLimit = Math.min(Math.max(0, 500 - waiting), enqueueLimit);
+      if (waiting < MAX_WAITING) {
+        const claims = await abortable(
+          redis.mget(...pending.map((input) => `${input.key}:queued`)),
+          AbortSignal.timeout(250)
+        );
+        const candidates = pending.filter((_, index) => !claims[index]);
+        const batchLimit = Math.min(
+          Math.max(0, MAX_WAITING - waiting),
+          enqueueLimit
+        );
         const admission = AbortSignal.timeout(250);
         await abortable(
           Promise.all(
@@ -121,7 +126,7 @@ export async function filterExternalMediaSafety(
                 });
               try {
                 const claimed = await redis.eval(
-                  "if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end local n = tonumber(redis.call('GET', KEYS[2]) or '0') if n >= 500 then return 0 end redis.call('SET', KEYS[1], ARGV[1], 'EX', 900) redis.call('INCR', KEYS[2]) redis.call('EXPIRE', KEYS[2], 900) return 1",
+                  `if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end local n = tonumber(redis.call('GET', KEYS[2]) or '0') if n >= ${MAX_WAITING} then return 0 end redis.call('SET', KEYS[1], ARGV[1], 'EX', 900) redis.call('INCR', KEYS[2]) redis.call('EXPIRE', KEYS[2], 900) return 1`,
                   2,
                   claimKey,
                   `external:media-safety:admission:${Math.floor(queuedAt / 900_000)}`,
