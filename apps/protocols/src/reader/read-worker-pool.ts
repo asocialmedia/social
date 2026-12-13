@@ -1,5 +1,7 @@
 // Each read makes at most two sequential attempts within the caller's existing deadline.
 // oxlint-disable no-await-in-loop
+import { createHash } from "node:crypto";
+
 import {
   abortable,
   readJsonBounded,
@@ -17,6 +19,29 @@ import {
 } from "./read-worker-policy";
 
 type PublicFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+function readResourceKey(target: URL, operation: string, search: boolean) {
+  if (search) {
+    return `${operation}:${target.searchParams}`;
+  }
+  const feed = target.searchParams.get("feed");
+  if (target.pathname === "/xrpc/app.bsky.feed.getFeed" && feed) {
+    return `${operation}:${feed}`;
+  }
+  if (
+    target.pathname === "/xrpc/app.bsky.actor.getProfile" ||
+    target.pathname === "/xrpc/app.bsky.feed.getPosts" ||
+    target.pathname === "/xrpc/com.atproto.repo.getRecord"
+  ) {
+    const parameters = new URLSearchParams(target.searchParams);
+    parameters.sort();
+    const digest = createHash("sha256")
+      .update(parameters.toString())
+      .digest("hex");
+    return `${operation}:${digest}`;
+  }
+  return operation;
+}
 
 const createNode = (node: ReadWorkerNode, now: () => number) => ({
   ...node,
@@ -83,10 +108,8 @@ export function createReadWorkerPool(options: {
     const search =
       target.pathname === "/xrpc/app.bsky.feed.searchPosts" ||
       target.pathname === "/xrpc/app.bsky.feed.searchPostsV2";
-    const resource = search
-      ? `${target.origin}${target.pathname}:${target.searchParams}`
-      : `${target.origin}${target.pathname}:${target.searchParams.get("feed") ?? ""}`;
     const operationKey = `${target.origin}${target.pathname}`;
+    const resource = readResourceKey(target, operationKey, search);
     const rateLimitScope = publicReadRateLimitScope(target);
     let pauseMs = 1000;
     let lastStatus = 503;
@@ -243,7 +266,9 @@ export function createReadWorkerPool(options: {
           pauseMs =
             retryAfterMs(response.headers.get("retry-after"), now()) ??
             defaultPauseMs;
-          let cooldownKey = resource;
+          const workerBusy =
+            node.url && !suppliedStatus && response.status === 503;
+          let cooldownKey = workerBusy || !trusted ? operationKey : resource;
           if (upstreamStatus === 429) {
             cooldownKey = rateLimitScope;
             node.generatorBackoff.record(target, pauseMs);
@@ -332,11 +357,9 @@ export function createReadWorkerPool(options: {
           signal.aborted &&
           signal.reason instanceof Error &&
           signal.reason.name === "TimeoutError";
-        // One slow feed generator must not close capacity for every other generator.
-        const failureKey =
-          timedOut && target.pathname === "/xrpc/app.bsky.feed.getFeed"
-            ? resource
-            : operationKey;
+        // Keep slow public lookups scoped to the resource while transport failures pause the operation.
+        const resourceTimeout = timedOut && !search;
+        const failureKey = resourceTimeout ? resource : operationKey;
         if (!timedOut) {
           node.transportFailures += 1;
         }

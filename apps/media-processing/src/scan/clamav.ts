@@ -139,3 +139,29 @@ export async function scanStream(
     reader.releaseLock();
   }
 }
+
+export async function assertClamAvReady(configuration?: {
+  host: string | undefined;
+  port: number;
+  required: boolean;
+}): Promise<void> {
+  const { host, port, required } = configuration ?? {
+    host: workerEnv.CLAMAV_HOST,
+    port: workerEnv.CLAMAV_PORT,
+    required: workerEnv.REQUIRE_CLAMAV,
+  };
+  if (!host) {
+    if (required) {
+      throw new ClamAvUnavailableError(
+        "scanning required but CLAMAV_HOST is unset"
+      );
+    }
+    return;
+  }
+
+  const sample = new Blob(["asocialmedia scanner readiness check"]);
+  const verdict = await scanStream(sample.stream(), 1200, { host, port });
+  if (!verdict.clean) {
+    throw new ClamAvUnavailableError("clamd rejected the readiness sample");
+  }
+}

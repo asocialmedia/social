@@ -135,8 +135,10 @@ export function createWorkerReader(options: {
           if (response.status === 401 || response.status === 403) {
             code = "restricted";
           } else if (
-            response.status === 400 &&
-            target.pathname === "/xrpc/com.atproto.repo.listRecords"
+            (response.status === 400 &&
+              target.pathname === "/xrpc/com.atproto.repo.listRecords") ||
+            ([400, 404].includes(response.status) &&
+              target.pathname === "/xrpc/app.bsky.actor.getProfile")
           ) {
             code = "invalid_input";
           }

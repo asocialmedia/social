@@ -658,6 +658,9 @@ export function processMediaScan(
           duplicateOf: existingDuplicate?.id ?? null,
           encoderVersion: MEDIA_ENCODER_VERSION,
           exifStripped: exifStripped || avStripped,
+          ...(media.failureCode === "scan-failed"
+            ? { failureCode: null, failureDetail: null }
+            : {}),
           pipelineVersion: MEDIA_PIPELINE_VERSION,
           platform: "asocialmedia.cc",
           processedAt: toPrismaDateTime(new Date()),

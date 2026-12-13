@@ -120,6 +120,20 @@ describe("consumeRateLimit", () => {
     );
     expect(result.allowed).toBe(true);
   });
+
+  test("reports a Redis pipeline command error as unavailable", async () => {
+    const window = Math.floor(CLOCK_START / 1000 / LIMIT_ONE.windowSeconds);
+    const key = `ratelimit:${namespace}:${LIMIT_ONE.bucket}:${LIMIT_ONE.identifier}:${window}`;
+    await redis.set(key, "not a counter", "EX", LIMIT_ONE.windowSeconds);
+
+    expect(
+      await consumeRateLimit({ ...LIMIT_ONE, failClosed: true })
+    ).toMatchObject({
+      allowed: false,
+      remaining: 0,
+      unavailable: true,
+    });
+  });
 });
 
 describe("claimOnce", () => {

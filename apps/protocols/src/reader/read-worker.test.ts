@@ -1145,6 +1145,58 @@ test("denied public worker reads are restrictions rather than outage diagnostics
   ]);
 });
 
+test.each([400, 404])(
+  "a rejected profile retains its %i response and is classified as invalid input",
+  async (status) => {
+    const diagnostics: ProtocolDiagnostic[] = [];
+    const reader = createWorkerReader({
+      fetch: async () =>
+        Response.json({ error: "ProfileNotFound" }, { status }),
+      observe: (diagnostic) => diagnostics.push(diagnostic),
+    });
+    const result = await reader.fetch(profile, {});
+    expect(result.status).toBe(status);
+    expect(await result.json()).toEqual({ error: "ProfileNotFound" });
+    expect(diagnostics).toMatchObject([
+      { code: "invalid_input", outcome: "error", status },
+    ]);
+  }
+);
+
+test.each(["timeout", "upstream_503"])(
+  "a profile %s cools down the failed actor while allowing a different actor",
+  async (failure) => {
+    const healthy = profile.replace("alice", "bob");
+    const fetcher = mock(async (url: string, init: RequestInit) => {
+      if (url !== profile) {
+        return response({ ok: true });
+      }
+      if (failure === "timeout") {
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener(
+            "abort",
+            () => reject(init.signal?.reason),
+            {
+              once: true,
+            }
+          );
+        });
+      }
+      return response({ error: "UpstreamUnavailable" }, 503);
+    });
+    const pool = createReadWorkerPool({
+      fetch: fetcher,
+      logger: logger(),
+      nodes: [],
+      requestTimeoutMs: 20,
+    });
+    expect((await pool.fetch(profile, {})).status).toBe(503);
+    expect((await pool.fetch(healthy, {})).status).toBe(200);
+    expect((await pool.fetch(profile, {})).status).toBe(503);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([profile, healthy]);
+  }
+);
+
 test("a timed out generator retains its own backoff while independent remote feeds stay available", async () => {
   const remote: string[] = [];
   const slow = publicFeed("slow");

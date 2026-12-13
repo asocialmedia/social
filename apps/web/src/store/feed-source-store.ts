@@ -36,7 +36,7 @@ export const useFeedSourceStore = create<{
         language: state.language,
         source: state.source,
       }),
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => window.localStorage),
     }
   )
 );

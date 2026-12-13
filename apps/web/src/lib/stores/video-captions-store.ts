@@ -25,7 +25,7 @@ export const useVideoCaptionsStore = create<VideoCaptionsState>()(
       // card on the feed after first paint.
       name: "asocialmedia-video-captions",
       skipHydration: true,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => window.localStorage),
     }
   )
 );

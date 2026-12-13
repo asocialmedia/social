@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { once } from "node:events";
 import { createServer } from "node:net";
 
-import { ClamAvUnavailableError, parseResponse, scanStream } from "./clamav";
+import {
+  assertClamAvReady,
+  ClamAvUnavailableError,
+  parseResponse,
+  scanStream,
+} from "./clamav";
 
 describe("clamd response parsing", () => {
   test("clean verdicts", () => {
@@ -58,4 +63,50 @@ test("an empty daemon reply is retryable and cannot pass a scan", async () => {
   } finally {
     server.close();
   }
+});
+
+test("readiness requires a scanner verdict when scanning is configured", async () => {
+  let reply = "stream: OK\0";
+  const server = createServer((socket) => {
+    let received = Buffer.alloc(0);
+    socket.on("data", (chunk) => {
+      received = Buffer.concat([
+        received,
+        typeof chunk === "string" ? Buffer.from(chunk) : chunk,
+      ]);
+      if (
+        received.length >= 17 &&
+        received.readUInt32BE(received.length - 4) === 0
+      ) {
+        socket.end(reply);
+      }
+    });
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected a TCP address.");
+  }
+  const config = { host: "127.0.0.1", port: address.port, required: true };
+  try {
+    await expect(assertClamAvReady(config)).resolves.toBeUndefined();
+    reply = "stream: Fixture FOUND\0";
+    await expect(assertClamAvReady(config)).rejects.toThrow(
+      "clamd rejected the readiness sample"
+    );
+    reply = "";
+    await expect(assertClamAvReady(config)).rejects.toBeInstanceOf(
+      ClamAvUnavailableError
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test("missing scanner configuration is only allowed when scanning is optional", async () => {
+  const config = { host: undefined, port: 3310, required: false };
+  await expect(assertClamAvReady(config)).resolves.toBeUndefined();
+  await expect(
+    assertClamAvReady({ ...config, required: true })
+  ).rejects.toThrow("scanning required but CLAMAV_HOST is unset");
 });
