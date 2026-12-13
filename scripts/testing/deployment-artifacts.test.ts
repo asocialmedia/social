@@ -117,29 +117,25 @@ describe("Prisma sync deployment artifact", () => {
     expect(dockerfile).not.toContain("scripts/sync-trending-scores.ts");
   });
 
-  test("uses Prisma 8 contract emission in application Docker builds", async () => {
-    const authDockerfile = await Bun.file(
-      path.join(repositoryRoot, "apps/auth/Dockerfile")
+  test.each([
+    "apps/auth/Dockerfile",
+    "apps/media-processing/Dockerfile",
+    "apps/web/Dockerfile",
+    "docker/prisma-sync.dockerfile",
+  ])("uses the workspace Prisma CLI and linker in %s", async (filename) => {
+    const dockerfile = await Bun.file(
+      path.join(repositoryRoot, filename)
     ).text();
-    const mediaProcessingDockerfile = await Bun.file(
-      path.join(repositoryRoot, "apps/media-processing/Dockerfile")
-    ).text();
-    const webDockerfile = await Bun.file(
-      path.join(repositoryRoot, "apps/web/Dockerfile")
-    ).text();
+    const [beforeInstall, afterInstall] = dockerfile.split(
+      "RUN bun install --ignore-scripts"
+    );
 
-    expect(authDockerfile).toContain(
-      "RUN cd packages/db && bunx prisma contract emit"
+    expect(beforeInstall).toContain(
+      "COPY package.json bun.lock bunfig.toml ./"
     );
-    expect(mediaProcessingDockerfile).toContain(
-      "RUN cd packages/db && bunx prisma contract emit"
-    );
-    expect(webDockerfile).toContain(
-      "RUN cd packages/db && bunx prisma contract emit"
-    );
-    expect(authDockerfile).not.toContain("prisma generate");
-    expect(mediaProcessingDockerfile).not.toContain("prisma generate");
-    expect(webDockerfile).not.toContain("prisma generate");
+    expect(afterInstall).toContain("RUN bun run --cwd packages/db db:gen");
+    expect(dockerfile).not.toContain("bunx");
+    expect(dockerfile).not.toContain("prisma generate");
   });
 
   test("keeps auth as the default image and provides an isolated search worker target", async () => {
