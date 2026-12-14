@@ -8,9 +8,17 @@ import { cache } from "react";
 import { ProtocolGatewayError } from "@/lib/protocols/gateway";
 import { readBlueskyPosts } from "@/lib/protocols/service";
 
+let activePreviews = 0;
+
 async function readPublicBlueskyPost(uri: string) {
   "use cache";
   // Shared HTML uses the guest policy, even for signed-in visitors.
+  // Keep crawlers from occupying the whole reader pool during a burst.
+  if (activePreviews >= 4) {
+    cacheLife({ expire: 6, revalidate: 5, stale: 0 });
+    return { post: null, unavailable: null };
+  }
+  activePreviews += 1;
   let posts: Awaited<ReturnType<typeof readBlueskyPosts>>;
   try {
     posts = await readBlueskyPosts(
@@ -23,6 +31,14 @@ async function readPublicBlueskyPost(uri: string) {
     );
   } catch (error) {
     unstable_rethrow(error);
+    if (
+      error instanceof ProtocolGatewayError &&
+      error.code === "media_assessment_pending"
+    ) {
+      // Keep unassessed media withheld while the worker finishes its verdict.
+      cacheLife({ expire: 16, revalidate: 15, stale: 0 });
+      return { post: null, unavailable: null };
+    }
     // Expected outages must not cross the cache boundary as RSC render errors.
     // Respect bounded provider backoff before trying the public preview again.
     const retryAfter =
@@ -39,6 +55,8 @@ async function readPublicBlueskyPost(uri: string) {
       unavailable:
         error instanceof Error ? error.message : "source unavailable",
     };
+  } finally {
+    activePreviews -= 1;
   }
   cacheLife({ expire: 300, revalidate: 60, stale: 60 });
   const post = posts.find((candidate) => candidate.id === uri);

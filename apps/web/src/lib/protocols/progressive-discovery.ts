@@ -34,9 +34,7 @@ export function nextDiscoveryPosition(
       ? { cursor: null, level: 1, pages: 0, topicPage: position.topicPage + 1 }
       : { cursor: null, level: 2, pages: 0, topicPage: 0 };
   }
-  return page.cursor
-    ? { ...position, cursor: page.cursor, pages: position.pages + 1 }
-    : null;
+  return null;
 }
 
 // Each load can move through the focused, neighboring and broad pools without recycling a head.

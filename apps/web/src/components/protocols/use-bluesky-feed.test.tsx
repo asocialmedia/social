@@ -121,7 +121,7 @@ test.each([
       expect(headReads.at(-1)).toMatchObject({
         mode: expected,
         profile: "default",
-        refresh: true,
+        refresh: following || mode !== "personalized",
       });
       await probe.fetchHead(signal, true);
       expect(headReads.at(-1)).toMatchObject({ mode, refresh: true });

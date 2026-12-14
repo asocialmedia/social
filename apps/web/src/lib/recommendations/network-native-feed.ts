@@ -70,6 +70,21 @@ const snapshotSchema = z.object({
   seen: z.array(z.string()).max(2000).default([]),
 });
 
+export function nativeDiscoveryDepth(
+  focused: boolean,
+  interestCount: number,
+  seedCount: number
+) {
+  if (!focused) {
+    return 0;
+  }
+  if (interestCount) {
+    return 1;
+  }
+  // An unseeded first read already includes the broad pool.
+  return seedCount ? 2 : 0;
+}
+
 export function networkTopicAffinity(
   text: string,
   topics: string[],
@@ -305,10 +320,21 @@ async function buildNetworkNativeFeed(
     context.topicScope
   );
   const focused = mode !== "latest" && query.get("source") !== "asm";
-  let maximumLevel = 0;
-  if (focused) {
-    maximumLevel = context.selected.interests.length ? 1 : 2;
-  }
+  const focusedSeeds = context.selected.interests.length
+    ? networkInterestTerms(context.selected.interests, context.topicScope)
+    : [
+        ...new Set([
+          ...context.selected.interests,
+          ...Object.keys(context.profile.tagWeights),
+          ...Object.keys(context.profile.expandedEntityWeights ?? {}),
+        ]),
+      ].slice(0, 40);
+  const initialSeeds = exploring ? neighboringTopics : focusedSeeds;
+  const maximumLevel = nativeDiscoveryDepth(
+    focused,
+    context.selected.interests.length,
+    initialSeeds.length
+  );
   const scope = `v14:${focused ? "focused" : "native"}:${exploring ? "explore" : "home"}:${userId || "guest"}:${context.selected.id}:${context.revision}:${context.topicScope?.version ?? "exact"}:${mode}:${contentKind}`;
   const coldStart = isDiscoveryColdStart(
     context.selected.interests,
@@ -361,7 +387,8 @@ async function buildNetworkNativeFeed(
       if (moreCandidates) {
         candidateOffset += 180;
       } else {
-        level += 1;
+        // With no explicit interests there are no related-interest seeds to query.
+        level = maximumLevel === 2 && level < 2 ? 2 : level + 1;
         candidateOffset = 0;
       }
       if (level > maximumLevel || (mode === "latest" && level > 0)) {
@@ -407,18 +434,9 @@ async function buildNetworkNativeFeed(
       : []
   );
   const servedPenalty = (score: number, id: string) =>
-    servedSet.has(id) ? score * 0.35 : score;
+    servedSet.has(id) ? score - Math.abs(score) * 0.65 : score;
   if (buildBatch) {
-    const focusedSeeds = context.selected.interests.length
-      ? networkInterestTerms(context.selected.interests, context.topicScope)
-      : [
-          ...new Set([
-            ...context.selected.interests,
-            ...Object.keys(context.profile.tagWeights),
-            ...Object.keys(context.profile.expandedEntityWeights ?? {}),
-          ]),
-        ].slice(0, 40);
-    let seeds = exploring ? neighboringTopics : focusedSeeds;
+    let seeds = initialSeeds;
     if (!focused) {
       seeds = [];
     }
@@ -453,7 +471,10 @@ async function buildNetworkNativeFeed(
             served,
             signal: request.signal,
           }),
-      (!exploring && context.selected.interests.length) || !focused || level > 0
+      !seeds.length ||
+      (!exploring && context.selected.interests.length) ||
+      !focused ||
+      level > 0
         ? Promise.resolve({ rows: [] })
         : rawQuery<{ id: string }>(
             networkSql.pagedCandidates,

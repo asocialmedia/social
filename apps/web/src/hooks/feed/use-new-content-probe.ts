@@ -238,9 +238,18 @@ export function useNewContentProbe<T extends NewContentItem>({
       return probe();
     };
     const eventProbe = async () => {
-      const remaining = 10_000 - (Date.now() - lastEventProbeAt);
+      const eventInterval =
+        ranked && eventSource === "bluesky" ? 45_000 : 10_000;
+      const remaining = eventInterval - (Date.now() - lastEventProbeAt);
       if (remaining > 0) {
         await waitForReadRetry(remaining, controller.signal);
+      }
+      if (
+        controller.signal.aborted ||
+        client.getQueryState(queryKeyRef.current ?? [])?.fetchStatus ===
+          "fetching"
+      ) {
+        return;
       }
       lastEventProbeAt = Date.now();
       await probe();
@@ -267,7 +276,15 @@ export function useNewContentProbe<T extends NewContentItem>({
       window.removeEventListener("network:learned", scheduler.schedule);
       window.clearInterval(interval);
     };
-  }, [client, enabled, intervalMs, probeOnMount, ranked, resetKey]);
+  }, [
+    client,
+    enabled,
+    eventSource,
+    intervalMs,
+    probeOnMount,
+    ranked,
+    resetKey,
+  ]);
 
   const clearNewItems = useCallback(() => {
     setBadge((previous) => ({ ...previous, items: [] }));

@@ -387,7 +387,8 @@ test.each([true, false])(
           nextCursor,
           posts: [],
         })),
-      }
+      },
+      { updatedAt: Date.now() - 2100 }
     );
     const host = dom.document.createElement("div");
     const root = createRoot(host);
@@ -399,6 +400,9 @@ test.each([true, false])(
           </QueryClientProvider>
         )
       );
+      await act(async () => {
+        await Bun.sleep(10);
+      });
       await act(() =>
         [...host.querySelectorAll("button")]
           .find((button) => button.textContent === "Reach end")
@@ -645,5 +649,47 @@ test("a slow initial peer preserves the already rendered feed when it arrives", 
     client.clear();
     bootstrapPending = false;
     useFeedSourceStore.setState({ source: "all" });
+  }
+});
+
+test("a sparse native continuation does not stall a healthy Bluesky page", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(
+    ["post-feed", "trending", "guest", "test", "en", "focused", "engaged-v1"],
+    {
+      pageParams: [null, "one", "two"],
+      pages: ["one", "two", "three"].map((nextCursor) => ({
+        nextCursor,
+        posts: [],
+      })),
+    }
+  );
+  const host = dom.document.createElement("div");
+  const root = createRoot(host);
+  const previousError = external.isError;
+  external.isError = false;
+  retryExternal.mockClear();
+  requestGlobal.mockClear();
+  try {
+    await act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <HomeFeed variant="trending" />
+        </QueryClientProvider>
+      )
+    );
+    await act(() =>
+      [...host.querySelectorAll("button")]
+        .find((button) => button.textContent === "Reach end")
+        ?.click()
+    );
+    expect(retryExternal).toHaveBeenCalledTimes(1);
+    expect(requestGlobal).not.toHaveBeenCalled();
+  } finally {
+    external.isError = previousError;
+    await act(() => root.unmount());
+    client.clear();
   }
 });

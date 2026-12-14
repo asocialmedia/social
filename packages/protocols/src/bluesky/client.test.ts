@@ -1206,3 +1206,28 @@ test("a malformed continuation cools down independently of the feed head", async
   expect(requests).toEqual(["bad", null]);
   client.close();
 });
+
+test("profile outages cannot disable healthy post reads and a post success cannot reset profile backoff", async () => {
+  let profileReads = 0;
+  const client = new BlueskyClient({
+    fetch: async (url) => {
+      if (new URL(url).pathname.endsWith("getPosts")) {
+        return Response.json({ posts: [postFixture] });
+      }
+      profileReads += 1;
+      return new Response(null, { status: 503 });
+    },
+    maxRetries: 0,
+  });
+  for (let index = 0; index < 5; index += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each failed lookup counts toward the breaker.
+    await expect(
+      client.getProfile(`offline${index}.test`)
+    ).rejects.toMatchObject({ code: "unavailable" });
+  }
+  expect(await client.getPosts([postFixture.uri])).toHaveLength(1);
+  await expect(client.getProfile("another.test")).rejects.toMatchObject({
+    code: "unavailable",
+  });
+  expect(profileReads).toBe(5);
+});

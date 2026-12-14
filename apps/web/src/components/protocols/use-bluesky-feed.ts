@@ -227,7 +227,7 @@ export function useBlueskyFeed(
         mode:
           !expired && !following && mode === "personalized" ? "latest" : mode,
         profile,
-        refresh: true,
+        refresh: expired || following || mode !== "personalized",
         signal: AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
         surface,
       });

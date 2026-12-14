@@ -162,3 +162,12 @@ test("an unavailable independent generator does not discard a healthy sparse vid
   expect(page.nextPosition?.level).toBe(0);
   expect(page.nextPosition?.cursor).toBeString();
 });
+
+test("a repeated broad cursor ends pagination instead of recycling the same page", () => {
+  expect(
+    nextDiscoveryPosition(
+      { ...initialDiscoveryPosition, level: 2, cursor: "last" },
+      { ...empty, cursor: "last" }
+    )
+  ).toBeNull();
+});
