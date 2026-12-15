@@ -65,10 +65,28 @@ const snapshotSchema = z.object({
   candidateOffset: z.number().int().min(0).max(100_000).default(0),
   ids: z.array(z.string()).max(400),
   level: z.number().int().min(0).max(2).default(0),
+  initialSeeds: z.array(z.string()),
+  maximumLevel: z.number().int().min(0).max(2),
+  served: z.array(z.string()).max(4000),
   moreCandidates: z.boolean().default(false),
   scope: z.string(),
   seen: z.array(z.string()).max(2000).default([]),
 });
+
+export function nativeDiscoveryDepth(
+  focused: boolean,
+  interestCount: number,
+  seedCount: number
+) {
+  if (!focused) {
+    return 0;
+  }
+  if (interestCount) {
+    return 1;
+  }
+  // An unseeded first read already includes the broad pool.
+  return seedCount ? 2 : 0;
+}
 
 export function networkTopicAffinity(
   text: string,
@@ -214,7 +232,7 @@ async function readNetworkNativeFeed(
     const version = userId
       ? await redis.get(`rec:suggestions:version:${userId}`).catch(() => null)
       : "guest";
-    const key = `rec:native-head:v10:{${createHash("sha256")
+    const key = `rec:native-head:v11:{${createHash("sha256")
       .update(
         JSON.stringify([
           userId,
@@ -305,10 +323,21 @@ async function buildNetworkNativeFeed(
     context.topicScope
   );
   const focused = mode !== "latest" && query.get("source") !== "asm";
-  let maximumLevel = 0;
-  if (focused) {
-    maximumLevel = context.selected.interests.length ? 1 : 2;
-  }
+  const focusedSeeds = context.selected.interests.length
+    ? networkInterestTerms(context.selected.interests, context.topicScope)
+    : [
+        ...new Set([
+          ...context.selected.interests,
+          ...Object.keys(context.profile.tagWeights),
+          ...Object.keys(context.profile.expandedEntityWeights ?? {}),
+        ]),
+      ].slice(0, 40);
+  let initialSeeds = exploring ? neighboringTopics : focusedSeeds;
+  let maximumLevel = nativeDiscoveryDepth(
+    focused,
+    context.selected.interests.length,
+    initialSeeds.length
+  );
   const scope = `v14:${focused ? "focused" : "native"}:${exploring ? "explore" : "home"}:${userId || "guest"}:${context.selected.id}:${context.revision}:${context.topicScope?.version ?? "exact"}:${mode}:${contentKind}`;
   const coldStart = isDiscoveryColdStart(
     context.selected.interests,
@@ -336,6 +365,7 @@ async function buildNetworkNativeFeed(
   let candidateOffset = 0;
   let moreCandidates = false;
   let seen: string[] = [];
+  let served: string[] = [];
   let anchor = new Date().toISOString();
   let buildBatch = !cursor;
   if (cursor) {
@@ -353,15 +383,25 @@ async function buildNetworkNativeFeed(
     if (!parsed.success || parsed.data.scope !== scope) {
       return Response.json({ error: "Refresh this feed" }, { status: 410 });
     }
-    ({ ids, level, candidateOffset, moreCandidates, seen, anchor } =
-      parsed.data);
+    ({
+      ids,
+      level,
+      candidateOffset,
+      moreCandidates,
+      seen,
+      anchor,
+      served,
+      initialSeeds,
+      maximumLevel,
+    } = parsed.data);
     if (offset >= ids.length) {
       generation = crypto.randomUUID();
       seen = [...new Set([...seen, ...ids])].slice(-2000);
       if (moreCandidates) {
         candidateOffset += 180;
       } else {
-        level += 1;
+        // With no explicit interests there are no related-interest seeds to query.
+        level = maximumLevel === 2 && level < 2 ? 2 : level + 1;
         candidateOffset = 0;
       }
       if (level > maximumLevel || (mode === "latest" && level > 0)) {
@@ -384,15 +424,14 @@ async function buildNetworkNativeFeed(
   const servedFeed = `${exploring ? "explore" : "home"}:${contentKind}:${mode}`;
   // Only a fresh head asks what this viewer already saw; a continuation page
   // belongs to the same snapshot and must not shift under the reader.
-  const servedGroups =
-    buildBatch && !cursor && mode !== "latest"
-      ? await Promise.all(
-          ["home", "explore"].map((surface) =>
-            readServedIds(userId, `${surface}:${contentKind}:${mode}`)
-          )
-        )
-      : [];
-  const served = [...new Set(servedGroups.flat())];
+  if (!cursor && mode !== "latest") {
+    const servedGroups = await Promise.all(
+      ["home", "explore"].map((surface) =>
+        readServedIds(userId, `${surface}:${contentKind}:${mode}`)
+      )
+    );
+    served = [...new Set(servedGroups.flat())];
+  }
   // Ranking re-sorts by score, which would discard the retrieval query's
   // served-last ordering. Demote seen ids in the score instead so a refresh
   // reaches new posts while a thin pool still fills the page.
@@ -407,18 +446,9 @@ async function buildNetworkNativeFeed(
       : []
   );
   const servedPenalty = (score: number, id: string) =>
-    servedSet.has(id) ? score * 0.35 : score;
+    servedSet.has(id) ? score - Math.abs(score) * 0.65 : score;
   if (buildBatch) {
-    const focusedSeeds = context.selected.interests.length
-      ? networkInterestTerms(context.selected.interests, context.topicScope)
-      : [
-          ...new Set([
-            ...context.selected.interests,
-            ...Object.keys(context.profile.tagWeights),
-            ...Object.keys(context.profile.expandedEntityWeights ?? {}),
-          ]),
-        ].slice(0, 40);
-    let seeds = exploring ? neighboringTopics : focusedSeeds;
+    let seeds = initialSeeds;
     if (!focused) {
       seeds = [];
     }
@@ -453,7 +483,10 @@ async function buildNetworkNativeFeed(
             served,
             signal: request.signal,
           }),
-      (!exploring && context.selected.interests.length) || !focused || level > 0
+      !seeds.length ||
+      (!exploring && context.selected.interests.length) ||
+      !focused ||
+      level > 0
         ? Promise.resolve({ rows: [] })
         : rawQuery<{ id: string }>(
             networkSql.pagedCandidates,
@@ -749,8 +782,11 @@ async function buildNetworkNativeFeed(
           anchor,
           candidateOffset,
           ids,
+          initialSeeds,
           level,
+          maximumLevel,
           moreCandidates,
+          served,
           scope,
           seen,
         }),

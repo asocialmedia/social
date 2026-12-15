@@ -32,6 +32,10 @@ import {
 import { discoveryTopics } from "@/lib/protocols/recommendations";
 import type { readBlueskyDiscovery } from "@/lib/protocols/service";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
+import {
+  recordServedIds,
+  servedSetKey,
+} from "@/lib/recommendations/served-set";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Bluesky discovery policy");
@@ -626,4 +630,21 @@ test("off-topic candidates are removed before visual safety admission", async ()
   expect(
     await safetyQueue.getJob(offTopicKey.split(":").at(-1) ?? "")
   ).toBeUndefined();
+});
+
+test("a personalized head rotates recently served posts without dropping the fallback", async () => {
+  const first = post("first", "Software compiler tutorial");
+  const second = post("second", "Software database tutorial");
+  second.createdAt = first.createdAt;
+  upstream.items = [first, second];
+  const surface = "bluesky:home:all:default";
+  keys.add(servedSetKey(viewerId, surface));
+  await recordServedIds(viewerId, surface, [first.id]);
+  const response = await GET(
+    new Request(
+      "http://localhost/api/protocols/bluesky/discover?mode=personalized"
+    )
+  );
+  const page: DiscoveryPage = await response.json();
+  expect(page.items.map((item) => item.id)).toEqual([second.id, first.id]);
 });

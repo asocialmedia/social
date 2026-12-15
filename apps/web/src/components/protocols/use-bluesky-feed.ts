@@ -13,6 +13,7 @@ import type {
 } from "@asm/protocols/discovery";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
+import { decodeJwt } from "jose";
 import { useEffect, useMemo, useState } from "react";
 
 import { useDiscoveryLocale } from "@/hooks/feed/use-discovery-locale";
@@ -42,6 +43,16 @@ import type {
 import { useExternalExclusions } from "@/store/feed-source-store";
 
 const EMPTY_EXPOSURES = new Set<string>();
+
+// This is only a freshness hint. The events route verifies the signature and viewer.
+function needsFreshReceipt(token: string) {
+  try {
+    const { exp } = decodeJwt(token);
+    return !exp || exp * 1000 <= Date.now() + 30_000;
+  } catch {
+    return true;
+  }
+}
 
 export function useBlueskyFeed(
   mode: DiscoveryMode,
@@ -227,7 +238,7 @@ export function useBlueskyFeed(
         mode:
           !expired && !following && mode === "personalized" ? "latest" : mode,
         profile,
-        refresh: true,
+        refresh: expired || following || mode !== "personalized",
         signal: AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
         surface,
       });
@@ -309,6 +320,9 @@ export function useBlueskyFeed(
     return () => clearTimeout(timer);
   }, [enabled, initialPage, mixed, probeNow, refetch, retryAt]);
   const showNewItems = () => {
+    const acknowledge = mode === "personalized" && !following;
+    let refreshBadge = false;
+    const tokens: string[] = [];
     queryClient.setQueryData<InfiniteData<DiscoveryPage, string | null>>(
       queryKey,
       (current) => {
@@ -318,7 +332,23 @@ export function useBlueskyFeed(
         const known = new Set(
           current.pages.flatMap((page) => page.items.map((item) => item.id))
         );
-        const fresh = probe.newItems.filter((item) => !known.has(item.id));
+        const fresh = probe.newItems.filter((item) => {
+          if (known.has(item.id)) {
+            return false;
+          }
+          const token = item.networkRecommendationToken;
+          if (acknowledge && token) {
+            if (needsFreshReceipt(token)) {
+              refreshBadge = true;
+              return false;
+            }
+            tokens.push(token);
+          }
+          return true;
+        });
+        if (!fresh.length) {
+          return;
+        }
         const [first, ...rest] = current.pages;
         return {
           ...current,
@@ -327,6 +357,23 @@ export function useBlueskyFeed(
       }
     );
     probe.clearNewItems();
+    if (refreshBadge) {
+      void probeNow();
+    }
+    if (tokens.length) {
+      void fetch("/api/network/events", {
+        body: JSON.stringify({
+          events: tokens.map((networkToken) => ({
+            eventType: "FEED_DELIVERED",
+            networkToken,
+          })),
+        }),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      }).catch(() => {
+        // Delivery history is best effort and must not block revealing the head.
+      });
+    }
   };
   // Exposures still suppress duplicates for new requests and the live pill.
   const restored = useMemo(

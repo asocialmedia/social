@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { networkTopicAffinity } from "./network-native-feed";
+import {
+  nativeDiscoveryDepth,
+  networkTopicAffinity,
+} from "./network-native-feed";
 
 describe("networkTopicAffinity", () => {
   const profile = {
@@ -72,4 +75,11 @@ describe("networkTopicAffinity", () => {
     );
     expect(affinity).toBe(0);
   });
+});
+
+test("native discovery avoids replaying an unseeded broad pool and preserves focused limits", () => {
+  expect(nativeDiscoveryDepth(true, 0, 0)).toBe(0);
+  expect(nativeDiscoveryDepth(true, 0, 3)).toBe(2);
+  expect(nativeDiscoveryDepth(true, 1, 4)).toBe(1);
+  expect(nativeDiscoveryDepth(false, 1, 4)).toBe(0);
 });

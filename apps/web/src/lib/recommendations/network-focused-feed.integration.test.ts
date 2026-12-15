@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import {
   closePrisma,
@@ -18,7 +18,9 @@ import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 import { networkPostRecommended } from "@/lib/posts/network-content-policy";
 import { getRecentPostDataForCrawl } from "@/lib/posts/server-feed";
 
+import * as networkContext from "./network-context";
 import { networkNativeFeed } from "./network-native-feed";
+import { recordServedIds, servedSetKey } from "./served-set";
 import setSessionTimezone from "./test-sql/set-session-timezone.sql" with { type: "text" };
 
 const userId = crypto.randomUUID();
@@ -499,5 +501,89 @@ test("Latest and explicit ASM-only feeds retain posts outside the recommendation
         fixtures.some((fixture) => fixture.id === post.id)
       )
     ).toBe(true);
+  }
+});
+
+test("served-last retrieval stays stable beyond the first 180 candidates", async () => {
+  await choose([]);
+  const now = Date.now() - 1000;
+  const rows = Array.from({ length: 200 }, (_, index) => ({
+    id: crypto.randomUUID(),
+    content: `Pagination fixture ${index}`,
+    userId: authorId,
+    aura: 10,
+    createdAt: toPrismaDateTime(new Date(now - index * 1000)),
+  }));
+  await prisma.orm.public.Posts.createAll(rows);
+  const served = rows.slice(0, 20).map((row) => row.id);
+  const key = servedSetKey(userId, "home:post:personalized");
+  await recordServedIds(userId, "home:post:personalized", served);
+  try {
+    const delivered: string[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 14; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each continuation uses the previous page's cursor.
+      const { page, status } = await read(
+        "personalized",
+        "post",
+        cursor,
+        "home",
+        "asm"
+      );
+      expect(status).toBe(200);
+      delivered.push(...page.posts.map((post) => post.id));
+      if (!page.nextCursor) {
+        break;
+      }
+      cursor = page.nextCursor;
+    }
+    expect(delivered.slice(0, 180).some((id) => served.includes(id))).toBe(
+      false
+    );
+    expect(new Set(delivered).size).toBe(delivered.length);
+    expect(served.every((id) => delivered.includes(id))).toBe(true);
+  } finally {
+    await redis.del(key);
+    await prisma.orm.public.Posts.where((post) =>
+      post.id.in(rows.map((row) => row.id))
+    ).deleteAndCount();
+  }
+}, 20_000);
+
+test("a seeded snapshot keeps its broad fallback after persona tags expire", async () => {
+  await choose([]);
+  const context = await networkContext.networkFeedContext(userId);
+  const current = spyOn(networkContext, "networkFeedContext");
+  try {
+    current.mockResolvedValue({
+      ...context,
+      profile: { authorWeights: {}, tagWeights: { software: 1 } },
+    });
+    const first = await read("personalized", "post");
+    const cursor = first.page.nextCursor;
+    if (!cursor) {
+      throw new Error("Expected a seeded continuation");
+    }
+    const key = `rec:network-feed:v1:${cursor.split(".")[1]}`;
+    const snapshot = JSON.parse((await redis.get(key)) ?? "null");
+    expect(snapshot.maximumLevel).toBe(2);
+    current.mockResolvedValue({
+      ...context,
+      profile: { authorWeights: {}, tagWeights: {} },
+    });
+    // A backfilled post predates the anchor but was absent from the first mixed batch.
+    const fallback = await prisma.orm.public.Posts.create({
+      userId: authorId,
+      content: "Botanical gardens",
+      aura: 30,
+      createdAt: toPrismaDateTime(new Date(Date.now() - 60_000)),
+    });
+    const next = await read("personalized", "post", cursor);
+    expect(next.status).toBe(200);
+    expect(
+      next.page.posts.find((post) => post.id === fallback.id)
+    ).toMatchObject({ discoveryContext: { level: 2 } });
+  } finally {
+    current.mockRestore();
   }
 });

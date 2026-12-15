@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { verifyNetworkObservation } from "@/lib/recommendations/network-observation";
+import { recordServedIds } from "@/lib/recommendations/served-set";
 import { isTrustedMutationOrigin } from "@/lib/security/request-origin";
 
 const schema = z.object({
@@ -59,6 +60,7 @@ export async function POST(request: Request) {
   const { preferences, revision } = await readNetworkPreferences(
     session.user.id
   );
+  const deliveries = new Map<string, Set<string>>();
   const accepted = await Promise.all(
     body.data.events.map(async (event) => {
       let kind: "dwell" | (typeof kinds)[keyof typeof kinds] | undefined;
@@ -67,12 +69,13 @@ export async function POST(request: Request) {
       } else if (Object.hasOwn(kinds, event.eventType)) {
         kind = kinds[event.eventType as keyof typeof kinds];
       }
-      if (!kind) {
+      if (!kind && event.eventType !== "FEED_DELIVERED") {
         return false;
       }
       const receipt = await verifyNetworkObservation(
         session.user.id,
-        event.networkToken
+        event.networkToken,
+        event.eventType === "FEED_DELIVERED" ? "delivery" : "learning"
       ).catch(() => null);
       if (
         !receipt ||
@@ -82,6 +85,15 @@ export async function POST(request: Request) {
         )
       ) {
         return false;
+      }
+      if (!kind) {
+        if (receipt.source !== "bluesky" || !receipt.historySurface) {
+          return false;
+        }
+        const ids = deliveries.get(receipt.historySurface) ?? new Set<string>();
+        ids.add(receipt.postId);
+        deliveries.set(receipt.historySurface, ids);
+        return true;
       }
       if (
         event.eventType.startsWith("REMOVE_") &&
@@ -111,6 +123,11 @@ export async function POST(request: Request) {
         revision
       );
     })
+  );
+  await Promise.all(
+    Array.from(deliveries, ([surface, ids]) =>
+      recordServedIds(session.user.id, surface, [...ids])
+    )
   );
   return Response.json(
     { accepted: accepted.filter(Boolean).length },

@@ -133,6 +133,7 @@ export function rankExternalForViewer(
     topics?: ReadonlyMap<string, string[]>;
     interests?: readonly string[];
     topicScope?: NetworkTopicScope;
+    recentlyServed?: ReadonlySet<string>;
     socialProof?: ReadonlyMap<string, number>;
     followedAuthors?: ReadonlySet<string>;
     allowExploration?: boolean;
@@ -150,12 +151,7 @@ export function rankExternalForViewer(
   const negative = mergeTopicWeights(profile.negativeTagWeights);
   const positiveTerms = Object.entries(positive);
   const negativeTerms = Object.entries(negative);
-  const score = (post: ExternalPost) => {
-    const fit = externalNetworkInterestScore(
-      post,
-      interests,
-      options.topicScope
-    );
+  const score = (post: ExternalPost, fit: number) => {
     const matchTopic = createExternalTopicMatcher({
       ...post,
       tags: [...(post.tags ?? []), ...(options.topics?.get(post.id) ?? [])],
@@ -217,20 +213,27 @@ export function rankExternalForViewer(
       : Math.min(1, fit) * 4 +
           Math.max(0, Math.min(3, fit) - 1) * 0.5 +
           2 / (1 + hours / 2) +
-          value;
+          value -
+          (options.recentlyServed?.has(post.id) ? 3 : 0);
   };
   const candidates = uniqueFeedContent(
     posts
       .filter(
         (post) => options.mode !== "trending" || isExternalTrendingPost(post)
       )
+      .map((post) => ({
+        post,
+        fit: externalNetworkInterestScore(post, interests, options.topicScope),
+      }))
       .filter(
-        (post) =>
-          options.allowExploration ||
-          !interests.length ||
-          externalNetworkInterestScore(post, interests, options.topicScope) > 0
+        ({ fit }) => options.allowExploration || !interests.length || fit > 0
       )
-      .map((post) => ({ post, score: score(post) }))
+      .map(({ post, fit }) => ({
+        post,
+        score: score(post, fit),
+        tags: [...new Set(options.topics?.get(post.id) ?? post.tags)],
+        conversation: post.replyRoot ?? post.replyTo ?? post.id,
+      }))
       .toSorted((first, second) => second.score - first.score),
     (item) => item.post.text,
     (item) => item.post.quote?.id ?? item.post.replyTo ?? ""
@@ -238,17 +241,28 @@ export function rankExternalForViewer(
   const result: ExternalPost[] = [];
   const authors = new Map<string, number>();
   const topics = new Map<string, number>();
+  const conversations = new Set<string>();
   while (candidates.length) {
     let selected = 0;
     let best = -Infinity;
     for (let index = 0; index < candidates.length; index += 1) {
       const candidate = candidates[index];
-      const tags =
-        options.topics?.get(candidate.post.id) ?? candidate.post.tags ?? [];
+      // A shared umbrella topic should not drown out a new subtopic.
+      const counts = candidate.tags.map((tag) =>
+        Math.min(3, topics.get(tag) ?? 0)
+      );
+      const saturation =
+        options.mode === "trending"
+          ? Math.max(0, ...counts)
+          : counts.reduce((sum, count) => sum + count, 0) /
+            Math.max(1, counts.length);
       const repetition =
         (authors.get(candidate.post.author.id) ?? 0) * 8 +
-        Math.min(3, Math.max(0, ...tags.map((tag) => topics.get(tag) ?? 0))) *
-          0.8;
+        saturation * 0.8 +
+        (options.mode !== "trending" &&
+        conversations.has(candidate.conversation)
+          ? 1
+          : 0);
       const value = candidate.score - repetition;
       if (value > best) {
         best = value;
@@ -261,9 +275,8 @@ export function rankExternalForViewer(
       candidate.post.author.id,
       (authors.get(candidate.post.author.id) ?? 0) + 1
     );
-    for (const tag of options.topics?.get(candidate.post.id) ??
-      candidate.post.tags ??
-      []) {
+    conversations.add(candidate.conversation);
+    for (const tag of candidate.tags) {
       topics.set(tag, (topics.get(tag) ?? 0) + 1);
     }
   }

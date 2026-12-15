@@ -62,6 +62,10 @@ import {
   networkRegionalLocale,
 } from "@/lib/recommendations/network-context";
 import { signNetworkObservation } from "@/lib/recommendations/network-observation";
+import {
+  readServedIds,
+  recordServedIds,
+} from "@/lib/recommendations/served-set";
 import { socialExternalRecommendations } from "@/lib/recommendations/social-external";
 
 export function GET(request: Request) {
@@ -325,7 +329,9 @@ export function GET(request: Request) {
       AbortSignal.timeout(1100),
     ]);
     const viewer = session?.user.id;
-    const [page, excluded, social, followed] = await Promise.all([
+    const historySurface = `bluesky:${exploring ? "explore" : "home"}:${content.data}:${network.selected.id}`;
+    const personalized = mode.data === "personalized" && viewer;
+    const [page, excluded, social, followed, history] = await Promise.all([
       readForViewer(),
       viewer
         ? readExternalFeedback(viewer)
@@ -358,6 +364,9 @@ export function GET(request: Request) {
             ).catch(() => null)
           )
         : null,
+      personalized && !cursor
+        ? readServedIds(personalized, historySurface, 200)
+        : [],
     ]);
     const candidates = [
       ...new Map(
@@ -438,6 +447,7 @@ export function GET(request: Request) {
             interests: exploring ? exploreSeeds : network.selected.interests,
             locale: networkRegionalLocale(network, locale.data),
             mode: mode.data,
+            recentlyServed: new Set(history),
             socialProof: social?.weights,
             topicScope: network.topicScope,
             topics: metadata,
@@ -525,6 +535,7 @@ export function GET(request: Request) {
                   session.user.id,
                   {
                     authorId: post.author.id,
+                    historySurface,
                     hasImage: post.media.some(
                       (media) => media.type === "image"
                     ),
@@ -549,6 +560,16 @@ export function GET(request: Request) {
         page.partial || Boolean(social?.partial) || Boolean(followed?.partial),
     });
     stopSerialization();
+    // Badge probes can fetch posts that the viewer never opens.
+    if (personalized && !refresh && !sourceStatus) {
+      after(() =>
+        recordServedIds(
+          personalized,
+          historySurface,
+          items.map((post) => post.id)
+        )
+      );
+    }
     return response;
   });
 }

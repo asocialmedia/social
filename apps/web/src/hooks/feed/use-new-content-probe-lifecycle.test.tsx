@@ -34,6 +34,7 @@ for (const [key, value] of Object.entries({
 
 interface Item {
   id: string;
+  receipt?: string;
 }
 type ProbeOptions = Parameters<typeof useNewContentProbe<Item>>[0];
 const cleanups: (() => Promise<void>)[] = [];
@@ -62,7 +63,7 @@ function Probe(options: ProbeOptions) {
       }}
       type="button"
     >
-      {result.newItems.map((item) => item.id).join(",")}
+      {result.newItems.map((item) => item.receipt ?? item.id).join(",")}
     </button>
   );
 }
@@ -348,4 +349,49 @@ test("an expired snapshot gets one replacement head and later arrivals still rai
   await probe.probe();
   expect(fetchHead).toHaveBeenCalledTimes(1);
   expect(probe.items()).toBe("new");
+});
+
+test("a live arrival during pagination is probed after the continuation settles", async () => {
+  const probe = createProbe();
+  const feedQueryKey = ["bluesky-discovery", "personalized"];
+  const fetchHead = mock(() => Promise.resolve([{ id: "arrival" }]));
+  const pending = Promise.withResolvers<Item[]>();
+  const continuation = probe.client.fetchQuery({
+    queryKey: feedQueryKey,
+    queryFn: () => pending.promise,
+  });
+  await probe.render({
+    eventSource: "bluesky",
+    feedQueryKey,
+    fetchHead,
+    order: "ranked",
+    probeOnMount: false,
+    visible: [{ id: "known" }],
+  });
+  await act(async () => {
+    feedEvent({ mode: "personalized", source: "bluesky" });
+    await Bun.sleep(1600);
+  });
+  expect(fetchHead).not.toHaveBeenCalled();
+  pending.resolve([{ id: "older" }]);
+  await continuation;
+  await act(async () => {
+    await Bun.sleep(1600);
+  });
+  expect(fetchHead).toHaveBeenCalledTimes(1);
+  expect(probe.items()).toBe("arrival");
+});
+
+test("a repeated badge item takes its newest receipt without losing other arrivals", async () => {
+  const probe = createProbe();
+  let head: Item[] = [{ id: "one", receipt: "old" }, { id: "two" }];
+  await probe.render({
+    order: "ranked",
+    visible: [],
+    fetchHead: () => Promise.resolve(head),
+  });
+  expect(probe.items()).toBe("old,two");
+  head = [{ id: "one", receipt: "fresh" }];
+  await probe.probe();
+  expect(probe.items()).toBe("fresh,two");
 });

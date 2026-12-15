@@ -4,6 +4,7 @@ import { z } from "zod";
 const observationSchema = z.object({
   authorId: z.string().max(2300),
   hasImage: z.boolean(),
+  historySurface: z.string().max(100).optional(),
   hasVideo: z.boolean(),
   postId: z.string().max(2300),
   profileId: z.string().max(64),
@@ -22,29 +23,35 @@ function signingKey() {
   return new TextEncoder().encode(secret);
 }
 
-// A short-lived signed receipt lets telemetry use server-validated topics without importing remote posts.
+// A badge can stay unopened throughout the discovery window. Learning still expires after 15 minutes.
+const learningLifetime = "15m";
+const deliveryLifetime = "7d";
 export function signNetworkObservation(
   userId: string,
   observation: NetworkObservation
 ): Promise<string> {
-  return new SignJWT({ ...observationSchema.parse(observation) })
+  const receipt = observationSchema.parse(observation);
+  const supportsDelivery =
+    receipt.source === "bluesky" && receipt.historySurface;
+  return new SignJWT({ ...receipt })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer("asm:network-observation")
     .setAudience(userId)
     .setIssuedAt()
-    .setExpirationTime("15m")
+    .setExpirationTime(supportsDelivery ? deliveryLifetime : learningLifetime)
     .sign(signingKey());
 }
 
 export async function verifyNetworkObservation(
   userId: string,
-  token: string
+  token: string,
+  purpose: "learning" | "delivery" = "learning"
 ): Promise<NetworkObservation> {
   const { payload } = await jwtVerify(token, signingKey(), {
     algorithms: ["HS256"],
     audience: userId,
     issuer: "asm:network-observation",
-    maxTokenAge: "15m",
+    maxTokenAge: purpose === "delivery" ? deliveryLifetime : learningLifetime,
   });
   return observationSchema.parse(payload);
 }

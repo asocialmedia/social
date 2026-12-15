@@ -176,10 +176,16 @@ export class BlueskyClient {
   private active = 0;
   private readonly blockedUntil = new Map<string, number>();
   private generation = 0;
-  private failures = 0;
-  private lastFailureAt = 0;
-  private circuitUntil = 0;
-  private probing = false;
+  // Operations are fixed RPC names. A failing profile endpoint must not disable post reads.
+  private readonly circuits = new Map<
+    string,
+    {
+      failures: number;
+      lastFailureAt: number;
+      circuitUntil: number;
+      probing: boolean;
+    }
+  >();
   private readonly shutdown = new AbortController();
 
   close(): void {
@@ -736,22 +742,29 @@ export class BlueskyClient {
       if (this.shutdown.signal.aborted) {
         throw new ProtocolError("cancelled", "Protocol reader is stopping");
       }
+      const circuit = this.circuits.get(operation) ?? {
+        failures: 0,
+        lastFailureAt: 0,
+        circuitUntil: 0,
+        probing: false,
+      };
+      this.circuits.set(operation, circuit);
       if (
-        this.circuitUntil > this.options.now() ||
-        (this.circuitUntil > 0 && this.probing)
+        circuit.circuitUntil > this.options.now() ||
+        (circuit.circuitUntil > 0 && circuit.probing)
       ) {
         throw new ProtocolError(
           "unavailable",
           "Protocol reader is recovering",
           Math.max(
             1,
-            Math.ceil((this.circuitUntil - this.options.now()) / 1000)
+            Math.ceil((circuit.circuitUntil - this.options.now()) / 1000)
           )
         );
       }
-      const probe = this.circuitUntil > 0;
+      const probe = circuit.circuitUntil > 0;
       if (probe) {
-        this.probing = true;
+        circuit.probing = true;
       }
       const { generation } = this;
       pending = (async () => {
@@ -767,8 +780,8 @@ export class BlueskyClient {
           if (this.generation === generation) {
             this.cache.set(key, JSON.stringify(validated.data), ttlMs);
           }
-          this.failures = 0;
-          this.circuitUntil = 0;
+          circuit.failures = 0;
+          circuit.circuitUntil = 0;
           return validated.data;
         } catch (error) {
           if (
@@ -784,20 +797,20 @@ export class BlueskyClient {
             ].includes(operation)
           ) {
             const now = this.options.now();
-            if (now - this.lastFailureAt > 30_000) {
-              this.failures = 0;
+            if (now - circuit.lastFailureAt > 30_000) {
+              circuit.failures = 0;
             }
-            this.failures += 1;
-            this.lastFailureAt = now;
-            if (probe || this.failures >= 5) {
+            circuit.failures += 1;
+            circuit.lastFailureAt = now;
+            if (probe || circuit.failures >= 5) {
               // Jitter avoids synchronized retry storms after a shared outage.
               const jitter = 0.8 + Math.random() * 0.4;
-              this.circuitUntil = now + Math.ceil(30_000 * jitter);
+              circuit.circuitUntil = now + Math.ceil(30_000 * jitter);
             }
           } else if (probe) {
             // A non-availability response (e.g. rate limit, input error, auth) proves upstream is reachable.
-            this.failures = 0;
-            this.circuitUntil = 0;
+            circuit.failures = 0;
+            circuit.circuitUntil = 0;
           }
           if (
             error instanceof ProtocolError &&
@@ -845,7 +858,7 @@ export class BlueskyClient {
           throw error;
         } finally {
           if (probe) {
-            this.probing = false;
+            circuit.probing = false;
           }
           this.pending.delete(key);
         }

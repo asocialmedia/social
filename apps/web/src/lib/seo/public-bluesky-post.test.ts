@@ -148,3 +148,31 @@ test("an upstream outage can recover to a sanitized public preview on the next r
     stale: 60,
   });
 });
+
+test("pending safety verdicts stay withheld without logging a provider outage", async () => {
+  read.mockRejectedValueOnce(
+    new ProtocolGatewayError(503, "media_assessment_pending")
+  );
+  expect(await getPublicBlueskyPost(uri)).toBeNull();
+  expect(cacheLife).toHaveBeenCalledWith({
+    expire: 16,
+    revalidate: 15,
+    stale: 0,
+  });
+  expect(warn).not.toHaveBeenCalled();
+});
+
+test("a burst of previews leaves capacity for readers and releases slots on completion", async () => {
+  const pending = Promise.withResolvers<ExternalPost[]>();
+  read.mockImplementation(() => pending.promise);
+  const previews = Array.from({ length: 4 }, (_, index) =>
+    getPublicBlueskyPost(`${uri}${index}`)
+  );
+  await Promise.resolve();
+  expect(await getPublicBlueskyPost(`${uri}extra`)).toBeNull();
+  expect(read).toHaveBeenCalledTimes(4);
+  pending.resolve([]);
+  await Promise.all(previews);
+  await getPublicBlueskyPost(uri);
+  expect(read).toHaveBeenCalledTimes(5);
+});

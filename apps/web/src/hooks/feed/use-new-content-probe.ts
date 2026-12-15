@@ -208,16 +208,18 @@ export function useNewContentProbe<T extends NewContentItem>({
         ? findUnseenRankedItems(candidates, knownIds)
         : findUnseenItems(candidates, knownIds);
       if (unseen.length > 0) {
-        setBadge((previous) => ({
-          items: [
-            ...new Map(
-              [...unseen, ...(previous.key === resetKey ? previous.items : [])]
-                .filter((item) => !knownIds.has(item.id))
-                .map((item) => [item.id, item])
-            ).values(),
-          ].slice(0, 20),
-          key: resetKey,
-        }));
+        setBadge((previous) => {
+          // Keep the newest receipt when a post appears in consecutive probes.
+          const items = new Map(unseen.map((item) => [item.id, item]));
+          if (previous.key === resetKey) {
+            for (const item of previous.items) {
+              if (!knownIds.has(item.id) && !items.has(item.id)) {
+                items.set(item.id, item);
+              }
+            }
+          }
+          return { items: [...items.values()].slice(0, 20), key: resetKey };
+        });
       }
     };
 
@@ -238,9 +240,20 @@ export function useNewContentProbe<T extends NewContentItem>({
       return probe();
     };
     const eventProbe = async () => {
-      const remaining = 10_000 - (Date.now() - lastEventProbeAt);
+      const eventInterval =
+        ranked && eventSource === "bluesky" ? 45_000 : 10_000;
+      const remaining = eventInterval - (Date.now() - lastEventProbeAt);
       if (remaining > 0) {
         await waitForReadRetry(remaining, controller.signal);
+      }
+      if (controller.signal.aborted) {
+        return;
+      }
+      const key = queryKeyRef.current;
+      if (key && client.getQueryState(key)?.fetchStatus === "fetching") {
+        // Keep one coalesced arrival pending while a continuation owns the query.
+        scheduler.schedule();
+        return;
       }
       lastEventProbeAt = Date.now();
       await probe();
@@ -267,7 +280,15 @@ export function useNewContentProbe<T extends NewContentItem>({
       window.removeEventListener("network:learned", scheduler.schedule);
       window.clearInterval(interval);
     };
-  }, [client, enabled, intervalMs, probeOnMount, ranked, resetKey]);
+  }, [
+    client,
+    enabled,
+    eventSource,
+    intervalMs,
+    probeOnMount,
+    ranked,
+    resetKey,
+  ]);
 
   const clearNewItems = useCallback(() => {
     setBadge((previous) => ({ ...previous, items: [] }));

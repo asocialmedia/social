@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 
 import { SignJWT } from "jose";
 
@@ -37,4 +37,34 @@ test("expired observations cannot revive old interest or safety settings", async
     .setExpirationTime(Math.floor(Date.now() / 1000) - 1)
     .sign(new TextEncoder().encode(process.env.BETTER_AUTH_SECRET));
   await expect(verifyNetworkObservation("reader-a", token)).rejects.toThrow();
+});
+
+test("badge receipts outlive learning only for delivery and expire after seven days", async () => {
+  const now = Date.now();
+  const badge = {
+    ...receipt,
+    source: "bluesky",
+    historySurface: "bluesky:home:all:default",
+  };
+  const token = await signNetworkObservation("reader-a", badge);
+  const ordinary = await signNetworkObservation("reader-a", receipt);
+  try {
+    setSystemTime(new Date(now + 20 * 60_000));
+    expect(
+      await verifyNetworkObservation("reader-a", token, "delivery")
+    ).toEqual(badge);
+    await expect(verifyNetworkObservation("reader-a", token)).rejects.toThrow();
+    await expect(
+      verifyNetworkObservation("reader-b", token, "delivery")
+    ).rejects.toThrow();
+    await expect(
+      verifyNetworkObservation("reader-a", ordinary, "delivery")
+    ).rejects.toThrow();
+    setSystemTime(new Date(now + 7 * 86_400_000 + 1000));
+    await expect(
+      verifyNetworkObservation("reader-a", token, "delivery")
+    ).rejects.toThrow();
+  } finally {
+    setSystemTime();
+  }
 });

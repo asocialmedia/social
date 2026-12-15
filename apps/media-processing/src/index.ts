@@ -16,6 +16,7 @@ import type {
 } from "@asm/media";
 
 import { loadRootEnv } from "./load-env";
+import { workerConnection } from "./worker-connection";
 
 if (import.meta.main) {
   loadRootEnv();
@@ -116,10 +117,7 @@ if (import.meta.main) {
     externalSafety: getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE),
   });
 
-  const bullConnection = () => ({
-    maxRetriesPerRequest: null,
-    url: workerEnv.REDIS_URL,
-  });
+  const bullConnection = () => workerConnection(workerEnv.REDIS_URL);
 
   const externalSafetyWorker = new Worker(
     EXTERNAL_MEDIA_SAFETY_QUEUE,

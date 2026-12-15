@@ -28,6 +28,7 @@ import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton"
 import LoadMoreSkeleton from "@/components/layouts/skeletons/load-more-skeleton";
 import { useBlueskyFeed } from "@/components/protocols/use-bluesky-feed";
 import { useDiscoveryLocale } from "@/hooks/feed/use-discovery-locale";
+import { useFeedBackoff } from "@/hooks/feed/use-feed-backoff";
 import { useFeedExposures } from "@/hooks/feed/use-feed-exposures";
 import { useFeedRecovery } from "@/hooks/feed/use-feed-recovery";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
@@ -483,6 +484,25 @@ export default function HomeFeed({
     visible: globalPosts,
   });
 
+  const nativeBackoff = useFeedBackoff(
+    dataUpdatedAt,
+    globalHasNextPage
+      ? feedContinuationDelay(data?.pages, (page) => page.posts)
+      : 0
+  );
+  const externalBackoff = useFeedBackoff(
+    external.dataUpdatedAt,
+    external.hasNextPage
+      ? feedContinuationDelay(external.data?.pages, (page) => page.items)
+      : 0
+  );
+  const archiveBackoff = useFeedBackoff(
+    archive.dataUpdatedAt,
+    useArchive && archive.hasNextPage
+      ? feedContinuationDelay(archive.data?.pages, (page) => page.posts)
+      : 0
+  );
+
   const handleBottomReached = useCallback(
     (retry = false) => {
       if (
@@ -490,7 +510,7 @@ export default function HomeFeed({
         source !== "asm" &&
         external.hasNextPage &&
         !external.isFetching &&
-        (!external.isError || retry)
+        ((!external.isError && !externalBackoff) || retry)
       ) {
         void external.fetchNextPage({ cancelRefetch: false });
       }
@@ -511,7 +531,7 @@ export default function HomeFeed({
       if (
         segment === "global" &&
         !isFetching &&
-        (globalStatus !== "error" || retry)
+        ((globalStatus !== "error" && !nativeBackoff) || retry)
       ) {
         fetchNextPage({ cancelRefetch: false });
       }
@@ -519,13 +539,16 @@ export default function HomeFeed({
         useArchive &&
         archive.hasNextPage &&
         !archive.isFetching &&
-        (!archive.isError || retry)
+        ((!archive.isError && !archiveBackoff) || retry)
       ) {
         void archive.fetchNextPage({ cancelRefetch: false });
       }
     },
     [
       allowExternal,
+      archiveBackoff,
+      externalBackoff,
+      nativeBackoff,
       archive,
       source,
       external,
@@ -848,18 +871,7 @@ export default function HomeFeed({
         </div>
       ) : null}
       <InfiniteScrollContainer
-        continuationDelay={Math.max(
-          source !== "bluesky" && globalHasNextPage
-            ? feedContinuationDelay(data?.pages, (page) => page.posts)
-            : 0,
-          allowExternal && includeBluesky && external.hasNextPage
-            ? feedContinuationDelay(external.data?.pages, (page) => page.items)
-            : 0,
-          useArchive && archive.hasNextPage
-            ? feedContinuationDelay(archive.data?.pages, (page) => page.posts)
-            : 0
-        )}
-        prefetchDistance={isTrending ? 3200 : undefined}
+        prefetchDistance={3200}
         onBottomReached={handleBottomReached}
       >
         {/* Community segment leads. `showCommunity={false}` because every post

@@ -1,9 +1,10 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 import type { DiscoveryMode } from "@asm/protocols/discovery";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Window } from "happy-dom";
+import { SignJWT } from "jose";
 import { act } from "react";
 
 const preferences = defaultNetworkPreferences();
@@ -13,6 +14,22 @@ const headReads: {
   profile?: string;
   refresh?: boolean;
 }[] = [];
+const probeNow = mock(() => Promise.resolve());
+const badgeToken = (expires: string) =>
+  new SignJWT({})
+    .setProtectedHeader({ alg: "HS256" })
+    .setExpirationTime(expires)
+    .sign(new Uint8Array(32));
+const arrival = {
+  id: "fresh",
+  networkRecommendationToken: await badgeToken("7d"),
+  author: { labels: [] },
+  labels: [],
+  text: "New post",
+  media: [],
+  languages: [],
+};
+const arrivals: (typeof arrival)[] = [];
 let probe:
   | {
       fetchHead: (signal: AbortSignal, expired: boolean) => Promise<unknown>;
@@ -47,8 +64,8 @@ mock.module("@/hooks/feed/use-new-content-probe", () => ({
     probe = options;
     return {
       clearNewItems() {},
-      newItems: [],
-      probeNow: () => Promise.resolve(),
+      newItems: arrivals,
+      probeNow,
     };
   },
 }));
@@ -88,8 +105,12 @@ function Feed({
   mode: DiscoveryMode;
   following: boolean;
 }) {
-  useBlueskyFeed(mode, true, "reader", "all", following);
-  return null;
+  const feed = useBlueskyFeed(mode, true, "reader", "all", following);
+  return (
+    <button type="button" onClick={() => feed.showNewItems()}>
+      Reveal
+    </button>
+  );
 }
 test.each([
   { expected: "latest", following: false, mode: "latest" as const },
@@ -121,7 +142,7 @@ test.each([
       expect(headReads.at(-1)).toMatchObject({
         mode: expected,
         profile: "default",
-        refresh: true,
+        refresh: following || mode !== "personalized",
       });
       await probe.fetchHead(signal, true);
       expect(headReads.at(-1)).toMatchObject({ mode, refresh: true });
@@ -131,3 +152,54 @@ test.each([
     }
   }
 );
+
+test("only newly installed personalized badge items are acknowledged", async () => {
+  const client = new QueryClient();
+  const host = dom.document.createElement("div");
+  const root = createRoot(host as unknown as HTMLElement);
+  const request = spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ accepted: 1 })
+  );
+  probeNow.mockClear();
+  arrivals.push(arrival, {
+    ...arrival,
+    id: "expired",
+    networkRecommendationToken: await badgeToken("-1h"),
+  });
+  try {
+    await act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Feed mode="personalized" following={false} />
+        </QueryClientProvider>
+      )
+    );
+    expect(request).not.toHaveBeenCalled();
+    await act(() => {
+      host.querySelector("button")?.click();
+    });
+    expect(probeNow).toHaveBeenCalledTimes(1);
+    arrivals.pop();
+    await act(() => host.querySelector("button")?.click());
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      "/api/network/events",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          events: [
+            {
+              eventType: "FEED_DELIVERED",
+              networkToken: arrival.networkRecommendationToken,
+            },
+          ],
+        }),
+      })
+    );
+  } finally {
+    request.mockRestore();
+    arrivals.length = 0;
+    await act(() => root.unmount());
+    client.clear();
+  }
+});

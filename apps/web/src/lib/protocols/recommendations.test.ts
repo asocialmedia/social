@@ -541,3 +541,45 @@ test("profile-only retrieval skips excluded related candidates before choosing a
     "tv anime",
   ]);
 });
+
+test("personalized discovery rotates comparable posts and keeps a sparse pool available", () => {
+  const seen = post("seen", "Gardening in spring");
+  const fresh = post("fresh", "Gardening in autumn");
+  const options = {
+    now: Date.parse(seen.createdAt),
+    recentlyServed: new Set([seen.id]),
+  };
+  expect(rankExternalForViewer([seen, fresh], profile, options)).toEqual([
+    fresh,
+    seen,
+  ]);
+  expect(rankExternalForViewer([seen], profile, options)).toEqual([seen]);
+});
+
+test("a common parent topic still leaves room for a new subtopic", () => {
+  const posts = [
+    post("a", "A new telescope"),
+    post("b", "Lunar eclipse"),
+    post("c", "Soil microbes"),
+  ];
+  const topics = new Map([
+    ["a", ["science", "space"]],
+    ["b", ["science", "space"]],
+    ["c", ["science", "biology"]],
+  ]);
+  const ranked = rankExternalForViewer(
+    posts,
+    { authorWeights: {}, tagWeights: {} },
+    { topics }
+  );
+  expect(ranked.map((item) => item.id)).toEqual(["a", "c", "b"]);
+});
+
+test("independent conversations break up replies to the same thread", () => {
+  const replies = ["first", "second", "third"].map((id) => ({
+    ...post(id, id),
+    replyRoot: id === "third" ? "other" : "root",
+  }));
+  const ranked = rankExternalForViewer(replies, profile);
+  expect(ranked.map((item) => item.id)).toEqual(["first", "third", "second"]);
+});
