@@ -115,7 +115,7 @@ export function DeleteAccount({ username }: { username: string }) {
             their own accounts.
           </p>
           {communities.map((space) => (
-            <label className="block space-y-2" key={space.id}>
+            <label className="grid gap-2" key={space.id}>
               <span>Transfer a/{space.slug} to this moderator (username)</span>
               <Input
                 value={successors[space.id] ?? ""}
@@ -129,7 +129,7 @@ export function DeleteAccount({ username }: { username: string }) {
               />
             </label>
           ))}
-          <label className="block space-y-2">
+          <label className="grid gap-2">
             <span>Enter your username ({username})</span>
             <Input
               autoComplete="off"
@@ -137,7 +137,7 @@ export function DeleteAccount({ username }: { username: string }) {
               onChange={(event) => setName(event.target.value)}
             />
           </label>
-          <label className="block space-y-2">
+          <label className="grid gap-2">
             <span>Type DELETE MY ACCOUNT</span>
             <Input
               autoComplete="off"
@@ -152,10 +152,11 @@ export function DeleteAccount({ username }: { username: string }) {
             />
             I understand I can’t recover this account.
           </label>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <Button
               type="button"
-              variant="outline"
+              variant="premium-neutral"
+              className="h-9 px-4"
               disabled={busy}
               onClick={cancel}
             >
@@ -163,7 +164,8 @@ export function DeleteAccount({ username }: { username: string }) {
             </Button>
             <Button
               type="button"
-              variant="destructive"
+              className="btn-3d-danger h-9 rounded-full px-4 text-sm"
+              variant="ghost"
               disabled={
                 busy ||
                 !acknowledged ||
@@ -173,6 +175,7 @@ export function DeleteAccount({ username }: { username: string }) {
               }
               onClick={confirm}
             >
+              <Trash2 className="size-4" aria-hidden="true" />
               {busy ? "Deleting…" : "Permanently delete account"}
             </Button>
           </div>
@@ -180,7 +183,8 @@ export function DeleteAccount({ username }: { username: string }) {
       ) : (
         <Button
           type="button"
-          variant="destructive"
+          className="btn-3d-danger h-9 rounded-full px-4 text-sm"
+          variant="ghost"
           onClick={confirm}
           disabled={busy}
         >
