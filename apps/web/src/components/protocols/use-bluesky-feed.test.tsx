@@ -1,4 +1,4 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 import type { DiscoveryMode } from "@asm/protocols/discovery";
@@ -13,6 +13,16 @@ const headReads: {
   profile?: string;
   refresh?: boolean;
 }[] = [];
+const arrival = {
+  id: "fresh",
+  networkRecommendationToken: "signed",
+  author: { labels: [] },
+  labels: [],
+  text: "New post",
+  media: [],
+  languages: [],
+};
+const arrivals: (typeof arrival)[] = [];
 let probe:
   | {
       fetchHead: (signal: AbortSignal, expired: boolean) => Promise<unknown>;
@@ -47,7 +57,7 @@ mock.module("@/hooks/feed/use-new-content-probe", () => ({
     probe = options;
     return {
       clearNewItems() {},
-      newItems: [],
+      newItems: arrivals,
       probeNow: () => Promise.resolve(),
     };
   },
@@ -88,8 +98,12 @@ function Feed({
   mode: DiscoveryMode;
   following: boolean;
 }) {
-  useBlueskyFeed(mode, true, "reader", "all", following);
-  return null;
+  const feed = useBlueskyFeed(mode, true, "reader", "all", following);
+  return (
+    <button type="button" onClick={() => feed.showNewItems()}>
+      Reveal
+    </button>
+  );
 }
 test.each([
   { expected: "latest", following: false, mode: "latest" as const },
@@ -131,3 +145,42 @@ test.each([
     }
   }
 );
+
+test("only newly installed personalized badge items are acknowledged", async () => {
+  const client = new QueryClient();
+  const host = dom.document.createElement("div");
+  const root = createRoot(host as unknown as HTMLElement);
+  const request = spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ accepted: 1 })
+  );
+  arrivals.push(arrival);
+  try {
+    await act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Feed mode="personalized" following={false} />
+        </QueryClientProvider>
+      )
+    );
+    expect(request).not.toHaveBeenCalled();
+    await act(() => {
+      host.querySelector("button")?.click();
+      host.querySelector("button")?.click();
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      "/api/network/events",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          events: [{ eventType: "FEED_DELIVERED", networkToken: "signed" }],
+        }),
+      })
+    );
+  } finally {
+    request.mockRestore();
+    arrivals.length = 0;
+    await act(() => root.unmount());
+    client.clear();
+  }
+});

@@ -4,6 +4,7 @@ import { z } from "zod";
 const observationSchema = z.object({
   authorId: z.string().max(2300),
   hasImage: z.boolean(),
+  historySurface: z.string().max(100).optional(),
   hasVideo: z.boolean(),
   postId: z.string().max(2300),
   profileId: z.string().max(64),

@@ -65,6 +65,9 @@ const snapshotSchema = z.object({
   candidateOffset: z.number().int().min(0).max(100_000).default(0),
   ids: z.array(z.string()).max(400),
   level: z.number().int().min(0).max(2).default(0),
+  initialSeeds: z.array(z.string()),
+  maximumLevel: z.number().int().min(0).max(2),
+  served: z.array(z.string()).max(4000),
   moreCandidates: z.boolean().default(false),
   scope: z.string(),
   seen: z.array(z.string()).max(2000).default([]),
@@ -229,7 +232,7 @@ async function readNetworkNativeFeed(
     const version = userId
       ? await redis.get(`rec:suggestions:version:${userId}`).catch(() => null)
       : "guest";
-    const key = `rec:native-head:v10:{${createHash("sha256")
+    const key = `rec:native-head:v11:{${createHash("sha256")
       .update(
         JSON.stringify([
           userId,
@@ -329,8 +332,8 @@ async function buildNetworkNativeFeed(
           ...Object.keys(context.profile.expandedEntityWeights ?? {}),
         ]),
       ].slice(0, 40);
-  const initialSeeds = exploring ? neighboringTopics : focusedSeeds;
-  const maximumLevel = nativeDiscoveryDepth(
+  let initialSeeds = exploring ? neighboringTopics : focusedSeeds;
+  let maximumLevel = nativeDiscoveryDepth(
     focused,
     context.selected.interests.length,
     initialSeeds.length
@@ -362,6 +365,7 @@ async function buildNetworkNativeFeed(
   let candidateOffset = 0;
   let moreCandidates = false;
   let seen: string[] = [];
+  let served: string[] = [];
   let anchor = new Date().toISOString();
   let buildBatch = !cursor;
   if (cursor) {
@@ -379,8 +383,17 @@ async function buildNetworkNativeFeed(
     if (!parsed.success || parsed.data.scope !== scope) {
       return Response.json({ error: "Refresh this feed" }, { status: 410 });
     }
-    ({ ids, level, candidateOffset, moreCandidates, seen, anchor } =
-      parsed.data);
+    ({
+      ids,
+      level,
+      candidateOffset,
+      moreCandidates,
+      seen,
+      anchor,
+      served,
+      initialSeeds,
+      maximumLevel,
+    } = parsed.data);
     if (offset >= ids.length) {
       generation = crypto.randomUUID();
       seen = [...new Set([...seen, ...ids])].slice(-2000);
@@ -411,15 +424,14 @@ async function buildNetworkNativeFeed(
   const servedFeed = `${exploring ? "explore" : "home"}:${contentKind}:${mode}`;
   // Only a fresh head asks what this viewer already saw; a continuation page
   // belongs to the same snapshot and must not shift under the reader.
-  const servedGroups =
-    buildBatch && !cursor && mode !== "latest"
-      ? await Promise.all(
-          ["home", "explore"].map((surface) =>
-            readServedIds(userId, `${surface}:${contentKind}:${mode}`)
-          )
-        )
-      : [];
-  const served = [...new Set(servedGroups.flat())];
+  if (!cursor && mode !== "latest") {
+    const servedGroups = await Promise.all(
+      ["home", "explore"].map((surface) =>
+        readServedIds(userId, `${surface}:${contentKind}:${mode}`)
+      )
+    );
+    served = [...new Set(servedGroups.flat())];
+  }
   // Ranking re-sorts by score, which would discard the retrieval query's
   // served-last ordering. Demote seen ids in the score instead so a refresh
   // reaches new posts while a thin pool still fills the page.
@@ -770,8 +782,11 @@ async function buildNetworkNativeFeed(
           anchor,
           candidateOffset,
           ids,
+          initialSeeds,
           level,
+          maximumLevel,
           moreCandidates,
+          served,
           scope,
           seen,
         }),

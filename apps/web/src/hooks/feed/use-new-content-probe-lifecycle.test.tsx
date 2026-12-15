@@ -349,3 +349,34 @@ test("an expired snapshot gets one replacement head and later arrivals still rai
   expect(fetchHead).toHaveBeenCalledTimes(1);
   expect(probe.items()).toBe("new");
 });
+
+test("a live arrival during pagination is probed after the continuation settles", async () => {
+  const probe = createProbe();
+  const feedQueryKey = ["bluesky-discovery", "personalized"];
+  const fetchHead = mock(() => Promise.resolve([{ id: "arrival" }]));
+  const pending = Promise.withResolvers<Item[]>();
+  const continuation = probe.client.fetchQuery({
+    queryKey: feedQueryKey,
+    queryFn: () => pending.promise,
+  });
+  await probe.render({
+    eventSource: "bluesky",
+    feedQueryKey,
+    fetchHead,
+    order: "ranked",
+    probeOnMount: false,
+    visible: [{ id: "known" }],
+  });
+  await act(async () => {
+    feedEvent({ mode: "personalized", source: "bluesky" });
+    await Bun.sleep(1600);
+  });
+  expect(fetchHead).not.toHaveBeenCalled();
+  pending.resolve([{ id: "older" }]);
+  await continuation;
+  await act(async () => {
+    await Bun.sleep(1600);
+  });
+  expect(fetchHead).toHaveBeenCalledTimes(1);
+  expect(probe.items()).toBe("arrival");
+});

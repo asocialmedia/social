@@ -309,6 +309,7 @@ export function useBlueskyFeed(
     return () => clearTimeout(timer);
   }, [enabled, initialPage, mixed, probeNow, refetch, retryAt]);
   const showNewItems = () => {
+    const tokens: string[] = [];
     queryClient.setQueryData<InfiniteData<DiscoveryPage, string | null>>(
       queryKey,
       (current) => {
@@ -319,6 +320,11 @@ export function useBlueskyFeed(
           current.pages.flatMap((page) => page.items.map((item) => item.id))
         );
         const fresh = probe.newItems.filter((item) => !known.has(item.id));
+        for (const item of fresh) {
+          if (item.networkRecommendationToken) {
+            tokens.push(item.networkRecommendationToken);
+          }
+        }
         const [first, ...rest] = current.pages;
         return {
           ...current,
@@ -327,6 +333,20 @@ export function useBlueskyFeed(
       }
     );
     probe.clearNewItems();
+    if (mode === "personalized" && !following && tokens.length) {
+      void fetch("/api/network/events", {
+        body: JSON.stringify({
+          events: tokens.map((networkToken) => ({
+            eventType: "FEED_DELIVERED",
+            networkToken,
+          })),
+        }),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      }).catch(() => {
+        // Delivery history is best effort and must not block revealing the head.
+      });
+    }
   };
   // Exposures still suppress duplicates for new requests and the live pill.
   const restored = useMemo(

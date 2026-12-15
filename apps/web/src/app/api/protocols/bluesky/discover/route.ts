@@ -535,6 +535,7 @@ export function GET(request: Request) {
                   session.user.id,
                   {
                     authorId: post.author.id,
+                    historySurface,
                     hasImage: post.media.some(
                       (media) => media.type === "image"
                     ),

@@ -5,6 +5,7 @@ import { closePrisma, readNetworkPreferences, redis } from "@asm/db";
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 
 import { signNetworkObservation } from "@/lib/recommendations/network-observation";
+import { readServedIds, servedSetKey } from "@/lib/recommendations/served-set";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Network preferences and event tests");
@@ -270,4 +271,44 @@ test("rejects forged, cross-account, stale and unknown-profile receipts", async 
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ accepted: 0 });
   expect(await kinds()).toEqual([]);
+});
+
+async function acknowledgeDelivery(networkToken: string) {
+  const response = await call(learn, {
+    events: [event("FEED_DELIVERED", networkToken)],
+  });
+  return response.json();
+}
+
+test("accepted probe receipts only update the signed viewer and surface history", async () => {
+  const { revision } = await readNetworkPreferences(reader);
+  const historySurface = "bluesky:home:all:default";
+  const receipt = await signNetworkObservation(reader, {
+    authorId: "example-author",
+    hasImage: false,
+    hasVideo: false,
+    historySurface,
+    postId: post,
+    profileId: "default",
+    publicContent: true,
+    revision,
+    source: "bluesky",
+    topics: [],
+  });
+  try {
+    expect(await readServedIds(reader, historySurface)).toEqual([]);
+    expect(await acknowledgeDelivery(await token(revision))).toEqual({
+      accepted: 0,
+    });
+    expect(await acknowledgeDelivery(receipt)).toEqual({ accepted: 1 });
+    expect(await readServedIds(reader, historySurface)).toEqual([post]);
+    expect(await readServedIds(reader, "bluesky:explore:all:default")).toEqual(
+      []
+    );
+    expect(await kinds()).toEqual([]);
+    viewer = await users.create();
+    expect(await acknowledgeDelivery(receipt)).toEqual({ accepted: 0 });
+  } finally {
+    await redis.del(servedSetKey(reader, historySurface));
+  }
 });

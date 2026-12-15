@@ -244,11 +244,13 @@ export function useNewContentProbe<T extends NewContentItem>({
       if (remaining > 0) {
         await waitForReadRetry(remaining, controller.signal);
       }
-      if (
-        controller.signal.aborted ||
-        client.getQueryState(queryKeyRef.current ?? [])?.fetchStatus ===
-          "fetching"
-      ) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      const key = queryKeyRef.current;
+      if (key && client.getQueryState(key)?.fetchStatus === "fetching") {
+        // Keep one coalesced arrival pending while a continuation owns the query.
+        scheduler.schedule();
         return;
       }
       lastEventProbeAt = Date.now();
