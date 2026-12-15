@@ -15,6 +15,7 @@ mock.module("../../../env", () => ({
 // The prisma adapter reaches the database at import time through @asm/db, so
 // mock it before the module under test loads. Both providers use fixture credentials.
 mock.module("@asm/db", () => ({
+  accountDeletionClaimIsHeld: () => Promise.resolve(false),
   and: () => null,
   createAccountResolutionState: () => Promise.resolve(),
   enforceAccountSessionLimit: () => Promise.resolve([]),
@@ -22,6 +23,7 @@ mock.module("@asm/db", () => ({
     value.replaceAll(/[\\%_]/g, "\\$&"),
   fromPrismaDateTime: (value: Date) => value,
   isReservedUsername: () => false,
+  lockActiveAccount: () => Promise.resolve(true),
   prisma: {
     orm: { public: {} },
     transaction: () => Promise.resolve(),

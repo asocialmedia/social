@@ -10,6 +10,7 @@ import {
 } from "./account-deletion";
 import type { AccountDeletionIdentity } from "./account-deletion";
 import { redactAccountContent } from "./account-deletion-content";
+import { deletionSql } from "./account-deletion-queries";
 import { accountCredentialFingerprint } from "./account-resolution";
 
 const FRESH_SESSION_MS = 5 * 60 * 1000;
@@ -114,11 +115,7 @@ async function transferCommunities(
   }
   const parameters = [userId, JSON.stringify(successors)];
   const { rows } = await rawQuery<{ id: string }>(
-    `SELECT c.id FROM communities c JOIN community_members m ON m."communityId"=c.id
- JOIN users u ON u.id=m."userId"
- WHERE c."ownerId"=$1 AND m.role='MODERATOR' AND m.status='ACTIVE'
- AND u.username=($2::jsonb ->> c.id) AND NOT u.banned AND u."accountDeletionAcceptedAt" IS NULL AND u.id<>$1
- ORDER BY c.id FOR UPDATE OF c,m,u`,
+    deletionSql.request.lockSuccessors,
     parameters,
     { id: "pg/text@1" },
     tx
@@ -127,10 +124,7 @@ async function transferCommunities(
     return false;
   }
   const updated = await rawExecute(
-    `WITH transferred AS (
- UPDATE communities c SET "ownerId"=u.id FROM users u WHERE c."ownerId"=$1 AND u.username=($2::jsonb ->> c.id)
- RETURNING c.id,c."ownerId")
- UPDATE community_members m SET role='OWNER' FROM transferred t WHERE m."communityId"=t.id AND m."userId"=t."ownerId"`,
+    deletionSql.request.transferCommunities,
     parameters,
     tx
   );
@@ -155,7 +149,7 @@ export async function requestAccountDeletion(input: {
 
   return await prisma.transaction(async (transaction) => {
     const { rows: locked } = await rawQuery<{ id: string }>(
-      "SELECT id FROM users WHERE id = $1 FOR UPDATE",
+      deletionSql.request.lockUser,
       [input.userId],
       { id: "pg/text@1" },
       transaction
@@ -176,7 +170,7 @@ export async function requestAccountDeletion(input: {
     }
 
     const { rows: time } = await rawQuery<{ now: Date }>(
-      "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+      deletionSql.request.clock,
       [],
       { now: "pg/timestamp-temporal@1" },
       transaction
@@ -306,7 +300,7 @@ export async function requestAccountDeletion(input: {
     }).deleteAndCount();
     if (user.email) {
       await rawExecute(
-        `DELETE FROM verification WHERE identifier = $1 OR right(identifier, length($1)+1) = '-' || $1`,
+        deletionSql.request.removeVerification,
         [user.email],
         transaction
       );

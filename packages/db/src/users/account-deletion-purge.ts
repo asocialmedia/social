@@ -9,6 +9,7 @@ import { rawExecute, rawQuery } from "../messages/infrastructure/raw-sql";
 import prisma from "../prisma";
 import { asmobClient, ASMOB_BUCKET, deleteObject } from "../storage";
 import { redactAccountContent } from "./account-deletion-content";
+import { deletionSql } from "./account-deletion-queries";
 import { accountDeletionOwnership } from "./account-deletion-request";
 
 const Bucket = ASMOB_BUCKET;
@@ -77,15 +78,7 @@ async function eraseStorageObject({ key, mediaId }: ObjectEntry) {
 
 async function sharedKey(key: string) {
   const { rows } = await rawQuery<{ used: boolean }>(
-    `SELECT EXISTS(
- SELECT 1 FROM post_media WHERE $1 IN (key,"originalKey","publishedKey","thumbnailKey","customThumbnailKey","captionsKey")
- UNION ALL SELECT 1 FROM post_media_derivatives WHERE key=$1
- UNION ALL SELECT 1 FROM users WHERE $1 IN ("avatarKey","bannerKey")
- UNION ALL SELECT 1 FROM communities WHERE $1 IN ("avatarKey","bannerKey")
- UNION ALL SELECT 1 FROM message_conversations WHERE "wallpaperKey"=$1
- UNION ALL SELECT 1 FROM message_conversation_members WHERE "wallpaperKey"=$1
- UNION ALL SELECT 1 FROM message_export_jobs WHERE "objectKey"=$1
- ) AS used`,
+    deletionSql.purge.sharedKey,
     [key],
     { used: "pg/bool@1" }
   );
@@ -96,9 +89,7 @@ async function finalize(userId: string) {
   await prisma.transaction(async (tx) => {
     const run = (sql: string) => rawExecute(sql, [userId], tx);
     const { rows } = await rawQuery<{ purgeAt: Date; due: boolean }>(
-      `SELECT "purgeAt","purgeAt" <= clock_timestamp() AT TIME ZONE 'UTC' AS due
- FROM account_deletion_requests r JOIN users u ON u.id=r."userId"
- WHERE r."userId"=$1 AND u."accountDeletionAcceptedAt" IS NOT NULL FOR UPDATE`,
+      deletionSql.purge.lockRequest,
       [userId],
       { purgeAt: "pg/timestamp-temporal@1", due: "pg/bool@1" },
       tx
@@ -120,38 +111,20 @@ async function finalize(userId: string) {
     if (remaining || !request.due) {
       await run(
         remaining
-          ? `UPDATE account_deletion_requests SET "nextAttemptAt"=clock_timestamp() AT TIME ZONE 'UTC' WHERE "userId"=$1`
-          : `UPDATE account_deletion_requests SET "nextAttemptAt"="purgeAt" WHERE "userId"=$1`
+          ? deletionSql.purge.resumeObjects
+          : deletionSql.purge.awaitDeadline
       );
       return;
     }
-    await run(
-      `UPDATE message_conversation_membership_events SET "actorId"=NULL WHERE "actorId"=$1`
-    );
-    await run(
-      `UPDATE message_conversation_membership_events SET "targetUserId"=NULL WHERE "targetUserId"=$1`
-    );
-    await run(
-      `UPDATE message_conversation_changes SET "audienceUserIds"=array_remove("audienceUserIds",$1) WHERE $1=ANY("audienceUserIds")`
-    );
-    await run(
-      `UPDATE message_search_outbox SET "audienceUserIds"=array_remove("audienceUserIds",$1) WHERE $1=ANY("audienceUserIds")`
-    );
-    await run(
-      `DELETE FROM view_abuse_confirmations WHERE "userId"=$1 OR "moderatorId"=$1`
-    );
-    await run(
-      `UPDATE view_aura_reversals SET "moderatorId"='sys-deleted' WHERE "moderatorId"=$1`
-    );
-    await run(
-      `UPDATE aura_logs SET "targetUserId"=NULL WHERE "targetUserId"=$1`
-    );
-    await run(
-      `DELETE FROM community_chat_audit WHERE "targetId"=$1 OR strpos(details::text,$1)>0`
-    );
-    await run(
-      `DELETE FROM message_conversations c WHERE type='DM' AND "deletedPeerUntil" IS NOT NULL AND EXISTS(SELECT 1 FROM message_conversation_members WHERE "conversationId"=c.id AND "userId"=$1) AND NOT EXISTS(SELECT 1 FROM message_conversation_members WHERE "conversationId"=c.id AND "userId"<>$1)`
-    );
+    await run(deletionSql.purge.forgetActor);
+    await run(deletionSql.purge.forgetTarget);
+    await run(deletionSql.purge.removeChangeAudience);
+    await run(deletionSql.purge.removeSearchAudience);
+    await run(deletionSql.purge.removeViewConfirmations);
+    await run(deletionSql.purge.forgetModerator);
+    await run(deletionSql.purge.forgetAuraTarget);
+    await run(deletionSql.purge.removeChatAudit);
+    await run(deletionSql.purge.removeEmptyChats);
     await tx.orm.public.AccountDeletionRequests.where({ userId }).delete();
     await tx.orm.public.Users.where({ id: userId }).delete();
   });
@@ -184,13 +157,9 @@ export async function processAccountDeletion(
 }
 
 export async function sweepAccountDeletions() {
-  await rawExecute(
-    `DELETE FROM account_deletion_reservations WHERE "expiresAt"<=clock_timestamp() AT TIME ZONE 'UTC'`
-  );
+  await rawExecute(deletionSql.purge.expireClaims);
   const { rows } = await rawQuery<{ userId: string }>(
-    `UPDATE account_deletion_requests SET "nextAttemptAt"=(clock_timestamp() AT TIME ZONE 'UTC')+interval '5 minutes'
- WHERE "userId" IN (SELECT "userId" FROM account_deletion_requests WHERE "nextAttemptAt"<=clock_timestamp() AT TIME ZONE 'UTC'
- ORDER BY "nextAttemptAt" LIMIT 5 FOR UPDATE SKIP LOCKED) RETURNING "userId"`,
+    deletionSql.purge.leaseRequests,
     [],
     { userId: "pg/text@1" }
   );

@@ -5,6 +5,7 @@ import { and } from "@prisma/orm-postgres/orm-client";
 import { rawExecute, rawQuery } from "../messages/infrastructure/raw-sql";
 import prisma from "../prisma";
 import type { PrismaOrm, PrismaTransaction } from "../prisma";
+import { deletionSql } from "./account-deletion-queries";
 
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -62,8 +63,7 @@ export async function lockActiveAccount(
   userId: string
 ): Promise<boolean> {
   const { rows } = await rawQuery<{ id: string }>(
-    `SELECT id FROM users
-     WHERE id = $1 AND "accountDeletionAcceptedAt" IS NULL FOR KEY SHARE`,
+    deletionSql.identity.lockActive,
     [userId],
     { id: "pg/text@1" },
     transaction
@@ -93,14 +93,12 @@ export async function redactAccountComments(
   userId: string
 ): Promise<void> {
   await rawExecute(
-    `UPDATE post_media SET status = 'DELETED', "failureCode" = 'ACCOUNT_DELETION'
-     WHERE "commentId" IN (SELECT id FROM comments WHERE "userId" = $1)`,
+    deletionSql.identity.markCommentMedia,
     [userId],
     transaction
   );
   await rawExecute(
-    `DELETE FROM notifications
-     WHERE "commentId" IN (SELECT id FROM comments WHERE "userId" = $1)`,
+    deletionSql.identity.removeCommentNotifications,
     [userId],
     transaction
   );
@@ -114,9 +112,7 @@ export async function redactAccountComments(
     userId: null,
   });
   await rawExecute(
-    `UPDATE external_comments
-     SET content = '', deleted = true, "requestId" = id, "userId" = NULL
-     WHERE "userId" = $1`,
+    deletionSql.identity.redactExternalComments,
     [userId],
     transaction
   );
@@ -149,7 +145,7 @@ export async function lockAccountDeletionIdentities(
   for (const digest of digests) {
     // oxlint-disable-next-line no-await-in-loop -- Concurrent lock acquisition could deadlock overlapping claims.
     await rawQuery<{ acquired: boolean }>(
-      "SELECT true AS acquired FROM pg_advisory_xact_lock(hashtextextended($1, 0))",
+      deletionSql.identity.lockClaim,
       [digest],
       { acquired: "pg/bool@1" },
       transaction
@@ -166,11 +162,7 @@ export async function hasAccountDeletionReservation(
     return false;
   }
   const { rows } = await rawQuery<{ reserved: boolean }>(
-    `SELECT EXISTS (
-      SELECT 1 FROM account_deletion_reservations
-      WHERE digest = ANY($1::text[])
-        AND "expiresAt" > clock_timestamp() AT TIME ZONE 'UTC'
-    ) AS reserved`,
+    deletionSql.identity.hasReservation,
     [digests],
     { reserved: "pg/bool@1" },
     transaction
@@ -193,11 +185,7 @@ export async function reserveAccountDeletionIdentities(
     return;
   }
   await rawExecute(
-    `INSERT INTO account_deletion_reservations (digest, "expiresAt")
-    SELECT digest, $2::timestamptz AT TIME ZONE 'UTC'
-    FROM unnest($1::text[]) AS reservation(digest)
-    ON CONFLICT (digest) DO UPDATE SET "expiresAt" =
-      GREATEST(account_deletion_reservations."expiresAt", EXCLUDED."expiresAt")`,
+    deletionSql.identity.reserveClaims,
     [digests, expiresAt],
     transaction
   );
