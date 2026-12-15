@@ -158,6 +158,14 @@ const SETTINGS_CATALOG: SettingsEntry[] = [
     tab: "account",
   },
   {
+    description: "Permanently remove your account",
+    id: "delete-account",
+    keywords: ["delete", "erase", "remove", "close"],
+    label: "Delete account",
+    sectionId: "settings-delete-account",
+    tab: "account",
+  },
+  {
     description: "Connect or disconnect Google and Reddit",
     id: "linked-accounts",
     keywords: [

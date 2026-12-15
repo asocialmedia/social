@@ -28,6 +28,7 @@ import { LoadingButton } from "@/components/auth/fields/loading-button";
 import { AccountResolutionDialog } from "@/components/settings/account-resolution-dialog";
 import AddEmailBanner from "@/components/settings/add-email-banner";
 import { BlueskyConnectCard } from "@/components/settings/bluesky-connect-card";
+import { DeleteAccount } from "@/components/settings/delete-account";
 import LinkAccountAlert from "@/components/settings/link-account-alert";
 import LinkedAccounts from "@/components/settings/linked-accounts";
 import type { AccountLinkingReadiness } from "@/components/settings/linked-accounts";
@@ -769,6 +770,7 @@ export default function AccountSettings({
           )}
         </SettingsCard>
       )}
+      <DeleteAccount username={user.username} />
       <SettingsFooterArt className="-mx-4 mt-auto sm:-mx-6" tab="account" />
     </div>
   );

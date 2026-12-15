@@ -2,7 +2,7 @@
 SELECT c.type::text AS type, m.role::text AS role, m."leftAt", u."displayName",
     c."retentionSeconds", c."retentionVersion", c."changeSeq", m."clearedThroughSequence", m."clearedAt"
     FROM public.message_conversations c JOIN public.message_conversation_members m ON m."conversationId"=c.id AND m."userId"=$2
-    JOIN public.users u ON u.id=m."userId" WHERE c.id=$1 FOR UPDATE OF c
+    JOIN public.users u ON u.id=m."userId" WHERE c.id=$1 AND c."deletedPeerUntil" IS NULL AND u."accountDeletionAcceptedAt" IS NULL FOR UPDATE OF c
 // query: extracted.statement2
 SELECT clock_timestamp() AS now
 // query: extracted.statement3

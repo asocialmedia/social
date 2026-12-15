@@ -218,6 +218,7 @@ export * from "./src/users/reserved-usernames";
 export * from "./src/users/username-aliases";
 export * from "./src/users/account-deletion";
 export * from "./src/users/account-deletion-request";
+export { sweepAccountDeletions } from "./src/users/account-deletion-purge";
 export * from "./src/users/account-resolution-state";
 export * from "./src/users/account-resolution";
 export * from "./src/search";

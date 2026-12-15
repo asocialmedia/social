@@ -76,6 +76,9 @@ export async function accountDeletionClaimIsHeld(
   identities: readonly AccountDeletionIdentity[]
 ): Promise<boolean> {
   const secret = accountDeletionReservationKey();
+  if (!secret && process.env.NODE_ENV === "production") {
+    throw new Error("Missing account reservation key");
+  }
   return Boolean(
     secret &&
     (await hasAccountDeletionReservation(
@@ -128,9 +131,19 @@ export async function lockAccountDeletionIdentities(
 ): Promise<string[]> {
   const digests = [
     ...new Set(
-      identities.map((identity) =>
-        accountDeletionIdentityDigest(secret, identity)
-      )
+      identities.flatMap((identity) => {
+        const digest = accountDeletionIdentityDigest(secret, identity);
+        // The account uniqueness constraint is provider plus subject, independent of issuer.
+        return identity.kind === "provider" && identity.issuer
+          ? [
+              digest,
+              accountDeletionIdentityDigest(secret, {
+                ...identity,
+                issuer: "",
+              }),
+            ]
+          : [digest];
+      })
     ),
   ].toSorted();
   for (const digest of digests) {

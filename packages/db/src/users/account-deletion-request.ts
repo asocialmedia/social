@@ -10,6 +10,7 @@ import {
 } from "./account-deletion";
 import type { AccountDeletionIdentity } from "./account-deletion";
 import { redactAccountContent } from "./account-deletion-content";
+import { accountCredentialFingerprint } from "./account-resolution";
 
 const FRESH_SESSION_MS = 5 * 60 * 1000;
 
@@ -17,13 +18,19 @@ export async function accountDeletionOwnership(
   userId: string,
   orm: PrismaOrm = prisma.orm
 ) {
-  const [community, den] = await Promise.all([
-    orm.public.Communities.select("id").where({ ownerId: userId }).first(),
+  const [communities, den] = await Promise.all([
+    orm.public.Communities.select("id", "slug")
+      .where({ ownerId: userId })
+      .all(),
     orm.public.MessageConversations.select("id")
       .where({ _type: "DEN", ownerId: userId })
       .first(),
   ]);
-  return { ownsCommunity: Boolean(community), ownsDen: Boolean(den) };
+  return {
+    communities,
+    ownsCommunity: communities.length > 0,
+    ownsDen: Boolean(den),
+  };
 }
 
 export type AccountDeletionResult =
@@ -92,7 +99,50 @@ async function pendingIdentities(
   return identities;
 }
 
+async function transferCommunities(
+  tx: PrismaTransaction,
+  userId: string,
+  count: number,
+  successors: Record<string, string>
+) {
+  if (count !== Object.keys(successors).length) {
+    return false;
+  }
+  if (!count) {
+    return true;
+  }
+  const parameters = [userId, JSON.stringify(successors)];
+  const { rows } = await rawQuery<{ id: string }>(
+    `SELECT c.id FROM communities c JOIN community_members m ON m."communityId"=c.id
+ JOIN users u ON u.id=m."userId"
+ WHERE c."ownerId"=$1 AND m.role='MODERATOR' AND m.status='ACTIVE'
+ AND u.username=($2::jsonb ->> c.id) AND NOT u.banned AND u."accountDeletionAcceptedAt" IS NULL AND u.id<>$1
+ ORDER BY c.id FOR UPDATE OF c,m,u`,
+    parameters,
+    { id: "pg/text@1" },
+    tx
+  );
+  if (rows.length !== count) {
+    return false;
+  }
+  const updated = await rawExecute(
+    `WITH transferred AS (
+ UPDATE communities c SET "ownerId"=u.id FROM users u WHERE c."ownerId"=$1 AND u.username=($2::jsonb ->> c.id)
+ RETURNING c.id,c."ownerId")
+ UPDATE community_members m SET role='OWNER' FROM transferred t WHERE m."communityId"=t.id AND m."userId"=t."ownerId"`,
+    parameters,
+    tx
+  );
+  if (updated.affectedRows !== count) {
+    throw new Error("Ownership changed during deletion");
+  }
+  return true;
+}
+
 export async function requestAccountDeletion(input: {
+  successors?: Record<string, string>;
+  receiptDigest?: string;
+  fingerprint?: string;
   sessionId: string;
   userId: string;
   username: string;
@@ -134,6 +184,13 @@ export async function requestAccountDeletion(input: {
     if (!clock) {
       throw new Error("Could not read the database clock");
     }
+    if (
+      input.fingerprint &&
+      input.fingerprint !==
+        (await accountCredentialFingerprint(input.userId, transaction))
+    ) {
+      return { status: "reauthenticate" };
+    }
     const acceptedAt = clock.now;
     const purgeAt = accountDeletionDeadline(acceptedAt);
     const session = await transaction.orm.public.Sessions.select("createdAt")
@@ -173,7 +230,15 @@ export async function requestAccountDeletion(input: {
       return { status: "confirmation-mismatch" };
     }
     const ownership = await accountDeletionOwnership(user.id, transaction.orm);
-    if (ownership.ownsCommunity || ownership.ownsDen) {
+    if (
+      ownership.ownsDen ||
+      !(await transferCommunities(
+        transaction,
+        user.id,
+        ownership.communities.length,
+        input.successors ?? {}
+      ))
+    ) {
       return { status: "ownership-transfer-required" };
     }
 
@@ -186,6 +251,7 @@ export async function requestAccountDeletion(input: {
     await transaction.orm.public.AccountDeletionRequests.create({
       acceptedAt: toPrismaDateTime(acceptedAt),
       nextAttemptAt: toPrismaDateTime(acceptedAt),
+      receiptDigest: input.receiptDigest ?? null,
       purgeAt: toPrismaDateTime(purgeAt),
       userId: user.id,
     });

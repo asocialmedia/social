@@ -11,6 +11,7 @@ import {
   redactAccountComments,
   reserveAccountDeletionIdentities,
 } from "./account-deletion";
+import { processAccountDeletion } from "./account-deletion-purge";
 import { requestAccountDeletion } from "./account-deletion-request";
 import { resolveUsername } from "./username-aliases";
 
@@ -159,7 +160,13 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
   const postId = randomUUID();
   const username = userId;
   const email = `${userId}@example.org`;
-  const input = { userId, username, sessionId };
+  const communityId = randomUUID();
+  const input = {
+    userId,
+    username,
+    sessionId,
+    successors: { [communityId]: peer },
+  };
   try {
     await prisma.orm.public.Users.create({
       id: userId,
@@ -194,11 +201,19 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       userId: peer,
       content: "Keep",
     });
-    await prisma.orm.public.PostMedia.create({
+    const media = await prisma.orm.public.PostMedia.create({
       userId,
       postId,
       key: userId,
       url: "x",
+    });
+    const derivativeKey = `thumbnail-${  userId}`;
+    await prisma.orm.public.PostMediaDerivatives.create({
+      mediaId: media.id,
+      key: derivativeKey,
+      kind: "thumbnail",
+      mimeType: "image/jpeg",
+      pipelineVersion: "v1",
     });
     await prisma.orm.public.MessageConversations.create({ id: conversationId });
     await prisma.orm.public.MessageConversationMembers.createAll(
@@ -210,6 +225,20 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       ciphertext: "secret",
       iv: "iv",
     });
+    await prisma.orm.public.Sessions.where({ id: sessionId }).update({
+      impersonatedBy: peer,
+    });
+    const impersonated = await requestAccountDeletion(input);
+    expect(impersonated.status).toBe("reauthenticate");
+    await prisma.orm.public.Sessions.where({ id: sessionId }).update({
+      impersonatedBy: null,
+      createdAt: toPrismaDateTime(new Date(0)),
+    });
+    const stale = await requestAccountDeletion(input);
+    expect(stale.status).toBe("reauthenticate");
+    await prisma.orm.public.Sessions.where({ id: sessionId }).update({
+      createdAt: toPrismaDateTime(new Date()),
+    });
     const invalid = await requestAccountDeletion({
       ...input,
       sessionId: "wrong",
@@ -220,8 +249,42 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       username: "wrong",
     });
     expect(mismatch.status).toBe("confirmation-mismatch");
+    await prisma.orm.public.Communities.create({
+      id: communityId,
+      slug: communityId,
+      name: "Keep",
+      description: "Test",
+      ownerId: userId,
+    });
+    await prisma.orm.public.CommunityMembers.create({
+      userId: peer,
+      communityId,
+      role: "MODERATOR",
+    });
+    await prisma.orm.public.CommunityChatRooms.create({
+      name: "General",
+      slug: "general",
+      communityId,
+      channelType: "TEXT",
+      creatorId: userId,
+    });
+    const blocked = await requestAccountDeletion({ ...input, successors: {} });
+    expect(blocked.status).toBe("ownership-transfer-required");
+    await prisma.orm.public.PostMedia.create({
+      userId: peer,
+      key: peer,
+      url: "shared",
+    });
+    await prisma.orm.public.PostMedia.create({
+      userId,
+      key: peer,
+      url: "shared",
+    });
     const result = await requestAccountDeletion(input);
     expect(result.status).toBe("accepted");
+    expect(
+      await prisma.orm.public.Communities.where({ id: communityId }).first()
+    ).toMatchObject({ ownerId: peer });
     expect(await requestAccountDeletion(input)).toEqual(result);
     expect(await isActiveAccount(userId)).toBeFalse();
     expect(
@@ -234,9 +297,43 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       await prisma.orm.public.Messages.where({ conversationId }).first()
     ).toMatchObject({ ciphertext: "", iv: "" });
     expect(
-      await prisma.orm.public.AccountDeletionObjects.where({ userId }).first()
+      await prisma.orm.public.AccountDeletionObjects.where({
+        userId,
+        key: userId,
+      }).first()
     ).toMatchObject({ key: userId });
+    await expect(
+      processAccountDeletion(userId, () => Promise.reject(new Error("offline")))
+    ).rejects.toThrow();
+    const removed: string[] = [];
+    await processAccountDeletion(userId, ({ key }) => {
+      removed.push(key);
+      return Promise.resolve();
+    });
+    expect(removed.toSorted()).toEqual([userId, derivativeKey].toSorted());
+    expect(
+      await prisma.orm.public.Users.where({ id: userId }).first()
+    ).toMatchObject({ email: null });
+    await prisma.orm.public.AccountDeletionRequests.where({ userId }).update({
+      purgeAt: toPrismaDateTime(new Date(0)),
+    });
+    await processAccountDeletion(userId);
+    expect(
+      await prisma.orm.public.Users.where({ id: userId }).first()
+    ).toBeNull();
+    expect(
+      await prisma.orm.public.Comments.where({ postId }).first()
+    ).toMatchObject({ content: "Keep" });
+    expect(
+      await prisma.orm.public.CommunityChatRooms.where({ communityId }).first()
+    ).toMatchObject({ creatorId: peer });
   } finally {
+    await prisma.orm.public.Communities.where({
+      id: communityId,
+    }).deleteAndCount();
+    await prisma.orm.public.PostMedia.where((row) =>
+      row.userId.in([peer, userId])
+    ).deleteAndCount();
     await prisma.orm.public.AccountDeletionObjects.where({
       userId,
     }).deleteAndCount();

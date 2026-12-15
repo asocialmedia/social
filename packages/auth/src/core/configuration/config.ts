@@ -1,4 +1,5 @@
 import {
+  and,
   enforceAccountSessionLimit,
   fromPrismaDateTime,
   isReservedUsername,
@@ -719,20 +720,29 @@ export function createAuthConfig(config: AuthConfig = {}) {
             // downstream lookups reflect the connection immediately.
             try {
               if (account.providerId === "google") {
-                await prisma.orm.public.Users.where({
-                  id: account.userId,
-                }).update({ googleId: account.accountId });
+                await prisma.orm.public.Users.where((row) =>
+                  and(
+                    row.id.eq(account.userId),
+                    row.accountDeletionAcceptedAt.isNull()
+                  )
+                ).updateAndCount({ googleId: account.accountId });
               } else if (account.providerId === "reddit") {
-                await prisma.orm.public.Users.where({
-                  id: account.userId,
-                }).update({ redditId: account.accountId });
+                await prisma.orm.public.Users.where((row) =>
+                  and(
+                    row.id.eq(account.userId),
+                    row.accountDeletionAcceptedAt.isNull()
+                  )
+                ).updateAndCount({ redditId: account.accountId });
               } else if (
                 account.providerId === "credential" &&
                 account.password
               ) {
-                await prisma.orm.public.Users.where({
-                  id: account.userId,
-                }).update({ passwordHash: account.password });
+                await prisma.orm.public.Users.where((row) =>
+                  and(
+                    row.id.eq(account.userId),
+                    row.accountDeletionAcceptedAt.isNull()
+                  )
+                ).updateAndCount({ passwordHash: account.password });
               }
             } catch (error) {
               console.error(
@@ -805,9 +815,12 @@ export function createAuthConfig(config: AuthConfig = {}) {
                 typeof account.password === "string" &&
                 account.password.length > 0
               ) {
-                await prisma.orm.public.Users.where({
-                  id: account.userId,
-                }).update({ passwordHash: account.password });
+                await prisma.orm.public.Users.where((row) =>
+                  and(
+                    row.id.eq(account.userId),
+                    row.accountDeletionAcceptedAt.isNull()
+                  )
+                ).updateAndCount({ passwordHash: account.password });
               }
             } catch (error) {
               console.error(

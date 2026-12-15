@@ -18,6 +18,7 @@ import { blockedSendPeer } from "./blocks";
 function loadConversationRow(conversationId: string) {
   return prisma.orm.public.MessageConversations.select(
     "id",
+    "deletedPeerUntil",
     "pairKey",
     "_type",
     "name",
@@ -77,6 +78,9 @@ function mapConversationRow(row: ConversationRow) {
   const { _type, ...rest } = row;
   return {
     ...rest,
+    deletedPeerUntil: row.deletedPeerUntil
+      ? fromPrismaDateTime(row.deletedPeerUntil)
+      : null,
     createdAt: fromPrismaDateTime(row.createdAt),
     keys: row.messageConversationKeys.map((key) => ({
       ...key,
@@ -95,6 +99,9 @@ function mapConversationRow(row: ConversationRow) {
         mutedAt: member.mutedAt ? fromPrismaDateTime(member.mutedAt) : null,
         user: {
           ...mapUserData(member.user),
+          username: member.user.username.startsWith("~deleted-")
+            ? "~deleted"
+            : member.user.username,
           messageIdentity: member.user.messageIdentities,
         },
       };
@@ -192,7 +199,11 @@ export async function getConversationForUser(
   const conversation = conversationRow
     ? mapConversationRow(conversationRow)
     : null;
-  if (!conversation) {
+  if (
+    !conversation ||
+    (conversation.deletedPeerUntil &&
+      conversation.deletedPeerUntil.getTime() <= Date.now())
+  ) {
     return null;
   }
   if (!conversation.members.some((member) => member.userId === userId)) {
@@ -219,7 +230,10 @@ export async function getConversationForUser(
 // loaded it, and the payload is the conversation the write is about: a row that
 // changed underneath the read cannot be re-read away.
 export function hasLeftConversation(
-  conversation: { members?: { leftAt?: Date | null; userId: string }[] },
+  conversation: {
+    deletedPeerUntil?: Date | null;
+    members?: { leftAt?: Date | null; userId: string }[];
+  },
   userId: string
 ): boolean {
   // `members` optional and `leftAt` coalesced, because both are absent in the two
@@ -228,7 +242,9 @@ export function hasLeftConversation(
   // the safe direction: it can only ever offer the write, and the write's own row
   // check still refuses if the person really is out.
   const member = conversation.members?.find((row) => row.userId === userId);
-  return (member?.leftAt ?? null) !== null;
+  return (
+    Boolean(conversation.deletedPeerUntil) || (member?.leftAt ?? null) !== null
+  );
 }
 
 // The refusal a departed member gets for every write, in one place.

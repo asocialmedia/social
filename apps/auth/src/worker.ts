@@ -92,6 +92,7 @@ if (import.meta.main) {
     listRunnableMessageSearchBackfills,
     listRunnableMessageUnreadCounters,
     listRunnableMessageSearchOutbox,
+    sweepAccountDeletions,
     registerMaintenanceSchedulers,
     createBullConnection,
     MESSAGE_SEARCH_MAX_ATTEMPTS,
@@ -479,6 +480,9 @@ if (import.meta.main) {
               }
               case "expired-username-aliases": {
                 return processExpiredUsernameAliases(logger);
+              }
+              case "account-deletions": {
+                return sweepAccountDeletions();
               }
               case "inactive-users": {
                 return processInactiveUsersSweep(logger);

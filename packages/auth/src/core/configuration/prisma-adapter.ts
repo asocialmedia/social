@@ -662,9 +662,11 @@ function createCustomAdapter(context: AdapterContext): CustomAdapter {
       if (ids.length === 0) {
         return 0;
       }
-      return await modelCollection(context.orm, resolved)
-        .where((accessor) => dynamicField(accessor, "id").in(ids))
-        .updateAndCount(toPrismaData(update) as AuthRecord);
+      return await writeIdentity(context, resolved, update, (orm) =>
+        modelCollection(orm, resolved)
+          .where((accessor) => dynamicField(accessor, "id").in(ids))
+          .updateAndCount(toPrismaData(update) as AuthRecord)
+      );
     },
   };
 }

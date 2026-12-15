@@ -68,6 +68,9 @@ async function redactConversations(
     "wallpaperKey" = NULL, "wallpaperMediaId" = NULL WHERE "userId" = $1`);
   await run(`UPDATE message_conversation_members SET "unreadCount" = NULL
     WHERE "conversationId" IN (SELECT "conversationId" FROM messages WHERE "senderId" = $1)`);
+  await run(
+    `UPDATE message_incognito_sessions SET "startedByName" = 'Deleted account' WHERE "startedById" = $1`
+  );
   await run(`UPDATE message_incognito_sessions SET "endedAt" = COALESCE("endedAt", now()), "endedByName" = NULL
     WHERE "startedById" = $1 OR "endedById" = $1 OR "conversationId" IN
     (SELECT "conversationId" FROM message_conversation_members WHERE "userId" = $1)`);
@@ -157,6 +160,9 @@ export async function redactAccountContent(
   );
   await run(
     `DELETE FROM "_PostToTag" WHERE "A" IN (SELECT id FROM posts WHERE "userId" = $1)`
+  );
+  await run(
+    `DELETE FROM hn_story_shares WHERE "postId" IN (SELECT id FROM posts WHERE "userId"=$1)`
   );
   await run(`DELETE FROM posts p WHERE p."userId" = $1
     AND NOT EXISTS(SELECT 1 FROM comments WHERE "postId" = p.id)

@@ -767,12 +767,17 @@ export const adminRouter = router({
           }
 
           case "deleteUsers": {
-            // Soft delete by setting a deleted flag, or hard delete
-            // For now, we'll do a soft delete by setting role to null or similar
-            // In a real app, you might want to add a deletedAt field
             result = {
               count: await prisma.orm.public.Users.where((user) =>
-                user.id.in(userIds)
+                and(
+                  user.id.in(userIds),
+                  user.accountDeletionAcceptedAt.isNull(),
+                  user.communities.none(),
+                  user.communityChatRoomsCreated.none(),
+                  user.posts.none(),
+                  user.messageConversationMembers.none(),
+                  user.messageConversationsOwned.none()
+                )
               ).deleteAndCount(),
             };
             break;
@@ -1303,9 +1308,17 @@ export const adminRouter = router({
   removeUser: rateLimitedAdminProcedure
     .input(z.object({ userId: z.string() }))
     .mutation(async ({ input }) => {
-      const deleted = await prisma.orm.public.Users.where({
-        id: input.userId,
-      }).delete();
+      const deleted = await prisma.orm.public.Users.where((user) =>
+        and(
+          user.id.eq(input.userId),
+          user.accountDeletionAcceptedAt.isNull(),
+          user.communities.none(),
+          user.communityChatRoomsCreated.none(),
+          user.posts.none(),
+          user.messageConversationMembers.none(),
+          user.messageConversationsOwned.none()
+        )
+      ).deleteAndCount();
       if (!deleted) {
         throw new TRPCError({
           code: "NOT_FOUND",

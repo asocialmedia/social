@@ -5462,29 +5462,36 @@ function NormalMessageThread({
                 </div>
               ) : null}
 
-              <MessageComposer
-                outbox={outbox}
-                entrances={entrances}
-                accessEnded={accessEndedNotice.accessEnded}
-                conversation={detail}
-                editTarget={editTarget}
-                replyTarget={replyTarget}
-                onEditCancel={() => setEditTarget(null)}
-                onEditSave={handleEditSave}
-                onReplyCancel={() => setReplyTarget(null)}
-                // Typing is the reader acknowledging what is on screen, so the rule
-                // stops saying "new". Local only: it is not a claim that the history was
-                // read, and the server is not told anything by a keystroke.
-                onDraftInput={() => setUnreadDismissed(true)}
-                onSent={() => {
-                  scheduleRead();
-                  // The virtualizer already follows appends at the live tail.
-                  // An extra imperative scroll forces layout during the entrance.
-                  if (!pinnedRef.current) {
-                    jumpToBottom();
-                  }
-                }}
-              />
+              {peer?.username === "~deleted" ? (
+                <p className="text-muted-foreground p-4 text-center text-sm">
+                  This account was deleted. This chat is read-only for 30 days
+                  after deletion.
+                </p>
+              ) : (
+                <MessageComposer
+                  outbox={outbox}
+                  entrances={entrances}
+                  accessEnded={accessEndedNotice.accessEnded}
+                  conversation={detail}
+                  editTarget={editTarget}
+                  replyTarget={replyTarget}
+                  onEditCancel={() => setEditTarget(null)}
+                  onEditSave={handleEditSave}
+                  onReplyCancel={() => setReplyTarget(null)}
+                  // Typing is the reader acknowledging what is on screen, so the rule
+                  // stops saying "new". Local only: it is not a claim that the history was
+                  // read, and the server is not told anything by a keystroke.
+                  onDraftInput={() => setUnreadDismissed(true)}
+                  onSent={() => {
+                    scheduleRead();
+                    // The virtualizer already follows appends at the live tail.
+                    // An extra imperative scroll forces layout during the entrance.
+                    if (!pinnedRef.current) {
+                      jumpToBottom();
+                    }
+                  }}
+                />
+              )}
 
               {mediaViewerKey ? (
                 <ConversationMediaViewer

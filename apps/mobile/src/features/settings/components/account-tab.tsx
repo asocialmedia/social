@@ -10,7 +10,7 @@ import { useLocalSearchParams } from "expo-router";
 // can be set, and the new address is then confirmed separately. An account with
 // no address at all (a Reddit-only signup) skips straight to confirm-new. The
 // username, linked sign-in methods and the add-a-password card match web.
-import { AtSign, KeyRound, Mail } from "lucide-react-native";
+import { AtSign, KeyRound, Mail, Trash2 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { ScrollViewInstance } from "react-native";
@@ -36,6 +36,8 @@ import { useAppTheme } from "@/theme";
 
 import {
   changeUsername,
+  mutateSettings,
+  readSettings,
   parseUsernameChange,
   objectOf,
   textOf,
@@ -857,6 +859,9 @@ export function AccountTab({
           </SettingsCard>
         </SectionAnchor>
       )}
+      <SectionAnchor id="settings-delete-account" tab="account">
+        <DeleteAccount username={facts.username} />
+      </SectionAnchor>
       <Modal
         animationType="fade"
         onRequestClose={() => setProviderToConfirm(null)}
@@ -1094,3 +1099,161 @@ const styles = StyleSheet.create({
   section: { gap: 12 },
   stepHint: { fontFamily: "SofiaProMed", fontSize: 12 },
 });
+
+function DeleteAccount({ username }: { username: string }) {
+  const { signOut } = useSessionContext();
+  const { theme } = useAppTheme();
+  const [communities, setCommunities] = useState<
+    { id: string; slug: string }[]
+  >([]);
+  const [successors, setSuccessors] = useState<Record<string, string>>({});
+  const missingSuccessor = communities.some(
+    (space) => !successors[space.id]?.trim()
+  );
+  const [proof, setProof] = useState("");
+  const [name, setName] = useState("");
+  const [phrase, setPhrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const path = "/api/users/account-deletion";
+  function confirm() {
+    setBusy(true);
+    setError("");
+    return submit().finally(() => setBusy(false));
+  }
+  async function submit() {
+    try {
+      const options = {
+        apiBase: getApiBaseUrl(),
+        cookie: await authClient.getCookie(),
+      };
+      if (!proof) {
+        const data = await readSettings(path, options, objectOf);
+        const token = textOf(data?.proof);
+        if (token) {
+          setProof(token);
+          setSuccessors({});
+          setCommunities(
+            Array.isArray(data?.communities)
+              ? data.communities.flatMap((value: unknown) => {
+                  const row = objectOf(value);
+                  const id = textOf(row?.id);
+                  const slug = textOf(row?.slug);
+                  return id && slug ? [{ id, slug }] : [];
+                })
+              : []
+          );
+        } else {
+          setError(
+            "Sign out and sign back in within five minutes. Transfer ownership of any dens first."
+          );
+        }
+        return;
+      }
+      const result = await mutateSettings(
+        path,
+        "POST",
+        { username: name, successors, proof, phrase, acknowledged: true },
+        options,
+        "We couldn’t confirm deletion. Please try again."
+      );
+      if (
+        result.kind === "success" &&
+        objectOf(result.data)?.status === "accepted"
+      ) {
+        await signOut();
+      } else {
+        setError(
+          result.kind === "error" ? result.message : "Please sign in again."
+        );
+      }
+    } catch {
+      setError("Check your connection and try again.");
+    }
+  }
+  return (
+    <SettingsCard style={styles.cardSection}>
+      <SettingsCardHeading
+        title="Delete account"
+        icon={Trash2}
+        description="Permanent and irreversible. Requires a sign-in within the last five minutes."
+      />
+      {proof ? (
+        <View style={{ gap: 12 }}>
+          <Text style={[styles.note, { color: theme.dividerText }]}>
+            You’ll be signed out everywhere. Your posts and profile disappear.
+            Anonymous placeholders keep replies intact. Your messages are erased
+            and others see read-only chats with “Deleted account” for 30 days.
+          </Text>
+          <Text style={[styles.note, { color: theme.dividerText }]}>
+            Your username, email and connected sign-ins are reserved for 30
+            days. Uploads and account records are scheduled for removal within
+            that time. Connected services keep their own accounts. You cannot
+            undo deletion.
+          </Text>
+          {communities.map((space) => (
+            <SettingsInput
+              key={space.id}
+              label={`Transfer a/${space.slug} to this moderator (username)`}
+              value={successors[space.id] ?? ""}
+              onChangeText={(value) =>
+                setSuccessors((previous) => ({
+                  ...previous,
+                  [space.id]: value,
+                }))
+              }
+            />
+          ))}
+          <SettingsInput
+            label={`Enter your username (${username})`}
+            value={name}
+            onChangeText={setName}
+          />
+          <SettingsInput
+            label="Type DELETE MY ACCOUNT"
+            value={phrase}
+            onChangeText={setPhrase}
+            autoCapitalize="characters"
+          />
+          <SettingsButton
+            label="Cancel"
+            tone="gray"
+            disabled={busy}
+            onPress={() => {
+              setProof("");
+              setName("");
+              setPhrase("");
+              setError("");
+            }}
+          />
+          <SettingsButton
+            label="I understand. Permanently delete account"
+            tone="danger"
+            loading={busy}
+            disabled={
+              missingSuccessor ||
+              name !== username ||
+              phrase !== "DELETE MY ACCOUNT"
+            }
+            onPress={confirm}
+          />
+        </View>
+      ) : (
+        <SettingsButton
+          tone="danger"
+          label="Review account deletion"
+          loading={busy}
+          onPress={confirm}
+        />
+      )}
+      {error ? (
+        <Text
+          accessibilityRole="alert"
+          style={[styles.note, { color: theme.dividerText }]}
+        >
+          {error}
+        </Text>
+      ) : null}
+    </SettingsCard>
+  );
+}

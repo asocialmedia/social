@@ -54,10 +54,10 @@ export async function findReadableThreadAnchor(
   }
   const post = await prisma.orm.public.Posts.where({ id: anchor.id })
     .select("content", "semanticTags", "explicitContent", "moderated")
-    .include("user", (user) => user.select("banned"))
+    .include("user", (user) => user.select("banned", "id"))
     .first();
   return post &&
-    !post.user?.banned &&
+    (!post.user?.banned || post.user.id === "sys-deleted") &&
     postContentReadable(post, await explicitContentEnabled(viewerId))
     ? anchor
     : null;

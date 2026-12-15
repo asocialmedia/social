@@ -1700,7 +1700,7 @@ function NormalMessageThreadScreen({
           ) : null}
         </View>
         {transcript.snapshot.peerTyping ? <TypingDots /> : null}
-        {hasLeft ? (
+        {hasLeft || peer?.username === "~deleted" ? (
           <View style={{ padding: 16 }}>
             <Text
               style={{
@@ -1709,7 +1709,9 @@ function NormalMessageThreadScreen({
                 textAlign: "center",
               }}
             >
-              You left this den. Your history remains available.
+              {peer?.username === "~deleted"
+                ? "This account was deleted. This chat is read-only for 30 days after deletion."
+                : "You left this den. Your history remains available."}
             </Text>
           </View>
         ) : (

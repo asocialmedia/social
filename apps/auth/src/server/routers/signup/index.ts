@@ -734,7 +734,15 @@ export const signupRouter = router({
         // by a real account. Treat them like an existing username so the signup
         // fails with the same "already exists" message instead of revealing the
         // reservation.
-        if (isReservedUsername(input.username)) {
+        if (
+          isReservedUsername(input.username) ||
+          (await prisma.transaction((tx) =>
+            accountDeletionClaimIsHeld(tx, [
+              { kind: "username", value: input.username },
+              { kind: "email", value: input.email },
+            ])
+          ))
+        ) {
           return userExistsResponse();
         }
 
