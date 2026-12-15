@@ -513,3 +513,66 @@ test("Den previews and unread fallback stay inside rejoined membership stints", 
   expect(currentView?.lastMessage?.id).toBe(rejoined.id);
   expect(currentView?.unreadCount).toBe(2);
 });
+
+test("a deleted peer remains readable without private credentials until the DM deadline", async () => {
+  const response = await postDm(peer);
+  const { conversation } = await response.json();
+  const conversationId = conversation.id;
+  const sessionId = crypto.randomUUID();
+  await tables.Sessions.create({
+    id: sessionId,
+    userId: peer,
+    token: crypto.randomUUID(),
+    createdAt: toPrismaDateTime(new Date()),
+    expiresAt: toPrismaDateTime(new Date(Date.now() + 600_000)),
+  });
+  await tables.Messages.create({
+    conversationId,
+    senderId: peer,
+    ciphertext: "remove",
+    iv: "iv",
+  });
+  try {
+    const deletion = await databaseExports.requestAccountDeletion({
+      sessionId,
+      userId: peer,
+      username: peer,
+    });
+    expect(deletion.status).toBe("accepted");
+    const listed = await read();
+    const body = await listed.json();
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0].conversation.members).toContainEqual(
+      expect.objectContaining({
+        user: expect.objectContaining({
+          displayName: "Deleted account",
+          username: "~deleted",
+        }),
+      })
+    );
+    expect(
+      await tables.MessageIdentities.where({ userId: peer }).first()
+    ).toMatchObject({
+      publicKey: `public-key:${peer}`,
+      encryptedPrivateKey: "",
+    });
+    const { getConversationForUser, hasLeftConversation } =
+      await import("@/lib/messages/server");
+    const detail = await getConversationForUser(conversationId, account);
+    if (!detail) {
+      throw new Error("Missing retained chat");
+    }
+    expect(hasLeftConversation(detail, account)).toBeTrue();
+    expect(JSON.stringify(detail)).not.toContain("~deleted-");
+    await tables.MessageConversations.where({ id: conversationId }).update({
+      deletedPeerUntil: toPrismaDateTime(new Date(0)),
+    });
+    expect(await getConversationForUser(conversationId, account)).toBeNull();
+    const hidden = await read();
+    expect(await hidden.json()).toMatchObject({ items: [] });
+  } finally {
+    await tables.AccountDeletionRequests.where({
+      userId: peer,
+    }).deleteAndCount();
+  }
+});

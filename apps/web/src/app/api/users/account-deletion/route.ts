@@ -59,6 +59,12 @@ export async function GET() {
     return error(reauthenticate, 401);
   }
   const userId = session.user.id;
+  if (session.user.role === "admin") {
+    return error(
+      "Transfer the administrator role before deleting your account.",
+      409
+    );
+  }
   const ownership = await accountDeletionOwnership(userId);
   if (ownership.ownsDen) {
     return error(transfer, 409);
@@ -155,6 +161,12 @@ export async function POST(request: Request) {
         userCache.invalidateAllUserCaches(userId),
       ]);
       return Response.json(result);
+    }
+    case "admin-required": {
+      return error(
+        "Transfer the administrator role before deleting your account.",
+        409
+      );
     }
     case "reauthenticate": {
       return error(reauthenticate, 403);

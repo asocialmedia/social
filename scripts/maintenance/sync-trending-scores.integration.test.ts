@@ -26,6 +26,9 @@ const [author, reader, other] = userIds;
 
 afterAll(async () => {
   try {
+    await tables.Posts.where((post) =>
+      post.userId.in(userIds)
+    ).deleteAndCount();
     await tables.Users.where((user) => user.id.in(userIds)).deleteAndCount();
   } finally {
     await closePrisma();

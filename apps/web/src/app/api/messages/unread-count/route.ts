@@ -66,6 +66,7 @@ export async function GET() {
           // the read route refuses them, so counting it would be a badge they can
           // never spend. Same reasoning as the mute on the next line.
           member.leftAt.isNull(),
+          member.conversation.some((chat) => chat.deletedPeerUntil.isNull()),
           member.mutedAt.isNull()
         )
       )

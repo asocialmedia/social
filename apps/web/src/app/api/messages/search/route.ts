@@ -80,6 +80,7 @@ export async function GET(request: Request) {
     prisma.orm.public.Users.select(...baseSelect)
       .where((candidate) =>
         and(
+          candidate.accountDeletionAcceptedAt.isNull(),
           candidate.id.notIn([SYSTEM_MODERATION_USER_ID, user.id]),
           // The viewer is never a candidate in their own picker.
           ...(context === "message"

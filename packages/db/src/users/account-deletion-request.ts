@@ -37,6 +37,7 @@ export type AccountDeletionResult =
   | { status: "accepted"; acceptedAt: Date; purgeAt: Date }
   | {
       status:
+        | "admin-required"
         | "unavailable"
         | "reauthenticate"
         | "confirmation-mismatch"
@@ -217,6 +218,7 @@ export async function requestAccountDeletion(input: {
       "githubId",
       "googleId",
       "id",
+      "role",
       "redditId",
       "twitterId",
       "username"
@@ -225,6 +227,9 @@ export async function requestAccountDeletion(input: {
       .first();
     if (!user || user.accountDeletionAcceptedAt) {
       return { status: "unavailable" };
+    }
+    if (user.role === "admin") {
+      return { status: "admin-required" };
     }
     if (user.username !== input.username.trim()) {
       return { status: "confirmation-mismatch" };

@@ -77,6 +77,10 @@ async function redactConversations(
   await run(`DELETE FROM message_incognito_messages WHERE "senderId" = $1`);
   await run(`DELETE FROM message_media_links WHERE "messageId" IN
     (SELECT id FROM messages WHERE "senderId" = $1)`);
+  await run(`DELETE FROM message_reaction_counts c USING message_reactions r WHERE r."userId"=$1 AND c.count=1 AND c.emoji=r.emoji AND
+    (c."messageId"=r."messageId" OR c."incognitoMessageId"=r."incognitoMessageId")`);
+  await run(`UPDATE message_reaction_counts c SET count=c.count-1 FROM message_reactions r WHERE r."userId"=$1 AND c.count>1 AND c.emoji=r.emoji AND
+    (c."messageId"=r."messageId" OR c."incognitoMessageId"=r."incognitoMessageId")`);
   await run(`DELETE FROM message_reactions WHERE "userId" = $1 OR "messageId" IN
     (SELECT id FROM messages WHERE "senderId" = $1)`);
   await run(`DELETE FROM message_reaction_counts WHERE "messageId" IN
@@ -124,7 +128,10 @@ async function redactConversations(
     `UPDATE message_conversation_membership_events SET "targetName" = 'Deleted account' WHERE "targetUserId" = $1`
   );
   await run(`DELETE FROM message_conversation_keys WHERE "ownerUserId" = $1`);
-  await run(`DELETE FROM message_identities WHERE "userId" = $1`);
+  // Keep the public key through the DM window so peers can unwrap their own history.
+  await run(
+    `UPDATE message_identities SET "encryptedPrivateKey"='',"masterKeyHash"=NULL,salt='' WHERE "userId" = $1`
+  );
   await run(`DELETE FROM message_search_epoch_readability WHERE "userId" = $1`);
   await run(`DELETE FROM message_search_account_state WHERE "userId" = $1`);
 }
@@ -150,8 +157,23 @@ export async function redactAccountContent(
   );
   await run(`UPDATE community_chat_rooms r SET "creatorId" = c."ownerId" FROM communities c
     WHERE r."communityId" = c.id AND r."creatorId" = $1`);
-  await run(`UPDATE community_chat_messages SET "senderId" = $2, payload = '{}', "clientId" = NULL,
-    "deletedAt" = COALESCE("deletedAt", now()), revision = revision + 1 WHERE "senderId" = $1`);
+  await run(`WITH targets AS (
+    SELECT id,"roomId",row_number() OVER (PARTITION BY "roomId" ORDER BY id) AS offset_no
+    FROM community_chat_messages WHERE "senderId"=$1
+  ), rooms AS (
+    UPDATE community_chat_rooms r SET "changeSequence"=r."changeSequence"+counts.n
+    FROM (SELECT "roomId",count(*) AS n FROM targets GROUP BY "roomId") counts
+    WHERE r.id=counts."roomId" RETURNING r.id,r."changeSequence"
+  ), redacted AS (
+    UPDATE community_chat_messages m SET "senderId"=$2,payload='{}',"clientId"=NULL,
+      "deletedAt"=COALESCE(m."deletedAt",now()),revision=m.revision+1,"changeSequence"=r."changeSequence"-t.offset_no+1
+    FROM targets t JOIN rooms r ON r.id=t."roomId" WHERE m.id=t.id
+    RETURNING m.id,m."roomId",m."changeSequence"
+  ) INSERT INTO community_chat_outbox (id,"roomId",sequence,kind,"messageId",payload)
+  SELECT gen_random_uuid()::text,"roomId","changeSequence",'message.deleted',id,jsonb_build_object('messageId',id) FROM redacted`);
+  await run(
+    `UPDATE community_chat_outbox SET payload=NULL WHERE strpos(payload::text,$1)>0`
+  );
   await run(`UPDATE communities SET "activeMemberCount" = GREATEST(0, "activeMemberCount" - 1)
     WHERE id IN (SELECT "communityId" FROM community_members WHERE "userId" = $1 AND status = 'ACTIVE')`);
   await run(`DELETE FROM community_members WHERE "userId" = $1`);

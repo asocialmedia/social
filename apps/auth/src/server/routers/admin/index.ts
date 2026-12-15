@@ -772,6 +772,7 @@ export const adminRouter = router({
                 and(
                   user.id.in(userIds),
                   user.accountDeletionAcceptedAt.isNull(),
+                  user.role.neq("admin"),
                   user.communities.none(),
                   user.communityChatRoomsCreated.none(),
                   user.posts.none(),
@@ -1312,6 +1313,7 @@ export const adminRouter = router({
         and(
           user.id.eq(input.userId),
           user.accountDeletionAcceptedAt.isNull(),
+          user.role.neq("admin"),
           user.communities.none(),
           user.communityChatRoomsCreated.none(),
           user.posts.none(),

@@ -431,6 +431,7 @@ export async function processInactiveUsersSweep(
           and(
             user.createdAt.lt(toPrismaDateTime(thirtyDaysAgo)),
             user.accountDeletionAcceptedAt.isNull(),
+            user.role.neq("admin"),
             user.accounts.none((account) =>
               account.providerId.neq("credential")
             ),

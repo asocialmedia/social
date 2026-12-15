@@ -8,6 +8,12 @@ export function disposableUsers(description: string) {
   return {
     async clean() {
       if (ids.size > 0) {
+        await prisma.orm.public.Posts.where((row) =>
+          row.userId.in([...ids])
+        ).deleteAndCount();
+        await prisma.orm.public.Comments.where((row) =>
+          row.userId.in([...ids])
+        ).deleteAndCount();
         await prisma.orm.public.Users.where((user) =>
           user.id.in([...ids])
         ).deleteAndCount();

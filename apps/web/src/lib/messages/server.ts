@@ -75,18 +75,23 @@ type ConversationRow = NonNullable<
 // should have to know that, so the raw name is destructured away rather than
 // shipped alongside the friendly one.
 function mapConversationRow(row: ConversationRow) {
-  const { _type, ...rest } = row;
+  const {
+    _type,
+    messageConversationMembers,
+    messageConversationKeys,
+    ...rest
+  } = row;
   return {
     ...rest,
     deletedPeerUntil: row.deletedPeerUntil
       ? fromPrismaDateTime(row.deletedPeerUntil)
       : null,
     createdAt: fromPrismaDateTime(row.createdAt),
-    keys: row.messageConversationKeys.map((key) => ({
+    keys: messageConversationKeys.map((key) => ({
       ...key,
       createdAt: fromPrismaDateTime(key.createdAt),
     })),
-    members: row.messageConversationMembers.map((member) => {
+    members: messageConversationMembers.map((member) => {
       if (!member.user) {
         throw new Error("Conversation member has no user");
       }
@@ -163,7 +168,8 @@ export async function isConversationMember(
       and(
         candidate.conversationId.eq(conversationId),
         candidate.userId.eq(userId),
-        candidate.leftAt.isNull()
+        candidate.leftAt.isNull(),
+        candidate.conversation.some((chat) => chat.deletedPeerUntil.isNull())
       )
     )
     .first();
@@ -283,7 +289,12 @@ export async function areBlocked(a: string, b: string): Promise<boolean> {
 export async function hasMessageIdentity(userId: string): Promise<boolean> {
   return (
     (await prisma.orm.public.MessageIdentities.select("userId")
-      .where({ userId })
+      .where((row) =>
+        and(
+          row.userId.eq(userId),
+          row.user.some((user) => user.accountDeletionAcceptedAt.isNull())
+        )
+      )
       .first()) !== null
   );
 }

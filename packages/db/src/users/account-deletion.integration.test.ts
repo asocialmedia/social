@@ -207,7 +207,7 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       key: userId,
       url: "x",
     });
-    const derivativeKey = `thumbnail-${  userId}`;
+    const derivativeKey = `thumbnail-${userId}`;
     await prisma.orm.public.PostMediaDerivatives.create({
       mediaId: media.id,
       key: derivativeKey,
@@ -261,12 +261,19 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       communityId,
       role: "MODERATOR",
     });
-    await prisma.orm.public.CommunityChatRooms.create({
+    const room = await prisma.orm.public.CommunityChatRooms.create({
       name: "General",
       slug: "general",
       communityId,
       channelType: "TEXT",
       creatorId: userId,
+    });
+    await prisma.orm.public.CommunityChatMessages.create({
+      roomId: room.id,
+      sequence: 1n,
+      changeSequence: 1n,
+      senderId: userId,
+      payload: { text: "erase" },
     });
     const blocked = await requestAccountDeletion({ ...input, successors: {} });
     expect(blocked.status).toBe("ownership-transfer-required");
@@ -282,6 +289,16 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
     });
     const result = await requestAccountDeletion(input);
     expect(result.status).toBe("accepted");
+    expect(
+      await prisma.orm.public.CommunityChatOutbox.where({
+        roomId: room.id,
+      }).first()
+    ).toMatchObject({ kind: "message.deleted" });
+    expect(
+      await prisma.orm.public.CommunityChatMessages.where({
+        roomId: room.id,
+      }).first()
+    ).toMatchObject({ senderId: "sys-deleted", payload: {} });
     expect(
       await prisma.orm.public.Communities.where({ id: communityId }).first()
     ).toMatchObject({ ownerId: peer });

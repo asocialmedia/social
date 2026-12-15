@@ -125,7 +125,7 @@ export async function DELETE(
     // "departed" would refuse edits on ordinary DMs.
     (member) => member.userId === user.id && !member.leftAt
   );
-  if (!callerIsMember) {
+  if (!callerIsMember || message.conversation.deletedPeerUntil) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -237,7 +237,7 @@ export async function PATCH(
     // "departed" would refuse edits on ordinary DMs.
     (member) => member.userId === user.id && !member.leftAt
   );
-  if (!callerIsMember) {
+  if (!callerIsMember || message.conversation.deletedPeerUntil) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
