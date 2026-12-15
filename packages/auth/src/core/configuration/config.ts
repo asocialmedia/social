@@ -888,6 +888,7 @@ export function createAuthConfig(config: AuthConfig = {}) {
           },
           before: async (session, context) => {
             const user = await prisma.orm.public.Users.select(
+              "accountDeletionAcceptedAt",
               "banExpires",
               "banReason",
               "banned"
@@ -895,7 +896,11 @@ export function createAuthConfig(config: AuthConfig = {}) {
               .where({ id: session.userId })
               .first();
 
-            if (user?.banned) {
+            if (!user || user.accountDeletionAcceptedAt) {
+              return false;
+            }
+
+            if (user.banned) {
               const now = new Date();
               const banExpires = user.banExpires
                 ? fromPrismaDateTime(user.banExpires)

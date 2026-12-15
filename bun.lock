@@ -37,7 +37,7 @@
     },
     "apps/auth": {
       "name": "@asm/auth-app",
-      "version": "1.2.47",
+      "version": "1.2.48",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -115,7 +115,7 @@
     },
     "apps/mobile": {
       "name": "@asocialmedia/mobile",
-      "version": "0.3.33",
+      "version": "0.3.34",
       "dependencies": {
         "@asm/auth": "workspace:*",
         "@asm/db": "workspace:*",
@@ -209,7 +209,7 @@
     },
     "apps/protocols": {
       "name": "@asm/protocols-app",
-      "version": "0.2.11",
+      "version": "0.2.12",
       "dependencies": {
         "@asm/logger": "workspace:*",
         "@asm/protocols": "workspace:*",
@@ -231,7 +231,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.10.65",
+      "version": "1.10.66",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -339,7 +339,7 @@
     },
     "packages/auth": {
       "name": "@asm/auth",
-      "version": "1.2.46",
+      "version": "1.2.47",
       "dependencies": {
         "@asm/db": "workspace:*",
         "@asm/logger": "workspace:*",
@@ -376,7 +376,7 @@
     },
     "packages/db": {
       "name": "@asm/db",
-      "version": "1.3.46",
+      "version": "1.3.47",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/logger": "workspace:*",
@@ -478,7 +478,7 @@
     },
     "packages/notifications": {
       "name": "@asm/notifications",
-      "version": "1.0.15",
+      "version": "1.0.16",
       "dependencies": {
         "jose": "^6.3.1",
         "web-push": "^4.0.0",
@@ -493,7 +493,7 @@
     },
     "packages/protocols": {
       "name": "@asm/protocols",
-      "version": "0.2.11",
+      "version": "0.2.12",
       "dependencies": {
         "@atproto/lex": "0.3.14",
         "@atproto/syntax": "^0.8.0",

@@ -368,6 +368,9 @@ export async function externalComments(
   const rows = await query.all();
   const items = rows.slice(0, 30).map((row) => ({
     ...row,
+    ...(row.userId === null
+      ? { accountDeleted: true, content: "", deleted: true, user: null }
+      : {}),
     createdAt: fromPrismaDateTime(row.createdAt).toISOString(),
   }));
   const last = items.at(-1);

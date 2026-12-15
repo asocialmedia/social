@@ -85,7 +85,7 @@ export default function CommentItem({
   const isBluesky =
     commentWithExtras.source === "bluesky" ||
     comment.id.startsWith("at://") ||
-    (Boolean(comment.user?.id) && comment.user.id.startsWith("did:"));
+    Boolean(comment.user?.id.startsWith("did:"));
   const commentUser = comment.user;
   const username = commentUser?.username ?? "unknown";
   const displayName = commentUser?.displayName || username;
@@ -250,7 +250,7 @@ export default function CommentItem({
             <div className="flex min-w-0 items-center gap-2 text-sm">
               {isDeleted || !commentUser ? (
                 <span className="text-muted-foreground text-xs font-medium">
-                  [deleted]
+                  {comment.accountDeleted ? "Deleted user" : "[deleted]"}
                 </span>
               ) : (
                 <>
@@ -303,7 +303,9 @@ export default function CommentItem({
 
             {isDeleted ? (
               <p className="text-muted-foreground text-[15px] italic">
-                This comment has been deleted.
+                {comment.accountDeleted
+                  ? "This account was deleted."
+                  : "This comment has been deleted."}
               </p>
             ) : (
               <>

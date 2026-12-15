@@ -282,6 +282,7 @@ export async function submitBookmark(
 }
 
 export interface FeedComment {
+  accountDeleted?: boolean;
   _count?: { votes?: number };
   attachments?: {
     id: string;

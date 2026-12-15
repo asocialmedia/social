@@ -27,7 +27,7 @@ export async function findVisibleCommentPost(
   const comment = await prisma.orm.public.Comments.select("postId", "userId")
     .where({ id: commentId })
     .first();
-  if (!comment) {
+  if (!comment?.userId) {
     return null;
   }
   const post = await prisma.orm.public.Posts.select("id")

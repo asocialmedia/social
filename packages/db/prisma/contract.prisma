@@ -111,13 +111,13 @@ namespace public {
 
   model ExternalComments {
     id String @id @onCreate(uuid())
-    userId String
+    userId String?
     externalPostId String
     requestId String
     content String
     deleted Boolean @default(false)
     createdAt TimestampTemporal(3) @default(now())
-    user Users @relation(fields: [userId], references: [id], onDelete: Cascade)
+    user Users? @relation(fields: [userId], references: [id], onDelete: Restrict)
     externalPost ExternalPosts @relation(fields: [externalPostId], references: [id], onDelete: Cascade)
 
     @@unique([userId, requestId])
@@ -189,7 +189,7 @@ namespace public {
   model Comments {
     id               String          @id(map: "comments_pkey") @onCreate(uuid())
     content          String
-    userId           String
+    userId           String?
     postId           String
     parentId         String?
     rootId           String?
@@ -208,7 +208,7 @@ namespace public {
     post             Posts           @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "comments_postId_fkey", index: false)
     root             Comments?       @relation(name: "comments_rootId_fkey", fields: [rootId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "comments_rootId_fkey", index: false)
     commentsComments Comments[]      @relation(name: "comments_rootId_fkey")
-    user             Users           @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "comments_userId_fkey", index: false)
+    user             Users?          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "comments_userId_fkey", index: false)
 
     @@index([postId, createdAt], map: "comments_postId_createdAt_idx")
     @@index([postId, parentId], map: "comments_postId_parentId_idx")
@@ -217,6 +217,7 @@ namespace public {
   }
 
   model MessageConversations {
+    deletedPeerUntil                    TimestampTemporal(3)?
     id                                  String                                @id(map: "message_conversations_pkey") @onCreate(uuid())
     retentionSeconds                    Int                                   @default(0)
     retentionVersion                    Int                                   @default(0)
@@ -359,13 +360,27 @@ namespace public {
   }
 
   model AccountDeletionRequests {
+    receiptDigest String? @unique
+    nextAttemptAt TimestampTemporal(3) @default(now())
+    objects AccountDeletionObjects[]
     userId      String               @id
     acceptedAt  TimestampTemporal(3)
     purgeAt     TimestampTemporal(3)
     requestedUser Users              @relation(fields: [userId], references: [id], onDelete: Restrict)
 
     @@index([purgeAt, userId])
+    @@index([nextAttemptAt, userId])
     @@map("account_deletion_requests")
+  }
+
+  model AccountDeletionObjects {
+    userId String
+    key String
+    mediaId String?
+    request AccountDeletionRequests @relation(fields: [userId], references: [userId], onDelete: Restrict)
+
+    @@id([userId, key])
+    @@map("account_deletion_objects")
   }
 
   model AccountDeletionReservations {

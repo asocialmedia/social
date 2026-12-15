@@ -10,6 +10,7 @@ import { debugLog } from "@asm/config/debug";
 import {
   and,
   fromPrismaDateTime,
+  accountDeletionClaimIsHeld,
   isReservedUsername,
   prisma,
   stateRedis as redis,
@@ -52,6 +53,34 @@ async function withSignupSpan<T>(
     span.end();
     throw error;
   }
+}
+
+async function createSignupUser(data: {
+  displayName: string;
+  email: string;
+  passwordHash: string;
+  username: string;
+}) {
+  return await prisma.transaction(async (transaction) => {
+    if (
+      await accountDeletionClaimIsHeld(transaction, [
+        { kind: "email", value: data.email },
+        { kind: "username", value: data.username },
+      ])
+    ) {
+      return null;
+    }
+    return await transaction.orm.public.Users.select("id").create({
+      displayName: data.displayName,
+      displayUsername: data.username,
+      email: data.email,
+      emailVerified: true,
+      emailVerifiedAt: toPrismaDateTime(new Date()),
+      passwordHash: data.passwordHash,
+      role: "user",
+      username: data.username,
+    });
+  });
 }
 
 const PENDING_PREFIX = "pending-signup:";
@@ -925,16 +954,10 @@ export const signupRouter = router({
             return { error: "user-exists", success: false } as const;
           }
 
-          const user = await prisma.orm.public.Users.select("id").create({
-            displayName: pendingData.displayName,
-            displayUsername: pendingData.username,
-            email: pendingData.email,
-            emailVerified: true,
-            emailVerifiedAt: toPrismaDateTime(new Date()),
-            passwordHash: pendingData.passwordHash,
-            role: "user",
-            username: pendingData.username,
-          });
+          const user = await createSignupUser(pendingData);
+          if (!user) {
+            return { error: "user-exists", success: false } as const;
+          }
           debugLog.api("pendingSignupVerify:user-created", { userId: user.id });
 
           try {
@@ -1041,16 +1064,10 @@ export const signupRouter = router({
         return { error: "user-exists", success: false } as const;
       }
 
-      const user = await prisma.orm.public.Users.select("id").create({
-        displayName: data.displayName,
-        displayUsername: data.username,
-        email: data.email,
-        emailVerified: true,
-        emailVerifiedAt: toPrismaDateTime(new Date()),
-        passwordHash: data.passwordHash,
-        role: "user",
-        username: data.username,
-      });
+      const user = await createSignupUser(data);
+      if (!user) {
+        return { error: "user-exists", success: false } as const;
+      }
       debugLog.api("pendingSignupVerify:user-created", { userId: user.id });
 
       try {

@@ -363,6 +363,9 @@ async function computeSocialProofWeights(
     );
   }
   for (const comment of comments) {
+    if (!comment.userId) {
+      continue;
+    }
     addContribution(
       comment.postId,
       comment.userId,

@@ -40,6 +40,7 @@ export const externalMutationSchema = z.discriminatedUnion("action", [
 export type ExternalMutation = z.infer<typeof externalMutationSchema>;
 
 export const externalCommentSchema = z.object({
+  accountDeleted: z.boolean().optional(),
   content: z.string(),
   createdAt: z.string(),
   deleted: z.boolean(),

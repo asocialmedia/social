@@ -1,8 +1,15 @@
-import type { PrismaClient, PrismaOrm } from "@asm/db";
+import type {
+  AccountDeletionIdentity,
+  PrismaClient,
+  PrismaOrm,
+  PrismaTransaction,
+} from "@asm/db";
 import {
+  accountDeletionClaimIsHeld,
   and,
   exactInsensitivePattern,
   fromPrismaDateTime,
+  lockActiveAccount,
   prisma,
   toPrismaDateTime,
 } from "@asm/db";
@@ -16,6 +23,7 @@ import type {
   JoinConfig,
 } from "better-auth/adapters";
 import { createAdapterFactory } from "better-auth/adapters";
+import { APIError } from "better-auth/api";
 
 type AuthModel =
   | "account"
@@ -70,6 +78,7 @@ interface DynamicCollection {
 
 interface AdapterContext {
   orm: PrismaOrm;
+  scope?: PrismaTransaction;
   transaction: PrismaClient["transaction"];
 }
 
@@ -109,7 +118,9 @@ function modelCollection(orm: PrismaOrm, model: AuthModel): DynamicCollection {
       return orm.public.Sessions as unknown as DynamicCollection;
     }
     case "user": {
-      return orm.public.Users as unknown as DynamicCollection;
+      return orm.public.Users.where((user) =>
+        user.accountDeletionAcceptedAt.isNull()
+      ) as unknown as DynamicCollection;
     }
     case "verification": {
       return orm.public.Verification as unknown as DynamicCollection;
@@ -308,24 +319,35 @@ function includeJoin(
   );
   if (model === "session" && accountJoin) {
     query = query.include("user", (user) =>
-      user.include("accounts", (accounts) => {
-        if (accountJoin[1].limit === undefined) {
-          return accounts;
-        }
-        return accounts.limit(accountJoin[1].limit);
-      })
+      user
+        .where((row) => dynamicField(row, "accountDeletionAcceptedAt").isNull())
+        .include("accounts", (accounts) => {
+          if (accountJoin[1].limit === undefined) {
+            return accounts;
+          }
+          return accounts.limit(accountJoin[1].limit);
+        })
     );
   }
   for (const [joinedModel, config] of entries) {
-    if (model === "session" && joinedModel === "account") {
+    if (
+      model === "session" &&
+      (joinedModel === "account" || (accountJoin && joinedModel === "user"))
+    ) {
       continue;
     }
     const relation = relationName(model, joinedModel);
     query = query.include(relation, (related) => {
+      const scoped =
+        joinedModel === "user"
+          ? related.where((row) =>
+              dynamicField(row, "accountDeletionAcceptedAt").isNull()
+            )
+          : related;
       const limited =
         config.relation === "one-to-many" && config.limit !== undefined
-          ? related.limit(config.limit)
-          : related;
+          ? scoped.limit(config.limit)
+          : scoped;
       return limited;
     });
   }
@@ -415,6 +437,61 @@ async function matchingIds(
   return rows.map((row) => String(row.id));
 }
 
+async function writeIdentity<T>(
+  context: AdapterContext,
+  model: AuthModel,
+  data: AuthRecord,
+  write: (orm: PrismaOrm) => Promise<T>,
+  existingUserId?: string
+): Promise<T> {
+  const identities: AccountDeletionIdentity[] = [];
+  if (model === "user") {
+    for (const kind of ["email", "username"] as const) {
+      const value = data[kind];
+      if (typeof value === "string" && value) {
+        identities.push({ kind, value });
+      }
+    }
+  }
+  if (
+    model === "account" &&
+    typeof data.providerId === "string" &&
+    data.providerId !== "credential" &&
+    typeof data.accountId === "string"
+  ) {
+    identities.push({
+      issuer: typeof data.issuer === "string" ? data.issuer : "",
+      kind: "provider",
+      provider: data.providerId,
+      value: data.accountId,
+    });
+  }
+  const owner =
+    existingUserId ??
+    ((model === "account" ||
+      model === "session" ||
+      model === "twoFactor" ||
+      model === "passkey") &&
+    typeof data.userId === "string"
+      ? data.userId
+      : undefined);
+  if (identities.length === 0 && !owner) {
+    return await write(context.orm);
+  }
+  const run = async (transaction: PrismaTransaction) => {
+    if (
+      (owner && !(await lockActiveAccount(transaction, owner))) ||
+      (await accountDeletionClaimIsHeld(transaction, identities))
+    ) {
+      throw new APIError("BAD_REQUEST", {
+        message: "This account information is unavailable.",
+      });
+    }
+    return await write(transaction.orm);
+  };
+  return await (context.scope ? run(context.scope) : context.transaction(run));
+}
+
 function createCustomAdapter(context: AdapterContext): CustomAdapter {
   return {
     async count({
@@ -444,11 +521,16 @@ function createCustomAdapter(context: AdapterContext): CustomAdapter {
       model: string;
       select?: string[];
     }): Promise<T> {
-      let collection = modelCollection(context.orm, authModel(model));
-      if (select) {
-        collection = collection.select(...select);
-      }
-      const result = await collection.create(toPrismaData(data) as AuthRecord);
+      const resolved = authModel(model);
+      const result = await writeIdentity(context, resolved, data, (orm) => {
+        const collection =
+          resolved === "user"
+            ? (orm.public.Users as unknown as DynamicCollection)
+            : modelCollection(orm, resolved);
+        return (select ? collection.select(...select) : collection).create(
+          toPrismaData(data) as AuthRecord
+        );
+      });
       return fromPrismaData(result) as T;
     },
     async delete({
@@ -553,9 +635,17 @@ function createCustomAdapter(context: AdapterContext): CustomAdapter {
       if (typeof id !== "string") {
         return null;
       }
-      const result = await modelCollection(context.orm, resolved)
-        .where({ id })
-        .update(toPrismaData(update) as AuthRecord);
+      const ownerId = typeof row?.userId === "string" ? row.userId : undefined;
+      const result = await writeIdentity(
+        context,
+        resolved,
+        update as AuthRecord,
+        (orm) =>
+          modelCollection(orm, resolved)
+            .where({ id })
+            .update(toPrismaData(update) as AuthRecord),
+        resolved === "user" ? id : ownerId
+      );
       return result ? (fromPrismaData(result) as T) : null;
     },
     async updateMany({
@@ -597,6 +687,7 @@ export function prismaAdapter(client: PrismaClient = prisma) {
         }
         const transactionContext: AdapterContext = {
           orm: transaction.orm,
+          scope: transaction,
           transaction: context.transaction,
         };
         const transactionAdapter = createAdapterFactory({

@@ -122,7 +122,7 @@ export async function POST(
       )
         .where({ id: commentId })
         .first();
-      if (!comment) {
+      if (!comment?.userId) {
         return null;
       }
 
@@ -207,7 +207,8 @@ export async function POST(
       }
 
       // Only notify others, never yourself.
-      const isSelfVote = comment.userId === user.id;
+      const authorId = comment.userId;
+      const isSelfVote = authorId === user.id;
       let wasAmplified = false;
       let wasAmplifyRemoved = false;
       if (!isSelfVote) {
@@ -233,7 +234,7 @@ export async function POST(
               notification.commentId.eq(commentId),
               notification.issuerId.eq(user.id),
               notification.postId.eq(comment.postId),
-              notification.recipientId.eq(comment.userId),
+              notification.recipientId.eq(authorId),
               notification._type.eq("AMPLIFY")
             )
           ).delete();
@@ -305,7 +306,7 @@ export async function DELETE(
       )
         .where({ id: commentId })
         .first();
-      if (!comment) {
+      if (!comment?.userId) {
         return null;
       }
 
@@ -364,14 +365,15 @@ export async function DELETE(
       }
 
       // Only notify others, never yourself.
-      const isSelfVote = comment.userId === user.id;
+      const authorId = comment.userId;
+      const isSelfVote = authorId === user.id;
       if (oldValue === 1 && !isSelfVote) {
         await tx.orm.public.Notifications.where((notification) =>
           and(
             notification.commentId.eq(commentId),
             notification.issuerId.eq(user.id),
             notification.postId.eq(comment.postId),
-            notification.recipientId.eq(comment.userId),
+            notification.recipientId.eq(authorId),
             notification._type.eq("AMPLIFY")
           )
         ).delete();

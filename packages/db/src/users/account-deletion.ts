@@ -12,6 +12,13 @@ export type AccountDeletionIdentity =
   | { kind: "email" | "username"; value: string }
   | { issuer: string; kind: "provider"; provider: string; value: string };
 
+export function accountDeletionReservationKey(): string | undefined {
+  return (
+    process.env.ACCOUNT_DELETION_RESERVATION_KEY ||
+    process.env.BETTER_AUTH_SECRET
+  );
+}
+
 export function accountDeletionDeadline(acceptedAt: Date): Date {
   return new Date(acceptedAt.getTime() + RETENTION_MS);
 }
@@ -25,7 +32,12 @@ export function accountDeletionIdentityDigest(
   }
   const claim =
     identity.kind === "provider"
-      ? [identity.kind, identity.provider, identity.issuer, identity.value]
+      ? [
+          identity.kind,
+          identity.provider,
+          identity.provider === "bluesky" ? "" : identity.issuer,
+          identity.value,
+        ]
       : [identity.kind, identity.value.trim().toLowerCase()];
   return createHmac("sha256", secret)
     .update(JSON.stringify(["asm-account-deletion-v1", ...claim]))
@@ -42,6 +54,68 @@ export async function isActiveAccount(
         and(user.id.eq(userId), user.accountDeletionAcceptedAt.isNull())
       )
       .first()
+  );
+}
+
+export async function lockActiveAccount(
+  transaction: PrismaTransaction,
+  userId: string
+): Promise<boolean> {
+  const { rows } = await rawQuery<{ id: string }>(
+    `SELECT id FROM users
+     WHERE id = $1 AND "accountDeletionAcceptedAt" IS NULL FOR KEY SHARE`,
+    [userId],
+    { id: "pg/text@1" },
+    transaction
+  );
+  return rows.length > 0;
+}
+
+export async function accountDeletionClaimIsHeld(
+  transaction: PrismaTransaction,
+  identities: readonly AccountDeletionIdentity[]
+): Promise<boolean> {
+  const secret = accountDeletionReservationKey();
+  return Boolean(
+    secret &&
+    (await hasAccountDeletionReservation(
+      await lockAccountDeletionIdentities(transaction, secret, identities),
+      transaction
+    ))
+  );
+}
+
+export async function redactAccountComments(
+  transaction: PrismaTransaction,
+  userId: string
+): Promise<void> {
+  await rawExecute(
+    `UPDATE post_media SET status = 'DELETED', "failureCode" = 'ACCOUNT_DELETION'
+     WHERE "commentId" IN (SELECT id FROM comments WHERE "userId" = $1)`,
+    [userId],
+    transaction
+  );
+  await rawExecute(
+    `DELETE FROM notifications
+     WHERE "commentId" IN (SELECT id FROM comments WHERE "userId" = $1)`,
+    [userId],
+    transaction
+  );
+  await transaction.orm.public.Comments.where({ userId }).updateAndCount({
+    aura: 0,
+    content: "",
+    creationAura: 0,
+    deleted: true,
+    postReceivedAura: 0,
+    receivedAura: 0,
+    userId: null,
+  });
+  await rawExecute(
+    `UPDATE external_comments
+     SET content = '', deleted = true, "requestId" = id, "userId" = NULL
+     WHERE "userId" = $1`,
+    [userId],
+    transaction
   );
 }
 
