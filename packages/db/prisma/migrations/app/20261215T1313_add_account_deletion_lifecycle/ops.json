@@ -1,0 +1,288 @@
+[
+  {
+    "id": "table.account_deletion_requests",
+    "label": "Create table \"account_deletion_requests\"",
+    "summary": "Creates table \"account_deletion_requests\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "account_deletion_requests"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"account_deletion_requests\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"account_deletion_requests\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"account_deletion_requests\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"account_deletion_requests\"",
+        "sql": "CREATE TABLE \"public\".\"account_deletion_requests\" (\n  \"acceptedAt\" timestamp(3) NOT NULL,\n  \"purgeAt\" timestamp(3) NOT NULL,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"userId\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"account_deletion_requests\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": ["\"public\".\"account_deletion_requests\"", "r", "p"],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"account_deletion_requests\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.account_deletion_reservations",
+    "label": "Create table \"account_deletion_reservations\"",
+    "summary": "Creates table \"account_deletion_reservations\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "account_deletion_reservations"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"account_deletion_reservations\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"account_deletion_reservations\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"account_deletion_reservations\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"account_deletion_reservations\"",
+        "sql": "CREATE TABLE \"public\".\"account_deletion_reservations\" (\n  \"digest\" text NOT NULL,\n  \"expiresAt\" timestamp(3) NOT NULL,\n  PRIMARY KEY (\"digest\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"account_deletion_reservations\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": ["\"public\".\"account_deletion_reservations\"", "r", "p"],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"account_deletion_reservations\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.users.accountDeletionAcceptedAt",
+    "label": "Add column \"accountDeletionAcceptedAt\" to \"users\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "accountDeletionAcceptedAt",
+        "table": "users"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"accountDeletionAcceptedAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "users", "accountDeletionAcceptedAt"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"accountDeletionAcceptedAt\" on \"users\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"accountDeletionAcceptedAt\"",
+        "sql": "ALTER TABLE \"public\".\"users\" ADD COLUMN \"accountDeletionAcceptedAt\" timestamp(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"accountDeletionAcceptedAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "users", "accountDeletionAcceptedAt"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"accountDeletionAcceptedAt\" on \"users\""
+        }
+      },
+      {
+        "description": "verify column \"accountDeletionAcceptedAt\" has type \"timestamp(3) without time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "users",
+          "accountDeletionAcceptedAt",
+          "timestamp(3) without time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.account_deletion_requests.account_deletion_requests_purgeAt_userId_idx_80d77c06",
+    "label": "Create index \"account_deletion_requests_purgeAt_userId_idx_80d77c06\" on \"account_deletion_requests\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "account_deletion_requests_purgeAt_userId_idx_80d77c06",
+        "table": "account_deletion_requests"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"account_deletion_requests_purgeAt_userId_idx_80d77c06\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletion_requests_purgeAt_userId_idx_80d77c06\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"account_deletion_requests_purgeAt_userId_idx_80d77c06\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"account_deletion_requests_purgeAt_userId_idx_80d77c06\"",
+        "sql": "CREATE INDEX \"account_deletion_requests_purgeAt_userId_idx_80d77c06\" ON \"public\".\"account_deletion_requests\" (\"purgeAt\", \"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"account_deletion_requests_purgeAt_userId_idx_80d77c06\" exists on \"account_deletion_requests\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletion_requests_purgeAt_userId_idx_80d77c06\"",
+          "i",
+          "I",
+          "\"public\".\"account_deletion_requests\"",
+          "btree",
+          "[\"purgeAt\",\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.account_deletion_reservations.account_deletion_reservations_expiresAt_idx_6b6b8c10",
+    "label": "Create index \"account_deletion_reservations_expiresAt_idx_6b6b8c10\" on \"account_deletion_reservations\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "account_deletion_reservations_expiresAt_idx_6b6b8c10",
+        "table": "account_deletion_reservations"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"account_deletion_reservations_expiresAt_idx_6b6b8c10\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletion_reservations_expiresAt_idx_6b6b8c10\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"account_deletion_reservations_expiresAt_idx_6b6b8c10\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"account_deletion_reservations_expiresAt_idx_6b6b8c10\"",
+        "sql": "CREATE INDEX \"account_deletion_reservations_expiresAt_idx_6b6b8c10\" ON \"public\".\"account_deletion_reservations\" (\"expiresAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"account_deletion_reservations_expiresAt_idx_6b6b8c10\" exists on \"account_deletion_reservations\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletion_reservations_expiresAt_idx_6b6b8c10\"",
+          "i",
+          "I",
+          "\"public\".\"account_deletion_reservations\"",
+          "btree",
+          "[\"expiresAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.account_deletion_requests.account_deletion_requests_userId_fkey",
+    "label": "Add foreign key \"account_deletion_requests_userId_fkey\" on \"account_deletion_requests\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "account_deletion_requests_userId_fkey",
+        "table": "account_deletion_requests"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"account_deletion_requests_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_deletion_requests_userId_fkey",
+          "public",
+          "\"public\".\"account_deletion_requests\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"account_deletion_requests_userId_fkey\" on \"account_deletion_requests\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"account_deletion_requests_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"account_deletion_requests\"\nADD CONSTRAINT \"account_deletion_requests_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"account_deletion_requests_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "account_deletion_requests_userId_fkey",
+          "public",
+          "\"public\".\"account_deletion_requests\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"users\"",
+          "[\"id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  }
+]

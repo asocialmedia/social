@@ -376,7 +376,7 @@
     },
     "packages/db": {
       "name": "@asm/db",
-      "version": "1.3.45",
+      "version": "1.3.46",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/logger": "workspace:*",

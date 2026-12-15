@@ -358,6 +358,24 @@ namespace public {
     @@map("post_media")
   }
 
+  model AccountDeletionRequests {
+    userId      String               @id
+    acceptedAt  TimestampTemporal(3)
+    purgeAt     TimestampTemporal(3)
+    requestedUser Users              @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+    @@index([purgeAt, userId])
+    @@map("account_deletion_requests")
+  }
+
+  model AccountDeletionReservations {
+    digest    String               @id
+    expiresAt TimestampTemporal(3)
+
+    @@index([expiresAt])
+    @@map("account_deletion_reservations")
+  }
+
   model Users {
     id                                String                       @id(map: "users_pkey") @onCreate(uuid())
     aura                              Int                          @default(0)
@@ -386,6 +404,8 @@ namespace public {
     customUrls                        String[]?
     emailVerified                     Boolean                      @default(false)
     emailVerifiedAt                   TimestampTemporal(3)?
+    accountDeletionAcceptedAt         TimestampTemporal(3)?
+    accountDeletionRequest            AccountDeletionRequests?
     image                             String?
     name                              String?
     role                              String                       @default("user")
