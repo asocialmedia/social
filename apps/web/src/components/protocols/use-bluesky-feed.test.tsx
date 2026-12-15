@@ -4,6 +4,7 @@ import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 import type { DiscoveryMode } from "@asm/protocols/discovery";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Window } from "happy-dom";
+import { SignJWT } from "jose";
 import { act } from "react";
 
 const preferences = defaultNetworkPreferences();
@@ -13,9 +14,15 @@ const headReads: {
   profile?: string;
   refresh?: boolean;
 }[] = [];
+const probeNow = mock(() => Promise.resolve());
+const badgeToken = (expires: string) =>
+  new SignJWT({})
+    .setProtectedHeader({ alg: "HS256" })
+    .setExpirationTime(expires)
+    .sign(new Uint8Array(32));
 const arrival = {
   id: "fresh",
-  networkRecommendationToken: "signed",
+  networkRecommendationToken: await badgeToken("7d"),
   author: { labels: [] },
   labels: [],
   text: "New post",
@@ -58,7 +65,7 @@ mock.module("@/hooks/feed/use-new-content-probe", () => ({
     return {
       clearNewItems() {},
       newItems: arrivals,
-      probeNow: () => Promise.resolve(),
+      probeNow,
     };
   },
 }));
@@ -153,7 +160,12 @@ test("only newly installed personalized badge items are acknowledged", async () 
   const request = spyOn(globalThis, "fetch").mockResolvedValue(
     Response.json({ accepted: 1 })
   );
-  arrivals.push(arrival);
+  probeNow.mockClear();
+  arrivals.push(arrival, {
+    ...arrival,
+    id: "expired",
+    networkRecommendationToken: await badgeToken("-1h"),
+  });
   try {
     await act(() =>
       root.render(
@@ -165,15 +177,22 @@ test("only newly installed personalized badge items are acknowledged", async () 
     expect(request).not.toHaveBeenCalled();
     await act(() => {
       host.querySelector("button")?.click();
-      host.querySelector("button")?.click();
     });
+    expect(probeNow).toHaveBeenCalledTimes(1);
+    arrivals.pop();
+    await act(() => host.querySelector("button")?.click());
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith(
       "/api/network/events",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
-          events: [{ eventType: "FEED_DELIVERED", networkToken: "signed" }],
+          events: [
+            {
+              eventType: "FEED_DELIVERED",
+              networkToken: arrival.networkRecommendationToken,
+            },
+          ],
         }),
       })
     );

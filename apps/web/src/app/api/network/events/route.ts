@@ -74,7 +74,8 @@ export async function POST(request: Request) {
       }
       const receipt = await verifyNetworkObservation(
         session.user.id,
-        event.networkToken
+        event.networkToken,
+        event.eventType === "FEED_DELIVERED" ? "delivery" : "learning"
       ).catch(() => null);
       if (
         !receipt ||

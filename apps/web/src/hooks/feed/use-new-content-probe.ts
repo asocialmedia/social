@@ -208,16 +208,18 @@ export function useNewContentProbe<T extends NewContentItem>({
         ? findUnseenRankedItems(candidates, knownIds)
         : findUnseenItems(candidates, knownIds);
       if (unseen.length > 0) {
-        setBadge((previous) => ({
-          items: [
-            ...new Map(
-              [...unseen, ...(previous.key === resetKey ? previous.items : [])]
-                .filter((item) => !knownIds.has(item.id))
-                .map((item) => [item.id, item])
-            ).values(),
-          ].slice(0, 20),
-          key: resetKey,
-        }));
+        setBadge((previous) => {
+          // Keep the newest receipt when a post appears in consecutive probes.
+          const items = new Map(unseen.map((item) => [item.id, item]));
+          if (previous.key === resetKey) {
+            for (const item of previous.items) {
+              if (!knownIds.has(item.id) && !items.has(item.id)) {
+                items.set(item.id, item);
+              }
+            }
+          }
+          return { items: [...items.values()].slice(0, 20), key: resetKey };
+        });
       }
     };
 

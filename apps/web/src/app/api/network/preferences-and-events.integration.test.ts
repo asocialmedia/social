@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { createHash } from "node:crypto";
 
 import { closePrisma, readNetworkPreferences, redis } from "@asm/db";
@@ -300,7 +308,16 @@ test("accepted probe receipts only update the signed viewer and surface history"
     expect(await acknowledgeDelivery(await token(revision))).toEqual({
       accepted: 0,
     });
-    expect(await acknowledgeDelivery(receipt)).toEqual({ accepted: 1 });
+    // The reader leaves the badge unopened past the learning window.
+    setSystemTime(new Date(Date.now() + 20 * 60_000));
+    try {
+      const vote = await call(learn, { events: [event("VOTE", receipt)] });
+      expect(await vote.json()).toEqual({ accepted: 0 });
+      expect(await acknowledgeDelivery(receipt)).toEqual({ accepted: 1 });
+    } finally {
+      await redis.del(...rateKeys("network-learning"));
+      setSystemTime();
+    }
     expect(await readServedIds(reader, historySurface)).toEqual([post]);
     expect(await readServedIds(reader, "bluesky:explore:all:default")).toEqual(
       []

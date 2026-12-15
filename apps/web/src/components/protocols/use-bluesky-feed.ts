@@ -13,6 +13,7 @@ import type {
 } from "@asm/protocols/discovery";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
+import { decodeJwt } from "jose";
 import { useEffect, useMemo, useState } from "react";
 
 import { useDiscoveryLocale } from "@/hooks/feed/use-discovery-locale";
@@ -42,6 +43,16 @@ import type {
 import { useExternalExclusions } from "@/store/feed-source-store";
 
 const EMPTY_EXPOSURES = new Set<string>();
+
+// This is only a freshness hint. The events route verifies the signature and viewer.
+function needsFreshReceipt(token: string) {
+  try {
+    const { exp } = decodeJwt(token);
+    return !exp || exp * 1000 <= Date.now() + 30_000;
+  } catch {
+    return true;
+  }
+}
 
 export function useBlueskyFeed(
   mode: DiscoveryMode,
@@ -309,6 +320,8 @@ export function useBlueskyFeed(
     return () => clearTimeout(timer);
   }, [enabled, initialPage, mixed, probeNow, refetch, retryAt]);
   const showNewItems = () => {
+    const acknowledge = mode === "personalized" && !following;
+    let refreshBadge = false;
     const tokens: string[] = [];
     queryClient.setQueryData<InfiniteData<DiscoveryPage, string | null>>(
       queryKey,
@@ -319,11 +332,22 @@ export function useBlueskyFeed(
         const known = new Set(
           current.pages.flatMap((page) => page.items.map((item) => item.id))
         );
-        const fresh = probe.newItems.filter((item) => !known.has(item.id));
-        for (const item of fresh) {
-          if (item.networkRecommendationToken) {
-            tokens.push(item.networkRecommendationToken);
+        const fresh = probe.newItems.filter((item) => {
+          if (known.has(item.id)) {
+            return false;
           }
+          const token = item.networkRecommendationToken;
+          if (acknowledge && token) {
+            if (needsFreshReceipt(token)) {
+              refreshBadge = true;
+              return false;
+            }
+            tokens.push(token);
+          }
+          return true;
+        });
+        if (!fresh.length) {
+          return;
         }
         const [first, ...rest] = current.pages;
         return {
@@ -333,7 +357,10 @@ export function useBlueskyFeed(
       }
     );
     probe.clearNewItems();
-    if (mode === "personalized" && !following && tokens.length) {
+    if (refreshBadge) {
+      void probeNow();
+    }
+    if (tokens.length) {
       void fetch("/api/network/events", {
         body: JSON.stringify({
           events: tokens.map((networkToken) => ({
