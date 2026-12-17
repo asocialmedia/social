@@ -441,3 +441,47 @@ test("Home isolates ASM pages and keeps off-topic Latest rows while enforcing sa
     feedCache.clear();
   }
 });
+
+for (const cursor of [null, "existing-tail"]) {
+  test(`empty foreground recovery clears the error and keeps a continuation from ${cursor ?? "a new page"}`, async () => {
+    const userId = "recovering";
+    const key = `personalized:${userId}:test:en`;
+    let page = 0;
+    const fetchFeed = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        () =>
+          Promise.resolve(
+            Response.json({ nextCursor: `tail-${(page += 1)}`, posts: [] })
+          ),
+        { preconnect: fetch.preconnect }
+      )
+    );
+    feedCache.applyPage(key, [], cursor, {}, false);
+    feedCache.patch(key, { status: "error", error: "offline" });
+    network.ready = true;
+    function Probe() {
+      useFeedTab({
+        enabled: true,
+        userId,
+        variant: "personalized",
+      });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(() => root.render(<Probe />));
+      await act(async () => {
+        await Bun.sleep(15);
+      });
+      expect(feedCache.get(key)).toMatchObject({
+        status: "success",
+        error: null,
+        cursor: cursor ?? "tail-3",
+      });
+    } finally {
+      await act(() => root.unmount());
+      fetchFeed.mockRestore();
+      feedCache.clear();
+    }
+  });
+}

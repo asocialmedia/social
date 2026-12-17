@@ -127,7 +127,7 @@ export function useFeedTab({
   // The in-flight cache key: a session upgrade mid-fetch (guest key to user
   // key) must not swallow the second fetch, so the guard is per key rather
   // than a single boolean.
-  const inflightKey = useRef<string | null>(null);
+  const inflightKeys = useRef(new Set<string>());
   // The key that currently owns this hook: a stale replace that settles
   // after disable or a guest-to-user re-key must not start a probe for an
   // inactive key (it would stop the live probe and leak wrong-feed items
@@ -207,10 +207,24 @@ export function useFeedTab({
             if (
               !cancelled &&
               activeKeyRef.current === key &&
-              feedCache.get(key) === current &&
-              (page.posts.length > 0 || !current.pages.length)
+              feedCache.get(key) === current
             ) {
-              feedCache.applyPage(key, page.posts, page.nextCursor, {}, false);
+              if (!page.posts.length && current.cursor) {
+                feedCache.patch(key, {
+                  error: null,
+                  fetchedAt: Date.now(),
+                  stale: false,
+                  status: "success",
+                });
+              } else {
+                feedCache.applyPage(
+                  key,
+                  page.posts,
+                  page.nextCursor,
+                  {},
+                  false
+                );
+              }
             }
             return;
           }
@@ -271,10 +285,10 @@ export function useFeedTab({
       headCursor: string | null,
       manual = false
     ) => {
-      if (inflightKey.current === cacheKey) {
+      if (inflightKeys.current.has(cacheKey)) {
         return;
       }
-      inflightKey.current = cacheKey;
+      inflightKeys.current.add(cacheKey);
       const opening = feedFetchStatus(
         mode,
         feedCache.get(cacheKey).pages.length > 0,
@@ -344,9 +358,7 @@ export function useFeedTab({
           }
           startProbe(cacheKey, false);
         }
-        if (inflightKey.current === cacheKey) {
-          inflightKey.current = null;
-        }
+        inflightKeys.current.delete(cacheKey);
       } catch (fetchError) {
         feedCache.patch(cacheKey, {
           error:
@@ -364,9 +376,7 @@ export function useFeedTab({
         });
         // No finally: the React Compiler rejects try/finally, so the reset
         // is written out on both paths (same reason as update-gate.ts).
-        if (inflightKey.current === cacheKey) {
-          inflightKey.current = null;
-        }
+        inflightKeys.current.delete(cacheKey);
         // Empty feeds that failed offline still need a foreground/network recovery path.
         if (activeKeyRef.current === cacheKey) {
           startProbe(cacheKey, false);
@@ -465,7 +475,7 @@ export function useFeedTab({
     if (!enabled) {
       return;
     }
-    if (inflightKey.current === cacheKey) {
+    if (inflightKeys.current.has(cacheKey)) {
       return;
     }
     stopProbe();

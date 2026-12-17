@@ -54,6 +54,8 @@ export const SETTINGS_CATALOG: SettingsEntry[] = [
       "explicit",
       "18+",
       "nsfw",
+      "explicit content",
+      "adult",
       "sensitive",
       "avoid",
       "not interested",

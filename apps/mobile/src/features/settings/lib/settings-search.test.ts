@@ -30,3 +30,11 @@ test("direct connection and learning shortcuts remain searchable", () => {
     ).toBe(true);
   }
 });
+
+test("mobile explicit content aliases still lead to moderation", () => {
+  for (const query of ["explicit content", "adult"]) {
+    expect(searchSettings(query)[0]?.sectionId).toBe(
+      "settings-network-explicit"
+    );
+  }
+});
