@@ -63,6 +63,9 @@ export function useCommunityMembership({
   // fired join+leave. The ref flips in the same task as the check.
   const pendingRef = useRef(false);
   const mutation = useRef(0);
+  const bellVersion = useRef(0);
+  const bellPending = useRef(false);
+  const [retryRead, setRetryRead] = useState(0);
   const [snapshot, setSnapshot] = useState<Snapshot>(() => ({
     canModerate: false,
     membership: undefined,
@@ -132,11 +135,12 @@ export function useCommunityMembership({
   // writes the snapshot, so every dependency here has to be an input to the
   // request rather than something the response changes.
   useEffect(() => {
-    if (!isLoggedIn) {
+    if (!isLoggedIn || pendingRef.current) {
       return;
     }
     let active = true;
     const version = mutation.current;
+    const bell = bellVersion.current;
     void (async () => {
       try {
         const response = await fetch(
@@ -153,7 +157,9 @@ export function useCommunityMembership({
         patch({
           canModerate: state.canModerate,
           membership: state.membership,
-          subscribed: state.subscribed,
+          ...(bell === bellVersion.current && !bellPending.current
+            ? { subscribed: state.subscribed }
+            : {}),
         });
       } catch {
         // A failed bell sync is not worth a toast; the control stays usable and
@@ -163,7 +169,8 @@ export function useCommunityMembership({
     return () => {
       active = false;
     };
-  }, [isLoggedIn, patch, slug]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a rejected write explicitly requests a new authoritative read
+  }, [isLoggedIn, patch, retryRead, slug]);
 
   const toggle = useCallback(async () => {
     if (!isLoggedIn) {
@@ -174,6 +181,7 @@ export function useCommunityMembership({
       return;
     }
     mutation.current += 1;
+    const bell = bellPending.current ? null : bellVersion.current;
     pendingRef.current = true;
     setPending(true);
     const wasActive = current.membership?.status === "ACTIVE";
@@ -206,6 +214,7 @@ export function useCommunityMembership({
     // install gate) rolls the optimistic mirror back to what it was.
     if (result === null || result.kind !== "success") {
       patch({ membership: rollbackTo });
+      setRetryRead((value) => value + 1);
       if (result?.kind === "error") {
         toast({
           description: wasActive
@@ -221,6 +230,9 @@ export function useCommunityMembership({
     patch({
       canModerate: result.state.canModerate,
       membership: result.state.membership,
+      ...(bell === bellVersion.current
+        ? { subscribed: result.state.subscribed }
+        : {}),
     });
     if (wasActive) {
       toast({ description: "You left the community", title: "Left" });
@@ -250,6 +262,11 @@ export function useCommunityMembership({
         requireLogin();
         return;
       }
+      if (bellPending.current) {
+        return;
+      }
+      bellPending.current = true;
+      bellVersion.current += 1;
       patch({ subscribed: next });
       let result: Awaited<ReturnType<typeof setCommunitySubscription>> | null =
         null;
@@ -261,8 +278,11 @@ export function useCommunityMembership({
       } catch {
         result = null;
       }
+      bellPending.current = false;
+      bellVersion.current += 1;
       if (result === null || result.kind !== "success") {
         patch({ subscribed: !next });
+        setRetryRead((value) => value + 1);
         if (result?.kind === "error") {
           toast({
             description: "Couldn't update notifications, try again?",
