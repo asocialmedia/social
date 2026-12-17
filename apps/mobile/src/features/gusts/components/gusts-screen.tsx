@@ -7,8 +7,8 @@ import {
 // at phone size. A vertical pager snaps one gust per screen;
 // the gust at least 60% on screen is active and plays, its neighbours mount
 // a paused player, everything else is poster-only. Chrome floats above:
-// back, the Latest / For you tabs, search, the new-gusts pill and the pull
-// spinner. The pager measures the space above the navigation dock.
+// back, the Latest / For you tabs, source picker, the new-gusts pill and the pull
+// spinner. The dock follows the header without resizing the full-height pager.
 //
 // URL contract (web's): ?id=<full post id> deep-links a gust (always
 // chronological), ?tab=latest|personalized picks the tab, ?create=true
@@ -263,6 +263,17 @@ export function GustsScreen() {
     opacity: headerVisibility.get(),
     pointerEvents: headerScroll.get().visible ? "box-none" : "none",
     transform: [{ translateY: -16 * (1 - headerVisibility.get()) }],
+  }));
+  // Both bars follow the same scroll animation without resizing the pager.
+  const dockTravel = dockHeight + 12;
+  const dockStyle = useAnimatedStyle(() => ({
+    opacity: headerVisibility.get(),
+    pointerEvents: headerScroll.get().visible ? "box-none" : "none",
+    transform: [
+      {
+        translateY: (dockTravel + insets.bottom) * (1 - headerVisibility.get()),
+      },
+    ],
   }));
   const pull = useSharedValue(0);
   const scrollOffset = useSharedValue(0);
@@ -769,7 +780,9 @@ export function GustsScreen() {
       <GustReelRow
         apiBase={apiBase}
         captionsOn={captionsOn}
-        controlsBottom={dockHeight + insets.bottom + 12}
+        controlsBottom={insets.bottom}
+        dockTravel={dockTravel}
+        dockVisibility={headerVisibility}
         eddiesOpen={eddiesPostId === item.id}
         isActive={index === safeIndex}
         mountVideo={shouldMountVideo(index, safeIndex)}
@@ -794,7 +807,8 @@ export function GustsScreen() {
       apiBase,
       captionsOn,
       closeTranscript,
-      dockHeight,
+      dockTravel,
+      headerVisibility,
       insets.bottom,
       eddiePreviewProgress,
       eddiesPostId,
@@ -1003,11 +1017,18 @@ export function GustsScreen() {
         </>
       ) : null}
       {eddiesPostId || transcriptPostId ? null : (
-        <MobileBottomNav
-          hidden={false}
-          overVideo={onVideo}
-          onHeightChange={setDockHeight}
-        />
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            onVideo ? dockStyle : styles.staticDock,
+          ]}
+        >
+          <MobileBottomNav
+            hidden={false}
+            overVideo={onVideo}
+            onHeightChange={setDockHeight}
+          />
+        </Animated.View>
       )}
       <GustEddiesSheet
         external={eddiesPost?.external ?? null}
@@ -1056,6 +1077,7 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 30,
   },
+  staticDock: { pointerEvents: "box-none" },
   root: {
     flex: 1,
   },

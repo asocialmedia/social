@@ -123,6 +123,8 @@ export interface GustCardProps {
   onRecommendationEvent?: (event: EngagementEvent) => void;
   captionsOn: boolean;
   controlsBottom: number;
+  dockTravel: number;
+  dockVisibility: SharedValue<number>;
   eddiesOpen: boolean;
   previewProgress: SharedValue<number>;
   pageHeight: number;
@@ -152,6 +154,8 @@ export function GustCard({
   onRecommendationEvent,
   captionsOn,
   controlsBottom,
+  dockTravel,
+  dockVisibility,
   eddiesOpen,
   previewProgress,
   pageHeight,
@@ -660,6 +664,9 @@ export function GustCard({
     tapEnabled: isActive && !suspended && revealed,
     viewportWidth: window.width,
   });
+  const controlsStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -dockTravel * dockVisibility.get() }],
+  }));
   const videoFrame = useAnimatedStyle(() => {
     const previewFraction = eddiesOpen ? previewProgress.get() : 0;
     const scale = Math.max(
@@ -806,15 +813,19 @@ export function GustCard({
             end={{ x: 0.5, y: 1 }}
             pointerEvents="none"
             start={{ x: 0.5, y: 0 }}
-            style={[styles.scrim, { height: 224 + controlsBottom }]}
+            style={[
+              styles.scrim,
+              { height: 224 + controlsBottom + dockTravel },
+            ]}
           />
         )}
 
-        <View
+        <Animated.View
           pointerEvents="box-none"
           style={[
             StyleSheet.absoluteFill,
             { bottom: controlsBottom, zIndex: 20 },
+            controlsStyle,
           ]}
         >
           {showCaption && !eddiesOpen ? (
@@ -1093,7 +1104,7 @@ export function GustCard({
           {eddiesOpen ? null : (
             <ClockedSeekBar clock={clock} duration={duration} onSeek={seek} />
           )}
-        </View>
+        </Animated.View>
         {!post.external && transcriptOpen && isActive ? (
           <ClockedTranscriptDrawer
             clock={clock}
