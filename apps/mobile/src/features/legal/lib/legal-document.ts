@@ -1,7 +1,7 @@
 // Resolution for the in-app legal documents, free of React Native and Expo
 // imports so it is unit-testable on Node.
 
-export type LegalDocument = "privacy" | "terms";
+export type LegalDocument = "about" | "privacy" | "terms";
 
 interface LegalEntry {
   path: string;
@@ -11,6 +11,7 @@ interface LegalEntry {
 // Points at the web app's own public routes rather than a copy, so the copy
 // lives in exactly one place and a legal edit reaches the app immediately.
 export const LEGAL_DOCUMENTS: Record<LegalDocument, LegalEntry> = {
+  about: { path: "/about", title: "About asocialmedia" },
   privacy: { path: "/privacy", title: "Privacy Policy" },
   terms: { path: "/toc", title: "Terms & Conditions" },
 };
@@ -22,7 +23,7 @@ export function resolveLegalDocument(
   raw: string | string[] | undefined
 ): LegalDocument {
   const value = Array.isArray(raw) ? raw[0] : raw;
-  return value === "privacy" || value === "terms"
+  return value === "about" || value === "privacy" || value === "terms"
     ? value
     : DEFAULT_LEGAL_DOCUMENT;
 }

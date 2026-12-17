@@ -1,6 +1,6 @@
-// In-app Terms of Service and Privacy Policy.
+// In-app About, Terms and Privacy pages.
 //
-// Both documents are rendered from the web app's own /toc and /privacy routes
+// These pages are rendered from the web app’s own public routes
 // rather than copied into native. That is deliberate for legal text specifically:
 // the copy must be identical everywhere and must be updatable in one place, and
 // a second copy in this app would be a second version of the law that nobody

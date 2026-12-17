@@ -6,7 +6,7 @@ const redirect = (path: string) => redirectSystemPath({ initial: true, path });
 
 describe("system link redirect", () => {
   test("unmapped links land on home, never on the notifications list", () => {
-    expect(redirect("https://asocialmedia.cc/about")).toBe("/");
+    expect(redirect("https://asocialmedia.cc/missing/path")).toBe("/");
     expect(redirect("https://asocialmedia.cc/soon")).toBe("/");
     expect(redirect("https://attacker.test/posts/1")).toBe("/");
   });
@@ -18,6 +18,11 @@ describe("system link redirect", () => {
     expect(redirect("https://asocialmedia.cc/watch/p1/m1")).toBe(
       "/posts/p1/media/0?mediaId=m1"
     );
+  });
+
+  test("About opens the public document instead of a profile", () => {
+    expect(redirect("https://asocialmedia.cc/about/")).toBe("/legal/about");
+    expect(redirect("asocialmedia://about")).toBe("/legal/about");
   });
 
   test("auth links still win over network paths", () => {
