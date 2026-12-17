@@ -213,11 +213,8 @@ export function CommunityRosterCard({
           <View key={member.id} style={styles.member}>
             <UserAvatar
               size={36}
-              url={
-                member.avatarUrl
-                  ? `${getApiBaseUrl()}${member.avatarUrl}`
-                  : null
-              }
+              url={member.avatarUrl}
+              username={member.username}
             />
             <View style={styles.memberCopy}>
               <View style={styles.memberNameRow}>

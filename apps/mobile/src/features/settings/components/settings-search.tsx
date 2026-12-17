@@ -4,7 +4,14 @@
 import { searchSettings, TAB_LABELS } from "@asm/ui/lib/settings-search";
 import { Search, X } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
 import { premiumInput, themeText } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
@@ -84,6 +91,7 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
               accessibilityRole="button"
               key={result.id}
               onPress={() => {
+                Keyboard.dismiss();
                 close();
                 onNavigate(result.tab, result.sectionId);
               }}
