@@ -80,3 +80,9 @@ export function communityChatHref(
     `/a/${slug}/chat`
   );
 }
+
+export function defaultCommunityChatChannel<T extends { slug: string }>(
+  channels: readonly T[]
+) {
+  return channels.find((channel) => channel.slug === "general") ?? channels[0];
+}

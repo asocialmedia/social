@@ -1163,6 +1163,9 @@ export function CommunityDetailScreen() {
               />
             )
           }
+          avatarUrl={detail.community.avatarUrl}
+          sort={sort}
+          onSort={setSort}
           active="posts"
           accentColor={detail.community.accentColor}
           communityName={detail.community.name}

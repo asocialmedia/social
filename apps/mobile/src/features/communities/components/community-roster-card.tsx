@@ -2,7 +2,6 @@ import { Ellipsis } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -11,9 +10,11 @@ import {
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
+import { DialogPanel } from "@/components/surface/dialog-panel";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
+import { surface3d } from "@/features/messages/lib/message-recipes";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -73,7 +74,9 @@ export function CommunityRosterCard({
   viewerId?: string;
   slug: string;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const surface = surface3d(isDark);
+  const [target, setTarget] = useState<CommunityMember | null>(null);
   const { runWithInstallToken } = useInstall();
   const [leaders, setLeaders] = useState<CommunityMember[]>([]);
   const [members, setMembers] = useState<CommunityMember[] | null>(null);
@@ -177,27 +180,7 @@ export function CommunityRosterCard({
         accessibilityRole="button"
         disabled={busyUserId !== null}
         style={styles.manage}
-        onPress={() =>
-          Alert.alert(`@${member.username}`, "Change community role", [
-            ...actions.map((action) => ({
-              text: action.label,
-              onPress: () => {
-                void act(
-                  member.id,
-                  (resolved) =>
-                    setCommunityMemberRole(
-                      slug,
-                      member.id,
-                      action.role,
-                      resolved
-                    ),
-                  "Role updated"
-                );
-              },
-            })),
-            { text: "Cancel", style: "cancel" },
-          ])
-        }
+        onPress={() => setTarget(member)}
       >
         {busyUserId === member.id ? (
           <ActivityIndicator />
@@ -291,6 +274,60 @@ export function CommunityRosterCard({
         { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
       ]}
     >
+      {target && canModerate && viewerId ? (
+        <DialogPanel
+          title="Change community role"
+          description={`@${target.username}`}
+          onClose={() => setTarget(null)}
+        >
+          <View className="gap-3">
+            {rosterActions(actor, target.role, target.id === viewerId).map(
+              (action) => (
+                <Pressable
+                  key={action.role}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setTarget(null);
+                    void act(
+                      target.id,
+                      (resolved) =>
+                        setCommunityMemberRole(
+                          slug,
+                          target.id,
+                          action.role,
+                          resolved
+                        ),
+                      "Role updated"
+                    );
+                  }}
+                  style={({ pressed }) => ({
+                    backgroundColor: surface.background,
+                    boxShadow: surface.shadows,
+                    borderRadius: 12,
+                    minHeight: 48,
+                    justifyContent: "center",
+                    alignItems: "center",
+                    opacity: pressed ? 0.65 : 1,
+                  })}
+                >
+                  <Text style={[styles.title, { color: theme.inputText }]}>
+                    {action.label}
+                  </Text>
+                </Pressable>
+              )
+            )}
+            <Pressable
+              accessibilityRole="button"
+              className="min-h-11 items-center justify-center"
+              onPress={() => setTarget(null)}
+            >
+              <Text style={[styles.tab, { color: theme.dividerText }]}>
+                Cancel
+              </Text>
+            </Pressable>
+          </View>
+        </DialogPanel>
+      ) : null}
       <View style={styles.head}>
         <Text style={[styles.title, { color: theme.inputText }]}>People</Text>
       </View>
@@ -325,7 +362,6 @@ export function CommunityRosterCard({
 }
 
 const styles = StyleSheet.create({
-  action: { fontFamily: "SofiaProMed", fontSize: 12 },
   card: {
     borderCurve: "continuous",
     borderRadius: 16,

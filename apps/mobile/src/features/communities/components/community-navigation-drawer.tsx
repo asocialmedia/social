@@ -6,6 +6,8 @@ import type {
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import {
+  Clock,
+  TrendingUp,
   FileText,
   Info,
   LockKeyhole,
@@ -15,7 +17,6 @@ import {
 } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { ScrollViewInstance } from "react-native";
 import {
   Animated,
   Easing,
@@ -30,8 +31,11 @@ import {
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { panel3d } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
+import { surface3d, chip3d } from "@/features/messages/lib/message-recipes";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -42,6 +46,7 @@ import {
   communityChatHref,
   communityPostsHref,
 } from "../lib/community-section-links";
+import { CommunityAvatar } from "./community-avatar";
 import CommunityChannelShortcuts from "./community-channel-shortcuts";
 
 const EMPTY_THREADS: CommunityChatThreadSummary[] = [];
@@ -54,6 +59,9 @@ export function CommunityNavigationDrawer({
   channels: availableChannels,
   channelId,
   communityName,
+  avatarUrl,
+  sort,
+  onSort,
   onClose,
   slug,
   threadId,
@@ -67,6 +75,9 @@ export function CommunityNavigationDrawer({
   channels?: CommunityChatRoom[];
   channelId?: string;
   communityName: string;
+  avatarUrl: string | null;
+  sort?: "top" | "new";
+  onSort?: (sort: "top" | "new") => void;
   onClose: () => void;
   slug: string;
   threadId?: string | null;
@@ -74,9 +85,9 @@ export function CommunityNavigationDrawer({
   viewerId?: string;
 }) {
   const router = useRouter();
-  const scrollRef = useRef<ScrollViewInstance>(null);
-  const aboutY = useRef(0);
-  const peopleY = useRef(0);
+  const [section, setSection] = useState<"about" | "people" | "navigation">(
+    "navigation"
+  );
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -104,6 +115,9 @@ export function CommunityNavigationDrawer({
   }, [entrance, reduceMotion, closing]);
   const insets = useSafeAreaInsets();
   const { theme, isDark } = useAppTheme();
+  const panel = panel3d(isDark);
+  const track = surface3d(isDark);
+  const chip = chip3d(isDark);
   const accent = resolveCommunityAccentColor(accentColor, isDark);
   const [channels, setChannels] = useState(availableChannels ?? []);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
@@ -151,7 +165,14 @@ export function CommunityNavigationDrawer({
     selected && { backgroundColor: `${accent}18` },
   ];
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={close}>
+    <Modal
+      visible
+      transparent
+      animationType="fade"
+      onRequestClose={() =>
+        section === "navigation" ? close() : setSection("navigation")
+      }
+    >
       <View style={styles.scrim}>
         <Pressable
           accessibilityLabel="Close community sidebar"
@@ -164,18 +185,20 @@ export function CommunityNavigationDrawer({
           style={[
             styles.panel,
             {
-              backgroundColor: theme.containerBg,
-              borderColor: theme.cardBorder,
+              backgroundColor: panel.background,
+              boxShadow: panel.shadows,
+              borderColor: panel.border,
+              width: Math.min(width - 44, 320),
               opacity: entrance,
               paddingBottom: insets.bottom + 96,
               paddingLeft: insets.left + 12,
-              paddingTop: insets.top + 12,
+              paddingTop: insets.top,
               transform: [
                 {
                   translateX: entrance.interpolate({
                     inputRange: [0, 1],
                     outputRange: [
-                      reduceMotion ? 0 : -Math.min(width * 0.86, 320),
+                      reduceMotion ? 0 : -Math.min(width - 44, 320),
                       0,
                     ],
                   }),
@@ -185,197 +208,239 @@ export function CommunityNavigationDrawer({
           ]}
         >
           <View style={styles.heading}>
-            <View style={{ flex: 1 }}>
-              <Text
-                accessibilityRole="header"
-                numberOfLines={1}
-                style={[styles.title, { color: theme.inputText }]}
-              >
-                {communityName}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={{
-                  color: theme.dividerText,
-                  fontFamily: "SofiaProReg",
-                  fontSize: 12,
-                  marginTop: 2,
-                }}
-              >
-                a/{slug}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
+            <CommunityAvatar
+              community={{ name: communityName, avatarUrl, slug, accentColor }}
+              size={32}
+            />
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={[styles.title, { flex: 1, color: theme.inputText }]}
+            >
+              {communityName}
+            </Text>
+            <IconButton3D
+              icon={X}
+              size={36}
               accessibilityLabel="Close community sidebar"
               onPress={close}
-              style={styles.close}
-            >
-              <X color={theme.dividerText} size={18} />
-            </Pressable>
+            />
           </View>
           <View
-            style={[styles.sections, { borderBottomColor: theme.cardBorder }]}
+            style={[
+              styles.sections,
+              { backgroundColor: track.background, boxShadow: track.shadows },
+            ]}
           >
-            <Pressable
-              accessibilityRole="link"
-              accessibilityState={{ selected: active === "posts" }}
-              style={[
-                styles.row,
-                styles.tab,
-                {
-                  borderBottomColor:
-                    active === "posts" ? accent : "transparent",
-                },
-              ]}
-              onPress={() => {
-                if (active === "posts") {
-                  close();
-                } else {
-                  navigate(communityPostsHref(viewerId, slug));
-                }
-              }}
-            >
-              <FileText size={18} color={theme.inputText} />
-              <Text style={[styles.label, { color: theme.inputText }]}>
-                Posts
-              </Text>
-            </Pressable>
-            {communityChatUiEnabled ? (
-              <Pressable
-                accessibilityRole="link"
-                accessibilityState={{ selected: active === "chat" }}
-                style={[
-                  styles.row,
-                  styles.tab,
-                  {
-                    borderBottomColor:
-                      active === "chat" ? accent : "transparent",
-                  },
-                ]}
-                onPress={() =>
-                  navigate(
-                    channelId
-                      ? communityChatHref(viewerId, slug, channelId)
-                      : communityChatHref(viewerId, slug)
-                  )
-                }
-              >
-                <MessageCircle size={18} color={theme.inputText} />
-                <Text style={[styles.label, { color: theme.inputText }]}>
-                  Dens
-                </Text>
-              </Pressable>
-            ) : null}
+            {(["posts", "chat"] as const).map((key) => {
+              if (key === "chat" && !communityChatUiEnabled) {
+                return null;
+              }
+              const selected = active === key;
+              const Icon = key === "posts" ? FileText : MessageCircle;
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="link"
+                  accessibilityState={{ selected }}
+                  style={[
+                    styles.tab,
+                    selected && {
+                      backgroundColor: isDark ? chip.background : "#ffffff",
+                      boxShadow: chip.shadows,
+                    },
+                  ]}
+                  onPress={() => {
+                    if (selected && section !== "navigation") {
+                      setSection("navigation");
+                      return;
+                    }
+                    if (selected && !threadId) {
+                      close();
+                      return;
+                    }
+                    navigate(
+                      key === "posts"
+                        ? communityPostsHref(viewerId, slug)
+                        : communityChatHref(viewerId, slug, channelId)
+                    );
+                  }}
+                >
+                  <Icon
+                    size={16}
+                    color={selected ? accent : theme.dividerText}
+                  />
+                  <Text
+                    style={[
+                      styles.label,
+                      {
+                        color: selected ? theme.inputText : theme.dividerText,
+                        fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
+                      },
+                    ]}
+                  >
+                    {key === "posts" ? "Posts" : "Dens"}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
-          {about ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="About this community"
-              style={styles.row}
-              onPress={() =>
-                scrollRef.current?.scrollTo({
-                  animated: !reduceMotion,
-                  y: aboutY.current,
-                })
-              }
-            >
-              <Info color={theme.inputText} size={18} />
-              <Text style={[styles.label, { color: theme.inputText }]}>
-                About this community
-              </Text>
-            </Pressable>
-          ) : null}
-          {people ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="People"
-              style={styles.row}
-              onPress={() =>
-                scrollRef.current?.scrollTo({
-                  animated: !reduceMotion,
-                  y: peopleY.current,
-                })
-              }
-            >
-              <Users color={theme.inputText} size={18} />
-              <Text style={[styles.label, { color: theme.inputText }]}>
-                People
-              </Text>
-            </Pressable>
-          ) : null}
           <ScrollView
+            key={section}
             showsVerticalScrollIndicator={false}
-            showsHorizontalScrollIndicator={false}
-            ref={scrollRef}
             keyboardShouldPersistTaps="handled"
             style={{ flex: 1 }}
           >
-            {communityChatUiEnabled ? (
-              <CommunityChannelShortcuts
-                activeChannelId={channelId}
-                channels={availableChannels ?? channels}
-                error={status === "error"}
-                loading={status === "loading"}
-                onOpenChannel={(href) => navigate(href)}
-                onRetry={() => {
-                  setStatus("loading");
-                  setAttempt((value) => value + 1);
-                }}
-                selectedAccent={accent}
-                slug={slug}
-              />
-            ) : null}
-            {threads.length ? (
-              <View
-                style={[styles.threads, { borderTopColor: theme.cardBorder }]}
-              >
-                <Text style={[styles.eyebrow, { color: theme.dividerText }]}>
-                  Threads
-                </Text>
-                {threads.map((thread) => (
-                  <Pressable
-                    key={thread.room.id}
-                    accessibilityRole="link"
-                    accessibilityState={{
-                      selected: thread.room.id === threadId,
-                    }}
-                    style={rowStyle(thread.room.id === threadId)}
-                    onPress={() =>
-                      navigate(
-                        `/a/${slug}/chat/${channelId}/threads/${thread.room.id}`
-                      )
-                    }
-                  >
-                    {thread.room.visibility === "PRIVATE" ? (
-                      <LockKeyhole color={accent} size={16} />
-                    ) : (
-                      <MessageCircle color={accent} size={16} />
-                    )}
+            {section === "navigation" ? (
+              <>
+                {active === "posts" && onSort ? (
+                  <>
                     <Text
-                      numberOfLines={2}
-                      style={[styles.channelName, { color: theme.inputText }]}
+                      accessibilityRole="header"
+                      style={[styles.eyebrow, { color: theme.dividerText }]}
                     >
-                      {thread.room.name}
+                      Sort posts
                     </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-            <View
-              onLayout={(event) => {
-                aboutY.current = event.nativeEvent.layout.y;
-              }}
-            >
-              {about}
-            </View>
-            <View
-              onLayout={(event) => {
-                peopleY.current = event.nativeEvent.layout.y;
-              }}
-            >
-              {people}
-            </View>
+                    {(["new", "top"] as const).map((value) => {
+                      const Icon = value === "new" ? Clock : TrendingUp;
+                      return (
+                        <Pressable
+                          key={value}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: sort === value }}
+                          style={rowStyle(sort === value)}
+                          onPress={() => {
+                            onSort(value);
+                            close();
+                          }}
+                        >
+                          <Icon
+                            size={16}
+                            color={sort === value ? accent : theme.dividerText}
+                          />
+                          <Text
+                            style={[styles.label, { color: theme.inputText }]}
+                          >
+                            {value === "new" ? "New" : "Top"}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </>
+                ) : null}
+                {communityChatUiEnabled ? (
+                  <CommunityChannelShortcuts
+                    activeChannelId={channelId}
+                    channels={availableChannels ?? channels}
+                    error={status === "error"}
+                    loading={status === "loading"}
+                    onOpenChannel={(href) => navigate(href)}
+                    onRetry={() => {
+                      setStatus("loading");
+                      setAttempt((value) => value + 1);
+                    }}
+                    selectedAccent={accent}
+                    slug={slug}
+                  />
+                ) : null}
+                {threads.length ? (
+                  <View
+                    style={[
+                      styles.threads,
+                      { borderTopColor: theme.cardBorder },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.eyebrow, { color: theme.dividerText }]}
+                    >
+                      Threads
+                    </Text>
+                    {threads.map((thread) => (
+                      <Pressable
+                        key={thread.room.id}
+                        accessibilityRole="link"
+                        accessibilityState={{
+                          selected: thread.room.id === threadId,
+                        }}
+                        style={rowStyle(thread.room.id === threadId)}
+                        onPress={() =>
+                          navigate(
+                            `/a/${slug}/chat/${channelId}/threads/${thread.room.id}`
+                          )
+                        }
+                      >
+                        {thread.room.visibility === "PRIVATE" ? (
+                          <LockKeyhole color={accent} size={16} />
+                        ) : (
+                          <MessageCircle color={accent} size={16} />
+                        )}
+                        <Text
+                          numberOfLines={2}
+                          style={[
+                            styles.channelName,
+                            { color: theme.inputText },
+                          ]}
+                        >
+                          {thread.room.name}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+                {about || people ? (
+                  <View
+                    style={[
+                      styles.threads,
+                      { borderTopColor: theme.cardBorder },
+                    ]}
+                  >
+                    {about ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="About this community"
+                        style={styles.row}
+                        onPress={() => setSection("about")}
+                      >
+                        <Info size={16} color={theme.dividerText} />
+                        <Text
+                          style={[styles.label, { color: theme.inputText }]}
+                        >
+                          About this community
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    {people ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="People"
+                        style={styles.row}
+                        onPress={() => setSection("people")}
+                      >
+                        <Users size={16} color={theme.dividerText} />
+                        <Text
+                          style={[styles.label, { color: theme.inputText }]}
+                        >
+                          People
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.row}
+                  onPress={() => setSection("navigation")}
+                >
+                  <Text style={[styles.label, { color: theme.inputText }]}>
+                    ‹ Back to navigation
+                  </Text>
+                </Pressable>
+                {section === "people" ? people : about}
+              </>
+            )}
           </ScrollView>
         </Animated.View>
         <LinearGradient
@@ -406,12 +471,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
-  close: {
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 44,
-    minWidth: 44,
-  },
   eyebrow: {
     fontFamily: "SofiaProBold",
     fontSize: 12,
@@ -421,8 +480,8 @@ const styles = StyleSheet.create({
   heading: {
     alignItems: "center",
     flexDirection: "row",
-    minHeight: 56,
-    paddingHorizontal: 4,
+    minHeight: 60,
+    gap: 8,
   },
   label: { fontFamily: "SofiaProBold", fontSize: 14 },
   panel: {
@@ -436,7 +495,6 @@ const styles = StyleSheet.create({
     paddingRight: 12,
     position: "absolute",
     top: 0,
-    width: "86%",
   },
   row: {
     alignItems: "center",
@@ -448,21 +506,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  scrim: { backgroundColor: "rgba(0,0,0,0.55)", flex: 1 },
+  scrim: { backgroundColor: "rgba(0,0,0,0.35)", flex: 1 },
   sections: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
-    gap: 16,
-    paddingBottom: 0,
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 4,
   },
   tab: {
-    backgroundColor: "transparent",
-    borderBottomWidth: 2,
-    borderRadius: 0,
     flex: 1,
+    flexDirection: "row",
+    gap: 8,
+    alignItems: "center",
     justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: 0,
+    minHeight: 36,
+    borderRadius: 8,
   },
   threads: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 12 },
   title: { fontFamily: "SofiaProBold", fontSize: 14 },
