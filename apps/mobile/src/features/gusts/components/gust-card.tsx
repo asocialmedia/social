@@ -122,6 +122,7 @@ export interface GustCardProps {
   apiBase: string;
   onRecommendationEvent?: (event: EngagementEvent) => void;
   captionsOn: boolean;
+  controlsBottom: number;
   eddiesOpen: boolean;
   previewProgress: SharedValue<number>;
   pageHeight: number;
@@ -150,6 +151,7 @@ export function GustCard({
   apiBase,
   onRecommendationEvent,
   captionsOn,
+  controlsBottom,
   eddiesOpen,
   previewProgress,
   pageHeight,
@@ -787,9 +789,6 @@ export function GustCard({
           </View>
         ) : null}
         <AuraBurstLayer ref={auraLayer} />
-        {showCaption && !eddiesOpen ? (
-          <ClockedLiveCaption clock={clock} cues={cues} />
-        ) : null}
         {revealed ? null : (
           <GustExplicitGate
             onContinue={continueExplicit}
@@ -807,281 +806,294 @@ export function GustCard({
             end={{ x: 0.5, y: 1 }}
             pointerEvents="none"
             start={{ x: 0.5, y: 0 }}
-            style={styles.scrim}
+            style={[styles.scrim, { height: 224 + controlsBottom }]}
           />
         )}
 
         <View
-          pointerEvents={eddiesOpen ? "none" : "box-none"}
-          style={[styles.info, eddiesOpen && styles.hidden]}
+          pointerEvents="box-none"
+          style={[
+            StyleSheet.absoluteFill,
+            { bottom: controlsBottom, zIndex: 20 },
+          ]}
         >
-          {aiGenerated ? (
-            <View style={styles.aiRow}>
-              <View
-                accessibilityLabel="AI-generated content"
-                style={[styles.aiBadge, { boxShadow: AI_BADGE_SHADOWS }]}
-              >
-                <LinearGradient
-                  colors={["#7c5cff", "#5a3ae0"]}
-                  end={{ x: 0.5, y: 1 }}
-                  start={{ x: 0.5, y: 0 }}
-                  style={styles.aiFill}
-                >
-                  <Sparkles color="#ffffff" size={12} />
-                  <Text style={styles.aiText}>AI Generated</Text>
-                </LinearGradient>
-              </View>
-            </View>
+          {showCaption && !eddiesOpen ? (
+            <ClockedLiveCaption clock={clock} cues={cues} />
           ) : null}
-
-          <View style={styles.authorRow}>
-            <Pressable
-              accessibilityLabel={`Open ${name}'s profile`}
-              accessibilityRole="link"
-              disabled={!user?.username}
-              onPress={openAuthor}
-            >
-              <Image
-                accessibilityLabel={`${name}'s avatar`}
-                contentFit="cover"
-                source={avatarUri ? { uri: avatarUri } : avatarPlaceholder}
-                style={styles.avatar}
-              />
-            </Pressable>
-            <View style={styles.authorCopy}>
-              <View style={styles.nameRow}>
-                <Pressable
-                  accessibilityLabel={`Open ${name}'s profile`}
-                  accessibilityRole="link"
-                  disabled={!user?.username}
-                  onPress={openAuthor}
-                  style={styles.authorIdentity}
+          <View
+            pointerEvents={eddiesOpen ? "none" : "box-none"}
+            style={[styles.info, eddiesOpen && styles.hidden]}
+          >
+            {aiGenerated ? (
+              <View style={styles.aiRow}>
+                <View
+                  accessibilityLabel="AI-generated content"
+                  style={[styles.aiBadge, { boxShadow: AI_BADGE_SHADOWS }]}
                 >
-                  <Text numberOfLines={1} style={styles.name}>
-                    {name}
-                  </Text>
-                  {post.external ? <BlueskyIcon /> : null}
-                  <UserBadge
-                    badge={user?.badge ?? null}
-                    badges={user?.badges ?? null}
-                    communityRoles={user?.communityMemberships ?? null}
-                  />
-                </Pressable>
-                {follow.visible ? (
-                  <FollowButton
-                    following={follow.following}
-                    onPress={() => follow.toggle()}
-                    pending={follow.pending}
-                  />
+                  <LinearGradient
+                    colors={["#7c5cff", "#5a3ae0"]}
+                    end={{ x: 0.5, y: 1 }}
+                    start={{ x: 0.5, y: 0 }}
+                    style={styles.aiFill}
+                  >
+                    <Sparkles color="#ffffff" size={12} />
+                    <Text style={styles.aiText}>AI Generated</Text>
+                  </LinearGradient>
+                </View>
+              </View>
+            ) : null}
+
+            <View style={styles.authorRow}>
+              <Pressable
+                accessibilityLabel={`Open ${name}'s profile`}
+                accessibilityRole="link"
+                disabled={!user?.username}
+                onPress={openAuthor}
+              >
+                <Image
+                  accessibilityLabel={`${name}'s avatar`}
+                  contentFit="cover"
+                  source={avatarUri ? { uri: avatarUri } : avatarPlaceholder}
+                  style={styles.avatar}
+                />
+              </Pressable>
+              <View style={styles.authorCopy}>
+                <View style={styles.nameRow}>
+                  <Pressable
+                    accessibilityLabel={`Open ${name}'s profile`}
+                    accessibilityRole="link"
+                    disabled={!user?.username}
+                    onPress={openAuthor}
+                    style={styles.authorIdentity}
+                  >
+                    <Text numberOfLines={1} style={styles.name}>
+                      {name}
+                    </Text>
+                    {post.external ? <BlueskyIcon /> : null}
+                    <UserBadge
+                      badge={user?.badge ?? null}
+                      badges={user?.badges ?? null}
+                      communityRoles={user?.communityMemberships ?? null}
+                    />
+                  </Pressable>
+                  {follow.visible ? (
+                    <FollowButton
+                      following={follow.following}
+                      onPress={() => follow.toggle()}
+                      pending={follow.pending}
+                    />
+                  ) : null}
+                </View>
+                {user?.username ? (
+                  <Pressable
+                    accessibilityLabel={`Open @${user.username}'s profile`}
+                    accessibilityRole="link"
+                    onPress={openAuthor}
+                  >
+                    <Text numberOfLines={1} style={styles.handle}>
+                      @{user.username}
+                    </Text>
+                  </Pressable>
                 ) : null}
               </View>
-              {user?.username ? (
-                <Pressable
-                  accessibilityLabel={`Open @${user.username}'s profile`}
-                  accessibilityRole="link"
-                  onPress={openAuthor}
-                >
-                  <Text numberOfLines={1} style={styles.handle}>
-                    @{user.username}
-                  </Text>
-                </Pressable>
-              ) : null}
             </View>
-          </View>
 
-          {content ? (
-            <View style={styles.captionWrap}>
-              <View
-                style={
-                  needsToggle && !captionExpanded ? styles.captionClamp : null
-                }
-              >
-                <BioContent
-                  apiBase={apiBase}
-                  bio={content}
-                  compactBlankLines
-                  sourceSegments={post.external?.segments}
-                  textColor="rgba(255, 255, 255, 0.95)"
-                  textSize={{ fontSize: 12, lineHeight: CAPTION_LINE }}
-                />
+            {content ? (
+              <View style={styles.captionWrap}>
+                <View
+                  style={
+                    needsToggle && !captionExpanded ? styles.captionClamp : null
+                  }
+                >
+                  <BioContent
+                    apiBase={apiBase}
+                    bio={content}
+                    compactBlankLines
+                    sourceSegments={post.external?.segments}
+                    textColor="rgba(255, 255, 255, 0.95)"
+                    textSize={{ fontSize: 12, lineHeight: CAPTION_LINE }}
+                  />
+                </View>
+                {needsToggle ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    hitSlop={6}
+                    onPress={() => setCaptionExpanded((value) => !value)}
+                  >
+                    <Text style={styles.toggleText}>
+                      {captionExpanded ? "Show less" : "More"}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
-              {needsToggle ? (
+            ) : null}
+
+            {extraTags.length > 0 || extraMentions.length > 0 ? (
+              <View style={styles.metaRow}>
+                {extraTags.map((tag) => (
+                  <TagChip key={tag.id} tag={tag.name} />
+                ))}
+                {extraMentions.map((mention) => (
+                  <MentionChip
+                    avatarUrl={
+                      mention.user.avatarUrl
+                        ? resolveProfileImageUrl(
+                            mention.user.avatarUrl,
+                            apiBase
+                          )
+                        : null
+                    }
+                    key={mention.user.id}
+                    username={mention.user.username ?? ""}
+                  />
+                ))}
+              </View>
+            ) : null}
+
+            {altText ? (
+              <View>
                 <Pressable
                   accessibilityRole="button"
                   hitSlop={6}
-                  onPress={() => setCaptionExpanded((value) => !value)}
+                  onPress={onToggleAlt}
                 >
                   <Text style={styles.toggleText}>
-                    {captionExpanded ? "Show less" : "More"}
+                    {showAlt ? "Hide alt" : "Show alt"}
                   </Text>
                 </Pressable>
-              ) : null}
-            </View>
-          ) : null}
+                {showAlt ? (
+                  <View style={styles.altPanel}>
+                    <Text style={styles.altText}>{altText}</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
 
-          {extraTags.length > 0 || extraMentions.length > 0 ? (
-            <View style={styles.metaRow}>
-              {extraTags.map((tag) => (
-                <TagChip key={tag.id} tag={tag.name} />
-              ))}
-              {extraMentions.map((mention) => (
-                <MentionChip
-                  avatarUrl={
-                    mention.user.avatarUrl
-                      ? resolveProfileImageUrl(mention.user.avatarUrl, apiBase)
-                      : null
-                  }
-                  key={mention.user.id}
-                  username={mention.user.username ?? ""}
-                />
-              ))}
-            </View>
-          ) : null}
-
-          {altText ? (
-            <View>
-              <Pressable
-                accessibilityRole="button"
-                hitSlop={6}
-                onPress={onToggleAlt}
-              >
-                <Text style={styles.toggleText}>
-                  {showAlt ? "Hide alt" : "Show alt"}
+            {post.external ? null : (
+              <View style={styles.viewsRow}>
+                <Eye color="rgba(255, 255, 255, 0.85)" size={16} />
+                <Text style={styles.views}>
+                  {formatNumber(views)}
+                  <Text style={styles.viewsLabel}> views</Text>
                 </Text>
-              </Pressable>
-              {showAlt ? (
-                <View style={styles.altPanel}>
-                  <Text style={styles.altText}>{altText}</Text>
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-
-          {post.external ? null : (
-            <View style={styles.viewsRow}>
-              <Eye color="rgba(255, 255, 255, 0.85)" size={16} />
-              <Text style={styles.views}>
-                {formatNumber(views)}
-                <Text style={styles.viewsLabel}> views</Text>
-              </Text>
-            </View>
-          )}
-        </View>
-
-        <View
-          pointerEvents={eddiesOpen ? "none" : "box-none"}
-          style={[styles.rail, eddiesOpen && styles.hidden]}
-        >
-          <View style={styles.railItem}>
-            <RailButton
-              accessibilityLabel={
-                vote.userVote === 1 ? "Remove amplification" : "Amplify gust"
-              }
-              active={vote.userVote === 1}
-              onPress={() => vote.toggleVote(1)}
-              tone="orange"
-            >
-              <ArrowBigUp
-                color={RAIL_ICON_COLOR}
-                fill={vote.userVote === 1 ? "#ffffff" : "none"}
-                size={20}
-              />
-            </RailButton>
-            {/* Web's GustVoteButton: an external gust carries its upstream
-                like count under amplify where a native one shows its aura. */}
-            {post.external ? (
-              <ExternalLikeAction
-                color="white"
-                labelStyle={styles.externalLikes}
-                post={post.external}
-                size={20}
-              />
-            ) : (
-              <View style={styles.auraRow}>
-                <Flame
-                  color={flame.color}
-                  fill={flame.filled ? flame.color : "none"}
-                  size={20}
-                />
-                <Text style={styles.auraText}>{formatNumber(vote.aura)}</Text>
               </View>
             )}
           </View>
-          <RailButton
-            accessibilityLabel={
-              vote.userVote === -1 ? "Remove mute" : "Mute author's gust"
-            }
-            active={vote.userVote === -1}
-            onPress={() => vote.toggleVote(-1)}
-            tone="purple"
+
+          <View
+            pointerEvents={eddiesOpen ? "none" : "box-none"}
+            style={[styles.rail, eddiesOpen && styles.hidden]}
           >
-            <ArrowBigDown
-              color={RAIL_ICON_COLOR}
-              fill={vote.userVote === -1 ? "#ffffff" : "none"}
-              size={20}
-            />
-          </RailButton>
-          <View style={styles.railItem}>
+            <View style={styles.railItem}>
+              <RailButton
+                accessibilityLabel={
+                  vote.userVote === 1 ? "Remove amplification" : "Amplify gust"
+                }
+                active={vote.userVote === 1}
+                onPress={() => vote.toggleVote(1)}
+                tone="orange"
+              >
+                <ArrowBigUp
+                  color={RAIL_ICON_COLOR}
+                  fill={vote.userVote === 1 ? "#ffffff" : "none"}
+                  size={20}
+                />
+              </RailButton>
+              {/* Web's GustVoteButton: an external gust carries its upstream
+                like count under amplify where a native one shows its aura. */}
+              {post.external ? (
+                <ExternalLikeAction
+                  color="white"
+                  labelStyle={styles.externalLikes}
+                  post={post.external}
+                  size={20}
+                />
+              ) : (
+                <View style={styles.auraRow}>
+                  <Flame
+                    color={flame.color}
+                    fill={flame.filled ? flame.color : "none"}
+                    size={20}
+                  />
+                  <Text style={styles.auraText}>{formatNumber(vote.aura)}</Text>
+                </View>
+              )}
+            </View>
             <RailButton
-              accessibilityLabel="Open eddies"
-              onPress={() => onOpenEddies(post)}
+              accessibilityLabel={
+                vote.userVote === -1 ? "Remove mute" : "Mute author's gust"
+              }
+              active={vote.userVote === -1}
+              onPress={() => vote.toggleVote(-1)}
+              tone="purple"
             >
-              <MessageSquare
+              <ArrowBigDown
                 color={RAIL_ICON_COLOR}
-                fill={eddieCount > 0 ? RAIL_ICON_COLOR : "none"}
+                fill={vote.userVote === -1 ? "#ffffff" : "none"}
                 size={20}
               />
             </RailButton>
-            <Text style={styles.countText}>{formatNumber(eddieCount)}</Text>
-          </View>
-          <RailButton
-            accessibilityLabel="Share gust"
-            onPress={() => onShare(post)}
-          >
-            <Share2 color={RAIL_ICON_COLOR} size={20} />
-          </RailButton>
-          <RailButton
-            accessibilityLabel={
-              bookmark.bookmarked ? "Remove bookmark" : "Bookmark gust"
-            }
-            active={bookmark.bookmarked}
-            onPress={() => bookmark.toggle()}
-            tone="gold"
-          >
-            <Bookmark
-              color={RAIL_ICON_COLOR}
-              fill={bookmark.bookmarked ? "#ffffff" : "none"}
-              size={20}
-            />
-          </RailButton>
-          <View collapsable={false} ref={moreRef}>
+            <View style={styles.railItem}>
+              <RailButton
+                accessibilityLabel="Open eddies"
+                onPress={() => onOpenEddies(post)}
+              >
+                <MessageSquare
+                  color={RAIL_ICON_COLOR}
+                  fill={eddieCount > 0 ? RAIL_ICON_COLOR : "none"}
+                  size={20}
+                />
+              </RailButton>
+              <Text style={styles.countText}>{formatNumber(eddieCount)}</Text>
+            </View>
             <RailButton
-              accessibilityLabel="Gust options"
-              onPress={() => {
-                moreRef.current?.measureInWindow((x, y, width, height) => {
-                  onMore(post, { height, width, x, y });
-                });
-              }}
+              accessibilityLabel="Share gust"
+              onPress={() => onShare(post)}
             >
-              <MoreHorizontal color={RAIL_ICON_COLOR} size={20} />
+              <Share2 color={RAIL_ICON_COLOR} size={20} />
+            </RailButton>
+            <RailButton
+              accessibilityLabel={
+                bookmark.bookmarked ? "Remove bookmark" : "Bookmark gust"
+              }
+              active={bookmark.bookmarked}
+              onPress={() => bookmark.toggle()}
+              tone="gold"
+            >
+              <Bookmark
+                color={RAIL_ICON_COLOR}
+                fill={bookmark.bookmarked ? "#ffffff" : "none"}
+                size={20}
+              />
+            </RailButton>
+            <View collapsable={false} ref={moreRef}>
+              <RailButton
+                accessibilityLabel="Gust options"
+                onPress={() => {
+                  moreRef.current?.measureInWindow((x, y, width, height) => {
+                    onMore(post, { height, width, x, y });
+                  });
+                }}
+              >
+                <MoreHorizontal color={RAIL_ICON_COLOR} size={20} />
+              </RailButton>
+            </View>
+            <RailButton
+              accessibilityLabel={isMuted ? "Unmute video" : "Mute video"}
+              onPress={toggleMuted}
+            >
+              {isMuted ? (
+                <VolumeX color={RAIL_ICON_COLOR} size={20} />
+              ) : (
+                <Volume2 color={RAIL_ICON_COLOR} size={20} />
+              )}
             </RailButton>
           </View>
-          <RailButton
-            accessibilityLabel={isMuted ? "Unmute video" : "Mute video"}
-            onPress={toggleMuted}
-          >
-            {isMuted ? (
-              <VolumeX color={RAIL_ICON_COLOR} size={20} />
-            ) : (
-              <Volume2 color={RAIL_ICON_COLOR} size={20} />
-            )}
-          </RailButton>
+
+          {eddiesOpen ? null : (
+            <ClockedSeekBar clock={clock} duration={duration} onSeek={seek} />
+          )}
         </View>
-
-        {eddiesOpen ? null : (
-          <ClockedSeekBar clock={clock} duration={duration} onSeek={seek} />
-        )}
-
         {!post.external && transcriptOpen && isActive ? (
           <ClockedTranscriptDrawer
             clock={clock}
@@ -1277,7 +1289,6 @@ const styles = StyleSheet.create({
   },
   scrim: {
     bottom: 0,
-    height: 224,
     left: 0,
     position: "absolute",
     right: 0,

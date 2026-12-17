@@ -195,26 +195,7 @@ function gustMoreEntries(options: {
 }
 
 export function GustsScreen() {
-  const { bottom } = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(56);
-  const { isDark } = useAppTheme();
-  return (
-    <View
-      style={[
-        styles.root,
-        {
-          backgroundColor: isDark ? "#171717" : "#f3f4f6",
-          paddingBottom: dockHeight + bottom + 12,
-        },
-      ]}
-    >
-      <GustsPager />
-      <MobileBottomNav hidden={false} onHeightChange={setDockHeight} />
-    </View>
-  );
-}
-
-function GustsPager() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isDark } = useAppTheme();
@@ -788,6 +769,7 @@ function GustsPager() {
       <GustReelRow
         apiBase={apiBase}
         captionsOn={captionsOn}
+        controlsBottom={dockHeight + insets.bottom + 12}
         eddiesOpen={eddiesPostId === item.id}
         isActive={index === safeIndex}
         mountVideo={shouldMountVideo(index, safeIndex)}
@@ -812,6 +794,8 @@ function GustsPager() {
       apiBase,
       captionsOn,
       closeTranscript,
+      dockHeight,
+      insets.bottom,
       eddiePreviewProgress,
       eddiesPostId,
       focused,
@@ -1018,6 +1002,13 @@ function GustsPager() {
           ) : null}
         </>
       ) : null}
+      {eddiesPostId || transcriptPostId ? null : (
+        <MobileBottomNav
+          hidden={false}
+          overVideo={onVideo}
+          onHeightChange={setDockHeight}
+        />
+      )}
       <GustEddiesSheet
         external={eddiesPost?.external ?? null}
         previewProgress={eddiePreviewProgress}
