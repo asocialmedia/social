@@ -1176,6 +1176,9 @@ export const FeedList = memo(
       [listHeader, partialErrors]
     );
     const footer = useMemo<ReactElement | null>(() => {
+      if (showLoader && !isActive) {
+        return null;
+      }
       if (showLoader) {
         // Post skeletons while paginating, like web's LoadMoreSkeleton (four
         // cards), instead of a bare spinner.
@@ -1249,6 +1252,7 @@ export const FeedList = memo(
       return null;
     }, [
       feedComplete,
+      isActive,
       fetchNext,
       sparseTail,
       manualContinuation,
@@ -1293,6 +1297,9 @@ export const FeedList = memo(
     }
 
     // The shared editor stays above loading and empty feeds as well as populated lists.
+    if (availability === "loading" && !isActive) {
+      return null;
+    }
     if (availability === "loading") {
       return (
         <FeedState>
@@ -1469,7 +1476,7 @@ export const FeedList = memo(
               // spacer prevents typing from scrolling the editor out of view.
               ListHeaderComponent={header ?? undefined}
             />
-            {pull.loader}
+            {isActive ? pull.loader : null}
             {!splitPills && nativeNewCount + externalNewCount > 0 ? (
               <NewContentPill
                 authors={mergedAuthors}

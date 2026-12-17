@@ -3,7 +3,7 @@ import {
   homeFeedTabs,
 } from "@asm/ui/lib/home-feed-controls";
 import type { DiscoveryFleetFeed } from "@asm/ui/lib/home-feed-controls";
-import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 // Root home page: mobile header, three visible feed slots (discovery / Latest /
 // Following) with swipe navigation, and the guest auth bar docked
@@ -45,6 +45,7 @@ import {
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
 import { useSearchStore } from "@/features/search/state/search-store";
 import { haptic } from "@/lib/interaction/haptics";
+import { useScreenForeground } from "@/lib/lifecycle/use-screen-foreground";
 import { useAppTheme } from "@/theme";
 
 import { GuestAuthBar } from "./guest-auth-bar";
@@ -54,7 +55,7 @@ import { headerSlide, MobileHeader } from "./mobile-header";
 
 export default function HomeScreen() {
   const { theme } = useAppTheme();
-  const isFocused = useIsFocused();
+  const isFocused = useScreenForeground();
 
   const { isPending, user } = useSessionContext();
   // A background session refresh keeps the cached account and layout visible.
