@@ -99,6 +99,7 @@ describe("community service integration", () => {
       topics: ["technology"],
     });
     expect(community.slug).toBe(SLUG);
+    expect(community._count.members).toBe(1);
 
     const bySlug = await getCommunityBySlug(SLUG);
     expect(bySlug?.id).toBe(community.id);
@@ -116,6 +117,13 @@ describe("community service integration", () => {
       activeMemberCount: COMMUNITY_ACTIVE_MEMBER_LIMIT - 1,
     });
 
+    // The admission counter is deliberately out of sync with the roster.
+    const detail = await getCommunityBySlug(SLUG);
+    const directory = await getJoinedCommunities(OWNER_ID);
+    expect(detail?._count.members).toBe(1);
+    expect(
+      directory.find((row) => row.id === community.id)?._count.members
+    ).toBe(1);
     const results = await Promise.allSettled([
       joinCommunity(community.id, MEMBER_ID),
       joinCommunity(community.id, VISITOR_ID),

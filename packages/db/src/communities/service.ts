@@ -66,7 +66,6 @@ export interface CommunityMembership {
 
 export function getCommunitySelect(orm: PrismaOrm = prisma.orm) {
   return orm.public.Communities.select(
-    "activeMemberCount",
     "accentColor",
     "avatarUrl",
     "bannerUrl",
@@ -80,14 +79,18 @@ export function getCommunitySelect(orm: PrismaOrm = prisma.orm) {
     "topics",
     "_type",
     "updatedAt"
-  ).include("posts", (posts) => posts.count());
+  )
+    .include("posts", (posts) => posts.count())
+    .include("communityMembers", (members) =>
+      members.where((member) => member.status.eq("ACTIVE")).count()
+    );
 }
 
 type CommunityQueryData = ResultType<ReturnType<typeof getCommunitySelect>>;
 
 export interface CommunityData extends Omit<
   CommunityQueryData,
-  "_type" | "activeMemberCount" | "createdAt" | "posts" | "updatedAt"
+  "_type" | "communityMembers" | "createdAt" | "posts" | "updatedAt"
 > {
   _count: { members: number; posts: number };
   createdAt: Date;
@@ -96,10 +99,11 @@ export interface CommunityData extends Omit<
 }
 
 function mapCommunityData(row: CommunityQueryData): CommunityData {
-  const { _type, createdAt, posts, updatedAt, ...scalars } = row;
+  const { _type, communityMembers, createdAt, posts, updatedAt, ...scalars } =
+    row;
   return {
     ...scalars,
-    _count: { members: row.activeMemberCount, posts },
+    _count: { members: communityMembers, posts },
     createdAt: fromPrismaDateTime(createdAt),
     type: _type,
     updatedAt: fromPrismaDateTime(updatedAt),
@@ -390,7 +394,8 @@ export async function createCommunity(
         slug,
         topics,
       });
-      created = mapCommunityData(row);
+      // The founding membership is inserted after this returning projection.
+      created = mapCommunityData({ ...row, communityMembers: 1 });
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new CommunityError(
