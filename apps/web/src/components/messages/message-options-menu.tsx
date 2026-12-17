@@ -55,7 +55,7 @@ export interface MessageOptionsMenuProps {
   onReply?: () => void;
   onReact: (emoji: string) => void;
   reactionPending?: boolean;
-  onSelect?: () => void;
+  onSelect: () => void;
   /** Own-message delivery state; null for received messages. */
   receipt: MessageReceiptInfo | null;
   reactionOnly?: boolean;
@@ -343,13 +343,11 @@ export function MessageOptionsMenu({
               onSelect={onEdit}
             />
           ) : null}
-          {onSelect ? (
-            <MenuRow
-              icon={<Check className="size-4" />}
-              label="Select"
-              onSelect={onSelect}
-            />
-          ) : null}
+          <MenuRow
+            icon={<Check className="size-4" />}
+            label="Select"
+            onSelect={onSelect}
+          />
           {onDeleteForMe ? (
             <MenuRow
               destructive

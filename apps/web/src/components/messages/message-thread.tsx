@@ -875,7 +875,7 @@ function NormalMessageThread({
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
-  const [selectionRequested, setSelectionRequested] = useState(false);
+  const [selectionActive, setSelectionActive] = useState(false);
   // A delete awaiting confirmation. Captured at request time (ids for "for me",
   // the row for "for everyone") so the confirm acts on exactly what the dialog
   // disclosed, even if the selection or cache changes while it is open. Kept
@@ -1174,7 +1174,6 @@ function NormalMessageThread({
     detail?.conversation.type === "DEN" ? undefined : firstOtherMember?.user;
   const conversationType = detail?.conversation.type ?? "DM";
   const deletedPeer = peer?.username === "~deleted";
-  const selectionActive = selectionRequested && !deletedPeer;
   // The den's own name for the empty-transcript copy, resolved through the same
   // helper as the row and the header so a nameless den reads identically in all
   // three. Null for a DM, which never uses it.
@@ -1358,7 +1357,7 @@ function NormalMessageThread({
   const commitSelection = useCallback((next: ReadonlySet<string>) => {
     setSelectedIds(next);
     if (next.size === 0) {
-      setSelectionRequested(false);
+      setSelectionActive(false);
     }
   }, []);
 
@@ -1376,12 +1375,12 @@ function NormalMessageThread({
   );
 
   const startSelectionWith = useCallback((messageId: string) => {
-    setSelectionRequested(true);
+    setSelectionActive(true);
     setSelectedIds(new Set([messageId]));
   }, []);
 
   const clearSelection = useCallback(() => {
-    setSelectionRequested(false);
+    setSelectionActive(false);
     setSelectedIds(new Set());
   }, []);
 
@@ -1803,7 +1802,7 @@ function NormalMessageThread({
       // continuing the drag does not fight an exit. A discrete click that drops
       // the last tick does exit, in commitSelection.
       if (!selectionActive) {
-        setSelectionRequested(true);
+        setSelectionActive(true);
       }
       const ids = selectionRange(pointer.index, currentIndex)
         .map((index) => allMessages[index]?.id)
@@ -5358,11 +5357,7 @@ function NormalMessageThread({
                         ? undefined
                         : () => handleReply(optionsMessage)
                     }
-                    onSelect={
-                      deletedPeer
-                        ? undefined
-                        : () => handleOptionsSelect(optionsMessage)
-                    }
+                    onSelect={() => handleOptionsSelect(optionsMessage)}
                     preferEnd={optionsTarget.preferEnd}
                     presentation={coarsePointer ? "sheet" : "popover"}
                     receipt={optionsReceipt}
@@ -5474,15 +5469,17 @@ function NormalMessageThread({
                     {selectedIds.size} selected
                   </span>
                   <div className="flex items-center gap-2">
-                    <button
-                      className="btn-3d-gray inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
-                      disabled={selectedIds.size === 0}
-                      onClick={requestDeleteSelectedForMe}
-                      type="button"
-                    >
-                      <Trash2 className="size-3.5" />
-                      Delete for me
-                    </button>
+                    {!deletedPeer && (
+                      <button
+                        className="btn-3d-gray inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+                        disabled={selectedIds.size === 0}
+                        onClick={requestDeleteSelectedForMe}
+                        type="button"
+                      >
+                        <Trash2 className="size-3.5" />
+                        Delete for me
+                      </button>
+                    )}
                     <button
                       aria-label="Cancel selection"
                       className="icon-btn-3d text-muted-foreground inline-flex h-8 w-8 items-center justify-center rounded-full"
