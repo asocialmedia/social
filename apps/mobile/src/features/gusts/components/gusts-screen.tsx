@@ -3,13 +3,12 @@ import {
   advanceGustHeader,
   followingGustAvatars,
 } from "@asm/ui/lib/gust-header";
-import { NavigationBar } from "expo-navigation-bar";
 // The Gusts reel: a 1:1 native port of web's /gusts page (client-gusts.tsx)
-// at phone size. A full-screen vertical pager snaps one gust per screen;
+// at phone size. A vertical pager snaps one gust per screen;
 // the gust at least 60% on screen is active and plays, its neighbours mount
 // a paused player, everything else is poster-only. Chrome floats above:
 // back, the Latest / For you tabs, search, the new-gusts pill and the pull
-// spinner. The dock is intentionally absent (web's immersive routes).
+// spinner. The pager measures the space above the navigation dock.
 //
 // URL contract (web's): ?id=<full post id> deep-links a gust (always
 // chronological), ?tab=latest|personalized picks the tab, ?create=true
@@ -63,6 +62,7 @@ import {
   useTabStore,
 } from "@/features/feed/state/tab-store-native";
 import { useVideoCaptionsStore } from "@/features/feed/state/video-captions-store";
+import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { trackNetworkObservation } from "@/features/network/lib/network-learning";
 import { externalShareUrl } from "@/features/network/lib/network-paths";
@@ -195,6 +195,26 @@ function gustMoreEntries(options: {
 }
 
 export function GustsScreen() {
+  const { bottom } = useSafeAreaInsets();
+  const [dockHeight, setDockHeight] = useState(56);
+  const { isDark } = useAppTheme();
+  return (
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: isDark ? "#171717" : "#f3f4f6",
+          paddingBottom: dockHeight + bottom + 12,
+        },
+      ]}
+    >
+      <GustsPager />
+      <MobileBottomNav hidden={false} onHeightChange={setDockHeight} />
+    </View>
+  );
+}
+
+function GustsPager() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isDark } = useAppTheme();
@@ -942,7 +962,6 @@ export function GustsScreen() {
       style={[styles.root, { backgroundColor: onVideo ? "#000000" : panelBg }]}
     >
       <StatusBar style={onVideo || isDark ? "light" : "dark"} />
-      {focused ? <NavigationBar hidden /> : null}
       {body}
 
       {eddiesPostId === null ? (

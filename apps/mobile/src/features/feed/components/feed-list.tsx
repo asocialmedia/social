@@ -20,14 +20,7 @@ import { Image } from "expo-image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
-import {
-  Animated,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import {
   createAnimatedComponent,
@@ -1448,67 +1441,57 @@ export const FeedList = memo(
       <FeedMediaScope.Provider value={memoryKey}>
         <GestureDetector gesture={pull.gesture}>
           <View style={styles.listWrap}>
-            <Animated.View
-              style={[
-                styles.listShift,
-                { transform: [{ translateY: pull.pullShift }] },
-              ]}
-            >
-              <AnimatedFeedList
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{
-                  paddingBottom: HEADER_BAR_HEIGHT + bottomInset,
-                }}
-                data={rows}
-                // Anchor the reader below the head. At the top a late source
-                // must be able to take the first slot without scrolling past it.
-                maintainVisibleContentPosition={{ disabled: chronologicalHead }}
-                drawDistance={HOME_FEED_DRAW_DISTANCE}
-                keyExtractor={feedRowKey}
-                getItemType={feedRowType}
-                onEndReached={() => {
-                  // A failed source waits for the reader's retry instead of
-                  // re-firing on every end-reached, like web's manual gate.
-                  if (
-                    !feedRenderPolicy({
-                      active: isActive,
-                      initialLoading: sourcesPending && !rows.length,
-                      offset: scrollOffset.get(),
-                      paging: status === "loading-more" || external.loadingMore,
-                      pendingHeadCount: 0,
-                      refreshing,
-                    }).loadTail
-                  ) {
-                    return;
-                  }
-                  if (
-                    source !== "bluesky" &&
-                    !sparseTail &&
-                    status !== "error"
-                  ) {
-                    fetchNext();
-                  }
-                  if (source !== "asm" && external.status !== "error") {
-                    void external.fetchNext();
-                  }
-                }}
-                // Web's infinite-scroll container prefetches about 1600px
-                // ahead; two screens keeps a fast fling off the spinner.
-                onEndReachedThreshold={FEED_PREFETCH_SCREENS}
-                onScroll={handleScroll}
-                onViewableItemsChanged={handleViewableItemsChanged}
-                ref={listRef}
-                renderItem={renderRow}
-                renderScrollComponent={renderScrollComponent}
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-                viewabilityConfig={STABLE_VIEWABILITY}
-                ListFooterComponent={footer ?? undefined}
-                // The spacer and editor move together; preserving the visible
-                // spacer prevents typing from scrolling the editor out of view.
-                ListHeaderComponent={header ?? undefined}
-              />
-            </Animated.View>
+            {/* Keep the feed fixed while the refresh chip animates above it. */}
+            <AnimatedFeedList
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{
+                paddingBottom: HEADER_BAR_HEIGHT + bottomInset,
+              }}
+              data={rows}
+              // Anchor the reader below the head. At the top a late source
+              // must be able to take the first slot without scrolling past it.
+              maintainVisibleContentPosition={{ disabled: chronologicalHead }}
+              drawDistance={HOME_FEED_DRAW_DISTANCE}
+              keyExtractor={feedRowKey}
+              getItemType={feedRowType}
+              onEndReached={() => {
+                // A failed source waits for the reader's retry instead of
+                // re-firing on every end-reached, like web's manual gate.
+                if (
+                  !feedRenderPolicy({
+                    active: isActive,
+                    initialLoading: sourcesPending && !rows.length,
+                    offset: scrollOffset.get(),
+                    paging: status === "loading-more" || external.loadingMore,
+                    pendingHeadCount: 0,
+                    refreshing,
+                  }).loadTail
+                ) {
+                  return;
+                }
+                if (source !== "bluesky" && !sparseTail && status !== "error") {
+                  fetchNext();
+                }
+                if (source !== "asm" && external.status !== "error") {
+                  void external.fetchNext();
+                }
+              }}
+              // Web's infinite-scroll container prefetches about 1600px
+              // ahead; two screens keeps a fast fling off the spinner.
+              onEndReachedThreshold={FEED_PREFETCH_SCREENS}
+              onScroll={handleScroll}
+              onViewableItemsChanged={handleViewableItemsChanged}
+              ref={listRef}
+              renderItem={renderRow}
+              renderScrollComponent={renderScrollComponent}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+              viewabilityConfig={STABLE_VIEWABILITY}
+              ListFooterComponent={footer ?? undefined}
+              // The spacer and editor move together; preserving the visible
+              // spacer prevents typing from scrolling the editor out of view.
+              ListHeaderComponent={header ?? undefined}
+            />
             {pull.loader}
             {!splitPills && nativeNewCount + externalNewCount > 0 ? (
               <NewContentPill
@@ -1608,9 +1591,6 @@ const styles = StyleSheet.create({
   },
   group: {
     borderBottomWidth: 1,
-  },
-  listShift: {
-    flex: 1,
   },
   listWrap: {
     flex: 1,
