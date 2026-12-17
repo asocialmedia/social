@@ -61,7 +61,11 @@ import { useAppTheme } from "@/theme";
 
 import { getExternalPostView } from "../lib/external-post-view";
 import type { FeedVariant } from "../lib/feed-api";
-import { feedPrefetchStart, feedPrefetchUrls } from "../lib/feed-prefetch";
+import {
+  feedPrefetchStart,
+  feedPrefetchUrls,
+  newPrefetchUrls,
+} from "../lib/feed-prefetch";
 import { incomingFeedRows } from "../lib/feed-rows";
 import {
   FEED_LOAD_MORE_SKELETON_COUNT,
@@ -662,7 +666,9 @@ export const FeedList = memo(
       [userId]
     );
 
-    const [prefetchStart, setPrefetchStart] = useState(0);
+    const prefetchStart = useRef(0);
+    const schedulePrefetch = useRef<(() => void) | null>(null);
+    const previousMedia = useRef<string[]>([]);
     // FlashList tokens carry the same index/item shape orderByIndex needs.
     const handleViewableItemsChanged = useCallback(
       ({
@@ -675,7 +681,11 @@ export const FeedList = memo(
         const ordered = orderByIndex(viewableItems);
         const lastIndex = ordered.at(-1)?.index;
         if (typeof lastIndex === "number" && enabledRef.current) {
-          setPrefetchStart(feedPrefetchStart(lastIndex));
+          const start = feedPrefetchStart(lastIndex);
+          if (prefetchStart.current !== start) {
+            prefetchStart.current = start;
+            schedulePrefetch.current?.();
+          }
         }
         for (const item of ordered) {
           const post =
@@ -966,25 +976,37 @@ export const FeedList = memo(
       setRowState({ rows: stabilizedRows, scope: rowScope });
     }
     const rows = stableRows;
-    const prefetchKey = useMemo(() => {
-      if (!isActive || !enabled || source === "bluesky") {
-        return "";
-      }
-      const ahead = rows
-        .slice(prefetchStart, prefetchStart + 20)
-        .flatMap((row) => (row.kind === "asm" ? [row.value.post] : []));
-      return JSON.stringify(feedPrefetchUrls(ahead, getApiBaseUrl()));
-    }, [isActive, enabled, source, rows, prefetchStart]);
+    // Scrolling updates the next window without re-rendering the entire feed.
     useEffect(() => {
-      if (!prefetchKey || prefetchKey === "[]") {
+      if (!isActive || !enabled || source === "bluesky") {
+        previousMedia.current = [];
         return;
       }
-      const urls: string[] = JSON.parse(prefetchKey);
-      const timer = setTimeout(() => {
-        Image.prefetch(urls, { cachePolicy: "memory-disk" }).catch(() => false);
-      }, 200);
-      return () => clearTimeout(timer);
-    }, [prefetchKey]);
+      let timer: ReturnType<typeof setTimeout>;
+      const schedule = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const start = prefetchStart.current;
+          const ahead = rows
+            .slice(start, start + 20)
+            .flatMap((row) => (row.kind === "asm" ? [row.value.post] : []));
+          const current = feedPrefetchUrls(ahead, getApiBaseUrl());
+          const urls = newPrefetchUrls(previousMedia.current, current);
+          previousMedia.current = current;
+          if (urls.length) {
+            Image.prefetch(urls, { cachePolicy: "memory-disk" }).catch(
+              () => false
+            );
+          }
+        }, 200);
+      };
+      schedulePrefetch.current = schedule;
+      schedule();
+      return () => {
+        clearTimeout(timer);
+        schedulePrefetch.current = null;
+      };
+    }, [isActive, enabled, source, rows]);
     const waitingForBluesky =
       source === "all" && !rows.length && Boolean(external.sourceStatus);
     const externalPending =

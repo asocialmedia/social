@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { feedPrefetchStart, feedPrefetchUrls } from "./feed-prefetch";
+import {
+  feedPrefetchStart,
+  feedPrefetchUrls,
+  newPrefetchUrls,
+} from "./feed-prefetch";
 import type { FeedMedia, FeedPost } from "./feed-types";
 
 function post(id: string, attachments: FeedMedia[]): FeedPost {
@@ -68,4 +72,10 @@ test("prefetch windows move with the visible tail, including deep scrolls", () =
   expect([-1, 0, 5, 6, 11, 120].map(feedPrefetchStart)).toEqual([
     0, 0, 0, 6, 6, 120,
   ]);
+});
+
+test("overlapping prefetch windows only request newly encountered media", () => {
+  expect(newPrefetchUrls(["a", "b", "c"], ["b", "c", "d"])).toEqual(["d"]);
+  expect(newPrefetchUrls(["a", "b"], ["b", "a"])).toEqual([]);
+  expect(newPrefetchUrls([], ["a"])).toEqual(["a"]);
 });

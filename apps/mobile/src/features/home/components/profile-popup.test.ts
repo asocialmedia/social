@@ -236,10 +236,10 @@ describe("getDefaultAvatar + resolveAvatarWithFallback", () => {
     expect(
       resolveAvatarWithFallback(
         "/api/users/avatar/u1/image",
-        `${API  }/`,
+        `${API}/`,
         "member"
       )
-    ).toBe(`${API  }/api/users/avatar/u1/image`);
+    ).toBe(`${API}/api/users/avatar/u1/image`);
     const remote = "https://images.example.org/member.png";
     expect(resolveAvatarWithFallback(remote, API, "member")).toBe(remote);
   });
