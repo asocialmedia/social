@@ -41,7 +41,7 @@ export interface CommunityMembership {
 // re-derives state the component already has.
 interface Snapshot {
   canModerate: boolean;
-  membership: Membership;
+  membership: Membership | undefined;
   slug: string;
   subscribed: boolean;
 }
@@ -62,19 +62,26 @@ export function useCommunityMembership({
   // next render, so two taps before the re-render both passed the guard and
   // fired join+leave. The ref flips in the same task as the check.
   const pendingRef = useRef(false);
+  const mutation = useRef(0);
   const [snapshot, setSnapshot] = useState<Snapshot>(() => ({
     canModerate: false,
-    membership: initialMembership,
+    membership: undefined,
     slug,
     subscribed: false,
   }));
 
   // A different community means every mirrored value is stale, so fall back to
   // this slug's fresh initial state until the membership read lands.
-  const current = useMemo<Snapshot>(
+  const current = useMemo(
     () =>
       snapshot.slug === slug
-        ? snapshot
+        ? {
+            ...snapshot,
+            membership:
+              snapshot.membership === undefined
+                ? initialMembership
+                : snapshot.membership,
+          }
         : {
             canModerate: false,
             membership: initialMembership,
@@ -84,33 +91,20 @@ export function useCommunityMembership({
     [initialMembership, slug, snapshot]
   );
 
-  // The same fallback, held in a ref so `patch` can keep a stable identity.
-  // Closing over `current` instead would make `patch` a function of the
-  // snapshot it writes, and the membership read below is keyed on `patch`: one
-  // response would change the identity, re-arm the effect, and keep the screen
-  // requesting membership for as long as it stayed open.
-  const freshRef = useRef<Snapshot>({
-    canModerate: false,
-    membership: initialMembership,
-    slug,
-    subscribed: false,
-  });
-  useEffect(() => {
-    freshRef.current = {
-      canModerate: false,
-      membership: initialMembership,
-      slug,
-      subscribed: false,
-    };
-  }, [initialMembership, slug]);
-
   // Only the slug is read here, and the base is derived inside the updater, so a
   // write is always applied to the snapshot for the community the caller is
   // looking at even if it lands after a navigation.
   const patch = useCallback(
     (next: Partial<Snapshot>) => {
       setSnapshot((value) => ({
-        ...(value.slug === slug ? value : freshRef.current),
+        ...(value.slug === slug
+          ? value
+          : {
+              canModerate: false,
+              membership: undefined,
+              slug,
+              subscribed: false,
+            }),
         ...next,
       }));
     },
@@ -142,6 +136,7 @@ export function useCommunityMembership({
       return;
     }
     let active = true;
+    const version = mutation.current;
     void (async () => {
       try {
         const response = await fetch(
@@ -152,7 +147,7 @@ export function useCommunityMembership({
           return;
         }
         const state = (await response.json()) as CommunityMembershipState;
-        if (!active) {
+        if (!active || mutation.current !== version) {
           return;
         }
         patch({
@@ -178,6 +173,7 @@ export function useCommunityMembership({
     if (pendingRef.current) {
       return;
     }
+    mutation.current += 1;
     pendingRef.current = true;
     setPending(true);
     const wasActive = current.membership?.status === "ACTIVE";

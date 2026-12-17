@@ -497,6 +497,8 @@ export const FeedList = memo(
         return;
       }
       jumpedToTop.current = true;
+      // oxlint-disable-next-line react/set-state-in-effect -- a one-shot navigation request resets head placement
+      setAtHead(true);
       scrollMemory.delete(memoryKey);
       scrollOffset.set(0);
       headerScrollOffset?.set(0);
@@ -514,6 +516,7 @@ export const FeedList = memo(
         if (!consumeFeedTop(variant) && !consumeFeedTop("home")) {
           return;
         }
+        setAtHead(true);
         scrollMemory.delete(memoryKey);
         scrollOffset.set(0);
         headerScrollOffset?.set(0);

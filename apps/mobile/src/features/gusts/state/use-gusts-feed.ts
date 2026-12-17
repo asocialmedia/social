@@ -534,7 +534,6 @@ export function useGustsFeed(options: {
         await network.refetch();
         return;
       }
-      setOrder({ ids: [], key });
       if (externalId) {
         await detail.refetch();
         return;
@@ -543,6 +542,8 @@ export function useGustsFeed(options: {
         source === "bluesky" ? undefined : asm.refresh(),
         source === "asm" ? undefined : remote.refresh(),
       ]);
+      // Reset after both sources settle so stale pages cannot reclaim the head.
+      setOrder((current) => (current.key === key ? { ids: [], key } : current));
     },
     retry: () => {
       if (!network.ready) {

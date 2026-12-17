@@ -37,6 +37,7 @@ import type { ViewInstance, GestureResponderEvent } from "react-native";
 import {
   AppState,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -87,6 +88,7 @@ import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { gustVideo, gustVideoUrl } from "../lib/gusts-api";
 import { createPlaybackClock } from "../lib/playback-clock";
 import { gustPreviewGeometry } from "../lib/preview-geometry";
+import { gustRailLayout } from "../lib/rail-layout";
 import {
   captionNeedsToggle,
   classifyTap,
@@ -174,6 +176,12 @@ export function GustCard({
   viewerId,
 }: GustCardProps) {
   const insets = useSafeAreaInsets();
+  const rail = gustRailLayout(
+    pageHeight,
+    insets.top,
+    controlsBottom,
+    dockTravel
+  );
   const window = useWindowDimensions();
   const video = gustVideo(post);
   const source =
@@ -991,9 +999,17 @@ export function GustCard({
             )}
           </View>
 
-          <View
+          <ScrollView
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+            bounces={false}
             pointerEvents={eddiesOpen ? "none" : "box-none"}
-            style={[styles.rail, eddiesOpen && styles.hidden]}
+            style={[
+              styles.rail,
+              { bottom: rail.bottom, maxHeight: rail.maxHeight },
+              eddiesOpen && styles.hidden,
+            ]}
+            contentContainerStyle={{ alignItems: "center", gap: rail.gap }}
           >
             <View style={styles.railItem}>
               <RailButton
@@ -1099,7 +1115,7 @@ export function GustCard({
                 <Volume2 color={RAIL_ICON_COLOR} size={20} />
               )}
             </RailButton>
-          </View>
+          </ScrollView>
 
           {eddiesOpen ? null : (
             <ClockedSeekBar clock={clock} duration={duration} onSeek={seek} />
@@ -1287,9 +1303,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#000000",
   },
   rail: {
-    alignItems: "center",
-    bottom: 96,
-    gap: 16,
     position: "absolute",
     right: 12,
     zIndex: 20,

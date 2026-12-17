@@ -860,7 +860,7 @@ export function CommunityDetailScreen() {
                     >
                       {canReviewCommunityRequests(
                         community.type,
-                        membership.membership ?? detail.membership
+                        membership.membership
                       ) ? (
                         <CommunityJoinRequests
                           key={`${user?.id ?? "guest"}:${slug}`}
