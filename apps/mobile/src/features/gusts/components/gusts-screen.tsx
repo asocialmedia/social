@@ -991,7 +991,7 @@ function GustsPager() {
             </View>
             {/* Web's 2.5rem side column, matching the back button's width. */}
             <View style={styles.backBalance}>
-              <FeedSourceMenu following={tab === "following"} />
+              <FeedSourceMenu rail following={tab === "following"} />
             </View>
           </Animated.View>
 

@@ -1,4 +1,4 @@
-import type { PresentedPost } from "./presentation";
+export { mergeGustPosts } from "@asm/ui/lib/merge-gust-posts";
 
 // A cached reel can outlive its server snapshot; recover its continuation without replaying loaded clips.
 export async function readGustPage<Page extends { posts: { id: string }[] }>(
@@ -68,35 +68,6 @@ export function advanceGustPaging(
     scope,
     visible,
   };
-}
-
-// Fill the reel from both networks without moving clips the viewer has already loaded.
-export function mergeGustPosts(
-  previous: readonly PresentedPost[],
-  native: readonly PresentedPost[],
-  external: readonly PresentedPost[],
-  sourcesPending = false
-): PresentedPost[] {
-  const candidates: PresentedPost[] = [];
-  const count = Math.max(native.length, external.length);
-  for (let index = 0; index < count; index += 1) {
-    if (native[index]) {
-      candidates.push(native[index]);
-    }
-    if (external[index]) {
-      candidates.push(external[index]);
-    }
-  }
-  const current = new Map(candidates.map((post) => [post.id, post]));
-  const retained = previous.flatMap((post) => {
-    const updated = current.get(post.id);
-    current.delete(post.id);
-    return updated ? [updated] : [];
-  });
-  if (sourcesPending) {
-    return retained.length ? retained : candidates.slice(0, 1);
-  }
-  return [...retained, ...current.values()];
 }
 
 // Sparse video pages keep their continuation, with a capped delay rather than a permanent paging stop.

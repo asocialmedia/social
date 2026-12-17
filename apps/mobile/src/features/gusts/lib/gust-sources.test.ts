@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { mergeGustPosts } from "@asm/ui/lib/merge-gust-posts";
+
 import {
   failedGustSources,
   gustPagingState,
@@ -123,4 +125,21 @@ test("retry copy matches web", () => {
     action: "Retry Bluesky videos",
     message: "Bluesky videos couldn’t load right now. Please try again.",
   });
+});
+
+test("Gusts keeps the first clip stable and interleaves a delayed Bluesky batch", () => {
+  const asm = [{ id: "asm1" }, { id: "asm2" }, { id: "asm3" }];
+  const bluesky = [{ id: "at://one" }, { id: "at://two" }];
+  const staged = mergeGustPosts([], asm, [], true);
+  expect(staged).toEqual([asm[0]]);
+  const mixed = mergeGustPosts(staged, asm, bluesky);
+  expect(mixed.map((clip) => clip.id)).toEqual([
+    "asm1",
+    "at://one",
+    "asm2",
+    "at://two",
+    "asm3",
+  ]);
+  expect(mergeGustPosts(mixed, [], bluesky)).toEqual(bluesky);
+  expect(mergeGustPosts([], [], bluesky, true)).toEqual([bluesky[0]]);
 });

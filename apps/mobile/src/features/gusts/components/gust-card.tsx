@@ -52,6 +52,7 @@ import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { subscribeEddieCreated } from "@/features/eddies/lib/eddie-events";
+import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ExternalLikeAction } from "@/features/feed/components/external-like-action";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
 import {
@@ -859,6 +860,7 @@ export function GustCard({
                   <Text numberOfLines={1} style={styles.name}>
                     {name}
                   </Text>
+                  {post.external ? <BlueskyIcon /> : null}
                   <UserBadge
                     badge={user?.badge ?? null}
                     badges={user?.badges ?? null}
