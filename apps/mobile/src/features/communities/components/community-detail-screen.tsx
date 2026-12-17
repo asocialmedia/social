@@ -101,6 +101,7 @@ import {
   CommunityPostFilterSummary,
 } from "./community-post-filters";
 import { CommunityPrivateLanding } from "./community-private-landing";
+import { CommunityRosterCard } from "./community-roster-card";
 
 const COMMUNITY_VIEWABILITY = {
   itemVisiblePercentThreshold: 50,
@@ -1140,8 +1141,19 @@ export function CommunityDetailScreen() {
         <CommunityNavigationDrawer
           key={`${user?.id ?? "guest"}:${slug}`}
           about={
-            community.type === "PRIVATE" ? undefined : (
-              <CommunityAboutCard detail={detail} />
+            community.type === "PRIVATE" &&
+            membership.membership?.status !== "ACTIVE" ? undefined : (
+              <>
+                {community.type === "PRIVATE" ? null : (
+                  <CommunityAboutCard detail={detail} />
+                )}
+                <CommunityRosterCard
+                  key={String(membership.canModerate)}
+                  canModerate={membership.canModerate}
+                  viewerId={user?.id}
+                  slug={slug}
+                />
+              </>
             )
           }
           active="posts"
