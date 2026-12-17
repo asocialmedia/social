@@ -82,3 +82,18 @@ describe("autoplay ownership", () => {
     expect(events).toEqual([true, false]);
   });
 });
+
+test("recycled rows release subscriptions without detaching their replacements", () => {
+  const events: boolean[] = [];
+  const listener = (visible: boolean) => events.push(visible);
+  const detach = subscribePostVisibility("recycled", listener);
+  detach();
+  const stop = subscribePostVisibility("recycled", listener);
+  detach();
+  setVisiblePostIds(new Set(["recycled"]));
+  setVisiblePostIds(new Set(["recycled", "neighbor"]));
+  setVisiblePostIds(new Set(["neighbor"]));
+  stop();
+  setVisiblePostIds(new Set());
+  expect(events).toEqual([true, false]);
+});
