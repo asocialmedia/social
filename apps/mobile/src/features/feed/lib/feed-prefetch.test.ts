@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { feedPrefetchUrls } from "./feed-prefetch";
+import { feedPrefetchStart, feedPrefetchUrls } from "./feed-prefetch";
 import type { FeedMedia, FeedPost } from "./feed-types";
 
 function post(id: string, attachments: FeedMedia[]): FeedPost {
@@ -62,4 +62,10 @@ describe("feed image prefetch", () => {
     const duplicate = post("duplicate", [{ id: "shared", type: "IMAGE" }]);
     expect(feedPrefetchUrls([duplicate, duplicate], API)).toHaveLength(1);
   });
+});
+
+test("prefetch windows move with the visible tail, including deep scrolls", () => {
+  expect([-1, 0, 5, 6, 11, 120].map(feedPrefetchStart)).toEqual([
+    0, 0, 0, 6, 6, 120,
+  ]);
 });

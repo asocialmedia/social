@@ -40,3 +40,8 @@ export function feedPrefetchUrls(posts: FeedPost[], apiBase: string): string[] {
   }
   return [...urls].slice(0, 16);
 }
+
+// Advance in blocks so a one-row scroll does not start a new request batch.
+export function feedPrefetchStart(lastVisible: number): number {
+  return Math.max(0, Math.floor(lastVisible / 6) * 6);
+}

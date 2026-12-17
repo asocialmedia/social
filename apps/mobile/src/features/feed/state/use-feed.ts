@@ -224,7 +224,9 @@ export function useFeedTab({
         }
       };
       probeKey.current = key;
-      pollerRef.current = { stop: subscribeFeedReads(userId, "asm", probe) };
+      pollerRef.current = {
+        stop: subscribeFeedReads(userId, "asm", probe, network.request.locale),
+      };
       void probe();
     },
     [stopProbe, userId, variant, network.request]

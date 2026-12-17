@@ -61,7 +61,7 @@ import { useAppTheme } from "@/theme";
 
 import { getExternalPostView } from "../lib/external-post-view";
 import type { FeedVariant } from "../lib/feed-api";
-import { feedPrefetchUrls } from "../lib/feed-prefetch";
+import { feedPrefetchStart, feedPrefetchUrls } from "../lib/feed-prefetch";
 import { incomingFeedRows } from "../lib/feed-rows";
 import {
   FEED_LOAD_MORE_SKELETON_COUNT,
@@ -325,7 +325,10 @@ export const FeedList = memo(
 
     const external = useBlueskyFeed(
       discoveryMode(variant),
-      enabled && includeBluesky && (variant !== "following" || Boolean(userId)),
+      isActive &&
+        enabled &&
+        includeBluesky &&
+        (variant !== "following" || Boolean(userId)),
       userId,
       variant === "following",
       { mixed: source === "all" }
@@ -414,7 +417,12 @@ export const FeedList = memo(
       showNewPosts,
       status,
       undoDismiss,
-    } = useFeedTab({ active: isActive, enabled, userId, variant });
+    } = useFeedTab({
+      active: isActive && source !== "bluesky",
+      enabled: enabled && source !== "bluesky",
+      userId,
+      variant,
+    });
 
     const posts = useMemo(
       () =>
@@ -654,6 +662,7 @@ export const FeedList = memo(
       [userId]
     );
 
+    const [prefetchStart, setPrefetchStart] = useState(0);
     // FlashList tokens carry the same index/item shape orderByIndex needs.
     const handleViewableItemsChanged = useCallback(
       ({
@@ -664,6 +673,10 @@ export const FeedList = memo(
         const ids = new Set<string>();
         let autoplayPostId: string | null = null;
         const ordered = orderByIndex(viewableItems);
+        const lastIndex = ordered.at(-1)?.index;
+        if (typeof lastIndex === "number" && enabledRef.current) {
+          setPrefetchStart(feedPrefetchStart(lastIndex));
+        }
         for (const item of ordered) {
           const post =
             item.item.kind === "bluesky"
@@ -899,24 +912,6 @@ export const FeedList = memo(
         userId,
       ]
     );
-    const prefetchKey = JSON.stringify(
-      feedPrefetchUrls(posts, getApiBaseUrl())
-    );
-    useEffect(() => {
-      if (!enabled || prefetchKey === "[]") {
-        return;
-      }
-      const urls: string[] = JSON.parse(prefetchKey);
-      const timer = setTimeout(() => {
-        // Tiles render with memory-disk, so prefetch into the same tier:
-        // disk-only prefetches used to be evicted before the row mounted.
-        void Promise.allSettled(
-          urls.map((url) => Image.prefetch(url, { cachePolicy: "memory-disk" }))
-        );
-      }, 600);
-      return () => clearTimeout(timer);
-    }, [enabled, prefetchKey]);
-
     // The spacer reserves the composer/editor height; memoized so the list
     // header keeps its identity across scroll renders.
     const listHeader = useMemo(
@@ -949,18 +944,21 @@ export const FeedList = memo(
       rows: TimelineRow[];
     }>({ rows: [], scope: rowScope });
     const stableRows = rowState.scope === rowScope ? rowState.rows : [];
-    const orderedRows = reconcileFeedOrder(
-      stableRows,
-      freshRows,
-      [
-        posts.map((post) => `asm:${post.id}`),
-        externalPosts.map((post) => `bluesky:${post.id}`),
-      ],
-      source === "all" && variant !== "latest" && variant !== "following"
-        ? (item) => item.kind
-        : undefined
-    );
-    const stabilizedRows = stableTimelineRows(stableRows, orderedRows);
+    const stabilizedRows = useMemo(() => {
+      const previous = rowState.scope === rowScope ? rowState.rows : [];
+      const orderedRows = reconcileFeedOrder(
+        previous,
+        freshRows,
+        [
+          posts.map((post) => `asm:${post.id}`),
+          externalPosts.map((post) => `bluesky:${post.id}`),
+        ],
+        source === "all" && variant !== "latest" && variant !== "following"
+          ? (item) => item.kind
+          : undefined
+      );
+      return stableTimelineRows(previous, orderedRows);
+    }, [rowState, rowScope, freshRows, posts, externalPosts, source, variant]);
     if (
       rowState.scope !== rowScope ||
       !areTimelineRowsIdentical(stabilizedRows, stableRows)
@@ -968,6 +966,25 @@ export const FeedList = memo(
       setRowState({ rows: stabilizedRows, scope: rowScope });
     }
     const rows = stableRows;
+    const prefetchKey = useMemo(() => {
+      if (!isActive || !enabled || source === "bluesky") {
+        return "";
+      }
+      const ahead = rows
+        .slice(prefetchStart, prefetchStart + 20)
+        .flatMap((row) => (row.kind === "asm" ? [row.value.post] : []));
+      return JSON.stringify(feedPrefetchUrls(ahead, getApiBaseUrl()));
+    }, [isActive, enabled, source, rows, prefetchStart]);
+    useEffect(() => {
+      if (!prefetchKey || prefetchKey === "[]") {
+        return;
+      }
+      const urls: string[] = JSON.parse(prefetchKey);
+      const timer = setTimeout(() => {
+        Image.prefetch(urls, { cachePolicy: "memory-disk" }).catch(() => false);
+      }, 200);
+      return () => clearTimeout(timer);
+    }, [prefetchKey]);
     const waitingForBluesky =
       source === "all" && !rows.length && Boolean(external.sourceStatus);
     const externalPending =

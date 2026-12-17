@@ -738,7 +738,8 @@ const ExploreTabContent = memo(
       const unsubscribe = subscribeFeedReads(
         viewerId || undefined,
         "asm",
-        probe
+        probe,
+        network.request.locale
       );
       return () => {
         cancelled = true;
