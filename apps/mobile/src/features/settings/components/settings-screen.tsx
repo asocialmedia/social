@@ -54,11 +54,16 @@ export function SettingsScreen() {
   const { theme } = useAppTheme();
   const router = useRouter();
   const params = useLocalSearchParams<{
+    account_error?: string | string[];
+    account_success?: string | string[];
     section?: string | string[];
     tab?: string | string[];
   }>();
   const { refresh, user } = useSessionContext();
-  const tab = resolveSettingsTab(params.tab);
+  const tab = resolveSettingsTab(
+    params.tab,
+    params.account_error !== undefined || params.account_success !== undefined
+  );
   const activeIndex = Math.max(
     0,
     SETTINGS_TAB_DEFS.findIndex((def) => def.value === tab)

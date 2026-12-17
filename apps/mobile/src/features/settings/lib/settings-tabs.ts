@@ -76,10 +76,14 @@ export function isSettingsTab(value: unknown): value is SettingsTab {
 }
 
 export function resolveSettingsTab(
-  raw: string | string[] | undefined
+  raw: string | string[] | undefined,
+  accountCallback = false
 ): SettingsTab {
   const value = Array.isArray(raw) ? raw[0] : raw;
-  return isSettingsTab(value) ? value : DEFAULT_SETTINGS_TAB;
+  if (isSettingsTab(value)) {
+    return value;
+  }
+  return accountCallback ? "account" : DEFAULT_SETTINGS_TAB;
 }
 
 // The path for a tab, so switching tabs is a real navigation.
