@@ -7,6 +7,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import {
   ArrowLeft,
+  ChevronRight,
   Clock,
   TrendingUp,
   FileText,
@@ -49,6 +50,7 @@ import {
 } from "../lib/community-section-links";
 import { CommunityAvatar } from "./community-avatar";
 import CommunityChannelShortcuts from "./community-channel-shortcuts";
+import { CommunityControl } from "./community-control";
 
 const EMPTY_THREADS: CommunityChatThreadSummary[] = [];
 
@@ -162,10 +164,6 @@ export function CommunityNavigationDrawer({
     }
   };
   const detailSection = section === "people" ? people : about;
-  const rowStyle = (selected: boolean) => [
-    styles.row,
-    selected && { backgroundColor: `${accent}18` },
-  ];
   return (
     <Modal
       visible
@@ -336,11 +334,11 @@ export function CommunityNavigationDrawer({
                     {(["new", "top"] as const).map((value) => {
                       const Icon = value === "new" ? Clock : TrendingUp;
                       return (
-                        <Pressable
+                        <CommunityControl
                           key={value}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: sort === value }}
-                          style={rowStyle(sort === value)}
+
+                          selected={sort === value}
+
                           onPress={() => {
                             onSort(value);
                             close();
@@ -355,7 +353,7 @@ export function CommunityNavigationDrawer({
                           >
                             {value === "new" ? "New" : "Top"}
                           </Text>
-                        </Pressable>
+                        </CommunityControl>
                       );
                     })}
                   </>
@@ -388,13 +386,11 @@ export function CommunityNavigationDrawer({
                       Threads
                     </Text>
                     {threads.map((thread) => (
-                      <Pressable
+                      <CommunityControl
                         key={thread.room.id}
-                        accessibilityRole="link"
-                        accessibilityState={{
-                          selected: thread.room.id === threadId,
-                        }}
-                        style={rowStyle(thread.room.id === threadId)}
+                        link
+                        selected={thread.room.id === threadId}
+
                         onPress={() =>
                           navigate(
                             `/a/${slug}/chat/${channelId}/threads/${thread.room.id}`
@@ -415,22 +411,25 @@ export function CommunityNavigationDrawer({
                         >
                           {thread.room.name}
                         </Text>
-                      </Pressable>
+                      </CommunityControl>
                     ))}
                   </View>
                 ) : null}
                 {about || people ? (
                   <View
                     style={[
-                      styles.threads,
-                      { borderTopColor: theme.cardBorder },
+                      styles.links,
+                      {
+                        backgroundColor: isDark ? "#242424" : "#ffffff",
+                        boxShadow: track.shadows,
+                        borderColor: track.border,
+                      },
                     ]}
                   >
                     {about ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="About this community"
-                        style={styles.row}
+                      <CommunityControl
+                        label="About this community"
+
                         onPress={() => setSection("about")}
                       >
                         <Info size={16} color={theme.dividerText} />
@@ -439,13 +438,14 @@ export function CommunityNavigationDrawer({
                         >
                           About this community
                         </Text>
-                      </Pressable>
+                        <View style={{ flex: 1 }} />
+                        <ChevronRight size={16} color={theme.dividerText} />
+                      </CommunityControl>
                     ) : null}
                     {people ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="People"
-                        style={styles.row}
+                      <CommunityControl
+                        label="People"
+
                         onPress={() => setSection("people")}
                       >
                         <Users size={16} color={theme.dividerText} />
@@ -454,7 +454,9 @@ export function CommunityNavigationDrawer({
                         >
                           People
                         </Text>
-                      </Pressable>
+                        <View style={{ flex: 1 }} />
+                        <ChevronRight size={16} color={theme.dividerText} />
+                      </CommunityControl>
                     ) : null}
                   </View>
                 ) : null}
@@ -517,16 +519,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
   },
-  row: {
-    alignItems: "center",
-    borderRadius: 8,
-    flexDirection: "row",
-    gap: 10,
-    marginBottom: 0,
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
   scrim: { backgroundColor: "rgba(0,0,0,0.35)", flex: 1 },
   sections: {
     flexDirection: "row",
@@ -543,6 +535,7 @@ const styles = StyleSheet.create({
     minHeight: 36,
     borderRadius: 8,
   },
+  links: { marginTop: 16, borderRadius: 16, borderWidth: 1, padding: 3 },
   threads: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 12 },
   title: { fontFamily: "SofiaProBold", fontSize: 14 },
 });

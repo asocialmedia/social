@@ -98,8 +98,8 @@ export function DialogPanel({
                 disabled={busy}
                 icon={X}
                 onPress={onClose}
-                size={leading ? 42 : 32}
-                iconSize={leading ? 21 : 16}
+                size={42}
+                iconSize={21}
               />
             </View>
             {children}

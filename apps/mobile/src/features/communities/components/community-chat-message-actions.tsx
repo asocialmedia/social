@@ -17,7 +17,10 @@ import {
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { surface3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
+
+import { CommunityControl } from "./community-control";
 
 export interface CommunityChatMessageActionGating {
   canManage: boolean;
@@ -51,7 +54,8 @@ function CommunityChatMessageActions({
   onReply: () => void;
   onStartThread: () => void;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const surface = surface3d(isDark);
   // Web gates per item: only reacting, replying, threading and editing need
   // send access. Copy link, staff Pin and Delete stay available, so a
   // moderator can still manage a read-only channel.
@@ -63,54 +67,71 @@ function CommunityChatMessageActions({
         </Text>
       )}
       {gating.canSend ? (
-        <>
-          <View style={styles.reactions}>
-            {QUICK_MESSAGE_REACTIONS.map((emoji) => (
-              <Pressable
-                accessibilityLabel={`React ${emoji}`}
-                accessibilityRole="button"
-                key={emoji}
-                onPress={() => onReact(emoji)}
-                style={styles.reaction}
-              >
-                <Text style={styles.reactionEmoji}>{emoji}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <ActionRow
-            icon={<Reply color={accent} size={18} />}
-            label="Reply"
-            onPress={onReply}
-          />
-          {!gating.threadId && !gating.hasThread ? (
+        <View style={styles.reactions}>
+          {QUICK_MESSAGE_REACTIONS.map((emoji) => (
+            <CommunityControl
+              kind="reaction"
+              label={`React ${emoji}`}
+              key={emoji}
+              selected={
+                message.reactions?.some(
+                  (item) => item.emoji === emoji && item.reacted
+                ) ?? false
+              }
+              onPress={() => onReact(emoji)}
+            >
+              <Text style={styles.reactionEmoji}>{emoji}</Text>
+            </CommunityControl>
+          ))}
+        </View>
+      ) : null}
+      <View
+        style={{
+          backgroundColor: isDark ? "#242424" : "#ffffff",
+          borderRadius: 16,
+          boxShadow: surface.shadows,
+          borderWidth: 1,
+          borderColor: surface.border,
+          padding: 4,
+        }}
+      >
+        {gating.canSend ? (
+          <>
             <ActionRow
-              icon={<MessageCircle color={accent} size={18} />}
-              label="Start a thread"
-              onPress={onStartThread}
+              icon={<Reply color={accent} size={18} />}
+              label="Reply"
+              onPress={onReply}
             />
-          ) : null}
-        </>
-      ) : null}
-      <ActionRow
-        icon={<Link2 color={accent} size={18} />}
-        label="Copy message link"
-        messageId={message.id}
-        onPress={onCopyLink}
-      />
-      {gating.canManage ? (
+            {!gating.threadId && !gating.hasThread ? (
+              <ActionRow
+                icon={<MessageCircle color={accent} size={18} />}
+                label="Start a thread"
+                onPress={onStartThread}
+              />
+            ) : null}
+          </>
+        ) : null}
         <ActionRow
-          icon={<Pin color={accent} size={18} />}
-          label={gating.pinned ? "Unpin message" : "Pin message"}
-          onPress={onPin}
+          icon={<Link2 color={accent} size={18} />}
+          label="Copy message link"
+          messageId={message.id}
+          onPress={onCopyLink}
         />
-      ) : null}
-      {gating.isOwn && gating.canSend ? (
-        <ActionRow
-          icon={<Pencil color={accent} size={18} />}
-          label="Edit message"
-          onPress={onEdit}
-        />
-      ) : null}
+        {gating.canManage ? (
+          <ActionRow
+            icon={<Pin color={accent} size={18} />}
+            label={gating.pinned ? "Unpin message" : "Pin message"}
+            onPress={onPin}
+          />
+        ) : null}
+        {gating.isOwn && gating.canSend ? (
+          <ActionRow
+            icon={<Pencil color={accent} size={18} />}
+            label="Edit message"
+            onPress={onEdit}
+          />
+        ) : null}
+      </View>
       {gating.isOwn || gating.canManage ? (
         <ActionRow
           destructive
@@ -142,7 +163,18 @@ function ActionRow({
       accessibilityLabel={messageId ? `${label}, ${messageId}` : label}
       accessibilityRole="button"
       onPress={onPress}
-      style={styles.actionRow}
+      style={({ pressed }) => [
+        styles.actionRow,
+        pressed && { backgroundColor: theme.cardBorder },
+        destructive && {
+          marginTop: 10,
+          backgroundColor: pressed
+            ? "rgba(239,68,68,0.18)"
+            : "rgba(239,68,68,0.07)",
+          borderColor: "rgba(239,68,68,0.21)",
+          borderWidth: 1,
+        },
+      ]}
     >
       {icon}
       <Text
@@ -163,21 +195,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     gap: 12,
-    minHeight: 48,
+    minHeight: 44,
+    borderRadius: 12,
+    paddingHorizontal: 12,
     paddingVertical: 10,
   },
   note: { fontFamily: "SofiaProReg", fontSize: 12 },
-  reaction: {
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 44,
-    minWidth: 44,
-  },
-  reactionEmoji: { fontSize: 26 },
+  reactionEmoji: { fontSize: 21 },
   reactions: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginBottom: 12,
+    flexWrap: "wrap",
+    rowGap: 6,
+    marginBottom: 16,
+    marginTop: 2,
   },
 });
 

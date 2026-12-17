@@ -46,6 +46,7 @@ import {
 import type { FlatListProps, TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { UserAvatar } from "@/components/avatar/user-avatar";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
@@ -1817,7 +1818,14 @@ function CommunityChatTimelineScreen() {
       ) : null}
       {!loadError && actionMessage ? (
         <DialogPanel
-          description={`A message from ${userLabel(actionMessage)}`}
+          leading={
+            <UserAvatar
+              url={actionMessage.sender.avatarUrl}
+              username={actionMessage.sender.username}
+              size={40}
+            />
+          }
+          description={userLabel(actionMessage)}
           busy={mutatingMessage}
           onClose={() => {
             setActionMessage(null);
@@ -1832,17 +1840,24 @@ function CommunityChatTimelineScreen() {
                 : "Message actions"
           }
         >
-          <Text
-            numberOfLines={3}
-            style={[
-              styles.messageText,
-              { color: theme.dividerText, marginBottom: 16 },
-            ]}
+          <View
+            style={{
+              backgroundColor: inputStyle.background,
+              boxShadow: inputStyle.shadows,
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 16,
+            }}
           >
-            {actionMessage.payload?.type === "text"
-              ? actionMessage.payload.content
-              : "Message"}
-          </Text>
+            <Text
+              numberOfLines={3}
+              style={[styles.messageText, { color: theme.inputText }]}
+            >
+              {actionMessage.payload?.type === "text"
+                ? actionMessage.payload.content
+                : "Message"}
+            </Text>
+          </View>
           {messageActionMode ? (
             <View style={{ gap: 12 }}>
               {messageActionMode === "EDIT" ? (
