@@ -97,6 +97,7 @@ export function nativeNetworkPath(value: string): string | null {
 
 // Web's legal pages render in-app through the legal/[document] WebView screen.
 const LEGAL_PATHS = new Map([
+  ["/about", "/legal/about"],
   ["/privacy", "/legal/privacy"],
   ["/toc", "/legal/terms"],
 ]);

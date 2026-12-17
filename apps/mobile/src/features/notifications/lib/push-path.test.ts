@@ -55,7 +55,8 @@ describe("push path routing", () => {
   });
 
   test("falls back to the notifications list for unmapped targets", () => {
-    expect(pathToNativeRoute("/about")).toBe("/notifications");
+    expect(pathToNativeRoute("/missing/path")).toBe("/notifications");
+    expect(pathToNativeRoute("/about")).toBe("/legal/about");
   });
 
   test("falls back to the notifications list for non-post paths", () => {

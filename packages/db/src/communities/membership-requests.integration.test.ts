@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import {
+  COMMUNITY_ACTIVE_MEMBER_LIMIT,
   and,
   approveMember,
   canViewCommunity,
@@ -322,25 +323,35 @@ describe("private community requests", () => {
     ]);
     const ids = await Promise.all([pendingId(applicant), pendingId(outsider)]);
     await prisma.orm.public.Communities.where({ id: communityId }).update({
-      activeMemberCount: 99_999,
+      activeMemberCount: COMMUNITY_ACTIVE_MEMBER_LIMIT - 1,
     });
-    const approvals = await Promise.allSettled(
-      ids.map((id) =>
-        decideCommunityMembershipRequest(communityId, owner, id, "approve")
+    try {
+      const approvals = await Promise.allSettled(
+        ids.map((id) =>
+          decideCommunityMembershipRequest(communityId, owner, id, "approve")
+        )
+      );
+      expect(
+        approvals.filter((result) => result.status === "fulfilled")
+      ).toHaveLength(1);
+      // Only the admission counter simulates a full community.
+      const capped = await prisma.orm.public.Communities.select(
+        "activeMemberCount"
       )
-    );
-    expect(
-      approvals.filter((result) => result.status === "fulfilled")
-    ).toHaveLength(1);
-    const community = await getCommunityBySlug(slug);
-    expect(community?._count.members).toBe(100_000);
-    await Promise.all([
-      leaveCommunity(communityId, applicant),
-      leaveCommunity(communityId, outsider),
-    ]);
-    await prisma.orm.public.Communities.where({ id: communityId }).update({
-      activeMemberCount: 1,
-    });
+        .where({ id: communityId })
+        .first();
+      expect(capped?.activeMemberCount).toBe(COMMUNITY_ACTIVE_MEMBER_LIMIT);
+      const community = await getCommunityBySlug(slug);
+      expect(community?._count.members).toBe(2);
+    } finally {
+      await Promise.all([
+        leaveCommunity(communityId, applicant),
+        leaveCommunity(communityId, outsider),
+      ]);
+      await prisma.orm.public.Communities.where({ id: communityId }).update({
+        activeMemberCount: 1,
+      });
+    }
   });
 
   test("shared request policy enforces community and account-wide rate limits", async () => {

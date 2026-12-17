@@ -31,6 +31,7 @@ import {
   Pressable,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
@@ -115,6 +116,8 @@ export function ConversationListScreen({
       resetHeaderScroll();
     }, [])
   );
+  const insets = useSafeAreaInsets();
+  const [dockHeight, setDockHeight] = useState(56);
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [filter, setFilter] = useState<ConversationFilter>("ALL");
@@ -260,8 +263,14 @@ export function ConversationListScreen({
   const presence = useMessagePresence();
   const counts = conversationCounts(list.rows.map((row) => row.conversation));
   const unreadCounts = unreadConversationCounts(list.rows);
-  const rows = list.rows.filter(
-    (row) => filter === "ALL" || conversationKind(row.conversation) === filter
+  const rows = useMemo(
+    () =>
+      filter === "ALL"
+        ? list.rows
+        : list.rows.filter(
+            (row) => conversationKind(row.conversation) === filter
+          ),
+    [filter, list.rows]
   );
 
   const presenceById = useMemo(
@@ -285,7 +294,7 @@ export function ConversationListScreen({
   useDecryptPreviews(decryptItems);
 
   const handleRefresh = useCallback(() => {
-    list.refresh();
+    list.refreshManually();
   }, [list]);
 
   const renderRow = useCallback(
@@ -561,7 +570,10 @@ export function ConversationListScreen({
               list.rows.length > 0) ? (
               <FlatList
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.listContent}
+                contentContainerStyle={[
+                  styles.listContent,
+                  { paddingBottom: dockHeight + insets.bottom + 16 },
+                ]}
                 data={rows}
                 onEndReached={handleLoadMore}
                 onEndReachedThreshold={0.5}
@@ -618,7 +630,7 @@ export function ConversationListScreen({
           </View>
         </View>
       </View>
-      <MobileBottomNav />
+      <MobileBottomNav onHeightChange={setDockHeight} />
       {denDialog ? (
         <DenDialog
           mode={denDialog}
@@ -730,7 +742,7 @@ function ConversationRow({
             style={[
               styles.rowName,
               {
-                color: isDark ? "#eeeeee" : "#202020",
+                color: left ? theme.dividerText : theme.inputText,
                 fontFamily: unread ? "SofiaProBold" : "SofiaProMed",
               },
             ]}
@@ -756,20 +768,6 @@ function ConversationRow({
               communityRoles={peer?.communityMemberships}
             />
           )}
-          <View style={styles.rowMeta}>
-            <Text
-              style={[
-                styles.rowTime,
-                unread
-                  ? { color: PRIMARY, fontFamily: "SofiaProBold" }
-                  : { color: theme.dividerText },
-              ]}
-            >
-              {row.lastMessage
-                ? formatListTimestamp(row.lastMessage.createdAt)
-                : ""}
-            </Text>
-          </View>
         </View>
         <View style={styles.rowBottom}>
           <Text
@@ -781,14 +779,31 @@ function ConversationRow({
           >
             {previewTextFor(row, payload !== undefined, left)}
           </Text>
-          {unread ? (
-            <View style={[styles.unreadPill, { backgroundColor: PRIMARY }]}>
-              <Text style={styles.unreadPillText}>
-                {formatArrivalCount(row.unreadCount)}
-              </Text>
-            </View>
-          ) : null}
         </View>
+      </View>
+      <View style={styles.rowMeta}>
+        <Text
+          style={[
+            styles.rowTime,
+            unread
+              ? { color: PRIMARY, fontFamily: "SofiaProBold" }
+              : { color: theme.dividerText },
+          ]}
+        >
+          {row.lastMessage
+            ? formatListTimestamp(row.lastMessage.createdAt)
+            : ""}
+        </Text>
+        {unread ? (
+          <View
+            accessibilityLabel={`${row.unreadCount} unread`}
+            style={[styles.unreadPill, { backgroundColor: PRIMARY }]}
+          >
+            <Text style={styles.unreadPillText}>
+              {formatArrivalCount(row.unreadCount)}
+            </Text>
+          </View>
+        ) : null}
       </View>
     </PressableRow>
   );
@@ -841,7 +856,6 @@ const styles = StyleSheet.create({
   },
   listBody: { flex: 1 },
   listContent: {
-    paddingBottom: 120,
     paddingHorizontal: 8,
   },
   listPane: { flex: 1, minWidth: 0 },
@@ -864,12 +878,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     gap: 10,
-    height: 64,
+    minHeight: 64,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   rowBody: {
     flex: 1,
+    minWidth: 0,
     gap: 3,
   },
   rowBottom: {
@@ -878,12 +893,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   rowMeta: {
-    alignItems: "center",
-    flexDirection: "row",
+    alignItems: "flex-end",
+    alignSelf: "stretch",
+    paddingTop: 2,
     gap: 6,
   },
   rowName: {
-    flex: 1,
+    flexShrink: 1,
     fontSize: 14,
   },
   rowPreview: {

@@ -1,5 +1,11 @@
 import { useRouter } from "expo-router";
-import { ChevronRight, FileText, Scale, Shield } from "lucide-react-native";
+import {
+  ChevronRight,
+  FileText,
+  Info,
+  Scale,
+  Shield,
+} from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
 
 import { useAppTheme } from "@/theme";
@@ -11,6 +17,12 @@ import {
 } from "./settings-ui";
 
 const DOCUMENTS = [
+  {
+    description: "Learn about the network and its features",
+    document: "about",
+    icon: Info,
+    title: "About asocialmedia",
+  },
   {
     description: "The rules for using asocialmedia",
     document: "terms",
@@ -32,8 +44,8 @@ export function LegalSettingsLinks() {
     <SettingsCard>
       <SettingsCardHeading
         icon={Scale}
-        title="Legal"
-        description="The Terms and Privacy Policy you accepted when you signed up."
+        title="About and legal"
+        description="About asocialmedia, the Terms and the Privacy Policy."
       />
       {DOCUMENTS.map(({ document, title, description, icon: Icon }) => (
         <Pressable

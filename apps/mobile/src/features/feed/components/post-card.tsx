@@ -71,7 +71,6 @@ import {
   ExplicitGate,
   MediaGallery,
   ModeratedNotice,
-  useMediaActivity,
 } from "./post-media";
 
 // Web's `line-clamp-6`: content past six laid-out lines collapses behind
@@ -153,7 +152,6 @@ export const PostCard = memo(
     const prefetchProfile = usePrefetchProfile();
     const [showComments, setShowComments] = useState(false);
     const [avatarFailed, setAvatarFailed] = useState(false);
-    const { visible: chromeActive } = useMediaActivity(post.id);
 
     const apiBase = getApiBaseUrl();
     const author = post.user;
@@ -326,10 +324,7 @@ export const PostCard = memo(
                   hasThreadParent || Boolean(post.external?.quote)
                 }
               />
-              <View
-                renderToHardwareTextureAndroid={chromeActive}
-                style={styles.chromeTexture}
-              >
+              <View renderToHardwareTextureAndroid style={styles.chromeTexture}>
                 <Pressable
                   accessibilityLabel={`Open ${author?.displayName || username}'s profile`}
                   accessibilityRole="link"
@@ -368,10 +363,7 @@ export const PostCard = memo(
             </View>
 
             <View style={styles.content}>
-              <View
-                renderToHardwareTextureAndroid={chromeActive}
-                style={styles.chromeTexture}
-              >
+              <View renderToHardwareTextureAndroid style={styles.chromeTexture}>
                 <View style={styles.headerRow}>
                   <View style={styles.headerLeft}>
                     <Pressable
@@ -563,10 +555,7 @@ export const PostCard = memo(
                 </>
               )}
 
-              <View
-                renderToHardwareTextureAndroid={chromeActive}
-                style={styles.chromeTexture}
-              >
+              <View renderToHardwareTextureAndroid style={styles.chromeTexture}>
                 {post.external ? (
                   <ExternalPostActions
                     post={post.external}

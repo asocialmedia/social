@@ -18,12 +18,14 @@ import { panel3d } from "./recipes";
 
 export function DialogPanel({
   children,
+  leading,
   description,
   onClose,
   title,
   busy = false,
 }: {
   children: ReactNode;
+  leading?: ReactNode;
   description: string;
   onClose: () => void;
   title: string;
@@ -71,7 +73,13 @@ export function DialogPanel({
               },
             ]}
           >
-            <View style={styles.heading}>
+            <View
+              style={[
+                styles.heading,
+                Boolean(leading) && { alignItems: "center" },
+              ]}
+            >
+              {leading}
               <View style={styles.copy}>
                 <Text
                   accessibilityRole="header"
@@ -90,7 +98,8 @@ export function DialogPanel({
                 disabled={busy}
                 icon={X}
                 onPress={onClose}
-                size={32}
+                size={42}
+                iconSize={21}
               />
             </View>
             {children}

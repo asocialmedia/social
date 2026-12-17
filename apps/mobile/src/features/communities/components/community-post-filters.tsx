@@ -10,10 +10,13 @@ import { SlidersHorizontal } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { DialogPanel } from "@/components/surface/dialog-panel";
-import { metaChip, premiumInput } from "@/components/surface/recipes";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { premiumInput } from "@/components/surface/recipes";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
+
+import { CommunityControl } from "./community-control";
 
 export function CommunityPostFilters({
   filters,
@@ -25,7 +28,7 @@ export function CommunityPostFilters({
   const { theme, isDark } = useAppTheme();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(filters);
-  const chip = metaChip(isDark);
+
   const input = premiumInput(isDark, false);
   const count = communityPostFilterCount(filters);
   const inputStyle = [
@@ -38,31 +41,30 @@ export function CommunityPostFilters({
   ];
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Filter community posts${count ? `, ${count} active` : ""}`}
-        onPress={() => {
-          setDraft(filters);
-          setOpen(true);
-        }}
-        style={[
-          styles.trigger,
-          {
-            backgroundColor: chip.background,
-            borderColor: chip.border,
-            boxShadow: chip.shadows,
-          },
-        ]}
-      >
-        <SlidersHorizontal size={16} color={theme.inputText} />
-        <Text style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}>
-          Filters{count ? ` · ${count}` : ""}
-        </Text>
-      </Pressable>
+      <View>
+        <IconButton3D
+          icon={SlidersHorizontal}
+          size={36}
+          iconSize={17}
+          accessibilityLabel={`Filter community posts${count ? `, ${count} active` : ""}`}
+          onPress={() => {
+            setDraft(filters);
+            setOpen(true);
+          }}
+        />
+        {count ? (
+          <View
+            pointerEvents="none"
+            className="absolute -top-1 -right-1 min-w-4 items-center rounded-full bg-orange-500 px-1"
+          >
+            <Text className="text-xs font-bold text-white">{count}</Text>
+          </View>
+        ) : null}
+      </View>
       {open ? (
         <DialogPanel
-          title="Find your kind of post"
-          description="Mix filters to explore this community. Uploaded media and link previews have separate filters."
+          title="Filter posts"
+          description="Choose what appears in this community feed."
           onClose={() => setOpen(false)}
         >
           {[
@@ -87,19 +89,11 @@ export function CommunityPostFilters({
                     draft[group.key as "type" | "range" | "rating"] ===
                     option.value;
                   return (
-                    <Pressable
+                    <CommunityControl
+                      kind="choice"
+                      selected={selected}
                       key={option.value}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={`${group.label}: ${option.label}`}
-                      style={[
-                        styles.choice,
-                        {
-                          backgroundColor: chip.background,
-                          borderColor: selected ? theme.inputText : chip.border,
-                          boxShadow: chip.shadows,
-                        },
-                      ]}
+                      label={`${group.label}: ${option.label}`}
                       onPress={() =>
                         setDraft(
                           readCommunityFeedSelection(
@@ -114,13 +108,14 @@ export function CommunityPostFilters({
                     >
                       <Text
                         style={{
-                          color: theme.inputText,
-                          fontFamily: selected ? "SofiaProBold" : "SofiaProReg",
+                          color: selected ? "#fff" : theme.inputText,
+                          fontSize: 13,
+                          fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
                         }}
                       >
                         {option.label}
                       </Text>
-                    </Pressable>
+                    </CommunityControl>
                   );
                 })}
               </View>
@@ -152,26 +147,28 @@ export function CommunityPostFilters({
             placeholder="@username"
             placeholderTextColor={input.placeholder}
           />
-          <Pressable
-            accessibilityRole="button"
-            style={styles.reset}
-            onPress={() =>
-              setDraft(readCommunityFeedSelection(new URLSearchParams()))
-            }
-          >
-            <Text style={{ color: theme.inputText }}>Reset filters</Text>
-          </Pressable>
-          <StatusActionButton
-            label="Show posts"
-            onPress={() => {
-              onChange(
-                readCommunityFeedSelection(
-                  new URLSearchParams({ ...draft, q: draft.query })
-                )
-              );
-              setOpen(false);
-            }}
-          />
+          <View className="flex-row flex-wrap justify-end gap-3">
+            <SettingsButton
+              size="sm"
+              tone="gray"
+              label="Reset"
+              onPress={() =>
+                setDraft(readCommunityFeedSelection(new URLSearchParams()))
+              }
+            />
+            <SettingsButton
+              size="sm"
+              label="Show posts"
+              onPress={() => {
+                onChange(
+                  readCommunityFeedSelection(
+                    new URLSearchParams({ ...draft, q: draft.query })
+                  )
+                );
+                setOpen(false);
+              }}
+            />
+          </View>
         </DialogPanel>
       ) : null}
     </>
@@ -222,21 +219,14 @@ export function CommunityPostFilterSummary({
 }
 
 const styles = StyleSheet.create({
-  choice: {
-    borderRadius: 24,
-    borderWidth: 1,
-    justifyContent: "center",
-    minHeight: 48,
-    paddingHorizontal: 14,
-  },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  group: { marginBottom: 20 },
+  group: { marginBottom: 16 },
   input: {
     borderRadius: 12,
     fontFamily: "SofiaProReg",
     fontSize: 16,
     marginBottom: 16,
-    minHeight: 48,
+    minHeight: 42,
     paddingHorizontal: 12,
   },
   label: { fontFamily: "SofiaProBold", fontSize: 14, marginBottom: 8 },
@@ -248,13 +238,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   summaryText: { flex: 1, fontFamily: "SofiaProReg", fontSize: 12 },
-  trigger: {
-    alignItems: "center",
-    borderRadius: 24,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 8,
-    minHeight: 48,
-    paddingHorizontal: 14,
-  },
 });

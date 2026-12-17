@@ -1,23 +1,3 @@
-// 1:1 port of web's lib/communities/header-transform.ts: the pure math
-// behind the community header's scroll collapse. The hook shell
-// (use-community-header-identity.ts, motion values, DOM measuring) is
-// web-only; the frame and identity transforms are platform-free, so they
-// live here for the native detail screen to drive with a Reanimated shared
-// value instead of a motion value.
-//
-// The "worklet" directives are no-ops for bun tests but let the UI runtime
-// run these functions inside useAnimatedStyle/useDerivedValue without a
-// JS-thread round trip.
-export interface HeaderIdentityGeometry {
-  sourceWidth: number;
-  sourceX: number;
-  sourceY: number;
-  targetScale: number;
-  targetWidth: number;
-  targetX: number;
-  targetY: number;
-}
-
 export function communityHeaderFrame(
   height: number,
   progress: number,
@@ -32,20 +12,12 @@ export function communityHeaderFrame(
   };
 }
 
-export function communityIdentityTransform(
-  geometry: HeaderIdentityGeometry,
-  progress: number
-) {
+// Keep the identity and sorting labels in separate slots during a partial scroll.
+// A short feed can stop at any point in this transition.
+export function communityToolbarState(progress: number) {
   "worklet";
-  const amount = Math.max(0, Math.min(1, progress));
-  const scale = 1 + (geometry.targetScale - 1) * amount;
-  const targetVisibleWidth = geometry.targetWidth / scale;
-  return {
-    clipRight: Math.max(0, geometry.sourceWidth - targetVisibleWidth) * amount,
-    scale,
-    x: (geometry.targetX - geometry.sourceX) * amount,
-    y: (geometry.targetY - geometry.sourceY) * amount,
-  };
+  const compact = progress >= 0.85;
+  return { identity: compact ? 1 : 0, sort: compact ? 0 : 1 };
 }
 
 // The fixed header layer follows native scroll until its section bar reaches

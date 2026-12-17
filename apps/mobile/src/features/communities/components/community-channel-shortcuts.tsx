@@ -8,13 +8,14 @@
 import type { CommunityChatRoom } from "@asm/messages";
 import { MessageCircle } from "lucide-react-native";
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { ZephLoader } from "@/components/feedback/zeph-loader";
 import { useAppTheme } from "@/theme";
 
 import { buildCommunityChannelShortcuts } from "../lib/community-channel-shortcuts";
+import { CommunityControl } from "./community-control";
 
 function CommunityChannelShortcuts({
   activeChannelId,
@@ -64,23 +65,26 @@ function CommunityChannelShortcuts({
       {shortcuts.map((shortcut) => {
         const selected = shortcut.id === activeChannelId;
         return (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityState={{ selected }}
+          <CommunityControl
+            link
+            selected={selected}
             key={shortcut.id}
             onPress={() => onOpenChannel(shortcut.href)}
-            style={[
-              styles.row,
-              selected && { backgroundColor: `${selectedAccent}18` },
-            ]}
           >
             <MessageCircle
+              fill={selected ? selectedAccent : "transparent"}
               color={selected ? selectedAccent : theme.dividerText}
               size={17}
             />
             <Text
               numberOfLines={1}
-              style={[styles.channelName, { color: theme.inputText }]}
+              style={[
+                styles.channelName,
+                {
+                  color: theme.inputText,
+                  fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
+                },
+              ]}
             >
               {shortcut.name}
             </Text>
@@ -89,7 +93,7 @@ function CommunityChannelShortcuts({
                 Staff
               </Text>
             ) : null}
-          </Pressable>
+          </CommunityControl>
         );
       })}
     </View>
@@ -115,15 +119,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     paddingHorizontal: 12,
     paddingVertical: 12,
-  },
-  row: {
-    alignItems: "center",
-    borderRadius: 8,
-    flexDirection: "row",
-    gap: 10,
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
   },
   staff: { fontFamily: "SofiaProBold", fontSize: 12 },
 });

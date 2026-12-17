@@ -1,14 +1,11 @@
 import { activeNetworkInterests } from "@asm/protocols/discovery";
-import {
-  advanceGustHeader,
-  followingGustAvatars,
-} from "@asm/ui/lib/gust-header";
+import { followingGustAvatars } from "@asm/ui/lib/gust-header";
 // The Gusts reel: a 1:1 native port of web's /gusts page (client-gusts.tsx)
 // at phone size. A vertical pager snaps one gust per screen;
 // the gust at least 60% on screen is active and plays, its neighbours mount
 // a paused player, everything else is poster-only. Chrome floats above:
 // back, the Latest / For you tabs, source picker, the new-gusts pill and the pull
-// spinner. The dock follows the header without resizing the full-height pager.
+// spinner. The dock appears on reverse scroll without resizing the full-height pager.
 //
 // URL contract (web's): ?id=<full post id> deep-links a gust (always
 // chronological), ?tab=latest|personalized picks the tab, ?create=true
@@ -75,6 +72,10 @@ import { PROD_API_URL } from "@/lib/network/api-base";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import {
+  advanceGustNavigation,
+  initialGustNavigation,
+} from "../lib/gust-navigation";
 import { failedGustSources, showGustFeedError } from "../lib/gust-sources";
 import {
   gustShareUrl,
@@ -257,7 +258,8 @@ export function GustsScreen() {
   const followingAvatars = orderedFollowingAvatars.length
     ? orderedFollowingAvatars
     : followingPreview.fallbackAvatars;
-  const headerScroll = useSharedValue({ anchor: 0, visible: true });
+  const headerScroll = useSharedValue(initialGustNavigation);
+  const dockVisibility = useSharedValue(0);
   const headerVisibility = useSharedValue(1);
   const headerStyle = useAnimatedStyle(() => ({
     opacity: headerVisibility.get(),
@@ -267,11 +269,11 @@ export function GustsScreen() {
   // Both bars follow the same scroll animation without resizing the pager.
   const dockTravel = dockHeight + 12;
   const dockStyle = useAnimatedStyle(() => ({
-    opacity: headerVisibility.get(),
-    pointerEvents: headerScroll.get().visible ? "box-none" : "none",
+    opacity: dockVisibility.get(),
+    pointerEvents: dockVisibility.get() > 0.5 ? "box-none" : "none",
     transform: [
       {
-        translateY: (dockTravel + insets.bottom) * (1 - headerVisibility.get()),
+        translateY: (dockTravel + insets.bottom) * (1 - dockVisibility.get()),
       },
     ],
   }));
@@ -447,11 +449,10 @@ export function GustsScreen() {
   );
 
   const changeTab = (next: GustTab) => {
-    // Web's reselect: tapping the tab you are on returns to its first gust
-    // and brings the header back, instead of doing nothing.
+    headerScroll.set(initialGustNavigation);
+    headerVisibility.set(withTiming(1, { duration: 180 }));
+    dockVisibility.set(withTiming(0, { duration: 180 }));
     if (next === tab && !initialId) {
-      headerScroll.set({ anchor: 0, visible: true });
-      headerVisibility.set(withTiming(1, { duration: 180 }));
       if (safeIndex > 0) {
         haptic("selection");
         listRef.current?.scrollToOffset({ animated: true, offset: 0 });
@@ -459,8 +460,6 @@ export function GustsScreen() {
       return;
     }
     haptic("selection");
-    headerScroll.set({ anchor: 0, visible: true });
-    headerVisibility.set(withTiming(1, { duration: 180 }));
     logInfo("gusts.tab_changed", { tab: next });
     setTabChoice(next);
     if (viewerId) {
@@ -624,8 +623,13 @@ export function GustsScreen() {
     const offset = event.contentOffset.y;
     scrollOffset.set(offset);
     const previous = headerScroll.get();
-    const next = advanceGustHeader(offset, previous);
+    const next = advanceGustNavigation(offset, previous);
     headerScroll.set(next);
+    if (previous.dockVisible !== next.dockVisible) {
+      dockVisibility.set(
+        withTiming(next.dockVisible ? 1 : 0, { duration: 180 })
+      );
+    }
     if (previous.visible !== next.visible) {
       headerVisibility.set(withTiming(next.visible ? 1 : 0, { duration: 180 }));
     }
@@ -782,7 +786,7 @@ export function GustsScreen() {
         captionsOn={captionsOn}
         controlsBottom={insets.bottom}
         dockTravel={dockTravel}
-        dockVisibility={headerVisibility}
+        dockVisibility={dockVisibility}
         eddiesOpen={eddiesPostId === item.id}
         isActive={index === safeIndex}
         mountVideo={shouldMountVideo(index, safeIndex)}
@@ -808,7 +812,7 @@ export function GustsScreen() {
       captionsOn,
       closeTranscript,
       dockTravel,
-      headerVisibility,
+      dockVisibility,
       insets.bottom,
       eddiePreviewProgress,
       eddiesPostId,
@@ -962,7 +966,7 @@ export function GustsScreen() {
       <StatusBar style={onVideo || isDark ? "light" : "dark"} />
       {body}
 
-      {eddiesPostId === null ? (
+      {focused && eddiesPostId === null ? (
         <>
           <PullIndicator
             distance={pull}

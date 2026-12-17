@@ -27,7 +27,7 @@ export function useFeedImpressions(
     latest.current = { active, posts: postsById, viewerId };
   }, [active, postsById, viewerId]);
   useEffect(() => {
-    if (!viewerId) {
+    if (!active || !viewerId) {
       return;
     }
     const queue = new RecommendationQueue(async (events) =>
@@ -111,5 +111,5 @@ export function useFeedImpressions(
       }
       void queue.flush();
     };
-  }, [visible, viewerId]);
+  }, [active, visible, viewerId]);
 }

@@ -118,7 +118,7 @@ const MediaActivityContext = createContext<{
   postId: string;
 } | null>(null);
 
-export function useMediaActivity(fallbackPostId = "") {
+function useMediaActivity(fallbackPostId = "", trackAutoplay = false) {
   const context = useContext(MediaActivityContext);
   const feedScope = useContext(FeedMediaScope);
   const postId = context?.postId ?? fallbackPostId;
@@ -128,18 +128,20 @@ export function useMediaActivity(fallbackPostId = "") {
         ? subscribeFeedMediaActivity(feedScope, notify)
         : () => null;
       const stopVisibility = subscribePostVisibility(postId, notify);
-      const stopAutoplay = subscribeAutoplayPost(postId, notify);
+      const stopAutoplay = trackAutoplay
+        ? subscribeAutoplayPost(postId, notify)
+        : undefined;
       const stopPreview = useMediaPreviewStore.subscribe(notify);
       const appStateSubscription = AppState.addEventListener("change", notify);
       return () => {
         stopFeed();
         stopVisibility();
-        stopAutoplay();
+        stopAutoplay?.();
         stopPreview();
         appStateSubscription.remove();
       };
     },
-    [feedScope, postId]
+    [feedScope, postId, trackAutoplay]
   );
   const getSnapshot = useCallback(() => {
     const visible = isMediaActivityVisible({
@@ -152,8 +154,15 @@ export function useMediaActivity(fallbackPostId = "") {
       inViewport: isPostVisible(postId),
       viewportRequired: feedScope !== null && Boolean(fallbackPostId),
     });
-    return `${visible}:${visible && isAutoplayPost(postId)}`;
-  }, [context?.active, context?.focused, fallbackPostId, feedScope, postId]);
+    return `${visible}:${trackAutoplay && visible && isAutoplayPost(postId)}`;
+  }, [
+    context?.active,
+    context?.focused,
+    fallbackPostId,
+    feedScope,
+    postId,
+    trackAutoplay,
+  ]);
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const [visible, owner] = snapshot.split(":");
   return { autoplayOwner: owner === "true", visible: visible === "true" };
@@ -583,7 +592,7 @@ export function VideoTile({
   // Shared captions preference, toggled from the post's More menu.
   const showCaptions = useVideoCaptionsStore((state) => state.showCaptions);
   const setMuted = useVideoMuteStore((state) => state.setMuted);
-  const { autoplayOwner, visible } = useMediaActivity(postId);
+  const { autoplayOwner, visible } = useMediaActivity(postId, true);
   const [engaged, setEngaged] = useState(false);
   const [hasPlayed, setHasPlayed] = useState(false);
   const prepareVideo =

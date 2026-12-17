@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { Ellipsis } from "lucide-react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -25,8 +26,14 @@ import type {
 } from "../lib/communities-api";
 import { isCommunityBadgedRole } from "../lib/community-role-badge";
 // Requests have their own paginated dialog on the community header.
-import { rosterActions, rosterQuery } from "../lib/roster-policy";
+import {
+  rosterActions,
+  loadCurrentRoster,
+  topMembers,
+  topMembersQuery,
+} from "../lib/roster-policy";
 import CommunityRoleBadge from "./community-role-badge";
+import { CommunityRoleDialog } from "./community-role-dialog";
 
 // Web's grouping, in the same order. A member holding no role badge is a
 // participant and is listed last.
@@ -57,15 +64,19 @@ function groupMembers(
 
 export function CommunityRosterCard({
   canModerate,
+  onProfile,
   viewerId,
   slug,
 }: {
   canModerate: boolean;
+  onProfile: (username: string) => void;
   viewerId?: string;
   slug: string;
 }) {
   const { theme } = useAppTheme();
+  const [target, setTarget] = useState<CommunityMember | null>(null);
   const { runWithInstallToken } = useInstall();
+  const [leaders, setLeaders] = useState<CommunityMember[]>([]);
   const [members, setMembers] = useState<CommunityMember[] | null>(null);
   const [actor, setActor] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -80,29 +91,61 @@ export function CommunityRosterCard({
     []
   );
 
-  const load = useCallback(async () => {
-    try {
-      const resolved = await options();
-      const roster = await fetchCommunityRoster(
-        slug,
-        resolved,
-        rosterQuery(canModerate)
-      );
-      if (!roster) {
-        setFailed(true);
-        return;
+  const generation = useRef(0);
+  const load = useCallback(
+    async (fresh = false) => {
+      generation.current += 1;
+      const version = generation.current;
+      const current = () => generation.current === version;
+      try {
+        const resolved = await options();
+        if (!current()) {
+          return;
+        }
+        const loadLeaders = async () => {
+          try {
+            const result = await fetchCommunityRoster(slug, resolved, {
+              ...topMembersQuery,
+              fresh,
+            });
+            if (current()) {
+              setLeaders(topMembers(result?.members ?? []));
+            }
+          } catch {
+            if (current()) {
+              setLeaders([]);
+            }
+          }
+        };
+        void loadLeaders();
+        const roster = await loadCurrentRoster(canModerate, (query) =>
+          fetchCommunityRoster(slug, resolved, { ...query, fresh })
+        );
+        if (!current()) {
+          return;
+        }
+        if (!roster) {
+          setFailed(true);
+          return;
+        }
+        setActor(roster.canModerate ? roster.membership?.role : undefined);
+        setMembers(roster.members);
+        setFailed(false);
+      } catch {
+        if (current()) {
+          setFailed(true);
+        }
       }
-      setActor(roster.canModerate ? roster.membership?.role : undefined);
-      setMembers(roster.members);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, [canModerate, options, slug]);
+    },
+    [canModerate, options, slug]
+  );
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- fetch the roster on drawer mount
     void load();
+    return () => {
+      generation.current += 1;
+    };
   }, [load]);
 
   const act = async (
@@ -136,44 +179,67 @@ export function CommunityRosterCard({
       return;
     }
     toast({ description: "The roster has been updated.", title: successTitle });
-    await load();
+    await load(true);
   };
 
   const memberAction = (member: CommunityMember, role: string) => {
     const actions = rosterActions(actor, role, member.id === viewerId);
-    if (!canModerate || !viewerId || !actions.length) {
+    if (!viewerId || !actions.length) {
       return null;
     }
     return (
-      <View className="gap-2">
-        {actions.map((action) => (
-          <Pressable
-            key={action.role}
-            accessibilityLabel={`${action.label} for @${member.username}`}
-            accessibilityRole="button"
-            disabled={busyUserId !== null}
-            onPress={() => {
-              void act(
-                member.id,
-                (resolved) =>
-                  setCommunityMemberRole(
-                    slug,
-                    member.id,
-                    action.role,
-                    resolved
-                  ),
-                "Role updated"
-              );
-            }}
-          >
-            <Text style={[styles.action, { color: "#ff9500" }]}>
-              {action.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <Pressable
+        accessibilityLabel={`Manage roles for @${member.username}`}
+        accessibilityRole="button"
+        disabled={busyUserId !== null}
+        style={styles.manage}
+        onPress={() => setTarget(member)}
+      >
+        {busyUserId === member.id ? (
+          <ActivityIndicator />
+        ) : (
+          <Ellipsis size={20} color={theme.dividerText} />
+        )}
+      </Pressable>
     );
   };
+
+  const renderMember = (member: CommunityMember, role?: string) => (
+    <View key={member.id} style={styles.member}>
+      <Pressable
+        accessibilityRole="link"
+        disabled={!member.username}
+        onPress={() => onProfile(member.username)}
+        style={[styles.member, styles.memberCopy]}
+      >
+        <UserAvatar
+          size={36}
+          url={member.avatarUrl}
+          username={member.username}
+        />
+        <View style={styles.memberCopy}>
+          <View style={styles.memberNameRow}>
+            <Text
+              numberOfLines={1}
+              style={[styles.memberName, { color: theme.inputText }]}
+            >
+              {member.displayName || member.username}
+            </Text>
+            {isCommunityBadgedRole(member.role) ? (
+              <CommunityRoleBadge roleValue={member.role} />
+            ) : null}
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[styles.note, { color: theme.dividerText }]}
+          >
+            @{member.username} · {member.aura.toLocaleString()} aura
+          </Text>
+        </View>
+      </Pressable>
+      {role ? memberAction(member, role) : null}
+    </View>
+  );
 
   // The loading, empty and grouped states resolve together so they cannot drift
   // apart as the roster grows a moderation path.
@@ -209,49 +275,30 @@ export function CommunityRosterCard({
         <Text style={[styles.groupLabel, { color: theme.dividerText }]}>
           {ROLE_LABELS[role] ?? role}
         </Text>
-        {rows.map((member) => (
-          <View key={member.id} style={styles.member}>
-            <UserAvatar
-              size={36}
-              url={member.avatarUrl}
-              username={member.username}
-            />
-            <View style={styles.memberCopy}>
-              <View style={styles.memberNameRow}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.memberName, { color: theme.inputText }]}
-                >
-                  {member.displayName || member.username}
-                </Text>
-                {isCommunityBadgedRole(member.role) ? (
-                  <CommunityRoleBadge roleValue={member.role} />
-                ) : null}
-              </View>
-              <Text
-                numberOfLines={1}
-                style={[styles.note, { color: theme.dividerText }]}
-              >
-                @{member.username} · {member.aura.toLocaleString()} aura
-              </Text>
-            </View>
-            {memberAction(member, role)}
-          </View>
-        ))}
+        {rows.map((member) => renderMember(member, role))}
       </View>
     ));
   };
 
   return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-      ]}
-    >
-      <View style={styles.head}>
-        <Text style={[styles.title, { color: theme.inputText }]}>People</Text>
-      </View>
+    <View style={styles.roster}>
+      {target && actor && viewerId ? (
+        <CommunityRoleDialog
+          member={target}
+          actor={actor}
+          viewerId={viewerId}
+          onClose={() => setTarget(null)}
+          onSave={(role) => {
+            setTarget(null);
+            void act(
+              target.id,
+              (resolved) =>
+                setCommunityMemberRole(slug, target.id, role, resolved),
+              "Role updated"
+            );
+          }}
+        />
+      ) : null}
       {renderMembers()}
       {!failed && members && members.length > VISIBLE_LIMIT ? (
         <Pressable
@@ -265,22 +312,35 @@ export function CommunityRosterCard({
           </Text>
         </Pressable>
       ) : null}
+      {!failed && members && leaders.length > 0 ? (
+        <View
+          style={[
+            styles.group,
+            {
+              borderTopColor: theme.cardBorder,
+              borderTopWidth: 1,
+              paddingTop: 16,
+            },
+          ]}
+        >
+          <View style={styles.head}>
+            <Text style={[styles.title, { color: theme.inputText }]}>
+              Top members
+            </Text>
+            <Text style={[styles.note, { color: theme.dividerText }]}>
+              by aura
+            </Text>
+          </View>
+          {leaders.map((member) => renderMember(member))}
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  action: { fontFamily: "SofiaProMed", fontSize: 12 },
-  card: {
-    borderCurve: "continuous",
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 10,
-    marginHorizontal: 16,
-    marginTop: 12,
-    padding: 16,
-  },
-  group: { gap: 8 },
+  roster: { gap: 18, paddingHorizontal: 6, paddingVertical: 12 },
+  group: { gap: 10 },
   groupLabel: {
     fontFamily: "SofiaProMed",
     fontSize: 12,
@@ -291,6 +351,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
+  },
+  manage: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   member: { alignItems: "center", flexDirection: "row", gap: 10 },
   memberCopy: { flex: 1, minWidth: 0 },

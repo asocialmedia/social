@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   communityChatHref,
+  defaultCommunityChatChannel,
   communityPostsHref,
   communitySectionScope,
   rememberCommunityChatHref,
@@ -57,4 +58,11 @@ describe("community section links", () => {
       "/a/overflow/chat/c39"
     );
   });
+});
+
+test("chat opens general, falls back to the first accessible channel and handles empty lists", () => {
+  const rooms = [{ slug: "announcements" }, { slug: "general" }];
+  expect(defaultCommunityChatChannel(rooms)).toBe(rooms[1]);
+  expect(defaultCommunityChatChannel(rooms.slice(0, 1))).toBe(rooms[0]);
+  expect(defaultCommunityChatChannel([])).toBeUndefined();
 });

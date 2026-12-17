@@ -21,13 +21,11 @@ import {
   ArrowLeft,
   PanelLeft,
   LockKeyhole,
-  MessageCircle,
   ChevronDown,
   MoreHorizontal,
   Pin,
   Reply,
   Send,
-  Users,
   X,
 } from "lucide-react-native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -48,6 +46,7 @@ import {
 import type { FlatListProps, TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { UserAvatar } from "@/components/avatar/user-avatar";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
@@ -55,9 +54,6 @@ import { premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
-import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
-import { MobileHeader } from "@/features/home/components/mobile-header";
-import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { readSseStream } from "@/lib/network/sse-stream";
@@ -87,7 +83,11 @@ import {
 import { communityChatUiEnabled } from "../lib/community-chat-features";
 import { stabilizeCommunityChatRows } from "../lib/community-chat-row-identity";
 import { shouldSnapTimelineToLatest } from "../lib/community-chat-timeline-gate";
-import { rememberCommunityChatHref } from "../lib/community-section-links";
+import {
+  defaultCommunityChatChannel,
+  rememberCommunityChatHref,
+} from "../lib/community-section-links";
+import { chatRosterAccess } from "../lib/roster-policy";
 import { CommunityAboutCard } from "./community-about-card";
 import { CommunityAvatar } from "./community-avatar";
 import { CommunityChannelSettingsButton } from "./community-channel-settings";
@@ -96,6 +96,7 @@ import CommunityChatMessageActions from "./community-chat-message-actions";
 import CommunityChatMessageRow from "./community-chat-message-row";
 import { CommunityNavigationDrawer } from "./community-navigation-drawer";
 import { CommunityPrivateThreadDialog } from "./community-private-thread-dialog";
+import { CommunityRosterCard } from "./community-roster-card";
 import { CommunityThreadFollowButton } from "./community-thread-follow-button";
 
 // oxlint-disable react/todo -- The current React Compiler lint cannot lower the async try/catch/finally blocks used for visible request and retry states.
@@ -141,222 +142,92 @@ export function CommunityChatChannelsScreen() {
 }
 
 function CommunityChatChannelsContent() {
-  const router = useRouter();
   const params = useLocalSearchParams<{ slug?: string | string[] }>();
   const slug =
     (Array.isArray(params.slug) ? params.slug[0] : params.slug) ?? "";
-  const apiBase = getApiBaseUrl();
-  const { isDark, theme } = useAppTheme();
-  const { user } = useSessionContext();
-  const unreadNotifications = useUnreadNotificationCount(
-    user?.id ?? null,
-    Boolean(user)
-  );
-  const [detail, setDetail] = useState<CommunityDetail | null>(null);
-  const [channels, setChannels] = useState<CommunityChatRoom[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const communityAccent = resolveCommunityAccentColor(
-    detail?.community.accentColor,
-    isDark
-  );
-
-  const load = useCallback(async () => {
-    if (!slug) {
-      return;
-    }
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const cookie = await authClient.getCookie();
-      const requestOptions = cookie ? { apiBase, cookie } : { apiBase };
-      const [nextDetail, chat] = await Promise.all([
-        fetchCommunityDetail(slug, requestOptions),
-        fetchCommunityChatChannels(slug, requestOptions),
-      ]);
-      setDetail(nextDetail);
-      setChannels(chat.channels);
-    } catch (error) {
-      setLoadError(
-        error instanceof CommunityChatApiError
-          ? error.message
-          : "Couldn't open community chat"
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [apiBase, slug]);
-
+  const { theme } = useAppTheme();
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    slug: string;
+    channelId?: string;
+    error?: string;
+  } | null>(null);
   useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- Load community chat as soon as its route becomes active.
-    void load();
-  }, [load]);
-
-  const headerUser = user
-    ? {
-        avatarUrl: user.image ?? null,
-        id: user.id,
-        username: user.username ?? "",
+    let active = true;
+    const open = async () => {
+      try {
+        const cookie = await authClient.getCookie();
+        const { channels } = await fetchCommunityChatChannels(slug, {
+          apiBase: getApiBaseUrl(),
+          cookie,
+        });
+        const room = defaultCommunityChatChannel(channels);
+        if (active) {
+          setResult({ slug, channelId: room?.id });
+        }
+      } catch (error) {
+        if (active) {
+          setResult({
+            slug,
+            error:
+              error instanceof CommunityChatApiError
+                ? error.message
+                : "Couldn't open community chat",
+          });
+        }
       }
-    : null;
-
+    };
+    void open();
+    return () => {
+      active = false;
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- retry issues a new channel request
+  }, [slug, attempt]);
+  if (result?.slug === slug && result.channelId) {
+    return <Redirect href={chatUrl(slug, result.channelId)} />;
+  }
   return (
-    <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-      <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
-      {detail ? (
-        <View
-          style={[
-            styles.communityHeader,
-            { borderBottomColor: theme.cardBorder },
-          ]}
-        >
-          <CommunityAvatar community={detail.community} size={44} />
-          <View style={styles.flex}>
-            <Text style={[styles.eyebrow, { color: theme.dividerText }]}>
-              Community conversation
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={[styles.communityName, { color: theme.inputText }]}
-            >
-              {detail.community.name}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.memberPill,
-              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-            ]}
-          >
-            <Users color={theme.dividerText} size={14} />
-            <Text style={[styles.memberCount, { color: theme.dividerText }]}>
-              {detail.stats.members.toLocaleString()}
-            </Text>
-          </View>
-        </View>
-      ) : null}
-      <View
-        style={[styles.sectionTabs, { borderBottomColor: theme.cardBorder }]}
-      >
-        <Pressable
-          onPress={() => router.replace(`/a/${slug}`)}
-          style={styles.sectionTab}
-        >
-          <Text style={[styles.sectionTabText, { color: theme.dividerText }]}>
-            Posts
-          </Text>
-        </Pressable>
-        <View
-          style={[
-            styles.sectionTab,
-            styles.activeSectionTab,
-            { borderBottomColor: communityAccent },
-          ]}
-        >
-          <Text
-            style={[
-              styles.sectionTabText,
-              { color: theme.inputText, fontFamily: "SofiaProBold" },
-            ]}
-          >
-            Chat
-          </Text>
-        </View>
-      </View>
-      {loading ? (
-        <View style={styles.state}>
-          <ActivityIndicator color={communityAccent} />
-        </View>
-      ) : loadError === null ? (
-        channels.length === 0 ? (
-          <View style={styles.state}>
-            <MessageCircle color={communityAccent} size={30} />
-            <Text style={[styles.stateTitle, { color: theme.inputText }]}>
-              No channels yet
-            </Text>
-            <Text style={[styles.stateBody, { color: theme.dividerText }]}>
-              Community owners and moderators can create channels for everyone
-              to join.
-            </Text>
-          </View>
-        ) : (
-          <FlatList
-            showsVerticalScrollIndicator={false}
-            showsHorizontalScrollIndicator={false}
-            {...LIST_VIRTUALIZATION_PROPS}
-            contentContainerStyle={styles.channelList}
-            data={channels}
-            keyExtractor={(channel) => channel.id}
-            renderItem={({ item }) => (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  rememberCommunityChatHref(
-                    user?.id,
-                    slug,
-                    `/a/${slug}/chat/${item.id}`
-                  );
-                  router.push(chatUrl(slug, item.id));
-                }}
-                style={({ pressed }) => [
-                  styles.channelCard,
-                  {
-                    backgroundColor: theme.cardBg,
-                    borderColor: theme.cardBorder,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.channelIcon,
-                    { backgroundColor: `${communityAccent}18` },
-                  ]}
-                >
-                  <MessageCircle color={communityAccent} size={18} />
-                </View>
-                <View style={styles.flex}>
-                  <View style={styles.row}>
-                    <Text
-                      style={[styles.channelName, { color: theme.inputText }]}
-                    >
-                      {item.name}
-                    </Text>
-                    {item.channelType === "ANNOUNCEMENT" ? (
-                      <Text
-                        style={[
-                          styles.staffLabel,
-                          { color: theme.dividerText },
-                        ]}
-                      >
-                        ANNOUNCEMENT
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.channelTopic, { color: theme.dividerText }]}
-                  >
-                    {item.topic || "A channel in this community"}
-                  </Text>
-                </View>
-                <Text style={[styles.chevron, { color: theme.dividerText }]}>
-                  ›
-                </Text>
-              </Pressable>
-            )}
-          />
-        )
+    <View
+      style={[
+        styles.root,
+        styles.state,
+        { backgroundColor: theme.containerBg },
+      ]}
+    >
+      {result?.slug !== slug ? (
+        <ActivityIndicator color={theme.inputText} />
       ) : (
-        <View style={styles.state}>
+        <>
           <Text style={[styles.stateTitle, { color: theme.inputText }]}>
-            {loadError}
+            {result.error ?? "No channels yet"}
           </Text>
-          <StatusActionButton label="Try again" onPress={load} />
-        </View>
+          {result.error ? (
+            <StatusActionButton
+              label="Try again"
+              onPress={() => {
+                setResult(null);
+                setAttempt((value) => value + 1);
+              }}
+            />
+          ) : null}
+          <ReturnToPosts slug={slug} />
+        </>
       )}
-      <MobileBottomNav />
     </View>
+  );
+}
+
+function ReturnToPosts({ slug }: { slug: string }) {
+  const router = useRouter();
+  const { theme } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={() => router.replace(`/a/${slug}`)}
+      style={styles.actionRow}
+    >
+      <Text style={{ color: theme.inputText }}>Back to posts</Text>
+    </Pressable>
   );
 }
 
@@ -532,6 +403,9 @@ function CommunityChatTimelineScreen() {
   const { isDark, theme } = useAppTheme();
   const { user } = useSessionContext();
   const [detail, setDetail] = useState<CommunityDetail | null>(null);
+  const rosterAccess = detail
+    ? chatRosterAccess(detail.community.type, detail.membership)
+    : null;
   const [channels, setChannels] = useState<CommunityChatRoom[]>([]);
   const [room, setRoom] = useState<CommunityChatRoom | null>(null);
   const [threads, setThreads] = useState<CommunityChatThreadSummary[]>([]);
@@ -1944,7 +1818,14 @@ function CommunityChatTimelineScreen() {
       ) : null}
       {!loadError && actionMessage ? (
         <DialogPanel
-          description={`A message from ${userLabel(actionMessage)}`}
+          leading={
+            <UserAvatar
+              url={actionMessage.sender.avatarUrl}
+              username={actionMessage.sender.username}
+              size={40}
+            />
+          }
+          description={userLabel(actionMessage)}
           busy={mutatingMessage}
           onClose={() => {
             setActionMessage(null);
@@ -1959,17 +1840,24 @@ function CommunityChatTimelineScreen() {
                 : "Message actions"
           }
         >
-          <Text
-            numberOfLines={3}
-            style={[
-              styles.messageText,
-              { color: theme.dividerText, marginBottom: 16 },
-            ]}
+          <View
+            style={{
+              backgroundColor: inputStyle.background,
+              boxShadow: inputStyle.shadows,
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 16,
+            }}
           >
-            {actionMessage.payload?.type === "text"
-              ? actionMessage.payload.content
-              : "Message"}
-          </Text>
+            <Text
+              numberOfLines={3}
+              style={[styles.messageText, { color: theme.inputText }]}
+            >
+              {actionMessage.payload?.type === "text"
+                ? actionMessage.payload.content
+                : "Message"}
+            </Text>
+          </View>
           {messageActionMode ? (
             <View style={{ gap: 12 }}>
               {messageActionMode === "EDIT" ? (
@@ -2188,6 +2076,24 @@ function CommunityChatTimelineScreen() {
               <CommunityAboutCard detail={detail} />
             ) : undefined
           }
+          people={
+            rosterAccess?.visible ? (
+              <CommunityRosterCard
+                key={JSON.stringify([slug, user?.id, rosterAccess.canModerate])}
+                canModerate={rosterAccess.canModerate}
+                slug={slug}
+                viewerId={user?.id}
+                onProfile={(username) => {
+                  setChannelsOpen(false);
+                  router.push({
+                    pathname: "/users/[username]",
+                    params: { username },
+                  });
+                }}
+              />
+            ) : undefined
+          }
+          avatarUrl={detail?.community.avatarUrl ?? null}
           active="chat"
           accentColor={detail?.community.accentColor ?? null}
           channelId={channelId}
@@ -2212,47 +2118,8 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingVertical: 10,
   },
-  activeSectionTab: { borderBottomWidth: 2 },
-  avatar: {
-    borderRadius: 15,
-    borderWidth: StyleSheet.hairlineWidth,
-    height: 34,
-    width: 34,
-  },
-  channelCard: {
-    alignItems: "center",
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    gap: 12,
-    marginBottom: 10,
-    minHeight: 72,
-    paddingHorizontal: 13,
-  },
-  channelIcon: {
-    alignItems: "center",
-    borderRadius: 13,
-    height: 40,
-    justifyContent: "center",
-    width: 40,
-  },
-  channelList: { paddingHorizontal: 16, paddingVertical: 16 },
   channelName: { fontFamily: "SofiaProBold", fontSize: 15 },
   channelTopic: { fontFamily: "SofiaProReg", fontSize: 12, marginTop: 3 },
-  chevron: {
-    fontSize: 26,
-    fontWeight: "300",
-    lineHeight: 28,
-    paddingHorizontal: 4,
-  },
-  communityHeader: {
-    alignItems: "center",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    gap: 12,
-    minHeight: 64,
-    paddingHorizontal: 16,
-  },
   communityName: { fontFamily: "SofiaProBold", fontSize: 16, marginTop: 2 },
   compactHeader: {
     alignItems: "center",
@@ -2283,7 +2150,6 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     textAlignVertical: "top",
   },
-  deletedText: { fontFamily: "SofiaProReg", fontSize: 13, fontStyle: "italic" },
   emptyMessages: {
     alignItems: "center",
     gap: 8,
@@ -2291,40 +2157,8 @@ const styles = StyleSheet.create({
     paddingVertical: 30,
     transform: [{ scaleY: -1 }],
   },
-  eyebrow: {
-    fontFamily: "SofiaProMed",
-    fontSize: 9,
-    letterSpacing: 1.1,
-    textTransform: "uppercase",
-  },
   flex: { flex: 1, minWidth: 0 },
-  groupedMessage: { paddingTop: 2 },
-  memberCount: { fontFamily: "SofiaProMed", fontSize: 11 },
-  memberPill: {
-    alignItems: "center",
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-  },
-  messageAvatarSlot: { alignItems: "center", paddingTop: 2, width: 36 },
-  messageBody: { flex: 1, gap: 3, minWidth: 0 },
   messageList: { flexGrow: 1, paddingHorizontal: 12, paddingVertical: 12 },
-  messageMeta: {
-    alignItems: "baseline",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
-    paddingRight: 36,
-  },
-  messageRow: {
-    flexDirection: "row",
-    gap: 9,
-    paddingBottom: 7,
-    paddingTop: 9,
-  },
   messageText: { fontFamily: "SofiaProReg", fontSize: 15, lineHeight: 22 },
   readOnly: {
     borderRadius: 16,
@@ -2356,20 +2190,6 @@ const styles = StyleSheet.create({
     width: 44,
   },
   root: { flex: 1 },
-  row: { alignItems: "center", flexDirection: "row", gap: 8 },
-  sectionTab: {
-    alignItems: "center",
-    justifyContent: "center",
-    minWidth: 90,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-  },
-  sectionTabText: { fontFamily: "SofiaProMed", fontSize: 14 },
-  sectionTabs: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    paddingHorizontal: 8,
-  },
   sendButton: {
     alignItems: "center",
     borderRadius: 15,
@@ -2377,8 +2197,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 44,
   },
-  senderName: { fontFamily: "SofiaProBold", fontSize: 13, maxWidth: "70%" },
-  staffLabel: { fontFamily: "SofiaProBold", fontSize: 9, letterSpacing: 0.7 },
   state: {
     alignItems: "center",
     flex: 1,
@@ -2388,5 +2206,4 @@ const styles = StyleSheet.create({
   },
   stateBody: { fontFamily: "SofiaProReg", fontSize: 13, textAlign: "center" },
   stateTitle: { fontFamily: "SofiaProBold", fontSize: 17, textAlign: "center" },
-  timestamp: { fontFamily: "SofiaProReg", fontSize: 10 },
 });

@@ -18,8 +18,31 @@
 
 let visibleIds: ReadonlySet<string> = new Set();
 let autoplayPostId: string | null = null;
-const listeners = new Set<() => void>();
-const autoplayListeners = new Set<() => void>();
+type PostListeners = Map<string, Set<(active: boolean) => void>>;
+const listeners: PostListeners = new Map();
+const autoplayListeners: PostListeners = new Map();
+
+function subscribeByPost(
+  registry: PostListeners,
+  id: string,
+  notify: (active: boolean) => void
+) {
+  const subscribers = registry.get(id) ?? new Set<(active: boolean) => void>();
+  registry.set(id, subscribers);
+  const listener = (active: boolean) => notify(active);
+  subscribers.add(listener);
+  return () => {
+    if (subscribers.delete(listener) && subscribers.size === 0) {
+      registry.delete(id);
+    }
+  };
+}
+
+function publish(registry: PostListeners, id: string, active: boolean) {
+  for (const notify of registry.get(id) ?? []) {
+    notify(active);
+  }
+}
 const activeFeeds = new Set<string>();
 const feedListeners = new Map<string, Set<() => void>>();
 
@@ -72,9 +95,17 @@ export function setVisiblePostIds(ids: ReadonlySet<string>): void {
   if (sameSet(ids, visibleIds)) {
     return;
   }
+  const previous = visibleIds;
   visibleIds = ids;
-  for (const notify of listeners) {
-    notify();
+  for (const id of previous) {
+    if (!ids.has(id)) {
+      publish(listeners, id, false);
+    }
+  }
+  for (const id of ids) {
+    if (!previous.has(id)) {
+      publish(listeners, id, true);
+    }
   }
 }
 
@@ -97,18 +128,7 @@ export function subscribePostVisibility(
   postId: string,
   notify: (visible: boolean) => void
 ): () => void {
-  let last = visibleIds.has(postId);
-  const listener = () => {
-    const next = visibleIds.has(postId);
-    if (next !== last) {
-      last = next;
-      notify(next);
-    }
-  };
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return subscribeByPost(listeners, postId, notify);
 }
 
 // Nominates the single post allowed to autoplay, or clears it with null.
@@ -116,9 +136,13 @@ export function setAutoplayPostId(postId: string | null): void {
   if (postId === autoplayPostId) {
     return;
   }
+  const previous = autoplayPostId;
   autoplayPostId = postId;
-  for (const notify of autoplayListeners) {
-    notify();
+  if (previous !== null) {
+    publish(autoplayListeners, previous, false);
+  }
+  if (postId !== null) {
+    publish(autoplayListeners, postId, true);
   }
 }
 
@@ -131,16 +155,5 @@ export function subscribeAutoplayPost(
   postId: string,
   notify: (isOwner: boolean) => void
 ): () => void {
-  let last = autoplayPostId === postId;
-  const listener = () => {
-    const next = autoplayPostId === postId;
-    if (next !== last) {
-      last = next;
-      notify(next);
-    }
-  };
-  autoplayListeners.add(listener);
-  return () => {
-    autoplayListeners.delete(listener);
-  };
+  return subscribeByPost(autoplayListeners, postId, notify);
 }

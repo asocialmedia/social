@@ -89,7 +89,7 @@ test("short profile URLs open the native profile", () => {
   );
   // Web routes are never usernames, whether or not native has a screen.
   expect(nativeNetworkPath("/gusts")).toBe("/gusts");
-  expect(nativeNetworkPath("/about")).toBeNull();
+  expect(nativeNetworkPath("/about")).toBe("/legal/about");
   expect(nativeNetworkPath("/Privacy")).toBeNull();
   expect(nativeNetworkPath("/verify-email")).toBeNull();
   // Every native top-level route survives the system-intent redirect instead

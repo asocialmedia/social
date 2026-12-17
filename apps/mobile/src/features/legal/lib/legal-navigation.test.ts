@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { legalDocumentPath } from "./legal-document";
 import {
   LEGAL_LINK_BRIDGE_SCRIPT,
   decideLegalNavigation,
@@ -40,8 +41,19 @@ describe("decideLegalNavigation", () => {
     expect(decide(`${API_BASE}/privacy`, "privacy")).toEqual({ kind: "allow" });
     expect(decide(`${API_BASE}/toc#contact`, "privacy")).toEqual({
       document: "terms",
+      fragment: "contact",
       kind: "switch-document",
     });
+  });
+
+  test("preserves the selected About section across a document switch", () => {
+    const target = decide(`${API_BASE}/about#about-experience`, "privacy");
+    if (target.kind !== "switch-document") {
+      throw new Error("Expected a document switch");
+    }
+    expect(legalDocumentPath(target.document, target.fragment)).toBe(
+      "/about#about-experience"
+    );
   });
 
   test("sends the site's own home to the app's feed, not to a previous screen", () => {

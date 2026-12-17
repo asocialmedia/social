@@ -1273,7 +1273,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     gap: 12,
     left: 0,
-    paddingBottom: 64,
+    paddingBottom: 46,
     paddingLeft: 16,
     paddingRight: 96,
     position: "absolute",
