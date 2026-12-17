@@ -150,7 +150,7 @@ export function useFeedTab({
   }, []);
 
   const startProbe = useCallback(
-    (key: string) => {
+    (key: string, probeImmediately = true) => {
       if (pollerRef.current && probeKey.current === key) {
         return;
       }
@@ -177,7 +177,8 @@ export function useFeedTab({
             if (
               !cancelled &&
               activeKeyRef.current === key &&
-              feedCache.get(key) === current
+              feedCache.get(key) === current &&
+              (page.posts.length > 0 || !current.pages.length)
             ) {
               feedCache.applyPage(key, page.posts, page.nextCursor, {}, false);
             }
@@ -227,7 +228,9 @@ export function useFeedTab({
       pollerRef.current = {
         stop: subscribeFeedReads(userId, "asm", probe, network.request.locale),
       };
-      void probe();
+      if (probeImmediately) {
+        void probe();
+      }
     },
     [stopProbe, userId, variant, network.request]
   );
@@ -299,12 +302,12 @@ export function useFeedTab({
         // the first page on cold start). Only when this replace still owns
         // the active key; a stale guest fetch settling after a re-key must
         // not hijack the live probe.
-        if (active && mode === "replace" && activeKeyRef.current === cacheKey) {
+        if (mode === "replace" && activeKeyRef.current === cacheKey) {
           setNewItems([]);
           if (manual) {
             setIncomingIds(new Set());
           }
-          startProbe(cacheKey);
+          startProbe(cacheKey, false);
         }
         if (inflightKey.current === cacheKey) {
           inflightKey.current = null;
@@ -330,12 +333,12 @@ export function useFeedTab({
           inflightKey.current = null;
         }
         // Empty feeds that failed offline still need a foreground/network recovery path.
-        if (active && activeKeyRef.current === cacheKey) {
-          startProbe(cacheKey);
+        if (activeKeyRef.current === cacheKey) {
+          startProbe(cacheKey, false);
         }
       }
     },
-    [active, cacheKey, startProbe, variant, network.request]
+    [cacheKey, startProbe, variant, network.request]
   );
 
   useEffect(() => {

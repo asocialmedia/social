@@ -101,6 +101,7 @@ export async function fetchFeedPage(
   cursor: string | null,
   options: ApiCallOptions
 ): Promise<PostsPage> {
+  const startedAt = Date.now();
   const visited = new Set<string>();
   let next = cursor;
   for (let attempt = 0; ; attempt += 1) {
@@ -112,7 +113,7 @@ export async function fetchFeedPage(
     if (!page.nextCursor || visited.has(page.nextCursor)) {
       return { ...page, nextCursor: null };
     }
-    if (page.posts.length || attempt === 2) {
+    if (page.posts.length || attempt === 2 || Date.now() - startedAt >= 4000) {
       return page;
     }
     next = page.nextCursor;
@@ -177,7 +178,13 @@ export async function fetchFeedHeadId(
       response.status
     );
   }
-  return parsePostsPage(await readJson(response)).posts[0]?.id ?? null;
+  const page = parsePostsPage(await readJson(response));
+  if (page.posts.length === 0 && page.nextCursor) {
+    // A filtered newest row says nothing about the first visible post.
+    const visible = await fetchSinglePage(variant, page.nextCursor, options);
+    return visible.posts[0]?.id ?? null;
+  }
+  return page.posts[0]?.id ?? null;
 }
 
 // Routes that accept ?take= and can therefore answer with a single row. Checked

@@ -196,3 +196,28 @@ test("sparse feeds retain a continuation after three reads", async () => {
   expect(page.nextCursor).toBe("3");
   expect(count).toBe(3);
 });
+
+test("a filtered latest head probes through its cursor without losing scope", async () => {
+  const calls: string[] = [];
+  const baseFetch = ((url: RequestInfo | URL) => {
+    calls.push(String(url));
+    return Promise.resolve(
+      jsonResponse(
+        calls.length === 1
+          ? { posts: [], nextCursor: "hidden+row" }
+          : { posts: [{ id: "arrival" }] }
+      )
+    );
+  }) as unknown as typeof fetch;
+  const id = await fetchFeedHeadId("latest", {
+    ...OPTIONS,
+    baseFetch,
+    network: { locale: "hi-IN", profile: "main", scope: "reader" },
+  });
+  expect(id).toBe("arrival");
+  expect(calls).toHaveLength(2);
+  const next = new URL(calls[1] ?? "");
+  expect(next.searchParams.get("cursor")).toBe("hidden+row");
+  expect(next.searchParams.get("locale")).toBe("hi-IN");
+  expect(next.searchParams.get("network")).toBe("reader");
+});
