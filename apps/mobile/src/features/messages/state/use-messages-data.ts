@@ -784,6 +784,11 @@ export function useTranscript(
       await readMessageStream({
         baseFetch: streamingFetch,
         cookie,
+        onMembershipEnded: () => {
+          setDetailRevision((value) => value + 1);
+          unreadMessageStore.notifyActivity();
+          void replayChanges().finally(() => setNonce((value) => value + 1));
+        },
         onConnect: () => {
           // Edits, deletes, hides and reactions on older loaded rows during
           // the gap come from the durable change log, not the newest page.
@@ -797,6 +802,9 @@ export function useTranscript(
           }
         },
         onEvent: (event) => {
+          if (event.kind === "den.membership.changed") {
+            void replayChanges();
+          }
           handleEvent(event);
         },
         onUnauthorized: () => {

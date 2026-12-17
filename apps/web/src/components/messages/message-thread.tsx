@@ -1173,6 +1173,7 @@ function NormalMessageThread({
   const peer =
     detail?.conversation.type === "DEN" ? undefined : firstOtherMember?.user;
   const conversationType = detail?.conversation.type ?? "DM";
+  const deletedPeer = peer?.username === "~deleted";
   // The den's own name for the empty-transcript copy, resolved through the same
   // helper as the row and the header so a nameless den reads identically in all
   // three. Null for a DM, which never uses it.
@@ -4759,7 +4760,7 @@ function NormalMessageThread({
     // deliver: the server refuses the connect with a 403, and every message in the
     // channel is encrypted under an epoch they hold no wrap for. Opening one anyway
     // would be a reconnect ladder aimed at a door that does not open.
-    Boolean(user) && !leftDen && !activeIncognito,
+    Boolean(user) && !leftDen && !activeIncognito && !deletedPeer,
     // Catch up on messages published while the stream was down (mobile
     // network drops). The in-flight guard stops a reconnect from stacking a
     // refetch on top of one already running (overlapping responses can land
@@ -4806,6 +4807,17 @@ function NormalMessageThread({
         if (endedConversationId !== conversationId) {
           return;
         }
+        if (conversationType === "DM") {
+          void queryClient.invalidateQueries({
+            queryKey: ["message-conversation", conversationId],
+          });
+          void replayConversationChanges().finally(() =>
+            queryClient.invalidateQueries({
+              queryKey: ["messages", conversationId],
+            })
+          );
+          return;
+        }
         setAccessEndedNotice((state) => ({ ...state, accessEnded: true }));
         // Both endings get a centered dialog and nothing else. A removal used to
         // fire a destructive toast while the composer carried a persistent line, so
@@ -4819,7 +4831,7 @@ function NormalMessageThread({
         }
         setRemovedNotice(true);
       },
-      [conversationId]
+      [conversationId, conversationType, queryClient, replayConversationChanges]
     )
   );
 
@@ -5248,9 +5260,9 @@ function NormalMessageThread({
                                 message={message}
                                 messagesById={messagesById}
                                 myUserId={userId ?? ""}
-                                onEdit={handleEdit}
+                                onEdit={deletedPeer ? undefined : handleEdit}
                                 onReact={handleMessageReaction}
-                                onReply={handleReply}
+                                onReply={deletedPeer ? undefined : handleReply}
                                 onRequest={requestDecrypt}
                                 onRetry={retryDecrypt}
                                 peerName={peer?.displayName ?? "them"}
@@ -5306,10 +5318,12 @@ function NormalMessageThread({
                   <MessageOptionsMenu
                     anchorRect={optionsTarget.rect}
                     canDeleteForEveryone={
+                      !deletedPeer &&
                       optionsMessage.senderId === userId &&
                       !optionsMessage.deletedAt
                     }
                     canEdit={
+                      !deletedPeer &&
                       !optionsMessage.deletedAt &&
                       optionsMessage.senderId === userId &&
                       isWithinEditWindow(optionsMessage.createdAt)
@@ -5328,7 +5342,11 @@ function NormalMessageThread({
                       void handleMessageReaction(optionsMessage, emoji);
                     }}
                     reactionPending={reactionPendingIds.has(optionsMessage.id)}
-                    onReply={() => handleReply(optionsMessage)}
+                    onReply={
+                      deletedPeer
+                        ? undefined
+                        : () => handleReply(optionsMessage)
+                    }
                     onSelect={() => handleOptionsSelect(optionsMessage)}
                     preferEnd={optionsTarget.preferEnd}
                     presentation={coarsePointer ? "sheet" : "popover"}
@@ -5462,7 +5480,7 @@ function NormalMessageThread({
                 </div>
               ) : null}
 
-              {peer?.username === "~deleted" ? (
+              {deletedPeer ? (
                 <p className="text-muted-foreground p-4 text-center text-sm">
                   This account was deleted. This chat is read-only for 30 days
                   after deletion.
@@ -5621,10 +5639,10 @@ interface VirtualRowProps {
   message: MessageData;
   messagesById: Map<string, MessageData>;
   myUserId: string;
-  onEdit: (message: MessageData) => void;
+  onEdit?: (message: MessageData) => void;
   onReact: (message: MessageData, emoji: string) => void;
   reactionPending: boolean;
-  onReply: (message: MessageData) => void;
+  onReply?: (message: MessageData) => void;
   onRequest: (message: MessageData | undefined) => void;
   onRetry: (message: MessageData) => void;
   peerName: string;
@@ -5985,9 +6003,9 @@ function VirtualRowInner({
         jumpShimmer={highlighted}
         message={message}
         myUserId={myUserId}
-        onEdit={() => onEdit(message)}
-        onReact={(emoji) => onReact(message, emoji)}
-        onReply={() => onReply(message)}
+        onEdit={onEdit && (() => onEdit(message))}
+        onReact={onReply && ((emoji) => onReact(message, emoji))}
+        onReply={onReply && (() => onReply(message))}
         position={position}
         quote={quote}
         quotePending={quotePending}

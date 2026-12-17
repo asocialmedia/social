@@ -10,6 +10,18 @@ export default class M extends Migration<Start, End> {
   override readonly startContractJson = startContract;
   override readonly endContractJson = endContract;
 
+  // Existing rows were covered by the previous FKs. Validate after commit in prisma-sync.
+  private async deferredForeignKey(options: Parameters<M["addForeignKey"]>[0]) {
+    const operation = await this.addForeignKey(options);
+    return {
+      ...operation,
+      execute: operation.execute.map((step) => ({
+        ...step,
+        sql: step.sql + " NOT VALID",
+      })),
+    };
+  }
+
   override get operations() {
     return [
       this.dropConstraint({
@@ -34,7 +46,7 @@ export default class M extends Migration<Start, End> {
         table: "external_comments",
         column: "userId",
       }),
-      this.addForeignKey({
+      this.deferredForeignKey({
         schema: "public",
         table: "comments",
         foreignKey: {
@@ -45,7 +57,7 @@ export default class M extends Migration<Start, End> {
           onUpdate: "cascade",
         },
       }),
-      this.addForeignKey({
+      this.deferredForeignKey({
         schema: "public",
         table: "external_comments",
         foreignKey: {

@@ -1,8 +1,8 @@
 // query: identity.lockActive
 SELECT id FROM users
      WHERE id = $1 AND "accountDeletionAcceptedAt" IS NULL FOR KEY SHARE
-// query: identity.markCommentMedia
-UPDATE post_media SET status = 'DELETED', "failureCode" = 'ACCOUNT_DELETION'
+// query: identity.removeCommentMedia
+DELETE FROM post_media
      WHERE "commentId" IN (SELECT id FROM comments WHERE "userId" = $1)
 // query: identity.removeCommentNotifications
 DELETE FROM notifications
@@ -37,38 +37,57 @@ WITH transferred AS (
  RETURNING c.id,c."ownerId")
  UPDATE community_members m SET role='OWNER' FROM transferred t WHERE m."communityId"=t.id AND m."userId"=t."ownerId"
 // query: request.lockUser
-SELECT id FROM users WHERE id = $1 FOR UPDATE
+SELECT id FROM users WHERE id = $1 OR username IN
+ (SELECT value FROM jsonb_each_text($2::jsonb)) ORDER BY id FOR UPDATE
 // query: request.clock
 SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now
 // query: request.removeVerification
-DELETE FROM verification WHERE identifier = $1 OR right(identifier, length($1)+1) = '-' || $1
-// query: content.inventoryObjects
-WITH owned AS (
-      SELECT m.* FROM post_media m
-      WHERE m."userId" = $1 OR (m."userId" IS NULL AND (
+DELETE FROM verification WHERE identifier IN
+ ($1, 'email-verification-otp-' || $1, 'forget-password-otp-' || $1,
+ 'sign-in-otp-' || $1, 'change-email-otp-' || $1)
+// query: content.transferDenAvatars
+UPDATE post_media m SET "userId" = c."ownerId", "uploaderUsername" = NULL, "uploaderDisplayName" = NULL
+ FROM message_conversations c WHERE c.type = 'DEN' AND c."avatarMediaId" = m.id
+ AND m."userId" = $1 AND c."ownerId" IS DISTINCT FROM $1
+// query: content.markMedia
+WITH locked AS (SELECT m.id FROM post_media m WHERE m."userId" = $1 OR (m."userId" IS NULL AND (
         m."postId" IN (SELECT id FROM posts WHERE "userId" = $1) OR
         m."commentId" IN (SELECT id FROM comments WHERE "userId" = $1) OR
         m.id IN (SELECT unnest(ARRAY["avatarMediaId","bannerMediaId"]) FROM users WHERE id = $1)
         OR m.id IN (SELECT l."mediaId" FROM message_media_links l
           JOIN messages msg ON msg.id = l."messageId" WHERE msg."senderId" = $1)
-      ))
+      )) ORDER BY m.id FOR UPDATE)
+ UPDATE post_media SET status='DELETED', "failureCode"='ACCOUNT_DELETION', "userId"=$1
+ WHERE id IN (SELECT id FROM locked)
+// query: content.inventoryObjects
+WITH owned AS (
+      SELECT * FROM post_media WHERE "userId" = $1
+    ), derivatives AS (
+      DELETE FROM post_media_derivatives WHERE "mediaId" IN (SELECT id FROM owned)
+      RETURNING "mediaId", key
+    ), exports AS (
+      DELETE FROM message_export_jobs WHERE "userId" = $1 OR "conversationId" IN
+        (SELECT "conversationId" FROM messages WHERE "senderId" = $1)
+      RETURNING "objectKey"
     ), inventory AS (
       SELECT id, unnest(ARRAY[key, "originalKey", "publishedKey", "thumbnailKey", "customThumbnailKey", "captionsKey"]) AS key FROM owned
-      UNION ALL SELECT "mediaId", key FROM post_media_derivatives WHERE "mediaId" IN (SELECT id FROM owned)
+      UNION ALL SELECT "mediaId", key FROM derivatives
       UNION ALL SELECT NULL, unnest(ARRAY["avatarKey", "bannerKey"]) FROM users WHERE id = $1
       UNION ALL SELECT NULL, "wallpaperKey" FROM message_conversation_members WHERE "userId" = $1
-      UNION ALL SELECT NULL, "objectKey" FROM message_export_jobs WHERE "userId" = $1
-        OR "conversationId" IN (SELECT "conversationId" FROM messages WHERE "senderId" = $1)
+      UNION ALL SELECT NULL, "objectKey" FROM exports
     )
     INSERT INTO account_deletion_objects ("userId", key, "mediaId")
     SELECT $1, key, max(id) FROM inventory WHERE key IS NOT NULL AND key <> '' GROUP BY key
     ON CONFLICT DO NOTHING
+// query: content.scrubMedia
+UPDATE post_media SET key='', url='', "originalKey"=NULL, "publishedKey"=NULL,
+ "thumbnailKey"=NULL, "customThumbnailKey"=NULL, "captionsKey"=NULL, "originalName"=NULL,
+ transcript=NULL, "postId"=NULL, "commentId"=NULL, "incognitoSessionId"=NULL, "messageConversationId"=NULL,
+ "uploaderUsername"=NULL, "uploaderDisplayName"=NULL, "altText"=NULL, "generatedAltText"=NULL,
+ "ocrText"=NULL, "techMetadata"=NULL, semantics=NULL, "blurDataUrl"=NULL, "failureDetail"=NULL
+ WHERE "userId"=$1 AND "failureCode"='ACCOUNT_DELETION'
 // query: content.removeMedia
-DELETE FROM post_media WHERE "userId" = $1 OR ("userId" IS NULL AND id IN
-       (SELECT "mediaId" FROM account_deletion_objects WHERE "userId" = $1))
-// query: content.removeExports
-DELETE FROM message_export_jobs WHERE "userId" = $1 OR "conversationId" IN
-      (SELECT "conversationId" FROM messages WHERE "senderId" = $1)
+DELETE FROM post_media WHERE "userId"=$1 AND "failureCode"='ACCOUNT_DELETION'
 // query: content.retainDirectChats
 UPDATE message_conversations SET
        "deletedPeerUntil" = LEAST("deletedPeerUntil", $2::timestamptz AT TIME ZONE 'UTC'),
@@ -85,7 +104,7 @@ UPDATE message_conversation_members SET "unreadCount" = NULL
 // query: content.redactIncognitoStarter
 UPDATE message_incognito_sessions SET "startedByName" = 'Deleted account' WHERE "startedById" = $1
 // query: content.endIncognito
-UPDATE message_incognito_sessions SET "endedAt" = COALESCE("endedAt", now()), "endedByName" = NULL
+UPDATE message_incognito_sessions SET "endedAt" = COALESCE("endedAt", now()), "endedByName" = CASE WHEN "endedById" = $1 THEN NULL ELSE "endedByName" END
     WHERE "startedById" = $1 OR "endedById" = $1 OR "conversationId" IN
     (SELECT "conversationId" FROM message_conversation_members WHERE "userId" = $1)
 // query: content.removeIncognitoMessages

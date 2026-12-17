@@ -11,9 +11,12 @@ export async function captureAccountObjects(
   tx: PrismaTransaction,
   userId: string
 ) {
+  // Lock parent rows before reading derivative keys. Keep tombstones through the
+  // retention window so late publications can be collected at finalization.
+  await rawExecute(deletionSql.content.transferDenAvatars, [userId], tx);
+  await rawExecute(deletionSql.content.markMedia, [userId], tx);
   await rawExecute(deletionSql.content.inventoryObjects, [userId], tx);
-  await rawExecute(deletionSql.content.removeMedia, [userId], tx);
-  await rawExecute(deletionSql.content.removeExports, [userId], tx);
+  await rawExecute(deletionSql.content.scrubMedia, [userId], tx);
 }
 
 async function redactConversations(

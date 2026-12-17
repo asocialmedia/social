@@ -1,6 +1,7 @@
 import { createCommentSchema } from "@asm/auth/validation";
 import {
   and,
+  lockActiveAccount,
   applyFlatAward,
   applyWeightedAward,
   cancelMediaCleanup,
@@ -122,6 +123,9 @@ export async function createComment(
 
   const notificationEvents = newNotificationEvents();
   const comment = await prisma.transaction(async (tx) => {
+    if (!(await lockActiveAccount(tx, params.userId))) {
+      throw new Error("Account unavailable");
+    }
     // Eddies carry images and GIFs only, uploaded by the commenter. A crafted
     // request could attach another user's media, a video, or a stale id, so
     // verify every requested id is owned by the caller and is a raster image,

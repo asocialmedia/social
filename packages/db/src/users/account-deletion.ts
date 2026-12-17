@@ -93,7 +93,7 @@ export async function redactAccountComments(
   userId: string
 ): Promise<void> {
   await rawExecute(
-    deletionSql.identity.markCommentMedia,
+    deletionSql.identity.removeCommentMedia,
     [userId],
     transaction
   );
@@ -152,6 +152,15 @@ export async function lockAccountDeletionIdentities(
     );
   }
   return digests;
+}
+
+export function isDeletionReservedUsername(value: string) {
+  const secret = accountDeletionReservationKey();
+  return secret
+    ? hasAccountDeletionReservation([
+        accountDeletionIdentityDigest(secret, { kind: "username", value }),
+      ])
+    : false;
 }
 
 export async function hasAccountDeletionReservation(

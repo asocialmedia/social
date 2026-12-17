@@ -3,6 +3,7 @@ import {
   enforceAccountSessionLimit,
   fromPrismaDateTime,
   isReservedUsername,
+  isDeletionReservedUsername,
   prisma,
 } from "@asm/db";
 import { createLogger } from "@asm/logger";
@@ -330,7 +331,7 @@ async function usernameExists(candidate: string): Promise<boolean> {
   const existing = await prisma.orm.public.Users.select("id")
     .where((candidateUser) => candidateUser.username.ilike(candidate))
     .first();
-  return Boolean(existing);
+  return Boolean(existing) || (await isDeletionReservedUsername(candidate));
 }
 
 export function createAuthConfig(config: AuthConfig = {}) {
@@ -471,7 +472,11 @@ export function createAuthConfig(config: AuthConfig = {}) {
 
     plugins: [
       // Resolve new OAuth handles before the username plugin rejects collisions.
-      socialUsername({ isReserved: isReservedUsername }),
+      socialUsername({
+        isReserved: (candidate) =>
+          isReservedUsername(candidate) ||
+          isDeletionReservedUsername(candidate),
+      }),
       username(),
       protectLastSignInMethod(),
       collisionProtection.plugin,

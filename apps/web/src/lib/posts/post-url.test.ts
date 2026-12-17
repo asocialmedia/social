@@ -11,6 +11,17 @@ import {
 } from "./post-url";
 
 describe("post-url", () => {
+  test("retained threads with the same prefix have distinct canonical addresses", () => {
+    for (const id of ["12345678-a", "12345678-b"]) {
+      expect(
+        getPostPath({
+          id,
+          userId: "sys-deleted",
+          content: "This account was deleted.",
+        })
+      ).toBe(`/posts/${id}/this-account-was-deleted`);
+    }
+  });
   test("getPostSlug extracts clean slugs from content", () => {
     expect(getPostSlug("Use of free will")).toBe("use-of-free-will");
     expect(

@@ -7,12 +7,15 @@ import {
 
 import { hybridSessionStore } from "@asm/auth/core";
 import {
+  and,
   accountCredentialFingerprint,
   accountDeletionOwnership,
   accountDeletionReservationKey,
   consumeRateLimit,
   prisma,
   requestAccountDeletion,
+  publishDenMembershipChanged,
+  unreadMessageCache,
   userCache,
 } from "@asm/db";
 import { z } from "zod";
@@ -85,6 +88,36 @@ export async function GET() {
   );
 }
 
+async function reconcileDeletedAccountChats(userId: string) {
+  const members = await prisma.orm.public.MessageConversationMembers.select(
+    "conversationId",
+    "userId"
+  )
+    .where((member) =>
+      and(
+        member.leftAt.isNull(),
+        member.conversation.some((chat) =>
+          chat.messageConversationMembers.some((departed) =>
+            departed.userId.eq(userId)
+          )
+        )
+      )
+    )
+    .all();
+  const audiences = Map.groupBy(members, (member) => member.conversationId);
+  await Promise.allSettled([
+    unreadMessageCache.resetMany(members.map((member) => member.userId)),
+    ...Array.from(audiences, ([conversationId, audience]) =>
+      publishDenMembershipChanged({
+        action: "left",
+        actorId: userId,
+        conversationId,
+        memberIds: audience.map((member) => member.userId),
+      })
+    ),
+  ]);
+}
+
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
   if (
@@ -105,12 +138,13 @@ export async function POST(request: Request) {
   }
   const { proof, username } = parsed.data;
   const [expiry, random, signature] = proof.split(".");
-  if (!signature || Number(expiry) <= Date.now()) {
+  const expired = Number(expiry) <= Date.now();
+  if (!signature || Number(expiry) + 86_400_000 <= Date.now()) {
     return error(reauthenticate, 403);
   }
   const receiptDigest = createHash("sha256").update(proof).digest("hex");
   const session = await getSessionFromApi();
-  if (!session) {
+  if (!session || expired) {
     const receipt = await prisma.orm.public.AccountDeletionRequests.select(
       "userId"
     )
@@ -118,7 +152,7 @@ export async function POST(request: Request) {
       .first();
     return receipt
       ? Response.json({ status: "accepted" })
-      : error(reauthenticate, 401);
+      : error(reauthenticate, expired ? 403 : 401);
   }
   const userId = session.user.id;
   const sessionId = session.session.id;
@@ -158,6 +192,7 @@ export async function POST(request: Request) {
     case "accepted": {
       await Promise.allSettled([
         hybridSessionStore.deleteByUserId(userId),
+        reconcileDeletedAccountChats(userId),
         userCache.invalidateAllUserCaches(userId),
       ]);
       return Response.json(result);

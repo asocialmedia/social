@@ -420,7 +420,10 @@ function NormalMessageThreadScreen({
           `${detail.keys.map((key) => `${key.version}:${key.wrapperPublicKey ?? ""}:${key.wrapperUserId ?? ""}:${key.encryptedKey.ciphertext}:${key.encryptedKey.iv}`).join("|")}#${peerMember?.user.messageIdentity?.publicKey ?? ""}`
         );
 
-        if (transcript.detailRevision < 0) {
+        if (
+          peerMember?.user.username === "~deleted" ||
+          transcript.detailRevision < 0
+        ) {
           return;
         }
         // Guarantee a wrapped key exists for both members before the first send.

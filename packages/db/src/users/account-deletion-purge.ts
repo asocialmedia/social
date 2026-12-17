@@ -104,6 +104,7 @@ async function finalize(userId: string) {
         throw new Error("Account still owns a shared space");
       }
       await redactAccountContent(tx, userId, request.purgeAt);
+      await run(deletionSql.content.removeMedia);
     }
     const remaining = await tx.orm.public.AccountDeletionObjects.where({
       userId,

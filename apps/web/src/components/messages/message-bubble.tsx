@@ -67,7 +67,7 @@ interface MessageBubbleProps {
   onReact?: (emoji: string) => void;
   reactionPending?: boolean;
   onMoreOptions?: (rect: DOMRect) => void;
-  onReply: () => void;
+  onReply?: () => void;
   quote: { senderName: string; content: string } | null;
   quotePending: boolean;
   // Where this message sits in its sender-run. Drives both the corner rounding
@@ -441,11 +441,13 @@ function MessageBubbleContent({
                   void copyText();
                 }}
               />
-              <BubbleAction
-                ariaLabel="Reply"
-                icon={<MessageSquareQuote className="h-3.5 w-3.5" />}
-                onClick={onReply}
-              />
+              {onReply ? (
+                <BubbleAction
+                  ariaLabel="Reply"
+                  icon={<MessageSquareQuote className="h-3.5 w-3.5" />}
+                  onClick={onReply}
+                />
+              ) : null}
               {canEdit && onEdit ? (
                 <BubbleAction
                   ariaLabel="Edit message"

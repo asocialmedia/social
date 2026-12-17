@@ -4,7 +4,7 @@ import { readSqlBundle } from "../messages/infrastructure/sql-template";
 export const deletionSql = readSqlBundle(source, {
   identity: [
     "lockActive",
-    "markCommentMedia",
+    "removeCommentMedia",
     "removeCommentNotifications",
     "redactExternalComments",
     "lockClaim",
@@ -19,9 +19,12 @@ export const deletionSql = readSqlBundle(source, {
     "removeVerification",
   ],
   content: [
+    "transferDenAvatars",
+    "markMedia",
     "inventoryObjects",
+    "scrubMedia",
     "removeMedia",
-    "removeExports",
+
     "retainDirectChats",
     "leaveChats",
     "resetUnread",

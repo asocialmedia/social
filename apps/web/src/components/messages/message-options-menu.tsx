@@ -52,7 +52,7 @@ export interface MessageOptionsMenuProps {
   onDeleteForEveryone: () => void;
   onDeleteForMe: () => void;
   onEdit: () => void;
-  onReply: () => void;
+  onReply?: () => void;
   onReact: (emoji: string) => void;
   reactionPending?: boolean;
   onSelect: () => void;
@@ -284,42 +284,44 @@ export function MessageOptionsMenu({
 
   const actions = (
     <>
-      <div
-        className={cn(
-          "px-1 py-1",
-          !reactionOnly && "border-border/40 mb-1 border-b pb-2"
-        )}
-      >
-        <fieldset
-          aria-label="Choose a reaction"
-          className="grid grid-cols-6 gap-1 border-0 p-0"
+      {onReply ? (
+        <div
+          className={cn(
+            "px-1 py-1",
+            !reactionOnly && "border-border/40 mb-1 border-b pb-2"
+          )}
         >
-          <legend className="sr-only">Choose a reaction</legend>
-          {QUICK_MESSAGE_REACTIONS.map((emoji) => (
+          <fieldset
+            aria-label="Choose a reaction"
+            className="grid grid-cols-6 gap-1 border-0 p-0"
+          >
+            <legend className="sr-only">Choose a reaction</legend>
+            {QUICK_MESSAGE_REACTIONS.map((emoji) => (
+              <button
+                aria-label={`React with ${emoji}`}
+                className="hover:bg-muted/70 focus-visible:ring-primary/50 flex min-h-11 items-center justify-center rounded-xl text-2xl transition-[background-color,transform] duration-150 focus-visible:ring-2 motion-safe:active:scale-90"
+                disabled={reactionPending}
+                key={emoji}
+                onClick={() => onReact(emoji)}
+                type="button"
+              >
+                {emoji}
+              </button>
+            ))}
             <button
-              aria-label={`React with ${emoji}`}
-              className="hover:bg-muted/70 focus-visible:ring-primary/50 flex min-h-11 items-center justify-center rounded-xl text-2xl transition-[background-color,transform] duration-150 focus-visible:ring-2 motion-safe:active:scale-90"
-              disabled={reactionPending}
-              key={emoji}
-              onClick={() => onReact(emoji)}
+              aria-label="More reactions"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-primary flex min-h-11 items-center justify-center rounded-xl focus-visible:ring-2"
+              data-more-reactions=""
+              onClick={() => setPickerOpen(true)}
               type="button"
             >
-              {emoji}
+              <span className="border-border/80 flex size-8 items-center justify-center rounded-full border border-dashed">
+                <Plus className="size-4" />
+              </span>
             </button>
-          ))}
-          <button
-            aria-label="More reactions"
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-primary flex min-h-11 items-center justify-center rounded-xl focus-visible:ring-2"
-            data-more-reactions=""
-            onClick={() => setPickerOpen(true)}
-            type="button"
-          >
-            <span className="border-border/80 flex size-8 items-center justify-center rounded-full border border-dashed">
-              <Plus className="size-4" />
-            </span>
-          </button>
-        </fieldset>
-      </div>
+          </fieldset>
+        </div>
+      ) : null}
       {reactionOnly ? null : (
         <>
           <MenuRow
@@ -327,11 +329,13 @@ export function MessageOptionsMenu({
             label="Copy"
             onSelect={onCopy}
           />
-          <MenuRow
-            icon={<MessageSquareQuote className="size-4" />}
-            label="Reply"
-            onSelect={onReply}
-          />
+          {onReply ? (
+            <MenuRow
+              icon={<MessageSquareQuote className="size-4" />}
+              label="Reply"
+              onSelect={onReply}
+            />
+          ) : null}
           {canEdit ? (
             <MenuRow
               icon={<Pencil className="size-4" />}

@@ -150,11 +150,11 @@ export async function requestAccountDeletion(input: {
   return await prisma.transaction(async (transaction) => {
     const { rows: locked } = await rawQuery<{ id: string }>(
       deletionSql.request.lockUser,
-      [input.userId],
+      [input.userId, JSON.stringify(input.successors ?? {})],
       { id: "pg/text@1" },
       transaction
     );
-    if (!locked.length) {
+    if (!locked.some((row) => row.id === input.userId)) {
       return { status: "unavailable" };
     }
     const alreadyAccepted =

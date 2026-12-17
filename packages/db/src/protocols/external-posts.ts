@@ -203,11 +203,17 @@ export async function mutateExternalPost(input: {
     await rawExecute(interactionSql.statementTimeout, [], tx);
     // The canonical URI and primary key are both unique; serialize first inserts across either index.
     await rawExecute(interactionSql.lockPost, [`external-post:${id}`], tx);
-    const user = await tx.orm.public.Users.select("banned", "banExpires")
+    const user = await tx.orm.public.Users.select(
+      "banned",
+      "banExpires",
+      "accountDeletionAcceptedAt"
+    )
       .where({ id: input.userId })
+      .forKeyShare()
       .first();
     if (
       !user ||
+      user.accountDeletionAcceptedAt ||
       (user.banned &&
         (!user.banExpires ||
           fromPrismaDateTime(user.banExpires).getTime() > Date.now()))

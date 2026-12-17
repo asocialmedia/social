@@ -197,6 +197,7 @@ export interface MessageStreamCallbacks {
   onEvent: (event: MessageStreamEvent) => void;
   // Fires once per live subscription, so the caller can catch up on events missed
   // while the stream was down. `isReconnect` is false only for the first greeting.
+  onMembershipEnded?: () => void;
   onConnect?: (isReconnect: boolean) => void;
   onStatusChange?: (status: SseStatus) => void;
   onUnauthorized?: () => void;
@@ -224,6 +225,7 @@ export async function readMessageStream({
   clearTimeoutFn = clearTimeout,
   cookie,
   onConnect,
+  onMembershipEnded,
   onEvent,
   onStatusChange,
   onUnauthorized,
@@ -329,6 +331,11 @@ export async function readMessageStream({
             onConnect?.(connectedOnce);
             connectedOnce = true;
             continue;
+          }
+          if (frame.event === "membership-ended") {
+            stop();
+            onMembershipEnded?.();
+            return;
           }
           if (frame.event !== "message") {
             continue;

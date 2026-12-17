@@ -100,11 +100,12 @@ const accessSpec = {
 export async function lockChatLifecycle(
   conversationId: string,
   userId: string,
-  tx: PrismaTransaction
+  tx: PrismaTransaction,
+  action: "write" | "clear" = "write"
 ): Promise<AccessRow> {
   const { rows } = await rawQuery<AccessRow>(
     extractedSql.statement1,
-    [conversationId, userId],
+    [conversationId, userId, action === "clear"],
     accessSpec,
     tx
   );
@@ -292,7 +293,7 @@ export async function clearChatHistory(
   throughSequence?: number
 ): Promise<void> {
   await prisma.transaction(async (tx) => {
-    const access = await lockChatLifecycle(conversationId, userId, tx);
+    const access = await lockChatLifecycle(conversationId, userId, tx, "clear");
     // Database-clock gate so skewed app clocks cannot clear during an active session.
     const { rows: activeRows } = await rawQuery<{ id: string }>(
       extractedSql.statement8,

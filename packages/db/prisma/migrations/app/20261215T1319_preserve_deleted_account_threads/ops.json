@@ -194,7 +194,7 @@
     "execute": [
       {
         "description": "add FK \"comments_userId_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"comments\"\nADD CONSTRAINT \"comments_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+        "sql": "ALTER TABLE \"public\".\"comments\"\nADD CONSTRAINT \"comments_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE NOT VALID"
       }
     ],
     "postcheck": [
@@ -246,7 +246,7 @@
     "execute": [
       {
         "description": "add FK \"external_comments_userId_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"external_comments\"\nADD CONSTRAINT \"external_comments_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE RESTRICT"
+        "sql": "ALTER TABLE \"public\".\"external_comments\"\nADD CONSTRAINT \"external_comments_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE RESTRICT NOT VALID"
       }
     ],
     "postcheck": [

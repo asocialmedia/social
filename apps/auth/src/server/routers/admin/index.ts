@@ -6,6 +6,7 @@ import {
   confirmViewAbuse,
   fromPrismaDateTime,
   grantBadge,
+  isActiveAccount,
   isViewAbuseReviewer,
   prisma,
   reviewViewAura,
@@ -776,6 +777,8 @@ export const adminRouter = router({
                   user.communities.none(),
                   user.communityChatRoomsCreated.none(),
                   user.posts.none(),
+                  user.comments.none(),
+                  user.externalComments.none(),
                   user.messageConversationMembers.none(),
                   user.messageConversationsOwned.none()
                 )
@@ -1030,7 +1033,7 @@ export const adminRouter = router({
     .query(async ({ input }) => {
       const { userId } = input;
       const cachedUser = await userCache.getUserDetail(userId);
-      if (cachedUser) {
+      if (cachedUser && (await isActiveAccount(userId))) {
         return cachedUser;
       }
 
@@ -1317,6 +1320,8 @@ export const adminRouter = router({
           user.communities.none(),
           user.communityChatRoomsCreated.none(),
           user.posts.none(),
+          user.comments.none(),
+          user.externalComments.none(),
           user.messageConversationMembers.none(),
           user.messageConversationsOwned.none()
         )

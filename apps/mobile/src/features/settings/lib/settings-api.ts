@@ -65,7 +65,7 @@ function errorMessageOf(body: unknown, fallback: string): string {
 /** One writer for every settings mutation, so the token branch lives once. */
 export async function mutateSettings(
   path: string,
-  method: "DELETE" | "PATCH" | "POST",
+  method: "DELETE" | "GET" | "PATCH" | "POST",
   body: unknown,
   options: ApiCallOptions,
   fallbackMessage: string

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { getCommentDataQuery, mapCommentData } from "../client";
+import { clearChatHistory } from "../messages/lifecycle";
 import prisma, { toPrismaDateTime } from "../prisma";
 import {
   accountDeletionDeadline,
@@ -113,10 +114,19 @@ test("redaction preserves another user's reply after the author row is erased", 
       userId: otherId,
     });
 
+    const attachment = await prisma.orm.public.PostMedia.create({
+      commentId,
+      url: "discard",
+      originalName: "private",
+      transcript: "sensitive",
+    });
     await prisma.transaction(async (transaction) => {
       await redactAccountComments(transaction, authorId);
       await transaction.orm.public.Users.where({ id: authorId }).delete();
     });
+    expect(
+      await prisma.orm.public.PostMedia.where({ id: attachment.id }).first()
+    ).toBeNull();
     const rows = await getCommentDataQuery(prisma.orm, otherId)
       .where({ postId })
       .all();
@@ -161,6 +171,8 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
   const username = userId;
   const email = `${userId}@example.org`;
   const communityId = randomUUID();
+  const denId = randomUUID();
+  const otherIdentifier = `email-verification-otp-other-${email}`;
   const input = {
     userId,
     username,
@@ -287,7 +299,64 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       key: peer,
       url: "shared",
     });
+    const avatar = await prisma.orm.public.PostMedia.create({
+      userId,
+      key: denId,
+      url: "avatar",
+    });
+    await prisma.orm.public.MessageConversations.create({
+      id: denId,
+      _type: "DEN",
+      ownerId: peer,
+      avatarMediaId: avatar.id,
+    });
+    await prisma.orm.public.Verification.createAll(
+      [otherIdentifier, `email-verification-otp-${email}`].map(
+        (identifier) => ({
+          identifier,
+          value: userId,
+          expiresAt: toPrismaDateTime(new Date()),
+        })
+      )
+    );
+    await prisma.orm.public.MessageIncognitoSessions.create({
+      conversationId,
+      startedById: userId,
+      startedByName: "Original",
+      endedById: peer,
+      endedByName: "Peer",
+      endedAt: toPrismaDateTime(new Date()),
+    });
+    const exportKey = `export-${userId}`;
+    await prisma.orm.public.MessageExportJobs.create({
+      userId: peer,
+      conversationId,
+      snapshotSequence: 1,
+      clearedThroughSequence: 0,
+      recoveryGeneration: 0,
+      expiresAt: toPrismaDateTime(new Date()),
+      objectKey: exportKey,
+    });
     const result = await requestAccountDeletion(input);
+    expect(
+      await prisma.orm.public.MessageIncognitoSessions.where({
+        conversationId,
+      }).first()
+    ).toMatchObject({ endedByName: "Peer" });
+    expect(
+      await prisma.orm.public.Verification.select("identifier")
+        .where({ value: userId })
+        .all()
+    ).toEqual([{ identifier: otherIdentifier }]);
+    expect(
+      await prisma.orm.public.PostMedia.where({ id: avatar.id }).first()
+    ).toMatchObject({ userId: peer, key: denId });
+    await clearChatHistory(conversationId, peer);
+    const survivor = await prisma.orm.public.MessageConversationMembers.where({
+      conversationId,
+      userId: peer,
+    }).first();
+    expect(survivor?.clearedAt).toBeTruthy();
     expect(result.status).toBe("accepted");
     expect(
       await prisma.orm.public.CommunityChatOutbox.where({
@@ -327,14 +396,35 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       removed.push(key);
       return Promise.resolve();
     });
-    expect(removed.toSorted()).toEqual([userId, derivativeKey].toSorted());
+    expect(removed.toSorted()).toEqual(
+      [userId, derivativeKey, exportKey].toSorted()
+    );
     expect(
       await prisma.orm.public.Users.where({ id: userId }).first()
     ).toMatchObject({ email: null });
     await prisma.orm.public.AccountDeletionRequests.where({ userId }).update({
       purgeAt: toPrismaDateTime(new Date(0)),
     });
+    const lateKey = `late-${userId}`;
+    await prisma.orm.public.PostMediaDerivatives.create({
+      mediaId: media.id,
+      key: lateKey,
+      kind: "thumbnail",
+      mimeType: "image/jpeg",
+      pipelineVersion: "v2",
+    });
     await processAccountDeletion(userId);
+    expect(
+      await prisma.orm.public.AccountDeletionObjects.where({
+        userId,
+        key: lateKey,
+      }).first()
+    ).toBeTruthy();
+    await processAccountDeletion(userId, ({ key }) => {
+      removed.push(key);
+      return Promise.resolve();
+    });
+    expect(removed).toContain(lateKey);
     expect(
       await prisma.orm.public.Users.where({ id: userId }).first()
     ).toBeNull();
@@ -345,6 +435,12 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       await prisma.orm.public.CommunityChatRooms.where({ communityId }).first()
     ).toMatchObject({ creatorId: peer });
   } finally {
+    await prisma.orm.public.Verification.where({
+      value: userId,
+    }).deleteAndCount();
+    await prisma.orm.public.MessageConversations.where({
+      id: denId,
+    }).deleteAndCount();
     await prisma.orm.public.Communities.where({
       id: communityId,
     }).deleteAndCount();

@@ -25,6 +25,25 @@ function openStream(
   };
 }
 
+test("membership termination requests one reconciliation and closes the stream", async () => {
+  let ended = 0;
+  await readMessageStream({
+    baseFetch: openStream(
+      'event: membership-ended\ndata: {"conversationId":"thread"}\n\n',
+      () => {}
+    ),
+    cookie: "session_token=credential",
+    onEvent: () => {
+      throw new Error("unexpected message");
+    },
+    onMembershipEnded: () => {
+      ended += 1;
+    },
+    url: "https://messages.invalid/stream",
+  });
+  expect(ended).toBe(1);
+});
+
 test("thread events arrive on an open stream and blur abort closes the subscription", async () => {
   const controller = new AbortController();
   let connected = false;

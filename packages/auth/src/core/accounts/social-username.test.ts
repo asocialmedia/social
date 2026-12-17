@@ -21,7 +21,10 @@ function fixture(path = "/callback/reddit") {
     baseURL: "http://localhost:3001",
     database: memoryAdapter(rows),
     plugins: [
-      socialUsername({ isReserved: (value) => value === "zeph" }),
+      socialUsername({
+        isReserved: (value) =>
+          Promise.resolve(value === "zeph" || value === "alice"),
+      }),
       username(),
       {
         endpoints: {
@@ -56,6 +59,16 @@ function fixture(path = "/callback/reddit") {
 }
 
 describe("social username allocation before Better Auth validation", () => {
+  test("skips a reserved name even without a live user", async () => {
+    const { auth } = fixture();
+    const response = await auth.handler(
+      new Request(
+        "http://localhost:3001/api/auth/callback/reddit?username=alice"
+      )
+    );
+    expect(await response.json()).toMatchObject({ username: "alice2" });
+  });
+
   test("creates a separate OAuth user on a collision without modifying the existing account", async () => {
     const { auth, rows } = fixture();
     const response = await auth.handler(

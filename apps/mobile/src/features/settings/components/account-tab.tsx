@@ -37,7 +37,6 @@ import { useAppTheme } from "@/theme";
 import {
   changeUsername,
   mutateSettings,
-  readSettings,
   parseUsernameChange,
   objectOf,
   textOf,
@@ -1115,6 +1114,7 @@ function DeleteAccount({ username }: { username: string }) {
   const [phrase, setPhrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { runWithInstallToken } = useInstall();
   const path = "/api/users/account-deletion";
   function confirm() {
     setBusy(true);
@@ -1128,7 +1128,26 @@ function DeleteAccount({ username }: { username: string }) {
         cookie: await authClient.getCookie(),
       };
       if (!proof) {
-        const data = await readSettings(path, options, objectOf);
+        const result = await mutateSettings(
+          path,
+          "GET",
+          undefined,
+          options,
+          "Unable to request deletion confirmation."
+        );
+        if (result.kind !== "success") {
+          if (result.kind === "error") {
+            setError(
+              result.status === 0
+                ? "Check your connection and try again."
+                : result.message
+            );
+          } else {
+            setError("Verify this installation and try again.");
+          }
+          return;
+        }
+        const data = objectOf(result.data);
         const token = textOf(data?.proof);
         if (token) {
           setProof(token);
@@ -1144,19 +1163,24 @@ function DeleteAccount({ username }: { username: string }) {
               : []
           );
         } else {
-          setError(
-            "Sign out and sign back in within five minutes. Transfer ownership of any dens first."
-          );
+          setError("Unable to request deletion confirmation.");
         }
         return;
       }
-      const result = await mutateSettings(
-        path,
-        "POST",
-        { username: name, successors, proof, phrase, acknowledged: true },
-        options,
-        "We couldn’t confirm deletion. Please try again."
+      const result = await runWithInstallToken(
+        () =>
+          mutateSettings(
+            path,
+            "POST",
+            { username: name, successors, proof, phrase, acknowledged: true },
+            options,
+            "We couldn’t confirm deletion. Please try again."
+          ),
+        (value) => value?.kind === "install-token-required"
       );
+      if (!result) {
+        return;
+      }
       if (
         result.kind === "success" &&
         objectOf(result.data)?.status === "accepted"

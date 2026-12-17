@@ -674,6 +674,19 @@ export async function POST(request: Request) {
   const pairKey = [user.id, recipientId].toSorted().join(":");
   const conversation = await prisma
     .transaction(async (tx) => {
+      const active = await tx.orm.public.Users.select("id")
+        .where((account) =>
+          and(
+            account.id.in([user.id, recipientId]),
+            account.accountDeletionAcceptedAt.isNull()
+          )
+        )
+        .orderBy((account) => account.id.asc())
+        .forKeyShare()
+        .all();
+      if (active.length !== 2) {
+        return null;
+      }
       const created = await tx.orm.public.MessageConversations.create({
         pairKey,
       });
@@ -708,6 +721,9 @@ export async function POST(request: Request) {
       throw error;
     });
 
+  if (!conversation) {
+    return Response.json({ error: "Account unavailable" }, { status: 403 });
+  }
   return Response.json({ conversation, isNew: true }, { status: 201 });
 }
 
