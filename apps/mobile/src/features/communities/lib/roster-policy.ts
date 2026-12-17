@@ -54,3 +54,16 @@ export function chatRosterAccess(
       (membership.role === "OWNER" || membership.role === "MODERATOR"),
   };
 }
+
+export type AssignableRole = ReturnType<typeof rosterActions>[number]["role"];
+
+export function selectedRosterAction(
+  actor: string | undefined,
+  target: string,
+  self: boolean,
+  selected: AssignableRole | null
+) {
+  return rosterActions(actor, target, self).find(
+    (action) => action.role === selected
+  );
+}

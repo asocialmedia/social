@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   chatRosterAccess,
   rosterActions,
+  selectedRosterAction,
   rosterQuery,
   topMembers,
   topMembersQuery,
@@ -56,4 +57,22 @@ test("chat drawer respects private access and active staff roles", () => {
   expect(
     chatRosterAccess("PRIVATE", { role: "MODERATOR", status: "ACTIVE" })
   ).toEqual({ visible: true, canModerate: true });
+});
+
+test("saving a role requires an explicit selection that is still permitted", () => {
+  expect(
+    selectedRosterAction("OWNER", "PARTICIPANT", false, null)
+  ).toBeUndefined();
+  expect(
+    selectedRosterAction("OWNER", "PARTICIPANT", false, "MODERATOR")?.role
+  ).toBe("MODERATOR");
+  expect(
+    selectedRosterAction("MODERATOR", "PARTICIPANT", false, "MODERATOR")
+  ).toBeUndefined();
+  expect(
+    selectedRosterAction("OWNER", "MODERATOR", false, "MODERATOR")
+  ).toBeUndefined();
+  expect(
+    selectedRosterAction("OWNER", "PARTICIPANT", true, "MEMBER")
+  ).toBeUndefined();
 });

@@ -10,11 +10,9 @@ import {
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
-import { DialogPanel } from "@/components/surface/dialog-panel";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
-import { surface3d } from "@/features/messages/lib/message-recipes";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -35,6 +33,7 @@ import {
   topMembersQuery,
 } from "../lib/roster-policy";
 import CommunityRoleBadge from "./community-role-badge";
+import { CommunityRoleDialog } from "./community-role-dialog";
 
 // Web's grouping, in the same order. A member holding no role badge is a
 // participant and is listed last.
@@ -74,8 +73,7 @@ export function CommunityRosterCard({
   viewerId?: string;
   slug: string;
 }) {
-  const { theme, isDark } = useAppTheme();
-  const surface = surface3d(isDark);
+  const { theme } = useAppTheme();
   const [target, setTarget] = useState<CommunityMember | null>(null);
   const { runWithInstallToken } = useInstall();
   const [leaders, setLeaders] = useState<CommunityMember[]>([]);
@@ -275,58 +273,21 @@ export function CommunityRosterCard({
       ]}
     >
       {target && canModerate && viewerId ? (
-        <DialogPanel
-          title="Change community role"
-          description={`@${target.username}`}
+        <CommunityRoleDialog
+          member={target}
+          actor={actor}
+          viewerId={viewerId}
           onClose={() => setTarget(null)}
-        >
-          <View className="gap-3">
-            {rosterActions(actor, target.role, target.id === viewerId).map(
-              (action) => (
-                <Pressable
-                  key={action.role}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setTarget(null);
-                    void act(
-                      target.id,
-                      (resolved) =>
-                        setCommunityMemberRole(
-                          slug,
-                          target.id,
-                          action.role,
-                          resolved
-                        ),
-                      "Role updated"
-                    );
-                  }}
-                  style={({ pressed }) => ({
-                    backgroundColor: surface.background,
-                    boxShadow: surface.shadows,
-                    borderRadius: 12,
-                    minHeight: 48,
-                    justifyContent: "center",
-                    alignItems: "center",
-                    opacity: pressed ? 0.65 : 1,
-                  })}
-                >
-                  <Text style={[styles.title, { color: theme.inputText }]}>
-                    {action.label}
-                  </Text>
-                </Pressable>
-              )
-            )}
-            <Pressable
-              accessibilityRole="button"
-              className="min-h-11 items-center justify-center"
-              onPress={() => setTarget(null)}
-            >
-              <Text style={[styles.tab, { color: theme.dividerText }]}>
-                Cancel
-              </Text>
-            </Pressable>
-          </View>
-        </DialogPanel>
+          onSave={(role) => {
+            setTarget(null);
+            void act(
+              target.id,
+              (resolved) =>
+                setCommunityMemberRole(slug, target.id, role, resolved),
+              "Role updated"
+            );
+          }}
+        />
       ) : null}
       <View style={styles.head}>
         <Text style={[styles.title, { color: theme.inputText }]}>People</Text>
