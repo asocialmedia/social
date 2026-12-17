@@ -266,12 +266,7 @@ export function CommunityRosterCard({
   };
 
   return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-      ]}
-    >
+    <View style={styles.roster}>
       {target && canModerate && viewerId ? (
         <CommunityRoleDialog
           member={target}
@@ -289,9 +284,6 @@ export function CommunityRosterCard({
           }}
         />
       ) : null}
-      <View style={styles.head}>
-        <Text style={[styles.title, { color: theme.inputText }]}>People</Text>
-      </View>
       {renderMembers()}
       {!failed && members && members.length > VISIBLE_LIMIT ? (
         <Pressable
@@ -306,7 +298,16 @@ export function CommunityRosterCard({
         </Pressable>
       ) : null}
       {!failed && members && leaders.length > 0 ? (
-        <View style={styles.group}>
+        <View
+          style={[
+            styles.group,
+            {
+              borderTopColor: theme.cardBorder,
+              borderTopWidth: 1,
+              paddingTop: 16,
+            },
+          ]}
+        >
           <View style={styles.head}>
             <Text style={[styles.title, { color: theme.inputText }]}>
               Top members
@@ -323,16 +324,8 @@ export function CommunityRosterCard({
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderCurve: "continuous",
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 10,
-    marginHorizontal: 4,
-    marginTop: 12,
-    padding: 12,
-  },
-  group: { gap: 8 },
+  roster: { gap: 18, paddingHorizontal: 6, paddingVertical: 12 },
+  group: { gap: 10 },
   groupLabel: {
     fontFamily: "SofiaProMed",
     fontSize: 12,

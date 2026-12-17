@@ -1,11 +1,12 @@
-import { Check, ShieldCheck, UserRound, BadgeCheck } from "lucide-react-native";
+import { ShieldCheck, UserRound, BadgeCheck } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { DialogPanel } from "@/components/surface/dialog-panel";
+import { Radio3D } from "@/components/surface/radio-3d";
 import { surface3d } from "@/features/messages/lib/message-recipes";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
 import type { CommunityMember } from "../lib/communities-api";
@@ -129,54 +130,28 @@ export function CommunityRoleDialog({
                     : detail}
                 </Text>
               </View>
-              <View
-                className="size-5 items-center justify-center rounded-full"
-                style={{
-                  borderWidth: 1.5,
-                  borderColor: checked ? accent : theme.dividerText,
-                  backgroundColor: checked ? accent : "transparent",
-                }}
-              >
-                {checked ? (
-                  <Check size={13} strokeWidth={3} color="#ffffff" />
-                ) : null}
-              </View>
+              <Radio3D checked={checked} />
             </Pressable>
           );
         })}
       </View>
-      <View className="mt-5 flex-row items-center gap-3">
-        <Pressable
-          accessibilityRole="button"
+      <View className="mt-4 flex-row flex-wrap items-center justify-end gap-3">
+        <SettingsButton
+          label="Cancel"
+          size="sm"
+          tone="gray"
           onPress={onClose}
-          className="min-h-12 flex-1 items-center justify-center rounded-full"
-          style={({ pressed }) => ({
-            backgroundColor: surface.background,
-            boxShadow: surface.shadows,
-            opacity: pressed ? 0.65 : 1,
-          })}
-        >
-          <Text
-            style={{
-              fontFamily: "SofiaProMed",
-              fontSize: 15,
-              color: theme.inputText,
-            }}
-          >
-            Cancel
-          </Text>
-        </Pressable>
-        <View className="flex-1">
-          <StatusActionButton
-            label="Save role"
-            disabled={!choice}
-            onPress={() => {
-              if (choice) {
-                onSave(choice.role);
-              }
-            }}
-          />
-        </View>
+        />
+        <SettingsButton
+          label="Save role"
+          size="sm"
+          disabled={!choice}
+          onPress={() => {
+            if (choice) {
+              onSave(choice.role);
+            }
+          }}
+        />
       </View>
     </DialogPanel>
   );

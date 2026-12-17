@@ -12,6 +12,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { DialogPanel } from "@/components/surface/dialog-panel";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { metaChip, premiumInput } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
 
@@ -38,27 +39,26 @@ export function CommunityPostFilters({
   ];
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Filter community posts${count ? `, ${count} active` : ""}`}
-        onPress={() => {
-          setDraft(filters);
-          setOpen(true);
-        }}
-        style={[
-          styles.trigger,
-          {
-            backgroundColor: chip.background,
-            borderColor: chip.border,
-            boxShadow: chip.shadows,
-          },
-        ]}
-      >
-        <SlidersHorizontal size={16} color={theme.inputText} />
-        <Text style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}>
-          Filters{count ? ` · ${count}` : ""}
-        </Text>
-      </Pressable>
+      <View>
+        <IconButton3D
+          icon={SlidersHorizontal}
+          size={36}
+          iconSize={17}
+          accessibilityLabel={`Filter community posts${count ? `, ${count} active` : ""}`}
+          onPress={() => {
+            setDraft(filters);
+            setOpen(true);
+          }}
+        />
+        {count ? (
+          <View
+            pointerEvents="none"
+            className="absolute -top-1 -right-1 min-w-4 items-center rounded-full bg-orange-500 px-1"
+          >
+            <Text className="text-xs font-bold text-white">{count}</Text>
+          </View>
+        ) : null}
+      </View>
       {open ? (
         <DialogPanel
           title="Find your kind of post"
@@ -248,13 +248,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   summaryText: { flex: 1, fontFamily: "SofiaProReg", fontSize: 12 },
-  trigger: {
-    alignItems: "center",
-    borderRadius: 24,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 8,
-    minHeight: 48,
-    paddingHorizontal: 14,
-  },
 });

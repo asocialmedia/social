@@ -7,7 +7,12 @@ import type { CommunityPostFilters as PostFilters } from "@asm/db/communities";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { PanelLeft } from "lucide-react-native";
+import {
+  PanelLeft,
+  MessageCircle,
+  Clock,
+  TrendingUp,
+} from "lucide-react-native";
 import {
   useCallback,
   useDeferredValue,
@@ -16,7 +21,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Animated,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import type { FlatList, LayoutChangeEvent, ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Reanimated, {
@@ -31,6 +43,7 @@ import { scheduleOnRN } from "react-native-worklets";
 
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { metaChip } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
@@ -38,7 +51,6 @@ import {
   FeedSkeleton,
   FeedSkeletonCard,
 } from "@/features/feed/components/feed-skeleton";
-import { FeedTabs } from "@/features/feed/components/feed-tabs";
 import { MoreMenu } from "@/features/feed/components/more-menu";
 import type {
   MenuAnchor,
@@ -456,6 +468,8 @@ export function CommunityDetailScreen() {
     setRefreshing(true);
     handleRetry();
   };
+  const { width: viewportWidth, fontScale } = useWindowDimensions();
+  const showSortIcons = viewportWidth >= 324 * Math.max(1, fontScale);
   const scrollOffset = useSharedValue(0);
   const listRef = useRef<FlatList<FeedRow>>(null);
   const scrollHeader = useCallback((offset: number) => {
@@ -534,9 +548,15 @@ export function CommunityDetailScreen() {
   const headerSpacerStyle = useAnimatedStyle(() => ({
     height: headerFrame.get().spacerHeight,
   }));
-  const avatarMorphStyle = useAnimatedStyle(() =>
-    morphBoxStyle(avatarMorph.get(), morphProgress.get())
-  );
+  const avatarMorphStyle = useAnimatedStyle(() => ({
+    ...morphBoxStyle(avatarMorph.get(), morphProgress.get()),
+    width: AVATAR_SOURCE_SIZE,
+  }));
+  const sortStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, 1 - morphProgress.get() * 3),
+    pointerEvents:
+      morphProgress.get() < 0.33 ? ("auto" as const) : ("none" as const),
+  }));
   const nameMorphStyle = useAnimatedStyle(() =>
     morphBoxStyle(nameMorph.get(), morphProgress.get())
   );
@@ -824,7 +844,7 @@ export function CommunityDetailScreen() {
                 </View>
                 <View
                   style={{
-                    paddingBottom: 16,
+                    paddingBottom: 8,
                     paddingHorizontal: 16,
                     zIndex: 3,
                   }}
@@ -842,6 +862,10 @@ export function CommunityDetailScreen() {
                       <View
                         collapsable={false}
                         onLayout={remeasureMorph}
+                        style={{
+                          width: AVATAR_SOURCE_SIZE,
+                          height: AVATAR_SOURCE_SIZE,
+                        }}
                         ref={avatarSourceRef}
                       >
                         <CommunityAvatar community={community} size={64} />
@@ -962,27 +986,70 @@ export function CommunityDetailScreen() {
                     borderBottomWidth: 1,
                     flexDirection: "row",
                     height: COMPACT_BAR_HEIGHT,
+                    gap: 10,
                     paddingHorizontal: 12,
                   }}
                 >
-                  <Pressable
+                  <IconButton3D
                     accessibilityLabel="Open community sidebar"
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: navigationOpen }}
+                    icon={PanelLeft}
+                    size={36}
+                    iconSize={18}
                     onPress={() => setNavigationOpen(true)}
-                    style={{
-                      alignItems: "center",
-                      justifyContent: "center",
-                      minHeight: 48,
-                      minWidth: 48,
-                    }}
+                  />
+                  <Reanimated.View
+                    accessibilityRole="tablist"
+                    style={[styles.sortBar, sortStyle]}
                   >
-                    <PanelLeft color={theme.inputText} size={22} />
-                  </Pressable>
-                  {/* Invisible morph dock (web community-posts-workspace
-                          identity): the collapsing avatar, name and slug land
-                          here at full collapse. Its flex slot reserves space
-                          beside the section tabs, like web mobile. */}
+                    {(["new", "top"] as const).map((value) => {
+                      const Icon = value === "new" ? Clock : TrendingUp;
+                      const selected = sort === value;
+                      return (
+                        <Pressable
+                          accessibilityRole="tab"
+                          accessibilityState={{ selected }}
+                          key={value}
+                          onPress={() => setSort(value)}
+                          hitSlop={4}
+                          style={[
+                            styles.sortTab,
+                            selected && {
+                              backgroundColor: chip.background,
+                              borderColor: chip.border,
+                              boxShadow: chip.shadows,
+                            },
+                          ]}
+                        >
+                          {showSortIcons ? (
+                            <Icon
+                              size={15}
+                              color={
+                                selected
+                                  ? resolveCommunityAccentColor(
+                                      community.accentColor,
+                                      isDark
+                                    )
+                                  : theme.dividerText
+                              }
+                            />
+                          ) : null}{" "}
+                          <Text
+                            style={{
+                              color: selected
+                                ? theme.inputText
+                                : theme.dividerText,
+                              fontFamily: selected
+                                ? "SofiaProBold"
+                                : "SofiaProMed",
+                              fontSize: 14,
+                            }}
+                          >
+                            {value === "new" ? "New" : "Top"}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </Reanimated.View>
                   <View
                     accessibilityElementsHidden
                     importantForAccessibility="no-hide-descendants"
@@ -1016,23 +1083,21 @@ export function CommunityDetailScreen() {
                       </Text>
                     </View>
                   </View>
-                  <View style={{ flexShrink: 0 }}>
-                    <FeedTabs<"posts" | "chat">
-                      alignment="start"
-                      active="posts"
-                      tabs={[
-                        { label: "Posts", value: "posts" },
-                        ...(communityChatUiEnabled
-                          ? [{ label: "Dens", value: "chat" as const }]
-                          : []),
-                      ]}
-                      onChange={(value) => {
-                        if (value === "chat") {
-                          router.push(communityChatHref(user?.id, slug));
-                        }
-                      }}
+                  <CommunityPostFilters
+                    filters={filters}
+                    onChange={setFilters}
+                  />
+                  {communityChatUiEnabled ? (
+                    <IconButton3D
+                      accessibilityLabel="Open community Dens"
+                      icon={MessageCircle}
+                      size={36}
+                      iconSize={19}
+                      onPress={() =>
+                        router.push(communityChatHref(user?.id, slug))
+                      }
                     />
-                  </View>
+                  ) : null}
                 </View>
               </Reanimated.View>
             </GestureDetector>
@@ -1053,31 +1118,6 @@ export function CommunityDetailScreen() {
                 ListHeaderComponent={
                   <>
                     <Reanimated.View style={headerSpacerStyle} />
-                    <View
-                      style={{
-                        alignItems: "center",
-                        flexDirection: "row",
-                        paddingRight: 12,
-                      }}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <FeedTabs
-                          alignment="start"
-                          active={sort}
-                          tabs={[
-                            { label: "New", value: "new" },
-                            { label: "Top", value: "top" },
-                          ]}
-                          onChange={(value) =>
-                            setSort(value === "top" ? "top" : "new")
-                          }
-                        />
-                      </View>
-                      <CommunityPostFilters
-                        filters={filters}
-                        onChange={setFilters}
-                      />
-                    </View>
                     <CommunityPostFilterSummary
                       filters={filters}
                       onClear={() =>
@@ -1195,6 +1235,24 @@ const styles = StyleSheet.create({
   morphNameText: { fontFamily: "SofiaProBold", fontSize: 14 },
   morphSlugTarget: { flexShrink: 1, minWidth: 0 },
   morphSlugText: { fontFamily: "SofiaProReg", fontSize: 12 },
+  sortBar: {
+    position: "absolute",
+    left: 60,
+    flexDirection: "row",
+    gap: 4,
+    alignItems: "center",
+    zIndex: 1,
+  },
+  sortTab: {
+    minHeight: 34,
+    flexDirection: "row",
+    gap: 6,
+    alignItems: "center",
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "transparent",
+  },
   morphTargets: {
     alignItems: "center",
     flex: 1,

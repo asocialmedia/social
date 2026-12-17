@@ -6,6 +6,7 @@ import type {
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import {
+  ArrowLeft,
   Clock,
   TrendingUp,
   FileText,
@@ -160,6 +161,7 @@ export function CommunityNavigationDrawer({
       router.push(path);
     }
   };
+  const detailSection = section === "people" ? people : about;
   const rowStyle = (selected: boolean) => [
     styles.row,
     selected && { backgroundColor: `${accent}18` },
@@ -208,83 +210,113 @@ export function CommunityNavigationDrawer({
           ]}
         >
           <View style={styles.heading}>
-            <CommunityAvatar
-              community={{ name: communityName, avatarUrl, slug, accentColor }}
-              size={32}
-            />
-            <Text
-              accessibilityRole="header"
-              numberOfLines={1}
-              style={[styles.title, { flex: 1, color: theme.inputText }]}
-            >
-              {communityName}
-            </Text>
+            {section === "navigation" ? (
+              <>
+                {" "}
+                <CommunityAvatar
+                  community={{
+                    name: communityName,
+                    avatarUrl,
+                    slug,
+                    accentColor,
+                  }}
+                  size={32}
+                />
+                <Text
+                  accessibilityRole="header"
+                  numberOfLines={1}
+                  style={[styles.title, { flex: 1, color: theme.inputText }]}
+                >
+                  {communityName}
+                </Text>
+              </>
+            ) : (
+              <>
+                <IconButton3D
+                  icon={ArrowLeft}
+                  iconSize={19}
+                  size={38}
+                  accessibilityLabel="Back to navigation"
+                  onPress={() => setSection("navigation")}
+                />
+                <Text
+                  accessibilityRole="header"
+                  style={{
+                    flex: 1,
+                    color: theme.inputText,
+                    fontFamily: "SofiaProBold",
+                    fontSize: 18,
+                  }}
+                >
+                  {section === "people" ? "People" : "About"}
+                </Text>
+              </>
+            )}
             <IconButton3D
               icon={X}
-              size={36}
+              size={38}
+              iconSize={19}
               accessibilityLabel="Close community sidebar"
               onPress={close}
             />
           </View>
-          <View
-            style={[
-              styles.sections,
-              { backgroundColor: track.background, boxShadow: track.shadows },
-            ]}
-          >
-            {(["posts", "chat"] as const).map((key) => {
-              if (key === "chat" && !communityChatUiEnabled) {
-                return null;
-              }
-              const selected = active === key;
-              const Icon = key === "posts" ? FileText : MessageCircle;
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="link"
-                  accessibilityState={{ selected }}
-                  style={[
-                    styles.tab,
-                    selected && {
-                      backgroundColor: isDark ? chip.background : "#ffffff",
-                      boxShadow: chip.shadows,
-                    },
-                  ]}
-                  onPress={() => {
-                    if (selected && section !== "navigation") {
-                      setSection("navigation");
-                      return;
-                    }
-                    if (selected && !threadId) {
-                      close();
-                      return;
-                    }
-                    navigate(
-                      key === "posts"
-                        ? communityPostsHref(viewerId, slug)
-                        : communityChatHref(viewerId, slug, channelId)
-                    );
-                  }}
-                >
-                  <Icon
-                    size={16}
-                    color={selected ? accent : theme.dividerText}
-                  />
-                  <Text
+          {section === "navigation" ? (
+            <View
+              style={[
+                styles.sections,
+                { backgroundColor: track.background, boxShadow: track.shadows },
+              ]}
+            >
+              {(["posts", "chat"] as const).map((key) => {
+                if (key === "chat" && !communityChatUiEnabled) {
+                  return null;
+                }
+                const selected = active === key;
+                const Icon = key === "posts" ? FileText : MessageCircle;
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="link"
+                    accessibilityState={{ selected }}
                     style={[
-                      styles.label,
-                      {
-                        color: selected ? theme.inputText : theme.dividerText,
-                        fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
+                      styles.tab,
+                      selected && {
+                        backgroundColor: isDark ? chip.background : "#ffffff",
+                        boxShadow: chip.shadows,
                       },
                     ]}
+                    onPress={() => {
+                      if (selected && !threadId) {
+                        close();
+                        return;
+                      }
+                      navigate(
+                        key === "posts"
+                          ? communityPostsHref(viewerId, slug)
+                          : communityChatHref(viewerId, slug, channelId)
+                      );
+                    }}
                   >
-                    {key === "posts" ? "Posts" : "Dens"}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                    <Icon
+                      size={16}
+                      color={selected ? accent : theme.dividerText}
+                    />
+                    <Text
+                      style={[
+                        styles.label,
+                        {
+                          color: selected ? theme.inputText : theme.dividerText,
+                          fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
+                        },
+                      ]}
+                    >
+                      {key === "posts" ? "Posts" : "Dens"}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
           <ScrollView
             key={section}
             showsVerticalScrollIndicator={false}
@@ -428,18 +460,7 @@ export function CommunityNavigationDrawer({
                 ) : null}
               </>
             ) : (
-              <>
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.row}
-                  onPress={() => setSection("navigation")}
-                >
-                  <Text style={[styles.label, { color: theme.inputText }]}>
-                    ‹ Back to navigation
-                  </Text>
-                </Pressable>
-                {section === "people" ? people : about}
-              </>
+              detailSection
             )}
           </ScrollView>
         </Animated.View>
