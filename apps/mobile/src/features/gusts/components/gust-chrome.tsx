@@ -230,7 +230,10 @@ export function PullIndicator({
     ],
   }));
   const rotation = useAnimatedStyle(() => ({
-    transform: [{ scale: Math.min(1, 0.8 + distance.get() / 300) }],
+    transform: [
+      { scale: Math.min(1, 0.8 + distance.get() / 300) },
+      { rotate: `${distance.get() * 2}deg` },
+    ],
   }));
   return (
     <Reanimated.View
@@ -242,7 +245,7 @@ export function PullIndicator({
           <SpinningLoader size={20} />
         ) : (
           <Reanimated.View style={rotation}>
-            <SpinningLoader size={20} />
+            <Spinner3D animating={false} size={20} />
           </Reanimated.View>
         )}
       </RailButton>

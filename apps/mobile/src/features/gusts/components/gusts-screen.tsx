@@ -962,7 +962,7 @@ export function GustsScreen() {
       <StatusBar style={onVideo || isDark ? "light" : "dark"} />
       {body}
 
-      {eddiesPostId === null ? (
+      {focused && eddiesPostId === null ? (
         <>
           <PullIndicator
             distance={pull}
