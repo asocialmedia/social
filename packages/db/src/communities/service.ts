@@ -19,6 +19,7 @@ import { getPostDataQuery, mapPostData } from "../client";
 import { planFoldedNotification } from "../notifications/plan";
 import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../prisma";
 import type { PrismaOrm, PrismaTransaction } from "../prisma";
+import { lockActiveAccount } from "../users/account-deletion";
 import {
   COMMUNITY_ACTIVITY_WINDOW_DAYS,
   COMMUNITY_ACTIVE_MEMBER_LIMIT,
@@ -350,6 +351,9 @@ export async function createCommunity(
       : DEFAULT_COMMUNITY_ACCENT;
 
   const community = await prisma.transaction(async (transaction) => {
+    if (!(await lockActiveAccount(transaction, input.ownerId))) {
+      throw new CommunityError("FORBIDDEN", "An active account is required");
+    }
     await claimUserMutation(transaction, input.ownerId);
     const owned = await transaction.orm.public.Communities.where({
       ownerId: input.ownerId,

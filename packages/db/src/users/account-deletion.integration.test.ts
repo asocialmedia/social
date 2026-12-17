@@ -2,6 +2,9 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { getCommentDataQuery, mapCommentData } from "../client";
+import { createCommunity } from "../communities/service";
+import { requestChatExport } from "../messages/chat-export";
+import { createDen } from "../messages/dens/den-service";
 import { clearChatHistory } from "../messages/lifecycle";
 import prisma, { toPrismaDateTime } from "../prisma";
 import {
@@ -114,6 +117,17 @@ test("redaction preserves another user's reply after the author row is erased", 
       userId: otherId,
     });
 
+    const avatar = await prisma.orm.public.PostMedia.create({
+      commentId,
+      url: "shared-avatar",
+      userId: otherId,
+    });
+    await prisma.orm.public.MessageConversations.create({
+      id: replyId,
+      _type: "DEN",
+      ownerId: otherId,
+      avatarMediaId: avatar.id,
+    });
     const attachment = await prisma.orm.public.PostMedia.create({
       commentId,
       url: "discard",
@@ -127,6 +141,11 @@ test("redaction preserves another user's reply after the author row is erased", 
     expect(
       await prisma.orm.public.PostMedia.where({ id: attachment.id }).first()
     ).toBeNull();
+    expect(
+      await prisma.orm.public.MessageConversations.where({
+        id: replyId,
+      }).first()
+    ).toMatchObject({ avatarMediaId: avatar.id });
     const rows = await getCommentDataQuery(prisma.orm, otherId)
       .where({ postId })
       .all();
@@ -151,6 +170,9 @@ test("redaction preserves another user's reply after the author row is erased", 
       })
     );
   } finally {
+    await prisma.orm.public.MessageConversations.where({
+      id: replyId,
+    }).deleteAndCount();
     await prisma.orm.public.Posts.where({ id: postId }).deleteAndCount();
     await prisma.orm.public.Users.where((user) =>
       user.id.in([authorId, otherId])
@@ -351,6 +373,22 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
     expect(
       await prisma.orm.public.PostMedia.where({ id: avatar.id }).first()
     ).toMatchObject({ userId: peer, key: denId });
+    await expect(
+      createDen({ creatorId: userId, memberIds: [peer], name: "Too late" })
+    ).rejects.toThrow("active account");
+    await expect(
+      createCommunity({
+        ownerId: userId,
+        name: "Too late",
+        description: "Test",
+        topics: [],
+        slug: `late${userId.slice(0, 8)}`,
+      })
+    ).rejects.toThrow("active account");
+    const retainedExport = await requestChatExport(conversationId, peer, {
+      includeMedia: false,
+    });
+    expect(retainedExport.status).toBe("pending");
     await clearChatHistory(conversationId, peer);
     const survivor = await prisma.orm.public.MessageConversationMembers.where({
       conversationId,

@@ -206,7 +206,7 @@ export interface MessageStreamCallbacks {
 export type MessageStreamFetch = (
   input: string,
   init?: { headers?: Record<string, string>; signal?: AbortSignal }
-) => Promise<Pick<Response, "status" | "ok" | "body" | "headers">>;
+) => Promise<Pick<Response, "status" | "ok" | "body" | "headers" | "json">>;
 
 export interface MessageStreamOptions extends MessageStreamCallbacks {
   url: string;
@@ -296,6 +296,19 @@ export async function readMessageStream({
         onUnauthorized?.();
         stop();
         return;
+      }
+      if (response.status === 403) {
+        const refusal: unknown = await response.json().catch(() => null);
+        if (
+          refusal &&
+          typeof refusal === "object" &&
+          "code" in refusal &&
+          refusal.code === "MEMBERSHIP_ENDED"
+        ) {
+          stop();
+          onMembershipEnded?.();
+          return;
+        }
       }
       if (response.status === 429) {
         const retryAfter = Number(response.headers.get("retry-after"));

@@ -115,15 +115,6 @@ process.stdout.write(String(applied));
 # it compares the live schema against the contract that was just applied, so a
 # partial apply or an out-of-band change fails the deploy loudly instead of
 # leaving the app querying columns that do not exist.
-bun -e '
-  const sql = new Bun.SQL(process.env.DATABASE_URL);
-  try {
-    await sql`ALTER TABLE public.comments VALIDATE CONSTRAINT "comments_userId_fkey"`;
-    await sql`ALTER TABLE public.external_comments VALIDATE CONSTRAINT "external_comments_userId_fkey"`;
-  } finally {
-    await sql.close();
-  }
-'
 bunx prisma db verify
 
 # Recompute trending scores only when this run actually applied a migration.

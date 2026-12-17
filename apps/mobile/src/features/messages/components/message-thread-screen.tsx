@@ -445,9 +445,14 @@ function NormalMessageThreadScreen({
         }
         // The heal may have posted a wrap the cached roots did not include.
         detailRetries.current = 0;
-        invalidateKeys(conversationId);
-        messageDecryptor.clearKeys(conversationId);
-        messageDecryptor.clearErrors(conversationId);
+        if (
+          detail.conversation.type === "DEN" ||
+          peerMember?.user.username !== "~deleted"
+        ) {
+          invalidateKeys(conversationId);
+          messageDecryptor.clearKeys(conversationId);
+          messageDecryptor.clearErrors(conversationId);
+        }
         setReadyKey(() => readKey);
       } catch (error) {
         if (!cancelled) {

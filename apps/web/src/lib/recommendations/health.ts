@@ -10,7 +10,10 @@ export function reportRecommendationHealth(
   error?: unknown,
   signal?: AbortSignal
 ) {
-  if (signal?.aborted) {
+  if (
+    signal?.aborted ||
+    (error instanceof Error && error.name === "ResponseAborted")
+  ) {
     return;
   }
   const previous = status.get(source);

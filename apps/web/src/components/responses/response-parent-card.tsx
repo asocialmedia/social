@@ -51,6 +51,7 @@ export function ResponseParentRow({
         content: parent.content,
         id: parentPostId,
         isGust: parent.isGust,
+        userId: parent.userId,
       })
     : `/posts/${parentPostId}`;
   if (external || parentPostId.startsWith("at://")) {
@@ -316,6 +317,7 @@ export default function ResponseParentCard({
         content: parent.content,
         id: parentPostId,
         isGust: parent.isGust,
+        userId: parent.userId,
       })}
     >
       <div className="flex items-center gap-2 text-xs">

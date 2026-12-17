@@ -2,8 +2,9 @@
 SELECT id FROM users
      WHERE id = $1 AND "accountDeletionAcceptedAt" IS NULL FOR KEY SHARE
 // query: identity.removeCommentMedia
-DELETE FROM post_media
-     WHERE "commentId" IN (SELECT id FROM comments WHERE "userId" = $1)
+DELETE FROM post_media m
+     WHERE NOT EXISTS (SELECT 1 FROM message_conversations c WHERE c."avatarMediaId" = m.id)
+       AND "commentId" IN (SELECT id FROM comments WHERE "userId" = $1)
 // query: identity.removeCommentNotifications
 DELETE FROM notifications
      WHERE "commentId" IN (SELECT id FROM comments WHERE "userId" = $1)

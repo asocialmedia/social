@@ -42,7 +42,12 @@ export function requestChatExport(
   options: { includeMedia: boolean; fromDate?: Date; toDate?: Date }
 ): Promise<ChatExportStatus> {
   return prisma.transaction(async (tx) => {
-    const access = await lockChatLifecycle(conversationId, userId, tx);
+    const access = await lockChatLifecycle(
+      conversationId,
+      userId,
+      tx,
+      "export"
+    );
     const existing = await tx.orm.public.MessageExportJobs.where({
       conversationId,
       userId,

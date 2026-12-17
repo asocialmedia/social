@@ -39,3 +39,13 @@ test("cancelled viewer reads do not mark a recommendation source unhealthy", () 
   );
   expect(warn).toHaveBeenCalledTimes(1);
 });
+
+test("a Next response disconnect does not trigger a source outage", () => {
+  warn.mockClear();
+  reportRecommendationHealth(
+    "bluesky-suggestions",
+    false,
+    Object.assign(new Error("Client disconnected"), { name: "ResponseAborted" })
+  );
+  expect(warn).not.toHaveBeenCalled();
+});

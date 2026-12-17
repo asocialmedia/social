@@ -49,7 +49,14 @@ export function createWorkerReader(options: {
       if (draining || active >= (options.concurrency ?? 8)) {
         return Response.json(
           { error: "worker_busy" },
-          { headers: { ...headers, "retry-after": "1" }, status: 503 }
+          {
+            headers: {
+              ...headers,
+              "retry-after": "1",
+              "x-asm-worker-busy": "1",
+            },
+            status: 503,
+          }
         );
       }
       const scope = publicReadRateLimitScope(target);
@@ -128,7 +135,15 @@ export function createWorkerReader(options: {
           body !== null &&
           "error" in body &&
           body.error === "RecordNotFound";
-        const successfulLookup = response.ok || expectedMissingDeclaration;
+        const missingThread =
+          response.status === 400 &&
+          target.pathname === "/xrpc/app.bsky.feed.getPostThread" &&
+          typeof body === "object" &&
+          body !== null &&
+          "error" in body &&
+          body.error === "NotFound";
+        const successfulLookup =
+          response.ok || expectedMissingDeclaration || missingThread;
         let code: ProtocolDiagnostic["code"];
         if (!successfulLookup) {
           code = response.status === 429 ? "rate_limited" : "unavailable";

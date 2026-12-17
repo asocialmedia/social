@@ -176,3 +176,15 @@ test("a burst of previews leaves capacity for readers and releases slots on comp
   await getPublicBlueskyPost(uri);
   expect(read).toHaveBeenCalledTimes(5);
 });
+
+test("repeated gateway outages pause uncached crawler reads across posts", async () => {
+  read.mockRejectedValue(
+    new ProtocolGatewayError(503, "upstream_unavailable", 3)
+  );
+  for (const suffix of ["a", "b", "c", "d"]) {
+    connection.mockClear();
+    // oxlint-disable-next-line no-await-in-loop -- observe consecutive responses.
+    await getPublicBlueskyPost(uri + suffix);
+  }
+  expect(read).toHaveBeenCalledTimes(3);
+});

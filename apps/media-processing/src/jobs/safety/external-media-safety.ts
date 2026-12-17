@@ -163,7 +163,23 @@ export async function processExternalMediaSafety(raw: unknown) {
       const downloads = await Promise.allSettled(
         input.images.slice(offset, offset + 4).map(async (url, index) => {
           const output = path.join(directory, `${offset + index}.jpg`);
-          await downloadImage(url, output);
+          try {
+            await downloadImage(url, output);
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              "code" in error &&
+              ["ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "EAI_AGAIN"].includes(
+                String(error.code)
+              )
+            ) {
+              throw new ExternalMediaDownloadDeferredError(
+                "External safety image connection interrupted",
+                Date.now() + 30_000
+              );
+            }
+            throw error;
+          }
           return output;
         })
       );

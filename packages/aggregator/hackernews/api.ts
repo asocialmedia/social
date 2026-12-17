@@ -34,6 +34,7 @@ export class HackerNewsAPI {
       prefix: HN_API_BASE,
       retry: {
         limit: 3,
+        retryOnTimeout: true,
         methods: ["GET"],
         statusCodes: [408, 429, 500, 502, 503, 504],
       },
@@ -41,9 +42,9 @@ export class HackerNewsAPI {
     });
   }
 
-  async fetchTopStories(): Promise<number[]> {
+  async fetchTopStories(refresh = false): Promise<number[]> {
     try {
-      const cachedStories = await hackerNewsCache.getStories();
+      const cachedStories = refresh ? [] : await hackerNewsCache.getStories();
       if (cachedStories.length > 0) {
         return cachedStories;
       }
@@ -52,7 +53,9 @@ export class HackerNewsAPI {
         this.client.get("topstories.json").json<number[]>()
       );
 
-      await hackerNewsCache.setStories(stories);
+      if (!refresh) {
+        await hackerNewsCache.setStories(stories);
+      }
       return stories;
     } catch (error) {
       if (error instanceof HackerNewsError) {
@@ -65,9 +68,9 @@ export class HackerNewsAPI {
     }
   }
 
-  async fetchStory(id: number): Promise<HNStory> {
+  async fetchStory(id: number, refresh = false): Promise<HNStory> {
     try {
-      const cachedStory = await hackerNewsCache.getStory(id);
+      const cachedStory = refresh ? null : await hackerNewsCache.getStory(id);
       if (cachedStory) {
         return cachedStory;
       }
@@ -168,10 +171,30 @@ export class HackerNewsAPI {
 
   async refreshCache(): Promise<void> {
     try {
-      await hackerNewsCache.invalidateStories();
-      const stories = await this.fetchTopStories();
+      // Refresh in place so a failed request leaves the previous backup available.
+      const stories = await this.fetchTopStories(true);
       const firstPageIds = stories.slice(0, 30);
-      await Promise.all(firstPageIds.map((id) => this.fetchStory(id)));
+      let refreshed = 0;
+      let failure: PromiseRejectedResult | undefined;
+      for (let offset = 0; offset < firstPageIds.length; offset += 5) {
+        // oxlint-disable-next-line no-await-in-loop -- cap simultaneous requests to Firebase.
+        const batch = await Promise.allSettled(
+          firstPageIds
+            .slice(offset, offset + 5)
+            .map((id) => this.fetchStory(id, true))
+        );
+        for (const result of batch) {
+          if (result.status === "fulfilled") {
+            refreshed += 1;
+          } else {
+            failure = result;
+          }
+        }
+      }
+      if (!refreshed) {
+        throw failure?.reason ?? new Error("No stories available");
+      }
+      await hackerNewsCache.setStories(stories);
     } catch (error) {
       throw new HackerNewsError("Failed to refresh cache", {
         cause: error,

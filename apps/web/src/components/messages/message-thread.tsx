@@ -1571,7 +1571,11 @@ function NormalMessageThread({
 
   const handleMessageReaction = useCallback(
     async (message: MessageData, emoji: string) => {
-      if (message.deletedAt || reactionLocks.current.has(message.id)) {
+      if (
+        deletedPeer ||
+        message.deletedAt ||
+        reactionLocks.current.has(message.id)
+      ) {
         return;
       }
       reactionLocks.current.add(message.id);
@@ -1617,7 +1621,7 @@ function NormalMessageThread({
         });
       }
     },
-    [conversationId, queryClient]
+    [conversationId, deletedPeer, queryClient]
   );
 
   // Runs the confirmed delete and dismisses the dialog. The handlers surface
@@ -5140,7 +5144,9 @@ function NormalMessageThread({
                   )}
                   onClick={handleTranscriptClick}
                   onContextMenu={handleTranscriptContextMenu}
-                  onDoubleClick={handleTranscriptDoubleClick}
+                  onDoubleClick={
+                    deletedPeer ? undefined : handleTranscriptDoubleClick
+                  }
                   onPointerCancel={handlePointerEnd}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
@@ -5335,7 +5341,11 @@ function NormalMessageThread({
                     onDeleteForEveryone={() =>
                       requestDeleteForEveryone(optionsMessage)
                     }
-                    onDeleteForMe={() => requestDeleteForMe(optionsMessage)}
+                    onDeleteForMe={
+                      deletedPeer
+                        ? undefined
+                        : () => requestDeleteForMe(optionsMessage)
+                    }
                     onEdit={() => handleEdit(optionsMessage)}
                     onReact={(emoji) => {
                       closeOptions();
@@ -5354,7 +5364,7 @@ function NormalMessageThread({
                   />
                 ) : null}
 
-                {pendingDelete ? (
+                {pendingDelete && !deletedPeer ? (
                   <MessageDeleteDialog
                     busy={deleteBusy}
                     copy={messageDeleteCopy({
@@ -5459,15 +5469,17 @@ function NormalMessageThread({
                     {selectedIds.size} selected
                   </span>
                   <div className="flex items-center gap-2">
-                    <button
-                      className="btn-3d-gray inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
-                      disabled={selectedIds.size === 0}
-                      onClick={requestDeleteSelectedForMe}
-                      type="button"
-                    >
-                      <Trash2 className="size-3.5" />
-                      Delete for me
-                    </button>
+                    {!deletedPeer && (
+                      <button
+                        className="btn-3d-gray inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+                        disabled={selectedIds.size === 0}
+                        onClick={requestDeleteSelectedForMe}
+                        type="button"
+                      >
+                        <Trash2 className="size-3.5" />
+                        Delete for me
+                      </button>
+                    )}
                     <button
                       aria-label="Cancel selection"
                       className="icon-btn-3d text-muted-foreground inline-flex h-8 w-8 items-center justify-center rounded-full"
