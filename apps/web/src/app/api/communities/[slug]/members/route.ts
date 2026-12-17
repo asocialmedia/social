@@ -88,20 +88,16 @@ export async function GET(
         member.role.in(["OWNER", "MODERATOR", "MEMBER"])
       );
     }
+    // Rank the whole eligible roster before taking a page.
     const members = await memberQuery
       .orderBy([
-        (member) => member.role.asc(),
+        (member) =>
+          sort === "aura" ? member.user.aura.desc() : member.role.asc(),
         (member) => member.createdAt.asc(),
+        (member) => member.id.asc(),
       ])
       .limit(limit)
       .all();
-    if (sort === "aura") {
-      members.sort(
-        (left, right) =>
-          (right.user?.aura ?? 0) - (left.user?.aura ?? 0) ||
-          left.createdAt.toString().localeCompare(right.createdAt.toString())
-      );
-    }
 
     const membership = userId
       ? await getMembership(community.id, userId)

@@ -1150,6 +1150,13 @@ export function CommunityDetailScreen() {
             membership.membership?.status !== "ACTIVE" ? undefined : (
               <CommunityRosterCard
                 key={String(membership.canModerate)}
+                onProfile={(username) => {
+                  setNavigationOpen(false);
+                  router.push({
+                    pathname: "/users/[username]",
+                    params: { username },
+                  });
+                }}
                 canModerate={membership.canModerate}
                 viewerId={user?.id}
                 slug={slug}

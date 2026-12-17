@@ -25,7 +25,12 @@ import type {
 } from "../lib/communities-api";
 import { isCommunityBadgedRole } from "../lib/community-role-badge";
 // Requests have their own paginated dialog on the community header.
-import { rosterActions, rosterQuery } from "../lib/roster-policy";
+import {
+  rosterActions,
+  rosterQuery,
+  topMembers,
+  topMembersQuery,
+} from "../lib/roster-policy";
 import CommunityRoleBadge from "./community-role-badge";
 
 // Web's grouping, in the same order. A member holding no role badge is a
@@ -57,15 +62,18 @@ function groupMembers(
 
 export function CommunityRosterCard({
   canModerate,
+  onProfile,
   viewerId,
   slug,
 }: {
   canModerate: boolean;
+  onProfile: (username: string) => void;
   viewerId?: string;
   slug: string;
 }) {
   const { theme } = useAppTheme();
   const { runWithInstallToken } = useInstall();
+  const [leaders, setLeaders] = useState<CommunityMember[]>([]);
   const [members, setMembers] = useState<CommunityMember[] | null>(null);
   const [actor, setActor] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -80,9 +88,26 @@ export function CommunityRosterCard({
     []
   );
 
+  const loadLeaders = useCallback(
+    async (resolved: ApiCallOptions) => {
+      try {
+        const roster = await fetchCommunityRoster(
+          slug,
+          resolved,
+          topMembersQuery
+        );
+        setLeaders(topMembers(roster?.members ?? []));
+      } catch {
+        setLeaders([]);
+      }
+    },
+    [slug]
+  );
+
   const load = useCallback(async () => {
     try {
       const resolved = await options();
+      void loadLeaders(resolved);
       const roster = await fetchCommunityRoster(
         slug,
         resolved,
@@ -98,7 +123,7 @@ export function CommunityRosterCard({
     } catch {
       setFailed(true);
     }
-  }, [canModerate, options, slug]);
+  }, [canModerate, loadLeaders, options, slug]);
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- fetch the roster on drawer mount
@@ -175,6 +200,43 @@ export function CommunityRosterCard({
     );
   };
 
+  const renderMember = (member: CommunityMember, role?: string) => (
+    <View key={member.id} style={styles.member}>
+      <Pressable
+        accessibilityRole="link"
+        disabled={!member.username}
+        onPress={() => onProfile(member.username)}
+        style={[styles.member, styles.memberCopy]}
+      >
+        <UserAvatar
+          size={36}
+          url={member.avatarUrl}
+          username={member.username}
+        />
+        <View style={styles.memberCopy}>
+          <View style={styles.memberNameRow}>
+            <Text
+              numberOfLines={1}
+              style={[styles.memberName, { color: theme.inputText }]}
+            >
+              {member.displayName || member.username}
+            </Text>
+            {isCommunityBadgedRole(member.role) ? (
+              <CommunityRoleBadge roleValue={member.role} />
+            ) : null}
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[styles.note, { color: theme.dividerText }]}
+          >
+            @{member.username} · {member.aura.toLocaleString()} aura
+          </Text>
+        </View>
+      </Pressable>
+      {role ? memberAction(member, role) : null}
+    </View>
+  );
+
   // The loading, empty and grouped states resolve together so they cannot drift
   // apart as the roster grows a moderation path.
   const renderMembers = () => {
@@ -209,35 +271,7 @@ export function CommunityRosterCard({
         <Text style={[styles.groupLabel, { color: theme.dividerText }]}>
           {ROLE_LABELS[role] ?? role}
         </Text>
-        {rows.map((member) => (
-          <View key={member.id} style={styles.member}>
-            <UserAvatar
-              size={36}
-              url={member.avatarUrl}
-              username={member.username}
-            />
-            <View style={styles.memberCopy}>
-              <View style={styles.memberNameRow}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.memberName, { color: theme.inputText }]}
-                >
-                  {member.displayName || member.username}
-                </Text>
-                {isCommunityBadgedRole(member.role) ? (
-                  <CommunityRoleBadge roleValue={member.role} />
-                ) : null}
-              </View>
-              <Text
-                numberOfLines={1}
-                style={[styles.note, { color: theme.dividerText }]}
-              >
-                @{member.username} · {member.aura.toLocaleString()} aura
-              </Text>
-            </View>
-            {memberAction(member, role)}
-          </View>
-        ))}
+        {rows.map((member) => renderMember(member, role))}
       </View>
     ));
   };
@@ -264,6 +298,19 @@ export function CommunityRosterCard({
               : `Show ${members.length - VISIBLE_LIMIT} more`}
           </Text>
         </Pressable>
+      ) : null}
+      {!failed && members && leaders.length > 0 ? (
+        <View style={styles.group}>
+          <View style={styles.head}>
+            <Text style={[styles.title, { color: theme.inputText }]}>
+              Top members
+            </Text>
+            <Text style={[styles.note, { color: theme.dividerText }]}>
+              by aura
+            </Text>
+          </View>
+          {leaders.map((member) => renderMember(member))}
+        </View>
       ) : null}
     </View>
   );

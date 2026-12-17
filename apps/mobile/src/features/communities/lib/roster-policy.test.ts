@@ -1,6 +1,27 @@
 import { expect, test } from "bun:test";
 
-import { rosterActions, rosterQuery } from "./roster-policy";
+import {
+  rosterActions,
+  rosterQuery,
+  topMembers,
+  topMembersQuery,
+} from "./roster-policy";
+
+test("aura leaders preserve server order and omit the owner and inactive members", () => {
+  const members = Array.from({ length: 14 }, (_, id) => ({
+    id,
+    role: "MEMBER",
+    status: "ACTIVE",
+  }));
+  expect(topMembersQuery).toEqual({ limit: 13, sort: "aura" });
+  expect(
+    topMembers([
+      { id: 99, role: "OWNER", status: "ACTIVE" },
+      { id: 98, role: "MEMBER", status: "PENDING" },
+      ...members,
+    ])
+  ).toEqual(members.slice(0, 12));
+});
 
 test("only moderators request unbadged participants", () => {
   expect(rosterQuery(true)).toEqual({ badged: false, limit: 50, sort: "role" });

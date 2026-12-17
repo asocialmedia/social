@@ -1,3 +1,13 @@
+export const topMembersQuery = { limit: 13, sort: "aura" } as const;
+
+export function topMembers<T extends { role: string; status: string }>(
+  members: readonly T[]
+) {
+  return members
+    .filter((member) => member.role !== "OWNER" && member.status === "ACTIVE")
+    .slice(0, topMembersQuery.limit - 1);
+}
+
 export function rosterQuery(canModerate: boolean) {
   return { badged: !canModerate, limit: 50, sort: "role" } as const;
 }
