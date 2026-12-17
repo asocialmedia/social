@@ -41,3 +41,16 @@ export function rosterActions(
   }
   return actions;
 }
+
+export function chatRosterAccess(
+  type: string,
+  membership: { role: string; status: string } | null
+) {
+  const active = membership?.status === "ACTIVE";
+  return {
+    visible: type !== "PRIVATE" || active,
+    canModerate:
+      active &&
+      (membership.role === "OWNER" || membership.role === "MODERATOR"),
+  };
+}

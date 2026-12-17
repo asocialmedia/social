@@ -88,6 +88,7 @@ import { communityChatUiEnabled } from "../lib/community-chat-features";
 import { stabilizeCommunityChatRows } from "../lib/community-chat-row-identity";
 import { shouldSnapTimelineToLatest } from "../lib/community-chat-timeline-gate";
 import { rememberCommunityChatHref } from "../lib/community-section-links";
+import { chatRosterAccess } from "../lib/roster-policy";
 import { CommunityAboutCard } from "./community-about-card";
 import { CommunityAvatar } from "./community-avatar";
 import { CommunityChannelSettingsButton } from "./community-channel-settings";
@@ -96,6 +97,7 @@ import CommunityChatMessageActions from "./community-chat-message-actions";
 import CommunityChatMessageRow from "./community-chat-message-row";
 import { CommunityNavigationDrawer } from "./community-navigation-drawer";
 import { CommunityPrivateThreadDialog } from "./community-private-thread-dialog";
+import { CommunityRosterCard } from "./community-roster-card";
 import { CommunityThreadFollowButton } from "./community-thread-follow-button";
 
 // oxlint-disable react/todo -- The current React Compiler lint cannot lower the async try/catch/finally blocks used for visible request and retry states.
@@ -532,6 +534,9 @@ function CommunityChatTimelineScreen() {
   const { isDark, theme } = useAppTheme();
   const { user } = useSessionContext();
   const [detail, setDetail] = useState<CommunityDetail | null>(null);
+  const rosterAccess = detail
+    ? chatRosterAccess(detail.community.type, detail.membership)
+    : null;
   const [channels, setChannels] = useState<CommunityChatRoom[]>([]);
   const [room, setRoom] = useState<CommunityChatRoom | null>(null);
   const [threads, setThreads] = useState<CommunityChatThreadSummary[]>([]);
@@ -2186,6 +2191,23 @@ function CommunityChatTimelineScreen() {
           about={
             detail && detail.community.type !== "PRIVATE" ? (
               <CommunityAboutCard detail={detail} />
+            ) : undefined
+          }
+          people={
+            rosterAccess?.visible ? (
+              <CommunityRosterCard
+                key={JSON.stringify([slug, user?.id, rosterAccess.canModerate])}
+                canModerate={rosterAccess.canModerate}
+                slug={slug}
+                viewerId={user?.id}
+                onProfile={(username) => {
+                  setChannelsOpen(false);
+                  router.push({
+                    pathname: "/users/[username]",
+                    params: { username },
+                  });
+                }}
+              />
             ) : undefined
           }
           active="chat"

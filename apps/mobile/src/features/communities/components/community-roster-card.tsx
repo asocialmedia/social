@@ -1,6 +1,8 @@
+import { Ellipsis } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -170,33 +172,39 @@ export function CommunityRosterCard({
       return null;
     }
     return (
-      <View className="gap-2">
-        {actions.map((action) => (
-          <Pressable
-            key={action.role}
-            accessibilityLabel={`${action.label} for @${member.username}`}
-            accessibilityRole="button"
-            disabled={busyUserId !== null}
-            onPress={() => {
-              void act(
-                member.id,
-                (resolved) =>
-                  setCommunityMemberRole(
-                    slug,
-                    member.id,
-                    action.role,
-                    resolved
-                  ),
-                "Role updated"
-              );
-            }}
-          >
-            <Text style={[styles.action, { color: "#ff9500" }]}>
-              {action.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <Pressable
+        accessibilityLabel={`Manage roles for @${member.username}`}
+        accessibilityRole="button"
+        disabled={busyUserId !== null}
+        style={styles.manage}
+        onPress={() =>
+          Alert.alert(`@${member.username}`, "Change community role", [
+            ...actions.map((action) => ({
+              text: action.label,
+              onPress: () => {
+                void act(
+                  member.id,
+                  (resolved) =>
+                    setCommunityMemberRole(
+                      slug,
+                      member.id,
+                      action.role,
+                      resolved
+                    ),
+                  "Role updated"
+                );
+              },
+            })),
+            { text: "Cancel", style: "cancel" },
+          ])
+        }
+      >
+        {busyUserId === member.id ? (
+          <ActivityIndicator />
+        ) : (
+          <Ellipsis size={20} color={theme.dividerText} />
+        )}
+      </Pressable>
     );
   };
 
@@ -323,9 +331,9 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     gap: 10,
-    marginHorizontal: 16,
+    marginHorizontal: 4,
     marginTop: 12,
-    padding: 16,
+    padding: 12,
   },
   group: { gap: 8 },
   groupLabel: {
@@ -338,6 +346,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
+  },
+  manage: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   member: { alignItems: "center", flexDirection: "row", gap: 10 },
   memberCopy: { flex: 1, minWidth: 0 },

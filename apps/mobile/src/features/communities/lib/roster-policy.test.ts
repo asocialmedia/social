@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  chatRosterAccess,
   rosterActions,
   rosterQuery,
   topMembers,
@@ -41,4 +42,18 @@ test("protect self and owners and reserve moderator appointments for owners", ()
   expect(
     rosterActions("OWNER", "MEMBER", false).map((action) => action.role)
   ).toEqual(["MODERATOR", "PARTICIPANT"]);
+});
+
+test("chat drawer respects private access and active staff roles", () => {
+  expect(chatRosterAccess("PRIVATE", null).visible).toBe(false);
+  expect(
+    chatRosterAccess("PRIVATE", { role: "OWNER", status: "PENDING" })
+  ).toEqual({ visible: false, canModerate: false });
+  expect(chatRosterAccess("PUBLIC", null)).toEqual({
+    visible: true,
+    canModerate: false,
+  });
+  expect(
+    chatRosterAccess("PRIVATE", { role: "MODERATOR", status: "ACTIVE" })
+  ).toEqual({ visible: true, canModerate: true });
 });
