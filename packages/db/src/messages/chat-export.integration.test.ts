@@ -159,6 +159,43 @@ afterAll(async () => {
   ).deleteAndCount();
 });
 
+test("an active export holds its durable cleanup pointer through the upload", async () => {
+  const status = await requestChatExport(conversationId, owner, {
+    includeMedia: false,
+  });
+  const sql = new Bun.SQL(keys.DATABASE_URL);
+  let observedKey: string | null = null;
+  let locked = false;
+  try {
+    await processNextChatExport(
+      {
+        read: () => Promise.resolve(null),
+        remove: () => Promise.resolve(),
+        erasePrefix: () => Promise.resolve(true),
+        async write(key) {
+          const job = await prisma.orm.public.MessageExportJobs.where({
+            id: status.id,
+          }).first();
+          if (job?.objectKey === key) {
+            observedKey = key;
+          }
+          const available =
+            await sql`SELECT id FROM message_export_jobs WHERE id = ${status.id} FOR UPDATE SKIP LOCKED`;
+          locked = available.length === 0;
+        },
+      },
+      status.id
+    );
+    expect(observedKey).toBeTruthy();
+    expect(locked).toBe(true);
+  } finally {
+    await sql.close();
+    await prisma.orm.public.MessageExportJobs.where({
+      id: status.id,
+    }).deleteAndCount();
+  }
+});
+
 test("export produces an authenticated TXT/JSON ZIP with only retained readable history and usage metadata", async () => {
   const status = await requestChatExport(conversationId, owner, {
     includeMedia: false,

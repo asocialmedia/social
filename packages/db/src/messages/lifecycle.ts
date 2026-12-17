@@ -101,11 +101,11 @@ export async function lockChatLifecycle(
   conversationId: string,
   userId: string,
   tx: PrismaTransaction,
-  action: "write" | "clear" = "write"
+  action: "write" | "clear" | "export" = "write"
 ): Promise<AccessRow> {
   const { rows } = await rawQuery<AccessRow>(
     extractedSql.statement1,
-    [conversationId, userId, action === "clear"],
+    [conversationId, userId, action === "clear" || action === "export"],
     accessSpec,
     tx
   );

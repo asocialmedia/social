@@ -308,3 +308,20 @@ test("nested replies credit the correct authors and publish after persistence", 
     await tables.Users.where({ id: parentAuthor }).deleteAndCount();
   }
 });
+
+test("deleting a comment on a retained thread never debits the replacement author", async () => {
+  const post = await fixturePost();
+  const comment = await submitComment({ content: "Retained reply", post });
+  const sql = new Bun.SQL(process.env.DATABASE_URL);
+  try {
+    await sql`INSERT INTO users (id, username, "displayName", banned, "accountDeletionAcceptedAt", "updatedAt")
+      VALUES ('sys-deleted', '~deleted', 'Deleted user', true, now(), now()) ON CONFLICT (id) DO NOTHING`;
+    await tables.Posts.where({ id: postId }).update({ userId: "sys-deleted" });
+    await deleteComment(comment.id);
+    expect(
+      await tables.AuraLogs.where({ postId, userId: "sys-deleted" }).all()
+    ).toEqual([]);
+  } finally {
+    await sql.close();
+  }
+});

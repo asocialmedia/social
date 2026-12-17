@@ -1308,7 +1308,14 @@ test("worker saturation defers hydration without opening the upstream circuit", 
         : Promise.resolve(Response.json({ posts: [] })),
   });
   const pending = reader.fetch(profile, {});
-  const client = new BlueskyClient({ fetch: reader.fetch, maxRetries: 0 });
+  let now = 0;
+  const pool = createReadWorkerPool({
+    fetch: reader.fetch,
+    logger: logger(),
+    nodes: [],
+    now: () => now,
+  });
+  const client = new BlueskyClient({ fetch: pool.fetch, maxRetries: 0 });
   for (let index = 0; index < 6; index += 1) {
     // oxlint-disable-next-line no-await-in-loop -- test the circuit across sequential requests.
     await expect(
@@ -1317,6 +1324,7 @@ test("worker saturation defers hydration without opening the upstream circuit", 
   }
   gate.resolve(Response.json({ posts: [] }));
   await pending;
+  now = 1001;
   expect(
     await client.getPosts(["at://did:plc:alice/app.bsky.feed.post/0"])
   ).toEqual([]);

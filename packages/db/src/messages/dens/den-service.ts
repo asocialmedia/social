@@ -7,6 +7,7 @@ import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../../prisma";
 import type { PrismaTransaction } from "../../prisma";
 import { publishDenMembershipChanged } from "../../redis";
 import type { DenMembershipAction } from "../../redis";
+import { lockActiveAccount } from "../../users/account-deletion";
 import { createDenMembershipEndedNotifications } from "../notifications/den-membership-notifications";
 import type { DenMembershipEndedNotification } from "../notifications/den-membership-notifications";
 import {
@@ -326,6 +327,9 @@ async function createDenAttempt(params: {
 } | null> {
   try {
     return await prisma.transaction(async (tx) => {
+      if (!(await lockActiveAccount(tx, params.creatorId))) {
+        throw new DenError("FORBIDDEN", "An active account is required");
+      }
       // `membershipSeq` is left at its default of 0 rather than set to 1: a
       // creation is not a change to a roster that already existed, it is the
       // first state of one, and there is no client anywhere holding a stale view

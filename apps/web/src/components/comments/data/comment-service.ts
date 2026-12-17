@@ -432,7 +432,7 @@ export async function softDeleteComment(
         primaryRecipient = parent?.userId ?? null;
       }
 
-      if (primaryRecipient) {
+      if (primaryRecipient && primaryRecipient !== "sys-deleted") {
         await reverseExactAura(tx, {
           commentId,
           issuerId: userId,
@@ -448,7 +448,11 @@ export async function softDeleteComment(
       }
     }
 
-    if (comment.postReceivedAura !== 0 && post.userId !== userId) {
+    if (
+      comment.postReceivedAura !== 0 &&
+      post.userId !== userId &&
+      post.userId !== "sys-deleted"
+    ) {
       // The thread-cumulative award always belonged to the post author.
       await reverseExactAura(tx, {
         commentId,

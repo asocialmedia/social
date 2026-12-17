@@ -198,6 +198,7 @@ export default function ResponseItem({
                 content: response.content,
                 id: response.id,
                 isGust: response.isGust,
+                userId: response.userId,
               })}
               suppressHydrationWarning
             >
@@ -277,6 +278,7 @@ export default function ResponseItem({
                 content: response.content,
                 id: response.id,
                 isGust: response.isGust,
+                userId: response.userId,
               })}
             >
               View thread

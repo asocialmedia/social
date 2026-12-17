@@ -509,12 +509,31 @@ export async function processNextChatExport(
       job.artifactKey ?? undefined
     );
     uploadedKey = `private/chat-exports/${job.id}/${randomBytes(16).toString("hex")}.enc`;
-    await prisma.orm.public.MessageExportJobs.where({
+    const key = uploadedKey;
+    const attempt = {
       artifactKey: job.artifactKey,
       id: job.id,
       status: "processing",
-    }).update({ objectKey: uploadedKey });
-    await storage.write(uploadedKey, archive);
+    };
+    // Commit the cleanup pointer before the first byte can reach storage.
+    if (
+      !(await prisma.orm.public.MessageExportJobs.where(attempt).updateAndCount(
+        { objectKey: key }
+      ))
+    ) {
+      throw new ChatLifecycleError("EXPORT_LEASE_LOST", 409);
+    }
+    // Serialize erasure with the upload. A deletion that won the gap prevents the write.
+    await prisma.transaction(async (tx) => {
+      const locked = await tx.orm.public.MessageExportJobs.where({
+        ...attempt,
+        objectKey: key,
+      }).updateAndCount({ objectKey: key });
+      if (!locked) {
+        throw new ChatLifecycleError("EXPORT_LEASE_LOST", 409);
+      }
+      await storage.write(key, archive);
+    });
     await assertChatExportScope(
       job.id,
       job.userId,

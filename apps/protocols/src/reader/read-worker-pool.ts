@@ -47,6 +47,7 @@ const createNode = (node: ReadWorkerNode, now: () => number) => ({
   ...node,
   active: 0,
   blocked: new Map<string, number>(),
+  busy: new Map<string, number>(),
   blockedSearches: new Map<string, number>(),
   deniedSearches: new Map<string, { resources: Set<string>; at: number }>(),
   generatorBackoff: createGeneratorBackoff(now),
@@ -152,6 +153,7 @@ export function createReadWorkerPool(options: {
       candidate.active < (candidate.url ? (candidate.capacity ?? 8) : 256) &&
       candidate.generatorBackoff.remaining(target) === 0 &&
       (candidate.blocked.get(target.origin) ?? 0) <= now() &&
+      (candidate.busy.get(operationKey) ?? 0) <= now() &&
       (candidate.blocked.get(operationKey) ?? 0) <= now() &&
       ((search ? candidate.blockedSearches : candidate.blocked).get(resource) ??
         0) <= now() &&
@@ -302,10 +304,12 @@ export function createReadWorkerPool(options: {
               cooldownKey = operationKey;
             }
           }
-          const blockedUntil = block(
+          const upstreamBlocks =
             search && cooldownKey === resource
               ? node.blockedSearches
-              : node.blocked,
+              : node.blocked;
+          const blockedUntil = block(
+            workerBusy ? node.busy : upstreamBlocks,
             cooldownKey,
             pauseMs
           );
@@ -429,6 +433,7 @@ export function createReadWorkerPool(options: {
           node.generatorBackoff.remaining(target),
           (node.blocked.get(target.origin) ?? 0) - now(),
           (node.blocked.get(operationKey) ?? 0) - now(),
+          (node.busy.get(operationKey) ?? 0) - now(),
           ((search ? node.blockedSearches : node.blocked).get(resource) ?? 0) -
             now()
         )
@@ -441,7 +446,11 @@ export function createReadWorkerPool(options: {
       { error: "ReadCapacityUnavailable" },
       {
         headers: {
-          ...(attempted.size === 0 && !remaining.length
+          ...(attempted.size === 0 &&
+          (!remaining.length ||
+            readNodes.some(
+              (node) => (node.busy.get(operationKey) ?? 0) > now()
+            ))
             ? { "x-asm-worker-busy": "1" }
             : {}),
           "retry-after": String(Math.max(1, Math.ceil(pauseMs / 1000))),
