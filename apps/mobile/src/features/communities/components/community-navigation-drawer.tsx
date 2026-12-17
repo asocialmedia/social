@@ -10,6 +10,7 @@ import {
   Info,
   LockKeyhole,
   MessageCircle,
+  Users,
   X,
 } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
@@ -47,6 +48,7 @@ const EMPTY_THREADS: CommunityChatThreadSummary[] = [];
 
 export function CommunityNavigationDrawer({
   about,
+  people,
   active,
   accentColor,
   channels: availableChannels,
@@ -59,6 +61,7 @@ export function CommunityNavigationDrawer({
   viewerId,
 }: {
   about?: ReactNode;
+  people?: ReactNode;
   active: "posts" | "chat";
   accentColor: string | null;
   channels?: CommunityChatRoom[];
@@ -73,6 +76,7 @@ export function CommunityNavigationDrawer({
   const router = useRouter();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const aboutY = useRef(0);
+  const peopleY = useRef(0);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -259,7 +263,7 @@ export function CommunityNavigationDrawer({
               >
                 <MessageCircle size={18} color={theme.inputText} />
                 <Text style={[styles.label, { color: theme.inputText }]}>
-                  Chat
+                  Dens
                 </Text>
               </Pressable>
             ) : null}
@@ -279,6 +283,24 @@ export function CommunityNavigationDrawer({
               <Info color={theme.inputText} size={18} />
               <Text style={[styles.label, { color: theme.inputText }]}>
                 About this community
+              </Text>
+            </Pressable>
+          ) : null}
+          {people ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="People"
+              style={styles.row}
+              onPress={() =>
+                scrollRef.current?.scrollTo({
+                  animated: !reduceMotion,
+                  y: peopleY.current,
+                })
+              }
+            >
+              <Users color={theme.inputText} size={18} />
+              <Text style={[styles.label, { color: theme.inputText }]}>
+                People
               </Text>
             </Pressable>
           ) : null}
@@ -346,6 +368,13 @@ export function CommunityNavigationDrawer({
               }}
             >
               {about}
+            </View>
+            <View
+              onLayout={(event) => {
+                peopleY.current = event.nativeEvent.layout.y;
+              }}
+            >
+              {people}
             </View>
           </ScrollView>
         </Animated.View>

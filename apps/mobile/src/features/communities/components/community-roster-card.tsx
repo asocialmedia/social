@@ -30,6 +30,7 @@ import CommunityRoleBadge from "./community-role-badge";
 
 // Web's grouping, in the same order. A member holding no role badge is a
 // participant and is listed last.
+const VISIBLE_LIMIT = 10;
 const ROLE_ORDER = ["OWNER", "MODERATOR", "MEMBER", "PARTICIPANT"] as const;
 
 const ROLE_LABELS: Record<string, string> = {
@@ -201,47 +202,47 @@ export function CommunityRosterCard({
         </Text>
       );
     }
-    return groupMembers(expanded ? members : members.slice(0, 6)).map(
-      ([role, rows]) => (
-        <View key={role} style={styles.group}>
-          <Text style={[styles.groupLabel, { color: theme.dividerText }]}>
-            {ROLE_LABELS[role] ?? role}
-          </Text>
-          {rows.map((member) => (
-            <View key={member.id} style={styles.member}>
-              <UserAvatar
-                size={36}
-                url={
-                  member.avatarUrl
-                    ? `${getApiBaseUrl()}${member.avatarUrl}`
-                    : null
-                }
-              />
-              <View style={styles.memberCopy}>
-                <View style={styles.memberNameRow}>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.memberName, { color: theme.inputText }]}
-                  >
-                    {member.displayName || member.username}
-                  </Text>
-                  {isCommunityBadgedRole(member.role) ? (
-                    <CommunityRoleBadge roleValue={member.role} />
-                  ) : null}
-                </View>
+    return groupMembers(
+      expanded ? members : members.slice(0, VISIBLE_LIMIT)
+    ).map(([role, rows]) => (
+      <View key={role} style={styles.group}>
+        <Text style={[styles.groupLabel, { color: theme.dividerText }]}>
+          {ROLE_LABELS[role] ?? role}
+        </Text>
+        {rows.map((member) => (
+          <View key={member.id} style={styles.member}>
+            <UserAvatar
+              size={36}
+              url={
+                member.avatarUrl
+                  ? `${getApiBaseUrl()}${member.avatarUrl}`
+                  : null
+              }
+            />
+            <View style={styles.memberCopy}>
+              <View style={styles.memberNameRow}>
                 <Text
                   numberOfLines={1}
-                  style={[styles.note, { color: theme.dividerText }]}
+                  style={[styles.memberName, { color: theme.inputText }]}
                 >
-                  @{member.username} · {member.aura.toLocaleString()} aura
+                  {member.displayName || member.username}
                 </Text>
+                {isCommunityBadgedRole(member.role) ? (
+                  <CommunityRoleBadge roleValue={member.role} />
+                ) : null}
               </View>
-              {memberAction(member, role)}
+              <Text
+                numberOfLines={1}
+                style={[styles.note, { color: theme.dividerText }]}
+              >
+                @{member.username} · {member.aura.toLocaleString()} aura
+              </Text>
             </View>
-          ))}
-        </View>
-      )
-    );
+            {memberAction(member, role)}
+          </View>
+        ))}
+      </View>
+    ));
   };
 
   return (
@@ -255,13 +256,15 @@ export function CommunityRosterCard({
         <Text style={[styles.title, { color: theme.inputText }]}>People</Text>
       </View>
       {renderMembers()}
-      {!failed && members && members.length > 6 ? (
+      {!failed && members && members.length > VISIBLE_LIMIT ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => setExpanded((value) => !value)}
         >
           <Text style={[styles.tab, { color: "#ff9500" }]}>
-            {expanded ? "Show less" : `Show ${members.length - 6} more`}
+            {expanded
+              ? "Show less"
+              : `Show ${members.length - VISIBLE_LIMIT} more`}
           </Text>
         </Pressable>
       ) : null}

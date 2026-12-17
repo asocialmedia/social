@@ -1023,7 +1023,7 @@ export function CommunityDetailScreen() {
                       tabs={[
                         { label: "Posts", value: "posts" },
                         ...(communityChatUiEnabled
-                          ? [{ label: "Chat", value: "chat" as const }]
+                          ? [{ label: "Dens", value: "chat" as const }]
                           : []),
                       ]}
                       onChange={(value) => {
@@ -1141,19 +1141,19 @@ export function CommunityDetailScreen() {
         <CommunityNavigationDrawer
           key={`${user?.id ?? "guest"}:${slug}`}
           about={
+            community.type === "PRIVATE" ? undefined : (
+              <CommunityAboutCard detail={detail} />
+            )
+          }
+          people={
             community.type === "PRIVATE" &&
             membership.membership?.status !== "ACTIVE" ? undefined : (
-              <>
-                {community.type === "PRIVATE" ? null : (
-                  <CommunityAboutCard detail={detail} />
-                )}
-                <CommunityRosterCard
-                  key={String(membership.canModerate)}
-                  canModerate={membership.canModerate}
-                  viewerId={user?.id}
-                  slug={slug}
-                />
-              </>
+              <CommunityRosterCard
+                key={String(membership.canModerate)}
+                canModerate={membership.canModerate}
+                viewerId={user?.id}
+                slug={slug}
+              />
             )
           }
           active="posts"
