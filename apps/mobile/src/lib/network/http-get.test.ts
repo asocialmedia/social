@@ -19,6 +19,18 @@ describe("getWithTimeout", () => {
     expect(await second.json()).toEqual({ ok: true });
   });
 
+  test("fresh reads supersede an overlapping pre-mutation request", async () => {
+    let calls = 0;
+    const baseFetch = (() =>
+      Response.json((calls += 1))) as unknown as typeof fetch;
+    const read = (fresh = false) =>
+      getWithTimeout("https://api.test/roster", {}, { baseFetch, fresh });
+    const responses = await Promise.all([read(), read(true), read()]);
+    expect(
+      await Promise.all(responses.map((response) => response.json()))
+    ).toEqual([1, 2, 2]);
+  });
+
   test("keys cookies separately", async () => {
     let calls = 0;
     const baseFetch = (async () => {

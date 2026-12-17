@@ -26,7 +26,7 @@ export type LegalNavigationDecision =
   // The document itself, at any anchor. Stay in the WebView.
   | { kind: "allow" }
   // The other policy. A screen of this app, not a page of this document.
-  | { document: LegalDocument; kind: "switch-document" }
+  | { document: LegalDocument; fragment?: string; kind: "switch-document" }
   // The site's own home, behind "Back to feed". A screen of this app too.
   | { kind: "feed" }
   // Somewhere this app has no screen for: off-origin, a scheme the system can
@@ -118,7 +118,11 @@ export function decideLegalNavigation({
     }
     return key === document
       ? { kind: "allow" }
-      : { document: key as LegalDocument, kind: "switch-document" };
+      : {
+          document: key as LegalDocument,
+          ...(parsed.hash ? { fragment: parsed.hash.slice(1) } : {}),
+          kind: "switch-document",
+        };
   }
 
   // The site's home is a screen of this app, so a link to it is a route change

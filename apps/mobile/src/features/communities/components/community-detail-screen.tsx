@@ -844,7 +844,7 @@ export function CommunityDetailScreen() {
                                   : theme.dividerText
                               }
                             />
-                          ) : null}{" "}
+                          ) : null}
                           <Text
                             style={{
                               color: selected

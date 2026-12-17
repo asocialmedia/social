@@ -12,6 +12,18 @@ export function rosterQuery(canModerate: boolean) {
   return { badged: !canModerate, limit: 50, sort: "role" } as const;
 }
 
+// The screen's cached capability is only a hint for the first request.
+export async function loadCurrentRoster<T extends { canModerate: boolean }>(
+  hint: boolean,
+  read: (query: ReturnType<typeof rosterQuery>) => Promise<T | null>
+) {
+  const roster = await read(rosterQuery(hint));
+  if (roster && roster.canModerate !== hint) {
+    return read(rosterQuery(roster.canModerate));
+  }
+  return roster;
+}
+
 export function rosterActions(
   actor: string | undefined,
   target: string,

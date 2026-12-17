@@ -80,6 +80,28 @@ test("first-page conversation polling retains already loaded older pages and cur
   expect(store.getSnapshot().nextCursor).toBe("older");
 });
 
+test("filtered empty inbox pages preserve same-account rows and their cursor", () => {
+  const store = new ConversationListStore();
+  store.replaceAll(list("first"), "me");
+  store.appendOlder(list("older"), "me");
+  const partial = {
+    conversations: [],
+    items: [],
+    hasMore: true,
+    nextCursor: null,
+  };
+  store.replaceAll(partial, "me", 456, true);
+  expect(store.getSnapshot().rows.map((row) => row.conversation.id)).toEqual([
+    "first",
+    "older",
+  ]);
+  expect(store.getSnapshot().nextCursor).toBe("older");
+  expect(store.getSnapshot().hasMore).toBe(true);
+  store.replaceAll(partial, "other", 457, true);
+  expect(store.getSnapshot().rows).toEqual([]);
+  expect(store.getSnapshot().nextCursor).toBeNull();
+});
+
 test("newest-message refresh preserves loaded history, row identity, order and terminal older cursor", () => {
   const store = new TranscriptStore();
   const newest = message("new", 3);

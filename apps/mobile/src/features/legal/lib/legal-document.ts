@@ -28,8 +28,12 @@ export function resolveLegalDocument(
     : DEFAULT_LEGAL_DOCUMENT;
 }
 
-export function legalDocumentPath(document: LegalDocument): string {
-  return LEGAL_DOCUMENTS[document].path;
+export function legalDocumentPath(
+  document: LegalDocument,
+  fragment?: string
+): string {
+  const { path } = LEGAL_DOCUMENTS[document];
+  return fragment ? `${path}#${fragment}` : path;
 }
 
 export function legalDocumentTitle(document: LegalDocument): string {

@@ -210,7 +210,6 @@ export function CommunityNavigationDrawer({
           <View style={styles.heading}>
             {section === "navigation" ? (
               <>
-                {" "}
                 <CommunityAvatar
                   community={{
                     name: communityName,

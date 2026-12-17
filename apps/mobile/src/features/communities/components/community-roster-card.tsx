@@ -1,5 +1,5 @@
 import { Ellipsis } from "lucide-react-native";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -28,7 +28,7 @@ import { isCommunityBadgedRole } from "../lib/community-role-badge";
 // Requests have their own paginated dialog on the community header.
 import {
   rosterActions,
-  rosterQuery,
+  loadCurrentRoster,
   topMembers,
   topMembersQuery,
 } from "../lib/roster-policy";
@@ -91,46 +91,61 @@ export function CommunityRosterCard({
     []
   );
 
-  const loadLeaders = useCallback(
-    async (resolved: ApiCallOptions) => {
+  const generation = useRef(0);
+  const load = useCallback(
+    async (fresh = false) => {
+      generation.current += 1;
+      const version = generation.current;
+      const current = () => generation.current === version;
       try {
-        const roster = await fetchCommunityRoster(
-          slug,
-          resolved,
-          topMembersQuery
+        const resolved = await options();
+        if (!current()) {
+          return;
+        }
+        const loadLeaders = async () => {
+          try {
+            const result = await fetchCommunityRoster(slug, resolved, {
+              ...topMembersQuery,
+              fresh,
+            });
+            if (current()) {
+              setLeaders(topMembers(result?.members ?? []));
+            }
+          } catch {
+            if (current()) {
+              setLeaders([]);
+            }
+          }
+        };
+        void loadLeaders();
+        const roster = await loadCurrentRoster(canModerate, (query) =>
+          fetchCommunityRoster(slug, resolved, { ...query, fresh })
         );
-        setLeaders(topMembers(roster?.members ?? []));
+        if (!current()) {
+          return;
+        }
+        if (!roster) {
+          setFailed(true);
+          return;
+        }
+        setActor(roster.canModerate ? roster.membership?.role : undefined);
+        setMembers(roster.members);
+        setFailed(false);
       } catch {
-        setLeaders([]);
+        if (current()) {
+          setFailed(true);
+        }
       }
     },
-    [slug]
+    [canModerate, options, slug]
   );
-
-  const load = useCallback(async () => {
-    try {
-      const resolved = await options();
-      void loadLeaders(resolved);
-      const roster = await fetchCommunityRoster(
-        slug,
-        resolved,
-        rosterQuery(canModerate)
-      );
-      if (!roster) {
-        setFailed(true);
-        return;
-      }
-      setActor(roster.canModerate ? roster.membership?.role : undefined);
-      setMembers(roster.members);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, [canModerate, loadLeaders, options, slug]);
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- fetch the roster on drawer mount
     void load();
+    return () => {
+      generation.current += 1;
+    };
   }, [load]);
 
   const act = async (
@@ -164,12 +179,12 @@ export function CommunityRosterCard({
       return;
     }
     toast({ description: "The roster has been updated.", title: successTitle });
-    await load();
+    await load(true);
   };
 
   const memberAction = (member: CommunityMember, role: string) => {
     const actions = rosterActions(actor, role, member.id === viewerId);
-    if (!canModerate || !viewerId || !actions.length) {
+    if (!viewerId || !actions.length) {
       return null;
     }
     return (
@@ -267,7 +282,7 @@ export function CommunityRosterCard({
 
   return (
     <View style={styles.roster}>
-      {target && canModerate && viewerId ? (
+      {target && actor && viewerId ? (
         <CommunityRoleDialog
           member={target}
           actor={actor}

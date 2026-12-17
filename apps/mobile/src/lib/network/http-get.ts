@@ -72,6 +72,7 @@ export function getWithTimeout(
     baseFetch?: typeof fetch;
     timeoutMs?: number;
     readBody?: boolean;
+    fresh?: boolean;
   } = {}
 ): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
@@ -88,7 +89,8 @@ export function getWithTimeout(
     return Promise.reject(abortReason(callerSignal));
   }
   const key = `${dedupeKey(input, { ...shared, method }, baseFetch)}:${timeoutMs}:${options.readBody ?? false}`;
-  const existing = inFlight.get(key);
+  // A post-mutation read supersedes any request started before the write.
+  const existing = options.fresh ? undefined : inFlight.get(key);
   if (existing) {
     return attachCaller(existing, callerSignal);
   }

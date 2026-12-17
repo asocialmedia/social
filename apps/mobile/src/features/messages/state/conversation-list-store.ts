@@ -166,7 +166,6 @@ export class ConversationListStore {
     const older =
       retainOlder &&
       response.hasMore &&
-      response.nextCursor &&
       this.#snapshot.rows.length > response.items.length
         ? this.#snapshot.rows.filter(
             (row) =>

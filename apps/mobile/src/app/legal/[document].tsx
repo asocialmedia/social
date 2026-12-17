@@ -43,13 +43,25 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 export default function LegalDocumentRoute() {
-  const params = useLocalSearchParams<{ document?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    document?: string | string[];
+    fragment?: string;
+  }>();
   return (
-    <LegalDocumentScreen document={resolveLegalDocument(params.document)} />
+    <LegalDocumentScreen
+      fragment={params.fragment}
+      document={resolveLegalDocument(params.document)}
+    />
   );
 }
 
-function LegalDocumentScreen({ document }: { document: LegalDocument }) {
+function LegalDocumentScreen({
+  document,
+  fragment,
+}: {
+  document: LegalDocument;
+  fragment?: string;
+}) {
   const { isDark, theme } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -57,7 +69,7 @@ function LegalDocumentScreen({ document }: { document: LegalDocument }) {
   const [failed, setFailed] = useState(false);
   const title = legalDocumentTitle(document);
   const apiBase = getApiBaseUrl();
-  const url = `${apiBase}${legalDocumentPath(document)}`;
+  const url = `${apiBase}${legalDocumentPath(document, fragment)}`;
 
   // Back out of the document, to wherever the reader arrived from, or to the
   // feed when this screen was opened directly.
@@ -103,7 +115,7 @@ function LegalDocumentScreen({ document }: { document: LegalDocument }) {
         // so backing out of it returns where the reader came from, not to a
         // second copy of the document they just left.
         router.replace({
-          params: { document: decision.document },
+          params: { document: decision.document, fragment: decision.fragment },
           pathname: "/legal/[document]",
         });
         return;

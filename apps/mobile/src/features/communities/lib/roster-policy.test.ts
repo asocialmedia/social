@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   chatRosterAccess,
+  loadCurrentRoster,
   rosterActions,
   selectedRosterAction,
   rosterQuery,
@@ -29,6 +30,19 @@ test("only moderators request unbadged participants", () => {
   expect(rosterQuery(true)).toEqual({ badged: false, limit: 50, sort: "role" });
   expect(rosterQuery(false).badged).toBe(true);
 });
+
+test.each([true, false])(
+  "updates the People filter when moderation changes from %s",
+  async (hint) => {
+    const filters: boolean[] = [];
+    const roster = await loadCurrentRoster(hint, (query) => {
+      filters.push(query.badged);
+      return Promise.resolve({ canModerate: !hint, badged: query.badged });
+    });
+    expect(filters).toEqual([!hint, hint]);
+    expect(roster).toEqual({ canModerate: !hint, badged: hint });
+  }
+);
 
 test("protect self and owners and reserve moderator appointments for owners", () => {
   expect(rosterActions("OWNER", "MEMBER", true)).toEqual([]);

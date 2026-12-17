@@ -150,11 +150,19 @@ function parseNumberMap(value: unknown): Record<string, number> {
   return result;
 }
 
-function get(path: string, options: ApiCallOptions): Promise<Response> {
+function get(
+  path: string,
+  options: ApiCallOptions,
+  fresh = false
+): Promise<Response> {
   return getWithTimeout(
     `${options.apiBase}${path}`,
     { headers: withAuthHeaders({}, options.cookie) },
-    { baseFetch: options.baseFetch ?? fetch, timeoutMs: options.timeoutMs }
+    {
+      baseFetch: options.baseFetch ?? fetch,
+      fresh,
+      timeoutMs: options.timeoutMs,
+    }
   );
 }
 
@@ -709,6 +717,7 @@ export async function fetchCommunityRoster(
   options: ApiCallOptions,
   params: {
     badged?: boolean;
+    fresh?: boolean;
     limit?: number;
     pending?: boolean;
     sort?: "aura" | "role";
@@ -727,7 +736,7 @@ export async function fetchCommunityRoster(
     query.set("sort", params.sort);
   }
   const path = `/api/communities/${encodeURIComponent(slug)}/members?${query.toString()}`;
-  const response = await get(path, options);
+  const response = await get(path, options, params.fresh);
   if (!response.ok) {
     return null;
   }
