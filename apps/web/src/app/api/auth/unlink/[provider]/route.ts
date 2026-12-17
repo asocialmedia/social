@@ -80,11 +80,13 @@ export async function POST(
   const remaining = accounts.find(
     (account) => account.id !== target.id && account.providerId === provider
   );
-  await prisma.orm.public.Users.where({ id: session.user.id }).update(
-    provider === "google"
-      ? { googleId: remaining?.accountId ?? null }
-      : { redditId: remaining?.accountId ?? null }
-  );
+  await prisma.orm.public.Users.where({ id: session.user.id })
+    .where((row) => row.accountDeletionAcceptedAt.isNull())
+    .updateAndCount(
+      provider === "google"
+        ? { googleId: remaining?.accountId ?? null }
+        : { redditId: remaining?.accountId ?? null }
+    );
 
   return Response.json({ success: true });
 }

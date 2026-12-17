@@ -875,7 +875,7 @@ function NormalMessageThread({
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
-  const [selectionActive, setSelectionActive] = useState(false);
+  const [selectionRequested, setSelectionRequested] = useState(false);
   // A delete awaiting confirmation. Captured at request time (ids for "for me",
   // the row for "for everyone") so the confirm acts on exactly what the dialog
   // disclosed, even if the selection or cache changes while it is open. Kept
@@ -1174,6 +1174,7 @@ function NormalMessageThread({
     detail?.conversation.type === "DEN" ? undefined : firstOtherMember?.user;
   const conversationType = detail?.conversation.type ?? "DM";
   const deletedPeer = peer?.username === "~deleted";
+  const selectionActive = selectionRequested && !deletedPeer;
   // The den's own name for the empty-transcript copy, resolved through the same
   // helper as the row and the header so a nameless den reads identically in all
   // three. Null for a DM, which never uses it.
@@ -1357,7 +1358,7 @@ function NormalMessageThread({
   const commitSelection = useCallback((next: ReadonlySet<string>) => {
     setSelectedIds(next);
     if (next.size === 0) {
-      setSelectionActive(false);
+      setSelectionRequested(false);
     }
   }, []);
 
@@ -1375,12 +1376,12 @@ function NormalMessageThread({
   );
 
   const startSelectionWith = useCallback((messageId: string) => {
-    setSelectionActive(true);
+    setSelectionRequested(true);
     setSelectedIds(new Set([messageId]));
   }, []);
 
   const clearSelection = useCallback(() => {
-    setSelectionActive(false);
+    setSelectionRequested(false);
     setSelectedIds(new Set());
   }, []);
 
@@ -1571,7 +1572,11 @@ function NormalMessageThread({
 
   const handleMessageReaction = useCallback(
     async (message: MessageData, emoji: string) => {
-      if (message.deletedAt || reactionLocks.current.has(message.id)) {
+      if (
+        deletedPeer ||
+        message.deletedAt ||
+        reactionLocks.current.has(message.id)
+      ) {
         return;
       }
       reactionLocks.current.add(message.id);
@@ -1617,7 +1622,7 @@ function NormalMessageThread({
         });
       }
     },
-    [conversationId, queryClient]
+    [conversationId, deletedPeer, queryClient]
   );
 
   // Runs the confirmed delete and dismisses the dialog. The handlers surface
@@ -1798,7 +1803,7 @@ function NormalMessageThread({
       // continuing the drag does not fight an exit. A discrete click that drops
       // the last tick does exit, in commitSelection.
       if (!selectionActive) {
-        setSelectionActive(true);
+        setSelectionRequested(true);
       }
       const ids = selectionRange(pointer.index, currentIndex)
         .map((index) => allMessages[index]?.id)
@@ -5140,7 +5145,9 @@ function NormalMessageThread({
                   )}
                   onClick={handleTranscriptClick}
                   onContextMenu={handleTranscriptContextMenu}
-                  onDoubleClick={handleTranscriptDoubleClick}
+                  onDoubleClick={
+                    deletedPeer ? undefined : handleTranscriptDoubleClick
+                  }
                   onPointerCancel={handlePointerEnd}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
@@ -5335,7 +5342,11 @@ function NormalMessageThread({
                     onDeleteForEveryone={() =>
                       requestDeleteForEveryone(optionsMessage)
                     }
-                    onDeleteForMe={() => requestDeleteForMe(optionsMessage)}
+                    onDeleteForMe={
+                      deletedPeer
+                        ? undefined
+                        : () => requestDeleteForMe(optionsMessage)
+                    }
                     onEdit={() => handleEdit(optionsMessage)}
                     onReact={(emoji) => {
                       closeOptions();
@@ -5347,14 +5358,18 @@ function NormalMessageThread({
                         ? undefined
                         : () => handleReply(optionsMessage)
                     }
-                    onSelect={() => handleOptionsSelect(optionsMessage)}
+                    onSelect={
+                      deletedPeer
+                        ? undefined
+                        : () => handleOptionsSelect(optionsMessage)
+                    }
                     preferEnd={optionsTarget.preferEnd}
                     presentation={coarsePointer ? "sheet" : "popover"}
                     receipt={optionsReceipt}
                   />
                 ) : null}
 
-                {pendingDelete ? (
+                {pendingDelete && !deletedPeer ? (
                   <MessageDeleteDialog
                     busy={deleteBusy}
                     copy={messageDeleteCopy({

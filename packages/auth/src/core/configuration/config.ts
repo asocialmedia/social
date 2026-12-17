@@ -801,11 +801,13 @@ export function createAuthConfig(config: AuthConfig = {}) {
             )
               .where({ providerId: account.providerId, userId: account.userId })
               .first();
-            await prisma.orm.public.Users.where({ id: account.userId }).update(
-              account.providerId === "google"
-                ? { googleId: remaining?.accountId ?? null }
-                : { redditId: remaining?.accountId ?? null }
-            );
+            await prisma.orm.public.Users.where({ id: account.userId })
+              .where((row) => row.accountDeletionAcceptedAt.isNull())
+              .updateAndCount(
+                account.providerId === "google"
+                  ? { googleId: remaining?.accountId ?? null }
+                  : { redditId: remaining?.accountId ?? null }
+              );
           },
         },
         update: {

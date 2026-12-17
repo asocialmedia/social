@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 
-import { closePrisma, prisma } from "@asm/db";
+import { closePrisma, prisma, toPrismaDateTime } from "@asm/db";
 import { NextRequest } from "next/server";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
@@ -56,6 +56,38 @@ describe("POST /api/auth/unlink/:provider", () => {
         Response.json([{ id: "account-1", providerId: "google" }])
       )
       .mockResolvedValueOnce(Response.json({ status: true }));
+  });
+
+  test("an unlink racing deletion cannot restore a remaining Google subject", async () => {
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(
+        Response.json([
+          { id: "account-1", providerId: "google", accountId: googleId },
+          {
+            id: "account-2",
+            providerId: "google",
+            accountId: crypto.randomUUID(),
+          },
+        ])
+      )
+      .mockImplementationOnce(async () => {
+        await prisma.orm.public.Users.where({ id: userId }).update({
+          accountDeletionAcceptedAt: toPrismaDateTime(new Date()),
+          googleId: null,
+        });
+        return Response.json({ status: true });
+      });
+    const result = await POST(
+      new NextRequest("http://localhost/api/auth/unlink/google", {
+        method: "POST",
+      }),
+      googleContext
+    );
+    expect(result.status).toBe(200);
+    expect(await prisma.orm.public.Users.first({ id: userId })).toMatchObject({
+      googleId: null,
+    });
   });
 
   test("requires an authenticated session", async () => {

@@ -50,12 +50,12 @@ export interface MessageOptionsMenuProps {
   onClose: () => void;
   onCopy: () => void;
   onDeleteForEveryone: () => void;
-  onDeleteForMe: () => void;
+  onDeleteForMe?: () => void;
   onEdit: () => void;
   onReply?: () => void;
   onReact: (emoji: string) => void;
   reactionPending?: boolean;
-  onSelect: () => void;
+  onSelect?: () => void;
   /** Own-message delivery state; null for received messages. */
   receipt: MessageReceiptInfo | null;
   reactionOnly?: boolean;
@@ -343,17 +343,21 @@ export function MessageOptionsMenu({
               onSelect={onEdit}
             />
           ) : null}
-          <MenuRow
-            icon={<Check className="size-4" />}
-            label="Select"
-            onSelect={onSelect}
-          />
-          <MenuRow
-            destructive
-            icon={<Trash2 className="size-4" />}
-            label="Delete for me"
-            onSelect={onDeleteForMe}
-          />
+          {onSelect ? (
+            <MenuRow
+              icon={<Check className="size-4" />}
+              label="Select"
+              onSelect={onSelect}
+            />
+          ) : null}
+          {onDeleteForMe ? (
+            <MenuRow
+              destructive
+              icon={<Trash2 className="size-4" />}
+              label="Delete for me"
+              onSelect={onDeleteForMe}
+            />
+          ) : null}
           {canDeleteForEveryone ? (
             <MenuRow
               destructive

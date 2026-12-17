@@ -185,3 +185,24 @@ test("view-once seen frames are accepted only with an opaque media reference", (
     parseMessageEvent(JSON.stringify({ ...event, mediaId: undefined }))
   ).toBeNull();
 });
+
+test("HTTP membership termination reconciles once without reconnecting", async () => {
+  let requests = 0;
+  let ended = 0;
+  await readMessageStream({
+    baseFetch: () => {
+      requests += 1;
+      return Promise.resolve(
+        Response.json({ code: "MEMBERSHIP_ENDED" }, { status: 403 })
+      );
+    },
+    cookie: "session_token=credential",
+    onMembershipEnded: () => {
+      ended += 1;
+    },
+    onEvent: () => {},
+    url: "https://messages.invalid/stream",
+  });
+  expect(requests).toBe(1);
+  expect(ended).toBe(1);
+});
