@@ -45,6 +45,8 @@ export function IconButton3D({
     >
       {({ pressed }) => (
         <View
+          // Keep the SVG parent stable when the press transform appears during navigation.
+          collapsable={false}
           style={[
             styles.base,
             {
