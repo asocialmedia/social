@@ -164,7 +164,10 @@ export class ConversationListStore {
     );
     const headIds = new Set(response.items.map((item) => item.conversation.id));
     const older =
-      retainOlder && this.#snapshot.rows.length > response.items.length
+      retainOlder &&
+      response.hasMore &&
+      response.nextCursor &&
+      this.#snapshot.rows.length > response.items.length
         ? this.#snapshot.rows.filter(
             (row) =>
               row.mineUserId === myUserId && !headIds.has(row.conversation.id)

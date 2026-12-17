@@ -180,3 +180,28 @@ test("search anchors replace the window without manufacturing a gap or losing re
   ]);
   expect(store.getSnapshot("chat").hasMoreNewer).toBe(false);
 });
+
+test("a complete inbox refresh removes vanished conversations and stale previews", () => {
+  const store = new ConversationListStore();
+  store.replaceAll(list("first"), "me");
+  store.appendOlder(list("gone"), "me");
+  store.setSnapshot({ refreshing: true });
+  store.replaceAll(
+    { ...list("first"), hasMore: false, nextCursor: null },
+    "me",
+    456,
+    true
+  );
+  expect(store.getSnapshot().refreshing).toBe(false);
+  expect(store.getSnapshot().rows.map((row) => row.conversation.id)).toEqual([
+    "first",
+  ]);
+  expect(store.exportCiphertextResponse().nextCursor).toBeNull();
+  store.replaceAll(
+    { items: [], conversations: [], hasMore: false, nextCursor: null },
+    "me",
+    789,
+    true
+  );
+  expect(store.getSnapshot().rows).toHaveLength(0);
+});

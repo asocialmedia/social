@@ -115,6 +115,7 @@ function useMessagesApiContext(): MessagesApiContext {
 // ---- conversation list --------------------------------------------------------
 
 export function useConversationList(): ConversationListSnapshot & {
+  refreshManually: () => void;
   refresh: () => void;
   loadMore: () => void;
   loadingMore: boolean;
@@ -158,6 +159,7 @@ export function useConversationList(): ConversationListSnapshot & {
           return;
         }
         if (
+          !conversationListStore.getSnapshot().refreshing &&
           loadedNonce.current === nonce &&
           Date.now() - conversationListStore.getUpdatedAt() < LIST_POLL_MS
         ) {
@@ -243,7 +245,19 @@ export function useConversationList(): ConversationListSnapshot & {
     };
     void load();
   }, [apiBase, cookie, foreground, userId]);
-  return { ...snapshot, loadMore, loadingMore, refresh };
+  const refreshManually = useCallback(() => {
+    if (
+      !foreground ||
+      !userId ||
+      !cookie ||
+      conversationListStore.getSnapshot().refreshing
+    ) {
+      return;
+    }
+    conversationListStore.setSnapshot({ refreshing: true });
+    refresh();
+  }, [foreground, userId, cookie, refresh]);
+  return { ...snapshot, loadMore, loadingMore, refresh, refreshManually };
 }
 
 export { useUnreadMessageCount } from "./use-unread-message-count";
