@@ -981,6 +981,25 @@ function canHealMemberEpoch(
   );
 }
 
+// A retained DM can still unwrap history, but must never publish new keys.
+export async function prepareThreadReadKey(
+  conversation: MessageConversationData,
+  privateKey: EcdhPrivateKey,
+  myUserId: string,
+  options: Parameters<typeof ensureConversationKeys>[3]
+): Promise<EcdhPrivateKey> {
+  const retained =
+    conversation.type !== "DEN" &&
+    conversation.members.some(
+      (member) =>
+        member.userId !== myUserId && member.user.username === "~deleted"
+    );
+  if (!retained) {
+    await ensureConversationKeys(conversation, privateKey, myUserId, options);
+  }
+  return privateKey;
+}
+
 // Read the current roster before every write; never send under an epoch held by departed members.
 export async function ensureConversationKeys(
   conversation: MessageConversationData,
