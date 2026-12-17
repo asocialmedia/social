@@ -308,36 +308,38 @@ export function ProfileHeader({
               </Pressable>
             ) : (
               <>
-                <Pressable
-                  accessibilityLabel={isFollowing ? "Unfollow" : "Follow"}
-                  accessibilityRole="button"
-                  accessibilityState={{
-                    busy: followPending,
-                    disabled: !canFollow || followPending,
-                  }}
-                  disabled={!canFollow || followPending}
-                  onPress={onFollow}
-                  style={({ pressed }) => [
-                    styles.buttonPressable,
-                    (!canFollow || followPending) && styles.disabled,
-                    { transform: [{ translateY: pressed ? 1 : 0 }] },
-                  ]}
-                >
-                  <Gradient3D
-                    colors={followStyles.colors}
-                    shadows={followStyles.shadows}
-                    style={styles.followButton}
+                {canFollow ? (
+                  <Pressable
+                    accessibilityLabel={isFollowing ? "Unfollow" : "Follow"}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      busy: followPending,
+                      disabled: followPending,
+                    }}
+                    disabled={followPending}
+                    onPress={onFollow}
+                    style={({ pressed }) => [
+                      styles.buttonPressable,
+                      followPending && styles.disabled,
+                      { transform: [{ translateY: pressed ? 1 : 0 }] },
+                    ]}
                   >
-                    <Text
-                      style={[
-                        styles.followText,
-                        { color: followStyles.textColor },
-                      ]}
+                    <Gradient3D
+                      colors={followStyles.colors}
+                      shadows={followStyles.shadows}
+                      style={styles.followButton}
                     >
-                      {followLabel(followPending, isFollowing)}
-                    </Text>
-                  </Gradient3D>
-                </Pressable>
+                      <Text
+                        style={[
+                          styles.followText,
+                          { color: followStyles.textColor },
+                        ]}
+                      >
+                        {followLabel(followPending, isFollowing)}
+                      </Text>
+                    </Gradient3D>
+                  </Pressable>
+                ) : null}
                 <Pressable
                   accessibilityLabel={
                     external

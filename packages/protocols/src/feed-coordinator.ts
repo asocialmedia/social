@@ -94,10 +94,10 @@ export function canFollowPostAuthor(input: {
   viewerDid?: string | null;
   connectionKnown?: boolean;
 }) {
-  if (!input.authorId || input.authorId === input.viewerId) {
+  if (!input.viewerId || !input.authorId || input.authorId === input.viewerId) {
     return false;
   }
-  if (input.externalDid && input.viewerId) {
+  if (input.externalDid) {
     return Boolean(
       input.connectionKnown && input.externalDid !== input.viewerDid
     );

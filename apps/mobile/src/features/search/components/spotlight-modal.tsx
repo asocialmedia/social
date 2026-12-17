@@ -721,7 +721,6 @@ export function SpotlightModal() {
                   aside={aside}
                   isDark={isDark}
                   items={group.items}
-                  onAuthRedirect={handleClose}
                   onSelect={select}
                   palette={palette}
                 />

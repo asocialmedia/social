@@ -1088,7 +1088,6 @@ export default function Spotlight({
                     blue={blue}
                     items={group.items}
                     startIndex={group.startIndex}
-                    onAuthRedirect={() => onOpenChange(false)}
                     onHover={setActiveIndex}
                     onSelect={select}
                   />
@@ -1176,7 +1175,6 @@ function SuggestedAccountsRail({
   aside,
   onSelect,
   onHover,
-  onAuthRedirect,
 }: {
   items: SpotlightResultItem[];
   startIndex: number;
@@ -1185,7 +1183,6 @@ function SuggestedAccountsRail({
   aside: ReactNode;
   onSelect: (item: SpotlightResultItem) => void;
   onHover: (index: number) => void;
-  onAuthRedirect: () => void;
 }) {
   const railRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ end: false, start: false });
@@ -1289,7 +1286,6 @@ function SuggestedAccountsRail({
             blue={blue}
             onSelect={() => onSelect(item)}
             onHover={() => onHover(startIndex + rowIndex)}
-            onAuthRedirect={onAuthRedirect}
           />
         ))}
       </div>
@@ -1333,7 +1329,6 @@ function SuggestedAccountCard({
   blue,
   onSelect,
   onHover,
-  onAuthRedirect,
 }: {
   item: SpotlightResultItem;
   index: number;
@@ -1341,7 +1336,6 @@ function SuggestedAccountCard({
   blue: boolean;
   onSelect: () => void;
   onHover: () => void;
-  onAuthRedirect: () => void;
 }) {
   const account = item.recommendedAccount;
   const bannerUrl = account?.bannerUrl ?? null;
@@ -1413,7 +1407,6 @@ function SuggestedAccountCard({
       </button>
       <div className="mt-2 px-3 pb-3">
         <SuggestedFollowButton
-          onAuthRedirect={onAuthRedirect}
           account={
             item.recommendedAccount ?? {
               avatarUrl: item.avatarUrl ?? null,

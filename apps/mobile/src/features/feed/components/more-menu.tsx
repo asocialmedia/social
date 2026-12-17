@@ -1,12 +1,3 @@
-import {
-  Captions,
-  EyeOff,
-  Pencil,
-  Repeat2,
-  ShieldCheck,
-  Trash2,
-  UserPlus,
-} from "lucide-react-native";
 // Post overflow menu: 1:1 native port of web's PostMoreButton dropdown
 // (posts/actions/post-more-button.tsx on the shadcn DropdownMenu). A
 // panel-3d popover anchored under the `...` trigger, aligned to its right
@@ -27,6 +18,16 @@ import {
 // that could only hide a post. Share to feed is not one of those routes: it
 // opens the composer pre-filled, and the publish carries
 // communitySharePostId.
+import { canFollowPostAuthor } from "@asm/protocols/discovery";
+import {
+  Captions,
+  EyeOff,
+  Pencil,
+  Repeat2,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+} from "lucide-react-native";
 import type { ComponentType } from "react";
 import { useEffect, useState } from "react";
 import {
@@ -114,7 +115,11 @@ export function buildMoreEntries(options: {
     ...entry,
     icon: ACTION_ICONS[entry.action.type],
   }));
-  if (options.post.user && options.post.user.id !== options.viewerId) {
+  if (
+    options.viewerId &&
+    options.post.user &&
+    options.post.user.id !== options.viewerId
+  ) {
     entries.unshift({
       action: { type: "follow" },
       followPost: options.post,
@@ -254,16 +259,13 @@ export function MoreMenu<Action extends { type: string } = MoreAction>({
     if (!post) {
       return true;
     }
-    if (post.user?.id === user?.id) {
-      return false;
-    }
-    return (
-      !post.external ||
-      !user ||
-      Boolean(
-        connection.data && connection.data.did !== post.external.author.id
-      )
-    );
+    return canFollowPostAuthor({
+      authorId: post.user?.id,
+      connectionKnown: Boolean(connection.data),
+      externalDid: post.external?.author.id,
+      viewerDid: connection.data?.did,
+      viewerId: user?.id,
+    });
   });
   const { isDark } = useAppTheme();
   const window = useWindowDimensions();

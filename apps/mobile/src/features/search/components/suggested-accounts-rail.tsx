@@ -95,13 +95,11 @@ function fallbackAccount(item: SpotlightResultItem): RecommendedAccount {
 function SuggestedAccountCard({
   isDark,
   item,
-  onAuthRedirect,
   onSelect,
   palette,
 }: {
   isDark: boolean;
   item: SpotlightResultItem;
-  onAuthRedirect: () => void;
   onSelect: () => void;
   palette: SpotlightPalette;
 }) {
@@ -190,7 +188,6 @@ function SuggestedAccountCard({
         <SuggestedFollowButton
           account={account ?? fallbackAccount(item)}
           blue={palette.blue}
-          onAuthRedirect={onAuthRedirect}
         />
       </View>
     </View>
@@ -236,14 +233,12 @@ export function SuggestedAccountsRail({
   aside,
   isDark,
   items,
-  onAuthRedirect,
   onSelect,
   palette,
 }: {
   aside: string;
   isDark: boolean;
   items: SpotlightResultItem[];
-  onAuthRedirect: () => void;
   onSelect: (item: SpotlightResultItem) => void;
   palette: SpotlightPalette;
 }) {
@@ -326,7 +321,6 @@ export function SuggestedAccountsRail({
             isDark={isDark}
             item={item}
             key={item.id}
-            onAuthRedirect={onAuthRedirect}
             onSelect={() => onSelect(item)}
             palette={palette}
           />

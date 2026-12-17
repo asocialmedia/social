@@ -22,14 +22,12 @@ export function ExternalFollowButton({
   className,
   initialFollowing,
   onFollowed,
-  showForGuest = false,
   menu = false,
 }: {
   did: string;
   className?: string;
   initialFollowing?: boolean;
   onFollowed?: () => void;
-  showForGuest?: boolean;
   menu?: boolean;
 }) {
   const auth = useRequireAuth();
@@ -126,30 +124,8 @@ export function ExternalFollowButton({
       ]);
     },
   });
-  // A guest cannot follow, so the control is absent rather than disabled: a
-  // greyed button on a stranger's profile is a dead end, while no button is just
-  // a page you are reading.
   if (!auth.isLoggedIn) {
-    if (menu && showForGuest) {
-      return (
-        <DropdownMenuItem
-          className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
-          onSelect={() => auth.goToLogin()}
-        >
-          <UserPlus className="size-4" />
-          Follow
-        </DropdownMenuItem>
-      );
-    }
-    return showForGuest ? (
-      <Button
-        className={className}
-        onClick={() => auth.goToLogin()}
-        variant="premium"
-      >
-        Follow
-      </Button>
-    ) : null;
+    return null;
   }
   let label = state.data?.following ? "Following" : "Follow";
   if (state.isError) {

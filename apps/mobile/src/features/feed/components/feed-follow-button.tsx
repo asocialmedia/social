@@ -20,6 +20,9 @@ export const FeedFollowButton = memo(
   ({ post, viewerId }: { post: FeedPost; viewerId: string | undefined }) => {
     const { isDark } = useAppTheme();
     const { following, pending, toggle } = useAuthorFollow(post, viewerId);
+    if (!viewerId) {
+      return null;
+    }
     const tone = followButtonTone(isDark, following);
     const name = post.user?.displayName || post.user?.username || "this user";
     return (

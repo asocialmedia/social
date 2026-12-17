@@ -150,8 +150,8 @@ test("guest post details link to the author profile and omit Follow controls", (
         <PostAuthorSidebar post={native} />
         <PostAuthorFollow post={native} />
         <PostAuthorFollow post={external} />
-        <PostAuthorFollow menu post={native} showForGuest={false} />
-        <PostAuthorFollow menu post={external} showForGuest={false} />
+        <PostAuthorFollow menu post={native} />
+        <PostAuthorFollow menu post={external} />
       </QueryClientProvider>
     );
     expect(html).toContain("View profile");
@@ -163,7 +163,7 @@ test("guest post details link to the author profile and omit Follow controls", (
   }
 });
 
-test("signed-in post readers and guest feed menus can still follow another author", () => {
+test("signed-in post readers and feed menus can still follow another author", () => {
   const queryClient = new QueryClient();
   const external = externalPostView(mockExternalPost);
   const native = { ...external, external: undefined };
@@ -181,11 +181,10 @@ test("signed-in post readers and guest feed menus can still follow another autho
     expect(detail.match(/>Follow</g)).toHaveLength(2);
     expect(detail).toContain(">Follow on Bluesky<");
 
-    viewer = null;
     const menu = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
-        <PostAuthorFollow menu post={native} showForGuest />
-        <PostAuthorFollow menu post={external} showForGuest />
+        <PostAuthorFollow menu post={native} />
+        <PostAuthorFollow menu post={external} />
       </QueryClientProvider>
     );
     expect(menu).toContain(">Follow<");

@@ -716,6 +716,7 @@ export const FeedList = memo(
       },
       refreshing,
       scrollOffset,
+      translucent: true,
     });
     const saveOffset = useCallback(
       (offset: number) => {

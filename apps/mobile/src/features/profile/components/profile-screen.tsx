@@ -367,7 +367,7 @@ export function ProfileScreen() {
   const header = (
     <View style={styles.headerFrame}>
       <ProfileHeader
-        canFollow={!own}
+        canFollow={Boolean(user) && !own}
         canMessage={!own}
         followPending={followPending}
         isFollowing={isFollowing}
