@@ -53,6 +53,7 @@ import {
   deleteMessage,
   editMessage,
   ensureConversationKeys,
+  prepareThreadReadKey,
   fetchConversationDetail,
   hideMessages,
   markConversationRead,
@@ -420,35 +421,39 @@ function NormalMessageThreadScreen({
           `${detail.keys.map((key) => `${key.version}:${key.wrapperPublicKey ?? ""}:${key.wrapperUserId ?? ""}:${key.encryptedKey.ciphertext}:${key.encryptedKey.iv}`).join("|")}#${peerMember?.user.messageIdentity?.publicKey ?? ""}`
         );
 
-        if (transcript.detailRevision < 0) {
+        if (transcript.detailRevision < 0 || !privateKey) {
           return;
         }
-        // Guarantee a wrapped key exists for both members before the first send.
-        // Without this the first message goes out under a key the peer has never
-        // seen and they read nothing.
-        if (!privateKey) {
-          return;
-        }
-        await ensureConversationKeys(detail.conversation, privateKey, userId, {
-          postKeys: (target, keys) =>
-            postConversationKeys(target, keys, options),
-          refreshConversation: async () => {
-            const fresh = await fetchConversationDetail(
-              conversationId,
-              options
-            );
-            return fresh.conversation;
-          },
-        });
+        const readKey = await prepareThreadReadKey(
+          detail.conversation,
+          privateKey,
+          userId,
+          {
+            postKeys: (target, keys) =>
+              postConversationKeys(target, keys, options),
+            refreshConversation: async () => {
+              const fresh = await fetchConversationDetail(
+                conversationId,
+                options
+              );
+              return fresh.conversation;
+            },
+          }
+        );
         if (cancelled) {
           return;
         }
         // The heal may have posted a wrap the cached roots did not include.
         detailRetries.current = 0;
-        invalidateKeys(conversationId);
-        messageDecryptor.clearKeys(conversationId);
-        messageDecryptor.clearErrors(conversationId);
-        setReadyKey(() => privateKey);
+        if (
+          detail.conversation.type === "DEN" ||
+          peerMember?.user.username !== "~deleted"
+        ) {
+          invalidateKeys(conversationId);
+          messageDecryptor.clearKeys(conversationId);
+          messageDecryptor.clearErrors(conversationId);
+        }
+        setReadyKey(() => readKey);
       } catch (error) {
         if (!cancelled) {
           setDetailError(true);
@@ -1700,7 +1705,7 @@ function NormalMessageThreadScreen({
           ) : null}
         </View>
         {transcript.snapshot.peerTyping ? <TypingDots /> : null}
-        {hasLeft ? (
+        {hasLeft || peer?.username === "~deleted" ? (
           <View style={{ padding: 16 }}>
             <Text
               style={{
@@ -1709,7 +1714,9 @@ function NormalMessageThreadScreen({
                 textAlign: "center",
               }}
             >
-              You left this den. Your history remains available.
+              {peer?.username === "~deleted"
+                ? "This account was deleted. This chat is read-only for 30 days after deletion."
+                : "You left this den. Your history remains available."}
             </Text>
           </View>
         ) : (

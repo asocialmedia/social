@@ -434,7 +434,7 @@ export function SettingsInput({
   secureTextEntry,
   value,
 }: {
-  autoCapitalize?: "none" | "sentences" | "words";
+  autoCapitalize?: "characters" | "none" | "sentences" | "words";
   editable?: boolean;
   hideLabel?: boolean;
   keyboardType?: "default" | "email-address" | "numeric" | "url";

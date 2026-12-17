@@ -1,4 +1,5 @@
 import {
+  or,
   and,
   communityVisibilityWhere,
   getPostAncestors,
@@ -61,7 +62,9 @@ export const getPost = cache(
           candidate.id.eq(postId),
           visible(candidate),
           candidate.moderated.eq(false),
-          candidate.user.some((author) => author.banned.eq(false))
+          candidate.user.some((author) =>
+            or(author.banned.eq(false), author.id.eq("sys-deleted"))
+          )
         )
       )
       .first();
@@ -78,7 +81,9 @@ export const getPost = cache(
             visible(candidate),
             candidate.id.ilike(`${postId}%`),
             candidate.moderated.eq(false),
-            candidate.user.some((author) => author.banned.eq(false))
+            candidate.user.some((author) =>
+              or(author.banned.eq(false), author.id.eq("sys-deleted"))
+            )
           )
         )
         .limit(POST_MATCH_CANDIDATE_LIMIT)

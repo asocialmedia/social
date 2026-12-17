@@ -58,7 +58,7 @@ export interface NotificationPost {
 
 export interface NotificationComment {
   id: string;
-  parent?: { userId: string } | null;
+  parent?: { userId: string | null } | null;
   parentId: string | null;
 }
 

@@ -42,11 +42,13 @@ describe.skipIf(process.platform === "win32")(
       await Bun.write(
         executable,
         `#!${process.execPath}
+import { writeSync } from "node:fs";
+
 if (process.argv.includes("fail")) {
-  console.error("device offline");
-  process.exit(7);
-}
-if (process.argv[2] === "exec-out") {
+  writeSync(1, "stale output");
+  writeSync(2, "device offline\\n");
+  process.exitCode = 7;
+} else if (process.argv[2] === "exec-out") {
   process.stdout.write(new Uint8Array([137, 80, 78, 71, 0, 255]));
 } else {
   console.log(JSON.stringify(process.argv.slice(2)));

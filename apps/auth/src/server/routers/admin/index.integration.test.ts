@@ -98,6 +98,47 @@ function bulk(role: "admin" | "user", ...userIds: string[]) {
   });
 }
 
+test("cached admin detail cannot reveal a deleted email", async () => {
+  await userCache.setUserDetail(target, { email: "old@example.test" });
+  await tables.Users.where({ id: target }).update({
+    accountDeletionAcceptedAt: toPrismaDateTime(new Date()),
+    email: null,
+  });
+  expect(await caller().getUser({ userId: target })).toMatchObject({
+    email: null,
+  });
+  await userCache.invalidateAllUserCaches(target);
+});
+
+test("single and bulk removal preserve comment authors and skip only ineligible users", async () => {
+  const post = await tables.Posts.create({
+    userId: actor,
+    content: "Discussion",
+  });
+  try {
+    await tables.Comments.create({
+      userId: target,
+      postId: post.id,
+      content: "Keep",
+    });
+    const admin = caller();
+    await expect(admin.removeUser({ userId: target })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(
+      await admin.bulkUpdateUsers({
+        action: "deleteUsers",
+        data: {},
+        userIds: [target, peer],
+      })
+    ).toMatchObject({ affectedCount: 1 });
+    expect(await getRole(target)).toBe("user");
+    expect(await getRole(peer)).toBeUndefined();
+  } finally {
+    await tables.Posts.where({ id: post.id }).deleteAndCount();
+  }
+});
+
 test("rejects a second promotion through either single or bulk changes", async () => {
   await makeAdmin();
   const admin = caller();

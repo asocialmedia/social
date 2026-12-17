@@ -4,6 +4,10 @@ import { rawExecute, rawQuery } from "../messages/infrastructure/raw-sql";
 import { renderSql } from "../messages/infrastructure/sql-template";
 import prisma from "../prisma";
 import type { PrismaTransaction } from "../prisma";
+import {
+  accountDeletionClaimIsHeld,
+  redactAccountComments,
+} from "./account-deletion";
 // oxlint-disable eslint/no-await-in-loop -- Transfers share one transaction and depend on the preceding deduplication.
 import { accountResolutionSql } from "./account-resolution-queries";
 import {
@@ -364,15 +368,29 @@ export function resolveAccountCollision(input: ResolveAccountCollisionInput) {
       transaction
     );
     if (input.provider?.expectedOwner === null) {
+      if (
+        await accountDeletionClaimIsHeld(transaction, [
+          {
+            kind: "provider",
+            issuer: "",
+            provider: input.provider.id,
+            value: input.provider.accountId,
+          },
+        ])
+      ) {
+        throw new AccountResolutionError(
+          "This provider account is unavailable."
+        );
+      }
       await transaction.orm.public.Accounts.create({
         accountId: input.provider.accountId,
         providerId: input.provider.id,
         userId: input.keepUserId,
       });
     }
-    if (input.mode === "merge") {
-      await transferPublicContent(source, input.keepUserId, transaction);
-    }
+    await (input.mode === "merge"
+      ? transferPublicContent(source, input.keepUserId, transaction)
+      : redactAccountComments(transaction, source));
     // Clear unique legacy mirrors before choosing a provider identity for the surviving profile.
     await rawExecute(
       accountResolutionSql.resolution.clearProviderMirrors,

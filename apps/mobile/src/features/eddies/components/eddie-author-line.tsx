@@ -6,6 +6,7 @@ import { UserBadge } from "@/features/home/components/user-badge";
 import { useAppTheme } from "@/theme";
 
 export function EddieAuthorLine({
+  accountDeleted,
   name,
   username,
   date,
@@ -14,6 +15,7 @@ export function EddieAuthorLine({
   user,
   onOpenAuthor,
 }: {
+  accountDeleted?: boolean;
   name: string;
   username: string;
   date: string;
@@ -32,7 +34,9 @@ export function EddieAuthorLine({
   return (
     <View className="min-w-0 flex-1 flex-row items-center gap-2">
       {deleted ? (
-        <Text style={metadata}>[deleted]</Text>
+        <Text style={metadata}>
+          {accountDeleted ? "Deleted user" : "[deleted]"}
+        </Text>
       ) : (
         <>
           <Text

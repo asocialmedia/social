@@ -3,7 +3,7 @@ import type { BetterAuthPlugin } from "better-auth";
 export function socialUsername({
   isReserved,
 }: {
-  isReserved: (username: string) => boolean;
+  isReserved: (username: string) => boolean | Promise<boolean>;
 }): BetterAuthPlugin {
   return {
     id: "social-username",
@@ -39,7 +39,8 @@ export function socialUsername({
                       suffix = `_${crypto.randomUUID().replaceAll("-", "").slice(0, 8)}`;
                     }
                     const candidate = `${base.slice(0, 30 - suffix.length)}${suffix}`;
-                    if (isReserved(candidate)) {
+                    // oxlint-disable-next-line no-await-in-loop -- check reservations before trying the next suffix.
+                    if (await isReserved(candidate)) {
                       continue;
                     }
                     // oxlint-disable-next-line no-await-in-loop -- each candidate must be checked before choosing the next

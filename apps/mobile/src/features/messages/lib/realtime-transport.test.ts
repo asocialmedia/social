@@ -25,6 +25,25 @@ function openStream(
   };
 }
 
+test("membership termination requests one reconciliation and closes the stream", async () => {
+  let ended = 0;
+  await readMessageStream({
+    baseFetch: openStream(
+      'event: membership-ended\ndata: {"conversationId":"thread"}\n\n',
+      () => {}
+    ),
+    cookie: "session_token=credential",
+    onEvent: () => {
+      throw new Error("unexpected message");
+    },
+    onMembershipEnded: () => {
+      ended += 1;
+    },
+    url: "https://messages.invalid/stream",
+  });
+  expect(ended).toBe(1);
+});
+
 test("thread events arrive on an open stream and blur abort closes the subscription", async () => {
   const controller = new AbortController();
   let connected = false;
@@ -165,4 +184,25 @@ test("view-once seen frames are accepted only with an opaque media reference", (
   expect(
     parseMessageEvent(JSON.stringify({ ...event, mediaId: undefined }))
   ).toBeNull();
+});
+
+test("HTTP membership termination reconciles once without reconnecting", async () => {
+  let requests = 0;
+  let ended = 0;
+  await readMessageStream({
+    baseFetch: () => {
+      requests += 1;
+      return Promise.resolve(
+        Response.json({ code: "MEMBERSHIP_ENDED" }, { status: 403 })
+      );
+    },
+    cookie: "session_token=credential",
+    onMembershipEnded: () => {
+      ended += 1;
+    },
+    onEvent: () => {},
+    url: "https://messages.invalid/stream",
+  });
+  expect(requests).toBe(1);
+  expect(ended).toBe(1);
 });

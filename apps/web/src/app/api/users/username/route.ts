@@ -1,4 +1,5 @@
 import {
+  accountDeletionClaimIsHeld,
   and,
   fromPrismaDateTime,
   getUsernameAliasExpiry,
@@ -63,17 +64,26 @@ async function changeUsername(
     try {
       const result = await prisma.transaction(
         async (transaction): Promise<UsernameChangeResult> => {
-          const now = new Date();
           const currentUser = await transaction.orm.public.Users.select(
             "id",
             "username"
           )
-            .where({ id: userId })
+            .where((user) =>
+              and(user.id.eq(userId), user.accountDeletionAcceptedAt.isNull())
+            )
+            .forUpdate()
             .first();
           if (!currentUser) {
             return { status: "not-found" };
           }
-
+          if (
+            await accountDeletionClaimIsHeld(transaction, [
+              { kind: "username", value: requestedUsername },
+            ])
+          ) {
+            return { status: "taken" };
+          }
+          const now = new Date();
           if (
             currentUser.username.toLowerCase() ===
             requestedUsername.toLowerCase()

@@ -22,6 +22,7 @@ import {
 import { unzipSync } from "fflate";
 
 import { keys } from "../../keys";
+import availableExport from "../../sql/messages/available-export.test.sql" with { type: "text" };
 import { fromPrismaDateTime, toPrismaDateTime } from "../dates";
 import prisma from "../prisma";
 import { ASMOB_BUCKET, asmobClient } from "../storage";
@@ -35,6 +36,7 @@ import {
   getChatExportStream,
   processNextChatExport,
 } from "./chat-export-worker";
+import { rawQuery } from "./infrastructure/raw-sql";
 import { clearChatHistory, endIncognito, startIncognito } from "./lifecycle";
 
 const owner = `export-owner-${crypto.randomUUID()}`;
@@ -157,6 +159,45 @@ afterAll(async () => {
   await prisma.orm.public.Users.where((user) =>
     user.id.in([owner, peer])
   ).deleteAndCount();
+});
+
+test("an active export holds its durable cleanup pointer through the upload", async () => {
+  const status = await requestChatExport(conversationId, owner, {
+    includeMedia: false,
+  });
+
+  let observedKey: string | null = null;
+  let locked = false;
+  try {
+    await processNextChatExport(
+      {
+        read: () => Promise.resolve(null),
+        remove: () => Promise.resolve(),
+        erasePrefix: () => Promise.resolve(true),
+        async write(key) {
+          const job = await prisma.orm.public.MessageExportJobs.where({
+            id: status.id,
+          }).first();
+          if (job?.objectKey === key) {
+            observedKey = key;
+          }
+          const available = await rawQuery<{ id: string }>(
+            availableExport,
+            [status.id],
+            { id: "pg/text@1" }
+          );
+          locked = available.rows.length === 0;
+        },
+      },
+      status.id
+    );
+    expect(observedKey).toBeTruthy();
+    expect(locked).toBe(true);
+  } finally {
+    await prisma.orm.public.MessageExportJobs.where({
+      id: status.id,
+    }).deleteAndCount();
+  }
 });
 
 test("export produces an authenticated TXT/JSON ZIP with only retained readable history and usage metadata", async () => {

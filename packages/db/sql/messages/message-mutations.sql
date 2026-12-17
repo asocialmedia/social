@@ -5,7 +5,7 @@ SELECT to_jsonb(COALESCE(array_agg("userId"), ARRAY[]::text[])) AS "audienceUser
 // query: commitMessageSearchMutation.conversationLock
 SELECT id
          FROM public.message_conversations
-        WHERE id = $1
+        WHERE id = $1 AND "deletedPeerUntil" IS NULL
         FOR UPDATE
 // query: commitMessageSearchMutation.deleteMessage
 UPDATE public.messages

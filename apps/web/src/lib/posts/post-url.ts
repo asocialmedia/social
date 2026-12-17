@@ -52,6 +52,7 @@ export function getPostSlug(content?: string | null): string {
 }
 
 export interface PostUrlTarget {
+  userId?: string;
   external?: { id: string };
   content?: string | null;
   // The owning community, when the post was published into one. Native
@@ -91,7 +92,8 @@ export function getPostPath(post: PostUrlTarget): string {
   if (post.isGust) {
     return `/gusts?id=${post.id}`;
   }
-  const shortId = getShortPostId(post.id);
+  const shortId =
+    post.userId === "sys-deleted" ? post.id : getShortPostId(post.id);
   const slug = getPostSlug(post.content);
   return slug
     ? `${postPathPrefix(post)}/${shortId}/${slug}`
@@ -114,7 +116,8 @@ export function getPostMediaPath(
   if (!post || !post.id) {
     return "/";
   }
-  const shortId = getShortPostId(post.id);
+  const shortId =
+    post.userId === "sys-deleted" ? post.id : getShortPostId(post.id);
   return `${postPathPrefix(post)}/${shortId}/media/${index}`;
 }
 

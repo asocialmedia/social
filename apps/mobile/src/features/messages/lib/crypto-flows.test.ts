@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   createRootKeyStore,
   ensureConversationKeys,
+  prepareThreadReadKey,
   wrapRootKeyForPeer,
   reencryptMessageForEdit,
 } from "./client";
@@ -568,6 +569,55 @@ describe("fingerprints", () => {
 });
 
 describe("root key store", () => {
+  test("retained DMs unlock earlier epochs without refreshing or publishing keys", async () => {
+    const alice = makeParty("alice");
+    const bob = makeParty("bob");
+    const conversation = conversationOf("retained", alice, bob);
+    const [peer] = conversation.members;
+    if (!peer) {
+      throw new Error("Missing fixture peer");
+    }
+    peer.user.username = "~deleted";
+    peer.leftAt = "2026-01-02T00:00:00.000Z";
+    const recorder = makePostKeysRecorder();
+    const readKey = await prepareThreadReadKey(
+      conversation,
+      bob.privateKey,
+      bob.userId,
+      {
+        postKeys: recorder.postKeys,
+        refreshConversation: () => {
+          throw new Error("Unexpected key repair");
+        },
+      }
+    );
+    expect(readKey).toBe(bob.privateKey);
+    expect(recorder.posted).toHaveLength(0);
+    const roots = [generateRootKey(), generateRootKey()];
+    const keys = await Promise.all(
+      roots.map(async (root, index) => ({
+        encryptedKey: await wrapRootKeyForPeer(
+          bob.privateKey,
+          alice.publicKeyBase64,
+          conversation.id,
+          root
+        ),
+        ownerUserId: bob.userId,
+        version: index + 1,
+      }))
+    );
+    const baseFetch: typeof fetch = Object.assign(
+      () => Promise.resolve(Response.json({ conversation, keys })),
+      { preconnect: fetch.preconnect }
+    );
+    const source = createConversationKeySource(readKey, bob.userId, () =>
+      Promise.resolve({ apiBase: "https://keys.invalid", baseFetch })
+    );
+    expect(await source.getBaseKeys(conversation.id)).toEqual(
+      roots.toReversed()
+    );
+  });
+
   test("the shared resolver deduplicates reads, caches roots and refreshes changed epochs", async () => {
     const alice = makeParty("alice");
     const bob = makeParty("bob");

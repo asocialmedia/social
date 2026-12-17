@@ -64,6 +64,7 @@ function mapBlueskyReplies(
 
 function mapLocalComments(
   items: {
+    accountDeleted?: boolean;
     content: string;
     createdAt: string;
     deleted: boolean;
@@ -74,10 +75,11 @@ function mapLocalComments(
       id: string;
       username: string;
     } | null;
-    userId: string;
+    userId: string | null;
   }[]
 ): ExternalComment[] {
   return items.map((comment) => ({
+    accountDeleted: comment.accountDeleted,
     content: comment.content,
     createdAt: comment.createdAt,
     deleted: comment.deleted,
@@ -89,10 +91,10 @@ function mapLocalComments(
       avatarUrl: comment.user?.avatarUrl ?? null,
       displayName:
         comment.user?.displayName || comment.user?.username || "Deleted User",
-      id: comment.user?.id ?? comment.userId,
+      id: comment.user?.id ?? comment.userId ?? "",
       username: comment.user?.username || "deleted",
     },
-    userId: comment.userId,
+    userId: comment.userId ?? "",
   }));
 }
 

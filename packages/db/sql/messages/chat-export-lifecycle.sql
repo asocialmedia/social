@@ -6,7 +6,7 @@ SELECT EXISTS(SELECT 1 FROM public.message_conversation_changes
 UPDATE public.message_export_jobs SET status='revoked' WHERE id=$1
 // query: extracted.statement3
 WITH candidate AS (SELECT id FROM public.message_export_jobs
-    WHERE ($2::text IS NULL OR id=$2) AND (status='pending' OR (status='processing' AND "leaseUntil"<clock_timestamp())) AND "expiresAt">clock_timestamp()
+    WHERE ($2::text IS NULL OR id=$2) AND (status='pending' OR (status='processing' AND "leaseUntil"<(clock_timestamp() AT TIME ZONE 'UTC'))) AND "expiresAt">(clock_timestamp() AT TIME ZONE 'UTC')
     ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
-    UPDATE public.message_export_jobs j SET status='processing',"leaseUntil"=clock_timestamp()+interval '5 minutes',"artifactKey"=$1
+    UPDATE public.message_export_jobs j SET status='processing',"leaseUntil"=(clock_timestamp() AT TIME ZONE 'UTC')+interval '5 minutes',"artifactKey"=$1
     FROM candidate c WHERE j.id=c.id RETURNING j.id

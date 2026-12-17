@@ -81,6 +81,7 @@ export async function startProtocols() {
   const client = new BlueskyClient({
     fetch: pool?.fetch,
     maxConcurrentRequests: pooledConcurrency,
+    queueWaitMs: 500,
     maxRetries: 0,
     observe,
     repositoryFetch: globalThis.fetch,
@@ -90,6 +91,7 @@ export async function startProtocols() {
     allowExplicitMedia: true,
     fetch: pool?.fetch,
     maxConcurrentRequests: 8,
+    queueWaitMs: 500,
     maxRetries: 0,
     observe,
     timeoutMs: readTimeoutMs,

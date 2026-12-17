@@ -1,0 +1,478 @@
+[
+  {
+    "id": "table.account_deletion_objects",
+    "label": "Create table \"account_deletion_objects\"",
+    "summary": "Creates table \"account_deletion_objects\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "account_deletion_objects"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"account_deletion_objects\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"account_deletion_objects\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"account_deletion_objects\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"account_deletion_objects\"",
+        "sql": "CREATE TABLE \"public\".\"account_deletion_objects\" (\n  \"key\" text NOT NULL,\n  \"mediaId\" text,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"userId\", \"key\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"account_deletion_objects\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": ["\"public\".\"account_deletion_objects\"", "r", "p"],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"account_deletion_objects\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.account_deletion_requests.nextAttemptAt",
+    "label": "Add column \"nextAttemptAt\" to \"account_deletion_requests\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "nextAttemptAt",
+        "table": "account_deletion_requests"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"nextAttemptAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "account_deletion_requests", "nextAttemptAt"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"nextAttemptAt\" on \"account_deletion_requests\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"nextAttemptAt\"",
+        "sql": "ALTER TABLE \"public\".\"account_deletion_requests\" ADD COLUMN \"nextAttemptAt\" timestamp(3) DEFAULT (now()) NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"nextAttemptAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "account_deletion_requests", "nextAttemptAt"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"nextAttemptAt\" on \"account_deletion_requests\""
+        }
+      },
+      {
+        "description": "verify column \"nextAttemptAt\" has type \"timestamp(3) without time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "account_deletion_requests",
+          "nextAttemptAt",
+          "timestamp(3) without time zone"
+        ]
+      },
+      {
+        "description": "verify column \"nextAttemptAt\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "account_deletion_requests", "nextAttemptAt", "NO"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.account_deletion_requests.receiptDigest",
+    "label": "Add column \"receiptDigest\" to \"account_deletion_requests\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "receiptDigest",
+        "table": "account_deletion_requests"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"receiptDigest\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "account_deletion_requests", "receiptDigest"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"receiptDigest\" on \"account_deletion_requests\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"receiptDigest\"",
+        "sql": "ALTER TABLE \"public\".\"account_deletion_requests\" ADD COLUMN \"receiptDigest\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"receiptDigest\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "account_deletion_requests", "receiptDigest"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"receiptDigest\" on \"account_deletion_requests\""
+        }
+      },
+      {
+        "description": "verify column \"receiptDigest\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "account_deletion_requests",
+          "receiptDigest",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.message_conversations.deletedPeerUntil",
+    "label": "Add column \"deletedPeerUntil\" to \"message_conversations\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "deletedPeerUntil",
+        "table": "message_conversations"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"deletedPeerUntil\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "message_conversations", "deletedPeerUntil"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"deletedPeerUntil\" on \"message_conversations\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"deletedPeerUntil\"",
+        "sql": "ALTER TABLE \"public\".\"message_conversations\" ADD COLUMN \"deletedPeerUntil\" timestamp(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"deletedPeerUntil\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "message_conversations", "deletedPeerUntil"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"deletedPeerUntil\" on \"message_conversations\""
+        }
+      },
+      {
+        "description": "verify column \"deletedPeerUntil\" has type \"timestamp(3) without time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "message_conversations",
+          "deletedPeerUntil",
+          "timestamp(3) without time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.dropNotNull.comments.userId",
+    "label": "Drop NOT NULL on \"comments\".\"userId\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "userId",
+        "table": "comments"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"userId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "comments", "userId"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"userId\" on \"comments\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop NOT NULL on \"userId\"",
+        "sql": "ALTER TABLE \"public\".\"comments\" ALTER COLUMN \"userId\" DROP NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"userId\" is nullable",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "comments", "userId", "YES"]
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.dropNotNull.external_comments.userId",
+    "label": "Drop NOT NULL on \"external_comments\".\"userId\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "userId",
+        "table": "external_comments"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"userId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "external_comments", "userId"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"userId\" on \"external_comments\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop NOT NULL on \"userId\"",
+        "sql": "ALTER TABLE \"public\".\"external_comments\" ALTER COLUMN \"userId\" DROP NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"userId\" is nullable",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "external_comments", "userId", "YES"]
+      }
+    ]
+  },
+  {
+    "id": "unique.account_deletion_requests.account_deletion_requests_receiptDigest_key",
+    "label": "Add unique constraint on \"account_deletion_requests\" (receiptDigest)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "account_deletion_requests_receiptDigest_key",
+        "table": "account_deletion_requests"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"account_deletion_requests_receiptDigest_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_deletion_requests_receiptDigest_key",
+          "public",
+          "\"public\".\"account_deletion_requests\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"account_deletion_requests_receiptDigest_key\" on \"account_deletion_requests\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"account_deletion_requests_receiptDigest_key\"",
+        "sql": "ALTER TABLE \"public\".\"account_deletion_requests\" ADD CONSTRAINT \"account_deletion_requests_receiptDigest_key\" UNIQUE (\"receiptDigest\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"account_deletion_requests_receiptDigest_key\" exists on (receiptDigest)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "account_deletion_requests_receiptDigest_key",
+          "public",
+          "\"public\".\"account_deletion_requests\"",
+          "u",
+          "[\"receiptDigest\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.account_deletion_objects.account_deletion_objects_userId_idx_a489d58a",
+    "label": "Create index \"account_deletion_objects_userId_idx_a489d58a\" on \"account_deletion_objects\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "account_deletion_objects_userId_idx_a489d58a",
+        "table": "account_deletion_objects"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"account_deletion_objects_userId_idx_a489d58a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletion_objects_userId_idx_a489d58a\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"account_deletion_objects_userId_idx_a489d58a\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"account_deletion_objects_userId_idx_a489d58a\"",
+        "sql": "CREATE INDEX \"account_deletion_objects_userId_idx_a489d58a\" ON \"public\".\"account_deletion_objects\" (\"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"account_deletion_objects_userId_idx_a489d58a\" exists on \"account_deletion_objects\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletion_objects_userId_idx_a489d58a\"",
+          "i",
+          "I",
+          "\"public\".\"account_deletion_objects\"",
+          "btree",
+          "[\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.account_deletion_requests.account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83",
+    "label": "Create index \"account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83\" on \"account_deletion_requests\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83",
+        "table": "account_deletion_requests"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83\"",
+        "sql": "CREATE INDEX \"account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83\" ON \"public\".\"account_deletion_requests\" (\"nextAttemptAt\", \"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83\" exists on \"account_deletion_requests\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletion_requests_nextAttemptAt_userId_idx_d89c5b83\"",
+          "i",
+          "I",
+          "\"public\".\"account_deletion_requests\"",
+          "btree",
+          "[\"nextAttemptAt\",\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.account_deletion_objects.account_deletion_objects_userId_fkey",
+    "label": "Add foreign key \"account_deletion_objects_userId_fkey\" on \"account_deletion_objects\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "account_deletion_objects_userId_fkey",
+        "table": "account_deletion_objects"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"account_deletion_objects_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_deletion_objects_userId_fkey",
+          "public",
+          "\"public\".\"account_deletion_objects\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"account_deletion_objects_userId_fkey\" on \"account_deletion_objects\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"account_deletion_objects_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"account_deletion_objects\"\nADD CONSTRAINT \"account_deletion_objects_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"account_deletion_requests\" (\"userId\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"account_deletion_objects_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "account_deletion_objects_userId_fkey",
+          "public",
+          "\"public\".\"account_deletion_objects\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"account_deletion_requests\"",
+          "[\"userId\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  }
+]

@@ -1231,3 +1231,36 @@ test("profile outages cannot disable healthy post reads and a post success canno
   });
   expect(profileReads).toBe(5);
 });
+
+test("short bursts queue and identical waiting reads share one upstream call", async () => {
+  const first = Promise.withResolvers<Response>();
+  let requests = 0;
+  const client = new BlueskyClient({
+    maxConcurrentRequests: 1,
+    queueWaitMs: 500,
+    fetch: async () => {
+      requests += 1;
+      return requests === 1 ? first.promise : Response.json(profileFixture);
+    },
+  });
+  const a = client.getProfile(authorDid);
+  const b = client.getProfile("did:plc:another");
+  const c = client.getProfile("did:plc:another");
+  expect(requests).toBe(1);
+  first.resolve(Response.json(profileFixture));
+  await Promise.all([a, b, c]);
+  expect(requests).toBe(2);
+});
+
+test("an unavailable profile with a definitive rejection withholds only that author's recommendations", async () => {
+  const client = new BlueskyClient({
+    fetch: async (url) =>
+      url.includes("getProfile")
+        ? Response.json({ error: "ProfileNotFound" }, { status: 400 })
+        : Response.json({ error: "RecordNotFound" }, { status: 400 }),
+  });
+  expect(await client.allowsRecommendations(authorDid)).toBeFalse();
+  await expect(client.getProfile(authorDid)).rejects.toMatchObject({
+    code: "invalid_input",
+  });
+});

@@ -1,4 +1,5 @@
 import {
+  and,
   getUserDataQuery,
   getUserProfileSummary,
   mapUserData,
@@ -28,7 +29,9 @@ export async function GET(
     const viewerId = session?.user?.id ?? "";
 
     const userRow = await getUserDataQuery(prisma.orm, viewerId)
-      .where({ id: userId })
+      .where((row) =>
+        and(row.id.eq(userId), row.accountDeletionAcceptedAt.isNull())
+      )
       .first();
     const user = userRow ? mapUserData(userRow) : null;
 

@@ -35,7 +35,10 @@ export async function resolveUsername(
 
   const currentUser = await prisma.orm.public.Users.select("id", "username")
     .where((user) =>
-      user.username.ilike(exactInsensitivePattern(normalizedUsername))
+      and(
+        user.accountDeletionAcceptedAt.isNull(),
+        user.username.ilike(exactInsensitivePattern(normalizedUsername))
+      )
     )
     .first();
   if (currentUser) {
@@ -44,7 +47,10 @@ export async function resolveUsername(
 
   const alias = await prisma.orm.public.UsernameAliases.include(
     "user",
-    (user) => user.select("id", "username")
+    (user) =>
+      user
+        .select("id", "username")
+        .where((row) => row.accountDeletionAcceptedAt.isNull())
   )
     .where((candidate) =>
       and(

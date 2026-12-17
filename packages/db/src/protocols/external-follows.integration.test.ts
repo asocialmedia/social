@@ -38,6 +38,7 @@ beforeAll(async () => {
   );
 });
 afterAll(async () => {
+  await prisma.orm.public.ExternalComments.where({ userId }).deleteAndCount();
   await prisma.orm.public.Users.where((row) =>
     row.id.in([userId, otherId, deletedId])
   ).deleteAndCount();

@@ -29,6 +29,7 @@ interface SelectedUserData extends Omit<UserBanState, "banExpires"> {
 
 function selectUserData() {
   return [
+    "accountDeletionAcceptedAt",
     "banExpires",
     "banReason",
     "banned",
@@ -109,7 +110,7 @@ export async function getSessionFromRequest(
           .where({ id: cachedSession.userId })
           .first();
 
-        if (selectedUser) {
+        if (selectedUser && !selectedUser.accountDeletionAcceptedAt) {
           const userData = normalizeUserData(selectedUser);
           const banned = await enforceBan(cachedSession.userId, userData);
           if (banned) {
@@ -158,7 +159,7 @@ export async function getSessionFromRequest(
           .where({ id: userId })
           .first();
 
-        if (selectedUser) {
+        if (selectedUser && !selectedUser.accountDeletionAcceptedAt) {
           const userData = normalizeUserData(selectedUser);
           const banned = await enforceBan(userId, userData);
           if (banned) {
@@ -217,15 +218,21 @@ export async function getSessionFromRequest(
       return { session: null, user: null };
     }
 
-    const userData = await prisma.orm.public.Users.select("username")
+    const userData = await prisma.orm.public.Users.select(
+      "username",
+      "accountDeletionAcceptedAt"
+    )
       .where({ id: session.user.id })
       .first();
+    if (!userData || userData.accountDeletionAcceptedAt) {
+      return { session: null, user: null };
+    }
 
     return {
       session: session.session,
       user: {
         ...session.user,
-        username: userData?.username || "",
+        username: userData.username,
       },
     };
   } catch (error) {

@@ -197,6 +197,7 @@ export interface MessageStreamCallbacks {
   onEvent: (event: MessageStreamEvent) => void;
   // Fires once per live subscription, so the caller can catch up on events missed
   // while the stream was down. `isReconnect` is false only for the first greeting.
+  onMembershipEnded?: () => void;
   onConnect?: (isReconnect: boolean) => void;
   onStatusChange?: (status: SseStatus) => void;
   onUnauthorized?: () => void;
@@ -205,7 +206,7 @@ export interface MessageStreamCallbacks {
 export type MessageStreamFetch = (
   input: string,
   init?: { headers?: Record<string, string>; signal?: AbortSignal }
-) => Promise<Pick<Response, "status" | "ok" | "body" | "headers">>;
+) => Promise<Pick<Response, "status" | "ok" | "body" | "headers" | "json">>;
 
 export interface MessageStreamOptions extends MessageStreamCallbacks {
   url: string;
@@ -224,6 +225,7 @@ export async function readMessageStream({
   clearTimeoutFn = clearTimeout,
   cookie,
   onConnect,
+  onMembershipEnded,
   onEvent,
   onStatusChange,
   onUnauthorized,
@@ -295,6 +297,19 @@ export async function readMessageStream({
         stop();
         return;
       }
+      if (response.status === 403) {
+        const refusal: unknown = await response.json().catch(() => null);
+        if (
+          refusal &&
+          typeof refusal === "object" &&
+          "code" in refusal &&
+          refusal.code === "MEMBERSHIP_ENDED"
+        ) {
+          stop();
+          onMembershipEnded?.();
+          return;
+        }
+      }
       if (response.status === 429) {
         const retryAfter = Number(response.headers.get("retry-after"));
         if (Number.isFinite(retryAfter) && retryAfter > 0) {
@@ -329,6 +344,11 @@ export async function readMessageStream({
             onConnect?.(connectedOnce);
             connectedOnce = true;
             continue;
+          }
+          if (frame.event === "membership-ended") {
+            stop();
+            onMembershipEnded?.();
+            return;
           }
           if (frame.event !== "message") {
             continue;

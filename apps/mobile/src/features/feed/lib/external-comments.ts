@@ -11,18 +11,21 @@ export function externalCommentsToFeed(
   comments: readonly ExternalComment[]
 ): FeedComment[] {
   return comments.map((comment) => ({
+    ...(comment.accountDeleted ? { accountDeleted: true } : {}),
     content: comment.content,
     createdAt: comment.createdAt,
     deleted: comment.deleted,
     id: comment.id,
     parentId: comment.parentId ?? null,
     source: comment.source,
-    user: {
-      avatarUrl: comment.user?.avatarUrl ?? null,
-      displayName: comment.user.displayName,
-      id: comment.user.id,
-      username: comment.user.handle ?? comment.user.username,
-    },
+    user: comment.accountDeleted
+      ? undefined
+      : {
+          avatarUrl: comment.user?.avatarUrl ?? null,
+          displayName: comment.user.displayName,
+          id: comment.user.id,
+          username: comment.user.handle ?? comment.user.username,
+        },
   }));
 }
 

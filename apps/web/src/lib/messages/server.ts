@@ -18,6 +18,7 @@ import { blockedSendPeer } from "./blocks";
 function loadConversationRow(conversationId: string) {
   return prisma.orm.public.MessageConversations.select(
     "id",
+    "deletedPeerUntil",
     "pairKey",
     "_type",
     "name",
@@ -74,15 +75,23 @@ type ConversationRow = NonNullable<
 // should have to know that, so the raw name is destructured away rather than
 // shipped alongside the friendly one.
 function mapConversationRow(row: ConversationRow) {
-  const { _type, ...rest } = row;
+  const {
+    _type,
+    messageConversationMembers,
+    messageConversationKeys,
+    ...rest
+  } = row;
   return {
     ...rest,
+    deletedPeerUntil: row.deletedPeerUntil
+      ? fromPrismaDateTime(row.deletedPeerUntil)
+      : null,
     createdAt: fromPrismaDateTime(row.createdAt),
-    keys: row.messageConversationKeys.map((key) => ({
+    keys: messageConversationKeys.map((key) => ({
       ...key,
       createdAt: fromPrismaDateTime(key.createdAt),
     })),
-    members: row.messageConversationMembers.map((member) => {
+    members: messageConversationMembers.map((member) => {
       if (!member.user) {
         throw new Error("Conversation member has no user");
       }
@@ -95,6 +104,9 @@ function mapConversationRow(row: ConversationRow) {
         mutedAt: member.mutedAt ? fromPrismaDateTime(member.mutedAt) : null,
         user: {
           ...mapUserData(member.user),
+          username: member.user.username.startsWith("~deleted-")
+            ? "~deleted"
+            : member.user.username,
           messageIdentity: member.user.messageIdentities,
         },
       };
@@ -156,7 +168,8 @@ export async function isConversationMember(
       and(
         candidate.conversationId.eq(conversationId),
         candidate.userId.eq(userId),
-        candidate.leftAt.isNull()
+        candidate.leftAt.isNull(),
+        candidate.conversation.some((chat) => chat.deletedPeerUntil.isNull())
       )
     )
     .first();
@@ -192,7 +205,11 @@ export async function getConversationForUser(
   const conversation = conversationRow
     ? mapConversationRow(conversationRow)
     : null;
-  if (!conversation) {
+  if (
+    !conversation ||
+    (conversation.deletedPeerUntil &&
+      conversation.deletedPeerUntil.getTime() <= Date.now())
+  ) {
     return null;
   }
   if (!conversation.members.some((member) => member.userId === userId)) {
@@ -219,7 +236,10 @@ export async function getConversationForUser(
 // loaded it, and the payload is the conversation the write is about: a row that
 // changed underneath the read cannot be re-read away.
 export function hasLeftConversation(
-  conversation: { members?: { leftAt?: Date | null; userId: string }[] },
+  conversation: {
+    deletedPeerUntil?: Date | null;
+    members?: { leftAt?: Date | null; userId: string }[];
+  },
   userId: string
 ): boolean {
   // `members` optional and `leftAt` coalesced, because both are absent in the two
@@ -228,7 +248,9 @@ export function hasLeftConversation(
   // the safe direction: it can only ever offer the write, and the write's own row
   // check still refuses if the person really is out.
   const member = conversation.members?.find((row) => row.userId === userId);
-  return (member?.leftAt ?? null) !== null;
+  return (
+    Boolean(conversation.deletedPeerUntil) || (member?.leftAt ?? null) !== null
+  );
 }
 
 // The refusal a departed member gets for every write, in one place.
@@ -267,7 +289,12 @@ export async function areBlocked(a: string, b: string): Promise<boolean> {
 export async function hasMessageIdentity(userId: string): Promise<boolean> {
   return (
     (await prisma.orm.public.MessageIdentities.select("userId")
-      .where({ userId })
+      .where((row) =>
+        and(
+          row.userId.eq(userId),
+          row.user.some((user) => user.accountDeletionAcceptedAt.isNull())
+        )
+      )
       .first()) !== null
   );
 }

@@ -1,6 +1,6 @@
 import { hybridSessionStore } from "@asm/auth/core";
 import { debugLog } from "@asm/config/debug";
-import { and, prisma, toPrismaDateTime } from "@asm/db";
+import { isActiveAccount, and, prisma, toPrismaDateTime } from "@asm/db";
 import { z } from "zod";
 
 import { procedure, protectedProcedure, router } from "../../trpc";
@@ -253,7 +253,11 @@ export const authRouter = router({
           await import("@asm/auth/core");
         const validation = await validateJWTToken(input.token);
 
-        if (!validation.valid) {
+        if (
+          !validation.valid ||
+          !validation.payload?.sub ||
+          !(await isActiveAccount(validation.payload.sub))
+        ) {
           return {
             error: validation.error,
             valid: false,

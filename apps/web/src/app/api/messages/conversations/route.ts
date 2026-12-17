@@ -1,4 +1,5 @@
 import {
+  toPrismaDateTime,
   and,
   or,
   canManageDen,
@@ -231,7 +232,9 @@ function mapConversation(
             displayName: memberUser.displayName,
             id: memberUser.id,
             messageIdentity: memberUser.messageIdentities,
-            username: memberUser.username,
+            username: memberUser.username.startsWith("~deleted-")
+              ? "~deleted"
+              : memberUser.username,
           },
           userId: member.userId,
         },
@@ -332,12 +335,18 @@ export async function GET(request: Request) {
         .limit(1)
     )
     .where((conversation) =>
-      conversation.messageConversationMembers.some((member) =>
-        and(
-          member.userId.eq(user.id),
-          or(
-            member.inboxHiddenAt.isNull(),
-            member.inboxHiddenAt.lt(conversation.updatedAt)
+      and(
+        or(
+          conversation.deletedPeerUntil.isNull(),
+          conversation.deletedPeerUntil.gt(toPrismaDateTime(new Date()))
+        ),
+        conversation.messageConversationMembers.some((member) =>
+          and(
+            member.userId.eq(user.id),
+            or(
+              member.inboxHiddenAt.isNull(),
+              member.inboxHiddenAt.lt(conversation.updatedAt)
+            )
           )
         )
       )
@@ -584,7 +593,9 @@ export async function POST(request: Request) {
   }
 
   const recipient = await prisma.orm.public.Users.select("id")
-    .where({ id: recipientId })
+    .where((row) =>
+      and(row.id.eq(recipientId), row.accountDeletionAcceptedAt.isNull())
+    )
     .first();
   if (!recipient) {
     return Response.json({ error: "User not found" }, { status: 404 });
@@ -663,6 +674,19 @@ export async function POST(request: Request) {
   const pairKey = [user.id, recipientId].toSorted().join(":");
   const conversation = await prisma
     .transaction(async (tx) => {
+      const active = await tx.orm.public.Users.select("id")
+        .where((account) =>
+          and(
+            account.id.in([user.id, recipientId]),
+            account.accountDeletionAcceptedAt.isNull()
+          )
+        )
+        .orderBy((account) => account.id.asc())
+        .forKeyShare()
+        .all();
+      if (active.length !== 2) {
+        return null;
+      }
       const created = await tx.orm.public.MessageConversations.create({
         pairKey,
       });
@@ -697,6 +721,9 @@ export async function POST(request: Request) {
       throw error;
     });
 
+  if (!conversation) {
+    return Response.json({ error: "Account unavailable" }, { status: 403 });
+  }
   return Response.json({ conversation, isNew: true }, { status: 201 });
 }
 

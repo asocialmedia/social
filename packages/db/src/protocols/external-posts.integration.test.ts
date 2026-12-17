@@ -55,12 +55,15 @@ beforeAll(async () => {
   }
 });
 afterAll(async () => {
+  await prisma.orm.public.ExternalComments.where((row) =>
+    row.userId.in([userId, otherId])
+  ).deleteAndCount();
   await prisma.orm.public.ExternalPosts.where((row) =>
     row.id.in(uris.map(externalPostId))
-  ).delete();
+  ).deleteAndCount();
   await prisma.orm.public.Users.where((row) =>
     row.id.in([userId, otherId])
-  ).delete();
+  ).deleteAndCount();
 });
 
 test("browsing state and unknown removals never retain source records", async () => {

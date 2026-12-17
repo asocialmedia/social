@@ -21,18 +21,20 @@ export function externalCommentView(
     receivedAura: 0,
     rootId: comment.rootId ?? null,
     source: comment.source ?? "asm",
-    user: externalAuthorView({
-      ...comment.user,
-      avatarUrl: comment.user.avatarUrl ?? undefined,
-      handle,
-      labels: [],
-      source: "bluesky",
-      upstreamCounts: {},
-      url:
-        comment.source === "bluesky"
-          ? `https://bsky.app/profile/${handle}`
-          : profilePath(comment.user.username),
-    }),
+    user: comment.accountDeleted
+      ? null
+      : externalAuthorView({
+          ...comment.user,
+          avatarUrl: comment.user.avatarUrl ?? undefined,
+          handle,
+          labels: [],
+          source: "bluesky",
+          upstreamCounts: {},
+          url:
+            comment.source === "bluesky"
+              ? `https://bsky.app/profile/${handle}`
+              : profilePath(comment.user.username),
+        }),
     vote: [],
   };
 }

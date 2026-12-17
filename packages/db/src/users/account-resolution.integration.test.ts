@@ -21,6 +21,9 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
+  await prisma.orm.public.Posts.where((row) =>
+    row.userId.in(createdUsers)
+  ).deleteAndCount();
   await prisma.orm.public.Users.where((row) =>
     row.id.in(createdUsers)
   ).deleteAndCount();

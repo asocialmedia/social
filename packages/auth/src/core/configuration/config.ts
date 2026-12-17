@@ -1,7 +1,9 @@
 import {
+  and,
   enforceAccountSessionLimit,
   fromPrismaDateTime,
   isReservedUsername,
+  isDeletionReservedUsername,
   prisma,
 } from "@asm/db";
 import { createLogger } from "@asm/logger";
@@ -329,7 +331,7 @@ async function usernameExists(candidate: string): Promise<boolean> {
   const existing = await prisma.orm.public.Users.select("id")
     .where((candidateUser) => candidateUser.username.ilike(candidate))
     .first();
-  return Boolean(existing);
+  return Boolean(existing) || (await isDeletionReservedUsername(candidate));
 }
 
 export function createAuthConfig(config: AuthConfig = {}) {
@@ -470,7 +472,11 @@ export function createAuthConfig(config: AuthConfig = {}) {
 
     plugins: [
       // Resolve new OAuth handles before the username plugin rejects collisions.
-      socialUsername({ isReserved: isReservedUsername }),
+      socialUsername({
+        isReserved: (candidate) =>
+          isReservedUsername(candidate) ||
+          isDeletionReservedUsername(candidate),
+      }),
       username(),
       protectLastSignInMethod(),
       collisionProtection.plugin,
@@ -719,20 +725,29 @@ export function createAuthConfig(config: AuthConfig = {}) {
             // downstream lookups reflect the connection immediately.
             try {
               if (account.providerId === "google") {
-                await prisma.orm.public.Users.where({
-                  id: account.userId,
-                }).update({ googleId: account.accountId });
+                await prisma.orm.public.Users.where((row) =>
+                  and(
+                    row.id.eq(account.userId),
+                    row.accountDeletionAcceptedAt.isNull()
+                  )
+                ).updateAndCount({ googleId: account.accountId });
               } else if (account.providerId === "reddit") {
-                await prisma.orm.public.Users.where({
-                  id: account.userId,
-                }).update({ redditId: account.accountId });
+                await prisma.orm.public.Users.where((row) =>
+                  and(
+                    row.id.eq(account.userId),
+                    row.accountDeletionAcceptedAt.isNull()
+                  )
+                ).updateAndCount({ redditId: account.accountId });
               } else if (
                 account.providerId === "credential" &&
                 account.password
               ) {
-                await prisma.orm.public.Users.where({
-                  id: account.userId,
-                }).update({ passwordHash: account.password });
+                await prisma.orm.public.Users.where((row) =>
+                  and(
+                    row.id.eq(account.userId),
+                    row.accountDeletionAcceptedAt.isNull()
+                  )
+                ).updateAndCount({ passwordHash: account.password });
               }
             } catch (error) {
               console.error(
@@ -786,11 +801,13 @@ export function createAuthConfig(config: AuthConfig = {}) {
             )
               .where({ providerId: account.providerId, userId: account.userId })
               .first();
-            await prisma.orm.public.Users.where({ id: account.userId }).update(
-              account.providerId === "google"
-                ? { googleId: remaining?.accountId ?? null }
-                : { redditId: remaining?.accountId ?? null }
-            );
+            await prisma.orm.public.Users.where({ id: account.userId })
+              .where((row) => row.accountDeletionAcceptedAt.isNull())
+              .updateAndCount(
+                account.providerId === "google"
+                  ? { googleId: remaining?.accountId ?? null }
+                  : { redditId: remaining?.accountId ?? null }
+              );
           },
         },
         update: {
@@ -805,9 +822,12 @@ export function createAuthConfig(config: AuthConfig = {}) {
                 typeof account.password === "string" &&
                 account.password.length > 0
               ) {
-                await prisma.orm.public.Users.where({
-                  id: account.userId,
-                }).update({ passwordHash: account.password });
+                await prisma.orm.public.Users.where((row) =>
+                  and(
+                    row.id.eq(account.userId),
+                    row.accountDeletionAcceptedAt.isNull()
+                  )
+                ).updateAndCount({ passwordHash: account.password });
               }
             } catch (error) {
               console.error(
@@ -888,6 +908,7 @@ export function createAuthConfig(config: AuthConfig = {}) {
           },
           before: async (session, context) => {
             const user = await prisma.orm.public.Users.select(
+              "accountDeletionAcceptedAt",
               "banExpires",
               "banReason",
               "banned"
@@ -895,7 +916,11 @@ export function createAuthConfig(config: AuthConfig = {}) {
               .where({ id: session.userId })
               .first();
 
-            if (user?.banned) {
+            if (!user || user.accountDeletionAcceptedAt) {
+              return false;
+            }
+
+            if (user.banned) {
               const now = new Date();
               const banExpires = user.banExpires
                 ? fromPrismaDateTime(user.banExpires)

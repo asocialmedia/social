@@ -673,6 +673,7 @@ export async function registerMaintenanceSchedulers(): Promise<void> {
   await queue.upsertJobScheduler("expired-username-aliases", {
     every: 60 * 60 * 1000,
   });
+  await queue.upsertJobScheduler("account-deletions", { every: 60_000 });
   await queue.upsertJobScheduler("inactive-users", {
     every: 24 * 60 * 60 * 1000,
   });

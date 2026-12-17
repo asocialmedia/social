@@ -641,16 +641,30 @@ export interface CommentData extends Omit<
   CommentQueryData,
   "commentVotes" | "createdAt" | "user"
 > {
+  accountDeleted?: boolean;
   createdAt: Date;
-  user: UserData;
+  user: UserData | null;
   vote: CommentQueryData["commentVotes"];
 }
 
 export function mapCommentData(comment: CommentQueryData): CommentData {
-  if (!comment.user) {
-    throw new Error(`Comment ${comment.id} has no author`);
-  }
   const { commentVotes, createdAt, user, ...rest } = comment;
+  if (comment.userId === null || !user) {
+    return {
+      ...rest,
+      accountDeleted: true,
+      aura: 0,
+      content: "",
+      createdAt: fromPrismaDateTime(createdAt),
+      creationAura: 0,
+      deleted: true,
+      postReceivedAura: 0,
+      receivedAura: 0,
+      user: null,
+      userId: null,
+      vote: [],
+    };
+  }
   return {
     ...rest,
     createdAt: fromPrismaDateTime(createdAt),

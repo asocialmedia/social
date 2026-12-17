@@ -322,7 +322,7 @@ export function EddieRow({
         <Pressable
           accessibilityLabel={`Open ${name}'s profile`}
           accessibilityRole="link"
-          disabled={!username || username === "unknown"}
+          disabled={isDeleted || !username || username === "unknown"}
           onPress={() =>
             onOpenAuthor(isBluesky ? (commentUser?.id ?? username) : username)
           }
@@ -341,6 +341,7 @@ export function EddieRow({
               date={formatRelativeDate(comment.createdAt)}
               bluesky={isBluesky}
               deleted={showDeletedLabel}
+              accountDeleted={comment.accountDeleted}
               user={commentUser}
               onOpenAuthor={() =>
                 onOpenAuthor(
@@ -356,7 +357,9 @@ export function EddieRow({
           </View>
           {isDeleted ? (
             <Text style={[styles.deletedBody, { color: theme.dividerText }]}>
-              This comment has been deleted.
+              {comment.accountDeleted
+                ? "This account was deleted."
+                : "This comment has been deleted."}
             </Text>
           ) : null}
           {!isDeleted && comment.content ? (

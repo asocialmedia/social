@@ -430,6 +430,18 @@ export async function processInactiveUsersSweep(
         .where((user) =>
           and(
             user.createdAt.lt(toPrismaDateTime(thirtyDaysAgo)),
+            user.accountDeletionAcceptedAt.isNull(),
+            user.role.neq("admin"),
+            user.accounts.none((account) =>
+              account.providerId.neq("credential")
+            ),
+            user.communities.none(),
+            user.communityChatRoomsCreated.none(),
+            user.posts.none(),
+            user.comments.none(),
+            user.externalComments.none(),
+            user.messageConversationMembers.none(),
+            user.messageConversationsOwned.none(),
             user.emailVerified.eq(false),
             ...(skippedUserIds.length > 0
               ? [user.id.notIn(skippedUserIds)]
@@ -446,7 +458,11 @@ export async function processInactiveUsersSweep(
       const results = await Promise.allSettled(
         batch.map((entry) =>
           prisma.orm.public.Users.where((user) =>
-            user.id.eq(entry.id)
+            and(
+              user.id.eq(entry.id),
+              user.emailVerified.eq(false),
+              user.accountDeletionAcceptedAt.isNull()
+            )
           ).deleteAndCount()
         )
       );

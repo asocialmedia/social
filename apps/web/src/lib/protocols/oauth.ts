@@ -7,7 +7,12 @@ import {
 } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { prisma, redis } from "@asm/db";
+import {
+  accountDeletionClaimIsHeld,
+  lockActiveAccount,
+  prisma,
+  redis,
+} from "@asm/db";
 import { Client } from "@atproto/lex";
 import { NodeOAuthClient } from "@atproto/oauth-client-node";
 import type {
@@ -177,6 +182,14 @@ export async function finishBlueskyOAuth(
     throw new Error("Bluesky authorization expired");
   }
   await prisma.transaction(async (tx) => {
+    if (
+      !(await lockActiveAccount(tx, userId)) ||
+      (await accountDeletionClaimIsHeld(tx, [
+        { kind: "provider", issuer: "", provider: "bluesky", value: did },
+      ]))
+    ) {
+      throw new Error("This Bluesky connection is unavailable");
+    }
     const existing = await tx.orm.public.Accounts.where({
       accountId: did,
       providerId: "bluesky",

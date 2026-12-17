@@ -277,6 +277,7 @@ export function useTranscript(
   const [reload, setReload] = useState(0);
   const newestFetching = useRef(false);
   const anchored = useRef(false);
+  const anchorId = useRef<string | null>(null);
   const windowGeneration = useRef(0);
   const replaceNewest = useRef(false);
   const catchUpPending = useRef(false);
@@ -502,6 +503,55 @@ export function useTranscript(
     return unsubscribe;
   }, [apiBase, conversationId, cookie, foreground, userId]);
 
+  const readAround = useCallback(
+    async (messageId: string, replaySignal?: AbortSignal) => {
+      if (!cookie) {
+        throw new Error("Messages aren't connected yet");
+      }
+      windowGeneration.current += 1;
+      const generation = windowGeneration.current;
+      // Snapshot the row ids as they stand at issue time. A live arrival
+      // that lands while the anchored read is in flight must survive the
+      // install, so the write reconciles instead of blindly replacing.
+      const issuedIds = new Set(
+        transcriptStore
+          .getSnapshot(conversationId)
+          .messages.map((row) => row.id)
+      );
+      anchorId.current = messageId;
+      anchored.current = true;
+      try {
+        const page = await fetchMessages(
+          conversationId,
+          { kind: "around", messageId },
+          { apiBase, cookie },
+          MESSAGE_PAGE_SIZE
+        );
+        if (!replaySignal?.aborted && windowGeneration.current === generation) {
+          transcriptStore.replaceWindow(
+            conversationId,
+            reconcileAnchoredWindow({
+              // Older windows keep arrivals in the live-tail summary; only a
+              // tail window folds them in.
+              carryArrivals: page.nextCursor === null,
+              currentPages: transcriptStore.getPages(conversationId),
+              fetched: page,
+              issuedIds,
+            })
+          );
+          return true;
+        }
+        return false;
+      } catch (caughtError) {
+        if (!replaySignal && windowGeneration.current === generation) {
+          anchored.current = false;
+        }
+        throw caughtError;
+      }
+    },
+    [apiBase, conversationId, cookie]
+  );
+
   // The per-conversation stream.
   useEffect(() => {
     if (!userId || !cookie || !foreground || !identityKey) {
@@ -715,6 +765,9 @@ export function useTranscript(
               for (const row of loaded) {
                 messageDecryptor.invalidate(row.id);
               }
+              if (anchored.current && anchorId.current) {
+                return readAround(anchorId.current, signal);
+              }
               replaceNewest.current = true;
               setNonce((value) => value + 1);
               return true;
@@ -784,6 +837,11 @@ export function useTranscript(
       await readMessageStream({
         baseFetch: streamingFetch,
         cookie,
+        onMembershipEnded: () => {
+          setDetailRevision((value) => value + 1);
+          unreadMessageStore.notifyActivity();
+          void replayChanges().finally(() => setNonce((value) => value + 1));
+        },
         onConnect: () => {
           // Edits, deletes, hides and reactions on older loaded rows during
           // the gap come from the durable change log, not the newest page.
@@ -797,6 +855,9 @@ export function useTranscript(
           }
         },
         onEvent: (event) => {
+          if (event.kind === "den.membership.changed") {
+            void replayChanges();
+          }
           handleEvent(event);
         },
         onUnauthorized: () => {
@@ -823,53 +884,15 @@ export function useTranscript(
     foreground,
     identityKey,
     invalidateKeys,
+    readAround,
     userId,
   ]);
 
   const loadAround = useCallback(
     async (messageId: string) => {
-      if (!cookie) {
-        throw new Error("Messages aren't connected yet");
-      }
-      windowGeneration.current += 1;
-      const generation = windowGeneration.current;
-      // Snapshot the row ids as they stand at issue time. A live arrival
-      // that lands while the anchored read is in flight must survive the
-      // install, so the write reconciles instead of blindly replacing.
-      const issuedIds = new Set(
-        transcriptStore
-          .getSnapshot(conversationId)
-          .messages.map((row) => row.id)
-      );
-      anchored.current = true;
-      try {
-        const page = await fetchMessages(
-          conversationId,
-          { kind: "around", messageId },
-          { apiBase, cookie },
-          MESSAGE_PAGE_SIZE
-        );
-        if (windowGeneration.current === generation) {
-          transcriptStore.replaceWindow(
-            conversationId,
-            reconcileAnchoredWindow({
-              // Older windows keep arrivals in the live-tail summary; only a
-              // tail window folds them in.
-              carryArrivals: page.nextCursor === null,
-              currentPages: transcriptStore.getPages(conversationId),
-              fetched: page,
-              issuedIds,
-            })
-          );
-        }
-      } catch (caughtError) {
-        if (windowGeneration.current === generation) {
-          anchored.current = false;
-        }
-        throw caughtError;
-      }
+      await readAround(messageId);
     },
-    [apiBase, conversationId, cookie]
+    [readAround]
   );
   return {
     detailRevision,

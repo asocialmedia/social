@@ -1,6 +1,7 @@
 import { createCommentSchema } from "@asm/auth/validation";
 import {
   and,
+  lockActiveAccount,
   applyFlatAward,
   applyWeightedAward,
   cancelMediaCleanup,
@@ -66,7 +67,7 @@ export async function createComment(
     id: string;
     postId: string;
     rootId: string | null;
-    userId: string;
+    userId: string | null;
   } | null = null;
 
   if (parentId) {
@@ -105,7 +106,7 @@ export async function createComment(
   // commenter).
   const notificationRecipientIds = new Set<string>();
   if (parent) {
-    if (parent.userId !== params.userId) {
+    if (parent.userId && parent.userId !== params.userId) {
       notificationRecipientIds.add(parent.userId);
     }
     if (post.userId !== params.userId && post.userId !== parent.userId) {
@@ -122,6 +123,9 @@ export async function createComment(
 
   const notificationEvents = newNotificationEvents();
   const comment = await prisma.transaction(async (tx) => {
+    if (!(await lockActiveAccount(tx, params.userId))) {
+      throw new Error("Account unavailable");
+    }
     // Eddies carry images and GIFs only, uploaded by the commenter. A crafted
     // request could attach another user's media, a video, or a stale id, so
     // verify every requested id is owned by the caller and is a raster image,
@@ -407,11 +411,11 @@ export async function softDeleteComment(
     if (comment.creationAura !== 0) {
       await reverseExactAura(tx, {
         commentId,
-        issuerId: comment.userId,
+        issuerId: userId,
         openAmount: comment.creationAura,
         postId: comment.postId,
-        recipientId: comment.userId,
-        targetUserId: comment.userId,
+        recipientId: userId,
+        targetUserId: userId,
         type: "COMMENT_CREATION",
       });
     }
@@ -420,35 +424,39 @@ export async function softDeleteComment(
       // Primary recipient is deterministic from thread shape: the parent
       // comment's author for a reply, else the post author - mirroring
       // exactly who createComment paid.
-      let primaryRecipient = post.userId;
+      let primaryRecipient: string | null = post.userId;
       if (comment.parentId) {
         const parent = await tx.orm.public.Comments.select("userId")
           .where({ id: comment.parentId })
           .first();
-        if (parent) {
-          primaryRecipient = parent.userId;
-        }
+        primaryRecipient = parent?.userId ?? null;
       }
 
-      await reverseExactAura(tx, {
-        commentId,
-        issuerId: comment.userId,
-        openAmount: comment.receivedAura,
-        postId: comment.postId,
-        recipientId: primaryRecipient,
-        targetUserId: primaryRecipient,
-        type: "COMMENT_RECEIVED",
-      });
-      if (!affectedAuthorIds.includes(primaryRecipient)) {
-        affectedAuthorIds.push(primaryRecipient);
+      if (primaryRecipient && primaryRecipient !== "sys-deleted") {
+        await reverseExactAura(tx, {
+          commentId,
+          issuerId: userId,
+          openAmount: comment.receivedAura,
+          postId: comment.postId,
+          recipientId: primaryRecipient,
+          targetUserId: primaryRecipient,
+          type: "COMMENT_RECEIVED",
+        });
+        if (!affectedAuthorIds.includes(primaryRecipient)) {
+          affectedAuthorIds.push(primaryRecipient);
+        }
       }
     }
 
-    if (comment.postReceivedAura !== 0 && post.userId !== userId) {
+    if (
+      comment.postReceivedAura !== 0 &&
+      post.userId !== userId &&
+      post.userId !== "sys-deleted"
+    ) {
       // The thread-cumulative award always belonged to the post author.
       await reverseExactAura(tx, {
         commentId,
-        issuerId: comment.userId,
+        issuerId: userId,
         openAmount: comment.postReceivedAura,
         postId: comment.postId,
         recipientId: post.userId,

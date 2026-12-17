@@ -1173,6 +1173,7 @@ function NormalMessageThread({
   const peer =
     detail?.conversation.type === "DEN" ? undefined : firstOtherMember?.user;
   const conversationType = detail?.conversation.type ?? "DM";
+  const deletedPeer = peer?.username === "~deleted";
   // The den's own name for the empty-transcript copy, resolved through the same
   // helper as the row and the header so a nameless den reads identically in all
   // three. Null for a DM, which never uses it.
@@ -1570,7 +1571,11 @@ function NormalMessageThread({
 
   const handleMessageReaction = useCallback(
     async (message: MessageData, emoji: string) => {
-      if (message.deletedAt || reactionLocks.current.has(message.id)) {
+      if (
+        deletedPeer ||
+        message.deletedAt ||
+        reactionLocks.current.has(message.id)
+      ) {
         return;
       }
       reactionLocks.current.add(message.id);
@@ -1616,7 +1621,7 @@ function NormalMessageThread({
         });
       }
     },
-    [conversationId, queryClient]
+    [conversationId, deletedPeer, queryClient]
   );
 
   // Runs the confirmed delete and dismisses the dialog. The handlers surface
@@ -4759,7 +4764,7 @@ function NormalMessageThread({
     // deliver: the server refuses the connect with a 403, and every message in the
     // channel is encrypted under an epoch they hold no wrap for. Opening one anyway
     // would be a reconnect ladder aimed at a door that does not open.
-    Boolean(user) && !leftDen && !activeIncognito,
+    Boolean(user) && !leftDen && !activeIncognito && !deletedPeer,
     // Catch up on messages published while the stream was down (mobile
     // network drops). The in-flight guard stops a reconnect from stacking a
     // refetch on top of one already running (overlapping responses can land
@@ -4806,6 +4811,17 @@ function NormalMessageThread({
         if (endedConversationId !== conversationId) {
           return;
         }
+        if (conversationType === "DM") {
+          void queryClient.invalidateQueries({
+            queryKey: ["message-conversation", conversationId],
+          });
+          void replayConversationChanges().finally(() =>
+            queryClient.invalidateQueries({
+              queryKey: ["messages", conversationId],
+            })
+          );
+          return;
+        }
         setAccessEndedNotice((state) => ({ ...state, accessEnded: true }));
         // Both endings get a centered dialog and nothing else. A removal used to
         // fire a destructive toast while the composer carried a persistent line, so
@@ -4819,7 +4835,7 @@ function NormalMessageThread({
         }
         setRemovedNotice(true);
       },
-      [conversationId]
+      [conversationId, conversationType, queryClient, replayConversationChanges]
     )
   );
 
@@ -5128,7 +5144,9 @@ function NormalMessageThread({
                   )}
                   onClick={handleTranscriptClick}
                   onContextMenu={handleTranscriptContextMenu}
-                  onDoubleClick={handleTranscriptDoubleClick}
+                  onDoubleClick={
+                    deletedPeer ? undefined : handleTranscriptDoubleClick
+                  }
                   onPointerCancel={handlePointerEnd}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
@@ -5248,9 +5266,9 @@ function NormalMessageThread({
                                 message={message}
                                 messagesById={messagesById}
                                 myUserId={userId ?? ""}
-                                onEdit={handleEdit}
+                                onEdit={deletedPeer ? undefined : handleEdit}
                                 onReact={handleMessageReaction}
-                                onReply={handleReply}
+                                onReply={deletedPeer ? undefined : handleReply}
                                 onRequest={requestDecrypt}
                                 onRetry={retryDecrypt}
                                 peerName={peer?.displayName ?? "them"}
@@ -5306,10 +5324,12 @@ function NormalMessageThread({
                   <MessageOptionsMenu
                     anchorRect={optionsTarget.rect}
                     canDeleteForEveryone={
+                      !deletedPeer &&
                       optionsMessage.senderId === userId &&
                       !optionsMessage.deletedAt
                     }
                     canEdit={
+                      !deletedPeer &&
                       !optionsMessage.deletedAt &&
                       optionsMessage.senderId === userId &&
                       isWithinEditWindow(optionsMessage.createdAt)
@@ -5321,14 +5341,22 @@ function NormalMessageThread({
                     onDeleteForEveryone={() =>
                       requestDeleteForEveryone(optionsMessage)
                     }
-                    onDeleteForMe={() => requestDeleteForMe(optionsMessage)}
+                    onDeleteForMe={
+                      deletedPeer
+                        ? undefined
+                        : () => requestDeleteForMe(optionsMessage)
+                    }
                     onEdit={() => handleEdit(optionsMessage)}
                     onReact={(emoji) => {
                       closeOptions();
                       void handleMessageReaction(optionsMessage, emoji);
                     }}
                     reactionPending={reactionPendingIds.has(optionsMessage.id)}
-                    onReply={() => handleReply(optionsMessage)}
+                    onReply={
+                      deletedPeer
+                        ? undefined
+                        : () => handleReply(optionsMessage)
+                    }
                     onSelect={() => handleOptionsSelect(optionsMessage)}
                     preferEnd={optionsTarget.preferEnd}
                     presentation={coarsePointer ? "sheet" : "popover"}
@@ -5336,7 +5364,7 @@ function NormalMessageThread({
                   />
                 ) : null}
 
-                {pendingDelete ? (
+                {pendingDelete && !deletedPeer ? (
                   <MessageDeleteDialog
                     busy={deleteBusy}
                     copy={messageDeleteCopy({
@@ -5441,15 +5469,17 @@ function NormalMessageThread({
                     {selectedIds.size} selected
                   </span>
                   <div className="flex items-center gap-2">
-                    <button
-                      className="btn-3d-gray inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
-                      disabled={selectedIds.size === 0}
-                      onClick={requestDeleteSelectedForMe}
-                      type="button"
-                    >
-                      <Trash2 className="size-3.5" />
-                      Delete for me
-                    </button>
+                    {!deletedPeer && (
+                      <button
+                        className="btn-3d-gray inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+                        disabled={selectedIds.size === 0}
+                        onClick={requestDeleteSelectedForMe}
+                        type="button"
+                      >
+                        <Trash2 className="size-3.5" />
+                        Delete for me
+                      </button>
+                    )}
                     <button
                       aria-label="Cancel selection"
                       className="icon-btn-3d text-muted-foreground inline-flex h-8 w-8 items-center justify-center rounded-full"
@@ -5462,29 +5492,36 @@ function NormalMessageThread({
                 </div>
               ) : null}
 
-              <MessageComposer
-                outbox={outbox}
-                entrances={entrances}
-                accessEnded={accessEndedNotice.accessEnded}
-                conversation={detail}
-                editTarget={editTarget}
-                replyTarget={replyTarget}
-                onEditCancel={() => setEditTarget(null)}
-                onEditSave={handleEditSave}
-                onReplyCancel={() => setReplyTarget(null)}
-                // Typing is the reader acknowledging what is on screen, so the rule
-                // stops saying "new". Local only: it is not a claim that the history was
-                // read, and the server is not told anything by a keystroke.
-                onDraftInput={() => setUnreadDismissed(true)}
-                onSent={() => {
-                  scheduleRead();
-                  // The virtualizer already follows appends at the live tail.
-                  // An extra imperative scroll forces layout during the entrance.
-                  if (!pinnedRef.current) {
-                    jumpToBottom();
-                  }
-                }}
-              />
+              {deletedPeer ? (
+                <p className="text-muted-foreground p-4 text-center text-sm">
+                  This account was deleted. This chat is read-only for 30 days
+                  after deletion.
+                </p>
+              ) : (
+                <MessageComposer
+                  outbox={outbox}
+                  entrances={entrances}
+                  accessEnded={accessEndedNotice.accessEnded}
+                  conversation={detail}
+                  editTarget={editTarget}
+                  replyTarget={replyTarget}
+                  onEditCancel={() => setEditTarget(null)}
+                  onEditSave={handleEditSave}
+                  onReplyCancel={() => setReplyTarget(null)}
+                  // Typing is the reader acknowledging what is on screen, so the rule
+                  // stops saying "new". Local only: it is not a claim that the history was
+                  // read, and the server is not told anything by a keystroke.
+                  onDraftInput={() => setUnreadDismissed(true)}
+                  onSent={() => {
+                    scheduleRead();
+                    // The virtualizer already follows appends at the live tail.
+                    // An extra imperative scroll forces layout during the entrance.
+                    if (!pinnedRef.current) {
+                      jumpToBottom();
+                    }
+                  }}
+                />
+              )}
 
               {mediaViewerKey ? (
                 <ConversationMediaViewer
@@ -5614,10 +5651,10 @@ interface VirtualRowProps {
   message: MessageData;
   messagesById: Map<string, MessageData>;
   myUserId: string;
-  onEdit: (message: MessageData) => void;
+  onEdit?: (message: MessageData) => void;
   onReact: (message: MessageData, emoji: string) => void;
   reactionPending: boolean;
-  onReply: (message: MessageData) => void;
+  onReply?: (message: MessageData) => void;
   onRequest: (message: MessageData | undefined) => void;
   onRetry: (message: MessageData) => void;
   peerName: string;
@@ -5978,9 +6015,9 @@ function VirtualRowInner({
         jumpShimmer={highlighted}
         message={message}
         myUserId={myUserId}
-        onEdit={() => onEdit(message)}
-        onReact={(emoji) => onReact(message, emoji)}
-        onReply={() => onReply(message)}
+        onEdit={onEdit && (() => onEdit(message))}
+        onReact={onReply && ((emoji) => onReact(message, emoji))}
+        onReply={onReply && (() => onReply(message))}
         position={position}
         quote={quote}
         quotePending={quotePending}

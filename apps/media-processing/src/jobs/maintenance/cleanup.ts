@@ -27,6 +27,7 @@ export async function processMediaCleanup(
       const media = await prisma.orm.public.PostMedia.select(
         "commentId",
         "createdAt",
+        "failureCode",
         "id",
         "key",
         "messageConversationId",
@@ -101,6 +102,7 @@ export async function processMediaCleanup(
       );
       if (
         !media ||
+        media.failureCode === "ACCOUNT_DELETION" ||
         media.postId ||
         media.commentId ||
         (media.messageConversationId && !preparedStickerDelivery) ||
@@ -151,7 +153,12 @@ export async function processMediaCleanup(
           console.error("Failed to refund storage quota:", error);
         }
       }
-      await prisma.orm.public.PostMedia.where({ id: mediaId }).delete();
+      // Account deletion may have taken ownership of cleanup during storage I/O.
+      await prisma.orm.public.PostMedia.where({
+        id: mediaId,
+        status: media.status,
+        failureCode: media.failureCode,
+      }).deleteAndCount();
       mediaLogger.info({ mediaId }, "abandoned media cleaned up");
     },
     { "media.id": mediaId }
