@@ -78,6 +78,7 @@ export function useFeedTab({
   error: string | null;
   fetchNext: () => void;
   hasMore: boolean;
+  sparseTail: boolean;
   newItems: FeedPost[];
   posts: FeedPost[];
   refresh: () => void;
@@ -267,7 +268,12 @@ export function useFeedTab({
           }
         );
         const current = feedCache.get(cacheKey);
-        if (mode === "replace" && !manual && current.pages.length > 0) {
+        if (
+          mode === "replace" &&
+          !manual &&
+          current.pages.some((rows) => rows.length > 0) &&
+          current.pageCursors?.length
+        ) {
           feedCache.patch(cacheKey, {
             error: null,
             fetchedAt: Date.now(),
@@ -366,7 +372,12 @@ export function useFeedTab({
         variant !== "following" &&
         current.fetchedAt > 0 &&
         Date.now() - current.fetchedAt >= feedHeadFreshMs;
-      if (headExpired || current.status === "idle" || current.stale) {
+      if (
+        headExpired ||
+        current.status === "idle" ||
+        current.stale ||
+        (active && current.status === "error" && !current.pages.length)
+      ) {
         void runFetch("replace", null);
       } else if (active && current.pages.length > 0) {
         startProbe(cacheKey);
@@ -412,6 +423,9 @@ export function useFeedTab({
       return;
     }
     if (!enabled) {
+      return;
+    }
+    if (inflightKey.current === cacheKey) {
       return;
     }
     stopProbe();
@@ -484,6 +498,7 @@ export function useFeedTab({
     error: network.ready ? error : (network.error ?? null),
     fetchNext,
     hasMore,
+    sparseTail: hasMore && pages.at(-1)?.length === 0,
     incomingIds,
     newItems: newItems.filter(
       (post) =>

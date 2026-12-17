@@ -94,7 +94,32 @@ function parsePostsPage(payload: unknown): PostsPage {
 }
 
 // One cursor page of a feed variant.
+// A filtered page can advance the cursor without adding a single visible row.
+// FlashList may never fire onEndReached again at the same content height.
 export async function fetchFeedPage(
+  variant: FeedVariant,
+  cursor: string | null,
+  options: ApiCallOptions
+): Promise<PostsPage> {
+  const visited = new Set<string>();
+  let next = cursor;
+  for (let attempt = 0; ; attempt += 1) {
+    if (next) {
+      visited.add(next);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- each cursor comes from the previous response
+    const page = await fetchSinglePage(variant, next, options);
+    if (!page.nextCursor || visited.has(page.nextCursor)) {
+      return { ...page, nextCursor: null };
+    }
+    if (page.posts.length || attempt === 2) {
+      return page;
+    }
+    next = page.nextCursor;
+  }
+}
+
+async function fetchSinglePage(
   variant: FeedVariant,
   cursor: string | null,
   options: ApiCallOptions

@@ -480,3 +480,16 @@ test("only an explicit pull refresh drives the refresh indicator", () => {
   expect(feedFetchStatus("replace", false, false)).toBe("loading");
   expect(feedFetchStatus("append", true, false)).toBe("loading-more");
 });
+
+test("pagination and local edits cannot make an old head fresh or cycle cursors", () => {
+  let now = 100;
+  const cache = new FeedCache(() => now);
+  cache.applyPage("k", [post("a")], "one", {}, false);
+  now = 500;
+  cache.applyPage("k", [post("b")], "two", {}, true);
+  cache.showPublishedPost("k", post("local"));
+  const entry = cache.applyPage("k", [post("c")], "one", {}, true);
+  expect(entry.fetchedAt).toBe(100);
+  expect(entry.hasMore).toBe(false);
+  expect(entry.cursor).toBeNull();
+});

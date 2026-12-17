@@ -407,6 +407,7 @@ export const FeedList = memo(
       dismissPost,
       fetchNext,
       hasMore,
+      sparseTail,
       newItems,
       posts: unfilteredPosts,
       refresh,
@@ -1194,6 +1195,9 @@ export const FeedList = memo(
       if (manualContinuation) {
         return <LoadMoreButton onPress={retryFailedSources} />;
       }
+      if (sparseTail && source !== "bluesky") {
+        return <LoadMoreButton onPress={fetchNext} />;
+      }
       if (sourceDeferred) {
         return (
           <Text
@@ -1221,6 +1225,8 @@ export const FeedList = memo(
       return null;
     }, [
       feedComplete,
+      fetchNext,
+      sparseTail,
       manualContinuation,
       retryFailedSources,
       showLoader,
@@ -1419,7 +1425,11 @@ export const FeedList = memo(
                   ) {
                     return;
                   }
-                  if (source !== "bluesky" && status !== "error") {
+                  if (
+                    source !== "bluesky" &&
+                    !sparseTail &&
+                    status !== "error"
+                  ) {
                     fetchNext();
                   }
                   if (source !== "asm" && external.status !== "error") {

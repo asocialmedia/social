@@ -169,3 +169,30 @@ describe("submitShareClick", () => {
     ).rejects.toThrow("503");
   });
 });
+
+test("filtered pages advance without another scroll and stop on cursor cycles", async () => {
+  const replies = [
+    { posts: [], nextCursor: "b" },
+    { posts: [{ id: "visible" }], nextCursor: "a" },
+  ];
+  const baseFetch = (() =>
+    jsonResponse(replies.shift())) as unknown as typeof fetch;
+  expect(
+    await fetchFeedPage("latest", "a", { ...OPTIONS, baseFetch })
+  ).toMatchObject({
+    posts: [{ id: "visible" }],
+    nextCursor: null,
+  });
+});
+
+test("sparse feeds retain a continuation after three reads", async () => {
+  let count = 0;
+  const baseFetch = (() =>
+    jsonResponse({
+      posts: [],
+      nextCursor: String((count += 1)),
+    })) as unknown as typeof fetch;
+  const page = await fetchFeedPage("latest", null, { ...OPTIONS, baseFetch });
+  expect(page.nextCursor).toBe("3");
+  expect(count).toBe(3);
+});
