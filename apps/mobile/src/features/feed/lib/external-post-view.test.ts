@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
 
-import { externalPostView, getExternalPostView } from "./external-post-view";
+import {
+  externalCommentCount,
+  externalPostView,
+  getExternalPostView,
+} from "./external-post-view";
 import {
   mediaGridImageUrl,
   mediaImageUrl,
@@ -50,6 +54,9 @@ test("external cards retain source identity and combine local comments with upst
   expect(view.id).toBe(post.id);
   expect(view.user?.id).toBe(post.author.id);
   expect(view._count?.comments).toBe(5);
+  expect(externalCommentCount(source, 0)).toBe(1);
+  expect(externalCommentCount(source, 6)).toBe(7);
+  expect(externalCommentCount(post)).toBe(1);
   expect(view._count?.responses).toBe(5);
   expect(view.viewCount).toBeUndefined();
 });

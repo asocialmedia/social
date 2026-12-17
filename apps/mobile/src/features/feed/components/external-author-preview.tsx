@@ -5,6 +5,7 @@ import { Text, View } from "react-native";
 import { create } from "zustand";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { useSessionContext } from "@/features/auth/state/session";
 import { BioContent } from "@/features/home/components/bio-content";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
@@ -31,6 +32,7 @@ export function ExternalAuthorPreview() {
   ) : null;
 }
 function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
+  const { user } = useSessionContext();
   const close = useExternalAuthorPreview((state) => state.close);
   const router = useRouter();
   const { theme } = useAppTheme();
@@ -70,15 +72,17 @@ function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
                     bio={author.description}
                   />
                 ) : null}
-                <SettingsButton
-                  label={
-                    follow.following ? "Following in ASM" : "Follow in ASM"
-                  }
-                  disabled={follow.pending}
-                  onPress={() => {
-                    void follow.toggle();
-                  }}
-                />
+                {user ? (
+                  <SettingsButton
+                    label={
+                      follow.following ? "Following in ASM" : "Follow in ASM"
+                    }
+                    disabled={follow.pending}
+                    onPress={() => {
+                      void follow.toggle();
+                    }}
+                  />
+                ) : null}
               </>
             ) : (
               <Text style={{ color: theme.dividerText }}>

@@ -43,6 +43,13 @@ const EXPLICIT_TAGS = new Set([
 const EXPLICIT_HASHTAG_REGEX =
   /#(?:18\+|adult|ecchi|erotic|gore|hentai|lewd|nsfw|porn|r18|r-18|xxx)\b/i;
 
+export function externalCommentCount(
+  post: ExternalPost,
+  local = post.asm?.comments ?? 0
+) {
+  return local + (post.upstreamCounts?.replies ?? 0);
+}
+
 export function externalPostView(post: ExternalPost): FeedPost {
   // Web's presentation.ts: a Bluesky AI label marks every attachment, with
   // its source so the badge never implies verified provenance.
@@ -50,7 +57,7 @@ export function externalPostView(post: ExternalPost): FeedPost {
   return {
     _count: {
       bookmarks: 0,
-      comments: (post.asm?.comments ?? 0) + (post.upstreamCounts?.replies ?? 0),
+      comments: externalCommentCount(post),
       responses: post.asm?.responses ?? 0,
       vote: post.upstreamCounts?.likes ?? 0,
     },
