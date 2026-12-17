@@ -4,6 +4,7 @@ import { readConfig } from "../runtime/config";
 import {
   FollowSubscriptionSupervisor,
   partitionTrackedDids,
+  submitFollowReports,
 } from "./follow-tracking";
 
 test("DID partitions stay bounded, unique and deterministic; empty means no subscription", () => {
@@ -69,4 +70,18 @@ test("dynamic tracking starts without an environment DID list but requires a tru
       REDIS_URL: "redis://localhost:6379",
     })
   ).toThrow();
+});
+
+test("follow reconciliation keeps report order and stops after a failed submission", async () => {
+  const reports = Array.from({ length: 13 }, (_, index) => index);
+  const batches: number[][] = [];
+  await expect(
+    submitFollowReports(reports, (batch) => {
+      batches.push(batch);
+      return batches.length === 2
+        ? Promise.reject(new Error("timeout"))
+        : Promise.resolve();
+    })
+  ).rejects.toThrow("timeout");
+  expect(batches).toEqual([reports.slice(0, 5), reports.slice(5, 10)]);
 });

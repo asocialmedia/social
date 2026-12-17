@@ -488,6 +488,7 @@ test("negotiated worker capacity errors preserve their retry delay through edge 
   const result = await worker.app.handle(negotiated);
   expect(result.status).toBe(200);
   expect(result.headers.get("x-asm-upstream-status")).toBe("503");
+  expect(result.headers.get("x-asm-worker-busy")).toBe("1");
   expect(result.headers.get("retry-after")).toBe("1");
   expect(await result.json()).toEqual({ error: "worker_busy" });
 });
@@ -1295,4 +1296,43 @@ test("failed fallback capacity retains warning diagnostics for real degradation"
     event: "worker.unavailable",
     recovered: false,
   });
+});
+
+test("worker saturation defers hydration without opening the upstream circuit", async () => {
+  const gate = Promise.withResolvers<Response>();
+  const reader = createWorkerReader({
+    concurrency: 1,
+    fetch: (url) =>
+      url === profile
+        ? gate.promise
+        : Promise.resolve(Response.json({ posts: [] })),
+  });
+  const pending = reader.fetch(profile, {});
+  const client = new BlueskyClient({ fetch: reader.fetch, maxRetries: 0 });
+  for (let index = 0; index < 6; index += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- test the circuit across sequential requests.
+    await expect(
+      client.getPosts([`at://did:plc:alice/app.bsky.feed.post/${index}`])
+    ).rejects.toMatchObject({ code: "capacity" });
+  }
+  gate.resolve(Response.json({ posts: [] }));
+  await pending;
+  expect(
+    await client.getPosts(["at://did:plc:alice/app.bsky.feed.post/0"])
+  ).toEqual([]);
+});
+test("a missing thread remains a typed 400 without counting as an outage", async () => {
+  const observe = mock();
+  const reader = createWorkerReader({
+    fetch: async () => Response.json({ error: "NotFound" }, { status: 400 }),
+    observe,
+  });
+  const result = await reader.fetch(
+    "https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=at://did:plc:alice/app.bsky.feed.post/a",
+    {}
+  );
+  expect(result.status).toBe(400);
+  expect(observe).toHaveBeenCalledWith(
+    expect.objectContaining({ outcome: "success" })
+  );
 });

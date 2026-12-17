@@ -20,6 +20,7 @@ import type {
   ProtocolCapabilities,
   ProtocolObserver,
 } from "../contracts";
+import { BoundedReadQueue } from "../read-queue";
 import {
   abortable,
   readJsonBounded,
@@ -82,6 +83,7 @@ export type ProtocolFetch = (
   init: RequestInit
 ) => Promise<Response>;
 export interface BlueskyClientOptions {
+  queueWaitMs?: number;
   allowExplicitMedia?: boolean;
   fetch?: ProtocolFetch;
   repositoryFetch?: ProtocolFetch;
@@ -174,6 +176,7 @@ export class BlueskyClient {
     { until: number; code: "restricted" | "unavailable" | "invalid_input" }
   >();
   private active = 0;
+  private readonly readQueue?: BoundedReadQueue;
   private readonly blockedUntil = new Map<string, number>();
   private generation = 0;
   // Operations are fixed RPC names. A failing profile endpoint must not disable post reads.
@@ -190,6 +193,7 @@ export class BlueskyClient {
 
   close(): void {
     this.shutdown.abort();
+    this.readQueue?.close();
     this.invalidate();
   }
 
@@ -219,6 +223,13 @@ export class BlueskyClient {
       this.options.maxRetries > 2
     ) {
       throw new RangeError("Read retries must be between zero and two");
+    }
+    if (options.queueWaitMs) {
+      this.readQueue = new BoundedReadQueue({
+        concurrency: this.options.maxConcurrentRequests,
+        maxQueued: 32,
+        maxWaitMs: options.queueWaitMs,
+      });
     }
     this.cache = options.cache ?? new BoundedCache({ now: this.options.now });
     this.observe = options.observe;
@@ -261,14 +272,31 @@ export class BlueskyClient {
         await this.getProfile(actor);
         return true;
       } catch (error) {
-        if (error instanceof ProtocolError && error.code === "restricted") {
+        // A validated DID with a missing profile cannot enter recommendations.
+        if (
+          error instanceof ProtocolError &&
+          (error.code === "restricted" || error.code === "invalid_input")
+        ) {
           return false;
         }
         throw error;
       }
     })();
-    const [result, safeAuthor] = await Promise.all([visibility, profile]);
-    return result.allowed && safeAuthor;
+    // Hold the hydration slot until both parallel reads have released their transport slots.
+    const [result, safeAuthor] = await Promise.allSettled([
+      visibility,
+      profile,
+    ]);
+    if (safeAuthor.status === "fulfilled" && !safeAuthor.value) {
+      return false;
+    }
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    if (safeAuthor.status === "rejected") {
+      throw safeAuthor.reason;
+    }
+    return result.value.allowed;
   }
 
   async getProfile(actor: string): Promise<ExternalAuthor> {
@@ -735,7 +763,7 @@ export class BlueskyClient {
     if (!pending) {
       if (
         this.pending.size >= 64 ||
-        this.active >= this.options.maxConcurrentRequests
+        (!this.readQueue && this.active >= this.options.maxConcurrentRequests)
       ) {
         throw new ProtocolError("capacity", "Protocol reader is busy", 1);
       }
@@ -769,7 +797,10 @@ export class BlueskyClient {
       const { generation } = this;
       pending = (async () => {
         try {
-          const value = await this.load(operation, query, language);
+          const load = () => this.load(operation, query, language);
+          const value = this.readQueue
+            ? await this.readQueue.run(load, this.shutdown.signal)
+            : await load();
           const validated = schema.safeParse(value);
           if (!validated.success) {
             throw new ProtocolError(
@@ -1182,6 +1213,13 @@ export class BlueskyClient {
             ),
             signal
           );
+          if (
+            response.status === 503 &&
+            response.headers.get("x-asm-worker-busy") === "1"
+          ) {
+            await response.body?.cancel();
+            throw new ProtocolError("capacity", "Read worker is busy", 1);
+          }
           if (!response.ok) {
             if (
               response.status === 400 &&

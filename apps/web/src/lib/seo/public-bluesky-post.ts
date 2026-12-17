@@ -9,12 +9,14 @@ import { ProtocolGatewayError } from "@/lib/protocols/gateway";
 import { readBlueskyPosts } from "@/lib/protocols/service";
 
 let activePreviews = 0;
+let nextPreviewAttempt = 0;
+let consecutiveFailures = 0;
 
 async function readPublicBlueskyPost(uri: string) {
   "use cache";
   // Shared HTML uses the guest policy, even for signed-in visitors.
   // Keep crawlers from occupying the whole reader pool during a burst.
-  if (activePreviews >= 4) {
+  if (activePreviews >= 4 || performance.now() < nextPreviewAttempt) {
     cacheLife({ expire: 6, revalidate: 5, stale: 0 });
     return { post: null, unavailable: null };
   }
@@ -45,6 +47,17 @@ async function readPublicBlueskyPost(uri: string) {
       error instanceof ProtocolGatewayError
         ? Math.min(60, Math.max(0, error.retryAfter))
         : 0;
+    // Distinct crawler URLs bypass per-post caches. Briefly yield shared reader capacity.
+    if (
+      error instanceof ProtocolGatewayError &&
+      error.code === "upstream_unavailable"
+    ) {
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= 3) {
+        nextPreviewAttempt =
+          performance.now() + Math.min(5, Math.max(1, retryAfter)) * 1000;
+      }
+    }
     cacheLife(
       retryAfter > 2
         ? { expire: retryAfter + 1, revalidate: retryAfter, stale: 0 }
@@ -58,6 +71,7 @@ async function readPublicBlueskyPost(uri: string) {
   } finally {
     activePreviews -= 1;
   }
+  consecutiveFailures = 0;
   cacheLife({ expire: 300, revalidate: 60, stale: 60 });
   const post = posts.find((candidate) => candidate.id === uri);
   if (!post) {
@@ -83,6 +97,7 @@ export const getPublicBlueskyPost = cache(
     }
     // This preview is keyed by a request query parameter and shares the result across runtime readers.
     await connection();
+
     try {
       const result = await readPublicBlueskyPost(parsed.data);
       if (result.unavailable !== null) {

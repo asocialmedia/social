@@ -26,6 +26,17 @@ const registrySchema = z.object({
   reconcile: z.array(didSchema).max(20),
 });
 
+// The registry applies lifecycle transitions sequentially. Bound each POST so a
+// slow batch does not force the next poll to repeat every completed transition.
+export async function submitFollowReports<T>(
+  reports: T[],
+  send: (batch: T[]) => Promise<void>
+) {
+  for (let offset = 0; offset < reports.length; offset += 5) {
+    await send(reports.slice(offset, offset + 5));
+  }
+}
+
 export function partitionTrackedDids(dids: string[]) {
   const unique = [
     ...new Set(dids.map((did) => didSchema.parse(did))),
@@ -146,17 +157,19 @@ export async function runFollowTracking(options: {
       );
       reports.push(...batch);
     }
-    const response = await fetch(registryUrl, {
-      body: JSON.stringify(reports),
-      headers: { ...headers, "content-type": "application/json" },
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    await submitFollowReports(reports, async (batch) => {
+      const response = await fetch(registryUrl, {
+        body: JSON.stringify(batch),
+        headers: { ...headers, "content-type": "application/json" },
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      });
+      await response.body?.cancel();
+      if (!response.ok) {
+        throw new Error(`ASM lifecycle reconciliation HTTP ${response.status}`);
+      }
     });
-    await response.body?.cancel();
-    if (!response.ok) {
-      throw new Error(`ASM lifecycle reconciliation HTTP ${response.status}`);
-    }
   };
   const followedCollections = [
     "app.bsky.feed.post",

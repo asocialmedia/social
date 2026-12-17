@@ -1,6 +1,7 @@
 {
   "extends": "@asm/config/react.tsconfig.json",
   "compilerOptions": {
+    "types": ["bun"],
     "plugins": [
       {
         "name": "next"

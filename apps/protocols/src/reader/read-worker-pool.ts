@@ -267,7 +267,10 @@ export function createReadWorkerPool(options: {
             retryAfterMs(response.headers.get("retry-after"), now()) ??
             defaultPauseMs;
           const workerBusy =
-            node.url && !suppliedStatus && response.status === 503;
+            trusted &&
+            upstreamStatus === 503 &&
+            (response.headers.get("x-asm-worker-busy") === "1" ||
+              (node.url && !suppliedStatus && response.status === 503));
           let cooldownKey = workerBusy || !trusted ? operationKey : resource;
           if (upstreamStatus === 429) {
             cooldownKey = rateLimitScope;
@@ -314,7 +317,10 @@ export function createReadWorkerPool(options: {
               signal
             ).catch(() => ({ error: "UpstreamUnavailable" }));
             lastFailure = Response.json(body, {
-              headers: { "retry-after": String(Math.ceil(pauseMs / 1000)) },
+              headers: {
+                "retry-after": String(Math.ceil(pauseMs / 1000)),
+                ...(workerBusy ? { "x-asm-worker-busy": "1" } : {}),
+              },
               status: upstreamStatus,
             });
           } else {
@@ -435,6 +441,9 @@ export function createReadWorkerPool(options: {
       { error: "ReadCapacityUnavailable" },
       {
         headers: {
+          ...(attempted.size === 0 && !remaining.length
+            ? { "x-asm-worker-busy": "1" }
+            : {}),
           "retry-after": String(Math.max(1, Math.ceil(pauseMs / 1000))),
         },
         status:

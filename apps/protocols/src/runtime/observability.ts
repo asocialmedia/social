@@ -82,6 +82,9 @@ export function createProtocolObserver(
     if (diagnostic.outcome === "error") {
       if (
         diagnostic.code === "restricted" ||
+        diagnostic.code === "capacity" ||
+        (diagnostic.code === "invalid_input" &&
+          diagnostic.operation.endsWith("app.bsky.actor.getProfile")) ||
         diagnostic.operation === "read.retry"
       ) {
         logger.debug(fields, "Protocol source skipped or retry scheduled");
@@ -184,7 +187,15 @@ export function observeRequest<T>(
         const deferred = options.isDeferredError?.(error) === true;
         const rateLimited = code === "rate_limited";
         const restricted = code === "restricted";
-        const expected = deferred || cancelled || rateLimited || restricted;
+        const rejectedProfile =
+          operation === "bluesky.profile" &&
+          failure instanceof ProtocolError &&
+          code === "invalid_input" &&
+          ["Public read failed", "Public resource is cooling down"].includes(
+            failure.message
+          );
+        const expected =
+          deferred || cancelled || rateLimited || restricted || rejectedProfile;
         outcome = "error";
         let message = "Protocol request failed";
         if (deferred) {

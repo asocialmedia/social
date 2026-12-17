@@ -89,7 +89,7 @@
     },
     "apps/media-processing": {
       "name": "@asm/media-processing",
-      "version": "1.1.56",
+      "version": "1.1.57",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/db": "workspace:*",
@@ -209,7 +209,7 @@
     },
     "apps/protocols": {
       "name": "@asm/protocols-app",
-      "version": "0.2.12",
+      "version": "0.2.13",
       "dependencies": {
         "@asm/logger": "workspace:*",
         "@asm/protocols": "workspace:*",
@@ -231,7 +231,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.10.70",
+      "version": "1.10.71",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -325,7 +325,7 @@
     },
     "packages/aggregator": {
       "name": "@asm/aggregator",
-      "version": "1.0.21",
+      "version": "1.0.22",
       "dependencies": {
         "@asm/db": "workspace:*",
         "ky": "^2.3.0",
@@ -334,6 +334,7 @@
       },
       "devDependencies": {
         "@asm/config": "workspace:*",
+        "@types/bun": "^1.4.5",
         "typescript": "^7.0.2",
       },
     },
@@ -493,7 +494,7 @@
     },
     "packages/protocols": {
       "name": "@asm/protocols",
-      "version": "0.2.12",
+      "version": "0.2.13",
       "dependencies": {
         "@atproto/lex": "0.3.14",
         "@atproto/syntax": "^0.8.0",
