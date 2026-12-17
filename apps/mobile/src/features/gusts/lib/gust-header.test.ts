@@ -6,6 +6,28 @@ import {
   gustFeedIndicator,
 } from "@asm/ui/lib/gust-header";
 
+import {
+  advanceGustNavigation,
+  initialGustNavigation,
+} from "./gust-navigation";
+
+test("the first Gust shows tabs alone until a backward swipe reveals the dock", () => {
+  let state = initialGustNavigation;
+  for (const offset of [0, -5, 1, 4]) {
+    state = advanceGustNavigation(offset, state);
+    expect(state.visible).toBe(true);
+    expect(state.dockVisible).toBe(false);
+  }
+  state = advanceGustNavigation(800, state);
+  expect(state.visible).toBe(false);
+  expect(advanceGustNavigation(798, state).dockVisible).toBe(false);
+  state = advanceGustNavigation(780, state);
+  expect(state.dockVisible).toBe(true);
+  state = advanceGustNavigation(0, state);
+  expect(state.dockVisible).toBe(true);
+  expect(advanceGustNavigation(25, state).dockVisible).toBe(false);
+});
+
 describe("Gust feed indicator geometry", () => {
   test("centers the narrow discovery and wider Following bars under their labels", () => {
     expect(gustFeedIndicator({ width: 80, x: 0 }, false)).toEqual({
