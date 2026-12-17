@@ -1,10 +1,29 @@
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { mixFeedItems } from "@asm/protocols/discovery";
+import { mixFeedItems, reconcileFeedOrder } from "@asm/protocols/discovery";
 import type { FeedSource, MixedFeedItem } from "@asm/protocols/discovery";
 
 import type { FeedRow } from "./feed-rows";
 
 export type TimelineRow = MixedFeedItem<FeedRow>;
+
+// Latest is already sorted by thread in mixedFeedRows. Anchoring the first
+// source to finish would append newer posts from the other source at the end.
+export function orderedTimelineRows(
+  chronologicalHead: boolean,
+  previous: TimelineRow[],
+  incoming: TimelineRow[],
+  orders: string[][],
+  ranked: boolean
+) {
+  return chronologicalHead
+    ? incoming
+    : reconcileFeedOrder(
+        previous,
+        incoming,
+        orders,
+        ranked ? (row) => row.kind : undefined
+      );
+}
 
 export function nativePostForRow(row: TimelineRow | undefined) {
   return row?.kind === "asm" ? row.value.post : undefined;

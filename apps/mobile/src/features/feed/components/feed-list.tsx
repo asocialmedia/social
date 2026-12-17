@@ -1,7 +1,6 @@
 import {
   activeNetworkInterests,
   feedRenderPolicy,
-  reconcileFeedOrder,
   discoveryMode,
   feedAvailability,
   filterExternalRecommendations,
@@ -83,6 +82,7 @@ import { hasVideoAttachment } from "../lib/media-kind";
 import {
   areTimelineRowsIdentical,
   mixedFeedRows,
+  orderedTimelineRows,
   nativePostForRow,
   stableTimelineRows,
 } from "../lib/mixed-feed-rows";
@@ -377,11 +377,13 @@ export const FeedList = memo(
         listRef.current?.scrollToOffset({ animated: false, offset: 0 });
       }
     }, [source]);
-    const scrollOffset = useSharedValue(
-      // Same key the scroll handlers write (memoryKey below); the old read
-      // added scope and locale, so the seed never hit.
-      scrollMemory.get(`home:${variant}:${userId ?? "guest"}`) ?? 0
+    const memoryKey = `home:${variant}:${userId ?? "guest"}`;
+    const scrollOffset = useSharedValue(scrollMemory.get(memoryKey) ?? 0);
+    const [atHead, setAtHead] = useState(
+      () => (scrollMemory.get(memoryKey) ?? 0) < 16
     );
+    const chronologicalHead =
+      variant === "latest" && source === "all" && atHead;
     const scrollActive = useSharedValue(false);
     const userScrolling = useSharedValue(false);
     const scrollVisibility = useSharedValue({ baseline: 0, hidden: false });
@@ -516,8 +518,6 @@ export const FeedList = memo(
       setMoreTarget(null);
     }, []);
 
-    // Restore this tab's scroll position when it (re)mounts with content.
-    const memoryKey = `home:${variant}:${userId ?? "guest"}`;
     // A tab the reader was just sent to (their own post landing at the head of
     // Latest) must land at the top, not at the offset they left it at. The
     // request is one-shot and claimed here, so the memory restore below is
@@ -871,8 +871,14 @@ export const FeedList = memo(
             scheduleOnRN(saveOffset, offset);
           }
           if (offset >= 16 && previous < 16) {
+            if (variant === "latest") {
+              scheduleOnRN(setAtHead, false);
+            }
             scheduleOnRN(admitFeedHead);
           } else if (offset < 16 && previous >= 16) {
+            if (variant === "latest") {
+              scheduleOnRN(setAtHead, true);
+            }
             scheduleOnRN(acknowledgeFeedHead);
           }
           // Ordinary scrolling stays on the UI thread. The custom refresh
@@ -957,7 +963,8 @@ export const FeedList = memo(
     const stableRows = rowState.scope === rowScope ? rowState.rows : [];
     const stabilizedRows = useMemo(() => {
       const previous = rowState.scope === rowScope ? rowState.rows : [];
-      const orderedRows = reconcileFeedOrder(
+      const orderedRows = orderedTimelineRows(
+        chronologicalHead,
         previous,
         freshRows,
         [
@@ -965,11 +972,18 @@ export const FeedList = memo(
           externalPosts.map((post) => `bluesky:${post.id}`),
         ],
         source === "all" && variant !== "latest" && variant !== "following"
-          ? (item) => item.kind
-          : undefined
       );
       return stableTimelineRows(previous, orderedRows);
-    }, [rowState, rowScope, freshRows, posts, externalPosts, source, variant]);
+    }, [
+      chronologicalHead,
+      rowState,
+      rowScope,
+      freshRows,
+      posts,
+      externalPosts,
+      source,
+      variant,
+    ]);
     if (
       rowState.scope !== rowScope ||
       !areTimelineRowsIdentical(stabilizedRows, stableRows)
@@ -1417,6 +1431,7 @@ export const FeedList = memo(
       // cannot re-anchor and cancel the jump.
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
+          setAtHead(true);
           scrollOffset.set(0);
           headerScrollOffset?.set(0);
           scrollVisibility.set({ baseline: 0, hidden: false });
@@ -1445,8 +1460,9 @@ export const FeedList = memo(
                   paddingBottom: HEADER_BAR_HEIGHT + bottomInset,
                 }}
                 data={rows}
-                // FlashList maintains visible content by default, so head
-                // merges and view-count reconciles do not shift the reader.
+                // Anchor the reader below the head. At the top a late source
+                // must be able to take the first slot without scrolling past it.
+                maintainVisibleContentPosition={{ disabled: chronologicalHead }}
                 drawDistance={HOME_FEED_DRAW_DISTANCE}
                 keyExtractor={feedRowKey}
                 getItemType={feedRowType}

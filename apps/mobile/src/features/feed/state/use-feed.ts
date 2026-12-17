@@ -167,7 +167,12 @@ export function useFeedTab({
           }
           const apiBase = getApiBaseUrl();
           const cookie = await authClient.getCookie();
-          const options = { apiBase, cookie, network: network.request };
+          const options = {
+            apiBase,
+            cookie,
+            network: network.request,
+            refreshHead: true,
+          };
           const known = new Set(
             flattenUniquePosts(feedCache.get(key).pages).map((post) => post.id)
           );
@@ -257,7 +262,12 @@ export function useFeedTab({
       try {
         const apiBase = getApiBaseUrl();
         const cookie = await authClient.getCookie();
-        const options = { apiBase, cookie, network: network.request };
+        const options = {
+          apiBase,
+          cookie,
+          network: network.request,
+          refreshHead: manual,
+        };
         let expired = false;
         const page = await fetchFeedPage(variant, headCursor, options).catch(
           async (cursorError: unknown) => {

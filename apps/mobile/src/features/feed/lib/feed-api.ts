@@ -16,6 +16,7 @@ import type { WavePeaks } from "./waveform";
 
 export interface ApiCallOptions {
   network?: NetworkRequestContext;
+  refreshHead?: boolean;
   apiBase: string;
   baseFetch?: typeof fetch;
   cookie?: string;
@@ -126,9 +127,12 @@ async function fetchSinglePage(
   options: ApiCallOptions
 ): Promise<PostsPage> {
   const endpoint = FEED_ENDPOINTS[variant];
-  const path = cursor
-    ? `${endpoint}?cursor=${encodeURIComponent(cursor)}`
-    : endpoint;
+  let path = endpoint;
+  if (cursor) {
+    path = `${endpoint}?cursor=${encodeURIComponent(cursor)}`;
+  } else if (variant === "latest" && options.network && options.refreshHead) {
+    path = `${endpoint}?refresh=1`;
+  }
   const response = await callFeedApi(path, options);
   if (!response.ok) {
     throw new FeedApiError(
@@ -144,7 +148,10 @@ export async function fetchFeedHead(
   variant: FeedVariant,
   options: ApiCallOptions
 ): Promise<FeedPost[]> {
-  const page = await fetchFeedPage(variant, null, options);
+  const page = await fetchFeedPage(variant, null, {
+    ...options,
+    refreshHead: true,
+  });
   return page.posts;
 }
 
@@ -169,7 +176,7 @@ export async function fetchFeedHeadId(
 ): Promise<string | null> {
   const endpoint = FEED_ENDPOINTS[variant];
   const path = feedHeadIdIsChangeSignal(variant)
-    ? `${endpoint}?take=1`
+    ? `${endpoint}?take=1${options.network ? "&refresh=1" : ""}`
     : endpoint;
   const response = await callFeedApi(path, options);
   if (!response.ok) {

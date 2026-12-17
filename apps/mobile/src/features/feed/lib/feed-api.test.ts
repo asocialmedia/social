@@ -216,8 +216,29 @@ test("a filtered latest head probes through its cursor without losing scope", as
   });
   expect(id).toBe("arrival");
   expect(calls).toHaveLength(2);
+  expect(new URL(calls[0] ?? "").searchParams.get("refresh")).toBe("1");
   const next = new URL(calls[1] ?? "");
+  expect(next.searchParams.has("refresh")).toBe(false);
   expect(next.searchParams.get("cursor")).toBe("hidden+row");
   expect(next.searchParams.get("locale")).toBe("hi-IN");
   expect(next.searchParams.get("network")).toBe("reader");
+});
+
+test("only explicit Latest head reads bypass the network head cache", async () => {
+  const { calls, baseFetch } = recordingFetch({ posts: [] });
+  const options = {
+    ...OPTIONS,
+    baseFetch,
+    network: { locale: "en", profile: "default", scope: "guest" },
+  };
+  await fetchFeedPage("latest", null, options);
+  await fetchFeedHead("latest", options);
+  await fetchFeedPage("latest", null, { ...options, refreshHead: true });
+  await fetchFeedPage("latest", "next", { ...options, refreshHead: true });
+  expect(calls.map((url) => new URL(url).searchParams.get("refresh"))).toEqual([
+    null,
+    "1",
+    "1",
+    null,
+  ]);
 });
