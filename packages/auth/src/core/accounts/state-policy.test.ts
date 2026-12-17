@@ -23,6 +23,7 @@ mock.module("@asm/db", () => ({
     value.replaceAll(/[\\%_]/g, "\\$&"),
   fromPrismaDateTime: (value: Date) => value,
   isReservedUsername: () => false,
+  isDeletionReservedUsername: () => false,
   lockActiveAccount: () => Promise.resolve(true),
   prisma: {
     orm: { public: {} },
