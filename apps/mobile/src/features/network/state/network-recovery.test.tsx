@@ -368,3 +368,120 @@ test("long result labels survive a cold history read without dropping other rece
     await act(() => root.unmount());
   }
 });
+
+test("Home isolates ASM pages and keeps off-topic Latest rows while enforcing safety", async () => {
+  const previous = network.settings.preferences;
+  network.settings.preferences = {
+    ...previous,
+    showExplicitContent: false,
+    profiles: previous.profiles.map((profile) => ({
+      ...profile,
+      interests: ["astronomy"],
+    })),
+  };
+  network.ready = true;
+  const fetchFeed = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (url: Parameters<typeof fetch>[0]) => {
+        const source = new URL(String(url)).searchParams.get("source");
+        return Promise.resolve(
+          Response.json({
+            nextCursor: null,
+            posts: [
+              { ...post(String(source)), content: "gardening" },
+              {
+                ...post("hidden"),
+                explicitContent: true,
+                content: "gardening",
+              },
+            ],
+          })
+        );
+      },
+      { preconnect: fetch.preconnect }
+    )
+  );
+  let rows: string[] = [];
+  function Probe({
+    source,
+    variant,
+  }: {
+    source: "all" | "asm";
+    variant: "personalized" | "latest";
+  }) {
+    const feed = useFeedTab({
+      enabled: true,
+      source,
+      userId: "scope-viewer",
+      variant,
+    });
+    useEffect(() => {
+      rows = feed.posts.map((item) => item.id);
+    }, [feed.posts]);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe source="all" variant="personalized" />));
+    expect(rows).toEqual([]);
+    await act(() => root.render(<Probe source="asm" variant="personalized" />));
+    expect(rows).toEqual(["asm"]);
+    await act(() => root.render(<Probe source="all" variant="personalized" />));
+    expect(rows).toEqual([]);
+    await act(() => root.render(<Probe source="all" variant="latest" />));
+    expect(rows).toEqual(["all"]);
+    expect(
+      feedCache.get("personalized:scope-viewer:test:en").pages[0]?.[0]?.id
+    ).toBe("all");
+  } finally {
+    await act(() => root.unmount());
+    network.ready = false;
+    network.settings.preferences = previous;
+    fetchFeed.mockRestore();
+    feedCache.clear();
+  }
+});
+
+for (const cursor of [null, "existing-tail"]) {
+  test(`empty foreground recovery clears the error and keeps a continuation from ${cursor ?? "a new page"}`, async () => {
+    const userId = "recovering";
+    const key = `personalized:${userId}:test:en`;
+    let page = 0;
+    const fetchFeed = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        () =>
+          Promise.resolve(
+            Response.json({ nextCursor: `tail-${(page += 1)}`, posts: [] })
+          ),
+        { preconnect: fetch.preconnect }
+      )
+    );
+    feedCache.applyPage(key, [], cursor, {}, false);
+    feedCache.patch(key, { status: "error", error: "offline" });
+    network.ready = true;
+    function Probe() {
+      useFeedTab({
+        enabled: true,
+        userId,
+        variant: "personalized",
+      });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(() => root.render(<Probe />));
+      await act(async () => {
+        await Bun.sleep(15);
+      });
+      expect(feedCache.get(key)).toMatchObject({
+        status: "success",
+        error: null,
+        cursor: cursor ?? "tail-3",
+      });
+    } finally {
+      await act(() => root.unmount());
+      fetchFeed.mockRestore();
+      feedCache.clear();
+    }
+  });
+}

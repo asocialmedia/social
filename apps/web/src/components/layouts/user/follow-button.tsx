@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import type React from "react";
 import { useCallback } from "react";
 
+import { useSession } from "@/app/(main)/session-provider";
 import { ErrorBoundary } from "@/components/misc/error-boundary";
 
 const ClientFollowButton = dynamic(
@@ -30,10 +31,14 @@ interface FollowButtonProps {
 }
 
 const WrappedClientFollowButton: React.FC<FollowButtonProps> = (props) => {
+  const { user } = useSession();
   const handleBoundaryReset = useCallback(() => {
     debugLog.component("Follow button error boundary reset:", props.userId);
   }, [props.userId]);
 
+  if (!user) {
+    return null;
+  }
   return (
     <ErrorBoundary onReset={handleBoundaryReset}>
       <ClientFollowButton {...props} />

@@ -60,6 +60,9 @@ import { LOGIN_BUTTON_SHADOWS, useAppTheme } from "@/theme";
 import { subscribeEddieCreated } from "../lib/eddie-events";
 import {
   AVATAR_CENTER,
+  COMMENT_INSET,
+  COMMENT_TOP,
+  COMMENT_AVATAR_SIZE,
   computeEddieRailGeometry,
   RAIL_LEFT,
   RAIL_STROKE,
@@ -155,7 +158,12 @@ export function EddieRail({
         pointerEvents="none"
         style={[
           styles.railTail,
-          { backgroundColor: color, top: geometry.tailTop },
+          {
+            backgroundColor: color,
+            top: geometry.tailTop,
+            left: geometry.tailLeft,
+            width: geometry.tailWidth,
+          },
         ]}
       />
     </>
@@ -331,7 +339,11 @@ export function EddieRow({
           // pass has to stay on the wrapper rather than moving inside it.
           onLayout={handleAvatarLayout}
         >
-          <UserAvatar radius={12} size={40} url={commentUser?.avatarUrl} />
+          <UserAvatar
+            radius={12}
+            size={COMMENT_AVATAR_SIZE}
+            url={commentUser?.avatarUrl}
+          />
         </Pressable>
         <View style={styles.commentBody}>
           <View style={styles.commentHeadRow}>
@@ -415,7 +427,7 @@ export function EddieRow({
 
       {replying && !isDeleted ? (
         <View style={styles.replyComposer}>
-          <EddieRail avatarCenter={rail.avatarCenter} isLast={!hasChildren} />
+          <EddieRail avatarCenter={AVATAR_CENTER} isLast={!hasChildren} />
           <EddieComposer
             autoFocus
             inline
@@ -911,9 +923,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 10,
     paddingBottom: 6,
-    paddingLeft: 16,
-    paddingRight: 16,
-    paddingTop: 10,
+    paddingHorizontal: COMMENT_INSET,
+    paddingTop: COMMENT_TOP,
     position: "relative",
   },
   commentActions: {
@@ -1027,7 +1038,7 @@ const styles = StyleSheet.create({
     textDecorationLine: "underline",
   },
   // The turn. Positioned so the arc's start sits on the vertical run's axis and
-  // its end lands on the avatar's centre line at REPLY_INDENT: the box's top is
+  // its end meets the reply avatar at its left edge. The box starts
   // one radius above AVATAR_CENTER (where the run hands off) and its left is
   // the rail's own left edge, so all three parts share one origin.
   railCurve: {
@@ -1039,9 +1050,7 @@ const styles = StyleSheet.create({
   // the measured avatar, so it is not set here.
   railTail: {
     height: RAIL_STROKE,
-    left: REPLY_INDENT - RAIL_STROKE,
     position: "absolute",
-    width: RAIL_STROKE * 2,
   },
   railVertical: {
     left: RAIL_LEFT,
@@ -1057,7 +1066,9 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   replyComposer: {
-    paddingLeft: REPLY_INDENT,
+    paddingLeft: REPLY_INDENT + COMMENT_INSET,
+    paddingRight: COMMENT_INSET,
+    paddingTop: COMMENT_TOP,
     position: "relative",
   },
   replyText: {

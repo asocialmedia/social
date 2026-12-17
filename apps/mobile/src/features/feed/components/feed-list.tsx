@@ -1,14 +1,11 @@
 import {
   activeNetworkInterests,
   feedRenderPolicy,
-  reconcileFeedOrder,
   discoveryMode,
   feedAvailability,
   filterExternalRecommendations,
   externalNetworkPostAllowed,
   externalNetworkPostRecommended,
-  networkPostAllowed,
-  networkPostRecommended,
   sendFeedMixReport,
 } from "@asm/protocols/discovery";
 // One tab's feed list: thread-grouped post cards in a FlatList with
@@ -21,14 +18,7 @@ import { Image } from "expo-image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
-import {
-  Animated,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import {
   createAnimatedComponent,
@@ -61,7 +51,11 @@ import { useAppTheme } from "@/theme";
 
 import { getExternalPostView } from "../lib/external-post-view";
 import type { FeedVariant } from "../lib/feed-api";
-import { feedPrefetchUrls } from "../lib/feed-prefetch";
+import {
+  feedPrefetchStart,
+  feedPrefetchUrls,
+  newPrefetchUrls,
+} from "../lib/feed-prefetch";
 import { incomingFeedRows } from "../lib/feed-rows";
 import {
   FEED_LOAD_MORE_SKELETON_COUNT,
@@ -79,6 +73,7 @@ import { hasVideoAttachment } from "../lib/media-kind";
 import {
   areTimelineRowsIdentical,
   mixedFeedRows,
+  orderedTimelineRows,
   nativePostForRow,
   stableTimelineRows,
 } from "../lib/mixed-feed-rows";
@@ -325,7 +320,10 @@ export const FeedList = memo(
 
     const external = useBlueskyFeed(
       discoveryMode(variant),
-      enabled && includeBluesky && (variant !== "following" || Boolean(userId)),
+      isActive &&
+        enabled &&
+        includeBluesky &&
+        (variant !== "following" || Boolean(userId)),
       userId,
       variant === "following",
       { mixed: source === "all" }
@@ -370,11 +368,13 @@ export const FeedList = memo(
         listRef.current?.scrollToOffset({ animated: false, offset: 0 });
       }
     }, [source]);
-    const scrollOffset = useSharedValue(
-      // Same key the scroll handlers write (memoryKey below); the old read
-      // added scope and locale, so the seed never hit.
-      scrollMemory.get(`home:${variant}:${userId ?? "guest"}`) ?? 0
+    const memoryKey = `home:${variant}:${userId ?? "guest"}`;
+    const scrollOffset = useSharedValue(scrollMemory.get(memoryKey) ?? 0);
+    const [atHead, setAtHead] = useState(
+      () => (scrollMemory.get(memoryKey) ?? 0) < 16
     );
+    const chronologicalHead =
+      variant === "latest" && source === "all" && atHead;
     const scrollActive = useSharedValue(false);
     const userScrolling = useSharedValue(false);
     const scrollVisibility = useSharedValue({ baseline: 0, hidden: false });
@@ -407,39 +407,22 @@ export const FeedList = memo(
       dismissPost,
       fetchNext,
       hasMore,
+      sparseTail,
       newItems,
-      posts: unfilteredPosts,
+      posts,
+      respectInterests,
       refresh,
       showNewPosts,
       status,
       undoDismiss,
-    } = useFeedTab({ active: isActive, enabled, userId, variant });
+    } = useFeedTab({
+      active: isActive && source !== "bluesky",
+      enabled: enabled && source !== "bluesky",
+      source,
+      userId,
+      variant,
+    });
 
-    const posts = useMemo(
-      () =>
-        unfilteredPosts.filter(
-          (post) =>
-            network.ready &&
-            (variant === "following"
-              ? networkPostAllowed(
-                  post,
-                  network.settings.preferences,
-                  network.settings.topicScope
-                )
-              : networkPostRecommended(
-                  post,
-                  network.settings.preferences,
-                  network.settings.topicScope
-                ))
-        ),
-      [
-        unfilteredPosts,
-        network.ready,
-        network.settings.preferences,
-        network.settings.topicScope,
-        variant,
-      ]
-    );
     const impressionPosts = useMemo(
       () => [...posts, ...externalPosts.map(getExternalPostView)],
       [posts, externalPosts]
@@ -503,8 +486,6 @@ export const FeedList = memo(
       setMoreTarget(null);
     }, []);
 
-    // Restore this tab's scroll position when it (re)mounts with content.
-    const memoryKey = `home:${variant}:${userId ?? "guest"}`;
     // A tab the reader was just sent to (their own post landing at the head of
     // Latest) must land at the top, not at the offset they left it at. The
     // request is one-shot and claimed here, so the memory restore below is
@@ -516,6 +497,8 @@ export const FeedList = memo(
         return;
       }
       jumpedToTop.current = true;
+      // oxlint-disable-next-line react/set-state-in-effect -- a one-shot navigation request resets head placement
+      setAtHead(true);
       scrollMemory.delete(memoryKey);
       scrollOffset.set(0);
       headerScrollOffset?.set(0);
@@ -533,6 +516,7 @@ export const FeedList = memo(
         if (!consumeFeedTop(variant) && !consumeFeedTop("home")) {
           return;
         }
+        setAtHead(true);
         scrollMemory.delete(memoryKey);
         scrollOffset.set(0);
         headerScrollOffset?.set(0);
@@ -653,6 +637,9 @@ export const FeedList = memo(
       [userId]
     );
 
+    const prefetchStart = useRef(0);
+    const schedulePrefetch = useRef<(() => void) | null>(null);
+    const previousMedia = useRef<string[]>([]);
     // FlashList tokens carry the same index/item shape orderByIndex needs.
     const handleViewableItemsChanged = useCallback(
       ({
@@ -663,6 +650,14 @@ export const FeedList = memo(
         const ids = new Set<string>();
         let autoplayPostId: string | null = null;
         const ordered = orderByIndex(viewableItems);
+        const lastIndex = ordered.at(-1)?.index;
+        if (typeof lastIndex === "number" && enabledRef.current) {
+          const start = feedPrefetchStart(lastIndex);
+          if (prefetchStart.current !== start) {
+            prefetchStart.current = start;
+            schedulePrefetch.current?.();
+          }
+        }
         for (const item of ordered) {
           const post =
             item.item.kind === "bluesky"
@@ -846,8 +841,14 @@ export const FeedList = memo(
             scheduleOnRN(saveOffset, offset);
           }
           if (offset >= 16 && previous < 16) {
+            if (variant === "latest") {
+              scheduleOnRN(setAtHead, false);
+            }
             scheduleOnRN(admitFeedHead);
           } else if (offset < 16 && previous >= 16) {
+            if (variant === "latest") {
+              scheduleOnRN(setAtHead, true);
+            }
             scheduleOnRN(acknowledgeFeedHead);
           }
           // Ordinary scrolling stays on the UI thread. The custom refresh
@@ -898,24 +899,6 @@ export const FeedList = memo(
         userId,
       ]
     );
-    const prefetchKey = JSON.stringify(
-      feedPrefetchUrls(posts, getApiBaseUrl())
-    );
-    useEffect(() => {
-      if (!enabled || prefetchKey === "[]") {
-        return;
-      }
-      const urls: string[] = JSON.parse(prefetchKey);
-      const timer = setTimeout(() => {
-        // Tiles render with memory-disk, so prefetch into the same tier:
-        // disk-only prefetches used to be evicted before the row mounted.
-        void Promise.allSettled(
-          urls.map((url) => Image.prefetch(url, { cachePolicy: "memory-disk" }))
-        );
-      }, 600);
-      return () => clearTimeout(timer);
-    }, [enabled, prefetchKey]);
-
     // The spacer reserves the composer/editor height; memoized so the list
     // header keeps its identity across scroll renders.
     const listHeader = useMemo(
@@ -948,18 +931,29 @@ export const FeedList = memo(
       rows: TimelineRow[];
     }>({ rows: [], scope: rowScope });
     const stableRows = rowState.scope === rowScope ? rowState.rows : [];
-    const orderedRows = reconcileFeedOrder(
-      stableRows,
+    const stabilizedRows = useMemo(() => {
+      const previous = rowState.scope === rowScope ? rowState.rows : [];
+      const orderedRows = orderedTimelineRows(
+        chronologicalHead,
+        previous,
+        freshRows,
+        [
+          posts.map((post) => `asm:${post.id}`),
+          externalPosts.map((post) => `bluesky:${post.id}`),
+        ],
+        source === "all" && variant !== "latest" && variant !== "following"
+      );
+      return stableTimelineRows(previous, orderedRows);
+    }, [
+      chronologicalHead,
+      rowState,
+      rowScope,
       freshRows,
-      [
-        posts.map((post) => `asm:${post.id}`),
-        externalPosts.map((post) => `bluesky:${post.id}`),
-      ],
-      source === "all" && variant !== "latest" && variant !== "following"
-        ? (item) => item.kind
-        : undefined
-    );
-    const stabilizedRows = stableTimelineRows(stableRows, orderedRows);
+      posts,
+      externalPosts,
+      source,
+      variant,
+    ]);
     if (
       rowState.scope !== rowScope ||
       !areTimelineRowsIdentical(stabilizedRows, stableRows)
@@ -967,6 +961,37 @@ export const FeedList = memo(
       setRowState({ rows: stabilizedRows, scope: rowScope });
     }
     const rows = stableRows;
+    // Scrolling updates the next window without re-rendering the entire feed.
+    useEffect(() => {
+      if (!isActive || !enabled || source === "bluesky") {
+        previousMedia.current = [];
+        return;
+      }
+      let timer: ReturnType<typeof setTimeout>;
+      const schedule = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const start = prefetchStart.current;
+          const ahead = rows
+            .slice(start, start + 20)
+            .flatMap((row) => (row.kind === "asm" ? [row.value.post] : []));
+          const current = feedPrefetchUrls(ahead, getApiBaseUrl());
+          const urls = newPrefetchUrls(previousMedia.current, current);
+          previousMedia.current = current;
+          if (urls.length) {
+            Image.prefetch(urls, { cachePolicy: "memory-disk" }).catch(
+              () => false
+            );
+          }
+        }, 200);
+      };
+      schedulePrefetch.current = schedule;
+      schedule();
+      return () => {
+        clearTimeout(timer);
+        schedulePrefetch.current = null;
+      };
+    }, [isActive, enabled, source, rows]);
     const waitingForBluesky =
       source === "all" && !rows.length && Boolean(external.sourceStatus);
     const externalPending =
@@ -1194,6 +1219,9 @@ export const FeedList = memo(
       if (manualContinuation) {
         return <LoadMoreButton onPress={retryFailedSources} />;
       }
+      if (sparseTail && source !== "bluesky") {
+        return <LoadMoreButton onPress={fetchNext} />;
+      }
       if (sourceDeferred) {
         return (
           <Text
@@ -1221,6 +1249,8 @@ export const FeedList = memo(
       return null;
     }, [
       feedComplete,
+      fetchNext,
+      sparseTail,
       manualContinuation,
       retryFailedSources,
       showLoader,
@@ -1310,7 +1340,7 @@ export const FeedList = memo(
       // Web's home feed swaps to an interest-profile message whenever the
       // reader's network settings narrow the ranked feeds.
       const interestScoped =
-        variant !== "following" &&
+        respectInterests &&
         activeNetworkInterests(network.settings.preferences).length > 0;
       const title = interestScoped
         ? "No Fleets match this profile yet."
@@ -1371,6 +1401,7 @@ export const FeedList = memo(
       // cannot re-anchor and cancel the jump.
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
+          setAtHead(true);
           scrollOffset.set(0);
           headerScrollOffset?.set(0);
           scrollVisibility.set({ baseline: 0, hidden: false });
@@ -1387,62 +1418,57 @@ export const FeedList = memo(
       <FeedMediaScope.Provider value={memoryKey}>
         <GestureDetector gesture={pull.gesture}>
           <View style={styles.listWrap}>
-            <Animated.View
-              style={[
-                styles.listShift,
-                { transform: [{ translateY: pull.pullShift }] },
-              ]}
-            >
-              <AnimatedFeedList
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{
-                  paddingBottom: HEADER_BAR_HEIGHT + bottomInset,
-                }}
-                data={rows}
-                // FlashList maintains visible content by default, so head
-                // merges and view-count reconciles do not shift the reader.
-                drawDistance={HOME_FEED_DRAW_DISTANCE}
-                keyExtractor={feedRowKey}
-                getItemType={feedRowType}
-                onEndReached={() => {
-                  // A failed source waits for the reader's retry instead of
-                  // re-firing on every end-reached, like web's manual gate.
-                  if (
-                    !feedRenderPolicy({
-                      active: isActive,
-                      initialLoading: sourcesPending && !rows.length,
-                      offset: scrollOffset.get(),
-                      paging: status === "loading-more" || external.loadingMore,
-                      pendingHeadCount: 0,
-                      refreshing,
-                    }).loadTail
-                  ) {
-                    return;
-                  }
-                  if (source !== "bluesky" && status !== "error") {
-                    fetchNext();
-                  }
-                  if (source !== "asm" && external.status !== "error") {
-                    void external.fetchNext();
-                  }
-                }}
-                // Web's infinite-scroll container prefetches about 1600px
-                // ahead; two screens keeps a fast fling off the spinner.
-                onEndReachedThreshold={FEED_PREFETCH_SCREENS}
-                onScroll={handleScroll}
-                onViewableItemsChanged={handleViewableItemsChanged}
-                ref={listRef}
-                renderItem={renderRow}
-                renderScrollComponent={renderScrollComponent}
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-                viewabilityConfig={STABLE_VIEWABILITY}
-                ListFooterComponent={footer ?? undefined}
-                // The spacer and editor move together; preserving the visible
-                // spacer prevents typing from scrolling the editor out of view.
-                ListHeaderComponent={header ?? undefined}
-              />
-            </Animated.View>
+            {/* Keep the feed fixed while the refresh chip animates above it. */}
+            <AnimatedFeedList
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{
+                paddingBottom: HEADER_BAR_HEIGHT + bottomInset,
+              }}
+              data={rows}
+              // Anchor the reader below the head. At the top a late source
+              // must be able to take the first slot without scrolling past it.
+              maintainVisibleContentPosition={{ disabled: chronologicalHead }}
+              drawDistance={HOME_FEED_DRAW_DISTANCE}
+              keyExtractor={feedRowKey}
+              getItemType={feedRowType}
+              onEndReached={() => {
+                // A failed source waits for the reader's retry instead of
+                // re-firing on every end-reached, like web's manual gate.
+                if (
+                  !feedRenderPolicy({
+                    active: isActive,
+                    initialLoading: sourcesPending && !rows.length,
+                    offset: scrollOffset.get(),
+                    paging: status === "loading-more" || external.loadingMore,
+                    pendingHeadCount: 0,
+                    refreshing,
+                  }).loadTail
+                ) {
+                  return;
+                }
+                if (source !== "bluesky" && !sparseTail && status !== "error") {
+                  fetchNext();
+                }
+                if (source !== "asm" && external.status !== "error") {
+                  void external.fetchNext();
+                }
+              }}
+              // Web's infinite-scroll container prefetches about 1600px
+              // ahead; two screens keeps a fast fling off the spinner.
+              onEndReachedThreshold={FEED_PREFETCH_SCREENS}
+              onScroll={handleScroll}
+              onViewableItemsChanged={handleViewableItemsChanged}
+              ref={listRef}
+              renderItem={renderRow}
+              renderScrollComponent={renderScrollComponent}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+              viewabilityConfig={STABLE_VIEWABILITY}
+              ListFooterComponent={footer ?? undefined}
+              // The spacer and editor move together; preserving the visible
+              // spacer prevents typing from scrolling the editor out of view.
+              ListHeaderComponent={header ?? undefined}
+            />
             {pull.loader}
             {!splitPills && nativeNewCount + externalNewCount > 0 ? (
               <NewContentPill
@@ -1542,9 +1568,6 @@ const styles = StyleSheet.create({
   },
   group: {
     borderBottomWidth: 1,
-  },
-  listShift: {
-    flex: 1,
   },
   listWrap: {
     flex: 1,

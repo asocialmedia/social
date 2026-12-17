@@ -225,8 +225,7 @@ export class FeedCache {
     const next = {
       ...current,
       ...partial,
-      fetchedAt:
-        partial.fetchedAt ?? (partial.pages ? this.now() : current.fetchedAt),
+      fetchedAt: partial.fetchedAt ?? current.fetchedAt,
     };
     this.tabs.set(key, next);
     this.residentAt.set(key, this.now());
@@ -243,11 +242,18 @@ export class FeedCache {
   applyPage(
     key: string,
     posts: FeedPost[],
-    cursor: string | null,
+    nextCursor: string | null,
     filter: FeedFilter,
     append: boolean
   ): TabFeed {
     const current = this.get(key);
+    const cursor =
+      append &&
+      nextCursor &&
+      (current.cursor === nextCursor ||
+        current.pageCursors?.includes(nextCursor))
+        ? null
+        : nextCursor;
     const clean = filterFeedPosts(normalizePostsData(posts), filter);
     const pages = append ? [...current.pages, clean] : [clean];
     const pageCursors = append
@@ -256,6 +262,7 @@ export class FeedCache {
     return this.patch(key, {
       cursor,
       error: null,
+      fetchedAt: append ? current.fetchedAt : this.now(),
       hasMore: cursor !== null,
       pageCursors,
       pages,

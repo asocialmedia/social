@@ -75,5 +75,18 @@ test("follow controls hide ASM self posts and linked Bluesky self posts", async 
       viewerId: "me",
     })
   ).toBe(true);
-  expect(canFollowPostAuthor({ authorId: "other" })).toBe(true);
+  expect(canFollowPostAuthor({ authorId: "other", viewerId: "me" })).toBe(true);
+});
+
+test("guest readers never see native or Bluesky follow controls", async () => {
+  const { canFollowPostAuthor } = await import("./feed-coordinator");
+  expect(canFollowPostAuthor({ authorId: "other" })).toBe(false);
+  expect(
+    canFollowPostAuthor({
+      authorId: "did:other",
+      externalDid: "did:other",
+      viewerId: null,
+      connectionKnown: true,
+    })
+  ).toBe(false);
 });

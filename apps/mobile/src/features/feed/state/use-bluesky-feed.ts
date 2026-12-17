@@ -99,9 +99,10 @@ export function useBlueskyFeed(
         await store.recover();
         await store.probe();
       },
+      network.locale,
       following ? undefined : mode
     );
-  }, [active, mode, store, viewer, following]);
+  }, [active, mode, store, viewer, following, network.locale]);
   useEffect(() => {
     if (active && revision > 0) {
       void store.refresh();

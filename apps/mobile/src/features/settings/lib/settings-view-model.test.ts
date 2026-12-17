@@ -165,3 +165,9 @@ test("native Reddit-only settings offer a real recovery email and provider linki
   expect(facts.emailVerified).toBe(false);
   expect(facts.canLinkProviders).toBe(true);
 });
+
+test("account callbacks land on Account unless a valid tab was requested", () => {
+  expect(resolveSettingsTab(undefined, true)).toBe("account");
+  expect(resolveSettingsTab("unknown", true)).toBe("account");
+  expect(resolveSettingsTab("privacy", true)).toBe("privacy");
+});

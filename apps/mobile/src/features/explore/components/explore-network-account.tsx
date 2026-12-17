@@ -77,13 +77,7 @@ export const ExploreNetworkAccount = memo(
         >
           {account.reason}
         </Text>
-        <SuggestedFollowButton
-          account={account}
-          blue={false}
-          onAuthRedirect={() => {
-            // The pill pushes /login itself; Explore has nothing to close.
-          }}
-        />
+        <SuggestedFollowButton account={account} blue={false} />
       </View>
     );
   }

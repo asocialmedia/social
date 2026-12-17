@@ -3,6 +3,7 @@ import {
   networkPostAllowed,
   networkPostRecommended,
 } from "@asm/protocols/discovery";
+import type { FeedSource } from "@asm/protocols/discovery";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // Per-tab feed data hook: infinite cursor pages, pull-refresh, the
 // new-content head probe, and session dismissals with undo. Mirrors web's
@@ -62,6 +63,7 @@ export type FeedStatus =
 interface UseFeedTabOptions {
   active?: boolean;
   enabled: boolean;
+  source?: FeedSource;
   userId: string | undefined;
   variant: FeedVariant;
 }
@@ -69,6 +71,7 @@ interface UseFeedTabOptions {
 export function useFeedTab({
   active: activeOverride,
   enabled: requestedEnabled,
+  source = "all",
   userId,
   variant,
 }: UseFeedTabOptions): {
@@ -78,8 +81,10 @@ export function useFeedTab({
   error: string | null;
   fetchNext: () => void;
   hasMore: boolean;
+  sparseTail: boolean;
   newItems: FeedPost[];
   posts: FeedPost[];
+  respectInterests: boolean;
   refresh: () => void;
   showNewPosts: () => void;
   status: FeedStatus;
@@ -88,7 +93,28 @@ export function useFeedTab({
   const network = useNetworkSettings();
   const enabled = requestedEnabled && network.ready;
   const active = (activeOverride ?? enabled) && network.ready;
-  const cacheKey = `${variant}:${userId ?? "guest"}:${network.scope}:${network.locale}`;
+  const request = useMemo(
+    () =>
+      variant === "following" || source === "bluesky"
+        ? network.request
+        : { ...network.request, source },
+    [network.request, source, variant]
+  );
+  const respectInterests =
+    variant !== "following" && variant !== "latest" && source !== "asm";
+  const policy = respectInterests ? networkPostRecommended : networkPostAllowed;
+  const visible = useCallback(
+    (post: FeedPost) =>
+      network.ready &&
+      policy(post, network.settings.preferences, network.settings.topicScope),
+    [
+      network.ready,
+      network.settings.preferences,
+      network.settings.topicScope,
+      policy,
+    ]
+  );
+  const cacheKey = `${variant}:${userId ?? "guest"}:${network.scope}:${network.locale}${source === "asm" && variant !== "following" ? ":asm" : ""}`;
   const [, setTick] = useState(0);
   const [dismissedIds, setDismissedIds] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -101,7 +127,7 @@ export function useFeedTab({
   // The in-flight cache key: a session upgrade mid-fetch (guest key to user
   // key) must not swallow the second fetch, so the guard is per key rather
   // than a single boolean.
-  const inflightKey = useRef<string | null>(null);
+  const inflightKeys = useRef(new Set<string>());
   // The key that currently owns this hook: a stale replace that settles
   // after disable or a guest-to-user re-key must not start a probe for an
   // inactive key (it would stop the live probe and leak wrong-feed items
@@ -149,7 +175,7 @@ export function useFeedTab({
   }, []);
 
   const startProbe = useCallback(
-    (key: string) => {
+    (key: string, probeImmediately = true) => {
       if (pollerRef.current && probeKey.current === key) {
         return;
       }
@@ -166,7 +192,12 @@ export function useFeedTab({
           }
           const apiBase = getApiBaseUrl();
           const cookie = await authClient.getCookie();
-          const options = { apiBase, cookie, network: network.request };
+          const options = {
+            apiBase,
+            cookie,
+            network: request,
+            refreshHead: true,
+          };
           const known = new Set(
             flattenUniquePosts(feedCache.get(key).pages).map((post) => post.id)
           );
@@ -178,7 +209,22 @@ export function useFeedTab({
               activeKeyRef.current === key &&
               feedCache.get(key) === current
             ) {
-              feedCache.applyPage(key, page.posts, page.nextCursor, {}, false);
+              if (!page.posts.length && current.cursor) {
+                feedCache.patch(key, {
+                  error: null,
+                  fetchedAt: Date.now(),
+                  stale: false,
+                  status: "success",
+                });
+              } else {
+                feedCache.applyPage(
+                  key,
+                  page.posts,
+                  page.nextCursor,
+                  {},
+                  false
+                );
+              }
             }
             return;
           }
@@ -223,10 +269,14 @@ export function useFeedTab({
         }
       };
       probeKey.current = key;
-      pollerRef.current = { stop: subscribeFeedReads(userId, "asm", probe) };
-      void probe();
+      pollerRef.current = {
+        stop: subscribeFeedReads(userId, "asm", probe, request.locale),
+      };
+      if (probeImmediately) {
+        void probe();
+      }
     },
-    [stopProbe, userId, variant, network.request]
+    [stopProbe, userId, variant, request]
   );
 
   const runFetch = useCallback(
@@ -235,10 +285,10 @@ export function useFeedTab({
       headCursor: string | null,
       manual = false
     ) => {
-      if (inflightKey.current === cacheKey) {
+      if (inflightKeys.current.has(cacheKey)) {
         return;
       }
-      inflightKey.current = cacheKey;
+      inflightKeys.current.add(cacheKey);
       const opening = feedFetchStatus(
         mode,
         feedCache.get(cacheKey).pages.length > 0,
@@ -251,7 +301,12 @@ export function useFeedTab({
       try {
         const apiBase = getApiBaseUrl();
         const cookie = await authClient.getCookie();
-        const options = { apiBase, cookie, network: network.request };
+        const options = {
+          apiBase,
+          cookie,
+          network: request,
+          refreshHead: manual,
+        };
         let expired = false;
         const page = await fetchFeedPage(variant, headCursor, options).catch(
           async (cursorError: unknown) => {
@@ -267,7 +322,12 @@ export function useFeedTab({
           }
         );
         const current = feedCache.get(cacheKey);
-        if (mode === "replace" && !manual && current.pages.length > 0) {
+        if (
+          mode === "replace" &&
+          !manual &&
+          current.pages.some((rows) => rows.length > 0) &&
+          current.pageCursors?.length
+        ) {
           feedCache.patch(cacheKey, {
             error: null,
             fetchedAt: Date.now(),
@@ -291,16 +351,14 @@ export function useFeedTab({
         // the first page on cold start). Only when this replace still owns
         // the active key; a stale guest fetch settling after a re-key must
         // not hijack the live probe.
-        if (active && mode === "replace" && activeKeyRef.current === cacheKey) {
+        if (mode === "replace" && activeKeyRef.current === cacheKey) {
           setNewItems([]);
           if (manual) {
             setIncomingIds(new Set());
           }
-          startProbe(cacheKey);
+          startProbe(cacheKey, false);
         }
-        if (inflightKey.current === cacheKey) {
-          inflightKey.current = null;
-        }
+        inflightKeys.current.delete(cacheKey);
       } catch (fetchError) {
         feedCache.patch(cacheKey, {
           error:
@@ -318,16 +376,14 @@ export function useFeedTab({
         });
         // No finally: the React Compiler rejects try/finally, so the reset
         // is written out on both paths (same reason as update-gate.ts).
-        if (inflightKey.current === cacheKey) {
-          inflightKey.current = null;
-        }
+        inflightKeys.current.delete(cacheKey);
         // Empty feeds that failed offline still need a foreground/network recovery path.
-        if (active && activeKeyRef.current === cacheKey) {
-          startProbe(cacheKey);
+        if (activeKeyRef.current === cacheKey) {
+          startProbe(cacheKey, false);
         }
       }
     },
-    [active, cacheKey, startProbe, variant, network.request]
+    [cacheKey, startProbe, variant, request]
   );
 
   useEffect(() => {
@@ -366,7 +422,12 @@ export function useFeedTab({
         variant !== "following" &&
         current.fetchedAt > 0 &&
         Date.now() - current.fetchedAt >= feedHeadFreshMs;
-      if (headExpired || current.status === "idle" || current.stale) {
+      if (
+        headExpired ||
+        current.status === "idle" ||
+        current.stale ||
+        (active && current.status === "error" && !current.pages.length)
+      ) {
         void runFetch("replace", null);
       } else if (active && current.pages.length > 0) {
         startProbe(cacheKey);
@@ -412,6 +473,9 @@ export function useFeedTab({
       return;
     }
     if (!enabled) {
+      return;
+    }
+    if (inflightKeys.current.has(cacheKey)) {
       return;
     }
     stopProbe();
@@ -473,10 +537,10 @@ export function useFeedTab({
   const posts = useMemo(() => {
     const flat = filterFeedPosts(flattenUniquePosts(pages), {
       dismissedIds,
-    });
+    }).filter(visible);
     // Latest is chronological client-side; ranked variants keep server order.
     return variant === "latest" ? sortPostsNewest(flat) : flat;
-  }, [dismissedIds, pages, variant]);
+  }, [dismissedIds, pages, variant, visible]);
 
   return {
     clearNewItems,
@@ -484,22 +548,10 @@ export function useFeedTab({
     error: network.ready ? error : (network.error ?? null),
     fetchNext,
     hasMore,
+    sparseTail: hasMore && pages.at(-1)?.length === 0,
     incomingIds,
-    newItems: newItems.filter(
-      (post) =>
-        network.ready &&
-        (variant === "following"
-          ? networkPostAllowed(
-              post,
-              network.settings.preferences,
-              network.settings.topicScope
-            )
-          : networkPostRecommended(
-              post,
-              network.settings.preferences,
-              network.settings.topicScope
-            ))
-    ),
+    newItems: newItems.filter(visible),
+    respectInterests,
     posts,
     refresh,
     showNewPosts,

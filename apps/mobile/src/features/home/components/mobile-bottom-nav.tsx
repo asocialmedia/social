@@ -158,6 +158,7 @@ function FilledPlus() {
 
 function DockTab({
   active,
+  overVideo,
   badge,
   disabled,
   icon: Icon,
@@ -165,13 +166,15 @@ function DockTab({
   onPress,
 }: {
   active: boolean;
+  overVideo: boolean;
   badge?: number;
   disabled?: boolean;
   icon: MobileNavItem["icon"];
   label: string;
   onPress?: () => void;
 }) {
-  const { isDark, theme } = useAppTheme();
+  const { isDark: themeDark, theme } = useAppTheme();
+  const isDark = overVideo || themeDark;
   const activeTone = isDark ? NAV_ACTIVE_DARK : NAV_ACTIVE_LIGHT;
   const pressedTone = isDark ? NAV_PRESSED_DARK : NAV_PRESSED_LIGHT;
   const panel = isDark ? DOCK_PANEL_DARK : DOCK_PANEL_LIGHT;
@@ -202,7 +205,10 @@ function DockTab({
           tone = pressedTone;
         }
         // Inactive tabs read `text-muted-foreground`.
-        const iconColor = tone ? tone.color : theme.dividerText;
+        const idleColor = overVideo
+          ? "rgba(255,255,255,0.85)"
+          : theme.dividerText;
+        const iconColor = tone ? tone.color : idleColor;
         return (
           <View style={[styles.tabInner, disabled && styles.tabDisabled]}>
             {/* Gradient3D keeps the recipe's inset lip above the tint and
@@ -240,6 +246,7 @@ function DockTab({
 
 export function MobileBottomNav({
   bottomOffset = 0,
+  overVideo = false,
   hidden: hiddenOverride,
   onHeightChange,
   onHiddenChange,
@@ -249,6 +256,7 @@ export function MobileBottomNav({
   // Extra lift above the bottom edge. Guests keep this at 0: the dock sits
   // at the bottom edge and the login banner docks above it, like web.
   bottomOffset?: number;
+  overVideo?: boolean;
   sidebar?: boolean;
   onNavigate?: () => void;
   // A screen with its own scroll container may pass the same hide signal
@@ -265,7 +273,8 @@ export function MobileBottomNav({
   const { width } = useWindowDimensions();
   const compact = width < 360;
   const unreadCount = useUnreadMessageCount();
-  const { isDark } = useAppTheme();
+  const { isDark: themeDark } = useAppTheme();
+  const isDark = overVideo || themeDark;
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
@@ -332,6 +341,7 @@ export function MobileBottomNav({
     if (state.requiresLogin) {
       return (
         <DockTab
+          overVideo={overVideo}
           active={state.selected}
           badge={item.href === "/messages" ? unreadCount : undefined}
           icon={item.icon}
@@ -345,6 +355,7 @@ export function MobileBottomNav({
     }
     return (
       <DockTab
+        overVideo={overVideo}
         active={state.selected}
         badge={item.href === "/messages" ? unreadCount : undefined}
         icon={item.icon}
@@ -445,7 +456,9 @@ export function MobileBottomNav({
             styles.panel,
             compact && { gap: 0 },
             {
-              backgroundColor: dockPanel.background,
+              backgroundColor: overVideo
+                ? "rgba(23,23,23,0.86)"
+                : dockPanel.background,
               borderColor: dockPanel.border,
               boxShadow: dockPanel.shadows,
             },

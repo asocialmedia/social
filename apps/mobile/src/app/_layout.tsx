@@ -237,15 +237,7 @@ export default function RootLayout() {
                     the group is registered here -- the thread lives inside that
                     layout, so naming it at this level would match no child. */}
                     <Stack.Screen name="messages" />
-                    <Stack.Screen
-                      name="gusts"
-                      options={{
-                        animation: "fade_from_bottom",
-                        animationDuration: 250,
-                        contentStyle: { backgroundColor: "#000000" },
-                        presentation: "fullScreenModal",
-                      }}
-                    />
+                    <Stack.Screen name="gusts" />
                     <Stack.Screen
                       name="camera"
                       options={{

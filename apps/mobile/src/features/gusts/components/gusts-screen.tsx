@@ -3,13 +3,12 @@ import {
   advanceGustHeader,
   followingGustAvatars,
 } from "@asm/ui/lib/gust-header";
-import { NavigationBar } from "expo-navigation-bar";
 // The Gusts reel: a 1:1 native port of web's /gusts page (client-gusts.tsx)
-// at phone size. A full-screen vertical pager snaps one gust per screen;
+// at phone size. A vertical pager snaps one gust per screen;
 // the gust at least 60% on screen is active and plays, its neighbours mount
 // a paused player, everything else is poster-only. Chrome floats above:
-// back, the Latest / For you tabs, search, the new-gusts pill and the pull
-// spinner. The dock is intentionally absent (web's immersive routes).
+// back, the Latest / For you tabs, source picker, the new-gusts pill and the pull
+// spinner. The dock follows the header without resizing the full-height pager.
 //
 // URL contract (web's): ?id=<full post id> deep-links a gust (always
 // chronological), ?tab=latest|personalized picks the tab, ?create=true
@@ -63,6 +62,7 @@ import {
   useTabStore,
 } from "@/features/feed/state/tab-store-native";
 import { useVideoCaptionsStore } from "@/features/feed/state/video-captions-store";
+import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { trackNetworkObservation } from "@/features/network/lib/network-learning";
 import { externalShareUrl } from "@/features/network/lib/network-paths";
@@ -195,6 +195,7 @@ function gustMoreEntries(options: {
 }
 
 export function GustsScreen() {
+  const [dockHeight, setDockHeight] = useState(56);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isDark } = useAppTheme();
@@ -262,6 +263,17 @@ export function GustsScreen() {
     opacity: headerVisibility.get(),
     pointerEvents: headerScroll.get().visible ? "box-none" : "none",
     transform: [{ translateY: -16 * (1 - headerVisibility.get()) }],
+  }));
+  // Both bars follow the same scroll animation without resizing the pager.
+  const dockTravel = dockHeight + 12;
+  const dockStyle = useAnimatedStyle(() => ({
+    opacity: headerVisibility.get(),
+    pointerEvents: headerScroll.get().visible ? "box-none" : "none",
+    transform: [
+      {
+        translateY: (dockTravel + insets.bottom) * (1 - headerVisibility.get()),
+      },
+    ],
   }));
   const pull = useSharedValue(0);
   const scrollOffset = useSharedValue(0);
@@ -768,6 +780,9 @@ export function GustsScreen() {
       <GustReelRow
         apiBase={apiBase}
         captionsOn={captionsOn}
+        controlsBottom={insets.bottom}
+        dockTravel={dockTravel}
+        dockVisibility={headerVisibility}
         eddiesOpen={eddiesPostId === item.id}
         isActive={index === safeIndex}
         mountVideo={shouldMountVideo(index, safeIndex)}
@@ -792,6 +807,9 @@ export function GustsScreen() {
       apiBase,
       captionsOn,
       closeTranscript,
+      dockTravel,
+      headerVisibility,
+      insets.bottom,
       eddiePreviewProgress,
       eddiesPostId,
       focused,
@@ -942,7 +960,6 @@ export function GustsScreen() {
       style={[styles.root, { backgroundColor: onVideo ? "#000000" : panelBg }]}
     >
       <StatusBar style={onVideo || isDark ? "light" : "dark"} />
-      {focused ? <NavigationBar hidden /> : null}
       {body}
 
       {eddiesPostId === null ? (
@@ -972,7 +989,7 @@ export function GustsScreen() {
             </View>
             {/* Web's 2.5rem side column, matching the back button's width. */}
             <View style={styles.backBalance}>
-              <FeedSourceMenu following={tab === "following"} />
+              <FeedSourceMenu rail following={tab === "following"} />
             </View>
           </Animated.View>
 
@@ -999,6 +1016,20 @@ export function GustsScreen() {
           ) : null}
         </>
       ) : null}
+      {eddiesPostId || transcriptPostId ? null : (
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            onVideo ? dockStyle : styles.staticDock,
+          ]}
+        >
+          <MobileBottomNav
+            hidden={false}
+            overVideo={onVideo}
+            onHeightChange={setDockHeight}
+          />
+        </Animated.View>
+      )}
       <GustEddiesSheet
         external={eddiesPost?.external ?? null}
         previewProgress={eddiePreviewProgress}
@@ -1046,6 +1077,7 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 30,
   },
+  staticDock: { pointerEvents: "box-none" },
   root: {
     flex: 1,
   },

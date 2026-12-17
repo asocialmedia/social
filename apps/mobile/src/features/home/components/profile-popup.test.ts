@@ -232,6 +232,18 @@ describe("resolveProfileImageUrl", () => {
 });
 
 describe("getDefaultAvatar + resolveAvatarWithFallback", () => {
+  test("community avatars resolve relative paths and preserve absolute image origins", () => {
+    expect(
+      resolveAvatarWithFallback(
+        "/api/users/avatar/u1/image",
+        `${API}/`,
+        "member"
+      )
+    ).toBe(`${API}/api/users/avatar/u1/image`);
+    const remote = "https://images.example.org/member.png";
+    expect(resolveAvatarWithFallback(remote, API, "member")).toBe(remote);
+  });
+
   test("generates stable default avatars based on seed", () => {
     expect(getDefaultAvatar("alice")).toBe("/avatars/default-2.png");
     expect(getDefaultAvatar("bob")).toBe("/avatars/default-1.png");

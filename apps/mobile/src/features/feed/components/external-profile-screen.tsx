@@ -158,7 +158,7 @@ function ExternalProfileContent({ actor }: { actor: string }) {
                 <ProfileHeader
                   external={author}
                   profile={authorProfile(author, follow.following)}
-                  canFollow={!follow.pending}
+                  canFollow={Boolean(user)}
                   canMessage={false}
                   followPending={follow.pending}
                   isFollowing={follow.following}

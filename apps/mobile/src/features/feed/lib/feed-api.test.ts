@@ -169,3 +169,76 @@ describe("submitShareClick", () => {
     ).rejects.toThrow("503");
   });
 });
+
+test("filtered pages advance without another scroll and stop on cursor cycles", async () => {
+  const replies = [
+    { posts: [], nextCursor: "b" },
+    { posts: [{ id: "visible" }], nextCursor: "a" },
+  ];
+  const baseFetch = (() =>
+    jsonResponse(replies.shift())) as unknown as typeof fetch;
+  expect(
+    await fetchFeedPage("latest", "a", { ...OPTIONS, baseFetch })
+  ).toMatchObject({
+    posts: [{ id: "visible" }],
+    nextCursor: null,
+  });
+});
+
+test("sparse feeds retain a continuation after three reads", async () => {
+  let count = 0;
+  const baseFetch = (() =>
+    jsonResponse({
+      posts: [],
+      nextCursor: String((count += 1)),
+    })) as unknown as typeof fetch;
+  const page = await fetchFeedPage("latest", null, { ...OPTIONS, baseFetch });
+  expect(page.nextCursor).toBe("3");
+  expect(count).toBe(3);
+});
+
+test("a filtered latest head probes through its cursor without losing scope", async () => {
+  const calls: string[] = [];
+  const baseFetch = ((url: RequestInfo | URL) => {
+    calls.push(String(url));
+    return Promise.resolve(
+      jsonResponse(
+        calls.length === 1
+          ? { posts: [], nextCursor: "hidden+row" }
+          : { posts: [{ id: "arrival" }] }
+      )
+    );
+  }) as unknown as typeof fetch;
+  const id = await fetchFeedHeadId("latest", {
+    ...OPTIONS,
+    baseFetch,
+    network: { locale: "hi-IN", profile: "main", scope: "reader" },
+  });
+  expect(id).toBe("arrival");
+  expect(calls).toHaveLength(2);
+  expect(new URL(calls[0] ?? "").searchParams.get("refresh")).toBe("1");
+  const next = new URL(calls[1] ?? "");
+  expect(next.searchParams.has("refresh")).toBe(false);
+  expect(next.searchParams.get("cursor")).toBe("hidden+row");
+  expect(next.searchParams.get("locale")).toBe("hi-IN");
+  expect(next.searchParams.get("network")).toBe("reader");
+});
+
+test("only explicit Latest head reads bypass the network head cache", async () => {
+  const { calls, baseFetch } = recordingFetch({ posts: [] });
+  const options = {
+    ...OPTIONS,
+    baseFetch,
+    network: { locale: "en", profile: "default", scope: "guest" },
+  };
+  await fetchFeedPage("latest", null, options);
+  await fetchFeedHead("latest", options);
+  await fetchFeedPage("latest", null, { ...options, refreshHead: true });
+  await fetchFeedPage("latest", "next", { ...options, refreshHead: true });
+  expect(calls.map((url) => new URL(url).searchParams.get("refresh"))).toEqual([
+    null,
+    "1",
+    "1",
+    null,
+  ]);
+});

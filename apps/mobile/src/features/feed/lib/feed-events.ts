@@ -27,9 +27,10 @@ export function subscribeFeedForeground(onForeground: () => void) {
 
 export function subscribeFeedEvents(
   viewer: string | undefined,
+  locale: string,
   listener: (change: FeedChange) => void
 ) {
-  const key = viewer ?? "guest";
+  const key = JSON.stringify([viewer, locale]);
   let connection = connections.get(key);
   if (!connection) {
     const listeners = new Set<(change: FeedChange) => void>();
@@ -60,7 +61,7 @@ export function subscribeFeedEvents(
             }
           },
           signal: controller.signal,
-          url: `${getApiBaseUrl()}/api/protocols/stream?locale=en`,
+          url: `${getApiBaseUrl()}/api/protocols/stream?locale=${encodeURIComponent(locale)}`,
         });
       }
     };
@@ -89,10 +90,16 @@ export function subscribeFeedReads(
   viewer: string | undefined,
   source: "asm" | "bluesky" | "bluesky-following",
   read: () => Promise<unknown>,
+  locale: string,
   mode?: string
 ) {
-  const scheduler = createFeedReadScheduler(read);
-  const unsubscribe = subscribeFeedEvents(viewer, (change) => {
+  // A queued event may fire after the connection has gone to sleep.
+  const scheduler = createFeedReadScheduler(async () => {
+    if (AppState.currentState === "active") {
+      await read();
+    }
+  });
+  const unsubscribe = subscribeFeedEvents(viewer, locale, (change) => {
     if (
       change.source === "connected" ||
       ((change.source === source ||

@@ -18,11 +18,9 @@ import { cn } from "@/lib/utils";
 export function SuggestedFollowButton({
   account,
   className,
-  onAuthRedirect,
 }: {
   account: RecommendedAccount;
   className?: string;
-  onAuthRedirect?: () => void;
 }) {
   const auth = useRequireAuth();
   const client = useQueryClient();
@@ -47,18 +45,7 @@ export function SuggestedFollowButton({
   };
   const buttonClass = cn("h-7 w-full rounded-full! px-3 text-xs!", className);
   if (!auth.isLoggedIn) {
-    return (
-      <Button
-        className={buttonClass}
-        variant="premium"
-        onClick={() => {
-          onAuthRedirect?.();
-          auth.goToLogin();
-        }}
-      >
-        Follow
-      </Button>
-    );
+    return null;
   }
   if (account.source === "bluesky") {
     return (

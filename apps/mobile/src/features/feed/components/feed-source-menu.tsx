@@ -28,6 +28,7 @@ import Svg, { Circle } from "react-native-svg";
 import asmLogo from "@/assets/images/asm.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
+  RAIL_BUTTON,
   iconButton,
   ORANGE_GRADIENT,
   orangeSurfaceShadows,
@@ -204,7 +205,13 @@ function SourceRow({
   );
 }
 
-export function FeedSourceMenu({ following }: { following: boolean }) {
+export function FeedSourceMenu({
+  following,
+  rail = false,
+}: {
+  following: boolean;
+  rail?: boolean;
+}) {
   const { isDark, theme } = useAppTheme();
   const { user } = useSessionContext();
   const network = useNetworkSettings();
@@ -236,7 +243,7 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
   }, [anchor, progress]);
 
   const customized = source !== "all";
-  const resting = iconButton(isDark);
+  const resting = rail ? RAIL_BUTTON : iconButton(isDark);
   const panel = panel3d(isDark);
   const chip = chip3d(isDark);
   const { preferences } = network.settings;
@@ -273,6 +280,7 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
         ref={trigger}
         style={({ pressed }) => [
           styles.trigger,
+          rail && styles.railTrigger,
           {
             backgroundColor: resting.background,
             boxShadow: resting.shadows,
@@ -281,8 +289,8 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
         ]}
       >
         <Settings2
-          color={customized ? theme.inputText : resting.color}
-          size={16}
+          color={customized && !rail ? theme.inputText : resting.color}
+          size={rail ? 20 : 16}
         />
         {customized ? (
           <View style={[styles.dot, { borderColor: theme.containerBg }]} />
@@ -574,6 +582,7 @@ const styles = StyleSheet.create({
   summary: { fontFamily: "SofiaProReg", fontSize: 11, lineHeight: 14 },
   title: { fontFamily: "SofiaProBold", fontSize: 14 },
   // `icon-btn-3d size-9 rounded-full`.
+  railTrigger: { width: 40, height: 40, borderRadius: 20 },
   trigger: {
     alignItems: "center",
     borderRadius: 18,

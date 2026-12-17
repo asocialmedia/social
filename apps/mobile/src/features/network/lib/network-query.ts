@@ -2,6 +2,7 @@ export interface NetworkRequestContext {
   scope: string;
   profile: string;
   locale: string;
+  source?: "all" | "asm";
   surface?: "home" | "explore";
 }
 export function appendNetworkQuery(
@@ -16,6 +17,9 @@ export function appendNetworkQuery(
   query.set("network", context.scope);
   query.set("profile", context.profile);
   query.set("locale", context.locale);
+  if (context.source) {
+    query.set("source", context.source);
+  }
   if (context.surface) {
     query.set("surface", context.surface);
   }

@@ -101,6 +101,7 @@ import {
   CommunityPostFilterSummary,
 } from "./community-post-filters";
 import { CommunityPrivateLanding } from "./community-private-landing";
+import { CommunityRosterCard } from "./community-roster-card";
 
 const COMMUNITY_VIEWABILITY = {
   itemVisiblePercentThreshold: 50,
@@ -859,7 +860,7 @@ export function CommunityDetailScreen() {
                     >
                       {canReviewCommunityRequests(
                         community.type,
-                        membership.membership ?? detail.membership
+                        membership.membership
                       ) ? (
                         <CommunityJoinRequests
                           key={`${user?.id ?? "guest"}:${slug}`}
@@ -1022,7 +1023,7 @@ export function CommunityDetailScreen() {
                       tabs={[
                         { label: "Posts", value: "posts" },
                         ...(communityChatUiEnabled
-                          ? [{ label: "Chat", value: "chat" as const }]
+                          ? [{ label: "Dens", value: "chat" as const }]
                           : []),
                       ]}
                       onChange={(value) => {
@@ -1142,6 +1143,17 @@ export function CommunityDetailScreen() {
           about={
             community.type === "PRIVATE" ? undefined : (
               <CommunityAboutCard detail={detail} />
+            )
+          }
+          people={
+            community.type === "PRIVATE" &&
+            membership.membership?.status !== "ACTIVE" ? undefined : (
+              <CommunityRosterCard
+                key={String(membership.canModerate)}
+                canModerate={membership.canModerate}
+                viewerId={user?.id}
+                slug={slug}
+              />
             )
           }
           active="posts"

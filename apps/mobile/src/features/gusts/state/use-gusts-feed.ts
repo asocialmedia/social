@@ -2,6 +2,7 @@ import {
   networkPostAllowed,
   networkPostRecommended,
 } from "@asm/protocols/discovery";
+import { mergeGustPosts } from "@asm/ui/lib/merge-gust-posts";
 // The reel's data hook, ported from web's client-gusts useInfiniteQuery +
 // useNewContentProbe. Pages come from /api/gusts (first page by deep link or
 // head, later pages by cursor), flatten through mergeGustPages (dedupe,
@@ -24,6 +25,7 @@ import {
   useFeedSourceStore,
 } from "@/features/feed/state/feed-source-store";
 import { useBlueskyFeed } from "@/features/feed/state/use-bluesky-feed";
+import { useBoundedSourcePending } from "@/features/feed/state/use-bounded-source-pending";
 import { HttpError, withRetry } from "@/features/media-upload/lib/retry";
 import type { NetworkRequestContext } from "@/features/network/lib/network-query";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
@@ -397,37 +399,28 @@ export function useGustsFeed(options: {
             ))
     )
     .map((post) => ({ ...post, isGust: true }));
-  const ids = eligible.map((post) => post.id).join("\n");
-  const [orderVersion, setOrderVersion] = useState("");
-  const orderKey = `${key}:${ids}`;
-  if (orderVersion !== orderKey) {
-    setOrderVersion(orderKey);
-    const existing = order.key === key ? order.ids : [];
-    const seen = new Set(existing);
-    setOrder({
-      ids: [
-        ...existing,
-        ...ids.split("\n").filter((id) => id && !seen.has(id)),
-      ],
-      key,
-    });
+  const pending = useBoundedSourcePending(
+    options.enabled &&
+      !options.initialId &&
+      source === "all" &&
+      (asm.status === "loading" || remote.status === "loading")
+  );
+  const playable = eligible.filter((post) =>
+    post.attachments?.some((media) => media.type === "VIDEO")
+  );
+  const posts = mergeGustPosts(
+    order.key === key ? order.ids.map((id) => ({ id })) : [],
+    playable.filter((post) => !post.external),
+    playable.filter((post) => post.external),
+    pending
+  );
+  if (
+    order.key !== key ||
+    posts.length !== order.ids.length ||
+    posts.some((post, index) => post.id !== order.ids[index])
+  ) {
+    setOrder({ key, ids: posts.map((post) => post.id) });
   }
-  const byId = new Map(eligible.map((post) => [post.id, post]));
-  const orderedIds =
-    order.key === key
-      ? [
-          ...order.ids,
-          ...eligible
-            .filter((post) => !order.ids.includes(post.id))
-            .map((post) => post.id),
-        ]
-      : eligible.map((post) => post.id);
-  const posts = orderedIds.flatMap((id) => {
-    const post = byId.get(id);
-    return post && post.attachments?.some((media) => media.type === "VIDEO")
-      ? [post]
-      : [];
-  });
   const bothFailed =
     (source === "bluesky" || asm.status === "error") &&
     (source === "asm" || remote.status === "error");
@@ -541,7 +534,6 @@ export function useGustsFeed(options: {
         await network.refetch();
         return;
       }
-      setOrder({ ids: [], key });
       if (externalId) {
         await detail.refetch();
         return;
@@ -550,6 +542,8 @@ export function useGustsFeed(options: {
         source === "bluesky" ? undefined : asm.refresh(),
         source === "asm" ? undefined : remote.refresh(),
       ]);
+      // Reset after both sources settle so stale pages cannot reclaim the head.
+      setOrder((current) => (current.key === key ? { ids: [], key } : current));
     },
     retry: () => {
       if (!network.ready) {

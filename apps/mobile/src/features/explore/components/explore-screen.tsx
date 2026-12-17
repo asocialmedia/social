@@ -330,7 +330,7 @@ const PeopleUserRow = memo(
     );
     return (
       <ExploreUserCard
-        canFollow={viewerId !== user.id}
+        canFollow={Boolean(viewerId) && viewerId !== user.id}
         onFollow={handleFollow}
         onPress={handlePress}
         reason={user.reason ?? user.reasons?.[0]}
@@ -414,7 +414,7 @@ const ExploreTabContent = memo(
       { content: "video", surface: "explore" }
     );
     // Web's useDiscoverySuggestions feeds the account cards in the stream,
-    // for guests too (their Follow pill asks them to log in), and it is the
+    // for guests too, and it is the
     // whole People discovery body: web renders its accounts as the grid, with
     // no users endpoint behind it.
     const suggestionQuery = useDiscoverySuggestions(
@@ -738,7 +738,8 @@ const ExploreTabContent = memo(
       const unsubscribe = subscribeFeedReads(
         viewerId || undefined,
         "asm",
-        probe
+        probe,
+        network.request.locale
       );
       return () => {
         cancelled = true;

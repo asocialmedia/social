@@ -84,14 +84,16 @@ function SuggestedAccount({
         </View>
       </Pressable>
       <View className="flex-row flex-wrap gap-2">
-        <SettingsButton
-          size="sm"
-          label={selected ? "Following" : "Follow"}
-          disabled={pending || external.pending}
-          onPress={() => {
-            void toggle();
-          }}
-        />
+        {user ? (
+          <SettingsButton
+            size="sm"
+            label={selected ? "Following" : "Follow"}
+            disabled={pending || external.pending}
+            onPress={() => {
+              void toggle();
+            }}
+          />
+        ) : null}
         <SettingsButton
           size="sm"
           tone="gray"

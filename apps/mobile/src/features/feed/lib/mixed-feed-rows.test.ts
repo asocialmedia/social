@@ -5,6 +5,7 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import type { FeedRow } from "./feed-rows";
 import {
   mixedFeedRows,
+  orderedTimelineRows,
   areTimelineRowsIdentical,
   nativePostForRow,
   stableTimelineRows,
@@ -160,4 +161,25 @@ test("ranked first batches interleave networks while latest merges by date", () 
   expect(
     mixedFeedRows(native, remote, "all", true).map((row) => row.id)
   ).toEqual(["asm:16", `bluesky:${external.id}`, "asm:14", "bluesky:second"]);
+});
+
+test("a late Bluesky page leads Latest at the top and keeps the reader anchored below it", () => {
+  const local = [
+    {
+      hasThreadChild: false,
+      hasThreadParent: false,
+      post: { id: "older", userId: "asm", createdAt: "2026-10-14T00:00:00Z" },
+    },
+  ];
+  const first = mixedFeedRows(local, [], "all", true);
+  const both = mixedFeedRows(local, [external], "all", true);
+  const orders = [["asm:older"], [`bluesky:${external.id}`]];
+  expect(
+    orderedTimelineRows(true, first, both, orders, false).map((row) => row.kind)
+  ).toEqual(["bluesky", "asm"]);
+  expect(
+    orderedTimelineRows(false, first, both, orders, false).map(
+      (row) => row.kind
+    )
+  ).toEqual(["asm", "bluesky"]);
 });

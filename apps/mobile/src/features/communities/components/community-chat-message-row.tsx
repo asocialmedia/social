@@ -9,6 +9,7 @@ import { memo } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { UserAvatar } from "@/components/avatar/user-avatar";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { SavableSticker } from "@/features/messages/components/savable-sticker";
 
@@ -94,16 +95,11 @@ function CommunityChatMessageRow({
     >
       <View style={styles.messageAvatarSlot}>
         {grouped ? null : (
-          <Image
-            source={
-              message.sender.avatarUrl
-                ? { uri: message.sender.avatarUrl }
-                : undefined
-            }
-            style={[
-              styles.avatar,
-              { backgroundColor: cardBg, borderColor: cardBorder },
-            ]}
+          <UserAvatar
+            size={34}
+            radius={15}
+            url={message.sender.avatarUrl}
+            username={message.sender.username}
           />
         )}
       </View>
@@ -216,12 +212,6 @@ function CommunityChatMessageRow({
 }
 
 const styles = StyleSheet.create({
-  avatar: {
-    borderRadius: 15,
-    borderWidth: StyleSheet.hairlineWidth,
-    height: 34,
-    width: 34,
-  },
   channelTopic: { fontFamily: "SofiaProReg", fontSize: 12, marginTop: 3 },
   deletedText: { fontFamily: "SofiaProReg", fontSize: 13, fontStyle: "italic" },
   groupedMessage: { paddingTop: 2 },

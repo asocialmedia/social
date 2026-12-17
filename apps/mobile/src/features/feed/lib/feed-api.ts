@@ -16,6 +16,7 @@ import type { WavePeaks } from "./waveform";
 
 export interface ApiCallOptions {
   network?: NetworkRequestContext;
+  refreshHead?: boolean;
   apiBase: string;
   baseFetch?: typeof fetch;
   cookie?: string;
@@ -94,15 +95,44 @@ function parsePostsPage(payload: unknown): PostsPage {
 }
 
 // One cursor page of a feed variant.
+// A filtered page can advance the cursor without adding a single visible row.
+// FlashList may never fire onEndReached again at the same content height.
 export async function fetchFeedPage(
   variant: FeedVariant,
   cursor: string | null,
   options: ApiCallOptions
 ): Promise<PostsPage> {
+  const startedAt = Date.now();
+  const visited = new Set<string>();
+  let next = cursor;
+  for (let attempt = 0; ; attempt += 1) {
+    if (next) {
+      visited.add(next);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- each cursor comes from the previous response
+    const page = await fetchSinglePage(variant, next, options);
+    if (!page.nextCursor || visited.has(page.nextCursor)) {
+      return { ...page, nextCursor: null };
+    }
+    if (page.posts.length || attempt === 2 || Date.now() - startedAt >= 4000) {
+      return page;
+    }
+    next = page.nextCursor;
+  }
+}
+
+async function fetchSinglePage(
+  variant: FeedVariant,
+  cursor: string | null,
+  options: ApiCallOptions
+): Promise<PostsPage> {
   const endpoint = FEED_ENDPOINTS[variant];
-  const path = cursor
-    ? `${endpoint}?cursor=${encodeURIComponent(cursor)}`
-    : endpoint;
+  let path = endpoint;
+  if (cursor) {
+    path = `${endpoint}?cursor=${encodeURIComponent(cursor)}`;
+  } else if (variant === "latest" && options.network && options.refreshHead) {
+    path = `${endpoint}?refresh=1`;
+  }
   const response = await callFeedApi(path, options);
   if (!response.ok) {
     throw new FeedApiError(
@@ -118,7 +148,10 @@ export async function fetchFeedHead(
   variant: FeedVariant,
   options: ApiCallOptions
 ): Promise<FeedPost[]> {
-  const page = await fetchFeedPage(variant, null, options);
+  const page = await fetchFeedPage(variant, null, {
+    ...options,
+    refreshHead: true,
+  });
   return page.posts;
 }
 
@@ -143,7 +176,7 @@ export async function fetchFeedHeadId(
 ): Promise<string | null> {
   const endpoint = FEED_ENDPOINTS[variant];
   const path = feedHeadIdIsChangeSignal(variant)
-    ? `${endpoint}?take=1`
+    ? `${endpoint}?take=1${options.network ? "&refresh=1" : ""}`
     : endpoint;
   const response = await callFeedApi(path, options);
   if (!response.ok) {
@@ -152,7 +185,13 @@ export async function fetchFeedHeadId(
       response.status
     );
   }
-  return parsePostsPage(await readJson(response)).posts[0]?.id ?? null;
+  const page = parsePostsPage(await readJson(response));
+  if (page.posts.length === 0 && page.nextCursor) {
+    // A filtered newest row says nothing about the first visible post.
+    const visible = await fetchSinglePage(variant, page.nextCursor, options);
+    return visible.posts[0]?.id ?? null;
+  }
+  return page.posts[0]?.id ?? null;
 }
 
 // Routes that accept ?take= and can therefore answer with a single row. Checked

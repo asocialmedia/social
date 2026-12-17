@@ -1,9 +1,3 @@
-// The community roster, ported from web's `community-people.tsx` and
-// `community-top-members.tsx`.
-//
-// Web groups the roster by role and lets a moderator approve a pending request
-// or change a role in place. Both now have REST routes, so the native roster can
-// do the same rather than being a read-only list.
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -22,7 +16,6 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import {
-  approveCommunityMember,
   fetchCommunityRoster,
   setCommunityMemberRole,
 } from "../lib/communities-api";
@@ -31,10 +24,13 @@ import type {
   CommunityMutationResult,
 } from "../lib/communities-api";
 import { isCommunityBadgedRole } from "../lib/community-role-badge";
+// Requests have their own paginated dialog on the community header.
+import { rosterActions, rosterQuery } from "../lib/roster-policy";
 import CommunityRoleBadge from "./community-role-badge";
 
 // Web's grouping, in the same order. A member holding no role badge is a
 // participant and is listed last.
+const VISIBLE_LIMIT = 10;
 const ROLE_ORDER = ["OWNER", "MODERATOR", "MEMBER", "PARTICIPANT"] as const;
 
 const ROLE_LABELS: Record<string, string> = {
@@ -61,18 +57,19 @@ function groupMembers(
 
 export function CommunityRosterCard({
   canModerate,
-  onRequireLogin,
+  viewerId,
   slug,
 }: {
   canModerate: boolean;
-  onRequireLogin: () => void;
+  viewerId?: string;
   slug: string;
 }) {
   const { theme } = useAppTheme();
   const { runWithInstallToken } = useInstall();
   const [members, setMembers] = useState<CommunityMember[] | null>(null);
-  const [pendingCount, setPendingCount] = useState(0);
-  const [showPending, setShowPending] = useState(false);
+  const [actor, setActor] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
 
   const options = useCallback(
@@ -83,38 +80,30 @@ export function CommunityRosterCard({
     []
   );
 
-  const load = useCallback(
-    async (pending: boolean) => {
+  const load = useCallback(async () => {
+    try {
       const resolved = await options();
-      const roster = await fetchCommunityRoster(slug, resolved, {
-        badged: !pending,
-        limit: 50,
-        pending,
-        sort: pending ? "role" : "aura",
-      });
+      const roster = await fetchCommunityRoster(
+        slug,
+        resolved,
+        rosterQuery(canModerate)
+      );
       if (!roster) {
-        setMembers([]);
+        setFailed(true);
         return;
       }
+      setActor(roster.canModerate ? roster.membership?.role : undefined);
       setMembers(roster.members);
-      // A moderator sees the request count on the tab, as web does.
-      if (canModerate && !pending) {
-        const requests = await fetchCommunityRoster(slug, resolved, {
-          limit: 100,
-          pending: true,
-        });
-        setPendingCount(requests?.members.length ?? 0);
-      }
-    },
-    [canModerate, options, slug]
-  );
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [canModerate, options, slug]);
 
   useEffect(() => {
-    // Loading the roster from the server is exactly what an effect is for; the
-    // setState calls happen after the awaits inside load, not synchronously.
-    // oxlint-disable-next-line react/set-state-in-effect -- async external sync
-    void load(showPending);
-  }, [load, showPending]);
+    // oxlint-disable-next-line react/set-state-in-effect -- fetch the roster on drawer mount
+    void load();
+  }, [load]);
 
   const act = async (
     userId: string,
@@ -147,85 +136,75 @@ export function CommunityRosterCard({
       return;
     }
     toast({ description: "The roster has been updated.", title: successTitle });
-    await load(showPending);
+    await load();
   };
 
-  // The moderation control for one row: approve a pending request, demote a
-  // moderator, or promote anyone else. Those are the three transitions web
-  // offers from the same row, and they live together so the rules stay
-  // readable next to each other.
   const memberAction = (member: CommunityMember, role: string) => {
-    // The owner cannot be demoted, and a guest cannot moderate.
-    if (!canModerate || role === "OWNER") {
+    const actions = rosterActions(actor, role, member.id === viewerId);
+    if (!canModerate || !viewerId || !actions.length) {
       return null;
     }
-    const busy = busyUserId === member.id;
-    if (showPending) {
-      return (
-        <Pressable
-          accessibilityLabel={`Approve ${member.username}`}
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() => {
-            void act(
-              member.id,
-              (resolved) => approveCommunityMember(slug, member.id, resolved),
-              "Approved"
-            );
-          }}
-        >
-          <Text style={[styles.action, { color: "#ff9500" }]}>Approve</Text>
-        </Pressable>
-      );
-    }
-    const promoting = role !== "MODERATOR";
     return (
-      <Pressable
-        accessibilityLabel={`Make ${member.username} a ${
-          promoting ? "moderator" : "member"
-        }`}
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={() => {
-          void act(
-            member.id,
-            (resolved) =>
-              setCommunityMemberRole(
-                slug,
+      <View className="gap-2">
+        {actions.map((action) => (
+          <Pressable
+            key={action.role}
+            accessibilityLabel={`${action.label} for @${member.username}`}
+            accessibilityRole="button"
+            disabled={busyUserId !== null}
+            onPress={() => {
+              void act(
                 member.id,
-                promoting ? "MODERATOR" : "MEMBER",
-                resolved
-              ),
-            "Role Updated"
-          );
-        }}
-      >
-        <Text
-          style={[
-            styles.action,
-            { color: promoting ? "#ff9500" : theme.dividerText },
-          ]}
-        >
-          {promoting ? "Make moderator" : "Make member"}
-        </Text>
-      </Pressable>
+                (resolved) =>
+                  setCommunityMemberRole(
+                    slug,
+                    member.id,
+                    action.role,
+                    resolved
+                  ),
+                "Role updated"
+              );
+            }}
+          >
+            <Text style={[styles.action, { color: "#ff9500" }]}>
+              {action.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
     );
   };
 
   // The loading, empty and grouped states resolve together so they cannot drift
   // apart as the roster grows a moderation path.
   const renderMembers = () => {
+    if (failed) {
+      return (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void load();
+          }}
+        >
+          <Text style={[styles.note, { color: theme.inputText }]}>
+            Couldn’t load people. Tap to retry.
+          </Text>
+        </Pressable>
+      );
+    }
     if (members === null) {
       return <ActivityIndicator color="#ff9500" />;
     }
     if (members.length === 0) {
       return (
         <Text style={[styles.note, { color: theme.dividerText }]}>
-          {showPending ? "No pending requests." : "No members to show yet."}
+          No members to show yet.
         </Text>
       );
     }
-    return groupMembers(members).map(([role, rows]) => (
+    return groupMembers(
+      expanded ? members : members.slice(0, VISIBLE_LIMIT)
+    ).map(([role, rows]) => (
       <View key={role} style={styles.group}>
         <Text style={[styles.groupLabel, { color: theme.dividerText }]}>
           {ROLE_LABELS[role] ?? role}
@@ -234,11 +213,8 @@ export function CommunityRosterCard({
           <View key={member.id} style={styles.member}>
             <UserAvatar
               size={36}
-              url={
-                member.avatarUrl
-                  ? `${getApiBaseUrl()}${member.avatarUrl}`
-                  : null
-              }
+              url={member.avatarUrl}
+              username={member.username}
             />
             <View style={styles.memberCopy}>
               <View style={styles.memberNameRow}>
@@ -275,36 +251,20 @@ export function CommunityRosterCard({
     >
       <View style={styles.head}>
         <Text style={[styles.title, { color: theme.inputText }]}>People</Text>
-        {canModerate && pendingCount > 0 ? (
-          <Pressable
-            accessibilityLabel={
-              showPending
-                ? "Show the member list"
-                : `Show ${pendingCount} pending requests`
-            }
-            accessibilityRole="button"
-            onPress={() => {
-              setShowPending((value) => !value);
-            }}
-          >
-            <Text style={[styles.tab, { color: "#ff9500" }]}>
-              {showPending ? "People" : `Requests (${pendingCount})`}
-            </Text>
-          </Pressable>
-        ) : null}
       </View>
       {renderMembers()}
-      {canModerate ? null : (
+      {!failed && members && members.length > VISIBLE_LIMIT ? (
         <Pressable
-          accessibilityLabel="Join to see the full roster"
           accessibilityRole="button"
-          onPress={onRequireLogin}
+          onPress={() => setExpanded((value) => !value)}
         >
-          <Text style={[styles.note, { color: theme.dividerText }]}>
-            Join to see everyone and the requests.
+          <Text style={[styles.tab, { color: "#ff9500" }]}>
+            {expanded
+              ? "Show less"
+              : `Show ${members.length - VISIBLE_LIMIT} more`}
           </Text>
         </Pressable>
-      )}
+      ) : null}
     </View>
   );
 }

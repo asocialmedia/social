@@ -1,9 +1,8 @@
 // Native port of web's SuggestedFollowButton (components/recommendations/
 // suggested-follow-button.tsx): the h-7 full-width pill under a suggested
-// account card. Guests are sent to log in, Bluesky accounts follow through the
+// account card. Guests see no button, Bluesky accounts follow through the
 // external-follow hook, and the viewer's own account shows no button.
 import type { RecommendedAccount } from "@asm/protocols/discovery";
-import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 
@@ -149,26 +148,13 @@ function NativeFollow({
 export function SuggestedFollowButton({
   account,
   blue,
-  onAuthRedirect,
 }: {
   account: RecommendedAccount;
   blue: boolean;
-  onAuthRedirect: () => void;
 }) {
   const { user } = useSessionContext();
-  const router = useRouter();
   if (!user) {
-    return (
-      <FollowPill
-        blue={blue}
-        label="Follow"
-        neutral={false}
-        onPress={() => {
-          onAuthRedirect();
-          router.push("/login");
-        }}
-      />
-    );
+    return null;
   }
   if (account.source === "bluesky") {
     return <BlueskyFollow account={account} blue={blue} />;

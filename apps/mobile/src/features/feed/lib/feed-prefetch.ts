@@ -40,3 +40,17 @@ export function feedPrefetchUrls(posts: FeedPost[], apiBase: string): string[] {
   }
   return [...urls].slice(0, 16);
 }
+
+// Advance in blocks so a one-row scroll does not start a new request batch.
+export function feedPrefetchStart(lastVisible: number): number {
+  return Math.max(0, Math.floor(lastVisible / 6) * 6);
+}
+
+// Keep just the last window. A failed image can be retried after it leaves view.
+export function newPrefetchUrls(
+  previous: readonly string[],
+  next: readonly string[]
+) {
+  const known = new Set(previous);
+  return next.filter((url) => !known.has(url));
+}

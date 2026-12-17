@@ -8,6 +8,7 @@ import { useSessionContext } from "@/features/auth/state/session";
 import { useComposerStore } from "@/features/composer/state/composer-store";
 import { useAppTheme } from "@/theme";
 
+import { externalCommentCount } from "../lib/external-post-view";
 import { useExternalFeedback } from "../state/use-external-feedback";
 import { useExternalInteractions } from "../state/use-external-interactions";
 import { ExternalLikeAction } from "./external-like-action";
@@ -40,9 +41,9 @@ export function ExternalPostActions({
     <PostActionRow>
       <ExternalVoteAction post={post} />
       <CountButton
-        count={interaction.state.comments}
+        count={externalCommentCount(post, interaction.state.comments)}
         icon={<MessageSquare color={theme.dividerText} size={16} />}
-        label="Comments in asocialmedia"
+        label="Comments and Bluesky replies"
         onPress={onDiscussion}
       />
       <CountButton

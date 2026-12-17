@@ -7,7 +7,6 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { seekRatio } from "../lib/seek-position";
@@ -26,7 +25,6 @@ export function SeekBar({
   onSeek: (seconds: number) => void;
   progress: number;
 }) {
-  const insets = useSafeAreaInsets();
   const width = useSharedValue(0);
   const dragging = useSharedValue(false);
   const position = useSharedValue(0);
@@ -102,7 +100,7 @@ export function SeekBar({
           )
         }
         onLayout={(event) => width.set(event.nativeEvent.layout.width)}
-        style={[styles.hit, { bottom: Math.max(insets.bottom, 8) }]}
+        style={styles.hit}
       >
         <Animated.View pointerEvents="none" style={[styles.track, thickness]}>
           <Animated.View style={[styles.fill, fill]}>
@@ -128,6 +126,7 @@ const styles = StyleSheet.create({
     transformOrigin: "left",
   },
   hit: {
+    bottom: 8,
     height: 44,
     justifyContent: "center",
     left: 12,

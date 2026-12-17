@@ -41,7 +41,7 @@ export interface CommunityMembership {
 // re-derives state the component already has.
 interface Snapshot {
   canModerate: boolean;
-  membership: Membership;
+  membership: Membership | undefined;
   slug: string;
   subscribed: boolean;
 }
@@ -62,19 +62,29 @@ export function useCommunityMembership({
   // next render, so two taps before the re-render both passed the guard and
   // fired join+leave. The ref flips in the same task as the check.
   const pendingRef = useRef(false);
+  const mutation = useRef(0);
+  const bellVersion = useRef(0);
+  const bellPending = useRef(false);
+  const [retryRead, setRetryRead] = useState(0);
   const [snapshot, setSnapshot] = useState<Snapshot>(() => ({
     canModerate: false,
-    membership: initialMembership,
+    membership: undefined,
     slug,
     subscribed: false,
   }));
 
   // A different community means every mirrored value is stale, so fall back to
   // this slug's fresh initial state until the membership read lands.
-  const current = useMemo<Snapshot>(
+  const current = useMemo(
     () =>
       snapshot.slug === slug
-        ? snapshot
+        ? {
+            ...snapshot,
+            membership:
+              snapshot.membership === undefined
+                ? initialMembership
+                : snapshot.membership,
+          }
         : {
             canModerate: false,
             membership: initialMembership,
@@ -84,33 +94,20 @@ export function useCommunityMembership({
     [initialMembership, slug, snapshot]
   );
 
-  // The same fallback, held in a ref so `patch` can keep a stable identity.
-  // Closing over `current` instead would make `patch` a function of the
-  // snapshot it writes, and the membership read below is keyed on `patch`: one
-  // response would change the identity, re-arm the effect, and keep the screen
-  // requesting membership for as long as it stayed open.
-  const freshRef = useRef<Snapshot>({
-    canModerate: false,
-    membership: initialMembership,
-    slug,
-    subscribed: false,
-  });
-  useEffect(() => {
-    freshRef.current = {
-      canModerate: false,
-      membership: initialMembership,
-      slug,
-      subscribed: false,
-    };
-  }, [initialMembership, slug]);
-
   // Only the slug is read here, and the base is derived inside the updater, so a
   // write is always applied to the snapshot for the community the caller is
   // looking at even if it lands after a navigation.
   const patch = useCallback(
     (next: Partial<Snapshot>) => {
       setSnapshot((value) => ({
-        ...(value.slug === slug ? value : freshRef.current),
+        ...(value.slug === slug
+          ? value
+          : {
+              canModerate: false,
+              membership: undefined,
+              slug,
+              subscribed: false,
+            }),
         ...next,
       }));
     },
@@ -138,10 +135,12 @@ export function useCommunityMembership({
   // writes the snapshot, so every dependency here has to be an input to the
   // request rather than something the response changes.
   useEffect(() => {
-    if (!isLoggedIn) {
+    if (!isLoggedIn || pendingRef.current) {
       return;
     }
     let active = true;
+    const version = mutation.current;
+    const bell = bellVersion.current;
     void (async () => {
       try {
         const response = await fetch(
@@ -152,13 +151,15 @@ export function useCommunityMembership({
           return;
         }
         const state = (await response.json()) as CommunityMembershipState;
-        if (!active) {
+        if (!active || mutation.current !== version) {
           return;
         }
         patch({
           canModerate: state.canModerate,
           membership: state.membership,
-          subscribed: state.subscribed,
+          ...(bell === bellVersion.current && !bellPending.current
+            ? { subscribed: state.subscribed }
+            : {}),
         });
       } catch {
         // A failed bell sync is not worth a toast; the control stays usable and
@@ -168,7 +169,8 @@ export function useCommunityMembership({
     return () => {
       active = false;
     };
-  }, [isLoggedIn, patch, slug]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a rejected write explicitly requests a new authoritative read
+  }, [isLoggedIn, patch, retryRead, slug]);
 
   const toggle = useCallback(async () => {
     if (!isLoggedIn) {
@@ -178,6 +180,8 @@ export function useCommunityMembership({
     if (pendingRef.current) {
       return;
     }
+    mutation.current += 1;
+    const bell = bellPending.current ? null : bellVersion.current;
     pendingRef.current = true;
     setPending(true);
     const wasActive = current.membership?.status === "ACTIVE";
@@ -210,6 +214,7 @@ export function useCommunityMembership({
     // install gate) rolls the optimistic mirror back to what it was.
     if (result === null || result.kind !== "success") {
       patch({ membership: rollbackTo });
+      setRetryRead((value) => value + 1);
       if (result?.kind === "error") {
         toast({
           description: wasActive
@@ -225,6 +230,9 @@ export function useCommunityMembership({
     patch({
       canModerate: result.state.canModerate,
       membership: result.state.membership,
+      ...(bell === bellVersion.current
+        ? { subscribed: result.state.subscribed }
+        : {}),
     });
     if (wasActive) {
       toast({ description: "You left the community", title: "Left" });
@@ -254,6 +262,11 @@ export function useCommunityMembership({
         requireLogin();
         return;
       }
+      if (bellPending.current) {
+        return;
+      }
+      bellPending.current = true;
+      bellVersion.current += 1;
       patch({ subscribed: next });
       let result: Awaited<ReturnType<typeof setCommunitySubscription>> | null =
         null;
@@ -265,8 +278,11 @@ export function useCommunityMembership({
       } catch {
         result = null;
       }
+      bellPending.current = false;
+      bellVersion.current += 1;
       if (result === null || result.kind !== "success") {
         patch({ subscribed: !next });
+        setRetryRead((value) => value + 1);
         if (result?.kind === "error") {
           toast({
             description: "Couldn't update notifications, try again?",
