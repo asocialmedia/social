@@ -1,6 +1,7 @@
 // Native port of web's `components/settings/settings-search.tsx`: a query
 // field with a dropdown of matching settings entries, each tagged with the tab
 // it lives in. Selecting one switches to that tab and scrolls to the section.
+import { searchSettings, TAB_LABELS } from "@asm/ui/lib/settings-search";
 import { Search, X } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -8,7 +9,6 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { premiumInput, themeText } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
 
-import { SETTINGS_CATALOG, TAB_LABELS } from "../lib/settings-scroll";
 import type { SettingsTab } from "../lib/settings-tabs";
 
 interface SettingsSearchProps {
@@ -22,17 +22,7 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
 
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) {
-      return [];
-    }
-    return SETTINGS_CATALOG.filter(
-      (entry) =>
-        entry.label.toLowerCase().includes(q) ||
-        entry.keywords.some((keyword) => keyword.includes(q))
-    ).slice(0, 8);
-  }, [query]);
+  const results = useMemo(() => searchSettings(query), [query]);
 
   const close = () => {
     setOpen(false);
