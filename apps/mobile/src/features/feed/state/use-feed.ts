@@ -3,6 +3,7 @@ import {
   networkPostAllowed,
   networkPostRecommended,
 } from "@asm/protocols/discovery";
+import type { FeedSource } from "@asm/protocols/discovery";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // Per-tab feed data hook: infinite cursor pages, pull-refresh, the
 // new-content head probe, and session dismissals with undo. Mirrors web's
@@ -62,6 +63,7 @@ export type FeedStatus =
 interface UseFeedTabOptions {
   active?: boolean;
   enabled: boolean;
+  source?: FeedSource;
   userId: string | undefined;
   variant: FeedVariant;
 }
@@ -69,6 +71,7 @@ interface UseFeedTabOptions {
 export function useFeedTab({
   active: activeOverride,
   enabled: requestedEnabled,
+  source = "all",
   userId,
   variant,
 }: UseFeedTabOptions): {
@@ -81,6 +84,7 @@ export function useFeedTab({
   sparseTail: boolean;
   newItems: FeedPost[];
   posts: FeedPost[];
+  respectInterests: boolean;
   refresh: () => void;
   showNewPosts: () => void;
   status: FeedStatus;
@@ -89,7 +93,28 @@ export function useFeedTab({
   const network = useNetworkSettings();
   const enabled = requestedEnabled && network.ready;
   const active = (activeOverride ?? enabled) && network.ready;
-  const cacheKey = `${variant}:${userId ?? "guest"}:${network.scope}:${network.locale}`;
+  const request = useMemo(
+    () =>
+      variant === "following" || source === "bluesky"
+        ? network.request
+        : { ...network.request, source },
+    [network.request, source, variant]
+  );
+  const respectInterests =
+    variant !== "following" && variant !== "latest" && source !== "asm";
+  const policy = respectInterests ? networkPostRecommended : networkPostAllowed;
+  const visible = useCallback(
+    (post: FeedPost) =>
+      network.ready &&
+      policy(post, network.settings.preferences, network.settings.topicScope),
+    [
+      network.ready,
+      network.settings.preferences,
+      network.settings.topicScope,
+      policy,
+    ]
+  );
+  const cacheKey = `${variant}:${userId ?? "guest"}:${network.scope}:${network.locale}${source === "asm" && variant !== "following" ? ":asm" : ""}`;
   const [, setTick] = useState(0);
   const [dismissedIds, setDismissedIds] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -170,7 +195,7 @@ export function useFeedTab({
           const options = {
             apiBase,
             cookie,
-            network: network.request,
+            network: request,
             refreshHead: true,
           };
           const known = new Set(
@@ -231,13 +256,13 @@ export function useFeedTab({
       };
       probeKey.current = key;
       pollerRef.current = {
-        stop: subscribeFeedReads(userId, "asm", probe, network.request.locale),
+        stop: subscribeFeedReads(userId, "asm", probe, request.locale),
       };
       if (probeImmediately) {
         void probe();
       }
     },
-    [stopProbe, userId, variant, network.request]
+    [stopProbe, userId, variant, request]
   );
 
   const runFetch = useCallback(
@@ -265,7 +290,7 @@ export function useFeedTab({
         const options = {
           apiBase,
           cookie,
-          network: network.request,
+          network: request,
           refreshHead: manual,
         };
         let expired = false;
@@ -348,7 +373,7 @@ export function useFeedTab({
         }
       }
     },
-    [cacheKey, startProbe, variant, network.request]
+    [cacheKey, startProbe, variant, request]
   );
 
   useEffect(() => {
@@ -502,10 +527,10 @@ export function useFeedTab({
   const posts = useMemo(() => {
     const flat = filterFeedPosts(flattenUniquePosts(pages), {
       dismissedIds,
-    });
+    }).filter(visible);
     // Latest is chronological client-side; ranked variants keep server order.
     return variant === "latest" ? sortPostsNewest(flat) : flat;
-  }, [dismissedIds, pages, variant]);
+  }, [dismissedIds, pages, variant, visible]);
 
   return {
     clearNewItems,
@@ -515,21 +540,8 @@ export function useFeedTab({
     hasMore,
     sparseTail: hasMore && pages.at(-1)?.length === 0,
     incomingIds,
-    newItems: newItems.filter(
-      (post) =>
-        network.ready &&
-        (variant === "following"
-          ? networkPostAllowed(
-              post,
-              network.settings.preferences,
-              network.settings.topicScope
-            )
-          : networkPostRecommended(
-              post,
-              network.settings.preferences,
-              network.settings.topicScope
-            ))
-    ),
+    newItems: newItems.filter(visible),
+    respectInterests,
     posts,
     refresh,
     showNewPosts,

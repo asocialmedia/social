@@ -368,3 +368,76 @@ test("long result labels survive a cold history read without dropping other rece
     await act(() => root.unmount());
   }
 });
+
+test("Home isolates ASM pages and keeps off-topic Latest rows while enforcing safety", async () => {
+  const previous = network.settings.preferences;
+  network.settings.preferences = {
+    ...previous,
+    showExplicitContent: false,
+    profiles: previous.profiles.map((profile) => ({
+      ...profile,
+      interests: ["astronomy"],
+    })),
+  };
+  network.ready = true;
+  const fetchFeed = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (url: Parameters<typeof fetch>[0]) => {
+        const source = new URL(String(url)).searchParams.get("source");
+        return Promise.resolve(
+          Response.json({
+            nextCursor: null,
+            posts: [
+              { ...post(String(source)), content: "gardening" },
+              {
+                ...post("hidden"),
+                explicitContent: true,
+                content: "gardening",
+              },
+            ],
+          })
+        );
+      },
+      { preconnect: fetch.preconnect }
+    )
+  );
+  let rows: string[] = [];
+  function Probe({
+    source,
+    variant,
+  }: {
+    source: "all" | "asm";
+    variant: "personalized" | "latest";
+  }) {
+    const feed = useFeedTab({
+      enabled: true,
+      source,
+      userId: "scope-viewer",
+      variant,
+    });
+    useEffect(() => {
+      rows = feed.posts.map((item) => item.id);
+    }, [feed.posts]);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe source="all" variant="personalized" />));
+    expect(rows).toEqual([]);
+    await act(() => root.render(<Probe source="asm" variant="personalized" />));
+    expect(rows).toEqual(["asm"]);
+    await act(() => root.render(<Probe source="all" variant="personalized" />));
+    expect(rows).toEqual([]);
+    await act(() => root.render(<Probe source="all" variant="latest" />));
+    expect(rows).toEqual(["all"]);
+    expect(
+      feedCache.get("personalized:scope-viewer:test:en").pages[0]?.[0]?.id
+    ).toBe("all");
+  } finally {
+    await act(() => root.unmount());
+    network.ready = false;
+    network.settings.preferences = previous;
+    fetchFeed.mockRestore();
+    feedCache.clear();
+  }
+});

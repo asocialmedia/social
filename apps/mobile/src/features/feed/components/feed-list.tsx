@@ -6,8 +6,6 @@ import {
   filterExternalRecommendations,
   externalNetworkPostAllowed,
   externalNetworkPostRecommended,
-  networkPostAllowed,
-  networkPostRecommended,
   sendFeedMixReport,
 } from "@asm/protocols/discovery";
 // One tab's feed list: thread-grouped post cards in a FlatList with
@@ -411,7 +409,8 @@ export const FeedList = memo(
       hasMore,
       sparseTail,
       newItems,
-      posts: unfilteredPosts,
+      posts,
+      respectInterests,
       refresh,
       showNewPosts,
       status,
@@ -419,35 +418,11 @@ export const FeedList = memo(
     } = useFeedTab({
       active: isActive && source !== "bluesky",
       enabled: enabled && source !== "bluesky",
+      source,
       userId,
       variant,
     });
 
-    const posts = useMemo(
-      () =>
-        unfilteredPosts.filter(
-          (post) =>
-            network.ready &&
-            (variant === "following"
-              ? networkPostAllowed(
-                  post,
-                  network.settings.preferences,
-                  network.settings.topicScope
-                )
-              : networkPostRecommended(
-                  post,
-                  network.settings.preferences,
-                  network.settings.topicScope
-                ))
-        ),
-      [
-        unfilteredPosts,
-        network.ready,
-        network.settings.preferences,
-        network.settings.topicScope,
-        variant,
-      ]
-    );
     const impressionPosts = useMemo(
       () => [...posts, ...externalPosts.map(getExternalPostView)],
       [posts, externalPosts]
@@ -709,7 +684,6 @@ export const FeedList = memo(
       },
       refreshing,
       scrollOffset,
-      translucent: true,
     });
     const saveOffset = useCallback(
       (offset: number) => {
@@ -1363,7 +1337,7 @@ export const FeedList = memo(
       // Web's home feed swaps to an interest-profile message whenever the
       // reader's network settings narrow the ranked feeds.
       const interestScoped =
-        variant !== "following" &&
+        respectInterests &&
         activeNetworkInterests(network.settings.preferences).length > 0;
       const title = interestScoped
         ? "No Fleets match this profile yet."
