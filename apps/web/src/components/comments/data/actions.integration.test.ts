@@ -2,12 +2,15 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
   closePrisma,
+  rawExecute,
   commentChannel,
   prisma,
   redis,
   parseCommentEvent,
   toPrismaDateTime,
 } from "@asm/db";
+
+import ensureDeletedAuthor from "./ensure-deleted-author.test.sql" with { type: "text" };
 
 // Service-backed coverage for comment server actions.
 // Verify persisted aura, attached media ownership, and Redis event delivery.
@@ -312,16 +315,10 @@ test("nested replies credit the correct authors and publish after persistence", 
 test("deleting a comment on a retained thread never debits the replacement author", async () => {
   const post = await fixturePost();
   const comment = await submitComment({ content: "Retained reply", post });
-  const sql = new Bun.SQL(process.env.DATABASE_URL);
-  try {
-    await sql`INSERT INTO users (id, username, "displayName", banned, "accountDeletionAcceptedAt", "updatedAt")
-      VALUES ('sys-deleted', '~deleted', 'Deleted user', true, now(), now()) ON CONFLICT (id) DO NOTHING`;
-    await tables.Posts.where({ id: postId }).update({ userId: "sys-deleted" });
-    await deleteComment(comment.id);
-    expect(
-      await tables.AuraLogs.where({ postId, userId: "sys-deleted" }).all()
-    ).toEqual([]);
-  } finally {
-    await sql.close();
-  }
+  await rawExecute(ensureDeletedAuthor, []);
+  await tables.Posts.where({ id: postId }).update({ userId: "sys-deleted" });
+  await deleteComment(comment.id);
+  expect(
+    await tables.AuraLogs.where({ postId, userId: "sys-deleted" }).all()
+  ).toEqual([]);
 });

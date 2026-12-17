@@ -22,6 +22,7 @@ import {
 import { unzipSync } from "fflate";
 
 import { keys } from "../../keys";
+import availableExport from "../../sql/messages/available-export.test.sql" with { type: "text" };
 import { fromPrismaDateTime, toPrismaDateTime } from "../dates";
 import prisma from "../prisma";
 import { ASMOB_BUCKET, asmobClient } from "../storage";
@@ -35,6 +36,7 @@ import {
   getChatExportStream,
   processNextChatExport,
 } from "./chat-export-worker";
+import { rawQuery } from "./infrastructure/raw-sql";
 import { clearChatHistory, endIncognito, startIncognito } from "./lifecycle";
 
 const owner = `export-owner-${crypto.randomUUID()}`;
@@ -163,7 +165,7 @@ test("an active export holds its durable cleanup pointer through the upload", as
   const status = await requestChatExport(conversationId, owner, {
     includeMedia: false,
   });
-  const sql = new Bun.SQL(keys.DATABASE_URL);
+
   let observedKey: string | null = null;
   let locked = false;
   try {
@@ -179,9 +181,12 @@ test("an active export holds its durable cleanup pointer through the upload", as
           if (job?.objectKey === key) {
             observedKey = key;
           }
-          const available =
-            await sql`SELECT id FROM message_export_jobs WHERE id = ${status.id} FOR UPDATE SKIP LOCKED`;
-          locked = available.length === 0;
+          const available = await rawQuery<{ id: string }>(
+            availableExport,
+            [status.id],
+            { id: "pg/text@1" }
+          );
+          locked = available.rows.length === 0;
         },
       },
       status.id
@@ -189,7 +194,6 @@ test("an active export holds its durable cleanup pointer through the upload", as
     expect(observedKey).toBeTruthy();
     expect(locked).toBe(true);
   } finally {
-    await sql.close();
     await prisma.orm.public.MessageExportJobs.where({
       id: status.id,
     }).deleteAndCount();
