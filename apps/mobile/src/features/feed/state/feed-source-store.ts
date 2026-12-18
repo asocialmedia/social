@@ -2,6 +2,8 @@ import type { FeedSource } from "@asm/protocols/discovery";
 import * as SecureStore from "expo-secure-store";
 import { create } from "zustand";
 
+import { selectBackgroundFeed } from "./background-head";
+
 const EMPTY = new Set<string>();
 
 export const useFeedSourceStore = create<{
@@ -23,6 +25,7 @@ export const useFeedSourceStore = create<{
   excluded: {},
   setSource: (source) => {
     set({ source });
+    if (source === "bluesky") {selectBackgroundFeed(null);}
     void persistFeedSource(source);
   },
   source: "all",

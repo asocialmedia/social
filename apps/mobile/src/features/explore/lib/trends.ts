@@ -78,14 +78,18 @@ export function mergeTrends(
   previous: Trends | undefined,
   fresh: Trends
 ): Trends {
-  if (!previous || !fresh.unavailable.length) {return fresh;}
+  if (!previous || !fresh.unavailable.length) {
+    return fresh;
+  }
   const retained = previous.items.filter((item) =>
     fresh.unavailable.includes(sources[item.type])
   );
   const seen = new Set<string>();
   const items = [...fresh.items, ...retained].filter((item) => {
-    const id = `${item.type  }:${  trendLink(item).target.toLowerCase()}`;
-    if (seen.has(id)) {return false;}
+    const id = `${item.type}:${trendLink(item).target.toLowerCase()}`;
+    if (seen.has(id)) {
+      return false;
+    }
     seen.add(id);
     return true;
   });

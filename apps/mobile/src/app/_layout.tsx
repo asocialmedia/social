@@ -1,3 +1,4 @@
+import "@/features/feed/state/background-task";
 import { useFonts } from "expo-font";
 
 import "../global.css";

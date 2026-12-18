@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { FeedPost } from "../lib/feed-types";
+import { mergeScheduledHead } from "./background-head";
 import {
   FeedCache,
   findCachedFeedPost,
@@ -531,4 +532,38 @@ test("scoped cold previews match only the owning account and retained anchors", 
   feedCache.rememberAnchor(key, "missing");
   expect(feedCacheToSnapshot()[key]?.anchorId).toBeUndefined();
   feedCache.clear();
+});
+
+describe("scheduled feed reads", () => {
+  const key = "latest:alice:profile1";
+  const head = {
+    cacheKey: key,
+    page: { posts: [post("recent")], nextCursor: "recent-next" },
+  };
+  test("cold start uses a matching preview and revalidates it", () => {
+    const cache = new FeedCache();
+    const result = mergeScheduledHead(cache.get(key), key, head, 200, 210);
+    expect(result.pages[0]?.[0]?.id).toBe("recent");
+    expect(result.cursor).toBe("recent-next");
+    expect(result.stale).toBe(true);
+  });
+  test("resuming preserves anchors and continuation while rejecting stale or foreign previews", () => {
+    const cache = new FeedCache(() => 100);
+    cache.applyPage(key, [post("read")], "saved-next", {}, false);
+    cache.rememberAnchor(key, "read");
+    const entry = cache.get(key);
+    const merged = mergeScheduledHead(entry, key, head, 200, 210);
+    expect(merged.anchorId).toBe("read");
+    expect(merged.cursor).toBe("saved-next");
+    expect(merged.pages.flat().map((item) => item.id)).toEqual([
+      "recent",
+      "read",
+    ]);
+    expect(
+      mergeScheduledHead(entry, "latest:bob:profile1", head, 200, 210)
+    ).toBe(entry);
+    expect(mergeScheduledHead(entry, key, head, 90, 210)).toBe(entry);
+    expect(mergeScheduledHead(entry, key, head, 250, 210)).toBe(entry);
+    expect(mergeScheduledHead(entry, key, head, 200, 2_000_000)).toBe(entry);
+  });
 });

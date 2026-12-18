@@ -43,6 +43,11 @@ import {
   sortPostsNewest,
 } from "../lib/feed-types";
 import {
+  selectBackgroundFeed,
+  readScheduledHead,
+  mergeScheduledHead,
+} from "./background-head";
+import {
   feedCache,
   flattenUniquePosts,
   prependPosts,
@@ -119,6 +124,15 @@ export function useFeedTab({
     ]
   );
   const cacheKey = `${variant}:${userId ?? "guest"}:${network.scope}:${network.locale}${source === "asm" && variant !== "following" ? ":asm" : ""}`;
+  useEffect(() => {
+    if (active && userId) {
+      selectBackgroundFeed(
+        enabled && source !== "bluesky"
+          ? { cacheKey, userId, variant, network: request }
+          : null
+      );
+    }
+  }, [active, userId, cacheKey, enabled, request, source, variant]);
   const [, setTick] = useState(0);
   const [dismissedIds, setDismissedIds] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -423,6 +437,25 @@ export function useFeedTab({
       if (cancelled) {
         return;
       }
+      if (active && userId && !inflightKeys.current.has(cacheKey)) {
+        const head = await readScheduledHead();
+        if (cancelled) {
+          return;
+        }
+        if (head && !inflightKeys.current.has(cacheKey)) {
+          const entryBefore = feedCache.get(cacheKey);
+          const merged = mergeScheduledHead(
+            entryBefore,
+            cacheKey,
+            head.data,
+            head.fetchedAt,
+            Date.now()
+          );
+          if (merged !== entryBefore) {
+            feedCache.set(cacheKey, merged);
+          }
+        }
+      }
       const current = feedCache.get(cacheKey);
       const headExpired =
         active &&
@@ -456,7 +489,16 @@ export function useFeedTab({
     };
     // Runs on mount/tab-switch/enable; runFetch is stable per cacheKey.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- intentional mount-fill keyed by cacheKey via runFetch identity
-  }, [active, cacheKey, enabled, runFetch, stopProbe, startProbe, variant]);
+  }, [
+    active,
+    cacheKey,
+    enabled,
+    runFetch,
+    stopProbe,
+    startProbe,
+    variant,
+    userId,
+  ]);
 
   const fetchNext = useCallback(() => {
     const current = feedCache.get(cacheKey);
