@@ -1,0 +1,607 @@
+import type { PrismaTransaction } from "@asm/db";
+import {
+  and,
+  or,
+  prisma,
+  rawQuery,
+  communityVisibilityWhere,
+  getCommunityChatMessageRoomAccess,
+  fromPrismaDateTime,
+  toPrismaDateTime,
+} from "@asm/db";
+import { caseActions, validReason } from "@asm/messages";
+import { revalidateTag } from "next/cache";
+import { z } from "zod";
+
+import { getSessionFromApi } from "@/lib/auth/session";
+import { parseBoundedJsonBody } from "@/lib/messages/bounded-json";
+import {
+  canSealEvidence,
+  sealEvidence,
+  readEvidence,
+} from "@/lib/moderation/evidence";
+import { lockPostModeration } from "@/lib/moderation/post-enforcement";
+import { areBlocked } from "@/lib/moderation/relationships";
+import { getModerationSystemUserId } from "@/lib/moderation/system-moderation-user";
+import {
+  newNotificationEvents,
+  flushNotificationEvents,
+} from "@/lib/notifications/deferred-events";
+
+const db = prisma.orm.public;
+const id = z
+  .string()
+  .min(1)
+  .max(512)
+  .regex(/^\S+$/u)
+  .refine((value) => !value.includes("\0"));
+const reason = z
+  .string()
+  .trim()
+  .max(1000)
+  .refine((value) => !value.includes("\0"));
+const report = z.strictObject({
+  kind: z.enum([
+    "account",
+    "post",
+    "communityPost",
+    "reply",
+    "community",
+    "message",
+    "chat",
+    "external",
+    "did",
+  ]),
+  id,
+  category: z.string(),
+  detail: z.string(),
+  explanation: reason,
+  evidence: z
+    .strictObject({
+      consent: z.literal(true),
+      text: z.string().min(1).max(2000),
+    })
+    .optional(),
+});
+const change = z.strictObject({
+  id,
+  version: z.number().int().nonnegative(),
+  action: z.enum([
+    "claim",
+    "release",
+    "escalate",
+    "dismiss",
+    "warn",
+    "remove",
+    "appeal",
+    "withdraw",
+    "accept",
+    "reject",
+  ]),
+  reason,
+});
+function respond(data: unknown, status = 200) {
+  return Response.json(data, {
+    headers: { "Cache-Control": "private, no-store" },
+    status,
+  });
+}
+function fail(status = 404) {
+  const messages: Record<number, string> = {
+    429: "Too many reports. Try again later.",
+    409: "Case changed. Refresh to continue.",
+    401: "Sign in again.",
+  };
+  return respond(
+    { error: messages[status] ?? "This action is unavailable." },
+    status
+  );
+}
+function publicStatus(status: string) {
+  return ["pending", "reviewing", "escalated"].includes(status)
+    ? "Under review"
+    : "Reviewed";
+}
+async function actor() {
+  const session = await getSessionFromApi();
+  if (!session) {
+    return null;
+  }
+  return db.Users.select("id", "role")
+    .where((u) =>
+      and(
+        u.id.eq(session.user.id),
+        u.accountDeletionAcceptedAt.isNull(),
+        u.banned.eq(false)
+      )
+    )
+    .first();
+}
+async function resolveTarget(
+  { kind, id: key }: z.infer<typeof report>,
+  viewer: string
+) {
+  let subject: string | undefined;
+  let target = `${kind}:${key}`;
+  switch (kind) {
+    case "account": {
+      const account = await db.Users.select("id")
+        .where((u) => and(u.id.eq(key), u.accountDeletionAcceptedAt.isNull()))
+        .first();
+      subject = account?.id;
+      break;
+    }
+    case "post":
+    case "communityPost": {
+      const post = await db.Posts.select("userId", "communityId", "isGust")
+        .where((p) => and(p.id.eq(key), communityVisibilityWhere(viewer)(p)))
+        .first();
+      if (!post || Boolean(post.communityId) !== (kind === "communityPost")) {
+        return null;
+      }
+      target = `${post.isGust ? "gust" : kind}:${key}`;
+      subject = post.userId;
+      break;
+    }
+    case "reply": {
+      const comment = await db.Comments.select("userId")
+        .where((c) =>
+          and(
+            c.id.eq(key),
+            c.deleted.eq(false),
+            c.post.some(communityVisibilityWhere(viewer))
+          )
+        )
+        .first();
+      subject = comment?.userId ?? undefined;
+      break;
+    }
+    case "community": {
+      const community = await db.Communities.select("ownerId")
+        .where({ id: key })
+        .first();
+      subject = community?.ownerId;
+      break;
+    }
+    case "chat": {
+      const access = await getCommunityChatMessageRoomAccess(key, viewer).catch(
+        () => null
+      );
+      if (!access) {
+        return null;
+      }
+      const message = await db.CommunityChatMessages.select("senderId")
+        .where((m) =>
+          and(m.id.eq(key), m.roomId.eq(access.room.id), m.deletedAt.isNull())
+        )
+        .first();
+      subject = message?.senderId;
+      break;
+    }
+    case "message": {
+      const { rows } = await rawQuery<{ sender: string }>(
+        `SELECT m."senderId" AS sender FROM messages m JOIN message_conversation_members b ON b."conversationId"=m."conversationId" AND b."userId"=$2 WHERE m.id=$1 AND m."deletedAt" IS NULL AND (m."expiresAt" IS NULL OR m."expiresAt">now()) AND b."leftAt" IS NULL AND m."creationSequence">b."clearedThroughSequence" AND m."createdAt">=b."createdAt" AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h."messageId"=m.id AND h."userId"=$2)`,
+        [key, viewer],
+        { sender: "pg/text@1" }
+      );
+      subject = rows[0]?.sender;
+      break;
+    }
+    case "did": {
+      const author = await db.ExternalAuthors.select("did")
+        .where({ did: key })
+        .first();
+      return author && key.startsWith("did:")
+        ? { target: key, subjectId: null }
+        : null;
+    }
+    case "external": {
+      const post = await db.ExternalPosts.select("uri", "authorId", "available")
+        .where({ uri: key, source: "bluesky" })
+        .first();
+      return post?.available &&
+        post.authorId.startsWith("did:") &&
+        post.uri.startsWith(`at://${post.authorId}/app.bsky.feed.post/`)
+        ? { target: post.uri, subjectId: null }
+        : null;
+    }
+    default: {
+      return null;
+    }
+  }
+  if (!subject || subject === viewer || (await areBlocked(viewer, subject))) {
+    return null;
+  }
+  return { subjectId: subject, target };
+}
+
+async function withSafetyUpdates(
+  work: (
+    tx: PrismaTransaction,
+    notify: (recipientId: string | null) => Promise<void>
+  ) => Promise<Response>
+) {
+  const events = newNotificationEvents();
+  const issuerId = await getModerationSystemUserId();
+  const response = await prisma.transaction((tx) =>
+    work(tx, async (recipientId) => {
+      if (!recipientId) {return;}
+      const notification = await tx.orm.public.Notifications.select(
+        "id"
+      ).create({ _type: "MODERATION", issuerId, recipientId });
+      events.created.push({ notificationId: notification.id, recipientId });
+    })
+  );
+  flushNotificationEvents(events, "safety");
+  return response;
+}
+async function submit(input: z.infer<typeof report>, reporterId: string) {
+  if (!validReason(input.kind, input.category, input.detail)) {
+    return fail(400);
+  }
+  if (input.evidence && input.kind !== "message") {
+    return fail(400);
+  }
+  if (input.evidence && !canSealEvidence()) {
+    return respond({ error: "Evidence storage unavailable" }, 503);
+  }
+  const resolved = await resolveTarget(input, reporterId);
+  if (!resolved) {
+    return fail();
+  }
+  return withSafetyUpdates(async (tx, notify) => {
+    await rawQuery<{ ok: string }>(
+      "SELECT 'ok'::text AS ok FROM pg_advisory_xact_lock(hashtextextended($1, 1))",
+      [reporterId],
+      { ok: "pg/text@1" },
+      tx
+    );
+    const tables = tx.orm.public;
+    const identity = {
+      reporterId,
+      target: resolved.target,
+      category: input.category,
+    };
+    const prior = await tables.SafetyCases.select("id").where(identity).first();
+    if (prior) {
+      return respond(prior);
+    }
+    const recent = await tables.SafetyCases.select("id")
+      .where((row) =>
+        and(
+          row.reporterId.eq(reporterId),
+          row.createdAt.gt(toPrismaDateTime(new Date(Date.now() - 3_600_000)))
+        )
+      )
+      .limit(20)
+      .all();
+    if (recent.length >= 20) {
+      return fail(429);
+    }
+    const created = await tables.SafetyCases.select("id").create({
+      ...identity,
+      subjectId: resolved.subjectId,
+      detail: input.detail,
+      explanation: input.explanation,
+    });
+    await tables.SafetyEvents.create({
+      caseId: created.id,
+      action: "submitted",
+      actorId: reporterId,
+      version: 0,
+      reason: input.evidence
+        ? sealEvidence(created.id, input.evidence.text)
+        : "",
+    });
+    await notify(reporterId);
+    return respond(created, 201);
+  });
+}
+
+function staff(role: string) {
+  return role === "admin" || role === "safety_reviewer";
+}
+const statuses = {
+  claim: "reviewing",
+  release: "pending",
+  escalate: "escalated",
+  dismiss: "dismissed",
+  warn: "warned",
+  remove: "removed",
+  appeal: "appealed",
+  withdraw: "withdrawn",
+  accept: "reversed",
+  reject: "upheld",
+};
+function transition(
+  input: z.infer<typeof change>,
+  user: { role: string; id: string }
+) {
+  const { id: key, version, action, reason: note } = input;
+  const personal = action === "appeal" || action === "withdraw";
+  if (!personal && !staff(user.role)) {
+    return fail(403);
+  }
+  if (
+    !note &&
+    action !== "claim" &&
+    action !== "release" &&
+    action !== "withdraw"
+  ) {
+    return fail(400);
+  }
+  return withSafetyUpdates(async (tx, notify) => {
+    const tables = tx.orm.public;
+    const row = await tables.SafetyCases.where({ id: key }).first();
+    if (
+      !row ||
+      row.reporterId === user.id ||
+      personal !== (row.subjectId === user.id)
+    ) {
+      return fail();
+    }
+    if (row.version !== version) {
+      return fail(409);
+    }
+    if (
+      !caseActions(
+        { ...row, createdAt: String(row.createdAt) },
+        personal ? "account" : "queue"
+      ).includes(action)
+    ) {
+      return fail(409);
+    }
+    if (
+      user.role === "safety_reviewer" &&
+      !personal &&
+      row.status !== "appealed"
+    ) {
+      return fail(403);
+    }
+    if (row.status === "reviewing" && row.assignedTo !== user.id) {
+      return fail(403);
+    }
+    if (row.status === "appealed" && row.decidedBy === user.id) {
+      return fail(403);
+    }
+    if (action === "warn" && !row.subjectId) {
+      return fail(400);
+    }
+    if (
+      action === "appeal" &&
+      (!row.decidedAt ||
+        Date.now() - fromPrismaDateTime(row.decidedAt).getTime() >
+          30 * 86_400_000)
+    ) {
+      return fail(409);
+    }
+    const removing = action === "remove";
+    const restoring =
+      action === "accept" &&
+      Boolean(
+        await tables.SafetyEvents.select("id")
+          .where({ caseId: key, action: "remove" })
+          .first()
+      );
+    const postId = row.target.slice(row.target.indexOf(":") + 1);
+    if (removing || restoring) {
+      if (!row.subjectId) {return fail();}
+      await lockPostModeration(tx, postId);
+      const post = await tables.Posts.select("userId", "moderated")
+        .where({ id: postId })
+        .first();
+      if (
+        removing &&
+        (!post || post.moderated || post.userId !== row.subjectId)
+      )
+        {return fail(409);}
+    }
+    const status = statuses[action];
+    const count = await tables.SafetyCases.where({
+      id: key,
+      version,
+    }).updateAndCount({
+      status,
+      version: version + 1,
+      assignedTo: action === "claim" ? user.id : null,
+      ...(action === "warn" || removing
+        ? {
+            decision: note,
+            decidedAt: toPrismaDateTime(new Date()),
+            decidedBy: user.id,
+          }
+        : {}),
+    });
+    if (!count) {
+      return fail(409);
+    }
+    if ((removing || restoring) && row.subjectId) {
+      await tables.Posts.where({
+        id: postId,
+        userId: row.subjectId,
+      }).updateAndCount({ moderated: removing });
+    }
+    await tables.SafetyEvents.create({
+      caseId: key,
+      version: version + 1,
+      actorId: user.id,
+      reason: note,
+      action,
+    });
+    if (removing || action === "dismiss" || action === "warn")
+      {await notify(row.reporterId);}
+    if (
+      ["remove", "warn", "accept", "reject", "appeal", "withdraw"].includes(
+        action
+      )
+    )
+      {await notify(row.subjectId);}
+    if (action === "claim") {await notify(user.id);}
+    return respond({ status });
+  });
+}
+export async function POST(request: Request) {
+  const user = await actor();
+  if (!user) {
+    return fail(401);
+  }
+  if (!request.headers.get("content-type")?.includes("application/json")) {
+    return fail(415);
+  }
+  const body = await parseBoundedJsonBody(request, 12_000).catch(() => null);
+  const access = z.strictObject({ readEvidence: id }).safeParse(body);
+  if (access.success) {
+    if (user.role !== "admin") {
+      return fail(403);
+    }
+    const caseId = access.data.readEvidence;
+    return prisma.transaction(async (tx) => {
+      const row = await tx.orm.public.SafetyCases.where({
+        id: caseId,
+        assignedTo: user.id,
+        status: "reviewing",
+      }).first();
+      if (
+        !row ||
+        row.reporterId === user.id ||
+        row.subjectId === user.id ||
+        !row.target.startsWith("message:")
+      ) {
+        return fail();
+      }
+      const event = await tx.orm.public.SafetyEvents.where({
+        caseId,
+        version: 0,
+      }).first();
+      const evidence = event
+        ? readEvidence(
+            caseId,
+            event.reason,
+            fromPrismaDateTime(event.createdAt)
+          )
+        : null;
+      if (!evidence) {
+        return respond({});
+      }
+      const count = await tx.orm.public.SafetyCases.where({
+        id: caseId,
+        version: row.version,
+      }).updateAndCount({ version: row.version + 1 });
+      if (!count) {
+        return fail(409);
+      }
+      await tx.orm.public.SafetyEvents.create({
+        caseId,
+        actorId: user.id,
+        version: row.version + 1,
+        action: "evidence_access",
+        reason: "",
+      });
+      return respond({ evidence, version: row.version + 1 });
+    });
+  }
+  const submission = report.safeParse(body);
+  if (submission.success) {
+    return submit(submission.data, user.id);
+  }
+  const edit = change.safeParse(body);
+  if (!edit.success) {return fail(400);}
+  const response = await transition(edit.data, user);
+  if (
+    response.ok &&
+    ["remove", "accept"].includes(edit.data.action) &&
+    process.env.NODE_ENV !== "test"
+  ) {
+    revalidateTag("og-post-card", { expire: 0 });
+    revalidateTag("media-object", { expire: 0 });
+  }
+  return response;
+}
+export async function GET(request: Request) {
+  const user = await actor();
+  if (!user) {
+    return fail(401);
+  }
+  const params = new URL(request.url).searchParams;
+  const view = params.get("view");
+  const queue = view === "queue";
+  if (queue && !staff(user.role)) {
+    return fail(403);
+  }
+  const status = queue ? params.get("status") : null;
+  const cursor = params.get("cursor");
+  const boundary = cursor
+    ? await db.SafetyCases.select("createdAt", "id")
+        .where({ id: cursor })
+        .first()
+    : null;
+  if (cursor && !boundary) {
+    return fail(400);
+  }
+  const rows = await db.SafetyCases.where((row) =>
+    and(
+      ...(queue
+        ? [
+            and(
+              or(row.subjectId.isNull(), row.subjectId.neq(user.id)),
+              or(row.reporterId.isNull(), row.reporterId.neq(user.id)),
+              or(row.status.neq("appealed"), row.decidedBy.neq(user.id))
+            ),
+          ]
+        : []),
+      ...(!queue && view === "account"
+        ? [and(row.subjectId.eq(user.id), row.decision.isNotNull())]
+        : []),
+      ...(!queue && view !== "account" ? [row.reporterId.eq(user.id)] : []),
+      ...(queue && user.role === "safety_reviewer"
+        ? [row.status.eq("appealed")]
+        : []),
+      ...(status ? [row.status.eq(status)] : []),
+      ...(boundary
+        ? [
+            or(
+              row.createdAt.lt(boundary.createdAt),
+              and(row.createdAt.eq(boundary.createdAt), row.id.lt(boundary.id))
+            ),
+          ]
+        : [])
+    )
+  )
+    .orderBy(
+      (row) => row.createdAt.desc(),
+      (row) => row.id.desc()
+    )
+    .limit(26)
+    .all();
+  const page = rows.slice(0, 25);
+  const appeals =
+    queue && page.length
+      ? await db.SafetyEvents.select("caseId", "reason")
+          .where((e) =>
+            and(e.caseId.in(page.map((row) => row.id)), e.action.eq("appeal"))
+          )
+          .all()
+      : [];
+  return respond({
+    staff: staff(user.role),
+    cursor: rows.length > 25 ? page.at(-1)?.id : null,
+    rows: page.map((row) => ({
+      id: row.id,
+      target: row.target,
+      category: row.category,
+      createdAt: fromPrismaDateTime(row.createdAt).toISOString(),
+      version: queue || view === "account" ? row.version : 0,
+      status:
+        queue || view === "account" ? row.status : publicStatus(row.status),
+      ...(queue
+        ? {
+            assignedTo: row.assignedTo,
+            detail: row.detail,
+            explanation: user.role === "admin" ? row.explanation : undefined,
+            appeal: appeals.find((a) => a.caseId === row.id)?.reason,
+          }
+        : {}),
+      ...(queue || view === "account" ? { decision: row.decision } : {}),
+    })),
+  });
+}

@@ -92,6 +92,7 @@ if (import.meta.main) {
     listRunnableMessageSearchBackfills,
     listRunnableMessageUnreadCounters,
     listRunnableMessageSearchOutbox,
+    rawExecute: executeMaintenance,
     sweepAccountDeletions,
     registerMaintenanceSchedulers,
     createBullConnection,
@@ -482,6 +483,9 @@ if (import.meta.main) {
                 return processExpiredUsernameAliases(logger);
               }
               case "account-deletions": {
+                await executeMaintenance(
+                  `UPDATE safety_events SET reason = '' WHERE id IN (SELECT id FROM safety_events WHERE action = 'submitted' AND reason <> '' AND "createdAt" <= now() - interval '30 days' LIMIT 500)`
+                );
                 return sweepAccountDeletions();
               }
               case "inactive-users": {
