@@ -1,0 +1,232 @@
+// A link can corroborate an offer. Never fetch a destination or classify a
+// publisher from its display name, a tracking parameter or a short URL alone.
+const affiliateHosts = new Set([
+  "awin1.com",
+  "click.linksynergy.com",
+  "go.skimresources.com",
+  "shareasale.com",
+  "anrdoezrs.net",
+  "tkqlhce.com",
+  "impactradius.com",
+]);
+const stores = new Set([
+  "etsy.com",
+  "gumroad.com",
+  "myshopify.com",
+  "shop.app",
+  "shopify.com",
+  "ebay.com",
+  "amazon.com",
+  "amazon.in",
+  "amazon.co.uk",
+]);
+const sharedSites = new Set([
+  "youtube.com",
+  "youtu.be",
+  "x.com",
+  "instagram.com",
+  "linktr.ee",
+  "facebook.com",
+  "bsky.app",
+  "t.co",
+  "bit.ly",
+  "github.com",
+  "reddit.com",
+  "medium.com",
+  "substack.com",
+  "google.com",
+  "maps.app.goo.gl",
+]);
+
+function matchesDomain(host: string, domains: Set<string>) {
+  for (const domain of domains) {
+    if (host === domain || host.endsWith(`.${domain}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function promotionDestination(text: string, url?: string | null) {
+  const links = [
+    url,
+    ...(text.slice(0, 4096).match(/https?:\/\/[^\s<>"']+/giu) ?? []),
+  ].slice(0, 5);
+  let affiliate = false;
+  let storefront = false;
+  let domain = "";
+  for (const raw of links) {
+    if (!raw) {
+      continue;
+    }
+    try {
+      const target = new URL(raw.slice(0, 2048));
+      if (target.protocol !== "http:" && target.protocol !== "https:") {
+        continue;
+      }
+      const host = target.hostname
+        .toLowerCase()
+        .replace(/^www\./, "")
+        .replace(/\.$/, "");
+      const merchant = matchesDomain(host, stores);
+      const network = matchesDomain(host, affiliateHosts);
+      const shared = matchesDomain(host, sharedSites);
+      if (!domain && !network && !shared && !merchant) {
+        domain = host;
+      }
+      storefront ||=
+        merchant ||
+        (!shared &&
+          /\/(?:checkout|products?|collections|cart|shop|buy)(?:\/|$)/i.test(
+            target.pathname
+          ));
+      affiliate ||= network;
+      for (const [key, value] of target.searchParams) {
+        if (
+          value &&
+          (/^(?:affiliate_id|affid|aff_id|affiliate|referral_code|partner_id|irclickid|awc)$/i.test(
+            key
+          ) ||
+            (merchant && /^(?:ref|tag)$/i.test(key) && /[-_0-9]/.test(value)))
+        ) {
+          affiliate = true;
+        }
+      }
+    } catch {
+      // Truncated or malformed links carry no evidence.
+    }
+  }
+  return { affiliate, storefront, domain };
+}
+
+// Exempt the speaker's own discussion even when a quote, preview, or photo
+// reproduces someone else's advertisement verbatim.
+const commentary =
+  /\b(?:buy now[ ,]+pay later|sponsored by (?:the )?(?:government|city|university|school|department|ministry)|ad campaign|advertising (?:industry|history|research)|(?:we|i) (?:saw|found|noticed|read|heard|hate|dislike|miss|wish|wonder)|(?:consumer|product|book|film) review|(?:where|when|how|can|could|would) (?:i|we|you|they)|(?:news|report|analysis|opinion|update):|not (?:an? )?(?:ad|sponsored|affiliated)|no affiliation|unpaid (?:review|opinion)|my (?:honest )?review|i (?:bought|paid|tried|tested|ordered|recommend|love|used|picked up)|honest opinion|out of (?:my|our) own pocket|sponsored by nobody|scam|phishing|fraud|beware|warning|don't buy|do not buy|don't click|avoid this|why (?:do|does|is|are)|should i|can anyone|does anyone|how do i|news report|according to|reported that|investigation|consumer alert|satire|parody|fundraiser|crowdfunding|mutual aid|donat(?:e|ion|ions)|charity|nonprofit|volunteer|missing person|not for sale|no es (?:un anuncio|publicidad)|sin patrocinio|aucun partenariat|keine werbung|não é publicidade)\b|不是广告|広告ではありません|विज्ञापन नहीं/iu;
+export function isPromotionCommentary(text: string) {
+  const body = text
+    .slice(0, 4096)
+    .normalize("NFKC")
+    .replaceAll("’", "'")
+    .replaceAll(/https?:\/\/\S+/giu, "")
+    .trim();
+  return (
+    commentary.test(body) ||
+    /[?？¿]\s*$/u.test(body) ||
+    /["“«‘](?:shop now|buy now|order now|use (?:my )?code|#ad|sponsored by|promo code)/iu.test(
+      body
+    ) ||
+    /\b(?:the|this|that|an) (?:ad|advertisement|banner|coupon|commercial|slogan|promo code|discount code) (?:says|said|reads|is|was|for|from|shows|claims|promises|didn't|doesn't)\b/i.test(
+      body
+    )
+  );
+}
+
+export interface PromotionModel {
+  commercial: number;
+  solicitation: number;
+  editorial: number;
+  creative: number;
+}
+export function promotionModel(value: unknown): PromotionModel | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const read = (name: string) => {
+    const v: unknown = Reflect.get(value, name);
+    return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1
+      ? v
+      : null;
+  };
+  const commercial = read("commercial");
+  const solicitation = read("solicitation");
+  const editorial = read("editorial");
+  const creative = read("creative");
+  if (
+    commercial === null ||
+    solicitation === null ||
+    editorial === null ||
+    creative === null
+  ) {
+    return null;
+  }
+  return { commercial, solicitation, editorial, creative };
+}
+
+export function promotionFeatures(
+  text: string,
+  url?: string | null,
+  hasImage = false
+) {
+  const clean = text
+    .slice(0, 4096)
+    .normalize("NFKC")
+    .replaceAll(/[\u200B-\u200D\uFEFF]/g, "")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+  const destination = promotionDestination(clean, url);
+  const body = clean.replaceAll(/https?:\/\/\S+/giu, "");
+  const solicitation =
+    /\b(?:shop now|buy now|order now|grab yours|claim your|redeem|sign up today|subscribe now|limited slots|use my link|link in (?:my |our )?bio|book (?:your|an?) (?:appointment|consultation)|order via|dm (?:me |us )?for|shop (?:our|the)|secure yours|contact us|request (?:a )?quote|reserve yours|apply code|order yours|join (?:us )?today|available now|available at|compra ahora|compre agora|commandez maintenant|jetzt kaufen|acquista ora|haz tu pedido|commande[z]? ici|beli sekarang)\b|अभी खरीदें|अभी ऑर्डर करें|今すぐ購入|立即购买|立即購買|지금 구매|اشتر الآن/iu.test(
+      body
+    );
+  const deal =
+    /(?:\d{1,3}\s*%\s*(?:off|discount|de descuento|de desconto|de réduction|rabatt|छूट|割引|할인)|\b(?:free shipping|cashback|limited time|exclusive offer|exclusive deal|free trial|while stocks last|descuento|oferta especial|livraison gratuite|envío gratis|versandkostenfrei)\b|限时优惠|送料無料|خصم)/iu.test(
+      body
+    );
+  return {
+    ...destination,
+    hasImage,
+    solicitation,
+    deal,
+    protected: isPromotionCommentary(clean),
+  };
+}
+
+export interface PromotionHistory {
+  repeated: boolean;
+  commercialAccount: boolean;
+  commercialDomain: boolean;
+  dismissedCampaign: boolean;
+}
+
+// Model scores are evidence, not calibrated probabilities of a policy violation.
+// Reputation and viewer preferences can only break a tie on a current offer.
+export function assessPromotion(
+  features: ReturnType<typeof promotionFeatures>,
+  model: PromotionModel | null,
+  history?: PromotionHistory
+) {
+  if (features.protected || (model && model.editorial >= 0.25)) {
+    return "keep";
+  }
+  const pitch = features.solicitation || features.deal;
+  const link = features.affiliate || features.storefront;
+  if (
+    model &&
+    model.editorial <= 0.08 &&
+    model.commercial >= 0.97 &&
+    model.solicitation >= 0.93 &&
+    (pitch || link || (features.hasImage && model.creative >= 0.97))
+  ) {
+    return "suppress";
+  }
+  if (pitch && features.affiliate && (features.deal || features.storefront)) {
+    return "suppress";
+  }
+  if (
+    pitch &&
+    history?.repeated &&
+    (history.commercialAccount ||
+      history.commercialDomain ||
+      history.dismissedCampaign) &&
+    (link ||
+      (model &&
+        model.commercial >= 0.9 &&
+        model.solicitation >= 0.8 &&
+        model.editorial < 0.1))
+  ) {
+    return "demote";
+  }
+  return "keep";
+}

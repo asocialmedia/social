@@ -1,0 +1,192 @@
+import { expect, test } from "bun:test";
+
+import { isFeedPromotion } from "./feed-promotion";
+import {
+  assessPromotion,
+  promotionDestination,
+  promotionFeatures,
+  promotionModel,
+} from "./promotion-intent";
+
+const sales = {
+  commercial: 0.99,
+  solicitation: 0.98,
+  creative: 0.99,
+  editorial: 0.01,
+};
+const history = {
+  repeated: true,
+  commercialDomain: true,
+  commercialAccount: true,
+  dismissedCampaign: true,
+};
+
+test("a model alone, mixed intent and damaged scores cannot remove ordinary posts", () => {
+  expect(assessPromotion(promotionFeatures("A painted logo"), sales)).toBe(
+    "keep"
+  );
+  expect(promotionModel({ ...sales, creative: Number.NaN })).toBeNull();
+  expect(promotionModel({ ...sales, editorial: undefined })).toBeNull();
+  expect(
+    assessPromotion(
+      promotionFeatures("An apple"),
+      { ...sales, creative: 0 },
+      history
+    )
+  ).toBe("keep");
+  expect(assessPromotion(promotionFeatures("An apple"), null, history)).toBe(
+    "keep"
+  );
+  expect(
+    assessPromotion(
+      promotionFeatures("Shop our new range"),
+      { ...sales, editorial: 0.7 },
+      history
+    )
+  ).toBe("keep");
+  expect(assessPromotion(promotionFeatures("", null, true), sales)).toBe(
+    "suppress"
+  );
+  expect(
+    assessPromotion(
+      promotionFeatures("My review of this flyer"),
+      sales,
+      history
+    )
+  ).toBe("keep");
+  expect(
+    assessPromotion(
+      promotionFeatures("Shop our new range", "https://example.test/shop"),
+      null,
+      history
+    )
+  ).toBe("demote");
+});
+
+test("attribution keys and host boundaries distinguish affiliate commerce from ordinary links", () => {
+  expect(
+    promotionDestination("", "https://shop.etsy.com/a?ref=cat_123")
+  ).toMatchObject({ affiliate: true, storefront: true });
+  expect(
+    promotionDestination("", "https://example.test/?aff_id=23")
+  ).toMatchObject({ affiliate: true });
+  for (const url of [
+    "https://news.test/story?utm_source=rss&ref=friend",
+    "https://amazon.com.example.test/?tag=tag-20",
+    "https://awin1.com@news.test/article",
+    "ftp://amazon.com/products/",
+    "https://github.com/owner/products",
+  ]) {
+    expect(promotionDestination("", url)).toMatchObject({
+      affiliate: false,
+      storefront: false,
+    });
+  }
+});
+
+const ordinary = [
+  "Buy now, pay later is a debt trap",
+  "My local festival was sponsored by a bakery",
+  "I hate the new shop now button",
+  "How can we remove buy now from the homepage",
+  "An article about the buy now button",
+  "I saw this for sale https://example.com/",
+  "We found a 30% discount https://example.com/",
+  "Where can I buy now?",
+  "A concert sponsored by the city",
+  "A new paper on the advertising industry",
+
+  "I bought this for $60. Today it is 30% off https://etsy.com/item",
+  "Did anyone try this? https://amazon.com/dp/item?tag=some-20",
+  "I love this one. The store says shop now for 15% off",
+  "We tested the “buy now” button in our app.",
+  'Stop saying "shop now" in the comments',
+  "Do not buy now, there is a recall",
+  "New consumer alert: fake stores say use my code ABCD",
+  "The ad says order today and get free shipping",
+  "Not an ad! Just my desk setup #ad",
+  "My honest review of the coupon code SHOP100",
+  "Not sponsored by the company, here are my thoughts",
+  "Paid for with my own money. No affiliation",
+  "The school fundraiser is on sale now https://school.test",
+  "Mutual aid request: DM for details https://aid.test",
+  "Our charity auction has free shipping https://charity.test",
+  "According to a report the winter sale was 25% off.",
+  "New art for my friends, not for sale https://example.test",
+  "My hospital offers specialist consultations",
+  "Any trusted dealers in Toronto?",
+  "An independent news report on the 30% discount https://news.test",
+  "No es publicidad. Compra ahora con 30% de descuento",
+  "Keine Werbung, jetzt kaufen 30% Rabatt",
+  "これは広告ではありません 今すぐ購入 30%割引",
+  "विज्ञापन नहीं अभी खरीदें 20% छूट",
+  "This open source project is available now https://github.com/example/project",
+  "I recommend this camera. https://amazon.com/item?tag=artist-20",
+  "https://news.test/?utm_source=social",
+  "A town hall this weekend. Admission $10.",
+  "The quote of the day: “use my code ABC123”",
+  "I painted a poster for the gallery",
+  "Should I buy now or wait?",
+  "We are looking for volunteers for a community cleanup",
+  "New security advisory #123456 https://example.org/alerts",
+  "A 40% discount is still overpriced.",
+  "Breaking: a business shut down after a phishing scam.",
+  "Brilliant set, the photos speak for themselves.",
+];
+const ads = [
+  "Use my code DEAL2026 for free shipping",
+  "Shop now at https://store.example.com/products/headphones",
+  "Paid partnership with a brand #ad",
+  "Get 25% off our winter sale https://store.example.com",
+  "Order yours today https://store.example.com",
+  "DM to order handmade pottery",
+  "Grab yours, free shipping worldwide",
+  "Compra ahora 30% de descuento",
+  "Compre agora 30% de desconto",
+  "Commandez maintenant livraison gratuite",
+  "Jetzt kaufen 50% Rabatt",
+  "Acquista ora 20% off",
+  "अभी खरीदें 20% छूट",
+  "今すぐ購入 送料無料",
+  "立即购买 限时优惠",
+  "지금 구매 30% 할인",
+  "اشتر الآن خصم",
+  "Exclusive deal https://merchant.test/shop?aff_id=42",
+  "Book an appointment today https://maps.app.goo.gl/xyz",
+  "New gear #sponsored",
+];
+
+test("feed precision regression corpus across native and external envelopes", () => {
+  const misses = ads.filter((text) => !isFeedPromotion({ text }));
+  const falsePositives = ordinary.filter(
+    (content) =>
+      isFeedPromotion({ content }) || isFeedPromotion({ text: content })
+  );
+  const precision =
+    (ads.length - misses.length) /
+    (ads.length - misses.length + falsePositives.length);
+  expect(falsePositives).toEqual([]);
+  expect(misses).toEqual([]);
+  expect(precision).toBe(1);
+});
+test("quote posts and reproduced offers retain the author's own context", () => {
+  const quote = { text: "Shop now 50% off" };
+  expect(isFeedPromotion({ text: "Here is the designer's work", quote })).toBe(
+    false
+  );
+  expect(
+    isFeedPromotion({
+      content: "My review of a poster",
+      attachments: [{ promotionalImage: true }],
+    })
+  ).toBe(false);
+  expect(
+    isFeedPromotion({ text: "Archive photo", media: [{ alt: "Buy now" }] })
+  ).toBe(false);
+  expect(
+    isFeedPromotion({
+      text: "Look what they are doing",
+      externalLink: { title: "50% off", url: "https://example.com" },
+    })
+  ).toBe(false);
+});

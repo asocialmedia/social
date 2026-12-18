@@ -1,6 +1,11 @@
+import {
+  isPromotionCommentary,
+  promotionFeatures,
+  assessPromotion,
+} from "./promotion-intent";
 // Eligibility only. A negative score must never change a post's stored aura.
 const disclosure =
-  /(?:^|\s)#(?:ad|ads|sponsored|paidpartner(?:ship)?|affiliate|publi|werbung)(?![\p{L}\p{N}_])|\b(?:paid partnership with|sponsored by|affiliate links? disclosure|i earn a commission)\b/iu;
+  /(?:^|\s)#(?:ad|ads|sponsored|paidpartner(?:ship)?|affiliate|publi|werbung)(?![\p{L}\p{N}_])|\b(?:paid partnership with|this (?:post|video|episode) is sponsored by|affiliate links? disclosure|i earn a commission)\b/iu;
 const conversion =
   /\b(?:(?:shop|order|preorder|buy|book) (?:now|today|here|in bulk)|(?:dm|message|whatsapp|contact) (?:me |us )?(?:to (?:order|buy|purchase|book)|for (?:pricing|orders?|prices?|a quote))|use (?:my |our |the )?(?:promo |discount |referral |coupon )?code [a-z0-9_-]{3,}|(?:promo|coupon|discount|referral) code[: ]+\s*[a-z0-9_-]{3,}|commandez maintenant|compra ahora|compre agora)\b/i;
 const vendor =
@@ -39,9 +44,7 @@ export function promotionalImageText(value: unknown): boolean {
     return false;
   }
   const text = copy(value).normalize("NFKC").replaceAll(/\s+/g, " ").trim();
-  if (
-    /\b(?:scam alert|beware of|fraud warning|avoid this scam)\b/i.test(text)
-  ) {
+  if (isPromotionCommentary(text)) {
     return false;
   }
   const action =
@@ -63,6 +66,17 @@ function score(post: unknown): number {
     return 0;
   }
   const link = field(post, "externalLink");
+  const original = copy(field(post, "content")) || copy(field(post, "text"));
+  const intent = promotionFeatures(original, copy(field(link, "url")));
+  if (intent.protected) {
+    return 0;
+  }
+  if (
+    assessPromotion(intent, null) === "suppress" ||
+    (intent.solicitation && intent.deal)
+  ) {
+    return -95;
+  }
   const media =
     field(post, "media") ??
     field(post, "attachments") ??
@@ -98,16 +112,35 @@ function score(post: unknown): number {
   if (!text) {
     return 0;
   }
-  if (disclosure.test(text) || conversion.test(text)) {
+  const message = original
+    .normalize("NFKC")
+    .replaceAll(/[\u200B-\u200D\uFEFF]/g, "")
+    .trim();
+  // Headlines and accessibility descriptions alone are not the author's endorsement.
+  if (
+    disclosure.test(message) ||
+    (conversion.test(text) &&
+      /\b(?:our launch|our collection|our store)\b/i.test(message)) ||
+    (conversion.test(message) &&
+      (/^(?:(?:shop|order|preorder|buy|book) (?:now|today|here|in bulk)\b|use (?:my |our )?code |contact us for a quote)|\b(?:dm|message|whatsapp) (?:me |us )?to (?:order|buy|purchase|book)\b/i.test(
+        message
+      ) ||
+        offer.test(message) ||
+        contact.test(message) ||
+        intent.storefront ||
+        intent.affiliate ||
+        price.test(message) ||
+        pitch.test(message)))
+  ) {
     return -100;
   }
   // A price, brand, phone number or link alone says nothing about sales intent.
-  if (vendor.test(text) && pitch.test(text) && !text.endsWith("?")) {
+  if (vendor.test(message) && pitch.test(message) && !text.endsWith("?")) {
     return -90;
   }
   const linkUrl = copy(field(link, "url"));
   if (
-    paidDownload.test(text) &&
+    paidDownload.test(message) &&
     price.test(text) &&
     (linkUrl || contact.test(text))
   ) {
@@ -115,7 +148,7 @@ function score(post: unknown): number {
   }
   if (
     (storefront.test(text) || storefront.test(linkUrl)) &&
-    (businessCopy.test(text) || appointmentPitch.test(text)) &&
+    (businessCopy.test(message) || appointmentPitch.test(message)) &&
     !text
       .split(/https?:/i, 1)[0]
       ?.trimEnd()
@@ -123,11 +156,12 @@ function score(post: unknown): number {
   ) {
     return -85;
   }
-  if (/\bvisit now\b/i.test(text) && (contact.test(text) || linkUrl)) {
+  if (/\bvisit now\b/i.test(message) && (contact.test(message) || linkUrl)) {
     return -85;
   }
   if (
     offer.test(text) &&
+    (offer.test(message) || /\b(?:launch|our|my|shop|sale)\b/i.test(message)) &&
     (contact.test(text) || saleCampaign.test(text) || linkUrl)
   ) {
     return -80;
@@ -140,6 +174,13 @@ export function feedPromotionScore(post: unknown): number {
   const own = score(post) || score(external);
   if (own) {
     return own;
+  }
+  if (
+    copy(field(post, "content")).trim() ||
+    copy(field(post, "text")).trim() ||
+    copy(field(external, "text")).trim()
+  ) {
+    return 0;
   }
   const embedded =
     field(post, "quote") ??
