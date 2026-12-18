@@ -1,8 +1,3 @@
-// 1:1 native port of the web Support page + SupportForm
-// (app/(docs)/support). Same 3-step wizard, same copy, same validation.
-// UI-only: submit is simulated and the attach button stays disabled exactly
-// like web ("Attach Files (We are working on this feature)").
-
 import { useRouter } from "expo-router";
 import {
   AlertCircle,
@@ -11,7 +6,6 @@ import {
   ChevronDown,
   GitPullRequest,
   ShieldAlert,
-  Upload,
 } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Platform, Pressable, Text, TextInput, View } from "react-native";
@@ -21,7 +15,11 @@ import signupBgImage from "@/assets/images/signup-image.jpg";
 import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { EMAIL_REGEX } from "@/features/auth/lib/auth-validation";
-import { submitSupportTicket } from "@/features/support/lib/support-form";
+import {
+  submitSupportTicket,
+  supportEmailDraft,
+} from "@/features/support/lib/support-form";
+import { openExternalUrl } from "@/lib/interaction/open-url";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
   ERROR_SHADOWS,
@@ -237,14 +235,9 @@ export default function HelpScreen() {
       setNotice(null);
       setStep(1);
     } catch {
-      // There is no support backend to post to yet: /api/support and
-      // /api/support/upload return 404 (the web form hits the same dead ends).
-      // Rather than fake a "Message Sent" success and silently drop the report -
-      // which could be an account or security issue - say plainly that it was not
-      // sent and keep the entered data so nothing is lost.
       setNotice({
         kind: "error",
-        text: "In-app support isn't connected yet, so this wasn't sent. Email hello@asocialmedia.cc and we'll pick it up from there - your message is still in the form.",
+        text: "Delivery couldn’t be confirmed. Your message is still here. Choose Open email below to send it to hello@asocialmedia.cc.",
         title: "Not sent",
       });
     }
@@ -502,7 +495,7 @@ export default function HelpScreen() {
               className="text-sm"
               style={{ color: theme.dividerText, fontFamily: "SofiaProReg" }}
             >
-              Provide more details and any relevant files
+              Describe the issue. You can attach files in your email app.
             </Text>
           </View>
           <View style={{ gap: 16 }}>
@@ -531,31 +524,31 @@ export default function HelpScreen() {
                 value={formData.message}
               />
             </View>
-            <View
-              style={{
+            <Pressable
+              accessibilityRole="button"
+              disabled={sending || !formData.message.trim()}
+              onPress={() => {
+                void openExternalUrl(supportEmailDraft(formData));
+              }}
+              style={({ pressed }) => ({
                 alignItems: "center",
+                justifyContent: "center",
                 backgroundColor: theme.socialBtnBg,
                 borderRadius: 12,
-                boxShadow: SOCIAL_SHADOWS,
-                flexDirection: "row",
-                gap: 8,
-                height: 44,
-                justifyContent: "center",
-                opacity: 0.6,
-                width: "100%",
-              }}
+                boxShadow: pressed ? SOCIAL_PRESSED_SHADOWS : SOCIAL_SHADOWS,
+                minHeight: 44,
+                opacity: sending || !formData.message.trim() ? 0.5 : 1,
+              })}
             >
-              <Upload color={theme.socialBtnText} size={16} />
               <Text
-                className="text-sm"
                 style={{
                   color: theme.socialBtnText,
                   fontFamily: "SofiaProMed",
                 }}
               >
-                Attach Files (We are working on this feature)
+                Open email and add attachments
               </Text>
-            </View>
+            </Pressable>
             <View className="flex-row gap-2">
               <Pressable
                 onPress={() => setStep(2)}

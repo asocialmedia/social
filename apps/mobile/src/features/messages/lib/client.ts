@@ -1622,5 +1622,7 @@ export async function unblockMessageUser(
     options,
     { method: "DELETE", signal: AbortSignal.timeout(15_000) }
   );
-  if (!result?.ok) {throw new Error("Could not confirm unblock");}
+  if (!result?.ok) {
+    throw new Error("Could not confirm unblock");
+  }
 }
