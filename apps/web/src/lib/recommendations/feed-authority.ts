@@ -110,10 +110,13 @@ export function reportFeedServing(input: {
     };
     const now = Date.now();
     for (const time of page.published) {
-      if (Number.isFinite(time) && time > 0)
-        {servedAge.record(Math.max(0, now - time), dimensions);}
+      if (Number.isFinite(time) && time > 0) {
+        servedAge.record(Math.max(0, now - time), dimensions);
+      }
     }
-    if (page.exhausted) {exhausted.add(1, dimensions);}
+    if (page.exhausted) {
+      exhausted.add(1, dimensions);
+    }
   }
   served.add(input.items, attributes);
   if (input.matches !== undefined) {
