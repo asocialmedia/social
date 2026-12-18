@@ -361,11 +361,25 @@ export const PostCard = memo(
                     pointerEvents="none"
                     style={[
                       styles.avatarRing,
-                      {
-                        boxShadow: isDark
-                          ? AVATAR_RING_SHADOWS_DARK
-                          : AVATAR_RING_SHADOWS,
-                      },
+                      // Draw the Android lip as a border instead of blurring multiple inset masks.
+                      Platform.OS === "android"
+                        ? {
+                            borderWidth: 1,
+                            borderColor: isDark
+                              ? "rgba(255,255,255,0.12)"
+                              : "rgba(255,255,255,0.5)",
+                            borderTopColor: isDark
+                              ? "rgba(255,255,255,0.22)"
+                              : "rgba(255,255,255,0.7)",
+                            boxShadow: isDark
+                              ? "0 0 0 1px rgba(45,50,60,0.95)"
+                              : "0 0 0 1px rgba(0,0,0,0.14)",
+                          }
+                        : {
+                            boxShadow: isDark
+                              ? AVATAR_RING_SHADOWS_DARK
+                              : AVATAR_RING_SHADOWS,
+                          },
                     ]}
                   />
                 </Pressable>
