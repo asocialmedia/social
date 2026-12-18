@@ -28,12 +28,11 @@ export async function filterNetworkFeed<T extends PresentedPost>(
   const external = posts.flatMap((post) =>
     post.external ? [post.external] : []
   );
-  const safeExternal = new Set(
-    (preferences.showExplicitContent
-      ? external
-      : await filterExternalMediaSafety(external)
-    ).map((post) => post.id)
-  );
+  const visible = await filterExternalMediaSafety(external, {
+    feed: true,
+    includeExplicit: preferences.showExplicitContent,
+  });
+  const safeExternal = new Set(visible.map((post) => post.id));
   return posts.filter(
     (post) =>
       !isFeedPromotion(post) &&

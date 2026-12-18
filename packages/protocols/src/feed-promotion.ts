@@ -33,12 +33,52 @@ function copy(value: unknown): string {
   return typeof value === "string" ? value.slice(0, 4096) : "";
 }
 
+// Require independent sales signals because screenshots can quote articles.
+export function promotionalImageText(value: unknown): boolean {
+  if (!value) {
+    return false;
+  }
+  const text = copy(value).normalize("NFKC").replaceAll(/\s+/g, " ").trim();
+  if (
+    /\b(?:scam alert|beware of|fraud warning|avoid this scam)\b/i.test(text)
+  ) {
+    return false;
+  }
+  const action =
+    conversion.test(text) ||
+    /\b(?:reserve now|book your slot|book an appointment|call now|order via|contact us today)\b/i.test(
+      text
+    );
+  const channel =
+    contact.test(text) ||
+    /\b(?:call|phone|tel|contact)\b.{0,12}\+?(?:\d[ .()-]*){7,15}/i.test(text);
+  return (
+    (action && (channel || offer.test(text) || price.test(text))) ||
+    (offer.test(text) && channel)
+  );
+}
+
 function score(post: unknown): number {
   if (!post) {
     return 0;
   }
   const link = field(post, "externalLink");
-  const media = field(post, "media") ?? field(post, "attachments");
+  const media =
+    field(post, "media") ??
+    field(post, "attachments") ??
+    field(post, "postMedias");
+  if (
+    Array.isArray(media) &&
+    media
+      .slice(0, 8)
+      .some(
+        (item) =>
+          field(item, "promotionalImage") === true ||
+          promotionalImageText(field(item, "ocrText"))
+      )
+  ) {
+    return -90;
+  }
   const text = [
     copy(field(post, "content")),
     copy(field(post, "text")),

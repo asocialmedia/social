@@ -64,7 +64,7 @@ export async function getRecentPostsForCrawl(limit = 20): Promise<CrawlPost[]> {
     "embeds",
     "id"
   )
-    .include("postMedias", (media) => media.select("altText"))
+    .include("postMedias", (media) => media.select("altText", "ocrText"))
     .include("postToTags", (links) =>
       links.include("tag", (item) => item.select("name"))
     )
@@ -104,7 +104,7 @@ export async function getRecentGustsForCrawl(limit = 12): Promise<CrawlPost[]> {
     "embeds",
     "id"
   )
-    .include("postMedias", (media) => media.select("altText"))
+    .include("postMedias", (media) => media.select("altText", "ocrText"))
     .include("postToTags", (links) =>
       links.include("tag", (item) => item.select("name"))
     )
@@ -146,7 +146,7 @@ export async function getTrendingPostsForCrawl(
     "embeds",
     "id"
   )
-    .include("postMedias", (media) => media.select("altText"))
+    .include("postMedias", (media) => media.select("altText", "ocrText"))
     .include("postToTags", (links) =>
       links.include("tag", (item) => item.select("name"))
     )
@@ -189,7 +189,7 @@ export async function getHashtagPostsForCrawl(
     "embeds",
     "id"
   )
-    .include("postMedias", (media) => media.select("altText"))
+    .include("postMedias", (media) => media.select("altText", "ocrText"))
     .include("postToTags", (links) =>
       links.include("tag", (item) => item.select("name"))
     )
@@ -235,7 +235,7 @@ export async function getUserPostsForCrawl(
     "embeds",
     "id"
   )
-    .include("postMedias", (media) => media.select("altText"))
+    .include("postMedias", (media) => media.select("altText", "ocrText"))
     .include("postToTags", (links) =>
       links.include("tag", (item) => item.select("name"))
     )
@@ -332,7 +332,7 @@ export async function getCommunityPostsForCrawl(
     "embeds",
     "id"
   )
-    .include("postMedias", (media) => media.select("altText"))
+    .include("postMedias", (media) => media.select("altText", "ocrText"))
     .include("postToTags", (links) =>
       links.include("tag", (item) => item.select("name"))
     )

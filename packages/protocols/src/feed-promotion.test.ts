@@ -87,3 +87,27 @@ test("service pitches require a conversion destination", () => {
     isFeedPromotion({ content: "My hospital offers specialist consultations" })
   ).toBe(false);
 });
+
+test("image promotions require sales intent and independent evidence", () => {
+  for (const ocrText of [
+    "Shop now\n50% OFF",
+    "BOOK YOUR SLOT\nCall: 98765 43210",
+    "20% off at store.example.com",
+  ]) {
+    expect(isFeedPromotion({ postMedias: [{ ocrText }] })).toBe(true);
+  }
+  for (const ocrText of [
+    "Scam alert! Shop now 50% off",
+    "Admission $12",
+    "Order now",
+    "Book review",
+    "Contact 123456789",
+  ]) {
+    expect(isFeedPromotion({ postMedias: [{ ocrText }] })).toBe(false);
+  }
+  expect(
+    isFeedPromotion({
+      parentPost: { attachments: [{ promotionalImage: true }] },
+    })
+  ).toBe(true);
+});

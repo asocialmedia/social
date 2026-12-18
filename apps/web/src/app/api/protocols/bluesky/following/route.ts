@@ -1,4 +1,4 @@
-import { externalPostStates } from "@asm/db";
+import { externalPostStates, filterExternalMediaSafety } from "@asm/db";
 import { isFeedPromotion } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -30,7 +30,11 @@ export function GET(request: Request) {
       network.preferences.showExplicitContent
     );
     const excluded = await readExternalFeedback(session.user.id);
-    const items = page.items.filter(
+    const visible = await filterExternalMediaSafety(page.items, {
+      feed: true,
+      includeExplicit: network.preferences.showExplicitContent,
+    });
+    const items = visible.filter(
       (post) =>
         !isFeedPromotion(post) &&
         !excluded.has(`post:${post.id}`) &&

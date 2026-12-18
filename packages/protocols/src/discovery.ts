@@ -546,5 +546,5 @@ export {
 } from "./feed-coordinator";
 export type { FeedRenderState } from "./feed-coordinator";
 export { canFollowPostAuthor } from "./feed-coordinator";
-export { isFeedPromotion } from "./feed-promotion";
+export { isFeedPromotion, promotionalImageText } from "./feed-promotion";
 export { groupFeedUpdates, toggleUpdateGroup } from "./feed-updates";

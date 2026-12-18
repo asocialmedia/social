@@ -321,3 +321,15 @@ test("a saturated safety queue keeps unverified media hidden without adding jobs
     count.mockRestore();
   }
 });
+
+test("image promotions remain readable outside feeds regardless of explicit preferences", async () => {
+  const { input, post } = imageFixture("image-offer");
+  await redis.set(input.key, "safe-promotion", "EX", 60);
+  expect(await filterExternalMediaSafety([post])).toEqual([post]);
+  const results = await Promise.all(
+    [false, true].map((includeExplicit) =>
+      filterExternalMediaSafety([post], { feed: true, includeExplicit })
+    )
+  );
+  expect(results).toEqual([[], []]);
+});

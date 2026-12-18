@@ -430,13 +430,13 @@ export function GET(request: Request) {
           : isFreshDiscoveryTimestamp(post.createdAt, mode.data, now))
     );
     stopFiltering();
-    const filtered = includeExplicit
-      ? eligibleCandidates
-      : await timing.measure("safety", () =>
-          authority.acceptSafetyJobs
-            ? filterExternalMediaSafety(eligibleCandidates)
-            : filterExternalMediaSafety(eligibleCandidates, { enqueue: false })
-        );
+    const filtered = await timing.measure("safety", () =>
+      filterExternalMediaSafety(eligibleCandidates, {
+        enqueue: authority.acceptSafetyJobs,
+        feed: true,
+        includeExplicit,
+      })
+    );
     const stopRanking = timing.start("ranking");
     let items =
       mode.data === "latest"
