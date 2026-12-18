@@ -260,6 +260,7 @@ export default function HomeScreen() {
             // the session: first paint wins, and the session upgrade
             // re-keys (guest to user) and refetches with identity.
             <View
+              collapsable={false}
               key={index === 0 ? "discovery" : def.value}
               style={styles.content}
             >
@@ -269,6 +270,7 @@ export default function HomeScreen() {
               ).map((variant) => (
                 <View
                   key={variant}
+                  collapsable={false}
                   style={[
                     styles.content,
                     variant !== def.value && styles.hiddenFeed,

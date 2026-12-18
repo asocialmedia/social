@@ -31,6 +31,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import noFeedImage from "@/assets/images/nofeed.png";
 import notFoundImage from "@/assets/images/notfound.png";
 import { AuthPromptCard } from "@/components/auth/auth-prompt-card";
+import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
@@ -57,10 +58,6 @@ import {
   newPrefetchUrls,
 } from "../lib/feed-prefetch";
 import { incomingFeedRows } from "../lib/feed-rows";
-import {
-  FEED_LOAD_MORE_SKELETON_COUNT,
-  isBlueskySkeletonIndex,
-} from "../lib/feed-skeleton-layout";
 import { orderByIndex } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
 import {
@@ -105,7 +102,7 @@ import { useFeedTab } from "../state/use-feed";
 import { useFeedImpressions } from "../state/use-feed-impressions";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { BlueskyPostCard } from "./bluesky-post-card";
-import { FeedSkeleton, FeedSkeletonCard } from "./feed-skeleton";
+import { FeedSkeleton } from "./feed-skeleton";
 import { buildMoreEntries, MoreMenu } from "./more-menu";
 import type { MenuAnchor, MoreAction } from "./more-menu";
 import { NewContentPill } from "./new-content-pill";
@@ -220,7 +217,11 @@ function LoadMoreButton({
 // The non-list states (loading skeleton, error, empty) fill the space the
 // list would. The child keeps the flex it needs to fill the remaining space.
 function FeedState({ children }: { children: ReactNode }) {
-  return <View style={styles.stateWrap}>{children}</View>;
+  return (
+    <View collapsable={false} style={styles.stateWrap}>
+      {children}
+    </View>
+  );
 }
 
 // One recycled row. Memoized on stable props; the alt flag is read inside
@@ -1203,28 +1204,9 @@ export const FeedList = memo(
         return null;
       }
       if (showLoader) {
-        // Post skeletons while paginating, like web's LoadMoreSkeleton (four
-        // cards), instead of a bare spinner.
         return (
-          <View>
-            {Array.from(
-              { length: FEED_LOAD_MORE_SKELETON_COUNT },
-              (_, index) => (
-                <View
-                  key={index}
-                  style={[
-                    styles.group,
-                    { borderBottomColor: theme.cardBorder },
-                  ]}
-                >
-                  <FeedSkeletonCard
-                    index={index}
-                    isBluesky={isBlueskySkeletonIndex(source, index)}
-                    source={source}
-                  />
-                </View>
-              )
-            )}
+          <View accessibilityLabel="Loading more posts" style={styles.footer}>
+            <Spinner3D size={22} />
           </View>
         );
       }
@@ -1289,7 +1271,6 @@ export const FeedList = memo(
       source,
       sourceDeferred,
       sourceFailed,
-      theme.cardBorder,
       theme.dividerText,
       variant,
     ]);
@@ -1454,7 +1435,7 @@ export const FeedList = memo(
     return (
       <FeedMediaScope.Provider value={memoryKey}>
         <GestureDetector gesture={pull.gesture}>
-          <View style={styles.listWrap}>
+          <View collapsable={false} style={styles.listWrap}>
             {/* Keep the feed fixed while the refresh chip animates above it. */}
             <AnimatedFeedList
               showsHorizontalScrollIndicator={false}
@@ -1601,6 +1582,7 @@ const styles = StyleSheet.create({
     paddingVertical: 56,
   },
   footer: {
+    alignItems: "center",
     paddingVertical: 20,
   },
   group: {
