@@ -7,7 +7,7 @@
 import { Image } from "expo-image";
 import { Play } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { openExternalUrl } from "@/lib/interaction/open-url";
 import { useAppTheme } from "@/theme";
@@ -35,7 +35,15 @@ function panelStyle(isDark: boolean, cardBg: string) {
     backgroundColor: cardBg,
     borderColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.12)",
     borderWidth: 1,
-    boxShadow: isDark ? EMBED_PANEL_SHADOWS_DARK : EMBED_PANEL_SHADOWS,
+    // Preserve the lip without drawing five blurred shadows per scrolling preview.
+    ...(Platform.OS === "android"
+      ? {
+          elevation: 2,
+          borderTopColor: isDark
+            ? "rgba(255,255,255,0.18)"
+            : "rgba(255,255,255,0.95)",
+        }
+      : { boxShadow: isDark ? EMBED_PANEL_SHADOWS_DARK : EMBED_PANEL_SHADOWS }),
   };
 }
 
@@ -77,6 +85,8 @@ function YouTubeFacade({
           {thumbFailed ? null : (
             <Image
               accessibilityLabel=""
+              cachePolicy="memory-disk"
+              recyclingKey={embed.url}
               contentFit="cover"
               onError={() => setThumbFailed(true)}
               source={{ uri: embedImageUrl(apiBase, thumbnail) }}
@@ -122,6 +132,7 @@ function OgCard({
   const showThumb = embed.imageUrl && !thumbFailed;
   return (
     <Pressable
+      renderToHardwareTextureAndroid
       accessibilityLabel={`Open link: ${embed.title}`}
       accessibilityRole="link"
       onPress={() => openEmbedUrl(embed.url)}
@@ -156,6 +167,8 @@ function OgCard({
         {showThumb ? (
           <Image
             accessibilityLabel=""
+            cachePolicy="memory-disk"
+            recyclingKey={embed.url}
             contentFit="cover"
             onError={() => setThumbFailed(true)}
             source={{ uri: embedImageUrl(apiBase, embed.imageUrl ?? "") }}

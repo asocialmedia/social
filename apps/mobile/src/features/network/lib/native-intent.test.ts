@@ -5,9 +5,12 @@ import { redirectSystemPath } from "@/app/+native-intent";
 const redirect = (path: string) => redirectSystemPath({ initial: true, path });
 
 describe("system link redirect", () => {
+  test("coming soon remains in app", () => {
+    expect(redirect("https://asocialmedia.cc/soon")).toBe("/soon");
+  });
   test("unmapped links land on home, never on the notifications list", () => {
     expect(redirect("https://asocialmedia.cc/missing/path")).toBe("/");
-    expect(redirect("https://asocialmedia.cc/soon")).toBe("/");
+
     expect(redirect("https://attacker.test/posts/1")).toBe("/");
   });
 
