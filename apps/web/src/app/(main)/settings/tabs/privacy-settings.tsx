@@ -1,5 +1,4 @@
 "use client";
-
 import type { GroupAddPolicy } from "@asm/db/messages/dens";
 import { Label } from "@asm/ui/shadui/label";
 import { RadioGroup, RadioGroupItem } from "@asm/ui/shadui/radio-group";
@@ -7,6 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheck, Users } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { SafetyCenter } from "@/components/safety-dialog";
 import { LegalSettingsCard } from "@/components/settings/legal-settings-card";
 import SettingsFooterArt from "@/components/settings/settings-footer-art";
 import {
@@ -169,6 +169,7 @@ export default function PrivacySettings({ user }: PrivacySettingsProps) {
           theirs.
         </p>
       </SettingsCard>
+      <SafetyCenter />
       <LegalSettingsCard />
       <SettingsFooterArt className="-mx-4 mt-auto sm:-mx-6" tab="privacy" />
     </div>

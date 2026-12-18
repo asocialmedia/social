@@ -345,8 +345,9 @@ export default function CommentItem({
                     </button>
                   </>
                 )}
-                {isOwnComment && (
+                {user && commentUser && !isDeleted && (
                   <CommentMoreButton
+                    own={isOwnComment}
                     controller={
                       localActions
                         ? {

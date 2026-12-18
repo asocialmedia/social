@@ -9,13 +9,16 @@ import {
   DropdownMenuTrigger,
 } from "@asm/ui/shadui/dropdown-menu";
 import { EyeOff, MoreHorizontal, UserRoundMinus } from "lucide-react";
+import { useState } from "react";
 
+import { useSession } from "@/app/(main)/session-provider";
 import { FEED_POST_ACTION } from "@/components/home/feedview/feed-post-surface";
 import ShareButton from "@/components/home/feedview/share-button";
 import AuraVoteButton from "@/components/posts/actions/aura-vote-button";
 import BookmarkButton from "@/components/posts/actions/bookmark-button";
 import { PostAuthorFollow } from "@/components/posts/actions/post-author-follow";
 import { RespondAction } from "@/components/posts/actions/respond-action";
+import { SafetyDialog } from "@/components/safety-dialog";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { getPostUrl } from "@/lib/posts/post-url";
 import { externalPostView } from "@/lib/posts/presentation";
@@ -147,47 +150,62 @@ export function ExternalPostMenu({
   iconClassName?: string;
 }) {
   const feedback = useExternalFeedback(post);
+  const { user } = useSession();
+  const [reporting, setReporting] = useState(false);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          aria-label="Post options"
-          className={`${FEED_POST_ACTION} ${className ?? ""}`}
-          type="button"
-        >
-          <MoreHorizontal className={iconClassName ?? "size-4 sm:size-4.5"} />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="rounded-2xl! p-2">
-        <PostAuthorFollow post={externalPostView(post)} menu />
-        <DropdownMenuItem
-          className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
-          onSelect={() => {
-            void feedback("post");
-          }}
-        >
-          <EyeOff className="size-4" />
-          Not interested
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
-          onSelect={() => {
-            void feedback("author");
-          }}
-        >
-          <UserRoundMinus className="size-4" />
-          Mute author in asocialmedia
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          asChild
-          className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
-        >
-          <a href={post.url} rel="noopener noreferrer" target="_blank">
-            <BlueskyIcon tooltip={false} />
-            Open on Bluesky
-          </a>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            aria-label="Post options"
+            className={`${FEED_POST_ACTION} ${className ?? ""}`}
+            type="button"
+          >
+            <MoreHorizontal className={iconClassName ?? "size-4 sm:size-4.5"} />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="rounded-2xl! p-2">
+          <PostAuthorFollow post={externalPostView(post)} menu />
+          {user ? (
+            <DropdownMenuItem onSelect={() => setReporting(true)}>
+              Report to Asocialmedia
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem
+            className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
+            onSelect={() => {
+              void feedback("post");
+            }}
+          >
+            <EyeOff className="size-4" />
+            Not interested
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
+            onSelect={() => {
+              void feedback("author");
+            }}
+          >
+            <UserRoundMinus className="size-4" />
+            Mute author in asocialmedia
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            asChild
+            className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
+          >
+            <a href={post.url} rel="noopener noreferrer" target="_blank">
+              <BlueskyIcon tooltip={false} />
+              Open on Bluesky
+            </a>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {reporting ? (
+        <SafetyDialog
+          close={() => setReporting(false)}
+          target={{ kind: "external", id: post.id, label: post.url }}
+        />
+      ) : null}
+    </>
   );
 }

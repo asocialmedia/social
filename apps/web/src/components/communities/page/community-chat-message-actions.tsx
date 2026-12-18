@@ -19,9 +19,12 @@ import {
   Reply,
   Trash2,
 } from "lucide-react";
-import { useRef } from "react";
+import { useState, useRef } from "react";
+
+import { SafetyDialog } from "@/components/safety-dialog";
 
 interface MessageActionsProps {
+  target?: { id: string; senderId: string };
   canManage: boolean;
   canSend: boolean;
   isOwn: boolean;
@@ -38,6 +41,7 @@ interface MessageActionsProps {
 export default function CommunityChatMessageActions(
   props: MessageActionsProps
 ) {
+  const [reporting, setReporting] = useState(false);
   const replyAfterClose = useRef(false);
   return (
     <div className="absolute top-0 right-0 z-10">
@@ -97,6 +101,11 @@ export default function CommunityChatMessageActions(
               Start a thread
             </DropdownMenuItem>
           ) : null}
+          {props.target && !props.isOwn ? (
+            <DropdownMenuItem onSelect={() => setReporting(true)}>
+              Report message
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onSelect={props.onCopyLink}>
             <Link2 className="mr-2 size-4" />
             Copy message link
@@ -127,6 +136,17 @@ export default function CommunityChatMessageActions(
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      {reporting && props.target ? (
+        <SafetyDialog
+          close={() => setReporting(false)}
+          target={{
+            kind: "chat",
+            id: props.target.id,
+            authorId: props.target.senderId,
+            label: "Community chat message",
+          }}
+        />
+      ) : null}
     </div>
   );
 }

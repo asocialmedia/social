@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { SafetyDialog } from "@/components/safety-dialog";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import type { CommunityRoleValue } from "@/lib/communities/client";
 import { cn, formatNumber } from "@/lib/utils";
@@ -57,6 +58,7 @@ export default function CommunityHeader({
 }: CommunityHeaderProps) {
   const { user } = useSession();
   const isLoggedIn = Boolean(user);
+  const [reporting, setReporting] = useState(false);
   const [bannerFailed, setBannerFailed] = useState(false);
 
   const hasBanner = Boolean(community.bannerUrl) && !bannerFailed;
@@ -146,6 +148,27 @@ export default function CommunityHeader({
                   slug={community.slug}
                 />
               )}
+              {user && membership?.role !== "OWNER" ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-3d-gray rounded-full px-3 py-2 text-xs"
+                    onClick={() => setReporting(true)}
+                  >
+                    Report community
+                  </button>
+                  {reporting ? (
+                    <SafetyDialog
+                      close={() => setReporting(false)}
+                      target={{
+                        kind: "community",
+                        id: community.id,
+                        label: community.name,
+                      }}
+                    />
+                  ) : null}
+                </>
+              ) : null}
               <CommunityNotifyButton
                 communityId={community.id}
                 initialSubscribed={subscribed}

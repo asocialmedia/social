@@ -1,5 +1,4 @@
 "use client";
-
 import type { UserData } from "@asm/db";
 import {
   DropdownMenu,
@@ -23,6 +22,7 @@ import { useCallback, useState } from "react";
 import { useSession } from "@/app/(main)/session-provider";
 import { ExternalPostMenu } from "@/components/protocols/external-post-controls";
 import { markRecommendationNotInterested } from "@/components/recommendations/recommendation-tracker";
+import { SafetyDialog } from "@/components/safety-dialog";
 import { PostMetaEditorDialog } from "@/components/tags/post-meta-editor-dialog";
 import { useToast } from "@/lib/gooey-toast";
 import { canModeratePost } from "@/lib/moderation/moderation";
@@ -71,6 +71,7 @@ function NativePostMoreButton({
   const hideMutation = useHideRecommendationPostMutation();
   // The in-flight durable hide per post, so Undo can wait for it before
   // un-hiding (see handleNotInterested).
+  const [safety, setSafety] = useState<string | null>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showModerationDialog, setShowModerationDialog] = useState(false);
@@ -219,6 +220,19 @@ function NativePostMoreButton({
         <DropdownMenuContent align="end" className="rounded-2xl! p-2">
           <PostAuthorFollow post={post} menu />
           {extraItems}
+          {user && !isOwner ? (
+            <>
+              <DropdownMenuItem onSelect={() => setSafety("report")}>
+                Report content
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setSafety("account")}>
+                Report account
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setSafety("block")}>
+                Block account
+              </DropdownMenuItem>
+            </>
+          ) : null}
           {user && post.community && !post.moderated ? (
             <DropdownMenuItem
               className="pill-3d-hover rounded-lg px-2 py-2"
@@ -307,6 +321,30 @@ function NativePostMoreButton({
         />
       ) : null}
 
+      {safety ? (
+        <SafetyDialog
+          block={safety === "block"}
+          close={() => setSafety(null)}
+          target={
+            safety === "report"
+              ? {
+                  kind: post.community ? "communityPost" : "post",
+                  id: post.id,
+                  authorId: post.user.id,
+                  label: `@${post.user.username} · ${post.content.slice(
+                    0,
+                    100
+                  )}`,
+                }
+              : {
+                  kind: "account",
+                  id: post.user.id,
+                  authorId: post.user.id,
+                  label: `@${post.user.username}`,
+                }
+          }
+        />
+      ) : null}
       <DeletePostDialog
         onClose={handleCloseDeleteDialog}
         open={showDeleteDialog}

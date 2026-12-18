@@ -3,6 +3,7 @@
 import { QUICK_MESSAGE_REACTIONS } from "@asm/messages";
 import {
   Check,
+  Flag,
   Copy,
   MessageSquareQuote,
   Pencil,
@@ -48,6 +49,7 @@ export interface MessageOptionsMenuProps {
   /** Whether "Delete for everyone" applies (own, not already deleted). */
   canDeleteForEveryone: boolean;
   onClose: () => void;
+  onReport?: () => void;
   onCopy: () => void;
   onDeleteForEveryone: () => void;
   onDeleteForMe?: () => void;
@@ -68,6 +70,7 @@ export function MessageOptionsMenu({
   createdAt,
   editedAt,
   onClose,
+  onReport,
   onCopy,
   onDeleteForEveryone,
   onDeleteForMe,
@@ -324,6 +327,13 @@ export function MessageOptionsMenu({
       ) : null}
       {reactionOnly ? null : (
         <>
+          {onReport ? (
+            <MenuRow
+              icon={<Flag className="size-4" />}
+              label="Report message"
+              onSelect={onReport}
+            />
+          ) : null}
           <MenuRow
             icon={<Copy className="size-4" />}
             label="Copy"

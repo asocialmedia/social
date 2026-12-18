@@ -8,12 +8,14 @@ import {
 import { MoreHorizontal, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 
+import { SafetyDialog } from "@/components/safety-dialog";
 import { setPopupOpen } from "@/lib/popup-tracker";
 import { cn } from "@/lib/utils";
 
 import DeleteCommentDialog from "./delete-comment-dialog";
 
 interface CommentMoreButtonProps {
+  own?: boolean;
   controller?: { pending: boolean; delete: () => Promise<boolean> };
   applyDeleted: (comment: CommentData) => void;
   className?: string;
@@ -21,11 +23,13 @@ interface CommentMoreButtonProps {
 }
 
 export default function CommentMoreButton({
+  own,
   applyDeleted,
   comment,
   className,
   controller,
 }: CommentMoreButtonProps) {
+  const [safety, setSafety] = useState<string | null>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
 
@@ -61,17 +65,44 @@ export default function CommentMoreButton({
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="rounded-2xl! p-2">
-          <DropdownMenuItem
-            className="pill-3d-hover rounded-lg px-2 py-2"
-            onClick={handleDeleteClick}
-          >
-            <span className="text-destructive flex items-center gap-3">
-              <Trash2 className="size-4" />
-              Delete
-            </span>
-          </DropdownMenuItem>
+          {own ? (
+            <DropdownMenuItem
+              className="pill-3d-hover rounded-lg px-2 py-2"
+              onClick={handleDeleteClick}
+            >
+              <span className="text-destructive flex items-center gap-3">
+                <Trash2 className="size-4" />
+                Delete
+              </span>
+            </DropdownMenuItem>
+          ) : (
+            <>
+              <DropdownMenuItem onSelect={() => setSafety("report")}>
+                Report reply
+              </DropdownMenuItem>
+              {comment.user && !comment.user.id.startsWith("did:") ? (
+                <DropdownMenuItem onSelect={() => setSafety("block")}>
+                  Block author
+                </DropdownMenuItem>
+              ) : null}
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {safety ? (
+        <SafetyDialog
+          block={safety === "block"}
+          close={() => setSafety(null)}
+          target={{
+            kind: comment.id.startsWith("at://") ? "external" : "reply",
+            id: comment.id,
+            label: comment.content.slice(0, 100),
+            authorId: comment.user?.id.startsWith("did:")
+              ? undefined
+              : comment.user?.id,
+          }}
+        />
+      ) : null}
       <DeleteCommentDialog
         controller={controller}
         applyDeleted={applyDeleted}

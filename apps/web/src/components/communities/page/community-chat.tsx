@@ -2097,6 +2097,7 @@ function CommunityChatTimeline({
                           >
                             {!message.deletedAt ? (
                               <CommunityChatMessageActions
+                                target={user ? message : undefined}
                                 canManage={canManage}
                                 canSend={canSend}
                                 isOwn={user?.id === message.senderId}

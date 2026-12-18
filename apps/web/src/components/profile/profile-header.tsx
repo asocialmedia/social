@@ -32,6 +32,7 @@ import CommunityRoleSummary from "@/components/profile/community-role-summary";
 import { ProfileMutualAvatars } from "@/components/profile/profile-mutual-avatars";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { ExternalFollowButton } from "@/components/protocols/external-follow-button";
+import { SafetyDialog } from "@/components/safety-dialog";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import type { PrivateUserData } from "@/hooks/users/use-user-data";
 import { useUserDataQuery } from "@/hooks/users/use-user-data-query";
@@ -133,6 +134,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
 }) => {
   const { data: liveUserData } = useUserDataQuery(userData, !external);
   const { user } = useSession();
+  const [safety, setSafety] = useState<string | null>(null);
   const { goToLogin } = useRequireAuth();
   const isLoggedIn = Boolean(user);
 
@@ -311,7 +313,41 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
               </div>
             )}
           </div>
-          <div className="shrink-0">{profileActions}</div>
+          <div className="shrink-0">
+            {profileActions}
+            {user && !isOwnProfile ? (
+              <div className="mt-2 flex flex-wrap justify-end gap-2 text-xs">
+                <button
+                  type="button"
+                  className="btn-3d-gray min-h-10 rounded-full px-3"
+                  onClick={() => setSafety("report")}
+                >
+                  Report
+                </button>
+                {external ? null : (
+                  <button
+                    type="button"
+                    className="btn-3d-gray text-destructive min-h-10 rounded-full px-3"
+                    onClick={() => setSafety("block")}
+                  >
+                    Block
+                  </button>
+                )}
+                {safety ? (
+                  <SafetyDialog
+                    block={safety === "block"}
+                    close={() => setSafety(null)}
+                    target={{
+                      kind: external ? "did" : "account",
+                      id: external?.id ?? liveUserData.id,
+                      label: `@${liveUserData.username}`,
+                      authorId: external ? undefined : liveUserData.id,
+                    }}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
 
         {/* Community roles: what this account does across the platform, one
