@@ -1,7 +1,16 @@
-import { and, prisma } from "@asm/db";
+import {
+  followerInfoCache,
+  invalidateAuraSignals,
+  invalidateFypProfile,
+  and,
+  prisma,
+} from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { parseJsonBody } from "@/lib/messages/server";
+import { lockRelationship, removeFollow } from "@/lib/moderation/relationships";
+import { invalidateDiscoverySuggestions } from "@/lib/recommendations/suggestion-version";
+import { suggestedUsersCache } from "@/lib/users/suggested-users-cache";
 
 // Hard cap so an unbounded block list can never balloon a response.
 const BLOCK_LIST_LIMIT = 100;
@@ -55,49 +64,41 @@ export async function POST(request: Request) {
     return Response.json({ error: "User not found" }, { status: 404 });
   }
 
-  // Only a *fresh* block revokes key material; re-blocking an already
-  // blocked pair must not keep churning the conversation keys.
-  const existingBlock = await prisma.orm.public.Blocks.select("blockerId")
-    .where((block) =>
-      and(block.blockedId.eq(blockedId), block.blockerId.eq(user.id))
-    )
-    .first();
-
-  if (!existingBlock) {
-    await prisma.orm.public.Blocks.create({ blockedId, blockerId: user.id });
-  }
-
-  // Defense in depth for the message-encryption layer: strip the blocked party's wrapped
-  // conversation key so they can no longer fetch the root key through the API
-  // (the shared conversation gate already returns 404 for a blocked pair).
-  // The blocker's own key row is untouched, so their client keeps working.
-  if (!existingBlock) {
-    await revokeBlockedConversationKeys(user.id, blockedId);
-  }
-
-  return Response.json({ ok: true }, { status: 201 });
-}
-
-// The 1:1 conversation between two users is identified by its deterministic
-// pair key; delete the blocked party's wrapped key row only.
-async function revokeBlockedConversationKeys(
-  blockerId: string,
-  blockedId: string
-) {
-  try {
-    const pairKey = [blockerId, blockedId].toSorted().join(":");
-    const conversation = await prisma.orm.public.MessageConversations.select(
-      "id"
-    )
-      .where({ pairKey })
-      .first();
-    if (!conversation) {
-      return;
+  await prisma.transaction(async (tx) => {
+    await lockRelationship(tx, user.id, blockedId);
+    const existing = await tx.orm.public.Blocks.where({
+      blockerId: user.id,
+      blockedId,
+    }).first();
+    if (!existing) {
+      await tx.orm.public.Blocks.create({ blockedId, blockerId: user.id });
     }
-    await prisma.orm.public.MessageConversationKeys.where((key) =>
-      and(key.conversationId.eq(conversation.id), key.ownerUserId.eq(blockedId))
-    ).delete();
-  } catch (error) {
-    console.error("Failed to revoke blocked conversation keys:", error);
-  }
+    await removeFollow(tx, user.id, blockedId);
+    await removeFollow(tx, blockedId, user.id);
+    if (!existing) {
+      const pairKey = [user.id, blockedId].toSorted().join(":");
+      const conversation = await tx.orm.public.MessageConversations.select("id")
+        .where({ pairKey })
+        .first();
+      if (!conversation) {
+        return;
+      }
+      await tx.orm.public.MessageConversationKeys.where((key) =>
+        and(
+          key.conversationId.eq(conversation.id),
+          key.ownerUserId.eq(blockedId)
+        )
+      ).delete();
+    }
+  });
+  await Promise.allSettled([
+    invalidateAuraSignals([user.id, blockedId]),
+    ...[user.id, blockedId].flatMap((id) => [
+      followerInfoCache.invalidate(id),
+      invalidateFypProfile(id),
+      invalidateDiscoverySuggestions(id),
+      suggestedUsersCache.invalidate(id),
+    ]),
+  ]);
+  return Response.json({ ok: true }, { status: 201 });
 }

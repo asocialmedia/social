@@ -195,3 +195,41 @@ test.each([4, 0])(
     }
   }
 );
+
+test("a racing block severs follows, prevents refollow in both directions and never restores follows", async () => {
+  const { POST: block } = await import("../../../../api/messages/blocks/route");
+  const { DELETE: unblock } =
+    await import("../../../../api/messages/blocks/[userId]/route");
+  const sendBlock = () =>
+    block(
+      new Request("http://localhost/api/messages/blocks", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: target }),
+      })
+    );
+  await tables.Follows.create({
+    followerId: target,
+    followingId: fixtureViewer,
+  });
+  const [first, second] = await Promise.all([
+    sendBlock(),
+    sendBlock(),
+    follow(),
+  ]);
+  expect([first.status, second.status]).toEqual([201, 201]);
+  const denied = await follow();
+  expect(denied.status).toBe(404);
+  viewer = target;
+  const reverse = await follow(fixtureViewer);
+  expect(reverse.status).toBe(404);
+  viewer = fixtureViewer;
+  await unblock(new Request("http://localhost"), context(target));
+  expect(
+    await tables.Follows.where((row) =>
+      row.followerId.in([target, fixtureViewer])
+    ).all()
+  ).toEqual([]);
+  const allowed = await follow();
+  expect(allowed.status).toBe(200);
+});

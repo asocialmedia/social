@@ -7,8 +7,12 @@ import {
 } from "@asm/db";
 import type { ConversationType } from "@asm/db";
 
+import { areBlocked } from "@/lib/moderation/relationships";
+
 import { ACCESS_ENDED_MESSAGE } from "./access-ended";
 import { blockedSendPeer } from "./blocks";
+
+export { areBlocked } from "@/lib/moderation/relationships";
 
 // The server never sees plaintext, but it does validate membership, follow
 // relationships, and blocks so the API cannot be abused to spam or read
@@ -274,17 +278,6 @@ export function leftConversationResponse(): Response {
 
 // A block is bidirectional in practice: either party blocking is enough to
 // prevent messaging between the pair.
-export async function areBlocked(a: string, b: string): Promise<boolean> {
-  const [ab, ba] = await Promise.all([
-    prisma.orm.public.Blocks.select("blockerId")
-      .where((block) => and(block.blockerId.eq(a), block.blockedId.eq(b)))
-      .first(),
-    prisma.orm.public.Blocks.select("blockerId")
-      .where((block) => and(block.blockerId.eq(b), block.blockedId.eq(a)))
-      .first(),
-  ]);
-  return Boolean(ab || ba);
-}
 
 export async function hasMessageIdentity(userId: string): Promise<boolean> {
   return (
