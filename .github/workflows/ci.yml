@@ -827,6 +827,27 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
 
+      - name: Prepare Android CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=3.22.1
+          bin="$ANDROID_HOME/cmake/$version/bin"
+          verify_cmake() {
+            [[ -x "$bin/cmake" && -x "$bin/ninja" ]] &&
+              "$bin/cmake" --version &&
+              "$bin/ninja" --version
+          }
+          if verify_cmake; then exit 0; fi
+          for attempt in 1 2 3; do
+            if sdkmanager --sdk_root="$ANDROID_HOME" --install "cmake;$version" && verify_cmake; then
+              exit 0
+            fi
+            echo "::warning::Android CMake $version installation failed on attempt $attempt"
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep "$((attempt * 10))"
+          done
+
       - name: Get bun store path
         id: bun-cache
         shell: bash

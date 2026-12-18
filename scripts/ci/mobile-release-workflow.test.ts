@@ -60,3 +60,23 @@ test("release publishing combines distinct artifacts from both ABI builds", () =
   expect(download?.with?.["merge-multiple"]).toBe(true);
   expect(download?.with?.path).toBe("build-artifacts");
 });
+
+test("both Android builds verify CMake and Ninja before running Gradle", () => {
+  const { steps } = workflow.jobs["build-mobile-apk"];
+  const index = steps.findIndex(
+    (step) => step.name === "Prepare Android CMake"
+  );
+  expect(index).toBeGreaterThan(
+    steps.findIndex((step) => step.name === "Setup Android SDK")
+  );
+  expect(index).toBeLessThan(
+    steps.findIndex((step) => step.name === "Build signed release APK")
+  );
+  const script = steps[index]?.run;
+  expect(script).toContain("version=3.22.1");
+  expect(script).toContain(
+    'sdkmanager --sdk_root="$ANDROID_HOME" --install "cmake;$version"'
+  );
+  expect(script).toContain('"$bin/cmake" --version');
+  expect(script).toContain('"$bin/ninja" --version');
+});
