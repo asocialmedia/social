@@ -1,0 +1,59 @@
+import { z } from "zod";
+
+const profile = z.object({ username: z.string().min(1) });
+const trend = z.discriminatedUnion("type", [
+  profile.extend({ type: z.literal("mention"), count: z.number() }),
+  profile.extend({ type: z.literal("aura"), aura: z.number() }),
+  z.object({
+    type: z.literal("hashtag"),
+    hashtag: z.string().min(1),
+    count: z.number(),
+  }),
+  z.object({
+    type: z.literal("bluesky_topic"),
+    topic: z.string().min(1),
+    displayName: z.string().optional(),
+  }),
+]);
+export const trendsSchema = z.object({
+  items: z.array(trend),
+  topAura: z.array(trend),
+  unavailable: z.array(z.string()),
+});
+export function trendLink(item: z.infer<typeof trend>) {
+  switch (item.type) {
+    case "hashtag": {
+      const tag = item.hashtag.replace(/^#/, "");
+      return {
+        kind: "tag",
+        target: tag,
+        label: `#${tag}`,
+        context: `${item.count} posts`,
+      } as const;
+    }
+    case "bluesky_topic": {
+      return {
+        kind: "topic",
+        target: `https://bsky.app/search?q=${encodeURIComponent(item.topic)}`,
+        label: item.displayName || item.topic,
+        context: "Bluesky",
+      } as const;
+    }
+    case "mention": {
+      return {
+        kind: "user",
+        target: item.username,
+        label: `@${item.username}`,
+        context: `${item.count} ${item.count === 1 ? "mention" : "mentions"}`,
+      } as const;
+    }
+    default: {
+      return {
+        kind: "user",
+        target: item.username,
+        label: `@${item.username}`,
+        context: `${item.aura} aura`,
+      } as const;
+    }
+  }
+}
