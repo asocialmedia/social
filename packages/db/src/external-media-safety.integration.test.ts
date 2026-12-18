@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 
 import { closeQueueConnections, getQueue } from "../queue";
 import {
@@ -332,4 +333,21 @@ test("image promotions remain readable outside feeds regardless of explicit pref
     )
   );
   expect(results).toEqual([[], []]);
+});
+
+test("a pre-OCR safe verdict cannot bypass reassessment or reuse the old job ID", async () => {
+  const { post, input, jobId } = imageFixture("legacy");
+  const legacyId = createHash("sha256")
+    .update(JSON.stringify({ images: input.images, text: input.text }))
+    .digest("hex");
+  const legacyKey = `external:media-safety:v1:${legacyId}`;
+  await redis.set(legacyKey, "safe", "EX", 60);
+  try {
+    expect(jobId).not.toBe(legacyId);
+    expect(await filterExternalMediaSafety([post], { feed: true })).toEqual([]);
+    const job = await queue.getJob(jobId);
+    expect(job?.data.key).toBe(input.key);
+  } finally {
+    await redis.del(legacyKey);
+  }
 });

@@ -26,6 +26,8 @@ const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const prefix = "promotion:v1:";
 const week = 604_800;
+// Match the native post classification marker without extending campaign history.
+export const NATIVE_CLASSIFICATION_SECONDS = 30 * 24 * 60 * 60;
 function identity(post: Candidate) {
   const text = post.text ?? post.content ?? "";
   const url = post.externalLink?.url ?? "";
@@ -102,8 +104,8 @@ if model==cjson.null then
  local old=redis.call('get',KEYS[5])
  if old then model=cjson.decode(old).model end
 end
-local record=cjson.encode({repeated=copies>=3, commercialAccount=n>=6 and offers/n>=0.75,commercialDomain=sellers>=5, campaign=ARGV[4], model=model})
-redis.call('set',KEYS[5],record,'EX',604800)
+local record=cjson.encode({historyUntil=now+604800,repeated=copies>=3, commercialAccount=n>=6 and offers/n>=0.75,commercialDomain=sellers>=5, campaign=ARGV[4], model=model})
+redis.call('set',KEYS[5],record,'EX',ARGV[8])
 if ARGV[4]~='' then redis.call('set',KEYS[6],ARGV[4],'EX',604800) else redis.call('del',KEYS[6]) end
 return 1`;
 
@@ -138,7 +140,8 @@ export async function recordPromotionObservations(
       campaign,
       domain,
       author,
-      JSON.stringify(model)
+      JSON.stringify(model),
+      post.author ? week : NATIVE_CLASSIFICATION_SECONDS
     );
     count += 1;
   }
@@ -219,7 +222,9 @@ export async function promotionPolicy(
       }
       const model = promotionModel(Reflect.get(entry, "model"));
       const action = assessPromotion(key.features, model, {
-        repeated: Reflect.get(entry, "repeated") === true,
+        repeated:
+          Number(Reflect.get(entry, "historyUntil")) > Date.now() / 1000 &&
+          Reflect.get(entry, "repeated") === true,
         commercialAccount: Reflect.get(entry, "commercialAccount") === true,
         commercialDomain: Reflect.get(entry, "commercialDomain") === true,
         dismissedCampaign: dismissals >= 2,

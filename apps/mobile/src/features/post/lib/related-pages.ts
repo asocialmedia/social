@@ -1,4 +1,7 @@
-import { isFeedPromotion } from "@asm/protocols/discovery";
+import {
+  isFeedPromotion,
+  postHasExplicitMedia,
+} from "@asm/protocols/discovery";
 
 import type { FeedPost, PostsPage } from "@/features/feed/lib/feed-types";
 
@@ -23,11 +26,19 @@ export function initialRelatedPages(community: boolean): RelatedPages {
 export function appendRelatedPage(
   current: RelatedPages,
   page: PostsPage,
-  exclude: string
+  exclude: string,
+  showExplicit = false
 ): RelatedPages {
   const ids = new Set([exclude, ...current.posts.map((post) => post.id)]);
   const incoming = page.posts.filter((post) => {
-    if (isFeedPromotion(post) || post.isGust || ids.has(post.id)) {
+    if (
+      (!showExplicit &&
+        (postHasExplicitMedia(post) ||
+          (post.parentPost && postHasExplicitMedia(post.parentPost)))) ||
+      isFeedPromotion(post) ||
+      post.isGust ||
+      ids.has(post.id)
+    ) {
       return false;
     }
     ids.add(post.id);

@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 
 import {
   recordPromotionObservations,
@@ -99,4 +100,26 @@ test("independent sellers and repeated offers demote only current pitches", asyn
   const result = await promotionPolicy([...series, ordinary]);
   expect([...result.demoted]).toEqual([series[2].id]);
   expect(result.suppressed.size).toBe(0);
+});
+
+const decisionTtl = async (id: string) => {
+  const hash = createHash("sha256").update(id).digest("hex");
+  const [key] = await cacheRedis.keys(`promotion:v1:post:${hash}:*`);
+  return cacheRedis.ttl(key);
+};
+
+test("native promotion decisions last through classification while external decisions expire in a week", async () => {
+  const native = post(crypto.randomUUID(), 1);
+  const external = {
+    id: crypto.randomUUID(),
+    author: { id: crypto.randomUUID() },
+    text: native.content,
+  };
+  await recordPromotionObservations([
+    { post: native, model: sales },
+    { post: external, model: sales },
+  ]);
+  expect(await decisionTtl(native.id)).toBeGreaterThanOrEqual(30 * 86_400 - 5);
+  expect(await decisionTtl(external.id)).toBeLessThanOrEqual(7 * 86_400);
+  expect(await decisionTtl(external.id)).toBeGreaterThan(7 * 86_400 - 5);
 });

@@ -260,5 +260,6 @@ export {
 export {
   campaignFeedback,
   promotionPolicy,
+  NATIVE_CLASSIFICATION_SECONDS,
   recordPromotionObservations,
 } from "./src/promotion-policy";

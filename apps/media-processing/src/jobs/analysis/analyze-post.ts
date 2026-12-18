@@ -6,6 +6,7 @@ import {
   redis,
   indexPostEmbedding,
   recordSharedTopicRelations,
+  NATIVE_CLASSIFICATION_SECONDS,
   recordPromotionObservations,
 } from "@asm/db";
 import { promotionModel } from "@asm/protocols/discovery";
@@ -78,7 +79,12 @@ export async function processPostAnalyze({
     const markerKey = `media:clef:post:${postId}`;
     const complete = (await redis.get(markerKey)) === fingerprint;
     if (!post.content.trim() && !post.postMedias.length) {
-      await redis.set(markerKey, fingerprint, "EX", 30 * 24 * 60 * 60);
+      await redis.set(
+        markerKey,
+        fingerprint,
+        "EX",
+        NATIVE_CLASSIFICATION_SECONDS
+      );
       return;
     }
     let classificationError: unknown = null;
@@ -173,7 +179,12 @@ export async function processPostAnalyze({
     }
     // Classification is complete independently of embedding availability.
     if (updated > 0 && !classificationError) {
-      await redis.set(markerKey, fingerprint, "EX", 30 * 24 * 60 * 60);
+      await redis.set(
+        markerKey,
+        fingerprint,
+        "EX",
+        NATIVE_CLASSIFICATION_SECONDS
+      );
     }
     if (
       updated > 0 &&

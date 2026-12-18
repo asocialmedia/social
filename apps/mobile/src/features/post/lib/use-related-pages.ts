@@ -1,3 +1,4 @@
+import { readCommunityFeedSelection } from "@asm/db/communities";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -15,7 +16,17 @@ export function useRelatedPages(
   viewer: string | undefined
 ) {
   const network = useNetworkSettings();
-  const key = JSON.stringify([id, slug, viewer, network.scope, network.locale]);
+  const showExplicit = Boolean(
+    viewer && network.ready && network.settings.preferences.showExplicitContent
+  );
+  const key = JSON.stringify([
+    id,
+    slug,
+    viewer,
+    network.scope,
+    network.locale,
+    showExplicit,
+  ]);
   const [state, setState] = useState(() => ({
     key,
     pages: initialRelatedPages(Boolean(slug)),
@@ -64,7 +75,10 @@ export function useRelatedPages(
         const community = slug && pages.communityPages > 0;
         // oxlint-disable-next-line no-await-in-loop -- each page determines the next source and cursor
         const page = await (community
-          ? fetchCommunityPosts(slug, pages.cursor, options).catch(() => ({
+          ? fetchCommunityPosts(slug, pages.cursor, options, "new", {
+              ...readCommunityFeedSelection(new URLSearchParams()),
+              rating: showExplicit ? "all" : "safe",
+            }).catch(() => ({
               posts: [],
               nextCursor: null,
             }))
@@ -78,7 +92,8 @@ export function useRelatedPages(
         pages = appendRelatedPage(
           pages,
           { ...page, posts: normalizePostsData(page.posts) },
-          id
+          id,
+          showExplicit
         );
         if (pages.done || pages.posts.length > state.pages.posts.length) {
           break;
@@ -93,7 +108,7 @@ export function useRelatedPages(
     if (inflight.current === token) {
       inflight.current = null;
     }
-  }, [id, key, network.ready, network.request, slug, state]);
+  }, [id, key, network.ready, network.request, showExplicit, slug, state]);
   useEffect(() => {
     if (state.status === "idle") {
       queueMicrotask(() => {

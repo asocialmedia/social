@@ -7,7 +7,7 @@ import { getQueue } from "../queue";
 import { redis, cacheRedis } from "./redis";
 
 export const EXTERNAL_MEDIA_SAFETY_QUEUE = "external-media-safety";
-export const EXTERNAL_MEDIA_SAFETY_VERSION = "v1";
+export const EXTERNAL_MEDIA_SAFETY_VERSION = "v2";
 
 export async function releaseExternalMediaSafetyClaim(input: {
   key: string;
@@ -48,9 +48,10 @@ export function externalMediaSafetyInput(post: ExternalPost) {
     images: [...new Set(images)],
     text: text.join("\n").slice(0, 8000),
   };
+  // The digest doubles as the queue job ID, so version it too.
   return {
     ...input,
-    key: `external:media-safety:${EXTERNAL_MEDIA_SAFETY_VERSION}:${createHash("sha256").update(JSON.stringify(input)).digest("hex")}`,
+    key: `external:media-safety:${EXTERNAL_MEDIA_SAFETY_VERSION}:${createHash("sha256").update(EXTERNAL_MEDIA_SAFETY_VERSION).update(JSON.stringify(input)).digest("hex")}`,
   };
 }
 
