@@ -427,6 +427,7 @@ export function MobileBottomNav({
       ]}
     >
       <Animated.View
+        renderToHardwareTextureAndroid
         onLayout={(event) => {
           setDockHeight(event.nativeEvent.layout.height);
         }}

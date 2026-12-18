@@ -118,12 +118,19 @@ const MediaActivityContext = createContext<{
   postId: string;
 } | null>(null);
 
-function useMediaActivity(fallbackPostId = "", trackAutoplay = false) {
+function useMediaActivity(
+  fallbackPostId = "",
+  trackAutoplay = false,
+  enabled = true
+) {
   const context = useContext(MediaActivityContext);
   const feedScope = useContext(FeedMediaScope);
   const postId = context?.postId ?? fallbackPostId;
   const subscribe = useCallback(
     (notify: () => void) => {
+      if (!enabled) {
+        return () => null;
+      }
       const stopFeed = feedScope
         ? subscribeFeedMediaActivity(feedScope, notify)
         : () => null;
@@ -141,9 +148,12 @@ function useMediaActivity(fallbackPostId = "", trackAutoplay = false) {
         appStateSubscription.remove();
       };
     },
-    [feedScope, postId, trackAutoplay]
+    [enabled, feedScope, postId, trackAutoplay]
   );
   const getSnapshot = useCallback(() => {
+    if (!enabled) {
+      return "false:false";
+    }
     const visible = isMediaActivityVisible({
       active: context?.active,
       feedActive:
@@ -156,6 +166,7 @@ function useMediaActivity(fallbackPostId = "", trackAutoplay = false) {
     });
     return `${visible}:${trackAutoplay && visible && isAutoplayPost(postId)}`;
   }, [
+    enabled,
     context?.active,
     context?.focused,
     fallbackPostId,
@@ -200,12 +211,16 @@ export function ActivityFeedImage({
   postId,
   ...props
 }: ImageProps & { postId?: string }) {
-  const { visible } = useMediaActivity(postId);
+  // Start paused. Only animated assets need viewport and lifecycle listeners.
+  const [animatedKey, setAnimatedKey] = useState<string | null>(null);
+  const key = props.recyclingKey ?? postId ?? "";
+  const animated = animatedKey === key;
+  const { visible } = useMediaActivity(postId, false, animated);
   const imageRef = useRef<Image>(null);
-  const animatedRef = useRef<boolean | null>(null);
+
   const synchronizeAnimation = useCallback(() => {
     const image = imageRef.current;
-    if (!image || animatedRef.current === false) {
+    if (!image || !animated) {
       return;
     }
     // autoplay controls initial loading; the native methods also pause an
@@ -215,16 +230,17 @@ export function ActivityFeedImage({
     void update.catch(() => {
       // Navigation can dispose the native image before this command arrives.
     });
-  }, [visible]);
+  }, [animated, visible]);
   useEffect(synchronizeAnimation, [synchronizeAnimation]);
   return (
     <Image
       {...props}
+      transition={Platform.OS === "android" ? 0 : props.transition}
       autoplay={visible}
       ref={imageRef}
       onLoad={(event) => {
         // Native decoding detects GIF/APNG/WebP even when feed MIME is absent.
-        animatedRef.current = event.source.isAnimated ?? null;
+        setAnimatedKey(event.source.isAnimated === false ? null : key);
         props.onLoad?.(event);
         synchronizeAnimation();
       }}

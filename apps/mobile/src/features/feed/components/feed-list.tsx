@@ -822,7 +822,13 @@ export const FeedList = memo(
         const previous = scrollOffset.get();
         scrollOffset.set(offset);
         if (scrollActive.get()) {
-          headerScrollOffset?.set(Math.max(0, offset));
+          // The composer is fully clipped beyond the spacer. Keep its transform idle.
+          if (
+            headerScrollOffset &&
+            (offset <= headerHeight || previous <= headerHeight)
+          ) {
+            headerScrollOffset.set(Math.min(headerHeight, Math.max(0, offset)));
+          }
           const state = scrollVisibility.get();
           const next = { ...state };
           if (userScrolling.get()) {

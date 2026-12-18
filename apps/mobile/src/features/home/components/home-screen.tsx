@@ -116,7 +116,9 @@ export default function HomeScreen() {
   const [composerHeight, setComposerHeight] = useState(0);
   const composerScrollOffset = useSharedValue(0);
   const composerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -composerScrollOffset.get() }],
+    transform: [
+      { translateY: -Math.min(composerHeight, composerScrollOffset.get()) },
+    ],
   }));
   const composerOpen = useComposerStore((state) => state.isOpen);
   const [bannerHeight, setBannerHeight] = useState(90);
