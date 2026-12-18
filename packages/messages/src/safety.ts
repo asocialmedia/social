@@ -105,13 +105,27 @@ export interface SafetyIdentity {
 }
 export function blockPresentation(
   account: SafetyIdentity,
-  mode: "block" | "unblock" | "blocked"
+  mode: "block" | "unblock" | "blocked",
+  external = false
 ) {
-  const handle = account.username ? `@${account.username}` : "";
+  let handle = account.username ?? "";
+  if (handle && !handle.startsWith("did:")) {
+    handle = `@${handle}`;
+  }
   const name = account.displayName?.trim() || handle || "this account";
   const subject = handle || name;
   const blocking = mode === "block";
   const complete = mode === "blocked";
+  const localEffects = blocking
+    ? [
+        "Neither of you can send direct messages.",
+        "You’ll unfollow each other. Unblocking won’t restore follows.",
+        "You’ll both stay in shared groups.",
+      ]
+    : [
+        "You can message each other again unless another block applies.",
+        "Previous follows and revoked message keys won’t be restored.",
+      ];
   const action = blocking ? "Block" : "Unblock";
   return {
     account,
@@ -122,16 +136,16 @@ export function blockPresentation(
     description: complete
       ? `You can unblock ${subject} in Blocked accounts.`
       : "They won’t be notified.",
-    effects: blocking
+    effects: external
       ? [
-          "Neither of you can send direct messages.",
-          "You’ll unfollow each other. Unblocking won’t restore follows.",
-          "You’ll both stay in shared groups.",
+          blocking
+            ? "Hide this author from discovery and search on Asocialmedia."
+            : "This author can appear in discovery and search again.",
+          blocking
+            ? "You’ll stop following them here. Your Bluesky account won’t change."
+            : "Previous follows won’t be restored. Your Bluesky account won’t change.",
         ]
-      : [
-          "You can message each other again unless another block applies.",
-          "Previous follows and revoked message keys won’t be restored.",
-        ],
+      : localEffects,
   };
 }
 export interface SafetyTarget {
@@ -213,24 +227,41 @@ export class SafetyWorkflow {
   private previous = "";
   private blocked?: BlockedProfile;
   private query = "";
-  private async loadBlocks(cursor = "") {
+  private network = "asm";
+  private async loadBlocks(cursor = "", network = this.network) {
     const result = await this.request(
-      `/api/messages/blocks?q=${encodeURIComponent(this.note)}&cursor=${encodeURIComponent(cursor)}`
+      `/api/messages/blocks?network=${network}&q=${encodeURIComponent(this.note)}&cursor=${encodeURIComponent(cursor)}`
     );
     if (!result.blockedUsers) {
       throw new Error("Missing block list");
     }
+    this.network = network;
     this.query = this.note;
     this.list = { ...result, staff: this.list.staff };
     this.move("blocks");
   }
   private blockList(): SafetyScreen {
     const controls: Control[] = [
+      {
+        label:
+          this.network === "asm" ? "View Bluesky blocks" : "View ASM blocks",
+        press: () =>
+          this.run(async () => {
+            this.note = "";
+            await this.loadBlocks(
+              "",
+              this.network === "asm" ? "bluesky" : "asm"
+            );
+          }),
+      },
       { label: "Search", press: () => this.run(() => this.loadBlocks()) },
     ];
     for (const account of this.list.blockedUsers ?? []) {
       controls.push({
-        label: `${account.displayName} · @${account.username} · ASM · ${new Date(account.blockedAt).toLocaleDateString()}`,
+        label:
+          this.network === "bluesky"
+            ? `Bluesky · ${account.id} · ${new Date(account.blockedAt).toLocaleDateString()}`
+            : `${account.displayName} · @${account.username} · ASM · ${new Date(account.blockedAt).toLocaleDateString()}`,
         press: () => {
           this.blocked = account;
           this.move("unblock");
@@ -246,7 +277,10 @@ export class SafetyWorkflow {
     controls.push({ label: "Back", press: () => this.history() });
     return {
       title: "Blocked accounts",
-      input: "Search by name or username",
+      input:
+        this.network === "bluesky"
+          ? "Search by DID"
+          : "Search by name or username",
       controls,
       text: this.list.blockedUsers?.length
         ? ["Choose an account to unblock."]
@@ -391,7 +425,11 @@ export class SafetyWorkflow {
       add("Cancel", () => this.move("blocks"));
       return {
         ...base,
-        confirmation: blockPresentation(account, "unblock"),
+        confirmation: blockPresentation(
+          account,
+          "unblock",
+          account.id.startsWith("did:")
+        ),
         title: `Unblock @${account.username}?`,
         text: [
           "This account can contact you again unless another block applies. Follows and revoked message keys will not be restored.",
@@ -549,14 +587,22 @@ export class SafetyWorkflow {
       );
       return {
         ...base,
-        confirmation: blockPresentation(identity, "block"),
+        confirmation: blockPresentation(
+          identity,
+          "block",
+          target.authorId?.startsWith("did:")
+        ),
         title: "Block this account?",
       };
     }
     if (this.stage === "blocked") {
       return {
         ...base,
-        confirmation: blockPresentation(identity, "blocked"),
+        confirmation: blockPresentation(
+          identity,
+          "blocked",
+          target.authorId?.startsWith("did:")
+        ),
         title: "Account blocked",
       };
     }

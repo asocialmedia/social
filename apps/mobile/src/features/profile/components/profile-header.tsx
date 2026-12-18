@@ -321,14 +321,14 @@ export function ProfileHeader({
                       label="Report"
                       onPress={() => setSafety("report")}
                     />
-                    {external ? null : (
-                      <SettingsButton
-                        size="sm"
-                        tone="danger"
-                        label="Block"
-                        onPress={() => setSafety("block")}
-                      />
-                    )}
+
+                    <SettingsButton
+                      size="sm"
+                      tone="danger"
+                      label="Block"
+                      onPress={() => setSafety("block")}
+                    />
+
                     {safety ? (
                       <SafetyDialog
                         block={safety === "block"}
@@ -338,7 +338,7 @@ export function ProfileHeader({
                           id: external?.id ?? profile.id,
                           label: `@${profile.username}`,
                           account: profile,
-                          authorId: external ? undefined : profile.id,
+                          authorId: external?.id ?? profile.id,
                         }}
                       />
                     ) : null}

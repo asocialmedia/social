@@ -5,6 +5,8 @@ import type { ExternalAuthor } from "@asm/protocols/contracts";
 import prisma from "../prisma";
 import {
   externalFollowAuthors,
+  externalBlockIds,
+  setExternalBlock,
   externalFollowRegistry,
   externalFollowState,
   reconcileExternalAuthor,
@@ -178,5 +180,25 @@ test("disconnecting a linked Bluesky account preserves independent ASM follows",
     userId: otherId,
   }).deleteAndCount();
   expect(await externalFollowState(otherId, target.id)).toBe(true);
+  await setExternalFollow(otherId, target.id, false);
+});
+
+test("a local block serializes with follows and leaves other viewers alone", async () => {
+  const target = author("blocked");
+  await setExternalFollow(otherId, target.id, true, target);
+  await setExternalFollow(userId, target.id, true, target);
+  await Promise.all([
+    setExternalBlock(userId, target.id, true),
+    setExternalBlock(userId, target.id, true),
+  ]);
+  const ids = await externalBlockIds(userId);
+  expect(ids.has(target.id)).toBe(true);
+  expect(await externalFollowState(userId, target.id)).toBe(false);
+  expect(await externalFollowState(otherId, target.id)).toBe(true);
+  await expect(
+    setExternalFollow(userId, target.id, true, target)
+  ).rejects.toThrow("author_blocked");
+  await setExternalBlock(userId, target.id, false);
+  expect(await externalFollowState(userId, target.id)).toBe(false);
   await setExternalFollow(otherId, target.id, false);
 });

@@ -68,7 +68,9 @@ test("block requires confirmation, ignores repeated taps and waits for acceptanc
   const flow = new SafetyWorkflow(
     (path, body) => {
       expect(path).toBe("/api/messages/blocks");
-      if (body) {bodies.push(body);}
+      if (body) {
+        bodies.push(body);
+      }
       return { ok: bodies.length > 1 };
     },
     () => {},

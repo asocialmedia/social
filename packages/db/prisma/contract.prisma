@@ -60,6 +60,17 @@ namespace public {
     @@map("external_authors")
   }
 
+  model ExternalBlocks {
+    userId String
+    authorDid String
+    createdAt TimestampTemporal(3) @default(now())
+    user Users @relation(fields: [userId], references: [id], onDelete: Cascade, index: false)
+
+    @@id([userId, authorDid])
+    @@index([userId, createdAt, authorDid])
+    @@map("external_blocks")
+  }
+
   model ExternalFollows {
     userId String
     authorDid String
@@ -487,6 +498,7 @@ namespace public {
     externalEngagements               ExternalEngagements[]
     externalComments                  ExternalComments[]
     externalFollows                   ExternalFollows[]
+    externalBlocks                    ExternalBlocks[]
     commentVotes                      CommentVotes[]
     comments                          Comments[]
     communities                       Communities[]

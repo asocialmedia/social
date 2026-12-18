@@ -59,10 +59,13 @@ export function buildMoreEntries(options: {
   }
   if (viewerId && !isOwner) {
     if (post.external) {
-      entries.push({
-        action: { type: "report" },
-        label: "Report to Asocialmedia",
-      });
+      entries.push(
+        {
+          action: { type: "report" },
+          label: "Report to Asocialmedia",
+        },
+        { action: { type: "block" }, label: "Block author on Asocialmedia" }
+      );
     } else {
       entries.push(
         { action: { type: "report" }, label: "Report content" },

@@ -1,4 +1,8 @@
-import { promotionPolicy, readNetworkPreferences } from "@asm/db";
+import {
+  promotionPolicy,
+  readNetworkPreferences,
+  externalBlockIds,
+} from "@asm/db";
 import {
   isFeedPromotion,
   defaultNetworkPreferences,
@@ -42,12 +46,14 @@ export function GET(request: Request) {
     if (!("items" in result)) {
       throw new ProtocolGatewayError(503, "invalid_response");
     }
+    const blocked = await externalBlockIds(session?.user.id);
     const policy = await promotionPolicy(result.items, session?.user.id);
     return Response.json(
       {
         ...result,
         items: result.items.filter(
           (post) =>
+            !blocked.has(post.author.id) &&
             !policy.suppressed.has(post.id) &&
             !isFeedPromotion(post) &&
             hasHashtag(post, tag) &&

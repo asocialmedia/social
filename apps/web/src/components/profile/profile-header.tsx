@@ -324,15 +324,15 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                 >
                   Report
                 </button>
-                {external ? null : (
-                  <button
-                    type="button"
-                    className="btn-3d-gray text-destructive min-h-10 rounded-full px-3"
-                    onClick={() => setSafety("block")}
-                  >
-                    Block
-                  </button>
-                )}
+
+                <button
+                  type="button"
+                  className="btn-3d-gray text-destructive min-h-10 rounded-full px-3"
+                  onClick={() => setSafety("block")}
+                >
+                  Block
+                </button>
+
                 {safety ? (
                   <SafetyDialog
                     block={safety === "block"}
@@ -342,7 +342,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                       id: external?.id ?? liveUserData.id,
                       label: `@${liveUserData.username}`,
                       account: liveUserData,
-                      authorId: external ? undefined : liveUserData.id,
+                      authorId: external?.id ?? liveUserData.id,
                     }}
                   />
                 ) : null}

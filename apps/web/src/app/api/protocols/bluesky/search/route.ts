@@ -1,4 +1,4 @@
-import { readNetworkPreferences } from "@asm/db";
+import { readNetworkPreferences, externalBlockIds } from "@asm/db";
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -41,8 +41,12 @@ export function GET(request: Request) {
       id,
       parsed.data.kind
     );
-    raw.posts = raw.posts.filter((post) =>
-      externalNetworkPostAllowed(post, preferences)
+    const blocked = await externalBlockIds(session?.user.id);
+    raw.profiles = raw.profiles.filter((author) => !blocked.has(author.id));
+    raw.posts = raw.posts.filter(
+      (post) =>
+        !blocked.has(post.author.id) &&
+        externalNetworkPostAllowed(post, preferences)
     );
 
     if (!allowExplicit) {

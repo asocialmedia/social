@@ -1,4 +1,4 @@
-import { prisma } from "@asm/db";
+import { prisma, externalBlockIds } from "@asm/db";
 import { externalUriSchema } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -64,6 +64,13 @@ export function POST(request: Request) {
       throw new ProtocolGatewayError(400, "invalid_like");
     }
     await consumeProtocolBudget(session.user.id, "feedback", true);
+    const excludedAuthors = await externalBlockIds(session.user.id);
+    if (
+      parsed.data.active &&
+      excludedAuthors.has(parsed.data.uri.split("/")[2])
+    ) {
+      throw new ProtocolGatewayError(403, "author_blocked");
+    }
     const account = await accountFor(session.user.id);
     if (!account || !blueskyConnectionPermissions(account.idToken).canLike) {
       throw new ProtocolGatewayError(409, "bluesky_connection_required");

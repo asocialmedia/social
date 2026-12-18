@@ -1,4 +1,4 @@
-import { and, prisma } from "@asm/db";
+import { setExternalBlock, and, prisma } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { lockRelationship } from "@/lib/moderation/relationships";
@@ -14,6 +14,10 @@ export async function DELETE(
   }
 
   const { userId } = await ctx.params;
+  if (userId.startsWith("did:")) {
+    await setExternalBlock(user.id, userId, false);
+    return Response.json({ ok: true });
+  }
   await prisma.transaction(async (tx) => {
     await lockRelationship(tx, user.id, userId);
     await tx.orm.public.Blocks.where((block) =>

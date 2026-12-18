@@ -1,4 +1,5 @@
 import {
+  setExternalBlock,
   fromPrismaDateTime,
   or,
   followerInfoCache,
@@ -27,6 +28,33 @@ export async function GET(request?: Request) {
   const params = request ? new URL(request.url).searchParams : null;
   const cursor = params?.get("cursor");
   const q = params?.get("q")?.trim().slice(0, 80);
+  if (params?.get("network") === "bluesky") {
+    const rows = await prisma.orm.public.ExternalBlocks.where((row) =>
+      and(
+        row.userId.eq(user.id),
+        ...(cursor ? [row.authorDid.gt(cursor)] : []),
+        ...(q ? [row.authorDid.ilike(`%${q}%`)] : [])
+      )
+    )
+      .orderBy((row) => row.authorDid.asc())
+      .limit(BLOCK_LIST_LIMIT + 1)
+      .all();
+    return Response.json(
+      {
+        cursor:
+          rows.length > BLOCK_LIST_LIMIT
+            ? rows[BLOCK_LIST_LIMIT - 1]?.authorDid
+            : null,
+        blockedUsers: rows.slice(0, BLOCK_LIST_LIMIT).map((row) => ({
+          id: row.authorDid,
+          username: row.authorDid,
+          displayName: "Bluesky",
+          blockedAt: fromPrismaDateTime(row.createdAt).toISOString(),
+        })),
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  }
   const boundary = cursor
     ? await prisma.orm.public.Blocks.where({
         blockerId: user.id,
@@ -101,6 +129,13 @@ export async function POST(request: Request) {
   const blockedId = body?.userId;
   if (typeof blockedId !== "string" || blockedId.length === 0) {
     return Response.json({ error: "userId is required" }, { status: 400 });
+  }
+  if (blockedId.startsWith("did:")) {
+    if (!/^did:(?:plc|web):[A-Za-z0-9._:%-]{1,248}$/u.test(blockedId)) {
+      return Response.json({ error: "Invalid DID" }, { status: 400 });
+    }
+    await setExternalBlock(user.id, blockedId, true);
+    return Response.json({ ok: true });
   }
   if (blockedId === user.id) {
     return Response.json({ error: "Cannot block yourself" }, { status: 400 });

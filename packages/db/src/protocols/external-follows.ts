@@ -41,6 +41,38 @@ export async function externalFollowAuthors(userId: string) {
   }));
 }
 
+export async function externalBlockIds(userId?: string) {
+  if (!userId) {
+    return new Set<string>();
+  }
+  const rows = await prisma.orm.public.ExternalBlocks.where({ userId })
+    .select("authorDid")
+    .all();
+  return new Set(rows.map((row) => row.authorDid));
+}
+export function setExternalBlock(
+  userId: string,
+  authorDid: string,
+  active: boolean
+) {
+  return prisma.transaction(async (tx) => {
+    await rawExecute(sql.lock, [], tx);
+    const pair = { userId, authorDid };
+    if (!active) {
+      await tx.orm.public.ExternalBlocks.where(pair).deleteAndCount();
+      return;
+    }
+    if (await tx.orm.public.ExternalBlocks.where(pair).first()) {
+      return;
+    }
+    await tx.orm.public.ExternalBlocks.create(pair);
+    const removed =
+      await tx.orm.public.ExternalFollows.where(pair).deleteAndCount();
+    if (removed) {
+      await rawExecute(sql.prune, [], tx);
+    }
+  });
+}
 export function setExternalFollow(
   userId: string,
   authorDid: string,
@@ -59,6 +91,12 @@ export function setExternalFollow(
           fromPrismaDateTime(user.banExpires).getTime() > Date.now()))
     ) {
       throw new ExternalFollowError(403, "account_restricted");
+    }
+    if (
+      active &&
+      (await tx.orm.public.ExternalBlocks.where({ userId, authorDid }).first())
+    ) {
+      throw new ExternalFollowError(403, "author_blocked");
     }
     const existing = await tx.orm.public.ExternalFollows.where({
       authorDid,

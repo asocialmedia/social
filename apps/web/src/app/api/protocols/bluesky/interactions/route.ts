@@ -1,4 +1,5 @@
 import {
+  externalBlockIds,
   externalComments,
   externalResponses,
   externalLibrary,
@@ -160,6 +161,7 @@ export function GET(request: Request) {
     if (viewer) {
       await consumeProtocolBudget(viewer, "read", true);
     }
+    const blocked = await externalBlockIds(viewer);
     const kind = query.get("kind");
     const rawCursor = query.get("cursor");
     let cursor: unknown;
@@ -205,18 +207,23 @@ export function GET(request: Request) {
       );
       return Response.json({
         cursor: page.cursor,
-        items: page.items.map((item) => ({
-          post: byUri.has(item.uri)
-            ? { ...byUri.get(item.uri), asm: states.get(item.uri) }
-            : null,
-          uri: item.uri,
-        })),
+        items: page.items
+          .filter((item) => !blocked.has(item.uri.split("/")[2]))
+          .map((item) => ({
+            post: byUri.has(item.uri)
+              ? { ...byUri.get(item.uri), asm: states.get(item.uri) }
+              : null,
+            uri: item.uri,
+          })),
       });
     }
     const uri = externalUriSchema.safeParse(query.get("uri"));
     const parsed = cursor ? commentCursor.safeParse(cursor) : undefined;
     if (!uri.success || (parsed && !parsed.success)) {
       throw new ProtocolGatewayError(400, "invalid_query");
+    }
+    if (blocked.has(uri.data.split("/")[2])) {
+      throw new ProtocolGatewayError(404, "unavailable");
     }
     if (kind === "responses") {
       return Response.json(
@@ -282,7 +289,10 @@ export function GET(request: Request) {
         comments: {
           cursor: local.cursor,
           items: [
-            ...mapBlueskyReplies(bskyReplies, uri.data),
+            ...mapBlueskyReplies(
+              bskyReplies.filter((reply) => !blocked.has(reply.author.id)),
+              uri.data
+            ),
             ...mapLocalComments(local.items),
             ...mapResponsePosts(asmResponses),
           ],
@@ -330,7 +340,10 @@ export function GET(request: Request) {
     }
     const states = await externalPostStates([uri.data], viewer);
     const bskyComments = thread
-      ? mapBlueskyReplies(thread.replies, uri.data)
+      ? mapBlueskyReplies(
+          thread.replies.filter((reply) => !blocked.has(reply.author.id)),
+          uri.data
+        )
       : [];
     const localComments = mapLocalComments(local.items);
     return Response.json({
@@ -365,6 +378,10 @@ export function POST(request: Request) {
       input.action === "comment" ||
       ((input.action === "amplify" || input.action === "bookmark") &&
         input.active);
+    const excludedAuthors = await externalBlockIds(session.user.id);
+    if (needsPost && excludedAuthors.has(input.uri.split("/")[2])) {
+      throw new ProtocolGatewayError(403, "author_blocked");
+    }
     if (needsPost) {
       await consumeExternalCreationBudget(session.user.id);
     }

@@ -151,7 +151,7 @@ export function ExternalPostMenu({
 }) {
   const feedback = useExternalFeedback(post);
   const { user } = useSession();
-  const [reporting, setReporting] = useState(false);
+  const [reporting, setReporting] = useState<"report" | "block" | null>(null);
   return (
     <>
       <DropdownMenu>
@@ -167,9 +167,14 @@ export function ExternalPostMenu({
         <DropdownMenuContent align="end" className="rounded-2xl! p-2">
           <PostAuthorFollow post={externalPostView(post)} menu />
           {user ? (
-            <DropdownMenuItem onSelect={() => setReporting(true)}>
-              Report to Asocialmedia
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuItem onSelect={() => setReporting("block")}>
+                Block author on Asocialmedia
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setReporting("report")}>
+                Report to Asocialmedia
+              </DropdownMenuItem>
+            </>
           ) : null}
           <DropdownMenuItem
             className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
@@ -202,8 +207,19 @@ export function ExternalPostMenu({
       </DropdownMenu>
       {reporting ? (
         <SafetyDialog
-          close={() => setReporting(false)}
-          target={{ kind: "external", id: post.id, label: post.url }}
+          block={reporting === "block"}
+          close={() => setReporting(null)}
+          target={{
+            kind: "external",
+            id: post.id,
+            label: post.url,
+            authorId: post.author.id,
+            account: {
+              username: post.author.handle,
+              displayName: post.author.displayName,
+              avatarUrl: post.author.avatarUrl,
+            },
+          }}
         />
       ) : null}
     </>

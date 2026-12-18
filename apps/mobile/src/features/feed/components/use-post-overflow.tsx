@@ -186,9 +186,8 @@ export function usePostOverflow(handlers: PostOverflowHandlers): {
                   kind: safety.post.community ? "communityPost" : "post",
                   id: safety.post.id,
                   account: safety.post.user ?? undefined,
-                  authorId: safety.post.external
-                    ? undefined
-                    : safety.post.userId,
+                  authorId:
+                    safety.post.external?.author.id ?? safety.post.userId,
                   label: `@${
                     safety.post.user?.username ?? "account"
                   } · ${(safety.post.content ?? "").slice(0, 100)}`,
@@ -204,7 +203,8 @@ export function usePostOverflow(handlers: PostOverflowHandlers): {
                   kind: "account",
                   id: safety.post.userId,
                   account: safety.post.user ?? undefined,
-                  authorId: safety.post.userId,
+                  authorId:
+                    safety.post.external?.author.id ?? safety.post.userId,
                   label: `@${safety.post.user?.username ?? "account"}`,
                 }
           }
