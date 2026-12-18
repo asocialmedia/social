@@ -2,6 +2,21 @@ import { SafetyFailureError } from "./safety-error";
 
 export const SAFETY_EVIDENCE_LIFETIME = 30 * 86_400_000;
 
+export const queueFilters = [
+  "All reports",
+  "Unassigned",
+  "Assigned to me",
+  "Pending review",
+  "Under review",
+  "Escalated",
+  "High priority",
+  "Resolved",
+  "Dismissed",
+  "Appeals",
+  "Community reports",
+  "External networks",
+] as const;
+export type QueueFilter = (typeof queueFilters)[number];
 export const reasons: Record<string, string[]> = {
   Spam: [
     "Advertising and unsolicited promotion",
@@ -335,14 +350,16 @@ export class SafetyWorkflow {
       this.render();
     }
   }
-  private async load(view: string, cursor = "") {
+  private filter: QueueFilter = "All reports";
+  private async load(view: string, cursor = "", filter = this.filter) {
     const result = await this.request(
-      `/api/safety?view=${view}&cursor=${encodeURIComponent(cursor)}`
+      `/api/safety?view=${view}&filter=${encodeURIComponent(filter)}&cursor=${encodeURIComponent(cursor)}`
     );
     if (!result.rows) {
       throw new Error("Invalid safety response");
     }
     this.list = result;
+    this.filter = filter;
     this.view = view;
     this.note = "";
     this.move("history");
@@ -436,6 +453,17 @@ export class SafetyWorkflow {
         ],
       };
     }
+    if (this.stage === "filters") {
+      for (const filter of queueFilters) {
+        add(
+          filter,
+          () => this.run(() => this.load("queue", "", filter)),
+          filter === this.filter
+        );
+      }
+      add("Cancel", () => this.move("history"));
+      return { ...base, title: "Filter reports" };
+    }
     if (this.stage === "history") {
       add("Blocked accounts", () => this.run(() => this.loadBlocks()));
       add("My reports", () => this.history(), this.view === "reports");
@@ -446,6 +474,9 @@ export class SafetyWorkflow {
       );
       if (this.list.staff) {
         add("Review queue", () => this.history("queue"), this.view === "queue");
+      }
+      if (this.view === "queue") {
+        add(`Filter · ${this.filter}`, () => this.move("filters"));
       }
       if (!this.busy && !this.error && !this.list.rows?.length) {
         text.push("Nothing here yet.");

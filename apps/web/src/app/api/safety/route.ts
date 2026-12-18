@@ -10,7 +10,8 @@ import {
   fromPrismaDateTime,
   toPrismaDateTime,
 } from "@asm/db";
-import { caseActions, validReason } from "@asm/messages";
+import { queueFilters, caseActions, validReason } from "@asm/messages";
+import { externalUriSchema } from "@asm/protocols/discovery";
 import { revalidateTag } from "next/cache";
 import { z } from "zod";
 
@@ -28,6 +29,10 @@ import {
   newNotificationEvents,
   flushNotificationEvents,
 } from "@/lib/notifications/deferred-events";
+import {
+  consumeProtocolBudget,
+  ProtocolBudgetError,
+} from "@/lib/protocols/budget";
 
 import lockReporter from "./lockReporter.sql" with { type: "text" };
 
@@ -204,21 +209,52 @@ async function resolveTarget(
       break;
     }
     case "did": {
-      const author = await db.ExternalAuthors.select("did")
+      if (!/^did:(?:plc|web):[A-Za-z0-9._:%-]{1,248}$/u.test(key)) {
+        return null;
+      }
+      const author = await db.ExternalAuthors.select("did", "status")
         .where({ did: key })
         .first();
-      return author && key.startsWith("did:")
+      if (author) {
+        return author.status === "active"
+          ? { target: key, subjectId: null }
+          : null;
+      }
+      await consumeProtocolBudget(viewer, "feedback", true);
+      const { readBlueskyProfileResource } =
+        await import("@/lib/protocols/service");
+      const profile = await readBlueskyProfileResource(
+        "profile",
+        new URLSearchParams({ actor: key }),
+        AbortSignal.timeout(8000),
+        crypto.randomUUID()
+      );
+      return "id" in profile && profile.id === key
         ? { target: key, subjectId: null }
         : null;
     }
     case "external": {
-      const post = await db.ExternalPosts.select("uri", "authorId", "available")
+      if (!externalUriSchema.safeParse(key).success) {
+        return null;
+      }
+      const authorId = key.split("/").at(2);
+      const post = await db.ExternalPosts.select("authorId", "available")
         .where({ uri: key, source: "bluesky" })
         .first();
-      return post?.available &&
-        post.authorId.startsWith("did:") &&
-        post.uri.startsWith(`at://${post.authorId}/app.bsky.feed.post/`)
-        ? { target: post.uri, subjectId: null }
+      if (post) {
+        return post.available && post.authorId === authorId
+          ? { target: key, subjectId: null }
+          : null;
+      }
+      await consumeProtocolBudget(viewer, "feedback", true);
+      const { readBlueskyPosts } = await import("@/lib/protocols/service");
+      const [current] = await readBlueskyPosts(
+        [key],
+        AbortSignal.timeout(8000),
+        crypto.randomUUID()
+      );
+      return current?.id === key && current.author.id === authorId
+        ? { target: key, subjectId: null }
         : null;
     }
     default: {
@@ -263,7 +299,18 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
   if (input.evidence && !canSealEvidence()) {
     return respond({ error: "Evidence storage unavailable" }, 503);
   }
-  const resolved = await resolveTarget(input, reporterId);
+  let resolved;
+  try {
+    resolved = await resolveTarget(input, reporterId);
+  } catch (error) {
+    if (error instanceof ProtocolBudgetError) {
+      return fail(429);
+    }
+    if (input.kind === "did" || input.kind === "external") {
+      return fail(502);
+    }
+    throw error;
+  }
   if (!resolved) {
     return fail();
   }
@@ -555,6 +602,13 @@ export async function GET(request: Request) {
   if (queue && !staff(user.role)) {
     return fail(403);
   }
+  const filter = z
+    .enum(queueFilters)
+    .safeParse(params.get("filter") ?? "All reports");
+  if (!filter.success) {
+    return fail(400);
+  }
+  const bucket = queue ? filter.data : "All reports";
   const status = queue ? params.get("status") : null;
   const cursor = params.get("cursor");
   const boundary = cursor
@@ -582,6 +636,51 @@ export async function GET(request: Request) {
       ...(!queue && view !== "account" ? [row.reporterId.eq(user.id)] : []),
       ...(queue && user.role === "safety_reviewer"
         ? [row.status.eq("appealed")]
+        : []),
+      ...(bucket === "Unassigned"
+        ? [row.assignedTo.isNull(), row.status.in(["pending", "escalated"])]
+        : []),
+      ...(bucket === "Assigned to me" ? [row.assignedTo.eq(user.id)] : []),
+      ...(bucket === "Pending review" ? [row.status.eq("pending")] : []),
+      ...(bucket === "Under review" ? [row.status.eq("reviewing")] : []),
+      ...(bucket === "Escalated" ? [row.status.eq("escalated")] : []),
+      ...(bucket === "High priority"
+        ? [
+            row.status.in(["pending", "reviewing", "escalated"]),
+            or(
+              row.category.in([
+                "Child safety",
+                "Threats and violence",
+                "Self-harm and suicide",
+              ]),
+              row.detail.eq("Non-consensual intimate content")
+            ),
+          ]
+        : []),
+      ...(bucket === "Resolved"
+        ? [
+            row.status.in([
+              "warned",
+              "removed",
+              "reversed",
+              "upheld",
+              "withdrawn",
+            ]),
+          ]
+        : []),
+      ...(bucket === "Dismissed" ? [row.status.eq("dismissed")] : []),
+      ...(bucket === "Appeals" ? [row.status.eq("appealed")] : []),
+      ...(bucket === "Community reports"
+        ? [
+            or(
+              row.target.like("community:%"),
+              row.target.like("communityPost:%"),
+              row.target.like("chat:%")
+            ),
+          ]
+        : []),
+      ...(bucket === "External networks"
+        ? [or(row.target.like("at://%"), row.target.like("did:%"))]
         : []),
       ...(status ? [row.status.eq(status)] : []),
       ...(boundary

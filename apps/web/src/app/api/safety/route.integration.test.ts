@@ -69,7 +69,20 @@ test("reports deduplicate, protect reporter identity, serialize decisions and re
   actor = reviewer;
   const queue = await GET(new Request(`${url}?view=queue`));
   expect(await queue.text()).not.toContain(reporter);
+  const filtered = async (filter: string) => {
+    const response = await GET(
+      new Request(`${url}?view=queue&filter=${encodeURIComponent(filter)}`)
+    );
+    expect(response.status).toBe(200);
+    return response.text();
+  };
+  expect(await filtered("Unassigned")).toContain(id);
+  expect(await filtered("High priority")).not.toContain(id);
+  expect(await filtered("External networks")).not.toContain(id);
+  expect(await filtered("Community reports")).not.toContain(id);
   expect(await status(act("claim", 0))).toBe(200);
+  expect(await filtered("Unassigned")).not.toContain(id);
+  expect(await filtered("Assigned to me")).toContain(id);
   const decisions = await Promise.all([
     status(act("warn", 1)),
     status(act("warn", 1)),
@@ -182,8 +195,11 @@ test("message evidence needs membership and consent, is sealed and expires indep
     const empty = await read();
     expect(await empty.json()).toEqual({});
   } finally {
-    if (original === undefined) {delete process.env.SAFETY_EVIDENCE_KEY;}
-    else {process.env.SAFETY_EVIDENCE_KEY = original;}
+    if (original === undefined) {
+      delete process.env.SAFETY_EVIDENCE_KEY;
+    } else {
+      process.env.SAFETY_EVIDENCE_KEY = original;
+    }
     await db.MessageConversations.where({
       id: conversationId,
     }).deleteAndCount();
