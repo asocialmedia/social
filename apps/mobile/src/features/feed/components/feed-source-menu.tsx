@@ -140,16 +140,8 @@ function SourceRow({
     <>
       <View style={styles.mark}>{mark}</View>
       <View style={styles.rowText}>
-        <Text
-          numberOfLines={1}
-          style={[styles.rowLabel, { color: foreground }]}
-        >
-          {label}
-        </Text>
-        <Text
-          numberOfLines={1}
-          style={[styles.rowDescription, { color: muted }]}
-        >
+        <Text style={[styles.rowLabel, { color: foreground }]}>{label}</Text>
+        <Text style={[styles.rowDescription, { color: muted }]}>
           {description}
         </Text>
       </View>
@@ -538,14 +530,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   header: {
+    flexWrap: "wrap",
+    gap: 6,
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
     paddingBottom: 8,
     paddingHorizontal: 4,
   },
-  legend: { alignItems: "center", flexDirection: "row", gap: 6 },
-  legendText: { fontFamily: "SofiaProBold", fontSize: 11 },
+  legend: { flexShrink: 1, alignItems: "center", flexDirection: "row", gap: 6 },
+  legendText: { flexShrink: 1, fontFamily: "SofiaProBold", fontSize: 11 },
   manage: { fontFamily: "SofiaProMed", fontSize: 11, paddingHorizontal: 4 },
   mark: {
     alignItems: "center",
@@ -567,7 +561,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  pillText: { fontFamily: "SofiaProMed", fontSize: 12 },
+  pillText: { flexShrink: 1, fontFamily: "SofiaProMed", fontSize: 12 },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   profiles: {
     borderBottomWidth: 1,
@@ -578,6 +572,8 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   profilesHead: {
+    flexWrap: "wrap",
+    gap: 6,
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
