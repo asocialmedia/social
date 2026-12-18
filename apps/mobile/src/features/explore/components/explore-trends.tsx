@@ -1,5 +1,6 @@
 import { useRouter } from "expo-router";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
 
 import { panel3d } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -31,6 +32,7 @@ function useTrends(part: "asm" | "bluesky", scope: string) {
 }
 export function ExploreTrends({ scope }: { scope: string }) {
   const router = useRouter();
+  const [expanded, setExpanded] = useState(false);
   const { theme, isDark } = useAppTheme();
   const surface = panel3d(isDark);
   const local = useTrends("asm", scope);
@@ -58,22 +60,28 @@ export function ExploreTrends({ scope }: { scope: string }) {
   }
   return (
     <View className="gap-2 py-3">
-      <Text
-        className="px-4 text-base font-semibold"
-        style={{ color: theme.inputText }}
-      >
-        Trending now
-      </Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingHorizontal: 16,
-          gap: 10,
-          paddingVertical: 4,
-        }}
-      >
-        {items.map((item) => (
+      <View className="flex-row items-center justify-between px-4">
+        <Text
+          className="text-base font-semibold"
+          style={{ color: theme.inputText }}
+        >
+          Trending now
+        </Text>
+        {items.length > 4 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            hitSlop={10}
+            onPress={() => setExpanded((value) => !value)}
+          >
+            <Text className="text-primary py-2 text-sm font-semibold">
+              {expanded ? "Show less" : "See all"}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <View className="flex-row flex-wrap justify-between gap-y-2 px-4 py-1">
+        {(expanded ? items : items.slice(0, 4)).map((item) => (
           <Pressable
             accessibilityRole="link"
             key={item.kind + item.target + item.context}
@@ -92,9 +100,9 @@ export function ExploreTrends({ scope }: { scope: string }) {
                 });
               }
             }}
-            className="justify-center gap-1 rounded-2xl px-4 py-2"
+            className="justify-center gap-1 rounded-2xl px-3 py-2"
             style={({ pressed }) => ({
-              maxWidth: 215,
+              width: "48.5%",
               backgroundColor: surface.background,
               boxShadow: surface.shadows,
               opacity: pressed ? 0.7 : 1,
@@ -131,7 +139,7 @@ export function ExploreTrends({ scope }: { scope: string }) {
             }}
           />
         ) : null}
-      </ScrollView>
+      </View>
     </View>
   );
 }
