@@ -1403,3 +1403,102 @@
       0 0 0 1px rgba(3, 55, 130, 0.7);
   }
 }
+
+@layer components {
+  :is(
+    .btn-social,
+    .premium-select,
+    .premium-input,
+    .premium-checkbox,
+    .premium-radio,
+    .premium-switch,
+    .switch-3d,
+    .premium-slider-thumb,
+    .icon-btn-3d,
+    .btn-3d,
+    .btn-3d-gray,
+    .btn-3d-danger,
+    .btn-3d-sponsor,
+    .btn-3d-white,
+    .btn-3d-bluesky
+  ):focus-visible {
+    outline: 2px solid hsl(var(--foreground));
+    outline-offset: 3px;
+  }
+
+  @media (forced-colors: active) {
+    :is(
+      .btn-3d,
+      .btn-3d-gray,
+      .btn-3d-danger,
+      .btn-3d-sponsor,
+      .btn-3d-bluesky,
+      .btn-3d-white,
+      .icon-btn-3d,
+      .premium-checkbox,
+      .premium-radio,
+      .premium-switch,
+      .premium-slider-thumb
+    ) {
+      border: 1px solid ButtonText;
+    }
+    :is(
+      .premium-checkbox,
+      .premium-radio,
+      .premium-switch
+    )[data-state="checked"],
+    .premium-checkbox:checked {
+      background: Highlight !important;
+      forced-color-adjust: none;
+    }
+    .premium-checkbox:checked::after,
+    .premium-checkbox[data-state="checked"]::after {
+      background: none !important;
+      content: "✓";
+      color: HighlightText;
+      font: bold 14px/1 sans-serif;
+      width: auto;
+      height: auto;
+    }
+
+    .premium-radio[data-state="checked"]::after,
+    .premium-switch[data-state="checked"] > span {
+      background: HighlightText !important;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :is(
+      .rail-3d-btn,
+      .pill-3d-hover,
+      .sidebar-icon-hover,
+      .sidebar-row-hover,
+      .panel-3d,
+      .surface-3d,
+      .chip-3d,
+      .btn-3d,
+      .btn-3d-gray,
+      .btn-3d-danger,
+      .btn-3d-sponsor,
+      .btn-3d-bluesky,
+      .btn-3d-white,
+      .icon-btn-3d,
+      .btn-social,
+      .premium-select,
+      .premium-input,
+      .premium-radio,
+      .premium-checkbox,
+      .premium-slider-thumb,
+      .premium-switch,
+      .premium-switch > span,
+      .switch-3d,
+      .switch-3d > span
+    ),
+    .premium-checkbox::after,
+    .premium-radio::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0s !important;
+    }
+  }
+}

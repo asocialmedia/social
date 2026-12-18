@@ -39,7 +39,7 @@ const Slider = ({
     <Thumb
       aria-label={thumbLabel}
       aria-valuetext={thumbValueText}
-      className="premium-slider-thumb focus-visible:ring-ring block h-4 w-4 rounded-full transition-colors focus-visible:ring-1 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
+      className="premium-slider-thumb focus-visible:ring-ring block h-4 w-4 rounded-full transition-colors focus-visible:ring-1 disabled:pointer-events-none disabled:opacity-50"
     />
   </Root>
 );

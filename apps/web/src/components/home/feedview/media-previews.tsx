@@ -1345,7 +1345,7 @@ export const MediaPreviews = ({
           key="show-more-mobile"
           transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
         >
-          <div className="apple-panel relative w-full overflow-hidden rounded-2xl">
+          <div className="surface-3d relative w-full overflow-hidden rounded-2xl">
             <motion.button
               aria-label="Show all media"
               className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left"
@@ -1456,7 +1456,7 @@ export const MediaPreviews = ({
       >
         <motion.button
           aria-label="Show all media"
-          className="apple-panel relative flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl p-2 text-left"
+          className="surface-3d relative flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl p-2 text-left"
           onClick={handleShowAll}
           type="button"
           whileHover={{ y: -1 }}
@@ -1780,7 +1780,7 @@ export const MediaPreviews = ({
             >
               <motion.button
                 aria-label="Show fewer media"
-                className="apple-panel flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-4 py-3 text-sm font-semibold"
+                className="surface-3d flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-4 py-3 text-sm font-semibold"
                 onClick={handleShowLess}
                 type="button"
                 whileHover={{ y: -1 }}
@@ -1802,7 +1802,7 @@ export const MediaPreviews = ({
           <div className="mt-2 flex flex-col gap-1.5">
             {describedAttachments.map((media) => (
               <div
-                className="apple-panel flex items-start rounded-lg px-3 py-2"
+                className="surface-3d flex items-start rounded-lg px-3 py-2"
                 key={media.id}
               >
                 <p className="text-muted-foreground min-w-0 flex-1 text-xs leading-snug wrap-break-word">

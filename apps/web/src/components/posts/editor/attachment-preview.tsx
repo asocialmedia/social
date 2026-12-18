@@ -318,7 +318,7 @@ const AttachmentPreviewInner = ({
       // Gust empty state is a reels-shaped dropzone; fleet stays 16:9 placeholder.
       if (isGust) {
         return (
-          <div className="apple-panel reels-panel relative mx-auto flex aspect-9/16 w-full max-w-xs items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-white/15">
+          <div className="surface-3d relative mx-auto flex aspect-9/16 w-full max-w-xs items-center justify-center overflow-hidden rounded-2xl">
             <div className="flex flex-col items-center gap-2 p-6 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10">
                 <FilmIcon className="size-6 text-white/80" />
@@ -333,7 +333,7 @@ const AttachmentPreviewInner = ({
       }
       return (
         <div
-          className="apple-panel relative flex max-h-[380px] w-full items-center justify-center overflow-hidden rounded-2xl sm:max-h-[480px]"
+          className="surface-3d relative flex max-h-[380px] w-full items-center justify-center overflow-hidden rounded-2xl sm:max-h-[480px]"
           style={{ aspectRatio: aspect }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- fallback image for unavailable attachment */}
@@ -397,15 +397,15 @@ const AttachmentPreviewInner = ({
 
       if (isGust) {
         videoContainerClass =
-          "apple-panel group/video relative mx-auto aspect-9/16 w-full max-w-xs overflow-hidden rounded-2xl";
+          "surface-3d group/video relative mx-auto aspect-9/16 w-full max-w-xs overflow-hidden rounded-2xl";
         videoContainerStyle = { maxHeight: "70vh" };
       } else if (isPortrait) {
         videoContainerClass =
-          "apple-panel group/video relative overflow-hidden rounded-2xl shadow-xs transition-shadow duration-300 hover:shadow-md h-[380px] max-h-[380px] w-auto max-w-full sm:h-[480px] sm:max-h-[480px]";
+          "surface-3d group/video relative overflow-hidden rounded-2xl h-[380px] max-h-[380px] w-auto max-w-full sm:h-[480px] sm:max-h-[480px]";
         videoContainerStyle = { aspectRatio: aspect };
       } else {
         videoContainerClass =
-          "apple-panel group/video relative w-full overflow-hidden rounded-2xl shadow-xs transition-shadow duration-300 hover:shadow-md max-h-[380px] sm:max-h-[480px]";
+          "surface-3d group/video relative w-full overflow-hidden rounded-2xl max-h-[380px] sm:max-h-[480px]";
         videoContainerStyle = { aspectRatio: aspect };
       }
 
@@ -515,7 +515,7 @@ const AttachmentPreviewInner = ({
       // vertical bars that animates while playing, filename + time above.
       // The native audio element is hidden and driven through a ref.
       return (
-        <div className="apple-panel relative w-full overflow-hidden rounded-2xl">
+        <div className="surface-3d relative w-full overflow-hidden rounded-2xl">
           <div className="flex items-center gap-3 p-3 sm:gap-4 sm:p-4">
             <button
               aria-label={isPlaying ? "Pause audio" : "Play audio"}
@@ -608,7 +608,7 @@ const AttachmentPreviewInner = ({
     }
 
     return (
-      <div className="apple-panel w-full rounded-2xl p-6">
+      <div className="surface-3d w-full rounded-2xl p-6">
         <div className="flex flex-col items-center gap-4">
           <div className="flex h-16 w-16 items-center justify-center">
             <FileIcon className="text-primary h-full w-full" />
@@ -697,7 +697,7 @@ const AttachmentPreviewInner = ({
     );
   } else if (hasError) {
     actionBar = (
-      <div className="apple-panel mt-2 flex items-center gap-2.5 rounded-2xl p-2.5">
+      <div className="surface-3d mt-2 flex items-center gap-2.5 rounded-2xl p-2.5">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-linear-to-b from-[#3a3f4a] to-[#23262e] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15),inset_0_1px_2px_rgba(255,255,255,0.18),0_2px_6px_rgba(0,0,0,0.35)]">
           <RefreshCw className="size-4" />
         </div>

@@ -1064,7 +1064,7 @@ export const GustCard: React.FC<GustCardProps> = ({
             shown for moderated gusts (no clip to seek). */}
         {post.moderated || commentsOpen ? null : (
           <div className="absolute inset-x-0 bottom-3 z-30 px-3 pb-[env(safe-area-inset-bottom)]">
-            <div className="group relative h-1 w-full rounded-full bg-white/20 transition-all has-[:active]:h-2 has-[:focus-visible]:h-2">
+            <div className="group relative h-1 w-full rounded-full bg-white/20 transition-all motion-reduce:transition-none has-[:active]:h-2 has-[:focus-visible]:h-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-white">
               <div
                 className="h-full rounded-full bg-linear-to-r from-[#ff9500] to-[#e65500]"
                 style={{ width: `${progress}%` }}

@@ -91,7 +91,7 @@ export default function TwoFactorForm() {
   }
 
   return (
-    <div className="apple-panel w-full max-w-md overflow-hidden rounded-2xl p-0">
+    <div className="surface-3d w-full max-w-md overflow-hidden rounded-2xl p-0">
       <div className="border-border/60 border-b px-5 pt-5 pb-4">
         <div className="flex items-center gap-2">
           <div className="flex size-8 items-center justify-center rounded-lg bg-linear-to-b from-[#ff9500] to-[#e65500] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)]">

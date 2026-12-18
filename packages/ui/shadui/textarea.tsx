@@ -14,7 +14,7 @@ const Textarea = ({
 }: React.ComponentProps<"textarea">) => (
   <textarea
     className={cn(
-      "premium-input field-sizing-content min-h-16 w-full text-sm focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+      "premium-input field-sizing-content min-h-16 w-full text-sm disabled:cursor-not-allowed disabled:opacity-50",
       className
     )}
     data-slot="textarea"
