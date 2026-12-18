@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import { advanceHeaderScroll } from "../../feed/lib/header-visibility";
 import {
+  COMMUNITY_HIDE_AFTER,
   communityHeaderFrame,
   communityHeaderProgress,
   communityToolbarState,
@@ -59,4 +61,20 @@ describe("community header collapse math", () => {
     expect(communityHeaderProgress(10, 0)).toBe(1);
     expect(communityHeaderProgress(10, -50)).toBe(1);
   });
+});
+
+test("short community feeds hide both bars on a deliberate scroll and reveal on reversal", () => {
+  const state = { baseline: 0, hidden: false };
+  for (const offset of [3, 8, 12, 18]) {
+    advanceHeaderScroll(state, offset, COMMUNITY_HIDE_AFTER);
+  }
+  expect(state.hidden).toBe(false);
+  advanceHeaderScroll(state, 28, COMMUNITY_HIDE_AFTER);
+  expect(state.hidden).toBe(true);
+  advanceHeaderScroll(state, 24, COMMUNITY_HIDE_AFTER);
+  expect(state.hidden).toBe(true);
+  advanceHeaderScroll(state, 12, COMMUNITY_HIDE_AFTER);
+  expect(state.hidden).toBe(false);
+  advanceHeaderScroll(state, 0, COMMUNITY_HIDE_AFTER);
+  expect(state.baseline).toBe(0);
 });

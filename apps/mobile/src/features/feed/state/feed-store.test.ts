@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import type { FeedPost } from "../lib/feed-types";
+import { mergeScheduledHead } from "./background-head";
 import {
   FeedCache,
+  findCachedFeedPost,
   FEED_CACHE_RETENTION_MS,
   reconcileFeedHead,
   feedFetchStatus,
@@ -492,4 +494,76 @@ test("pagination and local edits cannot make an old head fresh or cycle cursors"
   expect(entry.fetchedAt).toBe(100);
   expect(entry.hasMore).toBe(false);
   expect(entry.cursor).toBeNull();
+});
+
+test("opt-in archive cursors do not leak into restored Latest", () => {
+  const cache = new FeedCache();
+  cache.applyPage("latest", [post("new")], null, {}, false);
+  const entry = cache.applyPage(
+    "latest",
+    [post("old")],
+    "archive-token",
+    {},
+    true,
+    true
+  );
+  expect(entry.archiveStart).toBe(1);
+  expect(persistFeedEntry(entry)).toMatchObject({
+    hasMore: false,
+    cursor: null,
+    pages: [entry.pages[0]],
+  });
+  expect(
+    cache.applyPage("latest", [post("fresh")], null, {}, false).archiveStart
+  ).toBeUndefined();
+});
+
+test("scoped cold previews match only the owning account and retained anchors", () => {
+  const key = "latest:owner:network:en-US:asm";
+  feedCache.clear();
+  feedCache.applyPage(key, [post("first"), post("saved")], null, {}, false);
+  feedCache.rememberAnchor(key, "saved");
+  const snapshot = feedCacheToSnapshot();
+  feedCache.clear();
+  restoreFeedCache(snapshot);
+  expect(feedCache.get(key).anchorId).toBe("saved");
+  expect(findCachedFeedPost("saved", "owner")?.id).toBe("saved");
+  expect(findCachedFeedPost("saved", "asm")).toBeUndefined();
+  feedCache.rememberAnchor(key, "missing");
+  expect(feedCacheToSnapshot()[key]?.anchorId).toBeUndefined();
+  feedCache.clear();
+});
+
+describe("scheduled feed reads", () => {
+  const key = "latest:alice:profile1";
+  const head = {
+    cacheKey: key,
+    page: { posts: [post("recent")], nextCursor: "recent-next" },
+  };
+  test("cold start uses a matching preview and revalidates it", () => {
+    const cache = new FeedCache();
+    const result = mergeScheduledHead(cache.get(key), key, head, 200, 210);
+    expect(result.pages[0]?.[0]?.id).toBe("recent");
+    expect(result.cursor).toBe("recent-next");
+    expect(result.stale).toBe(true);
+  });
+  test("resuming preserves anchors and continuation while rejecting stale or foreign previews", () => {
+    const cache = new FeedCache(() => 100);
+    cache.applyPage(key, [post("read")], "saved-next", {}, false);
+    cache.rememberAnchor(key, "read");
+    const entry = cache.get(key);
+    const merged = mergeScheduledHead(entry, key, head, 200, 210);
+    expect(merged.anchorId).toBe("read");
+    expect(merged.cursor).toBe("saved-next");
+    expect(merged.pages.flat().map((item) => item.id)).toEqual([
+      "recent",
+      "read",
+    ]);
+    expect(
+      mergeScheduledHead(entry, "latest:bob:profile1", head, 200, 210)
+    ).toBe(entry);
+    expect(mergeScheduledHead(entry, key, head, 90, 210)).toBe(entry);
+    expect(mergeScheduledHead(entry, key, head, 250, 210)).toBe(entry);
+    expect(mergeScheduledHead(entry, key, head, 200, 2_000_000)).toBe(entry);
+  });
 });

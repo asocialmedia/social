@@ -1,3 +1,4 @@
+import * as Linking from "expo-linking";
 // Session state for the native app. better-auth owns storage (SecureStore)
 // and sliding server refresh (updateAge); this provider only shapes it for
 // screens: user, pending flag, email/username sign-in, social + passkey
@@ -7,8 +8,6 @@
 // through `runWithInstallToken`: a fresh install sees the Turnstile check and
 // the request resumes afterwards, and a token the server rejects is replaced
 // transparently instead of surfacing as an opaque failure.
-
-import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import {
@@ -54,6 +53,7 @@ import { useInstall } from "@/features/auth/state/install";
 import { clearExploreCache } from "@/features/explore/lib/explore-cache-native";
 import { engagementStore } from "@/features/feed/lib/engagement-store";
 import { viewBatcher } from "@/features/feed/lib/view-batcher";
+import { selectBackgroundFeed } from "@/features/feed/state/background-head";
 import { feedCache } from "@/features/feed/state/feed-store";
 import { useFollowStateStore } from "@/features/feed/state/follow-state-store";
 import { clearHnCache } from "@/features/hackernews/lib/hn-cache-native";
@@ -495,6 +495,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           useFollowStateStore.getState().clear();
           viewBatcher.reset();
           feedCache.clear();
+          selectBackgroundFeed(null);
           clearExploreCache();
           clearHnCache();
           clearMessageSession();

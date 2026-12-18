@@ -51,11 +51,7 @@ export default function ResetPasswordScreen() {
   }, [identifier]);
 
   return (
-    <AuthShell
-      backgroundImage={resetBgImage}
-      heading="Reset Password"
-      onGuestPress={() => router.replace("/")}
-    >
+    <AuthShell backgroundImage={resetBgImage} heading="Reset Password">
       {isEmailSent ? (
         <View className="items-center gap-2 py-2">
           <Text
@@ -75,7 +71,7 @@ export default function ResetPasswordScreen() {
           <Pressable
             className="mt-4 flex-row items-center gap-2"
             hitSlop={6}
-            onPress={() => router.push("/(auth)/login")}
+            onPress={() => router.replace("/(auth)/login")}
           >
             <ArrowLeft color={theme.auxLink} size={15} />
             <Text
@@ -147,7 +143,7 @@ export default function ResetPasswordScreen() {
             <Pressable
               className="flex-row items-center gap-2"
               hitSlop={6}
-              onPress={() => router.push("/(auth)/login")}
+              onPress={() => router.replace("/(auth)/login")}
             >
               <ArrowLeft color={theme.auxLink} size={15} />
               <Text

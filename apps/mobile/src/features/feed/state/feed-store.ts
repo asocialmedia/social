@@ -10,6 +10,8 @@ import { filterFeedPosts, normalizePostsData } from "../lib/feed-types";
 export const FEED_CACHE_RETENTION_MS = 30 * 60 * 1000;
 
 export interface TabFeed {
+  anchorId?: string;
+  archiveStart?: number;
   cursor: string | null;
   error: string | null;
   fetchedAt: number;
@@ -214,6 +216,16 @@ export class FeedCache {
     return [...this.tabs.keys()];
   }
 
+  rememberAnchor(key: string, anchorId: string | undefined): void {
+    const current = this.tabs.get(key);
+    if (!current || current.anchorId === anchorId) {
+      return;
+    }
+    // Scrolling changes persistence metadata only. Do not wake every row subscriber.
+    this.tabs.set(key, { ...current, anchorId });
+    scheduleFeedPersist();
+  }
+
   set(key: string, feed: TabFeed): void {
     this.tabs.set(key, feed);
     this.residentAt.set(key, this.now());
@@ -244,7 +256,8 @@ export class FeedCache {
     posts: FeedPost[],
     nextCursor: string | null,
     filter: FeedFilter,
-    append: boolean
+    append: boolean,
+    archive = false
   ): TabFeed {
     const current = this.get(key);
     const cursor =
@@ -260,6 +273,10 @@ export class FeedCache {
       ? [...(current.pageCursors ?? current.pages.map(() => null)), cursor]
       : [cursor];
     return this.patch(key, {
+      anchorId: append ? current.anchorId : undefined,
+      archiveStart: archive
+        ? (current.archiveStart ?? current.pages.length)
+        : undefined,
       cursor,
       error: null,
       fetchedAt: append ? current.fetchedAt : this.now(),
@@ -368,7 +385,7 @@ export type FeedPersistEntry = Pick<
   TabFeed,
   "cursor" | "fetchedAt" | "hasMore" | "pages" | "pageCursors"
 > &
-  Partial<Pick<TabFeed, "stale">>;
+  Partial<Pick<TabFeed, "stale" | "anchorId">>;
 // Disk previews survive a normal next-day launch; their original age still
 // forces background refresh. In-memory unused tabs retain the shorter TTL.
 export const FEED_PERSIST_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -378,18 +395,26 @@ export const FEED_PERSIST_MAX_PAGES = 2;
 export function persistFeedEntry(entry: TabFeed): FeedPersistEntry {
   // Legacy entries have no page boundaries. Keep their complete pages rather
   // than pairing a truncated head with a later cursor and skipping content.
+  // Archive access is opt-in and its cursor belongs to a separate endpoint.
+  const primary = entry.pages.slice(0, entry.archiveStart);
   const pages = entry.pageCursors
-    ? entry.pages.slice(0, FEED_PERSIST_MAX_PAGES)
-    : entry.pages;
+    ? primary.slice(0, FEED_PERSIST_MAX_PAGES)
+    : primary;
   const pageCursors = entry.pageCursors?.slice(0, pages.length);
   const cursor = pageCursors
     ? (pageCursors[pages.length - 1] ?? null)
     : entry.cursor;
-  const truncated = pages.length < entry.pages.length;
+  const anchorId =
+    entry.anchorId &&
+    pages.some((page) => page.some((post) => post.id === entry.anchorId))
+      ? entry.anchorId
+      : undefined;
+  const truncated = pages.length < primary.length;
   return {
+    ...(anchorId ? { anchorId } : {}),
     cursor,
     fetchedAt: entry.fetchedAt,
-    hasMore: truncated || entry.hasMore,
+    hasMore: truncated || (entry.archiveStart === undefined && entry.hasMore),
     pageCursors,
     pages,
     stale: entry.stale || entry.status !== "success",
@@ -448,6 +473,7 @@ export function restoreFeedCache(
       !entry.pageCursors ||
       now - entry.fetchedAt > HYDRATED_STALE_AFTER_MS;
     feedCache.set(key, {
+      anchorId: typeof entry.anchorId === "string" ? entry.anchorId : undefined,
       cursor: typeof entry.cursor === "string" ? entry.cursor : null,
       error: null,
       fetchedAt: entry.fetchedAt,
@@ -523,11 +549,10 @@ async function readFeedCacheFromDisk(): Promise<number> {
 // the complete detail has not yet been saved on this device.
 export function findCachedFeedPost(
   postId: string,
-  viewerId: string | undefined
+  account: string | undefined = "guest"
 ): FeedPost | undefined {
-  const suffix = `:${viewerId ?? "guest"}`;
   for (const key of feedCache.keys()) {
-    if (!key.endsWith(suffix)) {
+    if (key.split(":")[1] !== account) {
       continue;
     }
     for (const page of feedCache.get(key).pages) {

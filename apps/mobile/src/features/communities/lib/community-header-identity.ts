@@ -1,3 +1,6 @@
+// A single-post community may have less than Home's 100dp of scroll travel.
+export const COMMUNITY_HIDE_AFTER = 20;
+
 export function communityHeaderFrame(
   height: number,
   progress: number,

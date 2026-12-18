@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { groupFeedUpdates, toggleUpdateGroup } from "@asm/protocols/discovery";
 
 import type { FeedRow } from "./feed-rows";
 import {
@@ -182,4 +183,137 @@ test("a late Bluesky page leads Latest at the top and keeps the reader anchored 
       (row) => row.kind
     )
   ).toEqual(["asm", "bluesky"]);
+});
+
+function bulletin(id: number): ExternalPost {
+  return {
+    ...external,
+    id: `at://publisher/${id}`,
+    text: `🚨 EUVD-2026-${id}\n📊 7.1/10\n🏢 product ${id}\n📝 Description ${id}`,
+    externalLink: {
+      url: `https://example.org/reports/${id}`,
+      title: "Reports",
+      description: "Public updates",
+    },
+  };
+}
+
+test("distinct bulletins collapse only as a burst, then expand in place with unrelated posts intact", () => {
+  const batch = [
+    bulletin(160_649),
+    external,
+    bulletin(160_650),
+    bulletin(160_651),
+  ];
+  const rows = mixedFeedRows([], batch, "all", true);
+  const collapsed = groupFeedUpdates(rows, (row) => row.post, new Set());
+  expect(collapsed.rows.map((row) => row.id)).toEqual(
+    rows.slice(0, 2).map((row) => row.id)
+  );
+  const [group] = collapsed.toggles.values();
+  if (!group) {
+    throw new Error("No group");
+  }
+  expect(group.count).toBe(2);
+  const open = toggleUpdateGroup(new Set(), group);
+  expect(groupFeedUpdates(rows, (row) => row.post, open).rows).toEqual(rows);
+  const extended = mixedFeedRows(
+    [],
+    [bulletin(160_648), ...batch],
+    "all",
+    true
+  );
+  const grown = groupFeedUpdates(extended, (row) => row.post, open);
+  expect(grown.rows).toEqual(extended);
+  const [updated] = grown.toggles.values();
+  if (!updated) {
+    throw new Error("No extended group");
+  }
+  const closed = toggleUpdateGroup(open, updated);
+  expect(
+    groupFeedUpdates(extended, (row) => row.post, closed).rows
+  ).toHaveLength(2);
+});
+
+test("two updates, unrelated authors, replies, images, quotes, prose and old alerts are not folded", () => {
+  const first = [bulletin(101), bulletin(102)];
+  const third = bulletin(103);
+  for (const other of [
+    { ...third, author: { ...external.author, id: "another" } },
+    { ...third, replyTo: external.id },
+    { ...third, quote: external },
+    { ...third, createdAt: "2025-01-01T00:00:00Z" },
+    {
+      ...third,
+      externalLink: {
+        title: "Other",
+        description: "Other",
+        url: "https://other.example/path",
+      },
+    },
+    { ...third, text: "Here is my review of 2026" },
+    {
+      ...third,
+      media: [
+        {
+          type: "image" as const,
+          alt: "Image",
+          url: "https://example.org/img.jpg",
+        },
+      ],
+    },
+  ]) {
+    const rows = mixedFeedRows([], [...first, other], "all", true);
+    expect(groupFeedUpdates(rows, (row) => row.post, new Set()).rows).toEqual(
+      rows
+    );
+  }
+});
+
+test("ASM update groups preserve community and thread boundaries", () => {
+  const rows = [101, 102, 103].map((id) => ({
+    hasThreadParent: false,
+    hasThreadChild: false,
+    post: {
+      id: String(id),
+      userId: "u",
+      createdAt: external.createdAt,
+      content: `${bulletin(id).text}\nhttps://example.org/reports/${id}`,
+    },
+  }));
+  const mixed = mixedFeedRows(rows, [], "asm", true);
+  expect(
+    groupFeedUpdates(mixed, (row) => row.post, new Set()).rows
+  ).toHaveLength(1);
+  const thread = mixedFeedRows(rows, [], "asm", true);
+  expect(
+    groupFeedUpdates(
+      thread,
+      (row) => (row.post.id === "103" ? undefined : row.post),
+      new Set()
+    ).rows
+  ).toHaveLength(3);
+  expect(
+    groupFeedUpdates(
+      mixed,
+      (row) => ({ ...row.post, community: { id: row.post.id } }),
+      new Set()
+    ).rows
+  ).toHaveLength(3);
+});
+
+test("Latest orders a long interleaved feed without reparsing dates per comparison", () => {
+  const rows = Array.from({ length: 1200 }, (_, i) => ({
+    ...external,
+    id: String(i),
+    createdAt: new Date(1_700_000_000_000 + (i % 600) * 1000).toISOString(),
+  }));
+  const mixed = mixedFeedRows([], rows, "bluesky", true);
+  expect(mixed.slice(0, 4).map((row) => row.id)).toEqual([
+    "bluesky:599",
+    "bluesky:1199",
+    "bluesky:598",
+    "bluesky:1198",
+  ]);
+  expect(mixed).toHaveLength(1200);
 });

@@ -318,7 +318,8 @@ export function CommunityNavigationDrawer({
             key={section}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            style={{ flex: 1 }}
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
           >
             {section === "navigation" ? (
               <>
@@ -518,6 +519,9 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
   },
+  // ScrollView clips the outer bevel when a control touches either edge.
+  scroll: { flex: 1, marginHorizontal: -4 },
+  scrollContent: { paddingHorizontal: 4, paddingVertical: 3 },
   scrim: { backgroundColor: "rgba(0,0,0,0.35)", flex: 1 },
   sections: {
     flexDirection: "row",

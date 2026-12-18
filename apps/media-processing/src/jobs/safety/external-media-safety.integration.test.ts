@@ -1,6 +1,10 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { redis, releaseExternalMediaSafetyClaim } from "@asm/db";
+import {
+  EXTERNAL_MEDIA_SAFETY_VERSION,
+  redis,
+  releaseExternalMediaSafetyClaim,
+} from "@asm/db";
 import sharp from "sharp";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
@@ -67,7 +71,7 @@ let jpeg: Uint8Array<ArrayBuffer>;
 let color = 0;
 const input = {
   images: ["https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:artist/cid"],
-  key: `external:media-safety:v1:${crypto.randomUUID().replaceAll("-", "").repeat(2)}`,
+  key: `external:media-safety:${EXTERNAL_MEDIA_SAFETY_VERSION}:${crypto.randomUUID().replaceAll("-", "").repeat(2)}`,
   owner: crypto.randomUUID(),
   queuedAt: Date.now(),
   text: "Unlabelled artwork",

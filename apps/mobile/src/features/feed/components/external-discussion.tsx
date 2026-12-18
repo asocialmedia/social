@@ -1,14 +1,13 @@
 // The asocialmedia discussion on a Bluesky post: composer, eddie tree,
 // "Load more eddies", and the own-eddie delete flow. Native twin of web's
 // protocols/external-discussion.tsx, used by the external post page and the
-// gust eddies sheet. Data lives with the caller, because the page loads the
-// post and its comments in one request, while the sheet only needs comments.
-// Bluesky comments are flat, so Reply focuses the top composer.
+// gust eddies sheet. Readers can retry replies independently of the source.
 import type { ExternalPost } from "@asm/protocols/contracts";
 import type { ExternalComment } from "@asm/protocols/discovery";
 import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
+import { SendHorizontal } from "lucide-react-native";
 import { useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { TextInputInstance } from "react-native";
@@ -16,8 +15,8 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import noCommentsImage from "@/assets/images/nocomments.png";
 import noMediaImage from "@/assets/images/nomedia.png";
+import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
-import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { reelsInput } from "@/components/media/gif-picker";
 import { premiumInput, themeText } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
@@ -45,6 +44,7 @@ const noop = () => {
 export interface ExternalDiscussionProps {
   asm: ExternalPost["asm"] | undefined;
   comments: readonly ExternalComment[];
+  partial?: boolean;
   hasMore: boolean;
   // The page scrolls the composer into view before focusing it.
   inputRef?: RefObject<TextInputInstance | null>;
@@ -62,6 +62,7 @@ export interface ExternalDiscussionProps {
 export function ExternalDiscussion({
   asm,
   comments,
+  partial,
   hasMore,
   inputRef,
   loadingMore,
@@ -182,34 +183,46 @@ export function ExternalDiscussion({
       {status !== "loading" &&
         (user ? (
           <View style={[styles.composer, isReels && styles.composerReels]}>
-            <TextInput
-              accessibilityLabel="Write an eddy"
-              maxLength={1500}
-              multiline
-              onBlur={() => setFocused(false)}
-              onChangeText={(text) => {
-                setContent(text);
-                requestId.current = randomUUID();
-              }}
-              onFocus={() => setFocused(true)}
-              placeholder="Write an eddy…"
-              placeholderTextColor={theme.dividerText}
-              ref={composerRef}
-              style={[
-                styles.field,
-                fieldSurface,
-                { color: textStyle.foreground },
-              ]}
-              value={content}
+            <UserAvatar
+              size={34}
+              url={user.image}
+              username={user.username}
+              userId={user.id}
             />
-            <View style={styles.submit}>
-              <StatusActionButton
-                disabled={interaction.pending || !content.trim()}
-                label={interaction.pending ? "Posting…" : "Post eddy"}
-                onPress={() => {
-                  void submit();
+            <View style={[styles.inputShell, fieldSurface]}>
+              <TextInput
+                underlineColorAndroid="transparent"
+                editable={!interaction.pending}
+                accessibilityLabel="Write an eddy"
+                maxLength={1500}
+                multiline
+                onBlur={() => setFocused(false)}
+                onChangeText={(text) => {
+                  setContent(text);
+                  requestId.current = randomUUID();
                 }}
+                onFocus={() => setFocused(true)}
+                placeholder="Write an eddy…"
+                placeholderTextColor={theme.dividerText}
+                ref={composerRef}
+                style={[styles.field, { color: textStyle.foreground }]}
+                value={content}
               />
+              <View style={styles.submit}>
+                <Text style={{ fontSize: 12, color: theme.dividerText }}>
+                  {focused || content.length ? `${content.length}/1500` : ""}
+                </Text>
+                <SettingsButton
+                  size="sm"
+                  leadingIcon={SendHorizontal}
+                  loading={interaction.pending}
+                  disabled={interaction.pending || !content.trim()}
+                  label={interaction.pending ? "Posting…" : "Post eddy"}
+                  onPress={() => {
+                    void submit();
+                  }}
+                />
+              </View>
             </View>
           </View>
         ) : (
@@ -275,7 +288,24 @@ export function ExternalDiscussion({
           ) : null}
         </View>
       ) : null}
-      {status === "ready" && tree.length === 0 ? (
+      {status === "ready" && partial ? (
+        <View style={eddieThreadStyles.stateWrap}>
+          <Text
+            style={[eddieThreadStyles.stateText, { color: theme.dividerText }]}
+          >
+            Some replies couldn’t load.
+          </Text>
+          {onRetry ? (
+            <SettingsButton
+              label="Retry replies"
+              size="sm"
+              tone="gray"
+              onPress={onRetry}
+            />
+          ) : null}
+        </View>
+      ) : null}
+      {status === "ready" && !partial && tree.length === 0 ? (
         <View style={eddieThreadStyles.stateWrap}>
           <Image
             contentFit="contain"
@@ -361,15 +391,29 @@ export function ExternalDiscussion({
 }
 
 const styles = StyleSheet.create({
-  composer: { gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
+  composer: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
   composerReels: { paddingHorizontal: 0, paddingTop: 4 },
+  inputShell: { flex: 1, borderRadius: 18, padding: 8 },
   field: {
-    borderRadius: 12,
     fontFamily: "SofiaProReg",
-    minHeight: 88,
-    padding: 12,
+    minHeight: 42,
+    maxHeight: 140,
+    fontSize: 15,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
     textAlignVertical: "top",
   },
   signIn: { fontFamily: "SofiaProMed", fontSize: 14 },
-  submit: { alignSelf: "flex-end" },
+  submit: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingLeft: 6,
+  },
 });

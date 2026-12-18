@@ -600,3 +600,28 @@ for (const initial of [true, false]) {
     store.dispose();
   });
 }
+
+test("a paid guide on a Bluesky-only page cannot strand the reader before the next cursor", async () => {
+  const ad = {
+    ...external("offer"),
+    text: "Full pack is in the paid prompt engineering guide ($14.99)",
+    externalLink: {
+      url: "https://example.com/guide",
+      title: "Paid digital guide",
+      description: "USD 14.99",
+    },
+  };
+  const responses = [
+    { ...page, items: [ad] },
+    { ...page, items: [external("visible")], cursor: "after" },
+  ];
+  const store = createBlueskyFeed("https://asm.test", "latest", () =>
+    Promise.resolve(Response.json(responses.shift()))
+  );
+  await store.refresh();
+  expect(store.snapshot().pages[0]?.items.map((post) => post.id)).toEqual([
+    external("visible").id,
+  ]);
+  expect(store.snapshot().pages[0]?.cursor).toBe("after");
+  store.dispose();
+});

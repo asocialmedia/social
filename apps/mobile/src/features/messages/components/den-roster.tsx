@@ -1,9 +1,10 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { MoreHorizontal } from "lucide-react-native";
 import { useRef, useState } from "react";
-import { Alert, Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { showDialog } from "@/components/feedback/dialog-queue";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { premiumInput } from "@/components/surface/recipes";
@@ -165,7 +166,7 @@ export function DenRoster({
     const copy = kind
       ? denConfirmCopy({ kind, memberName })
       : { confirmLabel: action, description: "", title: `${action}?` };
-    Alert.alert(copy.title, copy.description, [
+    showDialog(copy.title, copy.description, [
       { style: "cancel", text: "Cancel" },
       {
         onPress: () => {

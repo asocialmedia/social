@@ -160,6 +160,7 @@ export function MobileHeader({
       style={{ backgroundColor: theme.containerBg }}
     >
       <Animated.View
+        renderToHardwareTextureAndroid
         style={{
           transform: [{ translateY: hideOnScroll ? translateUp : 0 }],
         }}

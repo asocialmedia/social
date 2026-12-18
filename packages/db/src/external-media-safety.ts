@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { abortable } from "@asm/protocols/discovery";
+import { abortable, isPromotionCommentary } from "@asm/protocols/discovery";
 
 import { getQueue } from "../queue";
 import { redis, cacheRedis } from "./redis";
 
 export const EXTERNAL_MEDIA_SAFETY_QUEUE = "external-media-safety";
-export const EXTERNAL_MEDIA_SAFETY_VERSION = "v1";
+export const EXTERNAL_MEDIA_SAFETY_VERSION = "v2";
 
 export async function releaseExternalMediaSafetyClaim(input: {
   key: string;
@@ -48,9 +48,10 @@ export function externalMediaSafetyInput(post: ExternalPost) {
     images: [...new Set(images)],
     text: text.join("\n").slice(0, 8000),
   };
+  // The digest doubles as the queue job ID, so version it too.
   return {
     ...input,
-    key: `external:media-safety:${EXTERNAL_MEDIA_SAFETY_VERSION}:${createHash("sha256").update(JSON.stringify(input)).digest("hex")}`,
+    key: `external:media-safety:${EXTERNAL_MEDIA_SAFETY_VERSION}:${createHash("sha256").update(EXTERNAL_MEDIA_SAFETY_VERSION).update(JSON.stringify(input)).digest("hex")}`,
   };
 }
 
@@ -62,7 +63,12 @@ const DEFAULT_ADMISSION_BATCH = 12;
 
 export async function filterExternalMediaSafety(
   posts: ExternalPost[],
-  options: { enqueue?: boolean; enqueueLimit?: number } = {}
+  options: {
+    enqueue?: boolean;
+    enqueueLimit?: number;
+    feed?: boolean;
+    includeExplicit?: boolean;
+  } = {}
 ): Promise<ExternalPost[]> {
   const inputs = posts.map(externalMediaSafetyInput);
   const visual = inputs.filter((input) => input.images.length > 0);
@@ -95,7 +101,12 @@ export async function filterExternalMediaSafety(
       options.enqueueLimit === undefined
         ? DEFAULT_ADMISSION_BATCH
         : Math.max(0, Math.floor(options.enqueueLimit));
-    if (pending.length && options.enqueue !== false && enqueueLimit > 0) {
+    if (
+      !options.includeExplicit &&
+      pending.length &&
+      options.enqueue !== false &&
+      enqueueLimit > 0
+    ) {
       const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
       const waiting = await abortable(
         queue.getWaitingCount(),
@@ -159,8 +170,20 @@ export async function filterExternalMediaSafety(
   } catch {
     // Text remains available while Redis or the safety queue recovers.
   }
-  return posts.filter(
-    (_, index) =>
-      !inputs[index].images.length || verdicts.get(inputs[index].key) === "safe"
-  );
+  return posts.filter((_, index) => {
+    const input = inputs[index];
+    if (!input.images.length) {
+      return true;
+    }
+    const verdict = verdicts.get(input.key);
+    if (verdict === "safe-promotion") {
+      const post = posts[index];
+      return (
+        !options.feed ||
+        isPromotionCommentary(post.text) ||
+        Boolean(post.quote && post.text.trim())
+      );
+    }
+    return options.includeExplicit === true || verdict === "safe";
+  });
 }

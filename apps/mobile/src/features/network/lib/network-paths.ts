@@ -74,7 +74,7 @@ export function nativeNetworkPath(value: string): string | null {
       : `${base}${url.search}`;
   }
   if (
-    /^\/(?:users\/[^/]+(?:\/(?:followers|following))?|a\/[^/]+|messages(?:\/[^/]+(?:\/[^/]+)?)?|external-(?:post|profile|media|library|following)|camera|settings|gusts|hackernews|discover|bookmarks|history|notifications|communities|support|login-error|hashtag\/[^/]+|login)$/.test(
+    /^\/(?:users\/[^/]+(?:\/(?:followers|following))?|a\/[^/]+|messages(?:\/[^/]+(?:\/[^/]+)?)?|external-(?:post|profile|media|library|following)|camera|settings|gusts|hackernews|discover|bookmarks|history|notifications|communities|soon|support|login-error|hashtag\/[^/]+|login)$/.test(
       url.pathname
     ) ||
     url.pathname === "/"

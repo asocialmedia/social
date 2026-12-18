@@ -5,12 +5,14 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { BellOff, ChevronDown, Palette, UserRound } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Linking, Pressable, Text, View } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
 
 import chatDoodle from "@/assets/images/chat-doodle.webp";
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { showDialog } from "@/components/feedback/dialog-queue";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { useInstall } from "@/features/auth/state/install";
 import { uploadMedia } from "@/features/media-upload/lib/upload-client";
 import {
   fetchDenInformation,
@@ -41,10 +43,15 @@ import {
   pickProfileImage,
   stabilizePickedImage,
 } from "@/features/profile/lib/profile-media";
+import { openExternalUrl } from "@/lib/interaction/open-url";
+import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { blockMessageUser } from "../lib/client";
 import { mergeSharedReferencePages } from "../lib/shared-reference-pages";
+import { conversationListStore } from "../state/conversation-list-store";
+import { purgeCachedConversation } from "../state/message-cache";
 import { NativeChatLifecycleTools } from "./chat-lifecycle-tools";
 import { DenAvatar } from "./den-avatar";
 import { DenRoster } from "./den-roster";
@@ -413,8 +420,91 @@ export function ConversationDetails({
       setError("Couldn't leave this den. Try again.");
     }
   };
+  const { runWithInstallToken } = useInstall();
+  const blockPeer = async () => {
+    if (!peer || busy || isDen) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const confirmed = await runWithInstallToken(
+        async () => {
+          await blockMessageUser(peer.id, {
+            apiBase: getApiBaseUrl(),
+            cookie: await authClient.getCookie(),
+          });
+          return true;
+        },
+        () => false
+      );
+      if (!confirmed) {
+        setBusy(false);
+        return;
+      }
+    } catch {
+      setBusy(false);
+      setError(
+        "Couldn't confirm the block. Check your connection and try again."
+      );
+      return;
+    }
+    conversationListStore.setSnapshot({
+      rows: conversationListStore
+        .getSnapshot()
+        .rows.filter((row) => row.conversation.id !== conversation.id),
+    });
+    await purgeCachedConversation(conversation.id).catch(() => {
+      logWarn("messages.block_cache_purge_failed");
+    });
+    onClose();
+    router.replace("/messages");
+    onRefresh();
+  };
+  const handleSafetyAction = (label: string) => {
+    if (!peer || busy || isDen) {
+      return;
+    }
+    if (label === "Block") {
+      showDialog(
+        "Block this account?",
+        "This closes your direct conversation and prevents further messages. You can unblock this account in Privacy settings.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Block",
+            style: "destructive",
+            onPress: () => {
+              void blockPeer();
+            },
+          },
+        ]
+      );
+      return;
+    }
+    showDialog(
+      "Report by email",
+      "The draft includes the account and conversation IDs. No message content is included. Review it and send from your email app.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Open email",
+          onPress: () => {
+            const body = encodeURIComponent(
+              `Account ID: ${peer.id}\nConversation ID: ${
+                conversation.id
+              }\nWhat happened?\n`
+            );
+            void openExternalUrl(
+              `mailto:hello@asocialmedia.cc?subject=Conversation%20report&body=${body}`
+            );
+          },
+        },
+      ]
+    );
+  };
   const handleLeave = () =>
-    Alert.alert(
+    showDialog(
       "Leave den?",
       "Your history stays readable, but you won't receive new messages.",
       [
@@ -952,12 +1042,8 @@ export function ConversationDetails({
             <Pressable
               key={label}
               accessibilityRole="button"
-              onPress={() =>
-                Alert.alert(
-                  label,
-                  `${label === "Block" ? "Blocking" : "Reporting"} isn't available yet.`
-                )
-              }
+              disabled={busy || !peer}
+              onPress={() => handleSafetyAction(label)}
               style={{
                 alignItems: "center",
                 backgroundColor: panel.background,

@@ -224,15 +224,22 @@ export function GET(request: Request) {
       );
     }
     if (kind === "post") {
+      const present = async (post: ExternalPost | null) => {
+        if (!post || query.get("detail") !== "1") {
+          return Response.json({ post });
+        }
+        const states = await externalPostStates([uri.data], viewer);
+        return Response.json({ post: { ...post, asm: states.get(uri.data) } });
+      };
       const signal = AbortSignal.any([
         request.signal,
         AbortSignal.timeout(2500),
       ]);
       const current = await readCurrent([uri.data], request, requestId, signal);
       if (current.verified) {
-        return Response.json({
-          post: current.posts.find((post) => post.id === uri.data) ?? null,
-        });
+        return present(
+          current.posts.find((post) => post.id === uri.data) ?? null
+        );
       }
       if (current.readSucceeded) {
         throw new ProtocolGatewayError(503, "source_read_failed");
@@ -246,10 +253,11 @@ export function GET(request: Request) {
       if (thread.post?.id !== uri.data) {
         throw new ProtocolGatewayError(503, "source_read_failed");
       }
-      return Response.json({ post: thread.post });
+      return present(thread.post);
     }
     if (kind === "comments") {
       const local = await externalComments(uri.data, parsed?.data);
+      let partial = false;
       let bskyReplies: ExternalPost[] = [];
       let asmResponses: PostData[] = [];
       if (!parsed?.data) {
@@ -257,6 +265,9 @@ export function GET(request: Request) {
           readBlueskyThread(uri.data, 3, request.signal, requestId),
           externalResponses(uri.data, viewer),
         ]);
+        partial =
+          threadResult.status === "rejected" ||
+          responsesResult.status === "rejected";
         if (threadResult.status === "fulfilled") {
           bskyReplies = threadResult.value.replies;
         } else if (request.signal.aborted) {
@@ -267,6 +278,7 @@ export function GET(request: Request) {
         }
       }
       return Response.json({
+        ...(partial ? { partial: true } : {}),
         comments: {
           cursor: local.cursor,
           items: [

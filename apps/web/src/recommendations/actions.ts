@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  campaignFeedback,
   and,
   invalidateFypProfile,
   prisma,
@@ -73,6 +74,7 @@ export async function hideRecommendationPost(postId: string): Promise<void> {
     postId,
     "notInterested"
   );
+  await campaignFeedback(userId, postId, false).catch(() => null);
   logger.info({ postId, userId }, "recommendation post hidden");
 }
 
@@ -98,5 +100,6 @@ export async function unhideRecommendationPost(postId: string): Promise<void> {
     "notInterested",
     true
   );
+  await campaignFeedback(userId, postId, true).catch(() => null);
   logger.info({ postId, userId }, "recommendation post unhidden");
 }

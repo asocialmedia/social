@@ -1,4 +1,9 @@
-import { externalPostStates } from "@asm/db";
+import {
+  promotionPolicy,
+  externalPostStates,
+  filterExternalMediaSafety,
+} from "@asm/db";
+import { isFeedPromotion } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { externalNetworkPostAllowed } from "@/lib/posts/network-content-policy";
@@ -29,8 +34,15 @@ export function GET(request: Request) {
       network.preferences.showExplicitContent
     );
     const excluded = await readExternalFeedback(session.user.id);
-    const items = page.items.filter(
+    const visible = await filterExternalMediaSafety(page.items, {
+      feed: true,
+      includeExplicit: network.preferences.showExplicitContent,
+    });
+    const policy = await promotionPolicy(visible, session.user.id);
+    const items = visible.filter(
       (post) =>
+        !policy.suppressed.has(post.id) &&
+        !isFeedPromotion(post) &&
         !excluded.has(`post:${post.id}`) &&
         !excluded.has(`author:${post.author.id}`) &&
         externalNetworkPostAllowed(

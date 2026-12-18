@@ -1,4 +1,5 @@
 import type { RecommendationSource } from "@asm/protocols/contracts";
+import { promotionalImageText } from "@asm/protocols/discovery";
 import type { ResultType } from "@prisma/orm-postgres/components/runtime";
 import { and } from "@prisma/orm-postgres/orm-client";
 import type {
@@ -311,6 +312,7 @@ function buildPostDataQuery(orm: PrismaOrm, loggedInUserId: string) {
             "techMetadata",
             "aiGenerated",
             "altText",
+            "ocrText",
             "generatedAltText",
             "originalProvenanceId",
             "blurDataUrl",
@@ -361,7 +363,9 @@ function buildPostDataQuery(orm: PrismaOrm, loggedInUserId: string) {
           "userId"
         )
         .include("postMedias", (media) =>
-          media.select("id", "_type", "width", "height", "mimeType").limit(1)
+          media
+            .select("id", "_type", "width", "height", "mimeType", "ocrText")
+            .limit(1)
         )
         .include("community", (community) =>
           community.select("slug", "accentColor", "id", "name")
@@ -415,6 +419,7 @@ export function getPostDataQuery(
 
 export interface PostParentData {
   attachments: {
+    promotionalImage?: boolean;
     width?: number | null;
     height?: number | null;
     mimeType?: string;
@@ -466,6 +471,7 @@ export interface PostData extends Omit<
     vote: number;
   };
   attachments: {
+    promotionalImage?: boolean;
     id: string;
     thumbnailKey: string | null;
     attributionPublic?: boolean;
@@ -533,6 +539,9 @@ export function mapPostData(post: PostQueryData): PostData {
       vote: votes.totalUp,
     },
     attachments: postMedias.map((media) => ({
+      ...(promotionalImageText(media.ocrText)
+        ? { promotionalImage: true }
+        : {}),
       aiGenerated: media.aiGenerated,
       altText: media.altText,
       attributionPublic:
@@ -576,6 +585,9 @@ export function mapPostData(post: PostQueryData): PostData {
           return {
             ...parent,
             attachments: parentPostMedias.map((media) => ({
+              ...(promotionalImageText(media.ocrText)
+                ? { promotionalImage: true }
+                : {}),
               height: media.height,
               id: media.id,
               mimeType: media.mimeType,

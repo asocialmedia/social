@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  promotionPolicy,
   and,
   or,
   communityVisibilityWhere,
@@ -26,6 +27,7 @@ import {
 } from "@asm/db";
 import type { PostData, UserProfile } from "@asm/db";
 import {
+  isFeedPromotion,
   networkInterestTerms,
   SharedReadCache,
   BoundedReadQueue,
@@ -596,8 +598,9 @@ async function buildNetworkNativeFeed(
     : [];
   stopHydration();
   const stopFiltering = timing.start("filtering");
-  let posts = rows
-    .map(mapPostData)
+  const mapped = rows.map(mapPostData);
+  const policy = await promotionPolicy(mapped, userId);
+  let posts = mapped
     .filter((post) =>
       mode === "trending"
         ? isTrendingPost(post)
@@ -610,6 +613,8 @@ async function buildNetworkNativeFeed(
     )
     .filter(
       (post) =>
+        !policy.suppressed.has(post.id) &&
+        !isFeedPromotion(post) &&
         networkLanguageMatches(
           post.content,
           [],
@@ -715,17 +720,18 @@ async function buildNetworkNativeFeed(
         id: post.id,
         mediaKeys: post.attachments.map((media) => media.id),
         post,
-        score: servedPenalty(
-          mode === "trending"
-            ? Math.min(3, fit) +
-                trend * 8 +
-                geographicAffinity * 0.4 +
-                (socialById.get(post.id)?.weight ?? 0) * 2
-            : nativeScore * (exploring ? 0.35 : 1) +
-                fit * 20 +
-                guestQualityBoost,
-          post.id
-        ),
+        score:
+          servedPenalty(
+            mode === "trending"
+              ? Math.min(3, fit) +
+                  trend * 8 +
+                  geographicAffinity * 0.4 +
+                  (socialById.get(post.id)?.weight ?? 0) * 2
+              : nativeScore * (exploring ? 0.35 : 1) +
+                  fit * 20 +
+                  guestQualityBoost,
+            post.id
+          ) - (policy.demoted.has(post.id) ? 15 : 0),
         semanticTags: topics,
       };
     });
@@ -846,7 +852,18 @@ async function buildNetworkNativeFeed(
   );
   const stopSerialization = timing.start("serialization");
   const authority = await readFeedAuthority();
+  const nextCursor =
+    canContinue &&
+    (consumed < ids.length ||
+      moreCandidates ||
+      (mode !== "latest" && level < maximumLevel))
+      ? `nf1.${generation}.${consumed}`
+      : null;
+  const published = observed.map(
+    (post) => new Date(post.createdAt).getTime() || 0
+  );
   reportFeedServing({
+    page: { head: !cursor, exhausted: !nextCursor, published },
     items: observed.length,
     matches: context.selected.interests.length
       ? observed.filter(
@@ -860,22 +877,13 @@ async function buildNetworkNativeFeed(
       : undefined,
     mode,
     nativePublishedAt: authority.nativePublishedAt,
-    newestAt: Math.max(
-      0,
-      ...observed.map((post) => new Date(post.createdAt).getTime() || 0)
-    ),
+    newestAt: Math.max(0, ...published),
     reason: observed.length ? undefined : "no_eligible_matches",
     source: "asm",
   });
   const response = Response.json(
     {
-      nextCursor:
-        canContinue &&
-        (consumed < ids.length ||
-          moreCandidates ||
-          (mode !== "latest" && level < maximumLevel))
-          ? `nf1.${generation}.${consumed}`
-          : null,
+      nextCursor,
       posts: observed,
     },
     { headers: { "cache-control": "private, no-store", vary: "Cookie" } }

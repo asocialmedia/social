@@ -5,7 +5,6 @@ import { Clock3, Download, Shield, Trash2 } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   Switch,
   Text,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 
+import { showDialog } from "@/components/feedback/dialog-queue";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
@@ -143,7 +143,7 @@ export function NativeChatLifecycleTools({
       }
       return "New messages will disappear 24 hours after sending. Existing messages keep their current setting.";
     })();
-    Alert.alert(title, description, [
+    showDialog(title, description, [
       { style: "cancel", text: "Cancel" },
       {
         onPress: () => {

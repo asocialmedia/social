@@ -1,4 +1,5 @@
 import {
+  promotionPolicy,
   and,
   communityVisibilityWhere,
   getPostDataQuery,
@@ -6,6 +7,7 @@ import {
   mapPostData,
   prisma,
 } from "@asm/db";
+import { isFeedPromotion } from "@asm/protocols/discovery";
 import { NextResponse } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -170,8 +172,17 @@ export async function GET(
   );
   const topPosts = rankedIds
     .map((id) => rankedById.get(id))
-    .filter((post) => post !== undefined);
-  const hydratedPosts = await hydrateViewCounts(topPosts);
+    .filter((post) => post !== undefined)
+    .filter((post) => !isFeedPromotion(post));
+  const policy = await promotionPolicy(topPosts, userId);
+  const hydratedPosts = await hydrateViewCounts(
+    topPosts
+      .filter((post) => !policy.suppressed.has(post.id))
+      .toSorted(
+        (a, b) =>
+          Number(policy.demoted.has(a.id)) - Number(policy.demoted.has(b.id))
+      )
+  );
 
   return NextResponse.json({
     posts: hydratedPosts,

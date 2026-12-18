@@ -6,7 +6,10 @@ import {
   redis,
   indexPostEmbedding,
   recordSharedTopicRelations,
+  NATIVE_CLASSIFICATION_SECONDS,
+  recordPromotionObservations,
 } from "@asm/db";
+import { promotionModel } from "@asm/protocols/discovery";
 
 import {
   clefSafetyVerdict,
@@ -22,10 +25,12 @@ import {
 import { embeddingInputFingerprint } from "../../analyze/embedding/fingerprint";
 import { SEMANTIC_CLASSIFICATION_VERSION } from "../../analyze/state/semantic-version";
 import { workerEnv } from "../../env";
+import { mediaLogger } from "../../log";
 
 export function postAnalysisFingerprint(content: string): string {
   return createHash("sha256")
     .update(CLEF_POLICY_VERSION)
+    .update("intent-v1")
     .update(SEMANTIC_CLASSIFICATION_VERSION)
     .update(embeddingModelId())
     .update(content)
@@ -51,6 +56,7 @@ export async function processPostAnalyze({
   try {
     const post = await prisma.orm.public.Posts.select(
       "id",
+      "userId",
       "embeddingModel",
       "embeddingFingerprint",
       "embedding",
@@ -59,7 +65,7 @@ export async function processPostAnalyze({
       "semanticTags"
     )
       .include("postMedias", (media) =>
-        media.select("semanticTags", "ocrText", "transcript")
+        media.select("id", "semantics", "semanticTags", "ocrText", "transcript")
       )
       .include("postToTags", (postTag) =>
         postTag.include("tag", (tag) => tag.select("name"))
@@ -73,7 +79,12 @@ export async function processPostAnalyze({
     const markerKey = `media:clef:post:${postId}`;
     const complete = (await redis.get(markerKey)) === fingerprint;
     if (!post.content.trim() && !post.postMedias.length) {
-      await redis.set(markerKey, fingerprint, "EX", 30 * 24 * 60 * 60);
+      await redis.set(
+        markerKey,
+        fingerprint,
+        "EX",
+        NATIVE_CLASSIFICATION_SECONDS
+      );
       return;
     }
     let classificationError: unknown = null;
@@ -134,6 +145,30 @@ export async function processPostAnalyze({
         : {}),
       semanticTags: tags,
     });
+    if (updated > 0) {
+      const image = post.postMedias[0]?.semantics;
+      const visual = promotionModel(
+        image && typeof image === "object"
+          ? Reflect.get(image, "probabilities")
+          : null
+      );
+      const authored = promotionModel(decision?.probabilities);
+      // A review or an artwork caption overrides a sales poster within it.
+      const model = post.content.trim() ? authored : visual;
+      await recordPromotionObservations([
+        {
+          post: {
+            id: post.id,
+            userId: post.userId,
+            content: post.content,
+            attachments: post.postMedias.slice(0, 1),
+          },
+          model,
+        },
+      ]).catch(() =>
+        mediaLogger.warn({ source: "asm" }, "Promotion observation skipped")
+      );
+    }
     if (updated > 0 && embedding.length) {
       await indexPostEmbedding(
         postId,
@@ -144,7 +179,12 @@ export async function processPostAnalyze({
     }
     // Classification is complete independently of embedding availability.
     if (updated > 0 && !classificationError) {
-      await redis.set(markerKey, fingerprint, "EX", 30 * 24 * 60 * 60);
+      await redis.set(
+        markerKey,
+        fingerprint,
+        "EX",
+        NATIVE_CLASSIFICATION_SECONDS
+      );
     }
     if (
       updated > 0 &&

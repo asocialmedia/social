@@ -9,6 +9,9 @@ import {
   externalPostSchema,
 } from "@asm/protocols/discovery";
 
+import { mediaLogger } from "../../log";
+import { observeInventory } from "./promotion-analysis";
+
 const WARMUP_MAX_WAITING = 120;
 const WARMUP_MAX_AGE_MS = 60_000;
 const WARMUP_BATCH_LIMIT = 40;
@@ -72,4 +75,10 @@ export async function warmExternalMediaSafety() {
         Number(first.media.some((media) => media.type === "video"))
     );
   await filterExternalMediaSafety(prioritized, { enqueueLimit: limit });
+  void observeInventory(prioritized).catch(() =>
+    mediaLogger.warn(
+      { source: "bluesky" },
+      "Promotion inventory observation skipped"
+    )
+  );
 }

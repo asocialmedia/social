@@ -76,6 +76,28 @@ export async function readExternal(
   return detailSchema.parse(await externalRequest(query, { signal }));
 }
 
+const discussionSchema = z.object({
+  comments: externalCommentPageSchema,
+  partial: z.boolean().optional(),
+});
+export async function readExternalDiscussion(
+  uri: string,
+  cursor?: { createdAt: string; id: string },
+  signal?: AbortSignal
+) {
+  const query = new URLSearchParams({ kind: "comments", uri });
+  if (cursor) {
+    query.set("cursor", JSON.stringify(cursor));
+  }
+  return discussionSchema.parse(await externalRequest(query, { signal }));
+}
+export async function readExternalDetail(uri: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ kind: "post", detail: "1", uri });
+  return z
+    .object({ post: externalPostSchema.nullable() })
+    .parse(await externalRequest(query, { signal }));
+}
+
 export async function readExternalParent(uri: string, signal: AbortSignal) {
   const response = await externalRequest(
     new URLSearchParams({ kind: "post", uri }),

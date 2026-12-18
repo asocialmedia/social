@@ -15,6 +15,7 @@ import { z } from "zod";
 import { ClefDeferredError } from "../../analyze/classification/clef";
 import { assessExternalImages } from "../../analyze/safety/external-image-assessment";
 import { workerEnv } from "../../env";
+import { hasPromotionalImage } from "./promotional-image";
 
 export class ExternalMediaDownloadDeferredError extends Error {
   readonly retryAt: number;
@@ -59,7 +60,7 @@ export function externalSafetyImageUrl(raw: string): URL {
   return url;
 }
 
-async function downloadImage(raw: string, output: string) {
+export async function downloadImage(raw: string, output: string) {
   const signal = AbortSignal.timeout(8000);
   let url = externalSafetyImageUrl(raw);
   let response = await fetch(url, { redirect: "manual", signal });
@@ -157,6 +158,7 @@ export async function processExternalMediaSafety(raw: unknown) {
   }
   const directory = await mkdtemp(path.join(tmpdir(), "asm-external-safety-"));
   try {
+    let promotional = false;
     let explicit = false;
     let uncertain = false;
     for (let offset = 0; offset < input.images.length; offset += 4) {
@@ -201,15 +203,20 @@ export async function processExternalMediaSafety(raw: unknown) {
         explicit = true;
         break;
       }
+      if (!promotional && !uncertain) {
+        // oxlint-disable-next-line no-await-in-loop -- bound concurrent OCR per job.
+        promotional = await hasPromotionalImage(paths);
+      }
     }
     if (!explicit && uncertain) {
       await cacheRedis.set(input.key, "uncertain", "EX", 300);
       await releaseExternalMediaSafetyClaim(input);
       return;
     }
+    const safeVerdict = promotional ? "safe-promotion" : "safe";
     await cacheRedis.set(
       input.key,
-      explicit ? "explicit" : "safe",
+      explicit ? "explicit" : safeVerdict,
       "EX",
       7 * 24 * 60 * 60
     );

@@ -156,6 +156,7 @@ export function HomeFeedControls({
     // 44px column balancing the settings button, so the tabs stay centred on
     // the screen rather than on the space the button leaves.
     <View
+      renderToHardwareTextureAndroid
       style={[
         styles.row,
         {

@@ -3,6 +3,8 @@
 import type { PostData } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
+  groupFeedUpdates,
+  toggleUpdateGroup,
   mixFeedItems,
   isExternalTrendingPost,
   sendFeedMixReport,
@@ -43,6 +45,7 @@ const EMPTY_EXTERNAL_POSTS: ExternalPost[] = [];
 const DEFAULT_FEED_CACHE_KEY: QueryKey = ["post-feed", "for-you"];
 
 interface FeedViewProps {
+  groupUpdates?: boolean;
   deliveryMode?: DiscoveryMode;
   deliveryReady?: boolean;
   readDeliveryStart?: () => number | null;
@@ -74,6 +77,7 @@ interface FeedViewProps {
 export const FeedView: React.FC<FeedViewProps> = ({
   posts: initialPosts,
   externalPosts = EMPTY_EXTERNAL_POSTS,
+  groupUpdates = false,
   deliveryMode,
   deliveryReady = false,
   readDeliveryStart,
@@ -454,6 +458,19 @@ export const FeedView: React.FC<FeedViewProps> = ({
       source,
     });
   }
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const grouped = useMemo(
+    () =>
+      groupFeedUpdates(
+        groupUpdates ? visibleGroups : [],
+        (group) => (group.posts.length === 1 ? group.posts[0] : undefined),
+        openGroups
+      ),
+    [visibleGroups, groupUpdates, openGroups]
+  );
+  const renderedGroups = groupUpdates ? grouped.rows : visibleGroups;
   const delivery = useRef({ firstAt: 0, reported: false });
   useEffect(() => {
     if (
@@ -461,7 +478,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
       !readDeliveryStart ||
       !user ||
       source !== "all" ||
-      !visibleGroups.length
+      !renderedGroups.length
     ) {
       return;
     }
@@ -476,7 +493,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
         client: "web",
         durationMs: Math.min(60_000, Math.max(0, state.firstAt - startedAt)),
         mode: deliveryMode,
-        sources: visibleGroups.slice(0, 20).map((item) => item.kind),
+        sources: renderedGroups.slice(0, 20).map((item) => item.kind),
       });
     }
   }, [
@@ -485,11 +502,26 @@ export const FeedView: React.FC<FeedViewProps> = ({
     readDeliveryStart,
     source,
     user,
-    visibleGroups,
+    renderedGroups,
   ]);
   return (
     <div className="flex flex-col">
-      {visibleGroups.map((entry) => {
+      {renderedGroups.map((entry) => {
+        const updates = grouped.toggles.get(entry.id);
+        const toggle = updates ? (
+          <button
+            type="button"
+            aria-expanded={updates.expanded}
+            className="text-primary hover:bg-muted min-h-11 w-full border-t px-4 py-2 text-sm font-semibold"
+            onClick={() =>
+              setOpenGroups((previous) => toggleUpdateGroup(previous, updates))
+            }
+          >
+            {updates.expanded
+              ? "Show fewer updates"
+              : `Show ${updates.count} more updates`}
+          </button>
+        ) : null;
         if (entry.kind === "bluesky") {
           return (
             <div
@@ -501,6 +533,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 isJoined={true}
                 post={entry.value}
               />
+              {toggle}
               <Separator className="bg-border/60" />
             </div>
           );
@@ -537,6 +570,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 </RecommendationTracker>
               );
             })}
+            {toggle}
             <Separator className="bg-border/60" />
           </div>
         );

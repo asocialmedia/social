@@ -232,6 +232,7 @@ export function FeedPager({
       <GestureDetector gesture={gesture}>
         <View collapsable={false} style={styles.viewport}>
           <Animated.View
+            collapsable={false}
             style={[
               styles.track,
               { width: pageWidth * pageCount },
@@ -243,6 +244,7 @@ export function FeedPager({
               return (
                 <View
                   key={index}
+                  collapsable={false}
                   renderToHardwareTextureAndroid={rasterizePages}
                   shouldRasterizeIOS={rasterizePages}
                   style={[styles.page, { width: pageWidth }]}
