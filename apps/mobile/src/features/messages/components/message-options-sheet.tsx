@@ -11,6 +11,7 @@
 import { QUICK_MESSAGE_REACTIONS } from "@asm/messages";
 import {
   Check,
+  Flag,
   Copy,
   Forward,
   MessageSquareQuote,
@@ -35,6 +36,7 @@ export interface MessageOptionsSheetProps {
   editedAt?: Date | string | null;
   receipt: MessageReceiptInfo | null;
   reactionPending: boolean;
+  onReport?: () => void;
   onCopy: () => void;
   onDeleteEveryone: () => void;
   onDeleteMe: () => void;
@@ -111,6 +113,14 @@ export function MessageOptionsSheet(props: MessageOptionsSheetProps) {
           </View>
         </Pressable>
       </View>
+      {props.onReport ? (
+        <OptionRow
+          destructive={false}
+          icon={<Flag color={ink} size={19} />}
+          label="Report message"
+          onPress={props.onReport}
+        />
+      ) : null}
       <OptionRow
         destructive={false}
         icon={<Copy color={ink} size={19} />}

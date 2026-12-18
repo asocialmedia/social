@@ -1,4 +1,3 @@
-// oxlint-disable eslint/no-await-in-loop -- Reconciliation follows opaque cursors sequentially and decrypts one bounded page at a time.
 import { Host, Slider, Switch } from "@expo/ui";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -43,7 +42,8 @@ import {
   pickProfileImage,
   stabilizePickedImage,
 } from "@/features/profile/lib/profile-media";
-import { openExternalUrl } from "@/lib/interaction/open-url";
+// oxlint-disable eslint/no-await-in-loop -- Reconciliation follows opaque cursors sequentially and decrypts one bounded page at a time.
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -85,6 +85,7 @@ export function ConversationDetails({
 }) {
   const { theme, isDark } = useAppTheme();
   const router = useRouter();
+  const [reporting, setReporting] = useState(false);
   const [tab, setTab] = useState(
     conversationKind(conversation) === "DEN" ? "members" : "details"
   );
@@ -468,7 +469,7 @@ export function ConversationDetails({
     if (label === "Block") {
       showDialog(
         "Block this account?",
-        "This closes your direct conversation and prevents further messages. You can unblock this account in Privacy settings.",
+        "This removes follows in both directions, closes your direct conversation and prevents further messages. You can unblock this account in Privacy settings.",
         [
           { text: "Cancel", style: "cancel" },
           {
@@ -482,26 +483,7 @@ export function ConversationDetails({
       );
       return;
     }
-    showDialog(
-      "Report by email",
-      "The draft includes the account and conversation IDs. No message content is included. Review it and send from your email app.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Open email",
-          onPress: () => {
-            const body = encodeURIComponent(
-              `Account ID: ${peer.id}\nConversation ID: ${
-                conversation.id
-              }\nWhat happened?\n`
-            );
-            void openExternalUrl(
-              `mailto:hello@asocialmedia.cc?subject=Conversation%20report&body=${body}`
-            );
-          },
-        },
-      ]
-    );
+    setReporting(true);
   };
   const handleLeave = () =>
     showDialog(
@@ -1038,6 +1020,17 @@ export function ConversationDetails({
       ) : null}
       {!isDen && tab === "details" ? (
         <View style={{ flexDirection: "row", gap: 12 }}>
+          {reporting && peer ? (
+            <SafetyDialog
+              target={{
+                kind: "account",
+                id: peer.id,
+                label: `@${peer.username}`,
+                authorId: peer.id,
+              }}
+              close={() => setReporting(false)}
+            />
+          ) : null}
           {["Block", "Report"].map((label) => (
             <Pressable
               key={label}

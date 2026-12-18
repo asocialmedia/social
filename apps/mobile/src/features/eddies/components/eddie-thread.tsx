@@ -1,17 +1,3 @@
-// Eddie thread, port of web's comments/thread/comments.tsx + item/comment
-// .tsx, in two variants:
-// - "card" (feed card expansion, web FeedComments): top composer, inline
-//   reply composers, a 480px clamp with a fade and the premium "Show more
-//   eddies" pill that opens the post page
-// - "page" (post screen): the floating bottom bar is the composer (web's
-//   hasFloatingComposer), Reply targets it, "Load previous eddies" pages in
-//   place, and the head refetches every 8s like web's polling
-// Rows: 40px squircle avatar with the avatar ring, name + badge + @handle +
-// · date, linked body, image/GIF attachment, aura vote cluster, "Reply", and
-// on your own eddies the `...` menu with the red "Delete" (confirm dialog,
-// then a soft delete mirrored locally). Replies indent 32px with curved rail
-// connectors, up to depth 6. The flat API page is shaped into the tree
-// client-side (eddie-tree.ts); new eddies from any composer merge in at once.
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -51,6 +37,21 @@ import { formatRelativeDate } from "@/features/feed/lib/feed-types";
 import { BioContent } from "@/features/home/components/bio-content";
 import { applyCountDelta } from "@/features/post/lib/comment-count-deltas";
 import { usePostStream } from "@/features/post/lib/use-post-stream";
+// Eddie thread, port of web's comments/thread/comments.tsx + item/comment
+// .tsx, in two variants:
+// - "card" (feed card expansion, web FeedComments): top composer, inline
+//   reply composers, a 480px clamp with a fade and the premium "Show more
+//   eddies" pill that opens the post page
+// - "page" (post screen): the floating bottom bar is the composer (web's
+//   hasFloatingComposer), Reply targets it, "Load previous eddies" pages in
+//   place, and the head refetches every 8s like web's polling
+// Rows: 40px squircle avatar with the avatar ring, name + badge + @handle +
+// · date, linked body, image/GIF attachment, aura vote cluster, "Reply", and
+// on your own eddies the `...` menu with the red "Delete" (confirm dialog,
+// then a soft delete mirrored locally). Replies indent 32px with curved rail
+// connectors, up to depth 6. The flat API page is shaped into the tree
+// client-side (eddie-tree.ts); new eddies from any composer merge in at once.
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { logError, logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -272,6 +273,7 @@ export function EddieRow({
   const beyondCap = depth > MAX_EDDIE_DEPTH;
   const hasChildren = node.children.length > 0;
   const replying = inlineReplyFor === comment.id;
+  const [safety, setSafety] = useState<string | null>(null);
   const isOwn = Boolean(viewerId && commentUser?.id === viewerId);
   const isBluesky =
     (comment as { source?: string }).source === "bluesky" ||
@@ -361,6 +363,29 @@ export function EddieRow({
                 )
               }
             />
+            {viewerId && !isOwn && commentUser && !isDeleted ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Report reply"
+                  hitSlop={8}
+                  onPress={() => setSafety("report")}
+                >
+                  <Text style={{ color: theme.inputText }}>Report</Text>
+                </Pressable>
+                {safety ? (
+                  <SafetyDialog
+                    close={() => setSafety(null)}
+                    target={{
+                      kind: isBluesky ? "external" : "reply",
+                      id: comment.id,
+                      authorId: isBluesky ? undefined : commentUser.id,
+                      label: (comment.content ?? "").slice(0, 100),
+                    }}
+                  />
+                ) : null}
+              </>
+            ) : null}
             {isOwn && !isDeleted ? (
               <MoreButton
                 onPress={(anchor) => handlers.onMore(comment.id, anchor)}

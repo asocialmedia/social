@@ -14,6 +14,7 @@ import type { BlockedAccount } from "@/features/messages/lib/client";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { SafetyCenter } from "./safety-dialog";
 import {
   SettingsButton,
   SettingsCard,
@@ -66,6 +67,7 @@ function AccountList() {
   };
   return (
     <SettingsCard>
+      <SafetyCenter />
       <SettingsCardHeading
         icon={Shield}
         title="Blocked accounts"

@@ -14,12 +14,13 @@ import {
   MessageCircle,
   Pencil,
 } from "lucide-react-native";
-import { useCallback } from "react";
+import { useState, useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { useSessionContext } from "@/features/auth/state/session";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { BioContent } from "@/features/home/components/bio-content";
 import {
@@ -31,6 +32,8 @@ import {
   safeSocialUrl,
 } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -186,6 +189,8 @@ export function ProfileHeader({
   profile: ProfileHeaderProfile;
 }) {
   const { theme, isDark } = useAppTheme();
+  const [safety, setSafety] = useState<string | null>(null);
+  const { user: viewer } = useSessionContext();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const apiBase = getApiBaseUrl();
@@ -308,6 +313,36 @@ export function ProfileHeader({
               </Pressable>
             ) : (
               <>
+                {viewer ? (
+                  <>
+                    <SettingsButton
+                      size="sm"
+                      tone="gray"
+                      label="Report"
+                      onPress={() => setSafety("report")}
+                    />
+                    {external ? null : (
+                      <SettingsButton
+                        size="sm"
+                        tone="danger"
+                        label="Block"
+                        onPress={() => setSafety("block")}
+                      />
+                    )}
+                    {safety ? (
+                      <SafetyDialog
+                        block={safety === "block"}
+                        close={() => setSafety(null)}
+                        target={{
+                          kind: external ? "did" : "account",
+                          id: external?.id ?? profile.id,
+                          label: `@${profile.username}`,
+                          authorId: external ? undefined : profile.id,
+                        }}
+                      />
+                    ) : null}
+                  </>
+                ) : null}
                 {canFollow ? (
                   <Pressable
                     accessibilityLabel={isFollowing ? "Unfollow" : "Follow"}

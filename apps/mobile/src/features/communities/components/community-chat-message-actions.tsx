@@ -1,9 +1,3 @@
-// Native port of web's CommunityChatMessageActions
-// (apps/web/src/components/communities/page/community-chat-message-actions.tsx).
-// Web renders a dropdown anchored to the message row; native renders the same
-// items inside the message-actions DialogPanel (bottom-sheet adaptation):
-// quick reactions, Reply, Start a thread, Copy message link, Pin/Unpin
-// (staff), Edit (own), Delete (own or staff). Same gating props as web.
 import type { CommunityChatMessage } from "@asm/messages";
 import { QUICK_MESSAGE_REACTIONS } from "@asm/messages";
 import {
@@ -14,10 +8,17 @@ import {
   Reply,
   Trash2,
 } from "lucide-react-native";
-import { memo } from "react";
+import { useState, memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { surface3d } from "@/features/messages/lib/message-recipes";
+// Native port of web's CommunityChatMessageActions
+// (apps/web/src/components/communities/page/community-chat-message-actions.tsx).
+// Web renders a dropdown anchored to the message row; native renders the same
+// items inside the message-actions DialogPanel (bottom-sheet adaptation):
+// quick reactions, Reply, Start a thread, Copy message link, Pin/Unpin
+// (staff), Edit (own), Delete (own or staff). Same gating props as web.
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { useAppTheme } from "@/theme";
 
 import { CommunityControl } from "./community-control";
@@ -55,6 +56,7 @@ function CommunityChatMessageActions({
   onStartThread: () => void;
 }) {
   const { theme, isDark } = useAppTheme();
+  const [reporting, setReporting] = useState(false);
   const surface = surface3d(isDark);
   // Web gates per item: only reacting, replying, threading and editing need
   // send access. Copy link, staff Pin and Delete stay available, so a
@@ -117,6 +119,24 @@ function CommunityChatMessageActions({
           messageId={message.id}
           onPress={onCopyLink}
         />
+        {gating.isOwn ? null : (
+          <ActionRow
+            icon={<MessageCircle color={accent} size={18} />}
+            label="Report message"
+            onPress={() => setReporting(true)}
+          />
+        )}
+        {reporting ? (
+          <SafetyDialog
+            close={() => setReporting(false)}
+            target={{
+              kind: "chat",
+              id: message.id,
+              authorId: message.senderId,
+              label: "Community chat message",
+            }}
+          />
+        ) : null}
         {gating.canManage ? (
           <ActionRow
             icon={<Pin color={accent} size={18} />}

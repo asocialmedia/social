@@ -1,3 +1,4 @@
+import type { SafetyTarget } from "@asm/messages";
 import { messageIsRetained } from "@asm/messages";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
@@ -122,6 +123,7 @@ import { useMessagePresence } from "@/features/messages/state/use-message-presen
 import { useMessageSearch } from "@/features/messages/state/use-message-search";
 import { useTranscript } from "@/features/messages/state/use-messages-data";
 import { useMessagesForeground } from "@/features/messages/state/use-messages-foreground";
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { haptic } from "@/lib/interaction/haptics";
 import {
   keyboardOverlap,
@@ -317,6 +319,7 @@ function NormalMessageThreadScreen({
   // The per-message options sheet (web's message-options-menu) and the delete
   // confirm (web's MessageDeleteDialog). `pendingDelete` mirrors web's union:
   // bulk ids for "for me", one message for "for everyone".
+  const [reportTarget, setReportTarget] = useState<SafetyTarget | null>(null);
   const [optionsMessageId, setOptionsMessageId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] =
     useState<PendingMessageDelete | null>(null);
@@ -1790,6 +1793,12 @@ function NormalMessageThreadScreen({
           }}
         />
       ) : null}
+      {reportTarget ? (
+        <SafetyDialog
+          target={reportTarget}
+          close={() => setReportTarget(null)}
+        />
+      ) : null}
       {optionsMessage ? (
         <MessageSheet
           onClose={() => setOptionsMessageId(null)}
@@ -1797,6 +1806,27 @@ function NormalMessageThreadScreen({
           title="Message options"
         >
           <MessageOptionsSheet
+            onReport={
+              optionsMessage.senderId !== userId && !optionsMessage.deletedAt
+                ? () => {
+                    const entry = decrypted.get(optionsMessage.id);
+                    const evidence =
+                      isPayload(entry) && entry.type === "text"
+                        ? entry.content
+                        : undefined;
+                    setOptionsMessageId(null);
+                    setReportTarget({
+                      kind: "message",
+                      id: optionsMessage.id,
+                      authorId: optionsMessage.senderId,
+                      label: `Selected message · ${new Date(
+                        optionsMessage.createdAt
+                      ).toLocaleString()}`,
+                      evidence,
+                    });
+                  }
+                : undefined
+            }
             canDeleteForEveryone={canDeleteForEveryone(optionsMessage, userId)}
             canEdit={canEditMessage(optionsMessage, userId)}
             canForward={(() => {

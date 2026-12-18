@@ -74,6 +74,7 @@ import {
   MobileHeader,
 } from "@/features/home/components/mobile-header";
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { formatNumber } from "@/lib/format/format-number";
 import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
 import type { ViewToken } from "@/lib/layout/list-virtualization";
@@ -134,6 +135,7 @@ type CommunitySort = "new" | "top";
 export function CommunityDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [reporting, setReporting] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [dockHeight, setDockHeight] = useState(56);
   const params = useLocalSearchParams<{
@@ -781,6 +783,29 @@ export function CommunityDetailScreen() {
                         membershipState={membership}
                         onRequireLogin={handleRequireLogin}
                       />
+                      {user && membership.membership?.role !== "OWNER" ? (
+                        <>
+                          <Pressable
+                            accessibilityRole="button"
+                            hitSlop={8}
+                            onPress={() => setReporting(true)}
+                          >
+                            <Text style={{ color: theme.inputText }}>
+                              Report
+                            </Text>
+                          </Pressable>
+                          {reporting ? (
+                            <SafetyDialog
+                              close={() => setReporting(false)}
+                              target={{
+                                kind: "community",
+                                id: community.id,
+                                label: community.name,
+                              }}
+                            />
+                          ) : null}
+                        </>
+                      ) : null}
                       <CommunityNotifyButton
                         isLoggedIn={Boolean(user)}
                         membershipState={membership}
