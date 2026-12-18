@@ -79,10 +79,12 @@ export function caseActions(row: SafetyRow, view: string) {
     }
     case "reviewing": {
       const choices = ["release", "escalate", "dismiss"];
-      if (!row.target.startsWith("at://") && !row.target.startsWith("did:"))
-        {choices.push("warn");}
-      if (/^(?:post|gust|communityPost):/u.test(row.target))
-        {choices.push("remove");}
+      if (!row.target.startsWith("at://") && !row.target.startsWith("did:")) {
+        choices.push("warn");
+      }
+      if (/^(?:post|gust|communityPost):/u.test(row.target)) {
+        choices.push("remove");
+      }
       return choices;
     }
     case "appealed": {
@@ -94,7 +96,44 @@ export function caseActions(row: SafetyRow, view: string) {
   }
 }
 
+export interface SafetyIdentity {
+  username?: string | null;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+}
+export function blockPresentation(
+  account: SafetyIdentity,
+  mode: "block" | "unblock" | "blocked"
+) {
+  const handle = account.username ? `@${account.username}` : "";
+  const name = account.displayName?.trim() || handle || "this account";
+  const subject = handle || name;
+  const blocking = mode === "block";
+  const complete = mode === "blocked";
+  const action = blocking ? "Block" : "Unblock";
+  return {
+    account,
+    mode,
+    action,
+    title: complete ? "Account blocked" : `${action} ${subject}?`,
+    subtitle: name === subject ? "" : name,
+    description: complete
+      ? `You can unblock ${subject} in Blocked accounts.`
+      : "They won’t be notified.",
+    effects: blocking
+      ? [
+          "Neither of you can send direct messages.",
+          "You’ll unfollow each other. Unblocking won’t restore follows.",
+          "You’ll both stay in shared groups.",
+        ]
+      : [
+          "You can message each other again unless another block applies.",
+          "Previous follows and revoked message keys won’t be restored.",
+        ],
+  };
+}
 export interface SafetyTarget {
+  account?: SafetyIdentity;
   id: string;
   kind: string;
   label: string;
@@ -126,6 +165,7 @@ interface Control {
   primary?: boolean;
 }
 export interface SafetyScreen {
+  confirmation?: ReturnType<typeof blockPresentation>;
   title: string;
   text: string[];
   controls: Control[];
@@ -158,6 +198,7 @@ export class SafetyWorkflow {
   busy = false;
   error = "";
   note = "";
+  private startedBlocking = false;
   private target?: SafetyTarget;
   private category = "";
   private detail = "";
@@ -214,6 +255,22 @@ export class SafetyWorkflow {
   private consent = false;
   private evidence = "";
   start(target: SafetyTarget, block = false) {
+    if (
+      this.target?.id === target.id &&
+      this.target.kind === target.kind &&
+      this.target.authorId === target.authorId &&
+      this.target.evidence === target.evidence &&
+      this.startedBlocking === block
+    ) {
+      return;
+    }
+    this.startedBlocking = block;
+    this.note = "";
+    this.previous = "";
+    this.category = "";
+    this.detail = "";
+    this.error = "";
+    this.consent = false;
     this.target = target;
     this.stage = block ? "block" : "reason";
     this.render();
@@ -332,6 +389,7 @@ export class SafetyWorkflow {
       add("Cancel", () => this.move("blocks"));
       return {
         ...base,
+        confirmation: blockPresentation(account, "unblock"),
         title: `Unblock @${account.username}?`,
         text: [
           "This account can contact you again unless another block applies. Follows and revoked message keys will not be restored.",
@@ -460,6 +518,11 @@ export class SafetyWorkflow {
       return { ...base, title: "Safety" };
     }
     text.push(target.label);
+    const identity =
+      target.account ??
+      (target.kind === "account" && target.label.startsWith("@")
+        ? { username: target.label.slice(1) }
+        : {});
     if (this.stage === "block") {
       text.push(
         "This prevents direct messages and removes follows in both directions. Shared groups stay intact. Unblocking won’t restore follows or revoked keys."
@@ -482,10 +545,18 @@ export class SafetyWorkflow {
       add("Cancel", () =>
         this.previous ? this.move(this.previous) : this.close()
       );
-      return { ...base, title: "Block this account?" };
+      return {
+        ...base,
+        confirmation: blockPresentation(identity, "block"),
+        title: "Block this account?",
+      };
     }
     if (this.stage === "blocked") {
-      return { ...base, title: "Account blocked" };
+      return {
+        ...base,
+        confirmation: blockPresentation(identity, "blocked"),
+        title: "Account blocked",
+      };
     }
     if (this.stage === "done") {
       text.push(`Reference ${this.receipt}`);

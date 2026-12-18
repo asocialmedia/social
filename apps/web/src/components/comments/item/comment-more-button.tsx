@@ -97,6 +97,7 @@ export default function CommentMoreButton({
             kind: comment.id.startsWith("at://") ? "external" : "reply",
             id: comment.id,
             label: comment.content.slice(0, 100),
+            account: comment.user ?? undefined,
             authorId: comment.user?.id.startsWith("did:")
               ? undefined
               : comment.user?.id,

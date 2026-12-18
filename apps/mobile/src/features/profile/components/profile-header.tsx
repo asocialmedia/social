@@ -337,6 +337,7 @@ export function ProfileHeader({
                           kind: external ? "did" : "account",
                           id: external?.id ?? profile.id,
                           label: `@${profile.username}`,
+                          account: profile,
                           authorId: external ? undefined : profile.id,
                         }}
                       />

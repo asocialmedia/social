@@ -62,3 +62,78 @@ describe("Safety reports", () => {
     }
   );
 });
+
+test("block requires confirmation, ignores repeated taps and waits for acceptance", async () => {
+  const bodies: object[] = [];
+  const flow = new SafetyWorkflow(
+    (path, body) => {
+      expect(path).toBe("/api/messages/blocks");
+      if (body) {bodies.push(body);}
+      return { ok: bodies.length > 1 };
+    },
+    () => {},
+    () => {}
+  );
+  const target = {
+    kind: "post",
+    label: "Post text",
+    id: "post",
+    authorId: "peer",
+    account: { username: "river", displayName: "River Lane" },
+  };
+  flow.start(target, true);
+  expect(flow.screen().confirmation?.title).toBe("Block @river?");
+  expect(bodies).toHaveLength(0);
+  const confirm = flow.screen().controls[0].press;
+  await Promise.all([confirm(), confirm()]);
+  expect(flow.error).toBeTruthy();
+  expect(flow.screen().confirmation?.mode).toBe("block");
+  expect(bodies).toEqual([{ userId: "peer" }]);
+  await confirm();
+  flow.start({ ...target }, true);
+  expect(flow.screen().confirmation?.mode).toBe("blocked");
+});
+test("changing the selected message resets consent and the explanation", () => {
+  const flow = new SafetyWorkflow(
+    () => ({}),
+    () => {},
+    () => {}
+  );
+  const target = { kind: "message", id: "a", label: "Message", evidence: "A" };
+  flow.start(target);
+  flow.screen().select?.("Spam");
+  flow
+    .screen()
+    .controls.find((c) => c.label === "Continue")
+    ?.press();
+  flow.setNote("private");
+  flow.screen().select?.("Bot activity");
+  flow
+    .screen()
+    .controls.find((c) => c.label === "Review")
+    ?.press();
+  flow
+    .screen()
+    .controls.find((c) => c.label === "I consent to share this text")
+    ?.press();
+  flow.start({ ...target });
+  expect(flow.note).toBe("private");
+  flow.start({ ...target, id: "b", evidence: "B" });
+  expect(flow.note).toBe("");
+  expect(flow.screen().selected).toBeFalsy();
+  flow.screen().select?.("Spam");
+  flow
+    .screen()
+    .controls.find((c) => c.label === "Continue")
+    ?.press();
+  flow.screen().select?.("Bot activity");
+  flow
+    .screen()
+    .controls.find((c) => c.label === "Review")
+    ?.press();
+  expect(
+    flow
+      .screen()
+      .controls.some((c) => c.label === "I consent to share this text")
+  ).toBe(true);
+});

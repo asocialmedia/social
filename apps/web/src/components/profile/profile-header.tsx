@@ -341,6 +341,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                       kind: external ? "did" : "account",
                       id: external?.id ?? liveUserData.id,
                       label: `@${liveUserData.username}`,
+                      account: liveUserData,
                       authorId: external ? undefined : liveUserData.id,
                     }}
                   />

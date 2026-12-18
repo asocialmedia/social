@@ -15,6 +15,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 import { useAppTheme } from "@/theme";
 
+import { BlockDialog } from "./block-dialog";
 import { SettingsButton, SettingsCard, SettingsInput } from "./settings-ui";
 
 export function SafetyDialog({
@@ -53,6 +54,17 @@ export function SafetyDialog({
     }
   }, [flow, target, block]);
   const screen = flow.screen();
+  if (screen.confirmation) {
+    return (
+      <BlockDialog
+        model={screen.confirmation}
+        busy={flow.busy}
+        error={flow.error}
+        cancel={screen.controls[1]?.press ?? close}
+        confirm={screen.controls[0]?.press ?? close}
+      />
+    );
+  }
   const color = { color: theme.inputText };
   return (
     <Modal

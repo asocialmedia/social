@@ -330,6 +330,7 @@ function NativePostMoreButton({
               ? {
                   kind: post.community ? "communityPost" : "post",
                   id: post.id,
+                  account: post.user,
                   authorId: post.user.id,
                   label: `@${post.user.username} · ${post.content.slice(
                     0,
@@ -339,6 +340,7 @@ function NativePostMoreButton({
               : {
                   kind: "account",
                   id: post.user.id,
+                  account: post.user,
                   authorId: post.user.id,
                   label: `@${post.user.username}`,
                 }

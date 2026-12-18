@@ -630,6 +630,7 @@ export function ConversationDetailsBody({
           target={{
             kind: "account",
             id: peer.id,
+            account: peer,
             authorId: peer.id,
             label: `@${peer.username}`,
           }}
@@ -822,6 +823,7 @@ export function ConversationDetailsBody({
                   target={{
                     kind: "account",
                     id: peer.id,
+                    account: peer,
                     authorId: peer.id,
                     label: `@${peer.username}`,
                   }}

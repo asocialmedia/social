@@ -1090,6 +1090,7 @@ export function GustsScreen() {
               ? {
                   kind: safety.post.community ? "communityPost" : "post",
                   id: safety.post.id,
+                  account: safety.post.user ?? undefined,
                   authorId: safety.post.external
                     ? undefined
                     : safety.post.userId,
@@ -1107,6 +1108,7 @@ export function GustsScreen() {
               : {
                   kind: "account",
                   id: safety.post.userId,
+                  account: safety.post.user ?? undefined,
                   authorId: safety.post.userId,
                   label: `@${safety.post.user?.username ?? "account"}`,
                 }

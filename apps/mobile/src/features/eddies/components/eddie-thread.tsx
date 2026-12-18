@@ -379,6 +379,7 @@ export function EddieRow({
                     target={{
                       kind: isBluesky ? "external" : "reply",
                       id: comment.id,
+                      account: commentUser,
                       authorId: isBluesky ? undefined : commentUser.id,
                       label: (comment.content ?? "").slice(0, 100),
                     }}

@@ -1,3 +1,4 @@
+import { blockPresentation } from "@asm/messages";
 import { Host, Slider, Switch } from "@expo/ui";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -42,6 +43,7 @@ import {
   pickProfileImage,
   stabilizePickedImage,
 } from "@/features/profile/lib/profile-media";
+import { BlockDialog } from "@/features/settings/components/block-dialog";
 // oxlint-disable eslint/no-await-in-loop -- Reconciliation follows opaque cursors sequentially and decrypts one bounded page at a time.
 import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { logWarn } from "@/lib/lifecycle/telemetry";
@@ -85,6 +87,7 @@ export function ConversationDetails({
 }) {
   const { theme, isDark } = useAppTheme();
   const router = useRouter();
+  const [blocking, setBlocking] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [tab, setTab] = useState(
     conversationKind(conversation) === "DEN" ? "members" : "details"
@@ -467,20 +470,8 @@ export function ConversationDetails({
       return;
     }
     if (label === "Block") {
-      showDialog(
-        "Block this account?",
-        "This removes follows in both directions, closes your direct conversation and prevents further messages. You can unblock this account in Privacy settings.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Block",
-            style: "destructive",
-            onPress: () => {
-              void blockPeer();
-            },
-          },
-        ]
-      );
+      setError(null);
+      setBlocking(true);
       return;
     }
     setReporting(true);
@@ -1020,12 +1011,24 @@ export function ConversationDetails({
       ) : null}
       {!isDen && tab === "details" ? (
         <View style={{ flexDirection: "row", gap: 12 }}>
+          {blocking && peer ? (
+            <BlockDialog
+              model={blockPresentation(peer, "block")}
+              busy={busy}
+              error={error}
+              cancel={() => setBlocking(false)}
+              confirm={() => {
+                void blockPeer();
+              }}
+            />
+          ) : null}
           {reporting && peer ? (
             <SafetyDialog
               target={{
                 kind: "account",
                 id: peer.id,
                 label: `@${peer.username}`,
+                account: peer,
                 authorId: peer.id,
               }}
               close={() => setReporting(false)}
