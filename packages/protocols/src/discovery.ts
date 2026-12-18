@@ -503,6 +503,7 @@ export async function readDiscoveryWindow(
     const items = page.items.filter((item) => !knownIds.has(item.id));
     if (
       items.length ||
+      page.sourceStatus ||
       !page.cursor ||
       visited.has(page.cursor) ||
       index === 2

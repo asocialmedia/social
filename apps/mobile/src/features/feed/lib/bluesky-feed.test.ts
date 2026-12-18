@@ -669,3 +669,66 @@ test("a stalled background read respects the mixed deadline and keeps the cursor
   store.dispose();
   pending.resolve(Response.json(page));
 }, 2000);
+
+test("an empty feed publishes the first recovered window without a hidden pill", async () => {
+  const responses = [{ ...page, cursor: null, items: [] }, page];
+  const store = createBlueskyFeed("https://asm.test", "latest", () =>
+    Promise.resolve(Response.json(responses.shift()))
+  );
+  await store.refresh();
+  await store.probe();
+  expect(store.snapshot().pages).toEqual([page]);
+  expect(store.snapshot().newItems).toEqual([]);
+  store.dispose();
+});
+
+test("deferred refresh retains the visible window and respects the upstream cooldown even with a cursor", async () => {
+  const sourceStatus = {
+    reason: "rate_limited",
+    retryAt: Date.now() + 60_000,
+  } as const;
+  const fetchPage = mock()
+    .mockResolvedValueOnce(Response.json(page))
+    .mockResolvedValueOnce(
+      Response.json({ ...page, items: [], cursor: "unavailable", sourceStatus })
+    );
+  const store = createBlueskyFeed("https://asm.test", "latest", fetchPage);
+  await store.refresh();
+  await store.refresh();
+  await store.probe();
+  await store.fetchNext();
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  expect(store.snapshot().pages).toEqual([page]);
+  expect(store.snapshot().sourceStatus).toEqual(sourceStatus);
+  expect(store.snapshot().status).toBe("success");
+  store.dispose();
+});
+
+test("a partial continuation retains returned posts and its original recovery cursor", async () => {
+  const partial = external("partial");
+  const sourceStatus = {
+    reason: "upstream_unavailable",
+    retryAt: Date.now() - 1,
+  };
+  const responses = [
+    page,
+    { ...page, cursor: null, items: [partial], sourceStatus },
+    page,
+    { ...page, cursor: null, items: [partial, external("remaining")] },
+  ];
+  const store = createBlueskyFeed("https://asm.test", "latest", () =>
+    Promise.resolve(Response.json(responses.shift()))
+  );
+  await store.refresh();
+  await store.fetchNext();
+  expect(store.snapshot().pages.at(-1)?.cursor).toBe(page.cursor);
+  expect(store.snapshot().pages.at(-1)?.items).toEqual([partial]);
+  await store.probe();
+  await store.fetchNext();
+  expect(store.snapshot().pages.flatMap((entry) => entry.items)).toEqual([
+    ...page.items,
+    partial,
+    external("remaining"),
+  ]);
+  store.dispose();
+});

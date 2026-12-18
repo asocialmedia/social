@@ -133,15 +133,21 @@ export function createBlueskyFeed(
       }
       // A bounded window that still has no new rows must wait for an explicit
       // retry. Auto-paging it again can loop forever on repeated cursors.
-      if (page.items.length === 0 && page.cursor) {
+      if (!page.sourceStatus && page.items.length === 0 && page.cursor) {
         retryCursor = page.cursor;
         retryReplace = replace || expired;
         throw new FeedReadError(502);
       }
       failedRead = null;
       retryable = false;
-      if (!replace && page.sourceStatus) {
-        update({ sourceStatus: page.sourceStatus });
+      // A deferred response is not an authoritative replacement. Keep the
+      // last usable cursor and any visible posts through the cooldown.
+      if (
+        page.sourceStatus &&
+        state.pages.some((entry) => entry.items.length) &&
+        (replace || !page.items.length)
+      ) {
+        update({ sourceStatus: page.sourceStatus, status: "success" });
         return;
       }
       if (replace && !page.sourceStatus) {
@@ -156,7 +162,13 @@ export function createBlueskyFeed(
           replace || expired
             ? []
             : state.newItems.filter((item) => !admitted.has(item.id)),
-        pages: replace || expired ? [page] : [...state.pages, page],
+        pages:
+          replace || expired
+            ? [page]
+            : [
+                ...state.pages,
+                page.sourceStatus && !page.cursor ? { ...page, cursor } : page,
+              ],
         sourceStatus: page.sourceStatus,
         status: "success",
       });
@@ -199,7 +211,9 @@ export function createBlueskyFeed(
     ) {
       return;
     }
-    if (state.pages.length === 0) {
+    // An empty timeline cannot expose the new-post pill. Admit the first
+    // recovered window immediately, using the original feed mode.
+    if (!state.pages.some((entry) => entry.items.length)) {
       return load(null, true);
     }
     const tail = state.pages.at(-1);
