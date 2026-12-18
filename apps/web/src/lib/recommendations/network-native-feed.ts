@@ -846,7 +846,18 @@ async function buildNetworkNativeFeed(
   );
   const stopSerialization = timing.start("serialization");
   const authority = await readFeedAuthority();
+  const nextCursor =
+    canContinue &&
+    (consumed < ids.length ||
+      moreCandidates ||
+      (mode !== "latest" && level < maximumLevel))
+      ? `nf1.${generation}.${consumed}`
+      : null;
+  const published = observed.map(
+    (post) => new Date(post.createdAt).getTime() || 0
+  );
   reportFeedServing({
+    page: { head: !cursor, exhausted: !nextCursor, published },
     items: observed.length,
     matches: context.selected.interests.length
       ? observed.filter(
@@ -860,22 +871,13 @@ async function buildNetworkNativeFeed(
       : undefined,
     mode,
     nativePublishedAt: authority.nativePublishedAt,
-    newestAt: Math.max(
-      0,
-      ...observed.map((post) => new Date(post.createdAt).getTime() || 0)
-    ),
+    newestAt: Math.max(0, ...published),
     reason: observed.length ? undefined : "no_eligible_matches",
     source: "asm",
   });
   const response = Response.json(
     {
-      nextCursor:
-        canContinue &&
-        (consumed < ids.length ||
-          moreCandidates ||
-          (mode !== "latest" && level < maximumLevel))
-          ? `nf1.${generation}.${consumed}`
-          : null,
+      nextCursor,
       posts: observed,
     },
     { headers: { "cache-control": "private, no-store", vary: "Cookie" } }

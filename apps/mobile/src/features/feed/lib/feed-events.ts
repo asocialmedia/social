@@ -78,7 +78,9 @@ export function subscribeFeedEvents(
     const reachability = Network.addNetworkStateListener(watcher.event);
     void Network.getNetworkStateAsync()
       .then(watcher.initial)
-      .catch(() => {});
+      .catch(() => {
+        // The live listener still delivers later changes.
+      });
     const appState = AppState.addEventListener("change", sync);
     sync();
     connection = {

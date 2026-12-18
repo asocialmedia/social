@@ -22,6 +22,10 @@ const firstContent = meter.createHistogram("asm.feed.first_content", {
 const newestAge = meter.createHistogram("asm.feed.newest_served_age", {
   unit: "ms",
 });
+const servedAge = meter.createHistogram("asm.feed.served_post_age", {
+  unit: "ms",
+});
+const exhausted = meter.createCounter("asm.feed.exhausted_pages");
 const served = meter.createCounter("asm.feed.served");
 const matched = meter.createCounter("asm.feed.interest_matches");
 const inspected = meter.createCounter("asm.feed.interest_candidates");
@@ -81,6 +85,7 @@ export function reportFeedServing(input: {
   mode: string;
   items: number;
   newestAt: number;
+  page?: { head: boolean; exhausted: boolean; published: number[] };
   matches?: number;
   eligible?: number;
   withheld?: number;
@@ -97,6 +102,19 @@ export function reportFeedServing(input: {
   if (age !== null) {
     newestAge.record(age, attributes);
   }
+  const { page, ...summary } = input;
+  if (page) {
+    const dimensions = {
+      ...attributes,
+      position: page.head ? "head" : "continuation",
+    };
+    const now = Date.now();
+    for (const time of page.published) {
+      if (Number.isFinite(time) && time > 0)
+        {servedAge.record(Math.max(0, now - time), dimensions);}
+    }
+    if (page.exhausted) {exhausted.add(1, dimensions);}
+  }
   served.add(input.items, attributes);
   if (input.matches !== undefined) {
     matched.add(input.matches, attributes);
@@ -109,7 +127,7 @@ export function reportFeedServing(input: {
   lastReport.set(key, Date.now());
   logger.info(
     {
-      ...input,
+      ...summary,
       event: "feed.authority.served",
       newestAgeMs: age,
       policyVersion: feedAuthorityVersion,

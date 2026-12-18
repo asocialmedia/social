@@ -6,7 +6,9 @@ export function watchFeedConnectivity(onChange: (online: boolean) => void) {
   function apply(state: PollerNetworkState) {
     const next =
       state.isConnected !== false && state.isInternetReachable !== false;
-    if (next === online) {return;}
+    if (next === online) {
+      return;
+    }
     online = next;
     onChange(online);
   }
@@ -16,7 +18,9 @@ export function watchFeedConnectivity(onChange: (online: boolean) => void) {
       apply(state);
     },
     initial(state: PollerNetworkState) {
-      if (!observed) {apply(state);}
+      if (!observed) {
+        apply(state);
+      }
     },
   };
 }

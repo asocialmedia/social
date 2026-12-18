@@ -43,6 +43,7 @@ import {
   stabilizePickedImage,
 } from "@/features/profile/lib/profile-media";
 import { openExternalUrl } from "@/lib/interaction/open-url";
+import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -442,7 +443,7 @@ export function ConversationDetails({
         .rows.filter((row) => row.conversation.id !== conversation.id),
     });
     await purgeCachedConversation(conversation.id).catch(() => {
-      /* empty */
+      logWarn("messages.block_cache_purge_failed");
     });
     onClose();
     router.replace("/messages");
