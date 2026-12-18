@@ -18,20 +18,21 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 import { useAppTheme } from "@/theme";
 
-import { trendLink, trendsSchema } from "../lib/trends";
+import type { Trends } from "../lib/trends";
+import { mergeTrends, trendLink, trendsSchema } from "../lib/trends";
 
 function useTrends(part: "asm" | "bluesky", scope: string) {
-  return useProtocolResource(
+  return useProtocolResource<Trends>(
     `trends:${scope}:${part}`,
-    async (signal) => {
+    async (signal, force, previous) => {
       const response = await fetch(
-        `${getApiBaseUrl()}/api/recommendations/trending?part=${part}`,
+        `${getApiBaseUrl()}/api/recommendations/trending?part=${part}${force ? "&refresh=1" : ""}`,
         { headers: withAuthHeaders({}, await authClient.getCookie()), signal }
       );
       if (!response.ok) {
         throw new Error("Couldn’t load trends");
       }
-      return trendsSchema.parse(await response.json());
+      return mergeTrends(previous, trendsSchema.parse(await response.json()));
     },
     true,
     60_000

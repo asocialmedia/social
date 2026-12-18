@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 
-import { trendLink, trendsSchema } from "./trends";
+import { mergeTrends, trendLink, trendsSchema } from "./trends";
 
 test("trends route native tags, accounts and external searches without following arbitrary links", () => {
   const data = trendsSchema.parse({
@@ -36,4 +36,32 @@ test("Top Aura retains display names and avatar paths independently of topics", 
     unavailable: [],
   });
   expect(result.topAura).toEqual([user]);
+});
+
+test("partial trends retain only unavailable sources, prefer fresh rows and clear healthy empty results", () => {
+  const first = trendsSchema.parse({
+    items: [
+      { type: "hashtag", hashtag: "asm", count: 4 },
+      { type: "bluesky_topic", topic: "solar" },
+      { type: "bluesky_topic", topic: "space" },
+    ],
+    topAura: [{ type: "aura", username: "hero", aura: 42 }],
+    unavailable: [],
+  });
+  const next = trendsSchema.parse({
+    items: [
+      { type: "bluesky_topic", topic: "Solar", displayName: "Solar news" },
+    ],
+    topAura: [],
+    unavailable: ["bluesky", "aura"],
+  });
+  const result = mergeTrends(first, next);
+  expect(result.items.map((item) => trendLink(item).label)).toEqual([
+    "Solar news",
+    "space",
+  ]);
+  expect(result.topAura).toEqual(first.topAura);
+  expect(
+    mergeTrends(first, { items: [], topAura: [], unavailable: [] }).items
+  ).toEqual([]);
 });

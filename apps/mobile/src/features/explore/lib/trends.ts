@@ -65,3 +65,35 @@ export function trendLink(item: z.infer<typeof trend>) {
     }
   }
 }
+
+export type Trends = z.infer<typeof trendsSchema>;
+const sources = {
+  hashtag: "hashtags",
+  mention: "mentions",
+  bluesky_topic: "bluesky",
+  aura: "aura",
+};
+
+export function mergeTrends(
+  previous: Trends | undefined,
+  fresh: Trends
+): Trends {
+  if (!previous || !fresh.unavailable.length) {return fresh;}
+  const retained = previous.items.filter((item) =>
+    fresh.unavailable.includes(sources[item.type])
+  );
+  const seen = new Set<string>();
+  const items = [...fresh.items, ...retained].filter((item) => {
+    const id = `${item.type  }:${  trendLink(item).target.toLowerCase()}`;
+    if (seen.has(id)) {return false;}
+    seen.add(id);
+    return true;
+  });
+  return {
+    ...fresh,
+    items: items.slice(0, 30),
+    topAura: fresh.unavailable.includes("aura")
+      ? previous.topAura
+      : fresh.topAura,
+  };
+}
