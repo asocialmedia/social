@@ -1,9 +1,7 @@
 // The asocialmedia discussion on a Bluesky post: composer, eddie tree,
 // "Load more eddies", and the own-eddie delete flow. Native twin of web's
 // protocols/external-discussion.tsx, used by the external post page and the
-// gust eddies sheet. Data lives with the caller, because the page loads the
-// post and its comments in one request, while the sheet only needs comments.
-// Bluesky comments are flat, so Reply focuses the top composer.
+// gust eddies sheet. Readers can retry replies independently of the source.
 import type { ExternalPost } from "@asm/protocols/contracts";
 import type { ExternalComment } from "@asm/protocols/discovery";
 import { randomUUID } from "expo-crypto";
@@ -45,6 +43,7 @@ const noop = () => {
 export interface ExternalDiscussionProps {
   asm: ExternalPost["asm"] | undefined;
   comments: readonly ExternalComment[];
+  partial?: boolean;
   hasMore: boolean;
   // The page scrolls the composer into view before focusing it.
   inputRef?: RefObject<TextInputInstance | null>;
@@ -62,6 +61,7 @@ export interface ExternalDiscussionProps {
 export function ExternalDiscussion({
   asm,
   comments,
+  partial,
   hasMore,
   inputRef,
   loadingMore,
@@ -275,7 +275,24 @@ export function ExternalDiscussion({
           ) : null}
         </View>
       ) : null}
-      {status === "ready" && tree.length === 0 ? (
+      {status === "ready" && partial ? (
+        <View style={eddieThreadStyles.stateWrap}>
+          <Text
+            style={[eddieThreadStyles.stateText, { color: theme.dividerText }]}
+          >
+            Some replies couldn’t load.
+          </Text>
+          {onRetry ? (
+            <SettingsButton
+              label="Retry replies"
+              size="sm"
+              tone="gray"
+              onPress={onRetry}
+            />
+          ) : null}
+        </View>
+      ) : null}
+      {status === "ready" && !partial && tree.length === 0 ? (
         <View style={eddieThreadStyles.stateWrap}>
           <Image
             contentFit="contain"

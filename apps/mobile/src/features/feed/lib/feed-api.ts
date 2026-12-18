@@ -400,8 +400,8 @@ export async function fetchCommentsPage(
         // Ignore unparseable cursor
       }
     }
-    const { readExternal } = await import("./external-interactions");
-    const data = await readExternal(rawUri, parsedCursor);
+    const { readExternalDiscussion } = await import("./external-interactions");
+    const data = await readExternalDiscussion(rawUri, parsedCursor);
     const comments: FeedComment[] = (data.comments.items ?? []).map(
       (comment) => ({
         content: comment.content,

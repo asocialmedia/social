@@ -27,11 +27,11 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { cachedExternalPost } from "../lib/external-cache";
-import { mergeExternalComments } from "../lib/external-comments";
-import { readExternal } from "../lib/external-interactions";
+import { readExternalDetail } from "../lib/external-interactions";
 import { externalPostView } from "../lib/external-post-view";
 import type { FeedPost } from "../lib/feed-types";
 import { useBlueskyProfile } from "../state/use-bluesky-profile";
+import { useExternalDiscussion } from "../state/use-external-discussion";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { ExternalDiscussion } from "./external-discussion";
 import { ExternalRelatedFeed } from "./external-related-feed";
@@ -40,7 +40,10 @@ import { ShareSheet } from "./share-sheet";
 export function ExternalPostScreen() {
   const { uri: param } = useLocalSearchParams<{ uri: string }>();
   const uri = typeof param === "string" ? param : "";
-  return <ExternalPostContent key={uri} uri={uri} />;
+  const { user } = useSessionContext();
+  return (
+    <ExternalPostContent key={JSON.stringify([user?.id, uri])} uri={uri} />
+  );
 }
 
 function ExternalPostContent({ uri }: { uri: string }) {
@@ -51,20 +54,18 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const inputRef = useRef<TextInputInstance>(null);
   const loadMoreRelated = useRef<(() => void) | null>(null);
   const [showDiscussion, setShowDiscussion] = useState(true);
-  const [discussionLoaded, setDiscussionLoaded] = useState(false);
+  const discussion = useExternalDiscussion(uri);
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const [data, setData] = useState<Awaited<
-    ReturnType<typeof readExternal>
+    ReturnType<typeof readExternalDetail>
   > | null>(() => {
     const cached = cachedExternalPost(uri, user?.id ?? "guest");
-    return cached
-      ? { comments: { cursor: null, items: [] }, post: cached }
-      : null;
+    return cached ? { post: cached } : null;
   });
   const [error, setError] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
   const profile = useBlueskyProfile(
     data?.post?.author.id ?? externalUriActor(uri)
@@ -74,10 +75,10 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const next = await readExternal(uri, undefined, signal);
+        const next = await readExternalDetail(uri, signal);
         if (!signal?.aborted) {
           setData(next);
-          setDiscussionLoaded(true);
+
           setError(false);
         }
       } catch {
@@ -123,43 +124,11 @@ function ExternalPostContent({ uri }: { uri: string }) {
     })();
   }, [loadedPost, user?.id]);
 
-  const more = async () => {
-    if (!data?.comments.cursor || loadingMore) {
-      return;
-    }
-    setLoadingMore(true);
-    try {
-      const next = await readExternal(uri, data.comments.cursor);
-      setData((current) =>
-        current
-          ? {
-              ...current,
-              comments: {
-                cursor: next.comments.cursor,
-                items: mergeExternalComments(
-                  current.comments.items,
-                  next.comments.items
-                ),
-              },
-            }
-          : next
-      );
-    } catch {
-      setError(true);
-    }
-    setLoadingMore(false);
-  };
-
-  let discussionStatus: "ready" | "loading" | "error" = "ready";
-  if (!discussionLoaded) {
-    discussionStatus = error ? "error" : "loading";
-  }
-
   const openDiscussion = () => {
     setShowDiscussion((current) => !current);
   };
 
-  if (!data && !error) {
+  if (!data && !error && discussion.status === "loading") {
     return (
       <View style={{ backgroundColor: theme.containerBg, flex: 1 }}>
         <PostDetailSkeleton />
@@ -209,7 +178,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
             className="p-4"
           >
             <Text style={{ color: theme.dividerText }}>
-              Couldn't load discussion. Try again.
+              Couldn't load the original post. Try again.
             </Text>
           </Pressable>
         ) : null}
@@ -227,23 +196,24 @@ function ExternalPostContent({ uri }: { uri: string }) {
             Source post unavailable. asocialmedia discussion is preserved.
           </Text>
         ) : null}
-        {data && showDiscussion ? (
+        {showDiscussion ? (
           <View>
             <ExternalDiscussion
-              asm={data.post?.asm}
-              comments={data.comments.items}
-              hasMore={Boolean(data.comments.cursor)}
+              asm={data?.post?.asm}
+              comments={discussion.comments}
+              partial={discussion.partial}
+              hasMore={discussion.hasMore}
               inputRef={inputRef}
-              loadingMore={loadingMore}
-              onChanged={() => load()}
+              loadingMore={discussion.loadingMore}
+              onChanged={async () => {
+                await Promise.all([load(), discussion.reload()]);
+              }}
               onLoadMore={() => {
-                void more();
+                void discussion.loadMore();
               }}
               onReply={() => inputRef.current?.focus()}
-              status={discussionStatus}
-              onRetry={() => {
-                void load();
-              }}
+              status={discussion.status}
+              onRetry={() => discussion.retry()}
               uri={uri}
             />
           </View>

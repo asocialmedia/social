@@ -318,6 +318,7 @@ test("guest discussions never read source presence and map the provider reply tr
   const comments = await detail("comments");
   expect(comments.status).toBe(200);
   expect(await comments.json()).toEqual({
+    partial: true,
     comments: { cursor: null, items: [] },
   });
   expect(lookup).not.toHaveBeenCalled();

@@ -6,7 +6,7 @@ import type { ExternalComment } from "@asm/protocols/discovery";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { mergeExternalComments } from "../lib/external-comments";
-import { readExternal } from "../lib/external-interactions";
+import { readExternalDiscussion } from "../lib/external-interactions";
 
 type Cursor = { createdAt: string; id: string } | null;
 
@@ -16,6 +16,7 @@ export function useExternalDiscussion(uri: string) {
   const [status, setStatus] = useState<"error" | "loading" | "ready">(
     "loading"
   );
+  const [partial, setPartial] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const generation = useRef(0);
 
@@ -24,16 +25,17 @@ export function useExternalDiscussion(uri: string) {
       generation.current += 1;
       const { current } = generation;
       try {
-        const page = await readExternal(uri, undefined, signal);
+        const page = await readExternalDiscussion(uri, undefined, signal);
         if (signal?.aborted || current !== generation.current) {
           return;
         }
+        setPartial(Boolean(page.partial));
         setComments(page.comments.items);
         setCursor(page.comments.cursor ?? null);
         setStatus("ready");
       } catch {
         if (!signal?.aborted && current === generation.current) {
-          setStatus((previous) => (previous === "ready" ? previous : "error"));
+          setStatus("error");
         }
       }
     },
@@ -57,7 +59,7 @@ export function useExternalDiscussion(uri: string) {
     setLoadingMore(true);
     const { current } = generation;
     try {
-      const page = await readExternal(uri, cursor);
+      const page = await readExternalDiscussion(uri, cursor);
       if (current === generation.current) {
         setComments((existing) =>
           mergeExternalComments(existing, page.comments.items)
@@ -76,6 +78,7 @@ export function useExternalDiscussion(uri: string) {
   };
 
   return {
+    partial,
     comments,
     hasMore: cursor !== null,
     loadMore,
