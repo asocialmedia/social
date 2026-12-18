@@ -1,10 +1,8 @@
-import { and, rawQuery } from "@asm/db";
+import { and } from "@asm/db";
 import type { PrismaTransaction } from "@asm/db";
 
-import lockPost from "./lockPost.sql" with { type: "text" };
-
 export async function lockPostModeration(tx: PrismaTransaction, id: string) {
-  await rawQuery<{ id: string }>(lockPost, [id], { id: "pg/text@1" }, tx);
+  await tx.orm.public.Posts.select("id").where({ id }).forUpdate().first();
 }
 export async function hasCaseRemoval(tx: PrismaTransaction, id: string) {
   return Boolean(

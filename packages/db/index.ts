@@ -265,3 +265,5 @@ export {
   NATIVE_CLASSIFICATION_SECONDS,
   recordPromotionObservations,
 } from "./src/promotion-policy";
+
+export { expireSafetyEvidence } from "./src/safety";

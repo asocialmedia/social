@@ -5,7 +5,6 @@ import "reflect-metadata";
 import type { Worker } from "bullmq";
 
 import { loadRootEnv } from "./env";
-import expireSafetyEvidence from "./expireSafetyEvidence.sql" with { type: "text" };
 import {
   checkWorkerHealth,
   clearWorkerHealth,
@@ -93,7 +92,7 @@ if (import.meta.main) {
     listRunnableMessageSearchBackfills,
     listRunnableMessageUnreadCounters,
     listRunnableMessageSearchOutbox,
-    rawExecute: executeMaintenance,
+    expireSafetyEvidence,
     sweepAccountDeletions,
     registerMaintenanceSchedulers,
     createBullConnection,
@@ -484,7 +483,7 @@ if (import.meta.main) {
                 return processExpiredUsernameAliases(logger);
               }
               case "account-deletions": {
-                await executeMaintenance(expireSafetyEvidence);
+                await expireSafetyEvidence();
                 return sweepAccountDeletions();
               }
               case "inactive-users": {

@@ -1,5 +1,7 @@
 import { SafetyFailureError } from "./safety-error";
 
+export const SAFETY_EVIDENCE_LIFETIME = 30 * 86_400_000;
+
 export const reasons: Record<string, string[]> = {
   Spam: [
     "Advertising and unsolicited promotion",

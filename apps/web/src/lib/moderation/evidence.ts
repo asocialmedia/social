@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
+import { SAFETY_EVIDENCE_LIFETIME } from "@asm/messages";
+
 function evidenceKey() {
   const value = process.env.SAFETY_EVIDENCE_KEY;
   return value && /^[a-f0-9]{64}$/iu.test(value)
@@ -27,7 +29,11 @@ export function sealEvidence(caseId: string, body: string) {
 }
 export function readEvidence(caseId: string, sealed: string, createdAt: Date) {
   const key = evidenceKey();
-  if (!key || !sealed || Date.now() - createdAt.getTime() >= 30 * 86_400_000) {
+  if (
+    !key ||
+    !sealed ||
+    Date.now() - createdAt.getTime() >= SAFETY_EVIDENCE_LIFETIME
+  ) {
     return null;
   }
   try {

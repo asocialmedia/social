@@ -4,6 +4,7 @@ import {
   or,
   prisma,
   rawQuery,
+  visibleToUser,
   communityVisibilityWhere,
   getCommunityChatMessageRoomAccess,
   fromPrismaDateTime,
@@ -29,7 +30,6 @@ import {
 } from "@/lib/notifications/deferred-events";
 
 import lockReporter from "./lockReporter.sql" with { type: "text" };
-import reportedMessage from "./reportedMessage.sql" with { type: "text" };
 
 const db = prisma.orm.public;
 const id = z
@@ -182,12 +182,25 @@ async function resolveTarget(
       break;
     }
     case "message": {
-      const { rows } = await rawQuery<{ sender: string }>(
-        reportedMessage,
-        [key, viewer],
-        { sender: "pg/text@1" }
-      );
-      subject = rows[0]?.sender;
+      const message = await db.Messages.select("senderId")
+        .where((m) =>
+          and(
+            m.id.eq(key),
+            m.deletedAt.isNull(),
+            visibleToUser(viewer)(m),
+            m.conversation.some((conversation) =>
+              conversation.messageConversationMembers.some((member) =>
+                and(
+                  member.userId.eq(viewer),
+                  member.leftAt.isNull(),
+                  member.createdAt.lte(m.createdAt)
+                )
+              )
+            )
+          )
+        )
+        .first();
+      subject = message?.senderId;
       break;
     }
     case "did": {

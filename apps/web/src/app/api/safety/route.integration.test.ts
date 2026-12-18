@@ -1,6 +1,6 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { beforeAll, afterAll, expect, mock, test } from "bun:test";
 
-import { prisma, closePrisma, redis } from "@asm/db";
+import { expireSafetyEvidence, prisma, closePrisma, redis } from "@asm/db";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Use isolated integration services");
@@ -36,7 +36,7 @@ afterAll(async () => {
   redis.disconnect();
   await closePrisma();
 });
-test("reports deduplicate, protect reporter identity, serialize decisions and require independent appeals", async () => {
+beforeAll(async () => {
   await Promise.all(
     [reporter, subject, reviewer, second].map((id, i) =>
       db.Users.create({
@@ -47,6 +47,8 @@ test("reports deduplicate, protect reporter identity, serialize decisions and re
       })
     )
   );
+});
+test("reports deduplicate, protect reporter identity, serialize decisions and require independent appeals", async () => {
   const body = {
     kind: "account",
     id: subject,
@@ -54,6 +56,7 @@ test("reports deduplicate, protect reporter identity, serialize decisions and re
     detail: "Bot activity",
     explanation: "private context",
   };
+  actor = null;
   expect(await status(send(body))).toBe(401);
   actor = reporter;
   expect(await status(send({ ...body, detail: "invalid" }))).toBe(400);
@@ -113,4 +116,76 @@ test("reports deduplicate, protect reporter identity, serialize decisions and re
         row.issuerId !== reporter && row._type === "MODERATION" && !row.postId
     )
   ).toBe(true);
+});
+
+test("message evidence needs membership and consent, is sealed and expires independently of the case", async () => {
+  const conversationId = crypto.randomUUID();
+  const original = process.env.SAFETY_EVIDENCE_KEY;
+  process.env.SAFETY_EVIDENCE_KEY = crypto
+    .randomUUID()
+    .replaceAll("-", "")
+    .repeat(2);
+  try {
+    await db.MessageConversations.create({ id: conversationId });
+    await db.MessageConversationMembers.createAll(
+      [reporter, subject].map((userId) => ({ userId, conversationId }))
+    );
+    const message = await db.Messages.select("id").create({
+      conversationId,
+      senderId: subject,
+      creationSequence: 1,
+      ciphertext: "encrypted fixture",
+      iv: "iv",
+    });
+    const body = {
+      kind: "message",
+      id: message.id,
+      category: "Spam",
+      detail: "Bot activity",
+      explanation: "",
+      evidence: { consent: true, text: "selected local fixture" },
+    };
+    actor = second;
+    expect(await status(send(body))).toBe(404);
+    actor = reporter;
+    expect(
+      await status(
+        send({ ...body, evidence: { ...body.evidence, consent: false } })
+      )
+    ).toBe(400);
+    const result = await send(body);
+    expect(result.status).toBe(201);
+    const { id } = await result.json();
+    const read = () => send({ readEvidence: id });
+    expect(await status(read())).toBe(403);
+    const initial = await db.SafetyEvents.where({
+      caseId: id,
+      version: 0,
+    }).first();
+    expect(initial?.reason).toBeTruthy();
+    expect(initial?.reason).not.toContain(body.evidence.text);
+    actor = reviewer;
+    expect(await status(read())).toBe(404);
+    expect(
+      await status(send({ action: "claim", version: 0, reason: "", id }))
+    ).toBe(200);
+    const response = await read();
+    expect(await response.json()).toMatchObject({
+      evidence: body.evidence.text,
+    });
+    await expireSafetyEvidence(new Date(Date.now() + 31 * 86_400_000));
+    const expired = await db.SafetyEvents.where({
+      caseId: id,
+      version: 0,
+    }).first();
+    expect(expired?.reason).toBe("");
+    const empty = await read();
+    expect(await empty.json()).toEqual({});
+  } finally {
+    if (original === undefined) {delete process.env.SAFETY_EVIDENCE_KEY;}
+    else {process.env.SAFETY_EVIDENCE_KEY = original;}
+    await db.MessageConversations.where({
+      id: conversationId,
+    }).deleteAndCount();
+  }
 });
