@@ -37,7 +37,8 @@ export function IconButton3D({
       accessibilityState={{ disabled }}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      hitSlop={6}
+      hitSlop={Math.max(0, (48 - size) / 2)}
+      style={disabled ? styles.disabled : undefined}
       onPress={() => {
         haptic();
         onPress();
@@ -66,7 +67,7 @@ export function IconButton3D({
             />
           ) : null}
           <Icon
-            color={pressed ? pressedTone.color : resting.color}
+            color={pressed || danger ? pressedTone.color : resting.color}
             size={iconSize}
           />
         </View>
@@ -81,6 +82,7 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
     justifyContent: "center",
   },
+  disabled: { opacity: 0.5 },
   pressed: {
     transform: [{ translateY: 1 }],
   },

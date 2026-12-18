@@ -1,14 +1,7 @@
-// The skin-tone control in the full emoji picker.
-//
-// Ported from apps/web/src/components/messages/emoji-skin-tone-picker.tsx: a
-// `chip-3d` trigger showing the current tone, opening a popover with all six
-// tones in a grid. The tone is not persisted, matching web, which starts each
-// picker at Default.
 import { REACTION_SKIN_TONES } from "@asm/messages";
 import { Check, ChevronDown } from "lucide-react-native";
 import { useRef, useState } from "react";
 import {
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -17,6 +10,13 @@ import {
 } from "react-native";
 import type { ViewInstance } from "react-native";
 
+// The skin-tone control in the full emoji picker.
+//
+// Ported from apps/web/src/components/messages/emoji-skin-tone-picker.tsx: a
+// `chip-3d` trigger showing the current tone, opening a popover with all six
+// tones in a grid. The tone is not persisted, matching web, which starts each
+// picker at Default.
+import { MotionModal } from "@/components/surface/motion-modal";
 import { chip3d, panel3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
 
@@ -79,7 +79,7 @@ export function EmojiSkinTonePicker({
           <ChevronDown color={theme.dividerText} size={12} />
         </View>
       </Pressable>
-      <Modal
+      <MotionModal
         animationType="fade"
         onRequestClose={() => setAnchor(null)}
         statusBarTranslucent
@@ -152,7 +152,7 @@ export function EmojiSkinTonePicker({
             </View>
           </View>
         ) : null}
-      </Modal>
+      </MotionModal>
     </>
   );
 }

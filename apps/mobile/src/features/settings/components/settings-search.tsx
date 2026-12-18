@@ -210,7 +210,7 @@ const styles = StyleSheet.create({
   },
   tabTagText: {
     fontFamily: "SofiaProBold",
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "normal",
   },
 });

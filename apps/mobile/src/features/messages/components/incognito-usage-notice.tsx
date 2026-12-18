@@ -30,19 +30,36 @@ export function NativeIncognitoUsageNotice({
     >
       <Shield size={10} color={theme.dividerText} />
       <Text
-        style={{ color: theme.dividerText, fontSize: 11, textAlign: "center" }}
+        style={{
+          fontFamily: "SofiaProReg",
+          color: theme.dividerText,
+          fontSize: 12,
+          textAlign: "center",
+        }}
       >
         {session.startedByName}{" "}
         {session.endedAt ? "used incognito" : "started incognito"}
       </Text>
-      <Text style={{ color: theme.dividerText, fontSize: 10, opacity: 0.85 }}>
+      <Text
+        style={{
+          fontFamily: "SofiaProReg",
+          color: theme.dividerText,
+          fontSize: 12,
+        }}
+      >
         {new Date(session.startedAt).toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
         })}
       </Text>
       {duration ? (
-        <Text style={{ color: theme.dividerText, fontSize: 10, opacity: 0.85 }}>
+        <Text
+          style={{
+            fontFamily: "SofiaProReg",
+            color: theme.dividerText,
+            fontSize: 12,
+          }}
+        >
           · {duration}
         </Text>
       ) : null}

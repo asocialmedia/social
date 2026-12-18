@@ -21,6 +21,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 
 import zephImage from "@/assets/images/zeph.png";
 import { toast } from "@/components/feedback/toast";
@@ -59,7 +60,11 @@ async function copyToClipboard(text: string): Promise<boolean> {
 function SpinningRing() {
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
   const [turn] = useState(() => new Animated.Value(0));
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
+    if (reduceMotion) {
+      return;
+    }
     const loop = Animated.loop(
       Animated.timing(turn, {
         duration: 800,
@@ -70,7 +75,7 @@ function SpinningRing() {
     );
     loop.start();
     return () => loop.stop();
-  }, [turn]);
+  }, [reduceMotion, turn]);
   return (
     <Animated.View
       style={[

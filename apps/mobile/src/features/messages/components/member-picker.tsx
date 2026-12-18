@@ -311,7 +311,7 @@ const styles = StyleSheet.create({
   },
   section: {
     fontFamily: "SofiaProMed",
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "600",
     letterSpacing: 1,
     paddingHorizontal: 8,

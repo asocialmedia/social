@@ -1,3 +1,10 @@
+import * as Application from "expo-application";
+import Constants from "expo-constants";
+import * as Linking from "expo-linking";
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+
+import { toast } from "@/components/feedback/toast";
 // Support-floor gate. Runs ONCE on launch, event-driven, no polling: asks the
 // server whether the build it is running is still served, and blocks the app
 // when the answer is no.
@@ -20,13 +27,7 @@
 //  - the modal has no dismiss - a build the server no longer serves must not be
 //    usable - but "Update" is the only action, and it opens a browser rather than
 //    installing anything.
-import * as Application from "expo-application";
-import Constants from "expo-constants";
-import * as Linking from "expo-linking";
-import { useCallback, useEffect, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-
-import { toast } from "@/components/feedback/toast";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { AuthPrimaryButton } from "@/features/auth/components/auth-primary-button";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -150,7 +151,7 @@ export function SupportGate() {
     ? parseVersion(state.currentVersion)
     : null;
   return (
-    <Modal animationType="fade" transparent visible>
+    <MotionModal animationType="fade" transparent visible>
       <View
         style={[styles.overlay, { backgroundColor: "rgba(0, 0, 0, 0.72)" }]}
       >
@@ -212,7 +213,7 @@ export function SupportGate() {
           </Pressable>
         </View>
       </View>
-    </Modal>
+    </MotionModal>
   );
 }
 

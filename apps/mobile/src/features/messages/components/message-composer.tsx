@@ -34,7 +34,6 @@ import type { TextInputInstance } from "react-native";
 import {
   Image,
   Keyboard,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -47,6 +46,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
@@ -915,7 +915,7 @@ export const MessageComposer = memo(
             )}
           </Pressable>
         </View>
-        <Modal
+        <MotionModal
           animationType="slide"
           onRequestClose={() => setAttachmentMenuOpen(false)}
           transparent
@@ -979,7 +979,7 @@ export const MessageComposer = memo(
               </Pressable>
             </Pressable>
           </Pressable>
-        </Modal>
+        </MotionModal>
       </View>
     );
   }

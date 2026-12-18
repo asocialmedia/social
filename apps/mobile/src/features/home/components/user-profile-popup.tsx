@@ -1,18 +1,3 @@
-// 1:1 native port of web UserProfilePopover in compact mode
-// (components/home/sidebars/left/user-profile-popover.tsx), which is what the
-// web mobile top bar renders. Same sections in the same order: banner,
-// avatar + joined date, name + badge + handle, bio, socials, the 4-stat
-// panel, the actions row, and the bookmarks row.
-//
-// Presentation is the one deliberate difference: the web anchors a popover
-// under the avatar; on native the card floats top-left under the header
-// inside a transparent modal (outside taps and Android back dismiss it).
-//
-// Profile and bookmark totals load when the popup opens, through the API base
-// (getApiBaseUrl: dev server in dev, prod in release) with the stored session
-// cookie (authClient.getCookie), mirroring web's /api/users/[id] query.
-// Responses ride the popup cache (profile-cache.ts, web's 5-minute
-// staleTime), so reopening is instant and background refreshes keep it fresh.
 import { FontAwesome6 } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -31,20 +16,29 @@ import {
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import {
-  Dimensions,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Dimensions, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+// 1:1 native port of web UserProfilePopover in compact mode
+// (components/home/sidebars/left/user-profile-popover.tsx), which is what the
+// web mobile top bar renders. Same sections in the same order: banner,
+// avatar + joined date, name + badge + handle, bio, socials, the 4-stat
+// panel, the actions row, and the bookmarks row.
+//
+// Presentation is the one deliberate difference: the web anchors a popover
+// under the avatar; on native the card floats top-left under the header
+// inside a transparent modal (outside taps and Android back dismiss it).
+//
+// Profile and bookmark totals load when the popup opens, through the API base
+// (getApiBaseUrl: dev server in dev, prod in release) with the stored session
+// cookie (authClient.getCookie), mirroring web's /api/users/[id] query.
+// Responses ride the popup cache (profile-cache.ts, web's 5-minute
+// staleTime), so reopening is instant and background refreshes keep it fresh.
+import { MotionModal } from "@/components/surface/motion-modal";
 import {
   ORANGE_GRADIENT,
   ORANGE_PRESSED_GRADIENT,
@@ -254,7 +248,7 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
   const joined = profile ? formatJoinedDate(profile.createdAt) : "";
 
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       onDismiss={() => {
         if (!userId) {
@@ -609,7 +603,7 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
         onLogout={confirmLogout}
         open={logoutOpen}
       />
-    </Modal>
+    </MotionModal>
   );
 }
 
@@ -772,7 +766,7 @@ const styles = StyleSheet.create({
   countText: {
     color: "#ffffff",
     fontFamily: "SofiaProMed",
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "normal",
   },
   errorBox: {
@@ -860,7 +854,7 @@ const styles = StyleSheet.create({
   },
   statLabel: {
     fontFamily: "SofiaProReg",
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "normal",
     letterSpacing: 0.5,
     textTransform: "uppercase",

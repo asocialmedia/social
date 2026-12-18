@@ -14,16 +14,10 @@ import { AtSign, KeyRound, Mail, Trash2 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { ScrollViewInstance } from "react-native";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { OtpInput } from "@/features/auth/components/otp-input";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { linkProvider } from "@/features/auth/lib/link-provider";
@@ -861,7 +855,7 @@ export function AccountTab({
       <SectionAnchor id="settings-delete-account" tab="account">
         <DeleteAccount username={facts.username} />
       </SectionAnchor>
-      <Modal
+      <MotionModal
         animationType="fade"
         onRequestClose={() => setProviderToConfirm(null)}
         transparent
@@ -953,7 +947,7 @@ export function AccountTab({
             </View>
           </Pressable>
         </Pressable>
-      </Modal>
+      </MotionModal>
       <SettingsFooterArt tab="account" />
     </ScrollView>
   );

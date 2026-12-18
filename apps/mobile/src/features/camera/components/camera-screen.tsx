@@ -26,6 +26,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Circle, Svg } from "react-native-svg";
 
@@ -109,11 +110,12 @@ export function CameraScreen() {
   const mounted = useRef(true);
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; driven by the effect below
   const [ringSpin] = useState(() => new Animated.Value(0));
+  const reducedMotion = useReducedMotion();
   // The recording ring loops for as long as recording is true. Animated.loop
   // on the native driver keeps the spin off the JS thread, and stopping
   // resets the value so the next recording starts from the top.
   useEffect(() => {
-    if (!recording) {
+    if (!recording || reducedMotion) {
       ringSpin.stopAnimation();
       ringSpin.setValue(0);
       return;
@@ -128,7 +130,7 @@ export function CameraScreen() {
     );
     loop.start();
     return () => loop.stop();
-  }, [recording, ringSpin]);
+  }, [recording, reducedMotion, ringSpin]);
 
   useFocusEffect(
     useCallback(() => {

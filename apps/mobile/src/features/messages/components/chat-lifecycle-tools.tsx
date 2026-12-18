@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  Switch,
   Text,
   TextInput,
   View,
@@ -20,6 +19,7 @@ import {
   nativeChatRequest,
 } from "@/features/messages/lib/lifecycle-client";
 import type { MessageConversationData } from "@/features/messages/lib/types";
+import { SettingsSwitch } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
 import { useNativeChatLifecycle } from "./chat-lifecycle-state";
@@ -482,7 +482,7 @@ export function NativeChatLifecycleTools({
                     <Text style={{ color: theme.inputText }}>
                       Include uploaded media
                     </Text>
-                    <Switch
+                    <SettingsSwitch
                       accessibilityLabel="Include uploaded media"
                       value={includeMedia}
                       onValueChange={setIncludeMedia}
