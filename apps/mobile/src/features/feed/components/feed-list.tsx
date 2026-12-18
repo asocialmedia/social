@@ -344,28 +344,26 @@ export const FeedList = memo(
     const externalPosts = useMemo(
       () =>
         filterExternalRecommendations(
-          external.pages
-            .flatMap((page) => page.items)
-            .filter(
-              (post) =>
-                network.ready &&
-                (variant === "following"
-                  ? externalNetworkPostAllowed(
-                      post,
-                      network.settings.preferences,
-                      network.settings.topicScope
-                    )
-                  : externalNetworkPostRecommended(
-                      post,
-                      network.settings.preferences,
-                      undefined,
-                      network.settings.topicScope
-                    ))
-            ),
+          external.posts.filter(
+            (post) =>
+              network.ready &&
+              (variant === "following"
+                ? externalNetworkPostAllowed(
+                    post,
+                    network.settings.preferences,
+                    network.settings.topicScope
+                  )
+                : externalNetworkPostRecommended(
+                    post,
+                    network.settings.preferences,
+                    undefined,
+                    network.settings.topicScope
+                  ))
+          ),
           excluded
         ),
       [
-        external.pages,
+        external.posts,
         excluded,
         network.ready,
         network.settings.preferences,
@@ -1149,18 +1147,34 @@ export const FeedList = memo(
     // Only defer an old, partial first paint. Never hide an established
     // timeline during foreground refresh, pagination or a network failure.
     const [admittedScope, setAdmittedScope] = useState<string | null>(null);
-    // oxlint-disable-next-line react/hook-use-state -- compare initial content to the time this list opened
-    const [openedAt] = useState(() => Date.now());
+    const [opening, setOpening] = useState(() => ({
+      scope: rowScope,
+      at: Date.now(),
+    }));
+    useEffect(() => {
+      if (opening.scope === rowScope) {
+        return;
+      }
+      const timer = setTimeout(() => {
+        setOpening({ scope: rowScope, at: Date.now() });
+        setAdmittedScope(null);
+      }, 0);
+      return () => clearTimeout(timer);
+    }, [opening.scope, rowScope]);
     const awaitingHead =
       chronologicalHead &&
       admittedScope !== rowScope &&
-      (externalPending ||
-        nativePending ||
-        (externalPosts.length === 0 && Boolean(external.sourceStatus))) &&
-      staleLatestHead(rows, openedAt);
+      (externalPending || nativePending) &&
+      (opening.scope !== rowScope || staleLatestHead(rows, opening.at));
     const hasRows = rows.length > 0;
     useEffect(() => {
-      if (!mixedLatest || !isActive || !hasRows || admittedScope === rowScope) {
+      if (
+        opening.scope !== rowScope ||
+        !mixedLatest ||
+        !isActive ||
+        !hasRows ||
+        admittedScope === rowScope
+      ) {
         return;
       }
       const timer = setTimeout(
@@ -1168,7 +1182,15 @@ export const FeedList = memo(
         awaitingHead ? 4500 : 0
       );
       return () => clearTimeout(timer);
-    }, [mixedLatest, isActive, hasRows, admittedScope, rowScope, awaitingHead]);
+    }, [
+      opening.scope,
+      mixedLatest,
+      isActive,
+      hasRows,
+      admittedScope,
+      rowScope,
+      awaitingHead,
+    ]);
     const preferencesFailed = !network.ready && Boolean(network.error);
     const availability = preferencesFailed
       ? "error"
@@ -1312,8 +1334,32 @@ export const FeedList = memo(
       !sourceFailed &&
       !sourceDeferred &&
       rows.length > 0;
-    // Web's manual continuation: offered only after a source failed, when
-    // nothing is in flight. Healthy paging stays automatic.
+    // Keep retry separate from paging a healthy network during a partial outage.
+    const fetchExternal = external.fetchNext;
+    const continueAvailable = useCallback(() => {
+      if (source !== "bluesky" && !nativeFailed && hasMore) {
+        fetchNext();
+      } else if (
+        source !== "asm" &&
+        !externalFailed &&
+        external.hasMore &&
+        !sourceDeferred
+      ) {
+        void fetchExternal();
+      } else {
+        retryFailedSources();
+      }
+    }, [
+      source,
+      nativeFailed,
+      hasMore,
+      fetchNext,
+      externalFailed,
+      external.hasMore,
+      sourceDeferred,
+      fetchExternal,
+      retryFailedSources,
+    ]);
     const manualContinuation =
       combinedHasMore && sourceFailed && !sourceFetching && !showLoader;
     // The Following tab surfaces each source's failure inline above the
@@ -1388,13 +1434,13 @@ export const FeedList = memo(
             />
             {archiveButton}
             {manualContinuation ? (
-              <LoadMoreButton onPress={retryFailedSources} />
+              <LoadMoreButton onPress={continueAvailable} />
             ) : null}
           </View>
         );
       }
       if (manualContinuation) {
-        return <LoadMoreButton onPress={retryFailedSources} />;
+        return <LoadMoreButton onPress={continueAvailable} />;
       }
       if (sparseTail && source !== "bluesky") {
         return <LoadMoreButton onPress={fetchNext} />;
@@ -1434,6 +1480,7 @@ export const FeedList = memo(
       fetchNext,
       sparseTail,
       manualContinuation,
+      continueAvailable,
       retryFailedSources,
       showLoader,
       source,

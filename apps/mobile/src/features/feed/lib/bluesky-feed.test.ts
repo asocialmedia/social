@@ -625,3 +625,47 @@ test("a paid guide on a Bluesky-only page cannot strand the reader before the ne
   expect(store.snapshot().pages[0]?.cursor).toBe("after");
   store.dispose();
 });
+
+test("a recovered cursor overlapping the new-post pill admits each ID once", async () => {
+  const fresh = external("overlap");
+  const responses = [
+    page,
+    { ...page, items: [fresh, fresh] },
+    { ...page, items: [fresh], cursor: null },
+  ];
+  const store = createBlueskyFeed("https://asm.test", "latest", () =>
+    Promise.resolve(Response.json(responses.shift()))
+  );
+  await store.refresh();
+  await store.probe();
+  expect(store.snapshot().newItems).toEqual([fresh]);
+  await store.fetchNext();
+  expect(store.snapshot().newItems).toEqual([]);
+  store.acceptNew();
+  expect(store.snapshot().pages.flatMap((entry) => entry.items)).toEqual([
+    ...page.items,
+    fresh,
+  ]);
+  store.dispose();
+});
+
+test("a stalled background read respects the mixed deadline and keeps the cursor", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const fetchPage = mock()
+    .mockResolvedValueOnce(Response.json(page))
+    .mockReturnValueOnce(pending.promise);
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "latest",
+    fetchPage,
+    false,
+    { timeoutMs: 30 }
+  );
+  await store.refresh();
+  await store.probe();
+  expect(store.snapshot().pages).toEqual([page]);
+  await store.probe();
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  store.dispose();
+  pending.resolve(Response.json(page));
+}, 2000);

@@ -148,8 +148,14 @@ export function createBlueskyFeed(
         headLoadedAt = Date.now();
         headRetryAt = 0;
       }
+      // A recovered cursor may overlap the pending head. Accepting the pill
+      // must never insert those IDs a second time.
+      const admitted = new Set(page.items.map((item) => item.id));
       update({
-        newItems: replace ? [] : state.newItems,
+        newItems:
+          replace || expired
+            ? []
+            : state.newItems.filter((item) => !admitted.has(item.id)),
         pages: replace || expired ? [page] : [...state.pages, page],
         sourceStatus: page.sourceStatus,
         status: "success",
@@ -200,6 +206,12 @@ export function createBlueskyFeed(
     const recoverContinuation = Boolean(tail?.sourceStatus && !tail.cursor);
     const current = new AbortController();
     headController = current;
+    const timer = setTimeout(() => {
+      if (headController === current) {
+        headRetryAt = Date.now() + 30_000;
+        current.abort();
+      }
+    }, timeoutMs);
     try {
       const page = await readDiscoveryPage({
         ...readContext,
@@ -271,6 +283,7 @@ export function createBlueskyFeed(
         headRetryAt = canRetryRead(error) ? nextReadRetryAt(error) : Infinity;
       }
     } finally {
+      clearTimeout(timer);
       if (headController === current) {
         headController = null;
       }
