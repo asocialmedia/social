@@ -1,0 +1,609 @@
+import { SafetyFailureError } from "./safety-error";
+
+export const reasons: Record<string, string[]> = {
+  Spam: [
+    "Advertising and unsolicited promotion",
+    "Bot activity",
+    "Platform manipulation",
+    "Other spam",
+  ],
+  "Scams and fraud": [
+    "Malicious links and phishing",
+    "Financial fraud",
+    "Impersonation",
+  ],
+  "Harassment and bullying": [
+    "Targeted abuse",
+    "Unwanted contact",
+    "Hate speech",
+  ],
+  "Threats and violence": [
+    "Threats or incitement",
+    "Graphic violence",
+    "Dangerous or illegal activity",
+  ],
+  "Sexual content": [
+    "Non-consensual intimate content",
+    "Unwanted sexual content",
+  ],
+  "Child safety": ["Exploitation or grooming", "Other child safety concerns"],
+  "Self-harm and suicide": ["Immediate concern", "Promotion of self-harm"],
+  Privacy: ["Doxxing", "Other privacy violations"],
+  "Copyright and intellectual property": ["Copyright", "Trademark"],
+  "Misleading information": ["Deceptive media", "False claims"],
+  "Community rules": ["Rule violation"],
+  Other: ["Other concern"],
+};
+export function reportReasons(kind: string) {
+  return Object.keys(reasons).filter(
+    (key) =>
+      key !== "Community rules" ||
+      kind === "community" ||
+      kind === "communityPost" ||
+      kind === "chat"
+  );
+}
+export function validReason(kind: string, category: string, detail: string) {
+  return (
+    reportReasons(kind).includes(category) &&
+    reasons[category]?.includes(detail)
+  );
+}
+export interface SafetyRow {
+  id: string;
+  version: number;
+  status: string;
+  category: string;
+  target: string;
+  createdAt: string;
+  detail?: string;
+  explanation?: string;
+  decision?: string | null;
+  assignedTo?: string | null;
+  appeal?: string;
+}
+export function caseActions(row: SafetyRow, view: string) {
+  if (view === "account") {
+    if (row.status === "warned" || row.status === "removed") {
+      return ["appeal"];
+    }
+    return row.status === "appealed" ? ["withdraw"] : [];
+  }
+  if (view !== "queue") {
+    return [];
+  }
+  switch (row.status) {
+    case "pending":
+    case "escalated": {
+      return ["claim"];
+    }
+    case "reviewing": {
+      const choices = ["release", "escalate", "dismiss"];
+      if (!row.target.startsWith("at://") && !row.target.startsWith("did:"))
+        {choices.push("warn");}
+      if (/^(?:post|gust|communityPost):/u.test(row.target))
+        {choices.push("remove");}
+      return choices;
+    }
+    case "appealed": {
+      return ["accept", "reject"];
+    }
+    default: {
+      return [];
+    }
+  }
+}
+
+export interface SafetyTarget {
+  id: string;
+  kind: string;
+  label: string;
+  evidence?: string;
+  authorId?: string;
+}
+interface BlockedProfile {
+  username: string;
+  id: string;
+  displayName: string;
+  blockedAt: string;
+  avatarUrl?: string | null;
+}
+interface Result {
+  blockedUsers?: BlockedProfile[];
+  version?: number;
+  evidence?: string;
+  id?: string;
+  ok?: boolean;
+  status?: string;
+  cursor?: string;
+  staff?: boolean;
+  rows?: SafetyRow[];
+}
+interface Control {
+  label: string;
+  press: () => void;
+  destructive?: boolean;
+  primary?: boolean;
+}
+export interface SafetyScreen {
+  title: string;
+  text: string[];
+  controls: Control[];
+  choices?: string[];
+  selected?: string;
+  select?: (choice: string) => void;
+  input?: string;
+}
+export class SafetyWorkflow {
+  private readonly request: (
+    path: string,
+    body?: object,
+    method?: string
+  ) => Promise<Result>;
+  private readonly render: () => void;
+  private readonly close: () => void;
+  constructor(
+    request: (path: string, body?: object, method?: string) => Promise<Result>,
+    render: () => void,
+    close: () => void
+  ) {
+    this.request = request;
+    this.render = render;
+    this.close = close;
+  }
+  setNote(note: string) {
+    this.note = note;
+    this.render();
+  }
+  busy = false;
+  error = "";
+  note = "";
+  private target?: SafetyTarget;
+  private category = "";
+  private detail = "";
+  private view = "reports";
+  private list: Result = {};
+  private stage = "history";
+  private selected?: SafetyRow;
+  private action = "";
+  private receipt = "";
+  private previous = "";
+  private blocked?: BlockedProfile;
+  private query = "";
+  private async loadBlocks(cursor = "") {
+    const result = await this.request(
+      `/api/messages/blocks?q=${encodeURIComponent(this.note)}&cursor=${encodeURIComponent(cursor)}`
+    );
+    if (!result.blockedUsers) {
+      throw new Error("Missing block list");
+    }
+    this.query = this.note;
+    this.list = { ...result, staff: this.list.staff };
+    this.move("blocks");
+  }
+  private blockList(): SafetyScreen {
+    const controls: Control[] = [
+      { label: "Search", press: () => this.run(() => this.loadBlocks()) },
+    ];
+    for (const account of this.list.blockedUsers ?? []) {
+      controls.push({
+        label: `${account.displayName} · @${account.username} · ASM · ${new Date(account.blockedAt).toLocaleDateString()}`,
+        press: () => {
+          this.blocked = account;
+          this.move("unblock");
+        },
+      });
+    }
+    if (this.list.cursor) {
+      controls.push({
+        label: "Next page",
+        press: () => this.run(() => this.loadBlocks(this.list.cursor)),
+      });
+    }
+    controls.push({ label: "Back", press: () => this.history() });
+    return {
+      title: "Blocked accounts",
+      input: "Search by name or username",
+      controls,
+      text: this.list.blockedUsers?.length
+        ? ["Choose an account to unblock."]
+        : ["No blocked accounts found."],
+    };
+  }
+
+  private consent = false;
+  private evidence = "";
+  start(target: SafetyTarget, block = false) {
+    this.target = target;
+    this.stage = block ? "block" : "reason";
+    this.render();
+  }
+  private move(stage: string) {
+    this.stage = stage;
+    this.error = "";
+    this.render();
+  }
+  private async run(work: () => Promise<void>) {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.error = "";
+    this.render();
+    try {
+      await work();
+    } catch (error) {
+      this.error =
+        error instanceof SafetyFailureError
+          ? error.message
+          : "Could not connect. Check your connection and retry.";
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+  private async load(view: string, cursor = "") {
+    const result = await this.request(
+      `/api/safety?view=${view}&cursor=${encodeURIComponent(cursor)}`
+    );
+    if (!result.rows) {
+      throw new Error("Invalid safety response");
+    }
+    this.list = result;
+    this.view = view;
+    this.note = "";
+    this.move("history");
+  }
+  history(view = "reports", cursor = "") {
+    return this.run(() => this.load(view, cursor));
+  }
+  private async submit() {
+    const { target } = this;
+    if (!target) {
+      return;
+    }
+    const result = await this.request("/api/safety", {
+      kind: target.kind,
+      id: target.id,
+      category: this.category,
+      detail: this.detail,
+      explanation: this.note,
+      ...(this.consent && target.kind === "message" && target.evidence
+        ? { evidence: { consent: true, text: target.evidence } }
+        : {}),
+    });
+    if (!result.id) {
+      throw new Error("Invalid safety response");
+    }
+    this.receipt = result.id;
+    this.note = "";
+    this.move("done");
+  }
+  private async decide() {
+    if (!this.selected) {
+      return;
+    }
+    const { id, version } = this.selected;
+    const result = await this.request("/api/safety", {
+      id,
+      version,
+      action: this.action,
+      reason: this.note,
+    });
+    if (!result.status) {
+      throw new Error("Invalid safety response");
+    }
+    this.note = "";
+    this.move("saved");
+  }
+  screen(): SafetyScreen {
+    const controls: Control[] = [];
+    const add = (
+      label: string,
+      press: () => void,
+      primary = false,
+      destructive = false
+    ) => controls.push({ label, press, primary, destructive });
+    const text: string[] = [];
+    const { target } = this;
+    const base = { controls, text };
+    if (this.stage === "blocks") {
+      return this.blockList();
+    }
+    const account = this.blocked;
+    if (this.stage === "unblock" && account) {
+      add(
+        "Unblock",
+        () =>
+          this.run(async () => {
+            const response = await this.request(
+              `/api/messages/blocks/${encodeURIComponent(account.id)}`,
+              undefined,
+              "DELETE"
+            );
+            if (!response.ok) {
+              throw new Error("Unblock failed");
+            }
+            this.note = this.query;
+            await this.loadBlocks();
+          }),
+        true
+      );
+      add("Cancel", () => this.move("blocks"));
+      return {
+        ...base,
+        title: `Unblock @${account.username}?`,
+        text: [
+          "This account can contact you again unless another block applies. Follows and revoked message keys will not be restored.",
+        ],
+      };
+    }
+    if (this.stage === "history") {
+      add("Blocked accounts", () => this.run(() => this.loadBlocks()));
+      add("My reports", () => this.history(), this.view === "reports");
+      add(
+        "Account status",
+        () => this.history("account"),
+        this.view === "account"
+      );
+      if (this.list.staff) {
+        add("Review queue", () => this.history("queue"), this.view === "queue");
+      }
+      if (!this.busy && !this.error && !this.list.rows?.length) {
+        text.push("Nothing here yet.");
+      }
+      for (const row of this.list.rows ?? []) {
+        add(
+          [
+            row.category,
+            row.status,
+            new Date(row.createdAt).toLocaleDateString(),
+            row.target,
+          ].join(" · "),
+          () => {
+            this.selected = row;
+            this.move("case");
+          }
+        );
+      }
+      if (this.list.cursor) {
+        add("Next page", () => this.history(this.view, this.list.cursor));
+      }
+      return { ...base, title: "Safety center" };
+    }
+    const row = this.selected;
+    if (row && this.stage === "case") {
+      text.push(
+        row.category,
+        row.status,
+        row.target,
+        new Date(row.createdAt).toLocaleString(),
+        `Reference ${row.id}`
+      );
+      if (row.decision) {
+        text.push(`Decision · ${row.decision}`);
+      }
+      if (row.detail) {
+        text.push(row.detail);
+      }
+      if (
+        row.target.startsWith("message:") &&
+        this.view === "queue" &&
+        row.status === "reviewing"
+      ) {
+        add("Request selected evidence", () =>
+          this.run(async () => {
+            const response = await this.request("/api/safety", {
+              readEvidence: row.id,
+            });
+            if (response.version !== undefined) {
+              row.version = response.version;
+            }
+            this.evidence = response.evidence ?? "No evidence available";
+            this.move("details");
+          })
+        );
+      }
+      if (row.explanation || row.appeal) {
+        add("Show private details", () => this.move("details"));
+      }
+      for (const action of caseActions(row, this.view)) {
+        add(action.charAt(0).toUpperCase() + action.slice(1), () => {
+          this.action = action;
+          this.note = "";
+          this.move("action");
+        });
+      }
+      add("Back", () => this.move("history"));
+      return { ...base, title: "Case details" };
+    }
+    if (row && this.stage === "details") {
+      text.push(
+        "Reporter-provided information",
+        row.explanation ?? "",
+        row.appeal ?? "",
+        this.evidence
+      );
+      add("Conceal", () => {
+        this.evidence = "";
+        this.move("case");
+      });
+      return { ...base, title: "Private details" };
+    }
+    if (this.stage === "action") {
+      const needsNote = !["release", "claim", "withdraw"].includes(this.action);
+      if (this.action === "warn" || this.action === "remove") {
+        text.push(
+          "The account holder will see this decision. Explain the policy without identifying the reporter."
+        );
+      }
+      if (!needsNote || this.note.trim()) {
+        add(
+          `Confirm ${this.action}`,
+          () => this.run(() => this.decide()),
+          true
+        );
+      }
+      add("Cancel", () => this.move("case"));
+      add("Refresh", () => this.history(this.view));
+      return {
+        ...base,
+        title: "Review action",
+        input: needsNote ? "Explanation" : undefined,
+      };
+    }
+    if (this.stage === "saved") {
+      add("Return to history", () => this.history(this.view));
+      return { ...base, title: "Decision saved" };
+    }
+    if (!target) {
+      return { ...base, title: "Safety" };
+    }
+    text.push(target.label);
+    if (this.stage === "block") {
+      text.push(
+        "This prevents direct messages and removes follows in both directions. Shared groups stay intact. Unblocking won’t restore follows or revoked keys."
+      );
+      add(
+        "Block account",
+        () =>
+          this.run(async () => {
+            const result = await this.request("/api/messages/blocks", {
+              userId: target.authorId,
+            });
+            if (!result.ok) {
+              throw new Error("Invalid safety response");
+            }
+            this.move("blocked");
+          }),
+        false,
+        true
+      );
+      add("Cancel", () =>
+        this.previous ? this.move(this.previous) : this.close()
+      );
+      return { ...base, title: "Block this account?" };
+    }
+    if (this.stage === "blocked") {
+      return { ...base, title: "Account blocked" };
+    }
+    if (this.stage === "done") {
+      text.push(`Reference ${this.receipt}`);
+      add("View my reports", () => this.history(), true);
+      if (target.authorId) {
+        add("Block account", () => {
+          this.previous = "done";
+          this.move("block");
+        });
+      }
+      return { ...base, title: "Report received" };
+    }
+    if (this.stage === "reason") {
+      if (this.category) {
+        add("Continue", () => this.move("detail"), true);
+      }
+      return {
+        ...base,
+        title: "Report · 1 of 3",
+        choices: reportReasons(target.kind),
+        selected: this.category,
+        select: (choice) => {
+          this.category = choice;
+          this.detail = "";
+          this.render();
+        },
+      };
+    }
+    if (this.stage === "detail") {
+      if (this.detail) {
+        add("Review", () => this.move("review"), true);
+      }
+      add("Back", () => this.move("reason"));
+      text.push(
+        this.category,
+        "Avoid personal details. Only share information needed for review."
+      );
+      return {
+        ...base,
+        title: "Details · 2 of 3",
+        input: "Optional explanation",
+        choices: reasons[this.category],
+        selected: this.detail,
+        select: (choice) => {
+          this.detail = choice;
+          this.render();
+        },
+      };
+    }
+    text.push(
+      this.category,
+      this.detail,
+      this.note,
+      "This report goes to Asocialmedia. Reporting does not block the account."
+    );
+    if (target.kind === "message") {
+      if (target.evidence && target.evidence.length <= 2000) {
+        text.push("Selected text · private until you opt in", target.evidence);
+        add(
+          this.consent
+            ? "Remove selected text"
+            : "I consent to share this text",
+          () => {
+            this.consent = !this.consent;
+            this.render();
+          }
+        );
+      }
+      text.push(
+        this.consent
+          ? "Only the text above is included as reporter-provided evidence. Authorized reviewers can access it for 30 days."
+          : "Only the message reference, reason and your explanation will be sent. No message text or attachments."
+      );
+    }
+    add("Submit report", () => this.run(() => this.submit()), true);
+    add("Back", () => this.move("detail"));
+    return { ...base, title: "Review · 3 of 3" };
+  }
+}
+
+export async function safetyRequest(
+  base: string,
+  headers: Record<string, string>,
+  path: string,
+  body?: object,
+  method?: string
+): Promise<Result> {
+  const response = await fetch(base + path, {
+    headers: { ...headers, "Content-Type": "application/json" },
+    method: method ?? (body ? "POST" : "GET"),
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    if (response.status === 503) {
+      throw new SafetyFailureError(
+        "Evidence storage unavailable. Retry later or remove the selected text."
+      );
+    }
+    if (response.status === 401) {
+      throw new SafetyFailureError("Sign in again to continue.");
+    }
+    if (response.status === 409) {
+      throw new SafetyFailureError(
+        "This case changed. Refresh before continuing."
+      );
+    }
+    if (response.status === 429) {
+      throw new SafetyFailureError(
+        "Too many submissions. Please try again later."
+      );
+    }
+    if (response.status === 404) {
+      throw new SafetyFailureError("This item is no longer available.");
+    }
+    throw new SafetyFailureError(
+      "Could not complete this action. Please retry."
+    );
+  }
+  return response.json();
+}
