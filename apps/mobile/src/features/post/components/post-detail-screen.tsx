@@ -58,18 +58,16 @@ import { viewBatcher } from "@/features/feed/lib/view-batcher";
 import { findCachedFeedPost } from "@/features/feed/state/feed-store";
 import { GuestAuthBar } from "@/features/home/components/guest-auth-bar";
 import { resolveProfileImageUrl } from "@/features/home/components/profile-utils";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
-import {
-  fetchPostDetail,
-  fetchRelatedPosts,
-  recordPostVisit,
-} from "../lib/post-api";
+import { fetchPostDetail, recordPostVisit } from "../lib/post-api";
 import { postDetailCache, postDetailKey } from "../lib/post-cache";
 import { postHeaderImage, postHeaderTitles } from "../lib/post-header";
+import { useRelatedPages } from "../lib/use-related-pages";
 import { PostDetailCard } from "./post-detail-card";
 import { PostDetailHeader } from "./post-detail-header";
 import { PostDetailSkeleton } from "./post-detail-skeleton";
@@ -115,7 +113,7 @@ export function PostDetailScreen({
   const [ancestors, setAncestors] = useState<FeedPost[]>(
     () => postDetailCache.read(cacheKey)?.ancestors ?? []
   );
-  const [related, setRelated] = useState<FeedPost[]>([]);
+  const related = useRelatedPages(post?.id, post?.community?.slug, viewerId);
   const [ancestorsExpanded, setAncestorsExpanded] = useState(false);
   const [showEddies, setShowEddies] = useState(true);
   // Cold-start route compiles and flaky links fail the first load; the error
@@ -238,8 +236,6 @@ export function PostDetailScreen({
     setPost(cached?.post ?? null);
     // oxlint-disable-next-line react/set-state-in-effect -- cached ancestors paint with the cached post
     setAncestors(cached?.ancestors ?? []);
-    // oxlint-disable-next-line react/set-state-in-effect -- related rows belong to the previous route/account
-    setRelated([]);
     // oxlint-disable-next-line react/set-state-in-effect -- a new post resets the collapsed thread; steady state is user-driven
     setAncestorsExpanded(false);
     // oxlint-disable-next-line react/set-state-in-effect -- a new post re-opens eddies; steady state is user-driven
@@ -257,23 +253,6 @@ export function PostDetailScreen({
         setPost(detail.post);
         setAncestors(detail.ancestors.map(normalizePostData));
         setStatus("ready");
-        // Related rail resolves against the full id (the /related route has
-        // no short-prefix fallback, unlike the detail route).
-        void (async () => {
-          try {
-            const rows = await fetchRelatedPosts(detail.post.id, {
-              apiBase,
-              cookie,
-            });
-            if (!cancelled && rows.length > 0) {
-              setRelated(rows.filter((row) => !row.isGust));
-            }
-          } catch (error) {
-            logWarn("post.related_failed", {
-              reason: error instanceof Error ? error.message : String(error),
-            });
-          }
-        })();
         // Views include guests; visit history belongs only to a signed-in account.
         viewBatcher.mark(detail.post.id, {
           apiBase,
@@ -573,6 +552,16 @@ export function PostDetailScreen({
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        onScroll={({ nativeEvent }) => {
+          if (
+            related.status === "ready" &&
+            nativeEvent.contentOffset.y +
+              nativeEvent.layoutMeasurement.height >=
+              nativeEvent.contentSize.height - 600
+          ) {
+            void related.load();
+          }
+        }}
         onScrollEndDrag={(event) =>
           detailScrollMemory.set(
             `post:${postId}`,
@@ -614,7 +603,7 @@ export function PostDetailScreen({
             <Text style={styles.moreLink}>View all posts</Text>
           </Pressable>
         </View>
-        {related.map((entry) => (
+        {related.pages.posts.map((entry) => (
           <View
             key={entry.id}
             style={[styles.related, { borderTopColor: theme.cardBorder }]}
@@ -631,6 +620,23 @@ export function PostDetailScreen({
             />
           </View>
         ))}
+        {related.pages.done ? null : (
+          <View className="items-center p-3">
+            <SettingsButton
+              label={
+                related.status === "error"
+                  ? "Retry related posts"
+                  : "Load more posts"
+              }
+              size="sm"
+              tone="gray"
+              loading={related.status === "loading"}
+              onPress={() => {
+                void related.load();
+              }}
+            />
+          </View>
+        )}
         <View style={styles.endPad} />
       </ScrollView>
       {showGuestBar ? (
