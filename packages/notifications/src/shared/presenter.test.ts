@@ -383,3 +383,11 @@ describe("a den message names the room as well as the sender", () => {
     expect(presentation.badge).toEqual({ from: "#22d3ee", to: "#0891b2" });
   });
 });
+
+test("safety updates carry neither the subject nor the decision in their preview", () => {
+  const notice = base({ type: "MODERATION", postId: null, post: null });
+  expect(getNotificationTarget(notice)).toEqual({ kind: "safety" });
+  expect(presentNotification(notice).action).toBe(
+    "has an update for you in Safety center"
+  );
+});

@@ -23,6 +23,7 @@ export type NotificationTarget =
   // roster: the surface that renders it already knows who the reader is, and a
   // notification must not describe the den's membership to anyone.
   | { kind: "conversation"; conversationId: string }
+  | { kind: "safety" }
   | { kind: "none" };
 
 // One run of the headline. `emphasis: "name"` renders bold ink; `"action"`
@@ -253,6 +254,8 @@ function getAction(notification: NotificationRecord): string {
       return `mentioned you${suffix}`;
     }
     case "MODERATION": {
+      if (!notification.postId && !notification.post)
+        {return "has an update for you in Safety center";}
       return `flagged your ${postNoun(notification)}${suffix}`;
     }
     case "PUBLISHED": {
@@ -277,6 +280,12 @@ function getAction(notification: NotificationRecord): string {
 export function getNotificationTarget(
   notification: NotificationRecord
 ): NotificationTarget {
+  if (
+    notification.type === "MODERATION" &&
+    !notification.postId &&
+    !notification.post
+  )
+    {return { kind: "safety" };}
   if (
     [
       "COMMUNITY_JOIN_REQUEST",
