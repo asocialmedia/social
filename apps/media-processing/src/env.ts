@@ -230,10 +230,8 @@ function clefFlag(value: unknown, name: string): boolean {
 
 // Production skips the general schema, so cost-control flags must still validate.
 const clefEnabled = clefFlag(keys.MEDIA_CLEF_ENABLED, "MEDIA_CLEF_ENABLED");
-const externalClefEnabled = clefFlag(
-  keys.MEDIA_EXTERNAL_CLEF_ENABLED,
-  "MEDIA_EXTERNAL_CLEF_ENABLED"
-);
+// Validate legacy deployments without allowing external inventory to spend the ASM quota.
+clefFlag(keys.MEDIA_EXTERNAL_CLEF_ENABLED, "MEDIA_EXTERNAL_CLEF_ENABLED");
 
 // Runtime accessor surface used across the worker, derived from the validated
 // keys so no module reads process.env directly.
@@ -302,7 +300,7 @@ export const workerEnv = {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 15_000;
   },
   get EXTERNAL_CLEF_ENABLED() {
-    return clefEnabled && externalClefEnabled;
+    return false;
   },
   get GEMINI_API_KEY() {
     return keys.GEMINI_API_KEY;
