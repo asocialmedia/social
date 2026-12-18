@@ -39,6 +39,16 @@ export function frameCauses(output: string) {
   };
 }
 
+export function frameTail(output: string) {
+  const p99 = /99th percentile:\s*(?<count>\d+)ms/.exec(output)?.groups?.count;
+  const misses = /Number Missed Vsync:\s*(?<count>\d+)/.exec(output)?.groups
+    ?.count;
+  return {
+    p99: p99 === undefined ? undefined : Number(p99),
+    missedVsync: misses === undefined ? undefined : Number(misses),
+  };
+}
+
 export function runHomeCheck(serial: string) {
   if (!serial || !/^emulator-\d+$/.test(serial)) {
     throw new Error("Specify an emulator serial");
@@ -81,7 +91,11 @@ export function runHomeCheck(serial: string) {
     throw new Error("App restarted after scrolling");
   }
   const output = shell("dumpsys", "gfxinfo", app);
-  return { ...frameStats(output), ...frameCauses(output) };
+  return {
+    ...frameStats(output),
+    ...frameCauses(output),
+    ...frameTail(output),
+  };
 }
 if (import.meta.main) {
   console.log(runHomeCheck(Bun.argv[2]));

@@ -1,6 +1,11 @@
 import { test, expect } from "bun:test";
 
-import { frameCauses, frameStats, runHomeCheck } from "./home-scroll-check";
+import {
+  frameCauses,
+  frameStats,
+  frameTail,
+  runHomeCheck,
+} from "./home-scroll-check";
 
 test("rejects missing process, idle capture and a missing serial", () => {
   expect(() => frameStats("No process found")).toThrow();
@@ -21,4 +26,16 @@ test("frame causes use the process summary and preserve missing counters", () =>
       "Number Slow issue draw commands: 26\nNumber Slow UI thread: 0\nNumber Slow issue draw commands: 9"
     )
   ).toEqual({ slowDraw: 26, slowUi: 0, slowUploads: undefined });
+});
+
+test("tail metrics exclude GPU percentiles and distinguish missing counters from zero", () => {
+  expect(
+    frameTail(
+      "99th gpu percentile: 42ms\n99th percentile: 81ms\nNumber Missed Vsync: 0"
+    )
+  ).toEqual({ p99: 81, missedVsync: 0 });
+  expect(frameTail("99th gpu percentile: 42ms")).toEqual({
+    p99: undefined,
+    missedVsync: undefined,
+  });
 });
