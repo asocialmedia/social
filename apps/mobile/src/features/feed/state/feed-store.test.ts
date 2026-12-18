@@ -493,3 +493,25 @@ test("pagination and local edits cannot make an old head fresh or cycle cursors"
   expect(entry.hasMore).toBe(false);
   expect(entry.cursor).toBeNull();
 });
+
+test("opt-in archive cursors do not leak into restored Latest", () => {
+  const cache = new FeedCache();
+  cache.applyPage("latest", [post("new")], null, {}, false);
+  const entry = cache.applyPage(
+    "latest",
+    [post("old")],
+    "archive-token",
+    {},
+    true,
+    true
+  );
+  expect(entry.archiveStart).toBe(1);
+  expect(persistFeedEntry(entry)).toMatchObject({
+    hasMore: false,
+    cursor: null,
+    pages: [entry.pages[0]],
+  });
+  expect(
+    cache.applyPage("latest", [post("fresh")], null, {}, false).archiveStart
+  ).toBeUndefined();
+});

@@ -80,6 +80,7 @@ export function useFeedTab({
   dismissPost: (postId: string) => void;
   error: string | null;
   fetchNext: () => void;
+  openArchive: (() => void) | null;
   hasMore: boolean;
   sparseTail: boolean;
   newItems: FeedPost[];
@@ -283,7 +284,8 @@ export function useFeedTab({
     async (
       mode: "append" | "replace",
       headCursor: string | null,
-      manual = false
+      manual = false,
+      archive = false
     ) => {
       if (inflightKeys.current.has(cacheKey)) {
         return;
@@ -306,6 +308,7 @@ export function useFeedTab({
           cookie,
           network: request,
           refreshHead: manual,
+          archive,
         };
         let expired = false;
         const page = await fetchFeedPage(variant, headCursor, options).catch(
@@ -344,7 +347,8 @@ export function useFeedTab({
             page.posts,
             page.nextCursor,
             { dismissedIds: undefined },
-            mode === "append" && !expired
+            mode === "append" && (!expired || archive),
+            archive
           );
         }
         // First paint landed: the head probe may start now (it never races
@@ -464,9 +468,26 @@ export function useFeedTab({
       void runFetch("replace", null);
       return;
     }
-    void runFetch("append", current.cursor);
+    void runFetch(
+      "append",
+      current.cursor,
+      false,
+      current.archiveStart !== undefined
+    );
   }, [cacheKey, enabled, runFetch]);
 
+  const openArchive = useCallback(() => {
+    const current = feedCache.get(cacheKey);
+    if (
+      active &&
+      variant === "latest" &&
+      source === "all" &&
+      !current.hasMore &&
+      current.archiveStart === undefined
+    ) {
+      void runFetch("append", null, false, true);
+    }
+  }, [active, cacheKey, runFetch, source, variant]);
   const refresh = useCallback(() => {
     if (!network.ready) {
       void network.refetch();
@@ -547,6 +568,7 @@ export function useFeedTab({
     dismissPost,
     error: network.ready ? error : (network.error ?? null),
     fetchNext,
+    openArchive: entry.archiveStart === undefined ? openArchive : null,
     hasMore,
     sparseTail: hasMore && pages.at(-1)?.length === 0,
     incomingIds,

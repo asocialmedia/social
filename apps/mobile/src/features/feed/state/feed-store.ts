@@ -10,6 +10,7 @@ import { filterFeedPosts, normalizePostsData } from "../lib/feed-types";
 export const FEED_CACHE_RETENTION_MS = 30 * 60 * 1000;
 
 export interface TabFeed {
+  archiveStart?: number;
   cursor: string | null;
   error: string | null;
   fetchedAt: number;
@@ -244,7 +245,8 @@ export class FeedCache {
     posts: FeedPost[],
     nextCursor: string | null,
     filter: FeedFilter,
-    append: boolean
+    append: boolean,
+    archive = false
   ): TabFeed {
     const current = this.get(key);
     const cursor =
@@ -260,6 +262,9 @@ export class FeedCache {
       ? [...(current.pageCursors ?? current.pages.map(() => null)), cursor]
       : [cursor];
     return this.patch(key, {
+      archiveStart: archive
+        ? (current.archiveStart ?? current.pages.length)
+        : undefined,
       cursor,
       error: null,
       fetchedAt: append ? current.fetchedAt : this.now(),
@@ -378,18 +383,20 @@ export const FEED_PERSIST_MAX_PAGES = 2;
 export function persistFeedEntry(entry: TabFeed): FeedPersistEntry {
   // Legacy entries have no page boundaries. Keep their complete pages rather
   // than pairing a truncated head with a later cursor and skipping content.
+  // Archive access is opt-in and its cursor belongs to a separate endpoint.
+  const primary = entry.pages.slice(0, entry.archiveStart);
   const pages = entry.pageCursors
-    ? entry.pages.slice(0, FEED_PERSIST_MAX_PAGES)
-    : entry.pages;
+    ? primary.slice(0, FEED_PERSIST_MAX_PAGES)
+    : primary;
   const pageCursors = entry.pageCursors?.slice(0, pages.length);
   const cursor = pageCursors
     ? (pageCursors[pages.length - 1] ?? null)
     : entry.cursor;
-  const truncated = pages.length < entry.pages.length;
+  const truncated = pages.length < primary.length;
   return {
     cursor,
     fetchedAt: entry.fetchedAt,
-    hasMore: truncated || entry.hasMore,
+    hasMore: truncated || (entry.archiveStart === undefined && entry.hasMore),
     pageCursors,
     pages,
     stale: entry.stale || entry.status !== "success",

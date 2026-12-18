@@ -406,6 +406,7 @@ export const FeedList = memo(
       incomingIds,
       dismissPost,
       fetchNext,
+      openArchive,
       hasMore,
       sparseTail,
       newItems,
@@ -1075,6 +1076,28 @@ export const FeedList = memo(
     const nativeFailed = source !== "bluesky" && status === "error";
     const externalFailed = source !== "asm" && external.status === "error";
     const sourceDeferred = source === "all" && Boolean(external.sourceStatus);
+    const archiveButton = useMemo(
+      () =>
+        variant === "latest" &&
+        source === "all" &&
+        (sourceDeferred || externalFailed) &&
+        !hasMore &&
+        openArchive &&
+        network.ready &&
+        (status === "success" || status === "error") ? (
+          <LoadMoreButton label="Show older ASM posts" onPress={openArchive} />
+        ) : null,
+      [
+        variant,
+        source,
+        sourceDeferred,
+        externalFailed,
+        hasMore,
+        openArchive,
+        network.ready,
+        status,
+      ]
+    );
     const sourceFailed = nativeFailed || externalFailed;
     const sourceFetching =
       (source !== "bluesky" &&
@@ -1213,6 +1236,7 @@ export const FeedList = memo(
               message="Some posts couldn’t load. Your loaded posts are still here—please try again."
               onRetry={retryFailedSources}
             />
+            {archiveButton}
             {manualContinuation ? (
               <LoadMoreButton onPress={retryFailedSources} />
             ) : null}
@@ -1227,12 +1251,15 @@ export const FeedList = memo(
       }
       if (sourceDeferred) {
         return (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[styles.endText, { color: theme.dividerText }]}
-          >
-            Bluesky is temporarily unavailable. ASM posts are still available.
-          </Text>
+          <View>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.endText, { color: theme.dividerText }]}
+            >
+              Bluesky is temporarily unavailable. ASM posts are still available.
+            </Text>
+            {archiveButton}
+          </View>
         );
       }
       if (feedComplete) {
@@ -1251,6 +1278,7 @@ export const FeedList = memo(
       }
       return null;
     }, [
+      archiveButton,
       feedComplete,
       isActive,
       fetchNext,
@@ -1337,6 +1365,7 @@ export const FeedList = memo(
                 }
               }}
             />
+            {archiveButton}
           </View>
         </FeedState>
       );
@@ -1377,6 +1406,7 @@ export const FeedList = memo(
                 {description}
               </Text>
             ) : null}
+            {archiveButton}
           </View>
         </FeedState>
       );

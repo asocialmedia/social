@@ -242,3 +242,16 @@ test("only explicit Latest head reads bypass the network head cache", async () =
     null,
   ]);
 });
+
+test("archive continuation bypasses network ranking and keeps opaque cursors", async () => {
+  const { baseFetch, calls } = recordingFetch({ posts: [], nextCursor: null });
+  await fetchFeedPage("latest", "abc+123", {
+    ...OPTIONS,
+    baseFetch,
+    archive: true,
+    network: { locale: "en", profile: "default", scope: "all" },
+  });
+  expect(calls).toEqual([
+    "https://api.test/api/posts/latest?archive=1&cursor=abc%2B123",
+  ]);
+});
