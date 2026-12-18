@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 
+import { hybridSessionStore } from "@asm/auth/core";
 import {
   and,
   closePrisma,
@@ -27,8 +29,14 @@ let viewer: string | null;
 let conversationId: string;
 const at = (day: number) => toPrismaDateTime(new Date(Date.UTC(2026, 0, day)));
 
+const deviceToken = new AsyncLocalStorage<string>();
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionFromApi: async () => {
+    const token = deviceToken.getStore();
+    const session = token ? await hybridSessionStore.findByToken(token) : null;
+    const id = token ? session?.userId : viewer;
+    return id ? { user: { id } } : null;
+  },
 }));
 const { POST } = await import("./route");
 
@@ -201,4 +209,35 @@ test("meters each reader independently before updating the read cursor", async (
   const permitted = await ack();
   expect(permitted.status).toBe(200);
   expect(await redis.zcard(bucket(sender))).toBe(1);
+});
+
+test("two independent sessions acknowledge a message once and revoke independently", async () => {
+  viewer = null;
+  await postMessages([{ day: 2 }]);
+  await unreadMessageCache.increment(reader, 3);
+  const tokens = [crypto.randomUUID(), crypto.randomUUID()];
+  try {
+    await Promise.all(
+      tokens.map((token) =>
+        hybridSessionStore.create({
+          token,
+          userId: reader,
+          expiresAt: new Date(Date.now() + 60_000),
+        })
+      )
+    );
+    const results = await Promise.all(
+      tokens.map((token) => deviceToken.run(token, ack))
+    );
+    expect(results.map((response) => response.status)).toEqual([200, 200]);
+    expect(await unreadMessageCache.get(reader)).toBe(2);
+    await hybridSessionStore.delete(tokens[0]);
+    const revoked = await deviceToken.run(tokens[0], ack);
+    const valid = await deviceToken.run(tokens[1], ack);
+    expect(revoked.status).toBe(401);
+    expect(valid.status).toBe(200);
+    expect(await unreadMessageCache.get(reader)).toBe(2);
+  } finally {
+    await Promise.all(tokens.map((token) => hybridSessionStore.delete(token)));
+  }
 });
