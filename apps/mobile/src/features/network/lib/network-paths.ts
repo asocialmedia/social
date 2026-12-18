@@ -6,7 +6,10 @@ export function nativeNetworkPath(value: string): string | null {
     try {
       const url = new URL(value);
       if (url.protocol === "asocialmedia:") {
-        path = `/${url.host}${url.pathname}${url.search}`;
+        const route = url.host
+          ? `/${url.host}${url.pathname}`
+          : url.pathname || "/";
+        path = `${route}${url.search}`;
       } else if (url.protocol === "https:" && HOSTS.has(url.hostname)) {
         path = `${url.pathname}${url.search}`;
       } else {
@@ -16,7 +19,7 @@ export function nativeNetworkPath(value: string): string | null {
       return null;
     }
   }
-  if (path.startsWith("//") || /[\\\r\n]/.test(path)) {
+  if (!path.startsWith("/") || path.startsWith("//") || /[\\\r\n]/.test(path)) {
     return null;
   }
   const url = new URL(path, "https://asocialmedia.cc");
