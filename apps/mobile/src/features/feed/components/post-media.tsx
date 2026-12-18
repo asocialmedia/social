@@ -1,4 +1,5 @@
 import { fitPreviewFrame, mediaAspect } from "@asm/ui/lib/post-preview-layout";
+import { useRecyclingState } from "@shopify/flash-list";
 import { useEventListener } from "expo";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 // Post media gallery: single / 2-grid / 3-5 bento / 6+ overflow layouts,
@@ -275,12 +276,13 @@ function SingleImage({
   // a portrait lands in a landscape frame and `contain` centers it with
   // square corners. The measured size keeps the frame hugging the picture.
   const dimensionsKey = mediaDimensionsKey(apiBase, media.id);
-  const [natural, setNatural] = useState<{ h: number; w: number } | null>(
-    () => {
-      const cached = mediaDimensionsCache.get(dimensionsKey);
-      return cached ? { h: cached.height, w: cached.width } : null;
-    }
-  );
+  const [natural, setNatural] = useRecyclingState<{
+    h: number;
+    w: number;
+  } | null>(() => {
+    const cached = mediaDimensionsCache.get(dimensionsKey);
+    return cached ? { h: cached.height, w: cached.width } : null;
+  }, [dimensionsKey]);
   const dims = natural ?? stored;
   const ratio = dims && dims.h > 0 ? dims.w / dims.h : 4 / 3;
   // Portraits pin left at natural proportions (web w-fit); squares count as
@@ -1599,8 +1601,9 @@ export function ExplicitGate({
   revealKey?: string;
 }) {
   const { isDark, theme } = useAppTheme();
-  const [revealed, setRevealed] = useState(() =>
-    revealKey ? revealedExplicitIds.has(revealKey) : false
+  const [revealed, setRevealed] = useRecyclingState(
+    () => Boolean(revealKey && revealedExplicitIds.has(revealKey)),
+    [revealKey, attachments[0]?.id]
   );
   if (revealed) {
     return children;

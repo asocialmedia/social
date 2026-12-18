@@ -25,7 +25,9 @@ export const useFeedSourceStore = create<{
   excluded: {},
   setSource: (source) => {
     set({ source });
-    if (source === "bluesky") {selectBackgroundFeed(null);}
+    if (source === "bluesky") {
+      selectBackgroundFeed(null);
+    }
     void persistFeedSource(source);
   },
   source: "all",

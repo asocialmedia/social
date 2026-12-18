@@ -8,6 +8,7 @@ import type { TextSegment } from "@asm/protocols/contracts";
 // a wrapping row (the standard native linkify arrangement) instead of true
 // inline flow. Mention and tag pills navigate, as they do in web's
 // post-meta.tsx.
+import { useRecyclingState } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Hash } from "lucide-react-native";
@@ -238,7 +239,7 @@ export function BioContent({
   // Body type override (the gust caption is web's text-xs leading-relaxed).
   textSize?: { fontSize: number; lineHeight: number };
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useRecyclingState(false, [bio]);
   const { theme } = useAppTheme();
   const window = useWindowDimensions();
   // Until the body reports its width, assume the feed card's text column

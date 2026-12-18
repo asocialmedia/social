@@ -1,4 +1,5 @@
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import {
   ArrowUpRight,
@@ -6,14 +7,14 @@ import {
   UserPlus,
   UserRoundMinus,
 } from "lucide-react-native";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 
 import { useSessionContext } from "@/features/auth/state/session";
 import { PostDetailCard } from "@/features/post/components/post-detail-card";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 
 import { rememberExternalPost } from "../lib/external-cache";
-import { externalPostView } from "../lib/external-post-view";
+import { getExternalPostView } from "../lib/external-post-view";
 import type { FeedPost } from "../lib/feed-types";
 import { useExternalFeedback } from "../state/use-external-feedback";
 import { useExternalFollow } from "../state/use-external-follow";
@@ -36,7 +37,7 @@ export const BlueskyPostCard = memo(
     onDiscussion?: () => void;
     onShare?: (post: FeedPost) => void;
   }) => {
-    const view = useMemo(() => externalPostView(post), [post]);
+    const view = getExternalPostView(post);
     const { user } = useSessionContext();
     const router = useRouter();
     useEffect(
@@ -45,7 +46,9 @@ export const BlueskyPostCard = memo(
     );
     const [menuPost, setMenuPost] = useState(post);
     const feedback = useExternalFeedback(menuPost);
-    const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
+    const [anchor, setAnchor] = useRecyclingState<MenuAnchor | null>(null, [
+      post.id,
+    ]);
     const follow = useExternalFollow(menuPost.author.id, Boolean(anchor));
     let followLabel = follow.following ? "Unfollow in ASM" : "Follow in ASM";
     if (follow.pending) {
@@ -96,41 +99,47 @@ export const BlueskyPostCard = memo(
             viewerId={user?.id}
           />
         )}
-        <MoreMenu<{ type: "post" | "author" | "open" | "follow" }>
-          anchor={anchor}
-          entries={[
-            {
-              action: { type: "follow" },
-              followPost: view,
-              icon: UserPlus,
-              label: followLabel,
-            },
-            { action: { type: "post" }, icon: EyeOff, label: "Not interested" },
-            {
-              action: { type: "author" },
-              icon: UserRoundMinus,
-              label: "Mute author in asocialmedia",
-            },
-            {
-              action: { type: "open" },
-              icon: ArrowUpRight,
-              label: "Open on Bluesky",
-            },
-          ]}
-          onAction={({ type }) => {
-            if (type === "follow") {
-              void follow.toggle();
-            } else if (type === "open") {
-              void openExternalUrl(menuPost.url);
-            } else {
-              void feedback(type);
-            }
-          }}
-          onClose={() => setAnchor(null)}
-        />
-        {onShare ? null : (
+        {anchor ? (
+          <MoreMenu<{ type: "post" | "author" | "open" | "follow" }>
+            anchor={anchor}
+            entries={[
+              {
+                action: { type: "follow" },
+                followPost: view,
+                icon: UserPlus,
+                label: followLabel,
+              },
+              {
+                action: { type: "post" },
+                icon: EyeOff,
+                label: "Not interested",
+              },
+              {
+                action: { type: "author" },
+                icon: UserRoundMinus,
+                label: "Mute author in asocialmedia",
+              },
+              {
+                action: { type: "open" },
+                icon: ArrowUpRight,
+                label: "Open on Bluesky",
+              },
+            ]}
+            onAction={({ type }) => {
+              if (type === "follow") {
+                void follow.toggle();
+              } else if (type === "open") {
+                void openExternalUrl(menuPost.url);
+              } else {
+                void feedback(type);
+              }
+            }}
+            onClose={() => setAnchor(null)}
+          />
+        ) : null}
+        {localShare ? (
           <ShareSheet onClose={() => setLocalShare(null)} post={localShare} />
-        )}
+        ) : null}
       </>
     );
   }
