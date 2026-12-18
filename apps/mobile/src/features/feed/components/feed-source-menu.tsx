@@ -16,12 +16,14 @@ import {
   Easing,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
 import type { ViewInstance } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle } from "react-native-svg";
 
@@ -194,6 +196,8 @@ function SourceRow({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={description}
       accessibilityState={{ selected }}
       onPress={onPress}
       style={({ pressed }) => ({
@@ -217,6 +221,7 @@ export function FeedSourceMenu({
   const network = useNetworkSettings();
   const router = useRouter();
   const window = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
   const source = useFeedSourceStore((state) => state.source);
   const setSource = useFeedSourceStore((state) => state.setSource);
@@ -231,6 +236,10 @@ export function FeedSourceMenu({
     if (!anchor) {
       return;
     }
+    if (reduceMotion) {
+      progress.setValue(1);
+      return;
+    }
     progress.setValue(0);
     const enter = Animated.timing(progress, {
       duration: ANIM_MS,
@@ -240,7 +249,7 @@ export function FeedSourceMenu({
     });
     enter.start();
     return () => enter.stop();
-  }, [anchor, progress]);
+  }, [anchor, progress, reduceMotion]);
 
   const customized = source !== "all";
   const resting = rail ? RAIL_BUTTON : iconButton(isDark);
@@ -263,14 +272,23 @@ export function FeedSourceMenu({
         : " · learning starts as you browse"
     }`;
   }
-  const width = Math.min(PANEL_WIDTH, window.width - 24);
+  const width = Math.min(
+    PANEL_WIDTH,
+    window.width - insets.left - insets.right - 2 * EDGE_MARGIN
+  );
+  const bottom = window.height - insets.bottom - EDGE_MARGIN;
+  const top = Math.max(
+    insets.top + EDGE_MARGIN,
+    Math.min(bottom - 240, anchor ? anchor.y + anchor.height + SIDE_OFFSET : 0)
+  );
 
   return (
     <View>
       <Pressable
         accessibilityLabel={`Feed settings, source: ${source}`}
         accessibilityRole="button"
-        hitSlop={4}
+        accessibilityState={{ expanded: Boolean(anchor) }}
+        hitSlop={6}
         onPress={() => {
           haptic();
           trigger.current?.measureInWindow((x, y, triggerWidth, height) => {
@@ -307,6 +325,7 @@ export function FeedSourceMenu({
         >
           <Pressable
             accessibilityLabel="Close feed tuning"
+            accessibilityRole="button"
             onPress={() => setAnchor(null)}
             style={StyleSheet.absoluteFill}
           />
@@ -319,13 +338,14 @@ export function FeedSourceMenu({
                 boxShadow: panel.shadows,
                 opacity: progress,
                 right: Math.max(
-                  EDGE_MARGIN,
-                  window.width - (anchor.x + anchor.width)
+                  insets.right + EDGE_MARGIN,
+                  Math.min(
+                    window.width - width - insets.left - EDGE_MARGIN,
+                    window.width - (anchor.x + anchor.width)
+                  )
                 ),
-                top: Math.max(
-                  insets.top + EDGE_MARGIN,
-                  anchor.y + anchor.height + SIDE_OFFSET
-                ),
+                top,
+                maxHeight: bottom - top,
                 transform: [
                   {
                     scale: progress.interpolate({
@@ -339,149 +359,156 @@ export function FeedSourceMenu({
               },
             ]}
           >
-            <View style={styles.header}>
-              <Text style={[styles.title, { color: theme.inputText }]}>
-                Feed tuning
-              </Text>
-              {customized ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setSource("all")}
-                  style={[
-                    styles.reset,
-                    {
-                      backgroundColor: chip.background,
-                      borderColor: chip.border,
-                      boxShadow: chip.shadows,
-                    },
-                  ]}
-                >
-                  <RotateCcw color={theme.dividerText} size={12} />
-                  <Text
-                    style={[styles.resetText, { color: theme.dividerText }]}
-                  >
-                    Reset
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-
-            {user ? (
-              <View
-                style={[
-                  styles.profiles,
-                  { borderBottomColor: theme.cardBorder },
-                ]}
-              >
-                <View style={styles.profilesHead}>
-                  <View style={styles.legend}>
-                    <Brain color={theme.dividerText} size={14} />
-                    <Text
-                      style={[styles.legendText, { color: theme.dividerText }]}
-                    >
-                      Recommendation profile
-                    </Text>
-                  </View>
+            <ScrollView bounces={false}>
+              <View style={styles.header}>
+                <Text style={[styles.title, { color: theme.inputText }]}>
+                  Feed tuning
+                </Text>
+                {customized ? (
                   <Pressable
-                    accessibilityRole="link"
-                    hitSlop={6}
-                    onPress={() => {
-                      setAnchor(null);
-                      router.push("/settings?tab=network&section=profiles");
-                    }}
+                    accessibilityRole="button"
+                    onPress={() => setSource("all")}
+                    style={[
+                      styles.reset,
+                      {
+                        backgroundColor: chip.background,
+                        borderColor: chip.border,
+                        boxShadow: chip.shadows,
+                      },
+                    ]}
                   >
-                    <Text style={[styles.manage, { color: theme.dividerText }]}>
-                      Manage
+                    <RotateCcw color={theme.dividerText} size={12} />
+                    <Text
+                      style={[styles.resetText, { color: theme.dividerText }]}
+                    >
+                      Reset
                     </Text>
                   </Pressable>
-                </View>
-                <View style={styles.pills}>
-                  {preferences.profiles.map((profile) => {
-                    const active = profile.id === preferences.activeProfileId;
-                    const disabled = network.isSaving || !network.ready;
-                    const label = (
-                      <>
-                        {active ? (
-                          <Check color="#ffffff" size={12} strokeWidth={3} />
-                        ) : null}
-                        <Text
-                          style={[
-                            styles.pillText,
-                            { color: active ? "#ffffff" : theme.dividerText },
-                          ]}
-                        >
-                          {profile.name}
-                        </Text>
-                      </>
-                    );
-                    return (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled, selected: active }}
-                        disabled={disabled}
-                        key={profile.id}
-                        onPress={() => {
-                          void network.save({
-                            ...preferences,
-                            activeProfileId: profile.id,
-                          });
-                        }}
-                        style={disabled ? styles.disabled : undefined}
+                ) : null}
+              </View>
+
+              {user ? (
+                <View
+                  style={[
+                    styles.profiles,
+                    { borderBottomColor: theme.cardBorder },
+                  ]}
+                >
+                  <View style={styles.profilesHead}>
+                    <View style={styles.legend}>
+                      <Brain color={theme.dividerText} size={14} />
+                      <Text
+                        style={[
+                          styles.legendText,
+                          { color: theme.dividerText },
+                        ]}
                       >
-                        {active ? (
-                          <Gradient3D
-                            colors={ORANGE_GRADIENT}
-                            radius={8}
-                            shadows={orangeSurfaceShadows(isDark)}
-                            style={styles.pill}
-                          >
-                            {label}
-                          </Gradient3D>
-                        ) : (
-                          <View
+                        Recommendation profile
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="link"
+                      hitSlop={6}
+                      onPress={() => {
+                        setAnchor(null);
+                        router.push("/settings?tab=network&section=profiles");
+                      }}
+                    >
+                      <Text
+                        style={[styles.manage, { color: theme.dividerText }]}
+                      >
+                        Manage
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.pills}>
+                    {preferences.profiles.map((profile) => {
+                      const active = profile.id === preferences.activeProfileId;
+                      const disabled = network.isSaving || !network.ready;
+                      const label = (
+                        <>
+                          {active ? (
+                            <Check color="#ffffff" size={12} strokeWidth={3} />
+                          ) : null}
+                          <Text
                             style={[
-                              styles.pill,
-                              {
-                                backgroundColor: chip.background,
-                                borderColor: chip.border,
-                                borderRadius: 8,
-                                borderWidth: 1,
-                                boxShadow: chip.shadows,
-                              },
+                              styles.pillText,
+                              { color: active ? "#ffffff" : theme.dividerText },
                             ]}
                           >
-                            {label}
-                          </View>
-                        )}
-                      </Pressable>
-                    );
-                  })}
+                            {profile.name}
+                          </Text>
+                        </>
+                      );
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled, selected: active }}
+                          disabled={disabled}
+                          key={profile.id}
+                          onPress={() => {
+                            void network.save({
+                              ...preferences,
+                              activeProfileId: profile.id,
+                            });
+                          }}
+                          style={disabled ? styles.disabled : undefined}
+                        >
+                          {active ? (
+                            <Gradient3D
+                              colors={ORANGE_GRADIENT}
+                              radius={8}
+                              shadows={orangeSurfaceShadows(isDark)}
+                              style={styles.pill}
+                            >
+                              {label}
+                            </Gradient3D>
+                          ) : (
+                            <View
+                              style={[
+                                styles.pill,
+                                {
+                                  backgroundColor: chip.background,
+                                  borderColor: chip.border,
+                                  borderRadius: 8,
+                                  borderWidth: 1,
+                                  boxShadow: chip.shadows,
+                                },
+                              ]}
+                            >
+                              {label}
+                            </View>
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <Text style={[styles.summary, { color: theme.dividerText }]}>
+                    {summary}
+                  </Text>
                 </View>
-                <Text style={[styles.summary, { color: theme.dividerText }]}>
-                  {summary}
-                </Text>
+              ) : null}
+
+              <View style={styles.rows}>
+                {SOURCE_OPTIONS.map((option) => (
+                  <SourceRow
+                    description={option.description}
+                    key={option.value}
+                    label={option.label}
+                    onPress={() => setSource(option.value)}
+                    selected={source === option.value}
+                    value={option.value}
+                  />
+                ))}
               </View>
-            ) : null}
 
-            <View style={styles.rows}>
-              {SOURCE_OPTIONS.map((option) => (
-                <SourceRow
-                  description={option.description}
-                  key={option.value}
-                  label={option.label}
-                  onPress={() => setSource(option.value)}
-                  selected={source === option.value}
-                  value={option.value}
-                />
-              ))}
-            </View>
-
-            {following ? (
-              <Text style={[styles.footnote, { color: theme.dividerText }]}>
-                Following shows ASM users and Bluesky accounts you follow in
-                ASM. No linked Bluesky account required.
-              </Text>
-            ) : null}
+              {following ? (
+                <Text style={[styles.footnote, { color: theme.dividerText }]}>
+                  Following shows ASM users and Bluesky accounts you follow in
+                  ASM. No linked Bluesky account required.
+                </Text>
+              ) : null}
+            </ScrollView>
           </Animated.View>
         </Modal>
       ) : null}
