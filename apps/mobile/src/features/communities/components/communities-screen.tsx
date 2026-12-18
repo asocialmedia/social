@@ -84,6 +84,7 @@ import {
   COMMUNITY_PAGE_GUTTER,
 } from "../lib/community-discovery";
 import type { CommunityDiscoveryRow } from "../lib/community-discovery";
+import { COMMUNITY_HIDE_AFTER } from "../lib/community-header-identity";
 import { CommunityCard } from "./community-card";
 import { CommunityCreateDialog } from "./community-create-dialog";
 import { CommunityCreationGate } from "./community-creation-gate";
@@ -771,7 +772,7 @@ export function CommunitiesScreen() {
                         const offset = event.nativeEvent.contentOffset.y;
                         setSearchStuck(offset >= heroHeight - 1);
                         if (focused) {
-                          reportFeedScroll(offset);
+                          reportFeedScroll(offset, COMMUNITY_HIDE_AFTER);
                         }
                       },
                       useNativeDriver: true,

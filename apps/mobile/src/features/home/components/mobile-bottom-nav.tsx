@@ -1,6 +1,6 @@
 // 1:1 native port of web MobileBottomNav
 // (components/layouts/navigation/mobile/mobile-bottom-nav). Floating
-// centered dock: three icon-only 40px tabs a side split by the 52px orange
+// centered dock: three icon-only 40px tabs a side split by the 56px orange
 // compose circle that breaks the pill's edges, panel-3d surface, active
 // tabs in the sidebar's pill-nav-active treatment (light and dark tokens), unread badge on
 // Messages, and a scroll-down hide that slides the dock below the fold. The
@@ -421,7 +421,7 @@ export function MobileBottomNav({
       style={[
         styles.dock,
         {
-          bottom: bottomOffset + insets.bottom + 12,
+          bottom: bottomOffset + insets.bottom + 12 - DOCK_BLEED,
           pointerEvents: "box-none",
         },
       ]}
@@ -429,9 +429,10 @@ export function MobileBottomNav({
       <Animated.View
         renderToHardwareTextureAndroid
         onLayout={(event) => {
-          setDockHeight(event.nativeEvent.layout.height);
+          setDockHeight(event.nativeEvent.layout.height - 2 * DOCK_BLEED);
         }}
         style={{
+          padding: DOCK_BLEED,
           opacity: slide.interpolate({
             inputRange: [0, 1],
             outputRange: [1, 0],
@@ -452,19 +453,20 @@ export function MobileBottomNav({
           ],
         }}
       >
-        <View
-          style={[
-            styles.panel,
-            compact && { gap: 0 },
-            {
-              backgroundColor: overVideo
-                ? "rgba(23,23,23,0.86)"
-                : dockPanel.background,
-              borderColor: dockPanel.border,
-              boxShadow: dockPanel.shadows,
-            },
-          ]}
-        >
+        <View style={[styles.controls, compact && { gap: 0 }]}>
+          <View
+            pointerEvents="none"
+            style={[
+              styles.panel,
+              {
+                backgroundColor: overVideo
+                  ? "rgba(23,23,23,0.86)"
+                  : dockPanel.background,
+                borderColor: dockPanel.border,
+                boxShadow: dockPanel.shadows,
+              },
+            ]}
+          />
           <View style={[styles.side, compact && { gap: 0 }]}>
             {LEFT_ITEMS.map(renderTab)}
           </View>
@@ -476,7 +478,6 @@ export function MobileBottomNav({
             hitSlop={6}
             onLongPress={handleComposeLongPress}
             onPress={openCamera}
-            style={styles.composeWrap}
           >
             {({ pressed }) => (
               // Gradient3D keeps follow-btn-3d's dual border: the white inner
@@ -499,6 +500,8 @@ export function MobileBottomNav({
   );
 }
 
+// The cached Android layer must include the entire raised button and its shadow.
+const DOCK_BLEED = 6;
 const styles = StyleSheet.create({
   badge: {
     borderRadius: 9999,
@@ -525,12 +528,9 @@ const styles = StyleSheet.create({
   compose: {
     alignItems: "center",
     borderRadius: 9999,
-    height: 52,
+    height: 56,
     justifyContent: "center",
-    width: 52,
-  },
-  composeWrap: {
-    marginVertical: -6,
+    width: 56,
   },
   dock: {
     alignItems: "center",
@@ -539,13 +539,20 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 50,
   },
-  panel: {
+  controls: {
     alignItems: "center",
-    borderRadius: 16,
-    borderWidth: 1,
     flexDirection: "row",
     gap: 6,
-    padding: 4,
+    paddingHorizontal: 5,
+  },
+  panel: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 4,
+    bottom: 4,
+    borderRadius: 16,
+    borderWidth: 1,
   },
   // follow-btn-3d:active: a 1px press, no dimming.
   pressedShift: {

@@ -15,6 +15,7 @@ import signupBgImage from "@/assets/images/signup-image.jpg";
 import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { EMAIL_REGEX } from "@/features/auth/lib/auth-validation";
+import { useSessionContext } from "@/features/auth/state/session";
 import {
   submitSupportTicket,
   supportEmailDraft,
@@ -180,6 +181,8 @@ function NativeSelect({
 export default function HelpScreen() {
   const { theme } = useAppTheme();
   const router = useRouter();
+  const { user } = useSessionContext();
+  const fallbackLabel = user ? "Back home" : "Back to login";
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState<SupportFormData>(INITIAL_FORM_DATA);
   const [emailTouched, setEmailTouched] = useState(false);
@@ -252,11 +255,7 @@ export default function HelpScreen() {
   };
 
   return (
-    <AuthShell
-      backgroundImage={signupBgImage}
-      heading="How can we help?"
-      onGuestPress={() => router.replace("/")}
-    >
+    <AuthShell backgroundImage={signupBgImage} heading="How can we help?">
       <Text
         className="mb-4 text-center text-sm"
         style={{ color: theme.dividerText, fontFamily: "SofiaProReg" }}
@@ -666,14 +665,21 @@ export default function HelpScreen() {
         <Pressable
           className="flex-row items-center gap-2"
           hitSlop={6}
-          onPress={() => router.push("/(auth)/login")}
+          accessibilityRole="button"
+          onPress={() => {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace(user ? "/" : "/(auth)/login");
+            }
+          }}
         >
           <ArrowLeft color={theme.auxLink} size={15} />
           <Text
             className="text-sm"
             style={{ color: theme.auxLink, fontFamily: "SofiaProMed" }}
           >
-            Back to login
+            {router.canGoBack() ? "Go back" : fallbackLabel}
           </Text>
         </Pressable>
       </View>

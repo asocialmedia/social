@@ -38,7 +38,8 @@ export interface HeaderScrollState {
 // Shared by the UI-thread feed handler and other screens' JS scroll handlers.
 export function advanceHeaderScroll(
   state: HeaderScrollState,
-  offsetY: number
+  offsetY: number,
+  hideAfter = HIDE_AFTER
 ): void {
   "worklet";
   if (offsetY <= 0) {
@@ -52,16 +53,19 @@ export function advanceHeaderScroll(
     }
   } else {
     state.baseline = Math.min(state.baseline, offsetY);
-    if (offsetY - state.baseline > HIDE_SLIP && offsetY > HIDE_AFTER) {
+    if (offsetY - state.baseline > HIDE_SLIP && offsetY > hideAfter) {
       state.baseline = offsetY;
       state.hidden = true;
     }
   }
 }
 
-export function reportFeedScroll(offsetY: number): void {
+export function reportFeedScroll(
+  offsetY: number,
+  hideAfter = HIDE_AFTER
+): void {
   const next = { baseline, hidden };
-  advanceHeaderScroll(next, offsetY);
+  advanceHeaderScroll(next, offsetY, hideAfter);
   ({ baseline } = next);
   setHeaderHidden(next.hidden);
 }
