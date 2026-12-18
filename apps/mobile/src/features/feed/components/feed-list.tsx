@@ -369,7 +369,14 @@ export const FeedList = memo(
         listRef.current?.scrollToOffset({ animated: false, offset: 0 });
       }
     }, [source]);
-    const memoryKey = `home:${variant}:${userId ?? "guest"}`;
+    const memoryKey = JSON.stringify([
+      "home",
+      variant,
+      userId,
+      source,
+      network.scope,
+      network.locale,
+    ]);
     const scrollOffset = useSharedValue(scrollMemory.get(memoryKey) ?? 0);
     const [atHead, setAtHead] = useState(
       () => (scrollMemory.get(memoryKey) ?? 0) < 16
@@ -404,6 +411,7 @@ export const FeedList = memo(
       (state) => state.toggleCaptions
     );
     const {
+      cacheKey,
       incomingIds,
       dismissPost,
       fetchNext,
@@ -502,10 +510,18 @@ export const FeedList = memo(
       // oxlint-disable-next-line react/set-state-in-effect -- a one-shot navigation request resets head placement
       setAtHead(true);
       scrollMemory.delete(memoryKey);
+      feedCache.rememberAnchor(cacheKey, undefined);
       scrollOffset.set(0);
       headerScrollOffset?.set(0);
       listRef.current?.scrollToOffset({ animated: false, offset: 0 });
-    }, [isActive, memoryKey, variant, scrollOffset, headerScrollOffset]);
+    }, [
+      cacheKey,
+      isActive,
+      memoryKey,
+      variant,
+      scrollOffset,
+      headerScrollOffset,
+    ]);
 
     // Requests that arrive while this feed is already on screen: the variant's
     // own (a publish landing in Latest) or the dock's "home" reselect, which
@@ -520,48 +536,18 @@ export const FeedList = memo(
         }
         setAtHead(true);
         scrollMemory.delete(memoryKey);
+        feedCache.rememberAnchor(cacheKey, undefined);
         scrollOffset.set(0);
         headerScrollOffset?.set(0);
         listRef.current?.scrollToOffset({ animated: true, offset: 0 });
       });
-    }, [isActive, memoryKey, variant, scrollOffset, headerScrollOffset]);
-
-    useEffect(() => {
-      const hasVisiblePosts =
-        (source !== "bluesky" && posts.length > 0) ||
-        (source !== "asm" && externalPosts.length > 0);
-      if (!hasVisiblePosts) {
-        restoredScroll.current = false;
-        return;
-      }
-      if (status !== "success" && external.status !== "success") {
-        return;
-      }
-      if (jumpedToTop.current || restoredScroll.current) {
-        return;
-      }
-      const offset = scrollMemory.get(memoryKey) ?? 0;
-      if (offset > 0) {
-        const timer = setTimeout(() => {
-          restoredScroll.current = true;
-          scrollOffset.set(offset);
-          scrollVisibility.set({ baseline: offset, hidden: false });
-          listRef.current?.scrollToOffset({ animated: false, offset });
-        }, 60);
-        return () => clearTimeout(timer);
-      }
-      restoredScroll.current = true;
-      // Restore once after content arrives, never on pagination or refresh.
-      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- one-shot restore on content arrival, not a subscription
     }, [
+      cacheKey,
+      isActive,
       memoryKey,
-      posts.length,
-      externalPosts.length,
-      external.status,
-      source,
-      status,
-      scrollVisibility,
+      variant,
       scrollOffset,
+      headerScrollOffset,
     ]);
 
     // A freshly shown tab starts with the header visible; its own scroll
@@ -693,8 +679,17 @@ export const FeedList = memo(
     const saveOffset = useCallback(
       (offset: number) => {
         scrollMemory.set(memoryKey, Math.max(0, offset));
+        if (source !== "bluesky") {
+          const anchor =
+            offset > 16
+              ? [...latestVisibleRef.current].find(
+                  (id) => !id.startsWith("at://")
+                )
+              : undefined;
+          feedCache.rememberAnchor(cacheKey, anchor);
+        }
       },
-      [memoryKey]
+      [cacheKey, memoryKey, source]
     );
     const publishHidden = useCallback((hidden: boolean) => {
       if (enabledRef.current) {
@@ -963,6 +958,68 @@ export const FeedList = memo(
       setRowState({ rows: stabilizedRows, scope: rowScope });
     }
     const rows = stableRows;
+    useEffect(() => {
+      const hasVisiblePosts =
+        (source !== "bluesky" && posts.length > 0) ||
+        (source !== "asm" && externalPosts.length > 0);
+      if (!hasVisiblePosts) {
+        restoredScroll.current = false;
+        return;
+      }
+      if (status !== "success" && external.status !== "success") {
+        return;
+      }
+      if (jumpedToTop.current || restoredScroll.current) {
+        return;
+      }
+      const anchor =
+        source === "bluesky" ? undefined : feedCache.get(cacheKey).anchorId;
+      if (anchor && !scrollMemory.has(memoryKey)) {
+        const index = rows.findIndex(
+          (row) => nativePostForRow(row)?.id === anchor
+        );
+        if (index > 0) {
+          const timer = setTimeout(() => {
+            if (userScrolling.get() || scrollOffset.get() > 0) {
+              return;
+            }
+            restoredScroll.current = true;
+            setAtHead(false);
+            void listRef.current?.scrollToIndex({ index, animated: false });
+          }, 60);
+          return () => clearTimeout(timer);
+        }
+        if (!posts.length && status !== "success") {
+          return;
+        }
+      }
+      const offset = scrollMemory.get(memoryKey) ?? 0;
+      if (offset > 0) {
+        const timer = setTimeout(() => {
+          restoredScroll.current = true;
+          scrollOffset.set(offset);
+          scrollVisibility.set({ baseline: offset, hidden: false });
+          listRef.current?.scrollToOffset({ animated: false, offset });
+        }, 60);
+        return () => clearTimeout(timer);
+      }
+      restoredScroll.current = true;
+      // Restore once after content arrives, never on pagination or refresh.
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- one-shot restore on content arrival, not a subscription
+    }, [
+      cacheKey,
+      rows,
+      memoryKey,
+      posts.length,
+      externalPosts.length,
+      external.status,
+      source,
+      status,
+      scrollVisibility,
+      scrollOffset,
+      userScrolling,
+    ]);
+
     // Scrolling updates the next window without re-rendering the entire feed.
     useEffect(() => {
       if (!isActive || !enabled || source === "bluesky") {

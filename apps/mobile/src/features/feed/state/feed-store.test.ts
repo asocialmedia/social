@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { FeedPost } from "../lib/feed-types";
 import {
   FeedCache,
+  findCachedFeedPost,
   FEED_CACHE_RETENTION_MS,
   reconcileFeedHead,
   feedFetchStatus,
@@ -514,4 +515,20 @@ test("opt-in archive cursors do not leak into restored Latest", () => {
   expect(
     cache.applyPage("latest", [post("fresh")], null, {}, false).archiveStart
   ).toBeUndefined();
+});
+
+test("scoped cold previews match only the owning account and retained anchors", () => {
+  const key = "latest:owner:network:en-US:asm";
+  feedCache.clear();
+  feedCache.applyPage(key, [post("first"), post("saved")], null, {}, false);
+  feedCache.rememberAnchor(key, "saved");
+  const snapshot = feedCacheToSnapshot();
+  feedCache.clear();
+  restoreFeedCache(snapshot);
+  expect(feedCache.get(key).anchorId).toBe("saved");
+  expect(findCachedFeedPost("saved", "owner")?.id).toBe("saved");
+  expect(findCachedFeedPost("saved", "asm")).toBeUndefined();
+  feedCache.rememberAnchor(key, "missing");
+  expect(feedCacheToSnapshot()[key]?.anchorId).toBeUndefined();
+  feedCache.clear();
 });

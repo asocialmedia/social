@@ -75,6 +75,7 @@ export function useFeedTab({
   userId,
   variant,
 }: UseFeedTabOptions): {
+  cacheKey: string;
   clearNewItems: () => void;
   incomingIds: ReadonlySet<string>;
   dismissPost: (postId: string) => void;
@@ -564,6 +565,7 @@ export function useFeedTab({
   }, [dismissedIds, pages, variant, visible]);
 
   return {
+    cacheKey,
     clearNewItems,
     dismissPost,
     error: network.ready ? error : (network.error ?? null),
