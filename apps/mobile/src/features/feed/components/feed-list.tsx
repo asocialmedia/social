@@ -1,4 +1,6 @@
 import {
+  groupFeedUpdates,
+  toggleUpdateGroup,
   activeNetworkInterests,
   feedRenderPolicy,
   discoveryMode,
@@ -128,6 +130,7 @@ viewBatcher.onFlush = (counts) => {
 // Scroll offsets survive tab switches (and unmounts) like web's
 // useFeedScrollMemory with memoryKey `home:${tab}`.
 const scrollMemory = new Map<string, number>();
+const EMPTY_TIMELINE: TimelineRow[] = [];
 // Stable across renders so the list never re-subscribes viewability on every
 // tick. minimumViewTime avoids flapping during fast flings.
 const STABLE_VIEWABILITY = {
@@ -883,25 +886,6 @@ export const FeedList = memo(
     // mounted card).
     const showCommunityReason =
       variant === "trending" || variant === "personalized";
-    const renderRow = useCallback(
-      ({ item }: { item: TimelineRow }) => (
-        <FeedRowItem
-          cardBorder={theme.cardBorder}
-          item={item}
-          onMore={handleOpenMore}
-          onShare={handleShare}
-          showCommunityReason={showCommunityReason}
-          viewerId={userId}
-        />
-      ),
-      [
-        handleOpenMore,
-        handleShare,
-        showCommunityReason,
-        theme.cardBorder,
-        userId,
-      ]
-    );
     // The spacer reserves the composer/editor height; memoized so the list
     // header keeps its identity across scroll renders.
     const listHeader = useMemo(
@@ -933,7 +917,8 @@ export const FeedList = memo(
       scope: string;
       rows: TimelineRow[];
     }>({ rows: [], scope: rowScope });
-    const stableRows = rowState.scope === rowScope ? rowState.rows : [];
+    const stableRows =
+      rowState.scope === rowScope ? rowState.rows : EMPTY_TIMELINE;
     const stabilizedRows = useMemo(() => {
       const previous = rowState.scope === rowScope ? rowState.rows : [];
       const orderedRows = orderedTimelineRows(
@@ -963,7 +948,64 @@ export const FeedList = memo(
     ) {
       setRowState({ rows: stabilizedRows, scope: rowScope });
     }
-    const rows = stableRows;
+    const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
+      () => new Set()
+    );
+    const { rows, toggles } = useMemo(
+      () =>
+        groupFeedUpdates(
+          stableRows,
+          (row) =>
+            row.hasThreadChild || row.hasThreadParent ? undefined : row.post,
+          openGroups
+        ),
+      [openGroups, stableRows]
+    );
+    const renderRow = useCallback(
+      ({ item }: { item: TimelineRow }) => {
+        const group = toggles.get(item.id);
+        return (
+          <>
+            <FeedRowItem
+              cardBorder={theme.cardBorder}
+              item={item}
+              onMore={handleOpenMore}
+              onShare={handleShare}
+              showCommunityReason={showCommunityReason}
+              viewerId={userId}
+            />
+            {group ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: group.expanded }}
+                className="min-h-11 flex-row items-center justify-center border-b px-4 py-2 active:opacity-60"
+                style={{ borderBottomColor: theme.cardBorder }}
+                onPress={() =>
+                  setOpenGroups((previous) =>
+                    toggleUpdateGroup(previous, group)
+                  )
+                }
+              >
+                <Text className="text-primary text-sm font-semibold">
+                  {group.expanded
+                    ? "Show fewer updates"
+                    : `Show ${group.count} more updates`}
+                </Text>
+              </Pressable>
+            ) : null}
+          </>
+        );
+      },
+      [
+        toggles,
+        handleOpenMore,
+        handleShare,
+        showCommunityReason,
+        theme.cardBorder,
+        userId,
+      ]
+    );
+
     useEffect(() => {
       const hasVisiblePosts =
         (source !== "bluesky" && posts.length > 0) ||

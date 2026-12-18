@@ -70,8 +70,9 @@ function score(post: unknown): number {
     paidDownload.test(text) &&
     price.test(text) &&
     (linkUrl || contact.test(text))
-  )
-    {return -90;}
+  ) {
+    return -90;
+  }
   if (
     (storefront.test(text) || storefront.test(linkUrl)) &&
     (businessCopy.test(text) || appointmentPitch.test(text)) &&
