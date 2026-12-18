@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { abortable } from "@asm/protocols/discovery";
+import { abortable, isPromotionCommentary } from "@asm/protocols/discovery";
 
 import { getQueue } from "../queue";
 import { redis, cacheRedis } from "./redis";
@@ -176,7 +176,12 @@ export async function filterExternalMediaSafety(
     }
     const verdict = verdicts.get(input.key);
     if (verdict === "safe-promotion") {
-      return !options.feed;
+      const post = posts[index];
+      return (
+        !options.feed ||
+        isPromotionCommentary(post.text) ||
+        Boolean(post.quote && post.text.trim())
+      );
     }
     return options.includeExplicit === true || verdict === "safe";
   });

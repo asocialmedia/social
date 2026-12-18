@@ -1,4 +1,8 @@
-import { readNetworkPreferences, filterExternalMediaSafety } from "@asm/db";
+import {
+  promotionPolicy,
+  readNetworkPreferences,
+  filterExternalMediaSafety,
+} from "@asm/db";
 import {
   isFeedPromotion,
   defaultNetworkPreferences,
@@ -32,9 +36,14 @@ export async function filterNetworkFeed<T extends PresentedPost>(
     feed: true,
     includeExplicit: preferences.showExplicitContent,
   });
+  const policy = await promotionPolicy(
+    posts.map((post) => post.external ?? post),
+    userId
+  );
   const safeExternal = new Set(visible.map((post) => post.id));
   return posts.filter(
     (post) =>
+      !policy.suppressed.has(post.external?.id ?? post.id) &&
       !isFeedPromotion(post) &&
       (!post.external || safeExternal.has(post.external.id)) &&
       networkPostRecommended(post, preferences, scope) &&

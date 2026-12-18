@@ -1,4 +1,5 @@
 import {
+  promotionPolicy,
   and,
   communityVisibilityWhere,
   getPostDataQuery,
@@ -67,11 +68,14 @@ export async function getHashtagPostPage(
     )
     .orderBy([(post) => post.createdAt.desc(), (post) => post.id.desc()]);
   const rows = await query.limit(61).all();
-  const window = rows.slice(0, 60);
-  const visible = postsForReader(
-    window.map(mapPostData),
-    includeExplicit
-  ).filter((post) => !isFeedPromotion(post) && hasHashtag(post, tag));
+  const window = rows.slice(0, 60).map(mapPostData);
+  const policy = await promotionPolicy(window, viewerId);
+  const visible = postsForReader(window, includeExplicit).filter(
+    (post) =>
+      !policy.suppressed.has(post.id) &&
+      !isFeedPromotion(post) &&
+      hasHashtag(post, tag)
+  );
   const { nextCursor, posts } = paginateHashtagWindow(rows, visible);
   return {
     nextCursor,

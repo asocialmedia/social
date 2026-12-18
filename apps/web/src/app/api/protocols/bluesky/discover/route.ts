@@ -1,4 +1,5 @@
 import {
+  promotionPolicy,
   externalPostStates,
   networkContentTopics,
   networkLanguageMatches,
@@ -437,6 +438,7 @@ export function GET(request: Request) {
         includeExplicit,
       })
     );
+    const policy = await promotionPolicy(filtered, session?.user.id);
     const stopRanking = timing.start("ranking");
     let items =
       mode.data === "latest"
@@ -461,11 +463,18 @@ export function GET(request: Request) {
         (post) => externalNetworkInterestScore(post, exploreSeeds) > 0
       );
     }
+    items = items.filter((post) => !policy.suppressed.has(post.id));
     items = uniqueFeedContent(
       items,
       (post) => post.text,
       (post) => post.quote?.id ?? post.replyRoot ?? ""
     ).slice(0, 50);
+    if (mode.data !== "latest" && policy.demoted.size) {
+      items = items.toSorted(
+        (a, b) =>
+          Number(policy.demoted.has(a.id)) - Number(policy.demoted.has(b.id))
+      );
+    }
     stopRanking();
     let reason: string | undefined = sourceStatus?.reason;
     if (!reason && eligibleCandidates.length > filtered.length) {

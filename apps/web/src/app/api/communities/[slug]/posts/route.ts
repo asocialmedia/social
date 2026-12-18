@@ -1,4 +1,5 @@
 import {
+  promotionPolicy,
   canViewCommunity,
   getCommunityBySlug,
   getCommunityFeedPage,
@@ -46,10 +47,13 @@ export async function GET(
       sort,
     });
 
+    const policy = await promotionPolicy(page.posts, userId);
     const data: PostsPage = {
       nextCursor: page.nextCursor,
       posts: await hydrateViewCounts(
-        page.posts.filter((post) => !isFeedPromotion(post))
+        page.posts.filter(
+          (post) => !policy.suppressed.has(post.id) && !isFeedPromotion(post)
+        )
       ),
     };
 

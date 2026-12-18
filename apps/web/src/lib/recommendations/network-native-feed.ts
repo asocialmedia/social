@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  promotionPolicy,
   and,
   or,
   communityVisibilityWhere,
@@ -597,8 +598,9 @@ async function buildNetworkNativeFeed(
     : [];
   stopHydration();
   const stopFiltering = timing.start("filtering");
-  let posts = rows
-    .map(mapPostData)
+  const mapped = rows.map(mapPostData);
+  const policy = await promotionPolicy(mapped, userId);
+  let posts = mapped
     .filter((post) =>
       mode === "trending"
         ? isTrendingPost(post)
@@ -611,6 +613,7 @@ async function buildNetworkNativeFeed(
     )
     .filter(
       (post) =>
+        !policy.suppressed.has(post.id) &&
         !isFeedPromotion(post) &&
         networkLanguageMatches(
           post.content,
@@ -717,17 +720,18 @@ async function buildNetworkNativeFeed(
         id: post.id,
         mediaKeys: post.attachments.map((media) => media.id),
         post,
-        score: servedPenalty(
-          mode === "trending"
-            ? Math.min(3, fit) +
-                trend * 8 +
-                geographicAffinity * 0.4 +
-                (socialById.get(post.id)?.weight ?? 0) * 2
-            : nativeScore * (exploring ? 0.35 : 1) +
-                fit * 20 +
-                guestQualityBoost,
-          post.id
-        ),
+        score:
+          servedPenalty(
+            mode === "trending"
+              ? Math.min(3, fit) +
+                  trend * 8 +
+                  geographicAffinity * 0.4 +
+                  (socialById.get(post.id)?.weight ?? 0) * 2
+              : nativeScore * (exploring ? 0.35 : 1) +
+                  fit * 20 +
+                  guestQualityBoost,
+            post.id
+          ) - (policy.demoted.has(post.id) ? 15 : 0),
         semanticTags: topics,
       };
     });

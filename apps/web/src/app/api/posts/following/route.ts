@@ -1,4 +1,5 @@
 import {
+  promotionPolicy,
   and,
   getPostDataQuery,
   hydrateViewCounts,
@@ -58,11 +59,14 @@ export async function GET(request: Request) {
   const nextCursor =
     posts.length > pageSize ? (posts[pageSize - 1]?.id ?? null) : null;
   const hydrated = await hydrateViewCounts(posts.slice(0, pageSize));
+  const policy = await promotionPolicy(hydrated, userId);
   const data: PostsPage = {
     nextCursor,
     posts: hydrated.filter(
       (post) =>
-        !isFeedPromotion(post) && networkPostAllowed(post, settings.preferences)
+        !policy.suppressed.has(post.id) &&
+        !isFeedPromotion(post) &&
+        networkPostAllowed(post, settings.preferences)
     ),
   };
   return Response.json(data);

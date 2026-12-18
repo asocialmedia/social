@@ -4,6 +4,7 @@ import {
   fromPrismaDateTime,
   getPostDataQuery,
   hydrateViewCounts,
+  promotionPolicy,
   mapPostData,
   prisma,
   toPrismaDateTime,
@@ -300,9 +301,14 @@ export async function getRecentPostDataForCrawl(
     .orderBy([(post) => post.createdAt.desc(), (post) => post.id.desc()])
     .limit(limit)
     .all();
+  const posts = postsForReader(rows.map(mapPostData), false);
+  if (filter.userId) {
+    return hydrateViewCounts(posts);
+  }
+  const policy = await promotionPolicy(posts);
   return hydrateViewCounts(
-    postsForReader(rows.map(mapPostData), false).filter(
-      (post) => Boolean(filter.userId) || !isFeedPromotion(post)
+    posts.filter(
+      (post) => !policy.suppressed.has(post.id) && !isFeedPromotion(post)
     )
   );
 }

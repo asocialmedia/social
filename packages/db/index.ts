@@ -257,3 +257,8 @@ export {
   EXTERNAL_MEDIA_SAFETY_QUEUE,
   EXTERNAL_MEDIA_SAFETY_VERSION,
 } from "./src/external-media-safety";
+export {
+  campaignFeedback,
+  promotionPolicy,
+  recordPromotionObservations,
+} from "./src/promotion-policy";

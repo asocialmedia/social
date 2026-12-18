@@ -60,7 +60,7 @@ export function externalSafetyImageUrl(raw: string): URL {
   return url;
 }
 
-async function downloadImage(raw: string, output: string) {
+export async function downloadImage(raw: string, output: string) {
   const signal = AbortSignal.timeout(8000);
   let url = externalSafetyImageUrl(raw);
   let response = await fetch(url, { redirect: "manual", signal });

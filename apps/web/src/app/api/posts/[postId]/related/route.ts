@@ -1,4 +1,5 @@
 import {
+  promotionPolicy,
   and,
   communityVisibilityWhere,
   getPostDataQuery,
@@ -173,7 +174,15 @@ export async function GET(
     .map((id) => rankedById.get(id))
     .filter((post) => post !== undefined)
     .filter((post) => !isFeedPromotion(post));
-  const hydratedPosts = await hydrateViewCounts(topPosts);
+  const policy = await promotionPolicy(topPosts, userId);
+  const hydratedPosts = await hydrateViewCounts(
+    topPosts
+      .filter((post) => !policy.suppressed.has(post.id))
+      .toSorted(
+        (a, b) =>
+          Number(policy.demoted.has(a.id)) - Number(policy.demoted.has(b.id))
+      )
+  );
 
   return NextResponse.json({
     posts: hydratedPosts,

@@ -1,4 +1,5 @@
 import {
+  promotionPolicy,
   and,
   communityVisibilityWhere,
   getPostDataQuery,
@@ -92,8 +93,15 @@ export async function GET(request: Request) {
   const settings = userId ? await readNetworkPreferences(userId) : null;
   const preferences = settings?.preferences ?? defaultNetworkPreferences();
   const excludeExplicit = !preferences.showExplicitContent;
-  const allowed = (post: Parameters<typeof networkPostAllowed>[0]) =>
-    !isFeedPromotion(post) && networkPostAllowed(post, preferences);
+  const eligible = async (posts: PostsPage["posts"]) => {
+    const policy = await promotionPolicy(posts, userId);
+    return posts.filter(
+      (post) =>
+        networkPostAllowed(post, preferences) &&
+        (post.id === initialId ||
+          (!isFeedPromotion(post) && !policy.suppressed.has(post.id)))
+    );
+  };
 
   // Explore's trending-gusts rail opts out of moderated gusts; the reels feed
   // keeps showing them.
@@ -116,7 +124,7 @@ export async function GET(request: Request) {
       userId,
     });
     return Response.json(
-      { ...data, mode: "following", posts: data.posts.filter(allowed) },
+      { ...data, mode: "following", posts: await eligible(data.posts) },
       {
         headers: { "cache-control": "private, no-cache", vary: "Cookie" },
       }
@@ -174,7 +182,7 @@ export async function GET(request: Request) {
 
     const data: PostsPage = {
       nextCursor,
-      posts: hydrated.filter(allowed),
+      posts: await eligible(hydrated),
     };
     const responseHeaders = userId
       ? { "cache-control": "private, no-cache", vary: "Cookie" }
