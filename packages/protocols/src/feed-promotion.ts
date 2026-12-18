@@ -9,6 +9,14 @@ const pitch =
   /\b(?:premium|quality|trusted|leading|affordable|best prices?|wholesale|bulk orders?|factory prices?|free shipping|limited time|exclusive offer|sale ends|while stocks last|link in (?:my |our )?bio)\b/i;
 const offer =
   /\b(?:save (?:up to )?|get )?\d{1,3}\s*%\s*(?:off|discount)|\b(?:on sale now|for sale|free shipping|order yours|starting at|buy one get one)\b/i;
+const storefront =
+  /(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/|google\.com\/maps|maps\.google\.com|maps\.apple\.com)/i;
+const appointmentPitch =
+  /\b(?:offers? (?:specialized|specialist|personalized)|care by dr|book (?:your |an )?(?:appointment|consultation))\b/i;
+const businessCopy =
+  /\b(?:suppliers?|wholesale|distributors?|dealers?|manufacturers?|visit (?:us|our store)|one stop shop|industrial (?:applications|solutions|products)|product range)\b/i;
+const saleCampaign =
+  /\b(?:winter|summer|spring|autumn|holiday|steam|flash|black friday|weekend) sale\b|\b(?:ends|until|through) (?:tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
 const contact =
   /https?:\/\/|\b(?:whatsapp|call us|dm me|link in bio|contact us|[a-z\d-]+\.(?:com|shop|store)\b)/i;
 
@@ -54,7 +62,24 @@ function score(post: unknown): number {
   if (vendor.test(text) && pitch.test(text) && !text.endsWith("?")) {
     return -90;
   }
-  if (offer.test(text) && (contact.test(text) || copy(field(link, "url")))) {
+  const linkUrl = copy(field(link, "url"));
+  if (
+    (storefront.test(text) || storefront.test(linkUrl)) &&
+    (businessCopy.test(text) || appointmentPitch.test(text)) &&
+    !text
+      .split(/https?:/i, 1)[0]
+      ?.trimEnd()
+      .endsWith("?")
+  ) {
+    return -85;
+  }
+  if (/\bvisit now\b/i.test(text) && (contact.test(text) || linkUrl)) {
+    return -85;
+  }
+  if (
+    offer.test(text) &&
+    (contact.test(text) || saleCampaign.test(text) || linkUrl)
+  ) {
     return -80;
   }
   return 0;

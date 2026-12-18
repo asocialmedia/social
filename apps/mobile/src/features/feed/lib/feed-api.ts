@@ -4,6 +4,8 @@
 // (authClient.getCookie). Pure and injectable for testing: cookie, apiBase
 // and baseFetch come from the caller, mirroring profile-data.ts.
 
+import { isFeedPromotion } from "@asm/protocols/discovery";
+
 import type { NetworkRequestContext } from "@/features/network/lib/network-query";
 import { appendNetworkQuery } from "@/features/network/lib/network-query";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
@@ -153,7 +155,11 @@ async function fetchSinglePage(
       response.status
     );
   }
-  return parsePostsPage(await readJson(response));
+  const page = parsePostsPage(await readJson(response));
+  return {
+    ...page,
+    posts: page.posts.filter((post) => !isFeedPromotion(post)),
+  };
 }
 
 // Head page only, for the new-content probe (never touches list state).

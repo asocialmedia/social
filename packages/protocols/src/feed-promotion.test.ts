@@ -46,3 +46,44 @@ test("ordinary discussions, questions and links remain eligible", () => {
     expect(isFeedPromotion({ content })).toBe(false);
   }
 });
+
+test("local business pitches use directions as a call to action", () => {
+  const location = "https://maps.app.goo.gl/example";
+  expect(
+    isFeedPromotion({
+      content: `Choosing the Right Industrial Tape Supplier. Compare their product range. ${location}`,
+    })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({
+      text: "Industrial applications of glue",
+      externalLink: { url: location },
+    })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({ text: "Our game is 25% off for the winter sale!" })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({ content: `Coffee with friends here ${location}` })
+  ).toBe(false);
+  expect(
+    isFeedPromotion({ text: `Is this supplier any good? ${location}` })
+  ).toBe(false);
+});
+
+test("service pitches require a conversion destination", () => {
+  expect(
+    isFeedPromotion({
+      content: "Visit now :- https://example.com/collections/gifts",
+    })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({
+      content:
+        "Our practice offers specialist consultations https://maps.app.goo.gl/example",
+    })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({ content: "My hospital offers specialist consultations" })
+  ).toBe(false);
+});

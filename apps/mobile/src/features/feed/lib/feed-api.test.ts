@@ -255,3 +255,23 @@ test("archive continuation bypasses network ranking and keeps opaque cursors", a
     "https://api.test/api/posts/latest?archive=1&cursor=abc%2B123",
   ]);
 });
+
+test("a promotional page from an older server advances to the next readable post", async () => {
+  const replies = [
+    {
+      posts: [
+        {
+          id: "supplier",
+          content: "Industrial tape supplier https://maps.app.goo.gl/example",
+        },
+      ],
+      nextCursor: "more",
+    },
+    { posts: [{ id: "normal", content: "A good day" }], nextCursor: "after" },
+  ];
+  const baseFetch = (() =>
+    jsonResponse(replies.shift())) as unknown as typeof fetch;
+  expect(
+    await fetchFeedPage("latest", null, { ...OPTIONS, baseFetch })
+  ).toMatchObject({ posts: [{ id: "normal" }], nextCursor: "after" });
+});
