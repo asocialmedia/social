@@ -17,6 +17,9 @@ const businessCopy =
   /\b(?:suppliers?|wholesale|distributors?|dealers?|manufacturers?|visit (?:us|our store)|one stop shop|industrial (?:applications|solutions|products)|product range)\b/i;
 const saleCampaign =
   /\b(?:winter|summer|spring|autumn|holiday|steam|flash|black friday|weekend) sale\b|\b(?:ends|until|through) (?:tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
+const paidDownload =
+  /\b(?:paid (?:digital )?(?:[a-z-]+ ){0,3}(?:guide|course|ebook|template|download)|get (?:my|our) (?:guide|course|ebook|template))\b/i;
+const price = /(?:[$£€₹]|\b(?:USD|INR|EUR|GBP)\s*)\d/i;
 const contact =
   /https?:\/\/|\b(?:whatsapp|call us|dm me|link in bio|contact us|[a-z\d-]+\.(?:com|shop|store)\b)/i;
 
@@ -63,6 +66,12 @@ function score(post: unknown): number {
     return -90;
   }
   const linkUrl = copy(field(link, "url"));
+  if (
+    paidDownload.test(text) &&
+    price.test(text) &&
+    (linkUrl || contact.test(text))
+  )
+    {return -90;}
   if (
     (storefront.test(text) || storefront.test(linkUrl)) &&
     (businessCopy.test(text) || appointmentPitch.test(text)) &&

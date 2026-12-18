@@ -1,5 +1,4 @@
 import {
-  isFeedPromotion,
   externalNetworkPostAllowed,
   externalNetworkPostRecommended,
 } from "@asm/protocols/discovery";
@@ -127,24 +126,14 @@ export function useBlueskyFeed(
     return () => clearTimeout(timer);
   }, [active, retryAt, store]);
   useEffect(() => store.dispose, [store]);
-  const pages = useMemo(
-    () =>
-      state.pages.map((page) => ({
-        ...page,
-        items: page.items.filter((post) => !isFeedPromotion(post)),
-      })),
-    [state.pages]
-  );
   return {
     ...state,
-    pages,
     acceptNew: store.acceptNew,
     fetchNext: store.fetchNext,
     hasMore: Boolean(state.pages.at(-1)?.cursor),
     newItems: state.newItems.filter(
       (post) =>
         network.ready &&
-        !isFeedPromotion(post) &&
         (following
           ? externalNetworkPostAllowed(
               post,
@@ -158,7 +147,7 @@ export function useBlueskyFeed(
               network.settings.topicScope
             ))
     ),
-    posts: pages.flatMap((page) => page.items),
+    posts: state.pages.flatMap((page) => page.items),
     refresh: store.refresh,
     retry: store.retry,
   };

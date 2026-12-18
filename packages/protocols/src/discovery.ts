@@ -5,6 +5,7 @@ import { z } from "zod";
 import { isAuthenticationNotice } from "./bluesky/auth-feeds";
 import type { ExternalPost } from "./contracts";
 import { feedSourceStatusSchema, mixRankedNetworks } from "./feed-authority";
+import { isFeedPromotion } from "./feed-promotion";
 import {
   abortable,
   canRetryRead,
@@ -458,9 +459,13 @@ export async function readDiscoveryPage(options: {
           retryAfterMs(response.headers.get("retry-after"))
         );
       }
-      return discoveryPageSchema.parse(
+      const page = discoveryPageSchema.parse(
         await readJsonBounded(response, 2 * 1024 * 1024, controller.signal)
       );
+      return {
+        ...page,
+        items: page.items.filter((item) => !isFeedPromotion(item)),
+      };
     } catch (error) {
       if (options.signal.aborted) {
         throw new DOMException("Request cancelled", "AbortError");
