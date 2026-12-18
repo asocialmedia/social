@@ -1,6 +1,8 @@
 import { and, or, prisma, rawQuery, reverseExactAura } from "@asm/db";
 import type { PrismaTransaction } from "@asm/db";
 
+import relationshipLockSql from "./lockRelationship.sql" with { type: "text" };
+
 // Serialize both directions before checking the pair, including when no edge exists yet.
 export async function lockRelationship(
   tx: PrismaTransaction,
@@ -8,7 +10,7 @@ export async function lockRelationship(
   b: string
 ) {
   await rawQuery<{ ok: string }>(
-    "SELECT 'ok'::text AS ok FROM pg_advisory_xact_lock(hashtextextended($1, 0))",
+    relationshipLockSql,
     [JSON.stringify(["relationship", ...[a, b].toSorted()])],
     { ok: "pg/text@1" },
     tx

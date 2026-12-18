@@ -134,10 +134,11 @@ export async function updatePostModeration(
     // Moderated transition: conditional on the current DB value.
     if (data.moderated !== undefined) {
       await lockPostModeration(tx, id);
-      if (!data.moderated && (await hasCaseRemoval(tx, id)))
-        {throw new Error(
+      if (!data.moderated && (await hasCaseRemoval(tx, id))) {
+        throw new Error(
           "Resolve the safety decision before restoring this post."
-        );}
+        );
+      }
       const flip = await tx.orm.public.Posts.where((candidate) =>
         and(candidate.id.eq(id), candidate.moderated.eq(!data.moderated))
       ).updateAndCount({ moderated: data.moderated });

@@ -254,8 +254,9 @@ function getAction(notification: NotificationRecord): string {
       return `mentioned you${suffix}`;
     }
     case "MODERATION": {
-      if (!notification.postId && !notification.post)
-        {return "has an update for you in Safety center";}
+      if (!notification.postId && !notification.post) {
+        return "has an update for you in Safety center";
+      }
       return `flagged your ${postNoun(notification)}${suffix}`;
     }
     case "PUBLISHED": {
@@ -284,8 +285,9 @@ export function getNotificationTarget(
     notification.type === "MODERATION" &&
     !notification.postId &&
     !notification.post
-  )
-    {return { kind: "safety" };}
+  ) {
+    return { kind: "safety" };
+  }
   if (
     [
       "COMMUNITY_JOIN_REQUEST",

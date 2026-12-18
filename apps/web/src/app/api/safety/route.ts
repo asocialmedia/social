@@ -28,6 +28,9 @@ import {
   flushNotificationEvents,
 } from "@/lib/notifications/deferred-events";
 
+import lockReporter from "./lockReporter.sql" with { type: "text" };
+import reportedMessage from "./reportedMessage.sql" with { type: "text" };
+
 const db = prisma.orm.public;
 const id = z
   .string()
@@ -180,7 +183,7 @@ async function resolveTarget(
     }
     case "message": {
       const { rows } = await rawQuery<{ sender: string }>(
-        `SELECT m."senderId" AS sender FROM messages m JOIN message_conversation_members b ON b."conversationId"=m."conversationId" AND b."userId"=$2 WHERE m.id=$1 AND m."deletedAt" IS NULL AND (m."expiresAt" IS NULL OR m."expiresAt">now()) AND b."leftAt" IS NULL AND m."creationSequence">b."clearedThroughSequence" AND m."createdAt">=b."createdAt" AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h."messageId"=m.id AND h."userId"=$2)`,
+        reportedMessage,
         [key, viewer],
         { sender: "pg/text@1" }
       );
@@ -225,7 +228,9 @@ async function withSafetyUpdates(
   const issuerId = await getModerationSystemUserId();
   const response = await prisma.transaction((tx) =>
     work(tx, async (recipientId) => {
-      if (!recipientId) {return;}
+      if (!recipientId) {
+        return;
+      }
       const notification = await tx.orm.public.Notifications.select(
         "id"
       ).create({ _type: "MODERATION", issuerId, recipientId });
@@ -251,7 +256,7 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
   }
   return withSafetyUpdates(async (tx, notify) => {
     await rawQuery<{ ok: string }>(
-      "SELECT 'ok'::text AS ok FROM pg_advisory_xact_lock(hashtextextended($1, 1))",
+      lockReporter,
       [reporterId],
       { ok: "pg/text@1" },
       tx
@@ -385,7 +390,9 @@ function transition(
       );
     const postId = row.target.slice(row.target.indexOf(":") + 1);
     if (removing || restoring) {
-      if (!row.subjectId) {return fail();}
+      if (!row.subjectId) {
+        return fail();
+      }
       await lockPostModeration(tx, postId);
       const post = await tables.Posts.select("userId", "moderated")
         .where({ id: postId })
@@ -393,8 +400,9 @@ function transition(
       if (
         removing &&
         (!post || post.moderated || post.userId !== row.subjectId)
-      )
-        {return fail(409);}
+      ) {
+        return fail(409);
+      }
     }
     const status = statuses[action];
     const count = await tables.SafetyCases.where({
@@ -428,15 +436,19 @@ function transition(
       reason: note,
       action,
     });
-    if (removing || action === "dismiss" || action === "warn")
-      {await notify(row.reporterId);}
+    if (removing || action === "dismiss" || action === "warn") {
+      await notify(row.reporterId);
+    }
     if (
       ["remove", "warn", "accept", "reject", "appeal", "withdraw"].includes(
         action
       )
-    )
-      {await notify(row.subjectId);}
-    if (action === "claim") {await notify(user.id);}
+    ) {
+      await notify(row.subjectId);
+    }
+    if (action === "claim") {
+      await notify(user.id);
+    }
     return respond({ status });
   });
 }
@@ -505,7 +517,9 @@ export async function POST(request: Request) {
     return submit(submission.data, user.id);
   }
   const edit = change.safeParse(body);
-  if (!edit.success) {return fail(400);}
+  if (!edit.success) {
+    return fail(400);
+  }
   const response = await transition(edit.data, user);
   if (
     response.ok &&
@@ -567,10 +581,7 @@ export async function GET(request: Request) {
         : [])
     )
   )
-    .orderBy(
-      (row) => row.createdAt.desc(),
-      (row) => row.id.desc()
-    )
+    .orderBy([(row) => row.createdAt.desc(), (row) => row.id.desc()])
     .limit(26)
     .all();
   const page = rows.slice(0, 25);

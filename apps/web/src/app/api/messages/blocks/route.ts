@@ -67,10 +67,10 @@ export async function GET(request?: Request) {
           : [])
       )
     )
-    .orderBy(
+    .orderBy([
       (block) => block.createdAt.desc(),
-      (block) => block.blockedId.desc()
-    )
+      (block) => block.blockedId.desc(),
+    ])
     .limit(BLOCK_LIST_LIMIT + 1)
     .all();
 

@@ -5,6 +5,7 @@ import "reflect-metadata";
 import type { Worker } from "bullmq";
 
 import { loadRootEnv } from "./env";
+import expireSafetyEvidence from "./expireSafetyEvidence.sql" with { type: "text" };
 import {
   checkWorkerHealth,
   clearWorkerHealth,
@@ -483,9 +484,7 @@ if (import.meta.main) {
                 return processExpiredUsernameAliases(logger);
               }
               case "account-deletions": {
-                await executeMaintenance(
-                  `UPDATE safety_events SET reason = '' WHERE id IN (SELECT id FROM safety_events WHERE action = 'submitted' AND reason <> '' AND "createdAt" <= now() - interval '30 days' LIMIT 500)`
-                );
+                await executeMaintenance(expireSafetyEvidence);
                 return sweepAccountDeletions();
               }
               case "inactive-users": {

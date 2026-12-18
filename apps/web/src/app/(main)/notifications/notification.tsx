@@ -220,8 +220,9 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
   },
   MODERATION: {
     action: (notification) => {
-      if (!notification.postId && !notification.post)
-        {return "has an update for you in Safety center";}
+      if (!notification.postId && !notification.post) {
+        return "has an update for you in Safety center";
+      }
       return notification.post?.isGust
         ? `flagged your gust${communitySuffix(notification)}`
         : `flagged your post${communitySuffix(notification)}`;

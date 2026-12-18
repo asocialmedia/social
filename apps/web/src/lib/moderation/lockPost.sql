@@ -1,0 +1,1 @@
+SELECT id FROM posts WHERE id=$1 FOR UPDATE
