@@ -8,6 +8,7 @@ import {
   prisma,
   toPrismaDateTime,
 } from "@asm/db";
+import { isFeedPromotion } from "@asm/protocols/discovery";
 import { siteConfig } from "@asm/ui/meta/site";
 
 import { publicPostReadable } from "@/lib/seo/public-post-readability";
@@ -83,12 +84,15 @@ export async function getRecentPostsForCrawl(limit = 20): Promise<CrawlPost[]> {
     .limit(limit)
     .all();
 
-  return posts.filter(publicPostReadable).map((post) =>
-    toCrawlPost({
-      ...post,
-      createdAt: fromPrismaDateTime(post.createdAt),
-    })
-  );
+  return posts
+    .filter(publicPostReadable)
+    .filter((post) => !isFeedPromotion(post))
+    .map((post) =>
+      toCrawlPost({
+        ...post,
+        createdAt: fromPrismaDateTime(post.createdAt),
+      })
+    );
 }
 
 export async function getRecentGustsForCrawl(limit = 12): Promise<CrawlPost[]> {
@@ -118,13 +122,16 @@ export async function getRecentGustsForCrawl(limit = 12): Promise<CrawlPost[]> {
     .limit(limit)
     .all();
 
-  return posts.filter(publicPostReadable).map((post) =>
-    toCrawlPost({
-      ...post,
-      community: null,
-      createdAt: fromPrismaDateTime(post.createdAt),
-    })
-  );
+  return posts
+    .filter(publicPostReadable)
+    .filter((post) => !isFeedPromotion(post))
+    .map((post) =>
+      toCrawlPost({
+        ...post,
+        community: null,
+        createdAt: fromPrismaDateTime(post.createdAt),
+      })
+    );
 }
 
 export async function getTrendingPostsForCrawl(
@@ -159,12 +166,15 @@ export async function getTrendingPostsForCrawl(
     .limit(limit)
     .all();
 
-  return posts.filter(publicPostReadable).map((post) =>
-    toCrawlPost({
-      ...post,
-      createdAt: fromPrismaDateTime(post.createdAt),
-    })
-  );
+  return posts
+    .filter(publicPostReadable)
+    .filter((post) => !isFeedPromotion(post))
+    .map((post) =>
+      toCrawlPost({
+        ...post,
+        createdAt: fromPrismaDateTime(post.createdAt),
+      })
+    );
 }
 
 export async function getHashtagPostsForCrawl(
@@ -202,12 +212,15 @@ export async function getHashtagPostsForCrawl(
     .limit(limit)
     .all();
 
-  return posts.filter(publicPostReadable).map((post) =>
-    toCrawlPost({
-      ...post,
-      createdAt: fromPrismaDateTime(post.createdAt),
-    })
-  );
+  return posts
+    .filter(publicPostReadable)
+    .filter((post) => !isFeedPromotion(post))
+    .map((post) =>
+      toCrawlPost({
+        ...post,
+        createdAt: fromPrismaDateTime(post.createdAt),
+      })
+    );
 }
 
 export async function getUserPostsForCrawl(
@@ -287,7 +300,11 @@ export async function getRecentPostDataForCrawl(
     .orderBy([(post) => post.createdAt.desc(), (post) => post.id.desc()])
     .limit(limit)
     .all();
-  return hydrateViewCounts(postsForReader(rows.map(mapPostData), false));
+  return hydrateViewCounts(
+    postsForReader(rows.map(mapPostData), false).filter(
+      (post) => Boolean(filter.userId) || !isFeedPromotion(post)
+    )
+  );
 }
 
 export function crawlPostHref(
@@ -333,13 +350,16 @@ export async function getCommunityPostsForCrawl(
     .limit(limit)
     .all();
 
-  return posts.filter(publicPostReadable).map((post) =>
-    toCrawlPost({
-      ...post,
-      community: { slug: community.slug },
-      createdAt: fromPrismaDateTime(post.createdAt),
-    })
-  );
+  return posts
+    .filter(publicPostReadable)
+    .filter((post) => !isFeedPromotion(post))
+    .map((post) =>
+      toCrawlPost({
+        ...post,
+        community: { slug: community.slug },
+        createdAt: fromPrismaDateTime(post.createdAt),
+      })
+    );
 }
 
 export function gustHref(postId: string): string {

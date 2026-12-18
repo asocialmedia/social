@@ -6,6 +6,7 @@ import {
   mapPostData,
   prisma,
 } from "@asm/db";
+import { isFeedPromotion } from "@asm/protocols/discovery";
 import { NextResponse } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -170,7 +171,8 @@ export async function GET(
   );
   const topPosts = rankedIds
     .map((id) => rankedById.get(id))
-    .filter((post) => post !== undefined);
+    .filter((post) => post !== undefined)
+    .filter((post) => !isFeedPromotion(post));
   const hydratedPosts = await hydrateViewCounts(topPosts);
 
   return NextResponse.json({

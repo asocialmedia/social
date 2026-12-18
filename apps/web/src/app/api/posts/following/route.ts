@@ -7,6 +7,7 @@ import {
   readNetworkPreferences,
 } from "@asm/db";
 import type { PostsPage } from "@asm/db";
+import { isFeedPromotion } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { networkPostAllowed } from "@/lib/posts/network-content-policy";
@@ -59,8 +60,9 @@ export async function GET(request: Request) {
   const hydrated = await hydrateViewCounts(posts.slice(0, pageSize));
   const data: PostsPage = {
     nextCursor,
-    posts: hydrated.filter((post) =>
-      networkPostAllowed(post, settings.preferences)
+    posts: hydrated.filter(
+      (post) =>
+        !isFeedPromotion(post) && networkPostAllowed(post, settings.preferences)
     ),
   };
   return Response.json(data);

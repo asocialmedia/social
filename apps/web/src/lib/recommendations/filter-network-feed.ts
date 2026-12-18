@@ -1,5 +1,8 @@
 import { readNetworkPreferences, filterExternalMediaSafety } from "@asm/db";
-import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import {
+  isFeedPromotion,
+  defaultNetworkPreferences,
+} from "@asm/protocols/discovery";
 import type { NetworkTopicScope } from "@asm/protocols/discovery";
 
 import {
@@ -33,6 +36,7 @@ export async function filterNetworkFeed<T extends PresentedPost>(
   );
   return posts.filter(
     (post) =>
+      !isFeedPromotion(post) &&
       (!post.external || safeExternal.has(post.external.id)) &&
       networkPostRecommended(post, preferences, scope) &&
       // A guest has no persona to personalise with, so quality is the gate:

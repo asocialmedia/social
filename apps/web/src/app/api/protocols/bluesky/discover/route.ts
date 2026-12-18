@@ -1,5 +1,3 @@
-// Watch registration is best-effort after the viewer's page has completed.
-// oxlint-disable promise/prefer-await-to-then
 import {
   externalPostStates,
   networkContentTopics,
@@ -9,8 +7,11 @@ import {
   filterExternalMediaSafety,
 } from "@asm/db";
 import { externalPostTopics } from "@asm/protocols/contracts";
+// Watch registration is best-effort after the viewer's page has completed.
+// oxlint-disable promise/prefer-await-to-then
 import {
   abortable,
+  isFeedPromotion,
   matchesAvoidedTopic,
   discoveryContentSchema,
   discoveryModeSchema,
@@ -396,6 +397,7 @@ export function GET(request: Request) {
       excluded
     ).filter(
       (post) =>
+        !isFeedPromotion(post) &&
         ((!coldStart && mode.data !== "trending") ||
           isExternalTrendingPost(post)) &&
         (content.data !== "video" ||

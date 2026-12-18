@@ -1,4 +1,5 @@
 import {
+  isFeedPromotion,
   feedHeadFreshMs,
   networkPostAllowed,
   networkPostRecommended,
@@ -108,6 +109,7 @@ export function useFeedTab({
   const visible = useCallback(
     (post: FeedPost) =>
       network.ready &&
+      !isFeedPromotion(post) &&
       policy(post, network.settings.preferences, network.settings.topicScope),
     [
       network.ready,

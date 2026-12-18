@@ -7,6 +7,7 @@ import {
 import type { PostsPage } from "@asm/db";
 import { readCommunityFeedSelection } from "@asm/db/communities";
 import { createLogger } from "@asm/logger";
+import { isFeedPromotion } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 
@@ -47,7 +48,9 @@ export async function GET(
 
     const data: PostsPage = {
       nextCursor: page.nextCursor,
-      posts: await hydrateViewCounts(page.posts),
+      posts: await hydrateViewCounts(
+        page.posts.filter((post) => !isFeedPromotion(post))
+      ),
     };
 
     const headers = userId

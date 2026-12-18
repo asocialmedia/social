@@ -1,4 +1,5 @@
 import { externalPostStates } from "@asm/db";
+import { isFeedPromotion } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { externalNetworkPostAllowed } from "@/lib/posts/network-content-policy";
@@ -31,6 +32,7 @@ export function GET(request: Request) {
     const excluded = await readExternalFeedback(session.user.id);
     const items = page.items.filter(
       (post) =>
+        !isFeedPromotion(post) &&
         !excluded.has(`post:${post.id}`) &&
         !excluded.has(`author:${post.author.id}`) &&
         externalNetworkPostAllowed(

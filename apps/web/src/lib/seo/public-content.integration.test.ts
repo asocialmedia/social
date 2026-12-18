@@ -34,6 +34,7 @@ describe("public content SEO on an isolated local database", () => {
   const privateCommunity = randomUUID();
   const publicCommunity = randomUUID();
   const gustId = randomUUID();
+  const promotionId = randomUUID();
   const safeIds = Array.from({ length: 21 }, () => randomUUID());
   const hiddenIds = Array.from({ length: 5 }, () => randomUUID());
   const tagIds = Array.from({ length: 3 }, () => randomUUID());
@@ -73,6 +74,11 @@ describe("public content SEO on an isolated local database", () => {
       slug: `seo-public-${owner}`,
     });
     await prisma.orm.public.Posts.createAll([
+      {
+        content: "Order in bulk! Contact us for pricing",
+        id: promotionId,
+        userId: owner,
+      },
       ...safeIds.map((id, index) => ({
         content: `SEO public fixture conversation ${index} about independent social networks #onepiece${index === 0 ? "fan" : ""}`,
         id,
@@ -142,6 +148,13 @@ describe("public content SEO on an isolated local database", () => {
       user.id.in([owner, bannedOwner])
     ).deleteAndCount();
   }, 30_000);
+
+  test("promotions remain on profiles but are excluded from Home", async () => {
+    const profile = await getRecentPostDataForCrawl(100, { userId: owner });
+    expect(profile.map((post) => post.id)).toContain(promotionId);
+    const home = await getRecentPostDataForCrawl(100);
+    expect(home.map((post) => post.id)).not.toContain(promotionId);
+  });
 
   test("guest server rendering excludes private, moderated, banned, text-labeled and semantically explicit posts", async () => {
     const posts = await getRecentPostDataForCrawl(100);

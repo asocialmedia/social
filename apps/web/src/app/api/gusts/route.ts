@@ -8,7 +8,10 @@ import {
   readNetworkPreferences,
 } from "@asm/db";
 import type { PostsPage } from "@asm/db";
-import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import {
+  isFeedPromotion,
+  defaultNetworkPreferences,
+} from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { followingGustsPage } from "@/lib/gusts/following";
@@ -90,7 +93,7 @@ export async function GET(request: Request) {
   const preferences = settings?.preferences ?? defaultNetworkPreferences();
   const excludeExplicit = !preferences.showExplicitContent;
   const allowed = (post: Parameters<typeof networkPostAllowed>[0]) =>
-    networkPostAllowed(post, preferences);
+    !isFeedPromotion(post) && networkPostAllowed(post, preferences);
 
   // Explore's trending-gusts rail opts out of moderated gusts; the reels feed
   // keeps showing them.

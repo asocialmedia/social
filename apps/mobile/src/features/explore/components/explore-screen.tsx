@@ -1,4 +1,5 @@
 import {
+  isFeedPromotion,
   matchesAvoidedTopic,
   networkPostRecommended,
 } from "@asm/protocols/discovery";
@@ -481,6 +482,7 @@ const ExploreTabContent = memo(
     const eligible = useCallback(
       (post: FeedPost) =>
         network.ready &&
+        (Boolean(deferredSearch) || !isFeedPromotion(post)) &&
         !exposures.has(post.id) &&
         networkPostRecommended(
           post,
@@ -492,6 +494,7 @@ const ExploreTabContent = memo(
         network.settings.preferences,
         network.settings.topicScope,
         exposures,
+        deferredSearch,
       ]
     );
     const externalPosts = (

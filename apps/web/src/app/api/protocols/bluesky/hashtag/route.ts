@@ -1,5 +1,6 @@
 import { readNetworkPreferences } from "@asm/db";
 import {
+  isFeedPromotion,
   defaultNetworkPreferences,
   normalizeHashtag,
   hasHashtag,
@@ -46,6 +47,7 @@ export function GET(request: Request) {
         ...result,
         items: result.items.filter(
           (post) =>
+            !isFeedPromotion(post) &&
             hasHashtag(post, tag) &&
             externalNetworkPostAllowed(post, preferences)
         ),

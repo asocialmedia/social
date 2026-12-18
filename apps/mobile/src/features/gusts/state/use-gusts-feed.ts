@@ -1,4 +1,5 @@
 import {
+  isFeedPromotion,
   networkPostAllowed,
   networkPostRecommended,
 } from "@asm/protocols/discovery";
@@ -383,6 +384,7 @@ export function useGustsFeed(options: {
     .filter(
       (post) =>
         network.ready &&
+        (options.initialId || !isFeedPromotion(post)) &&
         (!post.external ||
           (!exclusions.has(`post:${post.id}`) &&
             !exclusions.has(`author:${post.external.author.id}`))) &&
@@ -507,12 +509,14 @@ export function useGustsFeed(options: {
     newItems:
       options.tab === "following" && !options.initialId
         ? [
-            ...(source === "bluesky" ? [] : asm.newItems).filter((post) =>
-              networkPostAllowed(
-                post,
-                network.settings.preferences,
-                network.settings.topicScope
-              )
+            ...(source === "bluesky" ? [] : asm.newItems).filter(
+              (post) =>
+                !isFeedPromotion(post) &&
+                networkPostAllowed(
+                  post,
+                  network.settings.preferences,
+                  network.settings.topicScope
+                )
             ),
             ...(source === "asm"
               ? []

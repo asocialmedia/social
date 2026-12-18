@@ -1,3 +1,5 @@
+import { isFeedPromotion } from "@asm/protocols/discovery";
+
 import type { FeedPost, PostsPage } from "@/features/feed/lib/feed-types";
 
 export interface RelatedPages {
@@ -25,7 +27,7 @@ export function appendRelatedPage(
 ): RelatedPages {
   const ids = new Set([exclude, ...current.posts.map((post) => post.id)]);
   const incoming = page.posts.filter((post) => {
-    if (post.isGust || ids.has(post.id)) {
+    if (isFeedPromotion(post) || post.isGust || ids.has(post.id)) {
       return false;
     }
     ids.add(post.id);

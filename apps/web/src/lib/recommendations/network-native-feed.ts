@@ -26,6 +26,7 @@ import {
 } from "@asm/db";
 import type { PostData, UserProfile } from "@asm/db";
 import {
+  isFeedPromotion,
   networkInterestTerms,
   SharedReadCache,
   BoundedReadQueue,
@@ -610,6 +611,7 @@ async function buildNetworkNativeFeed(
     )
     .filter(
       (post) =>
+        !isFeedPromotion(post) &&
         networkLanguageMatches(
           post.content,
           [],

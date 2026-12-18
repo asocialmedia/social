@@ -1,0 +1,78 @@
+// Eligibility only. A negative score must never change a post's stored aura.
+const disclosure =
+  /(?:^|\s)#(?:ad|ads|sponsored|paidpartner(?:ship)?|affiliate|publi|werbung)(?![\p{L}\p{N}_])|\b(?:paid partnership with|sponsored by|affiliate links? disclosure|i earn a commission)\b/iu;
+const conversion =
+  /\b(?:(?:shop|order|preorder|buy|book) (?:now|today|here|in bulk)|(?:dm|message|whatsapp|contact) (?:me |us )?(?:to (?:order|buy|purchase|book)|for (?:pricing|orders?|prices?|a quote))|use (?:my |our |the )?(?:promo |discount |referral |coupon )?code [a-z0-9_-]{3,}|(?:promo|coupon|discount|referral) code[: ]+\s*[a-z0-9_-]{3,}|commandez maintenant|compra ahora|compre agora)\b/i;
+const vendor =
+  /\b(?:dealers?|distributors?|suppliers?|manufacturers?|wholesalers?) (?:in|of|for|near) [\p{L}\d]/iu;
+const pitch =
+  /\b(?:premium|quality|trusted|leading|affordable|best prices?|wholesale|bulk orders?|factory prices?|free shipping|limited time|exclusive offer|sale ends|while stocks last|link in (?:my |our )?bio)\b/i;
+const offer =
+  /\b(?:save (?:up to )?|get )?\d{1,3}\s*%\s*(?:off|discount)|\b(?:on sale now|for sale|free shipping|order yours|starting at|buy one get one)\b/i;
+const contact =
+  /https?:\/\/|\b(?:whatsapp|call us|dm me|link in bio|contact us|[a-z\d-]+\.(?:com|shop|store)\b)/i;
+
+function field(value: unknown, key: string): unknown {
+  return value && typeof value === "object" && Object.hasOwn(value, key)
+    ? Reflect.get(value, key)
+    : undefined;
+}
+
+function copy(value: unknown): string {
+  return typeof value === "string" ? value.slice(0, 4096) : "";
+}
+
+function score(post: unknown): number {
+  if (!post) {
+    return 0;
+  }
+  const link = field(post, "externalLink");
+  const media = field(post, "media") ?? field(post, "attachments");
+  const text = [
+    copy(field(post, "content")),
+    copy(field(post, "text")),
+    copy(field(link, "title")),
+    copy(field(link, "description")),
+    ...(Array.isArray(media)
+      ? media
+          .slice(0, 8)
+          .map((item) => copy(field(item, "alt") ?? field(item, "altText")))
+      : []),
+  ]
+    .join(" ")
+    .normalize("NFKC")
+    .replaceAll(/[\u200B-\u200D\uFEFF]/g, "")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+  if (!text) {
+    return 0;
+  }
+  if (disclosure.test(text) || conversion.test(text)) {
+    return -100;
+  }
+  // A price, brand, phone number or link alone says nothing about sales intent.
+  if (vendor.test(text) && pitch.test(text) && !text.endsWith("?")) {
+    return -90;
+  }
+  if (offer.test(text) && (contact.test(text) || copy(field(link, "url")))) {
+    return -80;
+  }
+  return 0;
+}
+
+export function feedPromotionScore(post: unknown): number {
+  const external = field(post, "external");
+  const own = score(post) || score(external);
+  if (own) {
+    return own;
+  }
+  const embedded =
+    field(post, "quote") ??
+    field(external, "quote") ??
+    field(post, "parentPost");
+  return embedded ? score(embedded) || score(field(embedded, "external")) : 0;
+}
+
+export function isFeedPromotion(post: unknown): boolean {
+  return feedPromotionScore(post) < 0;
+}

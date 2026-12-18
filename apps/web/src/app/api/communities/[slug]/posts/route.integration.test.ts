@@ -49,6 +49,11 @@ async function seed(type: "PRIVATE" | "PUBLIC") {
     userId: ownerId,
     viewCount: 7,
   });
+  await tables.Posts.create({
+    communityId: community.id,
+    content: "Order in bulk! DM us for pricing",
+    userId: ownerId,
+  });
   await postViewsCache.incrementView(post.id);
   return { id: community.id, postId: post.id, slug };
 }

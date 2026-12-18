@@ -7,7 +7,11 @@ import {
   prisma,
   rawQuery,
 } from "@asm/db";
-import { hasHashtag, normalizeHashtag } from "@asm/protocols/discovery";
+import {
+  isFeedPromotion,
+  hasHashtag,
+  normalizeHashtag,
+} from "@asm/protocols/discovery";
 
 import hashtagCandidatesSql from "./hashtag-candidates.sql" with { type: "text" };
 import { postsForReader } from "./reader-content-policy";
@@ -67,7 +71,7 @@ export async function getHashtagPostPage(
   const visible = postsForReader(
     window.map(mapPostData),
     includeExplicit
-  ).filter((post) => hasHashtag(post, tag));
+  ).filter((post) => !isFeedPromotion(post) && hasHashtag(post, tag));
   const { nextCursor, posts } = paginateHashtagWindow(rows, visible);
   return {
     nextCursor,
