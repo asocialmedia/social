@@ -12,6 +12,7 @@ import { UserAvatar } from "@/components/avatar/user-avatar";
 import { showDialog } from "@/components/feedback/dialog-queue";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { useInstall } from "@/features/auth/state/install";
 import { uploadMedia } from "@/features/media-upload/lib/upload-client";
 import {
   fetchDenInformation,
@@ -419,6 +420,7 @@ export function ConversationDetails({
       setError("Couldn't leave this den. Try again.");
     }
   };
+  const { runWithInstallToken } = useInstall();
   const blockPeer = async () => {
     if (!peer || busy || isDen) {
       return;
@@ -426,10 +428,20 @@ export function ConversationDetails({
     setBusy(true);
     setError(null);
     try {
-      await blockMessageUser(peer.id, {
-        apiBase: getApiBaseUrl(),
-        cookie: await authClient.getCookie(),
-      });
+      const confirmed = await runWithInstallToken(
+        async () => {
+          await blockMessageUser(peer.id, {
+            apiBase: getApiBaseUrl(),
+            cookie: await authClient.getCookie(),
+          });
+          return true;
+        },
+        () => false
+      );
+      if (!confirmed) {
+        setBusy(false);
+        return;
+      }
     } catch {
       setBusy(false);
       setError(
@@ -456,7 +468,7 @@ export function ConversationDetails({
     if (label === "Block") {
       showDialog(
         "Block this account?",
-        "This closes your direct conversation and prevents further messages. You cannot undo this in the app yet.",
+        "This closes your direct conversation and prevents further messages. You can unblock this account in Privacy settings.",
         [
           { text: "Cancel", style: "cancel" },
           {

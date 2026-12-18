@@ -1600,3 +1600,27 @@ export function fetchCommunityChatInbox(
 ): Promise<{ communities: CommunityChatInboxEntry[] }> {
   return request("/api/communities/chat-inbox", options);
 }
+
+export interface BlockedAccount {
+  id: string;
+  username: string;
+  displayName: string | null;
+}
+export async function readBlockedAccounts(options: ApiCallOptions) {
+  const response = await request<{ blockedUsers: BlockedAccount[] }>(
+    "/api/messages/blocks",
+    options
+  );
+  return response.blockedUsers;
+}
+export async function unblockMessageUser(
+  userId: string,
+  options: ApiCallOptions
+) {
+  const result = await request<{ ok: boolean }>(
+    `/api/messages/blocks/${encodeURIComponent(userId)}`,
+    options,
+    { method: "DELETE", signal: AbortSignal.timeout(15_000) }
+  );
+  if (!result?.ok) {throw new Error("Could not confirm unblock");}
+}
