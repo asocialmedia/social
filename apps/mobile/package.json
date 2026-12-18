@@ -1,8 +1,8 @@
 {
   "name": "@asocialmedia/mobile",
-  "version": "0.3.93",
+  "version": "0.3.94",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "scripts": {
     "build:bundle": "bun scripts/android/build-android-apk.ts --bundle",
     "start": "expo start -p 8082",

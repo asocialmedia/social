@@ -38,9 +38,8 @@ async function refresh() {
   }
   const apiBase = getApiBaseUrl();
   installFetchInterceptor(apiBase);
-  if (!(await loadInstallToken())) {
-    return;
-  }
+  // GETs work for existing sessions without a mutation token, just as in Home.
+  await loadInstallToken();
   const cookie = await authClient.getCookie();
   if (!cookie) {
     return;
@@ -64,6 +63,7 @@ async function refresh() {
   if (
     !page.posts.length ||
     current?.cacheKey !== target.cacheKey ||
+    current.userId !== target.userId ||
     cookie !== (await authClient.getCookie())
   ) {
     return;
