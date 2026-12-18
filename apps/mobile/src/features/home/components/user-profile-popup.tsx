@@ -16,7 +16,14 @@ import {
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Dimensions, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ScrollView,
+  useWindowDimensions,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
@@ -69,6 +76,7 @@ import { popupCache } from "./profile-cache";
 import type { SocialLinkKind } from "./profile-utils";
 import {
   formatJoinedDate,
+  profilePopupLayout,
   formatNumber,
   getAuraFlameStyle,
   getSocialLinks,
@@ -78,9 +86,6 @@ import {
 import { usePopupProfile } from "./use-popup-profile";
 import type { PopupDataState } from "./use-popup-profile";
 import { BadgePanel, UserBadge } from "./user-badge";
-
-// Web popover width (w-[21rem]), capped to the handset.
-const CARD_WIDTH = Math.min(336, Dimensions.get("window").width - 24);
 
 type BrandIconName = "bluesky" | "github" | "linkedin" | "reddit" | "x-twitter";
 
@@ -144,16 +149,23 @@ function SocialIcon({ color, kind }: { color: string; kind: SocialLinkKind }) {
   return <FontAwesome6 color={color} name={BRAND_ICONS[kind]} size={15} />;
 }
 
+const statWidths = { 1: "100%", 2: "47%", 4: "22%" } as const;
+
 interface PopupStatProps {
+  columns: 1 | 2 | 4;
   icon: ReactNode;
   label: string;
   value: string;
 }
 
-function PopupStat({ icon, label, value }: PopupStatProps) {
+function PopupStat({ columns, icon, label, value }: PopupStatProps) {
   const { theme } = useAppTheme();
   return (
-    <View style={styles.stat}>
+    <View
+      accessible
+      accessibilityLabel={`${label}, ${value}`}
+      style={[styles.stat, { flexBasis: statWidths[columns] }]}
+    >
       {icon}
       <Text style={[styles.statValue, { color: theme.inputText }]}>
         {value}
@@ -174,6 +186,8 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
   const { isDark, theme } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const { cardWidth, columns } = profilePopupLayout(width, fontScale);
   const { signOut } = useSessionContext();
   const [displayedUserId, setDisplayedUserId] = useState(userId);
   if (userId && userId !== displayedUserId) {
@@ -260,18 +274,26 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
       visible={userId !== null}
     >
       {/* Transparent backdrop: outside taps dismiss, like the web popover. */}
-      <Pressable onPress={onClose} style={styles.backdrop}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.backdrop,
+          { paddingTop: insets.top + 64, paddingBottom: insets.bottom + 12 },
+        ]}
+      >
         <Pressable
-          onPress={() => {
-            // Taps on the card must not bubble to the backdrop.
-          }}
+          accessibilityLabel="Close profile menu"
+          accessibilityRole="button"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
           style={[
             styles.card,
             {
               backgroundColor: theme.cardBg,
               borderColor: theme.cardBorder,
               boxShadow: panelShadows,
-              top: insets.top + 64,
+              width: cardWidth,
             },
           ]}
         >
@@ -484,21 +506,25 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
                 ]}
               >
                 <PopupStat
+                  columns={columns}
                   icon={<FileText color={theme.dividerText} size={16} />}
                   label="Posts"
                   value={formatNumber(profile._count.posts)}
                 />
                 <PopupStat
+                  columns={columns}
                   icon={<Users color={theme.dividerText} size={16} />}
                   label="Followers"
                   value={formatNumber(profile._count.followers)}
                 />
                 <PopupStat
+                  columns={columns}
                   icon={<UserPlus color={theme.dividerText} size={16} />}
                   label="Following"
                   value={formatNumber(profile._count.following)}
                 />
                 <PopupStat
+                  columns={columns}
                   icon={
                     <Flame
                       color={flame.color}
@@ -595,8 +621,8 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
               </View>
             </>
           ) : null}
-        </Pressable>
-      </Pressable>
+        </View>
+      </ScrollView>
 
       <LogoutDialog
         onClose={closeLogout}
@@ -664,7 +690,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   backdrop: {
-    flex: 1,
+    flexGrow: 1,
   },
   badgePanel: {
     elevation: 8,
@@ -741,9 +767,7 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: 16,
     borderWidth: 1,
-    left: 12,
-    position: "absolute",
-    width: CARD_WIDTH,
+    marginLeft: 12,
   },
   center: {
     alignItems: "center",
@@ -848,7 +872,7 @@ const styles = StyleSheet.create({
   },
   stat: {
     alignItems: "center",
-    flex: 1,
+    flexGrow: 1,
     gap: 2,
     minWidth: 0,
   },
@@ -856,8 +880,7 @@ const styles = StyleSheet.create({
     fontFamily: "SofiaProReg",
     fontSize: 12,
     fontWeight: "normal",
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
+    textAlign: "center",
   },
   statValue: {
     fontFamily: "SofiaProBold",
@@ -868,7 +891,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     flexDirection: "row",
-    gap: 4,
+    flexWrap: "wrap",
+    columnGap: 4,
+    rowGap: 12,
     marginHorizontal: 16,
     marginTop: 16,
     paddingHorizontal: 8,

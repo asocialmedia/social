@@ -923,3 +923,17 @@ export function clampBioSegments(
   }
   return { clamped: truncated || visible.length < segments.length, visible };
 }
+
+export function profilePopupLayout(width: number, fontScale: number) {
+  const cardWidth = Math.min(336, width - 24);
+  // Allow for the card and panel borders, margins and horizontal padding.
+  const available = cardWidth - 52;
+  const labelWidth = 64 * fontScale;
+  let columns: 1 | 2 | 4 = 1;
+  if (available >= 4 * labelWidth + 12) {
+    columns = 4;
+  } else if (available >= 2 * labelWidth + 4) {
+    columns = 2;
+  }
+  return { cardWidth, columns };
+}

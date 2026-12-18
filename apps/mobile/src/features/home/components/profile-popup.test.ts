@@ -24,6 +24,7 @@ import {
   hostLabel,
   normalizeBadges,
   parseLinkPreview,
+  profilePopupLayout,
   rankBadges,
   resolveAvatarWithFallback,
   resolveProfileImageUrl,
@@ -772,4 +773,11 @@ describe("profile request timeout", () => {
       })
     ).rejects.toThrow();
   });
+});
+
+test("profile counts reflow in equal rows for narrow screens and larger text", () => {
+  expect(profilePopupLayout(412, 1)).toEqual({ cardWidth: 336, columns: 4 });
+  expect(profilePopupLayout(320, 1).columns).toBe(2);
+  expect(profilePopupLayout(412, 1.3).columns).toBe(2);
+  expect(profilePopupLayout(280, 2).columns).toBe(1);
 });
