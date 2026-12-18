@@ -79,3 +79,34 @@ test("overlapping prefetch windows only request newly encountered media", () => 
   expect(newPrefetchUrls(["a", "b"], ["b", "a"])).toEqual([]);
   expect(newPrefetchUrls([], ["a"])).toEqual(["a"]);
 });
+
+test("Bluesky prefetch warms display images and posters without fetching video streams or hidden media", () => {
+  const image = "https://cdn.bsky.app/image";
+  const poster = "https://cdn.bsky.app/poster";
+  expect(
+    feedPrefetchUrls(
+      [
+        post("photo", [{ type: "IMAGE", id: image }]),
+        post("video", [
+          {
+            type: "VIDEO",
+            id: "https://video.test/list.m3u8",
+            thumbnailKey: poster,
+          },
+        ]),
+        post("no-poster", [
+          { type: "VIDEO", id: "https://video.test/other.m3u8" },
+        ]),
+        {
+          ...post("hidden", [{ type: "IMAGE", id: "hidden" }]),
+          explicitContent: true,
+        },
+        {
+          ...post("removed", [{ type: "IMAGE", id: "removed" }]),
+          moderated: true,
+        },
+      ],
+      API
+    )
+  ).toEqual([image, poster]);
+});

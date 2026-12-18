@@ -1,4 +1,5 @@
 import type { FeedPost } from "./feed-types";
+import { embedImageUrl } from "./link-embeds";
 import {
   isAudioMedia,
   isVideoMedia,
@@ -16,13 +17,22 @@ export function feedPrefetchUrls(posts: FeedPost[], apiBase: string): string[] {
     if (avatar) {
       urls.add(avatar.startsWith("http") ? avatar : `${apiBase}${avatar}`);
     }
+    if (post.explicitContent || post.moderated) {
+      continue;
+    }
+    const preview = post.external?.externalLink?.thumbnailUrl;
+    if (preview) {
+      urls.add(embedImageUrl(apiBase, preview));
+    }
     const attachments = post.attachments ?? [];
     for (const media of attachments) {
       if (!media?.id || isAudioMedia(media)) {
         continue;
       }
       if (isVideoMedia(media)) {
-        urls.add(mediaPosterUrl(apiBase, media.id));
+        if (!media.id.startsWith("https://") || media.thumbnailKey) {
+          urls.add(mediaPosterUrl(apiBase, media.id, media.thumbnailKey));
+        }
       } else {
         urls.add(
           attachments.length === 1
