@@ -1,9 +1,17 @@
 import { z } from "zod";
 
-const profile = z.object({ username: z.string().min(1) });
+const profile = z.object({
+  avatarUrl: z.string().nullish(),
+  displayName: z.string().nullish(),
+  username: z.string().min(1),
+});
+const auraProfile = profile.extend({
+  type: z.literal("aura"),
+  aura: z.number(),
+});
 const trend = z.discriminatedUnion("type", [
   profile.extend({ type: z.literal("mention"), count: z.number() }),
-  profile.extend({ type: z.literal("aura"), aura: z.number() }),
+  auraProfile,
   z.object({
     type: z.literal("hashtag"),
     hashtag: z.string().min(1),
@@ -17,7 +25,7 @@ const trend = z.discriminatedUnion("type", [
 ]);
 export const trendsSchema = z.object({
   items: z.array(trend),
-  topAura: z.array(trend),
+  topAura: z.array(auraProfile),
   unavailable: z.array(z.string()),
 });
 export function trendLink(item: z.infer<typeof trend>) {

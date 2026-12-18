@@ -7,6 +7,7 @@ import type { ExternalComment } from "@asm/protocols/discovery";
 import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
+import { SendHorizontal } from "lucide-react-native";
 import { useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { TextInputInstance } from "react-native";
@@ -14,8 +15,8 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import noCommentsImage from "@/assets/images/nocomments.png";
 import noMediaImage from "@/assets/images/nomedia.png";
+import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
-import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { reelsInput } from "@/components/media/gif-picker";
 import { premiumInput, themeText } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
@@ -182,34 +183,46 @@ export function ExternalDiscussion({
       {status !== "loading" &&
         (user ? (
           <View style={[styles.composer, isReels && styles.composerReels]}>
-            <TextInput
-              accessibilityLabel="Write an eddy"
-              maxLength={1500}
-              multiline
-              onBlur={() => setFocused(false)}
-              onChangeText={(text) => {
-                setContent(text);
-                requestId.current = randomUUID();
-              }}
-              onFocus={() => setFocused(true)}
-              placeholder="Write an eddy…"
-              placeholderTextColor={theme.dividerText}
-              ref={composerRef}
-              style={[
-                styles.field,
-                fieldSurface,
-                { color: textStyle.foreground },
-              ]}
-              value={content}
+            <UserAvatar
+              size={34}
+              url={user.image}
+              username={user.username}
+              userId={user.id}
             />
-            <View style={styles.submit}>
-              <StatusActionButton
-                disabled={interaction.pending || !content.trim()}
-                label={interaction.pending ? "Posting…" : "Post eddy"}
-                onPress={() => {
-                  void submit();
+            <View style={[styles.inputShell, fieldSurface]}>
+              <TextInput
+                underlineColorAndroid="transparent"
+                editable={!interaction.pending}
+                accessibilityLabel="Write an eddy"
+                maxLength={1500}
+                multiline
+                onBlur={() => setFocused(false)}
+                onChangeText={(text) => {
+                  setContent(text);
+                  requestId.current = randomUUID();
                 }}
+                onFocus={() => setFocused(true)}
+                placeholder="Write an eddy…"
+                placeholderTextColor={theme.dividerText}
+                ref={composerRef}
+                style={[styles.field, { color: textStyle.foreground }]}
+                value={content}
               />
+              <View style={styles.submit}>
+                <Text style={{ fontSize: 12, color: theme.dividerText }}>
+                  {focused || content.length ? `${content.length}/1500` : ""}
+                </Text>
+                <SettingsButton
+                  size="sm"
+                  leadingIcon={SendHorizontal}
+                  loading={interaction.pending}
+                  disabled={interaction.pending || !content.trim()}
+                  label={interaction.pending ? "Posting…" : "Post eddy"}
+                  onPress={() => {
+                    void submit();
+                  }}
+                />
+              </View>
             </View>
           </View>
         ) : (
@@ -378,15 +391,29 @@ export function ExternalDiscussion({
 }
 
 const styles = StyleSheet.create({
-  composer: { gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
+  composer: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
   composerReels: { paddingHorizontal: 0, paddingTop: 4 },
+  inputShell: { flex: 1, borderRadius: 18, padding: 8 },
   field: {
-    borderRadius: 12,
     fontFamily: "SofiaProReg",
-    minHeight: 88,
-    padding: 12,
+    minHeight: 42,
+    maxHeight: 140,
+    fontSize: 15,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
     textAlignVertical: "top",
   },
   signIn: { fontFamily: "SofiaProMed", fontSize: 14 },
-  submit: { alignSelf: "flex-end" },
+  submit: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingLeft: 6,
+  },
 });

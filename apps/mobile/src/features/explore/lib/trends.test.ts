@@ -21,3 +21,19 @@ test("trends route native tags, accounts and external searches without following
     "top",
   ]);
 });
+
+test("Top Aura retains display names and avatar paths independently of topics", () => {
+  const user = {
+    type: "aura" as const,
+    username: "hero",
+    aura: 10_195,
+    avatarUrl: "/api/avatar/hero",
+    displayName: "A Hero",
+  };
+  const result = trendsSchema.parse({
+    items: [],
+    topAura: [user],
+    unavailable: [],
+  });
+  expect(result.topAura).toEqual([user]);
+});
