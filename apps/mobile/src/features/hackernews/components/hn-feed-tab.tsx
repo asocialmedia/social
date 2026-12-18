@@ -26,6 +26,7 @@ import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { themeText } from "@/components/surface/recipes";
 import {
   advanceHeaderScroll,
+  FEED_HIDE_AFTER,
   HEADER_BAR_HEIGHT,
   resetHeaderScroll,
   setHeaderHidden,
@@ -193,7 +194,7 @@ export const HnFeedTab = memo(
           const state = scrollVisibility.get();
           const next = { ...state };
           if (userScrolling.get()) {
-            advanceHeaderScroll(next, offset);
+            advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
           } else {
             next.baseline = Math.max(0, offset);
           }

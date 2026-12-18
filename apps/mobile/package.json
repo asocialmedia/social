@@ -1,6 +1,6 @@
 {
   "name": "@asocialmedia/mobile",
-  "version": "0.3.96",
+  "version": "0.3.97",
   "private": true,
   "main": "index.ts",
   "scripts": {

@@ -65,6 +65,7 @@ import type { FeedPost } from "../lib/feed-types";
 import {
   HEADER_BAR_HEIGHT,
   advanceHeaderScroll,
+  FEED_HIDE_AFTER,
   setHeaderHidden,
   resetHeaderScroll,
 } from "../lib/header-visibility";
@@ -835,7 +836,7 @@ export const FeedList = memo(
           const state = scrollVisibility.get();
           const next = { ...state };
           if (userScrolling.get()) {
-            advanceHeaderScroll(next, offset);
+            advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
           } else {
             next.baseline = Math.max(0, offset);
           }

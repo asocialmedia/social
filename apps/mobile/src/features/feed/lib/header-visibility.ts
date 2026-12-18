@@ -18,7 +18,7 @@ const listeners = new Set<(isHidden: boolean) => void>();
 // bounce, so a tad up/down around the threshold flickered both bars.
 const HIDE_SLIP = 12;
 const SHOW_SLIP = 12;
-const HIDE_AFTER = 100;
+export const FEED_HIDE_AFTER = 100;
 
 export function setHeaderHidden(next: boolean): void {
   if (hidden === next) {
@@ -39,7 +39,7 @@ export interface HeaderScrollState {
 export function advanceHeaderScroll(
   state: HeaderScrollState,
   offsetY: number,
-  hideAfter = HIDE_AFTER
+  hideAfter: number
 ): void {
   "worklet";
   if (offsetY <= 0) {
@@ -62,7 +62,7 @@ export function advanceHeaderScroll(
 
 export function reportFeedScroll(
   offsetY: number,
-  hideAfter = HIDE_AFTER
+  hideAfter = FEED_HIDE_AFTER
 ): void {
   const next = { baseline, hidden };
   advanceHeaderScroll(next, offsetY, hideAfter);
