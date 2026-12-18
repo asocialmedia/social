@@ -10,6 +10,10 @@ on:
       - dev
   workflow_dispatch:
     inputs:
+      emulator_apk:
+        description: Build a signed x86_64 emulator APK as a workflow artifact on main without deploying
+        type: boolean
+        default: false
       replay_pr:
         description: Rebuild and deploy the services affected by this merged PR from current main
         type: string
@@ -24,7 +28,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ inputs.emulator_apk && '-emulator' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -169,7 +173,7 @@ jobs:
 
   detect-pr-merge:
     name: Detect merged PR push
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.replay_pr != ''))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.emulator_apk && inputs.replay_pr != ''))
     runs-on: ubuntu-26.04
     outputs:
       should-build: ${{ steps.pr-check.outputs.should-build }}
@@ -678,7 +682,7 @@ jobs:
 
   dokploy-preflight:
     name: Check Dokploy credentials (read only)
-    if: github.event_name == 'workflow_dispatch' && inputs.replay_pr == ''
+    if: github.event_name == 'workflow_dispatch' && !inputs.emulator_apk && inputs.replay_pr == ''
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
@@ -798,16 +802,20 @@ jobs:
       - quality
       - detect-pr-merge
       - determine-build-matrix
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') && needs.detect-pr-merge.outputs.should-build == 'true' && needs.determine-build-matrix.outputs.has-mobile-changes == 'true' }}
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+          ((github.event_name == 'push' &&
+            (needs.quality.result == 'success' || needs.quality.result == 'skipped') &&
+            needs.detect-pr-merge.outputs.should-build == 'true' &&
+            needs.determine-build-matrix.outputs.has-mobile-changes == 'true') ||
+           (github.event_name == 'workflow_dispatch' && inputs.emulator_apk &&
+            inputs.replay_pr == '' && needs.quality.result == 'success')) }}
     runs-on: ubuntu-26.04
     strategy:
-      fail-fast: false
       matrix:
         include:
-          - abi: arm64-v8a
-            build-mode: "--all"
-          - abi: x86_64
-            build-mode: ""
+          - abi: ${{ inputs.emulator_apk && 'x86_64' || 'arm64-v8a' }}
+            build-mode: ${{ github.event_name == 'push' && '--all' || '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
