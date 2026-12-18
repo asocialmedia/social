@@ -18,8 +18,9 @@ import {
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { showDialog } from "@/components/feedback/dialog-queue";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
@@ -302,20 +303,16 @@ export function BlueskyConnectCard({
   };
 
   const confirmDisconnect = () =>
-    Alert.alert(
-      "Disconnect Bluesky?",
-      "Your ASM follows and discussion stay.",
-      [
-        { style: "cancel", text: "Cancel" },
-        {
-          onPress: () => {
-            void disconnect();
-          },
-          style: "destructive",
-          text: "Disconnect",
+    showDialog("Disconnect Bluesky?", "Your ASM follows and discussion stay.", [
+      { style: "cancel", text: "Cancel" },
+      {
+        onPress: () => {
+          void disconnect();
         },
-      ]
-    );
+        style: "destructive",
+        text: "Disconnect",
+      },
+    ]);
 
   return (
     <>

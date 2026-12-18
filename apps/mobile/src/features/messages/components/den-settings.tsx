@@ -1,8 +1,9 @@
 import { MenuView } from "@expo/ui/community/menu";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 
+import { showDialog } from "@/components/feedback/dialog-queue";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -140,7 +141,7 @@ export function DenSettings({
     });
   };
   const renew = (kind: "link" | "code") => {
-    Alert.alert(
+    showDialog(
       `Replace join ${kind}?`,
       "The current invite will stop accepting new members.",
       [
@@ -319,7 +320,7 @@ export function DenSettings({
                         kind: "unban-member",
                         memberName: bannedName,
                       });
-                      Alert.alert(copy.title, copy.description, [
+                      showDialog(copy.title, copy.description, [
                         { style: "cancel", text: "Cancel" },
                         {
                           onPress: () => {
@@ -349,7 +350,7 @@ export function DenSettings({
               label="Dissolve den"
               disabled={busy}
               onPress={() =>
-                Alert.alert(
+                showDialog(
                   "Dissolve this den?",
                   "This permanently deletes the den and its messages for everyone.",
                   [

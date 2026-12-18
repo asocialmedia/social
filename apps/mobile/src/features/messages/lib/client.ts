@@ -276,6 +276,24 @@ async function request<T>(
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+export async function blockMessageUser(
+  userId: string,
+  options: ApiCallOptions
+) {
+  const result = await request<{ ok: boolean }>(
+    "/api/messages/blocks",
+    options,
+    {
+      method: "POST",
+      body: JSON.stringify({ userId }),
+      signal: AbortSignal.timeout(15_000),
+    }
+  );
+  if (!result?.ok) {
+    throw new Error("Could not confirm block");
+  }
+}
+
 export function fetchIdentity(
   options: ApiCallOptions
 ): Promise<{ identity: MessageIdentityPayload | null }> {

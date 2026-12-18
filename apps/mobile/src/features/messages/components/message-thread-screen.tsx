@@ -23,7 +23,6 @@ import {
 } from "react";
 import type { ViewInstance } from "react-native";
 import {
-  Alert,
   BackHandler,
   Dimensions,
   FlatList,
@@ -41,6 +40,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import chatDoodle from "@/assets/images/chat-doodle.webp";
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { showDialog } from "@/components/feedback/dialog-queue";
 import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
@@ -1969,7 +1969,7 @@ function ThreadHeader({
     if (!activeIncognito || busy) {
       return;
     }
-    Alert.alert(
+    showDialog(
       "End incognito for both of you?",
       "All messages and attachments in this session will be deleted, including unread messages.",
       [
@@ -1981,7 +1981,7 @@ function ThreadHeader({
               sessionId: activeIncognito.id,
             });
             if (!ended) {
-              Alert.alert(
+              showDialog(
                 "Couldn't end incognito",
                 "Check your connection and try again."
               );
