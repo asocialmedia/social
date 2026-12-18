@@ -190,3 +190,74 @@ test("quote posts and reproduced offers retain the author's own context", () => 
     })
   ).toBe(false);
 });
+
+test("commercial contact evidence distinguishes service offers from questions and reviews", () => {
+  const lead = {
+    commercial: 0.94,
+    solicitation: 0.91,
+    editorial: 0.03,
+    creative: 0.08,
+  };
+  const pitch =
+    "Can you scale your team? We help studios ship. Website: https://studio.test Email: team@example.test";
+  expect(assessPromotion(promotionFeatures(pitch), lead)).toBe("suppress");
+  expect(assessPromotion(promotionFeatures(pitch), null)).toBe("keep");
+  expect(
+    assessPromotion(
+      promotionFeatures(
+        "Professional home services. Contact us today! https://studio.test"
+      ),
+      lead
+    )
+  ).toBe("suppress");
+  expect(
+    isFeedPromotion({
+      content:
+        "Professional home services. Get a free quote today! https://studio.test",
+    })
+  ).toBe(true);
+  for (const text of [
+    "Where can I get a free quote for professional services? https://studio.test",
+    "I tried these professional services. Get a free quote today! https://studio.test",
+    "Contact us today to volunteer https://community.test",
+    "Independent review of local services https://example.org",
+  ]) {
+    expect(isFeedPromotion({ text })).toBe(false);
+    expect(assessPromotion(promotionFeatures(text), lead)).toBe("keep");
+  }
+  const listing = promotionFeatures("New prints in my shop now!");
+  expect(assessPromotion(listing, { ...lead, solicitation: 0.76 })).toBe(
+    "suppress"
+  );
+  expect(assessPromotion(listing, null)).toBe("keep");
+  expect(
+    assessPromotion(promotionFeatures("I'm working in my shop now"), {
+      ...lead,
+      editorial: 0.8,
+    })
+  ).toBe("keep");
+});
+
+test("service and shipping terms require direct selling context", () => {
+  expect(
+    isFeedPromotion({ text: "Available for $40 with free shipping!" })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({
+      text: "It used to be available for $40 with free shipping.",
+    })
+  ).toBe(false);
+  expect(
+    isFeedPromotion({
+      text: "Professional cleaning services. Get a quote today. https://studio.test",
+    })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({
+      text: "A guide to professional services. Get a quote today.",
+    })
+  ).toBe(false);
+  expect(
+    isFeedPromotion({ text: "An article about free shipping in my area." })
+  ).toBe(false);
+});

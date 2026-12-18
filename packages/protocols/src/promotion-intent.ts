@@ -102,8 +102,8 @@ export function promotionDestination(text: string, url?: string | null) {
 // Exempt the speaker's own discussion even when a quote, preview, or photo
 // reproduces someone else's advertisement verbatim.
 const commentary =
-  /\b(?:buy now[ ,]+pay later|sponsored by (?:the )?(?:government|city|university|school|department|ministry)|ad campaign|advertising (?:industry|history|research)|(?:we|i) (?:saw|found|noticed|read|heard|hate|dislike|miss|wish|wonder)|(?:consumer|product|book|film) review|(?:where|when|how|can|could|would) (?:i|we|you|they)|(?:news|report|analysis|opinion|update):|not (?:an? )?(?:ad|sponsored|affiliated)|no affiliation|unpaid (?:review|opinion)|my (?:honest )?review|i (?:bought|paid|tried|tested|ordered|recommend|love|used|picked up)|honest opinion|out of (?:my|our) own pocket|sponsored by nobody|scam|phishing|fraud|beware|warning|don't buy|do not buy|don't click|avoid this|why (?:do|does|is|are)|should i|can anyone|does anyone|how do i|news report|according to|reported that|investigation|consumer alert|satire|parody|fundraiser|crowdfunding|mutual aid|donat(?:e|ion|ions)|charity|nonprofit|volunteer|missing person|not for sale|no es (?:un anuncio|publicidad)|sin patrocinio|aucun partenariat|keine werbung|não é publicidade)\b|不是广告|広告ではありません|विज्ञापन नहीं/iu;
-export function isPromotionCommentary(text: string) {
+  /\b(?:buy now[ ,]+pay later|sponsored by (?:the )?(?:government|city|university|school|department|ministry)|ad campaign|advertising (?:industry|history|research)|(?:we|i) (?:saw|found|noticed|read|heard|hate|dislike|miss|wish|wonder)|(?:consumer|product|book|film) review|(?:news|report|analysis|opinion|update):|not (?:an? )?(?:ad|sponsored|affiliated)|no affiliation|unpaid (?:review|opinion)|my (?:honest )?review|i (?:bought|paid|tried|tested|ordered|recommend|love|used|picked up)|honest opinion|out of (?:my|our) own pocket|sponsored by nobody|scam|phishing|fraud|beware|warning|don't buy|do not buy|don't click|avoid this|why (?:do|does|is|are)|should i|can anyone|does anyone|how do i|news report|according to|reported that|investigation|consumer alert|satire|parody|fundraiser|crowdfunding|mutual aid|donat(?:e|ion|ions)|charity|nonprofit|volunteer|missing person|not for sale|no es (?:un anuncio|publicidad)|sin patrocinio|aucun partenariat|keine werbung|não é publicidade)\b|不是广告|広告ではありません|विज्ञापन नहीं/iu;
+export function isPromotionCommentary(text: string, businessContact = false) {
   const body = text
     .slice(0, 4096)
     .normalize("NFKC")
@@ -112,6 +112,10 @@ export function isPromotionCommentary(text: string) {
     .trim();
   return (
     commentary.test(body) ||
+    (!businessContact &&
+      /\b(?:where|when|how|can|could|would) (?:i|we|you|they)\b(?! can\b)/i.test(
+        body
+      )) ||
     /[?？¿]\s*$/u.test(body) ||
     /["“«‘](?:shop now|buy now|order now|use (?:my )?code|#ad|sponsored by|promo code)/iu.test(
       body
@@ -166,7 +170,30 @@ export function promotionFeatures(
     .trim();
   const destination = promotionDestination(clean, url);
   const body = clean.replaceAll(/https?:\/\/\S+/giu, "");
+  // Distinguish a business asking for leads from a reader discussing its work.
+  const quoteRequest =
+    Boolean(destination.domain) &&
+    /\b(?:get|request|contact us (?:today )?for) (?:a |your )?(?:(?:free|personali[sz]ed) quote(?: today)?|quote today)[.! ]*$/iu.test(
+      body.trim()
+    ) &&
+    /\b(?:services|professional|affordable|our team|bookings|pricing)\b/iu.test(
+      body
+    );
+  const businessContact =
+    Boolean(destination.domain) &&
+    (/\bcontact us today\b/i.test(body) ||
+      (/\bwe (?:help|build|provide|offer)\b/i.test(body) &&
+        /\b(?:email|phone):/i.test(body) &&
+        /\bwebsite:/i.test(body)));
+  const shopListing = /\bin (?:my|our) shop now[!.]*$/i.test(body.trim());
+  const pricedListing =
+    /^(?:now )?available for (?:[$£€₹]|USD )\d[\d.,]* (?:and |with )?free shipping\b/i.test(
+      body
+    );
   const solicitation =
+    pricedListing ||
+    businessContact ||
+    quoteRequest ||
     /\b(?:shop now|buy now|order now|grab yours|claim your|redeem|sign up today|subscribe now|limited slots|use my link|link in (?:my |our )?bio|book (?:your|an?) (?:appointment|consultation)|order via|dm (?:me |us )?for|shop (?:our|the)|secure yours|contact us|request (?:a )?quote|reserve yours|apply code|order yours|join (?:us )?today|available now|available at|compra ahora|compre agora|commandez maintenant|jetzt kaufen|acquista ora|haz tu pedido|commande[z]? ici|beli sekarang)\b|अभी खरीदें|अभी ऑर्डर करें|今すぐ購入|立即购买|立即購買|지금 구매|اشتر الآن/iu.test(
       body
     );
@@ -177,9 +204,12 @@ export function promotionFeatures(
   return {
     ...destination,
     hasImage,
+    quoteRequest,
+    businessContact,
+    shopListing,
     solicitation,
     deal,
-    protected: isPromotionCommentary(clean),
+    protected: isPromotionCommentary(clean, businessContact),
   };
 }
 
@@ -199,6 +229,18 @@ export function assessPromotion(
 ) {
   if (features.protected || (model && model.editorial >= 0.25)) {
     return "keep";
+  }
+  if (features.quoteRequest) {
+    return "suppress";
+  }
+  if (
+    model &&
+    model.editorial <= 0.07 &&
+    model.commercial >= 0.9 &&
+    ((features.businessContact && model.solicitation >= 0.9) ||
+      (features.shopListing && model.solicitation >= 0.75))
+  ) {
+    return "suppress";
   }
   const pitch = features.solicitation || features.deal;
   const link = features.affiliate || features.storefront;
