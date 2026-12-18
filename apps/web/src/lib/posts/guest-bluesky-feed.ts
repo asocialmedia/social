@@ -60,7 +60,8 @@ export async function getGuestBlueskyFeed(
     const now = Date.now();
     const posts = await abortable(
       filterExternalMediaSafety(
-        cached.page.items.filter((post) => isPublicPost(post, now))
+        cached.page.items.filter((post) => isPublicPost(post, now)),
+        { feed: true }
       ),
       signal
     );

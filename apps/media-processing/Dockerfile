@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgomp1 \
         libstdc++6 \
         netcat-openbsd \
+        tesseract-ocr tesseract-ocr-eng \
         tini \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 1001 media \

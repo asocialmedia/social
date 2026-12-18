@@ -1,9 +1,10 @@
+import type { ExternalPost } from "@asm/protocols/contracts";
 // Both sources of web's HashtagFeed: asocialmedia posts and Bluesky posts for
 // one tag, each paged by its own cursor, gated by the feed source store and
 // the Network settings, and filtered the way web's FeedView filters them.
-import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   externalNetworkPostAllowed,
+  isFeedPromotion,
   filterExternalRecommendations,
   networkPostAllowed,
 } from "@asm/protocols/discovery";
@@ -210,8 +211,10 @@ export function useHashtagFeed(tag: string) {
   const posts = useMemo(
     () =>
       showNative && network.ready
-        ? native.items.filter((post) =>
-            networkPostAllowed(post, preferences, topicScope)
+        ? native.items.filter(
+            (post) =>
+              !isFeedPromotion(post) &&
+              networkPostAllowed(post, preferences, topicScope)
           )
         : [],
     [native.items, network.ready, preferences, showNative, topicScope]
@@ -220,8 +223,10 @@ export function useHashtagFeed(tag: string) {
     () =>
       filterExternalRecommendations(
         showRemote && network.ready
-          ? remote.items.filter((post) =>
-              externalNetworkPostAllowed(post, preferences, topicScope)
+          ? remote.items.filter(
+              (post) =>
+                !isFeedPromotion(post) &&
+                externalNetworkPostAllowed(post, preferences, topicScope)
             )
           : [],
         excluded

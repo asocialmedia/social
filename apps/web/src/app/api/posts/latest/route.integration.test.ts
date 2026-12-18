@@ -127,3 +127,35 @@ test("archive excludes durable dismissals, bans and blocks in either direction",
     );
   }
 });
+
+test("image ads leave Latest without leaking OCR or deleting original posts", async () => {
+  const author = await users.create();
+  viewer = await users.create();
+  const [ad, ordinary] = await tables.Posts.createAll(
+    ["A photo", "A map"].map((content) => ({
+      content,
+      userId: author,
+      createdAt: toPrismaDateTime(new Date(Date.now() + 120_000)),
+    }))
+  );
+  await tables.PostMedia.createAll(
+    [ad, ordinary].map(({ id }, index) => ({
+      id: crypto.randomUUID(),
+      postId: id,
+      userId: author,
+      _type: "IMAGE" as const,
+      status: "READY" as const,
+      mimeType: "image/jpeg",
+      url: "https://example.test/image.jpg",
+      ocrText: index ? "Private fixture text" : "SHOP NOW 50% OFF",
+    }))
+  );
+  const response = await fetchPage({ take: "20" });
+  const page = await response.json();
+  expect(page.posts).toContainEqual(
+    expect.objectContaining({ id: ordinary.id })
+  );
+  expect(page.posts).not.toContainEqual(expect.objectContaining({ id: ad.id }));
+  expect(JSON.stringify(page)).not.toContain("Private fixture text");
+  expect(await tables.Posts.where({ id: ad.id }).first()).toBeTruthy();
+});

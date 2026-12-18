@@ -1,4 +1,6 @@
 import {
+  groupFeedUpdates,
+  toggleUpdateGroup,
   activeNetworkInterests,
   feedRenderPolicy,
   discoveryMode,
@@ -31,6 +33,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import noFeedImage from "@/assets/images/nofeed.png";
 import notFoundImage from "@/assets/images/notfound.png";
 import { AuthPromptCard } from "@/components/auth/auth-prompt-card";
+import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
@@ -57,15 +60,12 @@ import {
   newPrefetchUrls,
 } from "../lib/feed-prefetch";
 import { incomingFeedRows } from "../lib/feed-rows";
-import {
-  FEED_LOAD_MORE_SKELETON_COUNT,
-  isBlueskySkeletonIndex,
-} from "../lib/feed-skeleton-layout";
 import { orderByIndex } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
 import {
   HEADER_BAR_HEIGHT,
   advanceHeaderScroll,
+  FEED_HIDE_AFTER,
   setHeaderHidden,
   resetHeaderScroll,
 } from "../lib/header-visibility";
@@ -105,7 +105,7 @@ import { useFeedTab } from "../state/use-feed";
 import { useFeedImpressions } from "../state/use-feed-impressions";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { BlueskyPostCard } from "./bluesky-post-card";
-import { FeedSkeleton, FeedSkeletonCard } from "./feed-skeleton";
+import { FeedSkeleton } from "./feed-skeleton";
 import { buildMoreEntries, MoreMenu } from "./more-menu";
 import type { MenuAnchor, MoreAction } from "./more-menu";
 import { NewContentPill } from "./new-content-pill";
@@ -131,6 +131,7 @@ viewBatcher.onFlush = (counts) => {
 // Scroll offsets survive tab switches (and unmounts) like web's
 // useFeedScrollMemory with memoryKey `home:${tab}`.
 const scrollMemory = new Map<string, number>();
+const EMPTY_TIMELINE: TimelineRow[] = [];
 // Stable across renders so the list never re-subscribes viewability on every
 // tick. minimumViewTime avoids flapping during fast flings.
 const STABLE_VIEWABILITY = {
@@ -220,7 +221,11 @@ function LoadMoreButton({
 // The non-list states (loading skeleton, error, empty) fill the space the
 // list would. The child keeps the flex it needs to fill the remaining space.
 function FeedState({ children }: { children: ReactNode }) {
-  return <View style={styles.stateWrap}>{children}</View>;
+  return (
+    <View collapsable={false} style={styles.stateWrap}>
+      {children}
+    </View>
+  );
 }
 
 // One recycled row. Memoized on stable props; the alt flag is read inside
@@ -368,7 +373,14 @@ export const FeedList = memo(
         listRef.current?.scrollToOffset({ animated: false, offset: 0 });
       }
     }, [source]);
-    const memoryKey = `home:${variant}:${userId ?? "guest"}`;
+    const memoryKey = JSON.stringify([
+      "home",
+      variant,
+      userId,
+      source,
+      network.scope,
+      network.locale,
+    ]);
     const scrollOffset = useSharedValue(scrollMemory.get(memoryKey) ?? 0);
     const [atHead, setAtHead] = useState(
       () => (scrollMemory.get(memoryKey) ?? 0) < 16
@@ -403,9 +415,11 @@ export const FeedList = memo(
       (state) => state.toggleCaptions
     );
     const {
+      cacheKey,
       incomingIds,
       dismissPost,
       fetchNext,
+      openArchive,
       hasMore,
       sparseTail,
       newItems,
@@ -500,10 +514,18 @@ export const FeedList = memo(
       // oxlint-disable-next-line react/set-state-in-effect -- a one-shot navigation request resets head placement
       setAtHead(true);
       scrollMemory.delete(memoryKey);
+      feedCache.rememberAnchor(cacheKey, undefined);
       scrollOffset.set(0);
       headerScrollOffset?.set(0);
       listRef.current?.scrollToOffset({ animated: false, offset: 0 });
-    }, [isActive, memoryKey, variant, scrollOffset, headerScrollOffset]);
+    }, [
+      cacheKey,
+      isActive,
+      memoryKey,
+      variant,
+      scrollOffset,
+      headerScrollOffset,
+    ]);
 
     // Requests that arrive while this feed is already on screen: the variant's
     // own (a publish landing in Latest) or the dock's "home" reselect, which
@@ -518,48 +540,18 @@ export const FeedList = memo(
         }
         setAtHead(true);
         scrollMemory.delete(memoryKey);
+        feedCache.rememberAnchor(cacheKey, undefined);
         scrollOffset.set(0);
         headerScrollOffset?.set(0);
         listRef.current?.scrollToOffset({ animated: true, offset: 0 });
       });
-    }, [isActive, memoryKey, variant, scrollOffset, headerScrollOffset]);
-
-    useEffect(() => {
-      const hasVisiblePosts =
-        (source !== "bluesky" && posts.length > 0) ||
-        (source !== "asm" && externalPosts.length > 0);
-      if (!hasVisiblePosts) {
-        restoredScroll.current = false;
-        return;
-      }
-      if (status !== "success" && external.status !== "success") {
-        return;
-      }
-      if (jumpedToTop.current || restoredScroll.current) {
-        return;
-      }
-      const offset = scrollMemory.get(memoryKey) ?? 0;
-      if (offset > 0) {
-        const timer = setTimeout(() => {
-          restoredScroll.current = true;
-          scrollOffset.set(offset);
-          scrollVisibility.set({ baseline: offset, hidden: false });
-          listRef.current?.scrollToOffset({ animated: false, offset });
-        }, 60);
-        return () => clearTimeout(timer);
-      }
-      restoredScroll.current = true;
-      // Restore once after content arrives, never on pagination or refresh.
-      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- one-shot restore on content arrival, not a subscription
     }, [
+      cacheKey,
+      isActive,
       memoryKey,
-      posts.length,
-      externalPosts.length,
-      external.status,
-      source,
-      status,
-      scrollVisibility,
+      variant,
       scrollOffset,
+      headerScrollOffset,
     ]);
 
     // A freshly shown tab starts with the header visible; its own scroll
@@ -691,8 +683,17 @@ export const FeedList = memo(
     const saveOffset = useCallback(
       (offset: number) => {
         scrollMemory.set(memoryKey, Math.max(0, offset));
+        if (source !== "bluesky") {
+          const anchor =
+            offset > 16
+              ? [...latestVisibleRef.current].find(
+                  (id) => !id.startsWith("at://")
+                )
+              : undefined;
+          feedCache.rememberAnchor(cacheKey, anchor);
+        }
       },
-      [memoryKey]
+      [cacheKey, memoryKey, source]
     );
     const publishHidden = useCallback((hidden: boolean) => {
       if (enabledRef.current) {
@@ -825,11 +826,17 @@ export const FeedList = memo(
         const previous = scrollOffset.get();
         scrollOffset.set(offset);
         if (scrollActive.get()) {
-          headerScrollOffset?.set(Math.max(0, offset));
+          // The composer is fully clipped beyond the spacer. Keep its transform idle.
+          if (
+            headerScrollOffset &&
+            (offset <= headerHeight || previous <= headerHeight)
+          ) {
+            headerScrollOffset.set(Math.min(headerHeight, Math.max(0, offset)));
+          }
           const state = scrollVisibility.get();
           const next = { ...state };
           if (userScrolling.get()) {
-            advanceHeaderScroll(next, offset);
+            advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
           } else {
             next.baseline = Math.max(0, offset);
           }
@@ -880,25 +887,6 @@ export const FeedList = memo(
     // mounted card).
     const showCommunityReason =
       variant === "trending" || variant === "personalized";
-    const renderRow = useCallback(
-      ({ item }: { item: TimelineRow }) => (
-        <FeedRowItem
-          cardBorder={theme.cardBorder}
-          item={item}
-          onMore={handleOpenMore}
-          onShare={handleShare}
-          showCommunityReason={showCommunityReason}
-          viewerId={userId}
-        />
-      ),
-      [
-        handleOpenMore,
-        handleShare,
-        showCommunityReason,
-        theme.cardBorder,
-        userId,
-      ]
-    );
     // The spacer reserves the composer/editor height; memoized so the list
     // header keeps its identity across scroll renders.
     const listHeader = useMemo(
@@ -930,7 +918,8 @@ export const FeedList = memo(
       scope: string;
       rows: TimelineRow[];
     }>({ rows: [], scope: rowScope });
-    const stableRows = rowState.scope === rowScope ? rowState.rows : [];
+    const stableRows =
+      rowState.scope === rowScope ? rowState.rows : EMPTY_TIMELINE;
     const stabilizedRows = useMemo(() => {
       const previous = rowState.scope === rowScope ? rowState.rows : [];
       const orderedRows = orderedTimelineRows(
@@ -960,7 +949,126 @@ export const FeedList = memo(
     ) {
       setRowState({ rows: stabilizedRows, scope: rowScope });
     }
-    const rows = stableRows;
+    const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
+      () => new Set()
+    );
+    const { rows, toggles } = useMemo(
+      () =>
+        groupFeedUpdates(
+          stableRows,
+          (row) =>
+            row.hasThreadChild || row.hasThreadParent ? undefined : row.post,
+          openGroups
+        ),
+      [openGroups, stableRows]
+    );
+    const renderRow = useCallback(
+      ({ item }: { item: TimelineRow }) => {
+        const group = toggles.get(item.id);
+        return (
+          <>
+            <FeedRowItem
+              cardBorder={theme.cardBorder}
+              item={item}
+              onMore={handleOpenMore}
+              onShare={handleShare}
+              showCommunityReason={showCommunityReason}
+              viewerId={userId}
+            />
+            {group ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: group.expanded }}
+                className="min-h-11 flex-row items-center justify-center border-b px-4 py-2 active:opacity-60"
+                style={{ borderBottomColor: theme.cardBorder }}
+                onPress={() =>
+                  setOpenGroups((previous) =>
+                    toggleUpdateGroup(previous, group)
+                  )
+                }
+              >
+                <Text className="text-primary text-sm font-semibold">
+                  {group.expanded
+                    ? "Show fewer updates"
+                    : `Show ${group.count} more updates`}
+                </Text>
+              </Pressable>
+            ) : null}
+          </>
+        );
+      },
+      [
+        toggles,
+        handleOpenMore,
+        handleShare,
+        showCommunityReason,
+        theme.cardBorder,
+        userId,
+      ]
+    );
+
+    useEffect(() => {
+      const hasVisiblePosts =
+        (source !== "bluesky" && posts.length > 0) ||
+        (source !== "asm" && externalPosts.length > 0);
+      if (!hasVisiblePosts) {
+        restoredScroll.current = false;
+        return;
+      }
+      if (status !== "success" && external.status !== "success") {
+        return;
+      }
+      if (jumpedToTop.current || restoredScroll.current) {
+        return;
+      }
+      const anchor =
+        source === "bluesky" ? undefined : feedCache.get(cacheKey).anchorId;
+      if (anchor && !scrollMemory.has(memoryKey)) {
+        const index = rows.findIndex(
+          (row) => nativePostForRow(row)?.id === anchor
+        );
+        if (index > 0) {
+          const timer = setTimeout(() => {
+            if (userScrolling.get() || scrollOffset.get() > 0) {
+              return;
+            }
+            restoredScroll.current = true;
+            setAtHead(false);
+            void listRef.current?.scrollToIndex({ index, animated: false });
+          }, 60);
+          return () => clearTimeout(timer);
+        }
+        if (!posts.length && status !== "success") {
+          return;
+        }
+      }
+      const offset = scrollMemory.get(memoryKey) ?? 0;
+      if (offset > 0) {
+        const timer = setTimeout(() => {
+          restoredScroll.current = true;
+          scrollOffset.set(offset);
+          scrollVisibility.set({ baseline: offset, hidden: false });
+          listRef.current?.scrollToOffset({ animated: false, offset });
+        }, 60);
+        return () => clearTimeout(timer);
+      }
+      restoredScroll.current = true;
+      // Restore once after content arrives, never on pagination or refresh.
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- one-shot restore on content arrival, not a subscription
+    }, [
+      cacheKey,
+      rows,
+      memoryKey,
+      posts.length,
+      externalPosts.length,
+      external.status,
+      source,
+      status,
+      scrollVisibility,
+      scrollOffset,
+      userScrolling,
+    ]);
+
     // Scrolling updates the next window without re-rendering the entire feed.
     useEffect(() => {
       if (!isActive || !enabled || source === "bluesky") {
@@ -1075,6 +1183,28 @@ export const FeedList = memo(
     const nativeFailed = source !== "bluesky" && status === "error";
     const externalFailed = source !== "asm" && external.status === "error";
     const sourceDeferred = source === "all" && Boolean(external.sourceStatus);
+    const archiveButton = useMemo(
+      () =>
+        variant === "latest" &&
+        source === "all" &&
+        (sourceDeferred || externalFailed) &&
+        !hasMore &&
+        openArchive &&
+        network.ready &&
+        (status === "success" || status === "error") ? (
+          <LoadMoreButton label="Show older ASM posts" onPress={openArchive} />
+        ) : null,
+      [
+        variant,
+        source,
+        sourceDeferred,
+        externalFailed,
+        hasMore,
+        openArchive,
+        network.ready,
+        status,
+      ]
+    );
     const sourceFailed = nativeFailed || externalFailed;
     const sourceFetching =
       (source !== "bluesky" &&
@@ -1180,28 +1310,9 @@ export const FeedList = memo(
         return null;
       }
       if (showLoader) {
-        // Post skeletons while paginating, like web's LoadMoreSkeleton (four
-        // cards), instead of a bare spinner.
         return (
-          <View>
-            {Array.from(
-              { length: FEED_LOAD_MORE_SKELETON_COUNT },
-              (_, index) => (
-                <View
-                  key={index}
-                  style={[
-                    styles.group,
-                    { borderBottomColor: theme.cardBorder },
-                  ]}
-                >
-                  <FeedSkeletonCard
-                    index={index}
-                    isBluesky={isBlueskySkeletonIndex(source, index)}
-                    source={source}
-                  />
-                </View>
-              )
-            )}
+          <View accessibilityLabel="Loading more posts" style={styles.footer}>
+            <Spinner3D size={22} />
           </View>
         );
       }
@@ -1213,6 +1324,7 @@ export const FeedList = memo(
               message="Some posts couldn’t load. Your loaded posts are still here—please try again."
               onRetry={retryFailedSources}
             />
+            {archiveButton}
             {manualContinuation ? (
               <LoadMoreButton onPress={retryFailedSources} />
             ) : null}
@@ -1227,12 +1339,15 @@ export const FeedList = memo(
       }
       if (sourceDeferred) {
         return (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[styles.endText, { color: theme.dividerText }]}
-          >
-            Bluesky is temporarily unavailable. ASM posts are still available.
-          </Text>
+          <View>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.endText, { color: theme.dividerText }]}
+            >
+              Bluesky is temporarily unavailable. ASM posts are still available.
+            </Text>
+            {archiveButton}
+          </View>
         );
       }
       if (feedComplete) {
@@ -1251,6 +1366,7 @@ export const FeedList = memo(
       }
       return null;
     }, [
+      archiveButton,
       feedComplete,
       isActive,
       fetchNext,
@@ -1261,7 +1377,6 @@ export const FeedList = memo(
       source,
       sourceDeferred,
       sourceFailed,
-      theme.cardBorder,
       theme.dividerText,
       variant,
     ]);
@@ -1337,6 +1452,7 @@ export const FeedList = memo(
                 }
               }}
             />
+            {archiveButton}
           </View>
         </FeedState>
       );
@@ -1377,6 +1493,7 @@ export const FeedList = memo(
                 {description}
               </Text>
             ) : null}
+            {archiveButton}
           </View>
         </FeedState>
       );
@@ -1424,7 +1541,7 @@ export const FeedList = memo(
     return (
       <FeedMediaScope.Provider value={memoryKey}>
         <GestureDetector gesture={pull.gesture}>
-          <View style={styles.listWrap}>
+          <View collapsable={false} style={styles.listWrap}>
             {/* Keep the feed fixed while the refresh chip animates above it. */}
             <AnimatedFeedList
               showsHorizontalScrollIndicator={false}
@@ -1571,6 +1688,7 @@ const styles = StyleSheet.create({
     paddingVertical: 56,
   },
   footer: {
+    alignItems: "center",
     paddingVertical: 20,
   },
   group: {

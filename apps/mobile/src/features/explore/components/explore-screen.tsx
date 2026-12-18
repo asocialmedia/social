@@ -1,4 +1,5 @@
 import {
+  isFeedPromotion,
   matchesAvoidedTopic,
   networkPostRecommended,
 } from "@asm/protocols/discovery";
@@ -136,6 +137,7 @@ import { ExploreNetworkAccount } from "./explore-network-account";
 import { ExplorePostCard } from "./explore-post-card";
 import { ExploreCommunities, ExploreSearchField } from "./explore-search-parts";
 import { ExploreLoadingSkeleton } from "./explore-skeleton";
+import { ExploreTrends } from "./explore-trends";
 import { ExploreUserCard } from "./explore-user-card";
 
 type ExploreItem =
@@ -480,6 +482,7 @@ const ExploreTabContent = memo(
     const eligible = useCallback(
       (post: FeedPost) =>
         network.ready &&
+        (Boolean(deferredSearch) || !isFeedPromotion(post)) &&
         !exposures.has(post.id) &&
         networkPostRecommended(
           post,
@@ -491,6 +494,7 @@ const ExploreTabContent = memo(
         network.settings.preferences,
         network.settings.topicScope,
         exposures,
+        deferredSearch,
       ]
     );
     const externalPosts = (
@@ -1016,6 +1020,14 @@ const ExploreTabContent = memo(
             onChange={setSearch}
             onSubmit={activeTab === "people" ? submitSearchLearning : undefined}
             value={search}
+          />
+        ) : null}
+        {activeTab === "trending" &&
+        isActive &&
+        network.ready &&
+        !deferredSearch ? (
+          <ExploreTrends
+            scope={JSON.stringify([viewerId, network.scope, network.locale])}
           />
         ) : null}
         {remote.error || remoteSearch.remoteError ? (

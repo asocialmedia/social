@@ -1,4 +1,5 @@
 import { fitPreviewFrame, mediaAspect } from "@asm/ui/lib/post-preview-layout";
+import { useRecyclingState } from "@shopify/flash-list";
 import { useEventListener } from "expo";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 // Post media gallery: single / 2-grid / 3-5 bento / 6+ overflow layouts,
@@ -118,12 +119,19 @@ const MediaActivityContext = createContext<{
   postId: string;
 } | null>(null);
 
-function useMediaActivity(fallbackPostId = "", trackAutoplay = false) {
+function useMediaActivity(
+  fallbackPostId = "",
+  trackAutoplay = false,
+  enabled = true
+) {
   const context = useContext(MediaActivityContext);
   const feedScope = useContext(FeedMediaScope);
   const postId = context?.postId ?? fallbackPostId;
   const subscribe = useCallback(
     (notify: () => void) => {
+      if (!enabled) {
+        return () => null;
+      }
       const stopFeed = feedScope
         ? subscribeFeedMediaActivity(feedScope, notify)
         : () => null;
@@ -141,9 +149,12 @@ function useMediaActivity(fallbackPostId = "", trackAutoplay = false) {
         appStateSubscription.remove();
       };
     },
-    [feedScope, postId, trackAutoplay]
+    [enabled, feedScope, postId, trackAutoplay]
   );
   const getSnapshot = useCallback(() => {
+    if (!enabled) {
+      return "false:false";
+    }
     const visible = isMediaActivityVisible({
       active: context?.active,
       feedActive:
@@ -156,6 +167,7 @@ function useMediaActivity(fallbackPostId = "", trackAutoplay = false) {
     });
     return `${visible}:${trackAutoplay && visible && isAutoplayPost(postId)}`;
   }, [
+    enabled,
     context?.active,
     context?.focused,
     fallbackPostId,
@@ -200,12 +212,16 @@ export function ActivityFeedImage({
   postId,
   ...props
 }: ImageProps & { postId?: string }) {
-  const { visible } = useMediaActivity(postId);
+  // Start paused. Only animated assets need viewport and lifecycle listeners.
+  const [animatedKey, setAnimatedKey] = useState<string | null>(null);
+  const key = props.recyclingKey ?? postId ?? "";
+  const animated = animatedKey === key;
+  const { visible } = useMediaActivity(postId, false, animated);
   const imageRef = useRef<Image>(null);
-  const animatedRef = useRef<boolean | null>(null);
+
   const synchronizeAnimation = useCallback(() => {
     const image = imageRef.current;
-    if (!image || animatedRef.current === false) {
+    if (!image || !animated) {
       return;
     }
     // autoplay controls initial loading; the native methods also pause an
@@ -215,16 +231,17 @@ export function ActivityFeedImage({
     void update.catch(() => {
       // Navigation can dispose the native image before this command arrives.
     });
-  }, [visible]);
+  }, [animated, visible]);
   useEffect(synchronizeAnimation, [synchronizeAnimation]);
   return (
     <Image
       {...props}
+      transition={Platform.OS === "android" ? 0 : props.transition}
       autoplay={visible}
       ref={imageRef}
       onLoad={(event) => {
         // Native decoding detects GIF/APNG/WebP even when feed MIME is absent.
-        animatedRef.current = event.source.isAnimated ?? null;
+        setAnimatedKey(event.source.isAnimated === false ? null : key);
         props.onLoad?.(event);
         synchronizeAnimation();
       }}
@@ -259,12 +276,13 @@ function SingleImage({
   // a portrait lands in a landscape frame and `contain` centers it with
   // square corners. The measured size keeps the frame hugging the picture.
   const dimensionsKey = mediaDimensionsKey(apiBase, media.id);
-  const [natural, setNatural] = useState<{ h: number; w: number } | null>(
-    () => {
-      const cached = mediaDimensionsCache.get(dimensionsKey);
-      return cached ? { h: cached.height, w: cached.width } : null;
-    }
-  );
+  const [natural, setNatural] = useRecyclingState<{
+    h: number;
+    w: number;
+  } | null>(() => {
+    const cached = mediaDimensionsCache.get(dimensionsKey);
+    return cached ? { h: cached.height, w: cached.width } : null;
+  }, [dimensionsKey]);
   const dims = natural ?? stored;
   const ratio = dims && dims.h > 0 ? dims.w / dims.h : 4 / 3;
   // Portraits pin left at natural proportions (web w-fit); squares count as
@@ -1583,8 +1601,9 @@ export function ExplicitGate({
   revealKey?: string;
 }) {
   const { isDark, theme } = useAppTheme();
-  const [revealed, setRevealed] = useState(() =>
-    revealKey ? revealedExplicitIds.has(revealKey) : false
+  const [revealed, setRevealed] = useRecyclingState(
+    () => Boolean(revealKey && revealedExplicitIds.has(revealKey)),
+    [revealKey, attachments[0]?.id]
   );
   if (revealed) {
     return children;

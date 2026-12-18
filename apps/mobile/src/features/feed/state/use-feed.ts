@@ -1,4 +1,5 @@
 import {
+  isFeedPromotion,
   feedHeadFreshMs,
   networkPostAllowed,
   networkPostRecommended,
@@ -42,6 +43,11 @@ import {
   sortPostsNewest,
 } from "../lib/feed-types";
 import {
+  selectBackgroundFeed,
+  readScheduledHead,
+  mergeScheduledHead,
+} from "./background-head";
+import {
   feedCache,
   flattenUniquePosts,
   prependPosts,
@@ -75,11 +81,13 @@ export function useFeedTab({
   userId,
   variant,
 }: UseFeedTabOptions): {
+  cacheKey: string;
   clearNewItems: () => void;
   incomingIds: ReadonlySet<string>;
   dismissPost: (postId: string) => void;
   error: string | null;
   fetchNext: () => void;
+  openArchive: (() => void) | null;
   hasMore: boolean;
   sparseTail: boolean;
   newItems: FeedPost[];
@@ -106,6 +114,7 @@ export function useFeedTab({
   const visible = useCallback(
     (post: FeedPost) =>
       network.ready &&
+      !isFeedPromotion(post) &&
       policy(post, network.settings.preferences, network.settings.topicScope),
     [
       network.ready,
@@ -115,6 +124,15 @@ export function useFeedTab({
     ]
   );
   const cacheKey = `${variant}:${userId ?? "guest"}:${network.scope}:${network.locale}${source === "asm" && variant !== "following" ? ":asm" : ""}`;
+  useEffect(() => {
+    if (active && userId) {
+      selectBackgroundFeed(
+        enabled && source !== "bluesky"
+          ? { cacheKey, userId, variant, network: request }
+          : null
+      );
+    }
+  }, [active, userId, cacheKey, enabled, request, source, variant]);
   const [, setTick] = useState(0);
   const [dismissedIds, setDismissedIds] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -283,7 +301,8 @@ export function useFeedTab({
     async (
       mode: "append" | "replace",
       headCursor: string | null,
-      manual = false
+      manual = false,
+      archive = false
     ) => {
       if (inflightKeys.current.has(cacheKey)) {
         return;
@@ -306,6 +325,7 @@ export function useFeedTab({
           cookie,
           network: request,
           refreshHead: manual,
+          archive,
         };
         let expired = false;
         const page = await fetchFeedPage(variant, headCursor, options).catch(
@@ -344,7 +364,8 @@ export function useFeedTab({
             page.posts,
             page.nextCursor,
             { dismissedIds: undefined },
-            mode === "append" && !expired
+            mode === "append" && (!expired || archive),
+            archive
           );
         }
         // First paint landed: the head probe may start now (it never races
@@ -416,6 +437,25 @@ export function useFeedTab({
       if (cancelled) {
         return;
       }
+      if (active && userId && !inflightKeys.current.has(cacheKey)) {
+        const head = await readScheduledHead();
+        if (cancelled) {
+          return;
+        }
+        if (head && !inflightKeys.current.has(cacheKey)) {
+          const entryBefore = feedCache.get(cacheKey);
+          const merged = mergeScheduledHead(
+            entryBefore,
+            cacheKey,
+            head.data,
+            head.fetchedAt,
+            Date.now()
+          );
+          if (merged !== entryBefore) {
+            feedCache.set(cacheKey, merged);
+          }
+        }
+      }
       const current = feedCache.get(cacheKey);
       const headExpired =
         active &&
@@ -449,7 +489,16 @@ export function useFeedTab({
     };
     // Runs on mount/tab-switch/enable; runFetch is stable per cacheKey.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- intentional mount-fill keyed by cacheKey via runFetch identity
-  }, [active, cacheKey, enabled, runFetch, stopProbe, startProbe, variant]);
+  }, [
+    active,
+    cacheKey,
+    enabled,
+    runFetch,
+    stopProbe,
+    startProbe,
+    variant,
+    userId,
+  ]);
 
   const fetchNext = useCallback(() => {
     const current = feedCache.get(cacheKey);
@@ -464,9 +513,26 @@ export function useFeedTab({
       void runFetch("replace", null);
       return;
     }
-    void runFetch("append", current.cursor);
+    void runFetch(
+      "append",
+      current.cursor,
+      false,
+      current.archiveStart !== undefined
+    );
   }, [cacheKey, enabled, runFetch]);
 
+  const openArchive = useCallback(() => {
+    const current = feedCache.get(cacheKey);
+    if (
+      active &&
+      variant === "latest" &&
+      source === "all" &&
+      !current.hasMore &&
+      current.archiveStart === undefined
+    ) {
+      void runFetch("append", null, false, true);
+    }
+  }, [active, cacheKey, runFetch, source, variant]);
   const refresh = useCallback(() => {
     if (!network.ready) {
       void network.refetch();
@@ -543,10 +609,12 @@ export function useFeedTab({
   }, [dismissedIds, pages, variant, visible]);
 
   return {
+    cacheKey,
     clearNewItems,
     dismissPost,
     error: network.ready ? error : (network.error ?? null),
     fetchNext,
+    openArchive: entry.archiveStart === undefined ? openArchive : null,
     hasMore,
     sparseTail: hasMore && pages.at(-1)?.length === 0,
     incomingIds,

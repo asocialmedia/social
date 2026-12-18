@@ -160,3 +160,17 @@ export async function submitSupportTicket(
     throw new SupportSubmitError(data?.error ?? "Failed to send message");
   }
 }
+
+export function supportEmailDraft(fields: SupportFormFields) {
+  const subject = fields.subject.replaceAll(/[\r\n]+/g, " ").trim();
+  const body = [
+    fields.message.trim(),
+    "",
+    `Contact email: ${fields.email}`,
+    `Type: ${fields.type}`,
+    `Category: ${fields.category}`,
+    `Priority: ${fields.priority}`,
+    `Platform: ${fields.os}`,
+  ].join("\n");
+  return `mailto:hello@asocialmedia.cc?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}

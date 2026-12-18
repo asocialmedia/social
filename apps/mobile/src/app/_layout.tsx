@@ -11,6 +11,7 @@ import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useReducedMotion } from "react-native-reanimated";
 
+import { DialogHost } from "@/components/feedback/dialog-host";
 import { ErrorBoundary } from "@/components/feedback/error-boundary";
 import { StartupGate } from "@/components/feedback/startup-splash";
 import { Toaster } from "@/components/feedback/toast";
@@ -294,6 +295,7 @@ export default function RootLayout() {
                   </Suspense>
                   <MediaPreviewLauncher />
                   <Toaster />
+                  <DialogHost />
                   <StartupGate ready={routeReady} onPresented={markPresented} />
                 </StartupResumePathContext.Provider>
               </StartupPresentedContext.Provider>

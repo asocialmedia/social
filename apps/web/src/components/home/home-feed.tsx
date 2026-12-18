@@ -902,6 +902,7 @@ export default function HomeFeed({
                 : `${hashKey(queryKey)}:${source}`
             }
             externalPosts={allowExternal ? externalPosts : []}
+            groupUpdates
             deliveryMode={allowExternal ? discoveryMode(variant) : undefined}
             deliveryReady={!initialSourceLoading}
             readDeliveryStart={readDeliveryStart}

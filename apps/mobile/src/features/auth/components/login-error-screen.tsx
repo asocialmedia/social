@@ -32,11 +32,7 @@ export default function LoginErrorScreen() {
   const message = describeLoginError(errorCode ?? undefined);
 
   return (
-    <AuthShell
-      backgroundImage={loginBgImage}
-      heading="Authentication Error"
-      onGuestPress={() => router.replace("/")}
-    >
+    <AuthShell backgroundImage={loginBgImage} heading="Authentication Error">
       <View style={styles.body}>
         <View
           style={[styles.iconBadge, { backgroundColor: theme.errorBannerBg }]}

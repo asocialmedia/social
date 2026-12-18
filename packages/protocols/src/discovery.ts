@@ -5,6 +5,7 @@ import { z } from "zod";
 import { isAuthenticationNotice } from "./bluesky/auth-feeds";
 import type { ExternalPost } from "./contracts";
 import { feedSourceStatusSchema, mixRankedNetworks } from "./feed-authority";
+import { isFeedPromotion } from "./feed-promotion";
 import {
   abortable,
   canRetryRead,
@@ -333,24 +334,17 @@ export function mixFeedItems<T>(
             value,
           })
         );
-  const result: MixedFeedItem<T>[] = [];
   if (options.latest) {
-    // Insertion ordering also works on the app's Hermes runtime without toSorted.
-    for (const item of [...local, ...remote]) {
-      const timestamp = Math.min(Date.now(), Date.parse(item.createdAt) || 0);
-      let index = result.length;
-      while (
-        index > 0 &&
-        Math.min(
-          Date.now(),
-          Date.parse(result[index - 1]?.createdAt ?? "") || 0
-        ) < timestamp
-      ) {
-        index -= 1;
-      }
-      result.splice(index, 0, item);
-    }
-    return result;
+    // Parse dates once, including for deep feeds with many interleaved pages.
+    const now = Date.now();
+    const dated = [...local, ...remote].map((item, index) => ({
+      item,
+      index,
+      time: Math.min(now, Date.parse(item.createdAt) || 0),
+    }));
+    // oxlint-disable-next-line unicorn/no-array-sort -- Hermes lacks toSorted. This array is local and never shared.
+    dated.sort((a, b) => b.time - a.time || a.index - b.index);
+    return dated.map(({ item }) => item);
   }
   return mixRankedNetworks(local, remote);
 }
@@ -458,9 +452,13 @@ export async function readDiscoveryPage(options: {
           retryAfterMs(response.headers.get("retry-after"))
         );
       }
-      return discoveryPageSchema.parse(
+      const page = discoveryPageSchema.parse(
         await readJsonBounded(response, 2 * 1024 * 1024, controller.signal)
       );
+      return {
+        ...page,
+        items: page.items.filter((item) => !isFeedPromotion(item)),
+      };
     } catch (error) {
       if (options.signal.aborted) {
         throw new DOMException("Request cancelled", "AbortError");
@@ -548,3 +546,12 @@ export {
 } from "./feed-coordinator";
 export type { FeedRenderState } from "./feed-coordinator";
 export { canFollowPostAuthor } from "./feed-coordinator";
+export { isFeedPromotion, promotionalImageText } from "./feed-promotion";
+export { groupFeedUpdates, toggleUpdateGroup } from "./feed-updates";
+export {
+  assessPromotion,
+  promotionFeatures,
+  promotionModel,
+  isPromotionCommentary,
+} from "./promotion-intent";
+export type { PromotionModel, PromotionHistory } from "./promotion-intent";

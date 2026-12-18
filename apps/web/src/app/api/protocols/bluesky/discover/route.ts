@@ -1,6 +1,5 @@
-// Watch registration is best-effort after the viewer's page has completed.
-// oxlint-disable promise/prefer-await-to-then
 import {
+  promotionPolicy,
   externalPostStates,
   networkContentTopics,
   networkLanguageMatches,
@@ -9,8 +8,11 @@ import {
   filterExternalMediaSafety,
 } from "@asm/db";
 import { externalPostTopics } from "@asm/protocols/contracts";
+// Watch registration is best-effort after the viewer's page has completed.
+// oxlint-disable promise/prefer-await-to-then
 import {
   abortable,
+  isFeedPromotion,
   matchesAvoidedTopic,
   discoveryContentSchema,
   discoveryModeSchema,
@@ -396,6 +398,7 @@ export function GET(request: Request) {
       excluded
     ).filter(
       (post) =>
+        !isFeedPromotion(post) &&
         ((!coldStart && mode.data !== "trending") ||
           isExternalTrendingPost(post)) &&
         (content.data !== "video" ||
@@ -428,13 +431,14 @@ export function GET(request: Request) {
           : isFreshDiscoveryTimestamp(post.createdAt, mode.data, now))
     );
     stopFiltering();
-    const filtered = includeExplicit
-      ? eligibleCandidates
-      : await timing.measure("safety", () =>
-          authority.acceptSafetyJobs
-            ? filterExternalMediaSafety(eligibleCandidates)
-            : filterExternalMediaSafety(eligibleCandidates, { enqueue: false })
-        );
+    const filtered = await timing.measure("safety", () =>
+      filterExternalMediaSafety(eligibleCandidates, {
+        enqueue: authority.acceptSafetyJobs,
+        feed: true,
+        includeExplicit,
+      })
+    );
+    const policy = await promotionPolicy(filtered, session?.user.id);
     const stopRanking = timing.start("ranking");
     let items =
       mode.data === "latest"
@@ -459,11 +463,18 @@ export function GET(request: Request) {
         (post) => externalNetworkInterestScore(post, exploreSeeds) > 0
       );
     }
+    items = items.filter((post) => !policy.suppressed.has(post.id));
     items = uniqueFeedContent(
       items,
       (post) => post.text,
       (post) => post.quote?.id ?? post.replyRoot ?? ""
     ).slice(0, 50);
+    if (mode.data !== "latest" && policy.demoted.size) {
+      items = items.toSorted(
+        (a, b) =>
+          Number(policy.demoted.has(a.id)) - Number(policy.demoted.has(b.id))
+      );
+    }
     stopRanking();
     let reason: string | undefined = sourceStatus?.reason;
     if (!reason && eligibleCandidates.length > filtered.length) {

@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
-import { Alert } from "react-native";
+
+import { showDialog } from "@/components/feedback/dialog-queue";
 
 const acknowledgedAccounts = new Set<string>();
 const pendingAcknowledgements = new Map<string, Promise<void>>();
@@ -24,9 +25,9 @@ export async function acknowledgeNativeIncognitoIntroduction(
     } catch {
       // An unavailable device store falls back to this app session's memory.
     }
-    // oxlint-disable-next-line promise/avoid-new -- Native Alert reports acknowledgement through a callback.
+    // oxlint-disable-next-line promise/avoid-new -- The dialog reports acknowledgement through a callback.
     await new Promise<void>((resolve) => {
-      Alert.alert(
+      showDialog(
         "Meet incognito chat",
         "A separate space for temporary conversations. Each message disappears 24 hours after you send it. Either of you can end incognito to delete all its messages immediately. A short note stays in your regular chat to show incognito was used.",
         [

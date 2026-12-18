@@ -9,8 +9,9 @@
 // card-wide navigation. Profile identity controls explicitly stop the press
 // event before routing to /users/[username], so they never open the post.
 import { mediaReshareLabel } from "@asm/media";
+import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { GestureResponderEvent } from "react-native";
 
@@ -150,8 +151,8 @@ export const PostCard = memo(
     const { isDark, theme } = useAppTheme();
     const router = useRouter();
     const prefetchProfile = usePrefetchProfile();
-    const [showComments, setShowComments] = useState(false);
-    const [avatarFailed, setAvatarFailed] = useState(false);
+    const [showComments, setShowComments] = useRecyclingState(false, [post.id]);
+    const [avatarFailed, setAvatarFailed] = useRecyclingState(false, [post.id]);
 
     const apiBase = getApiBaseUrl();
     const author = post.user;
@@ -258,6 +259,14 @@ export const PostCard = memo(
       post.external
     );
     const hasMediaOrEmbeds = attachments.length > 0 || linkEmbeds.length > 0;
+    // Keep short text rows in one layer. Large or interactive media stay live.
+    const cacheRow =
+      !hasMediaOrEmbeds &&
+      !showComments &&
+      !post.external?.quote &&
+      !post.parentPostId &&
+      (post.content?.length ?? 0) < 320 &&
+      !hasMeta;
     const commentCount = post._count?.comments ?? 0;
     const responseCount = post._count?.responses ?? 0;
     const railColor = getPostRailColor(post, isDark);
@@ -280,6 +289,7 @@ export const PostCard = memo(
 
     return (
       <View
+        renderToHardwareTextureAndroid={cacheRow}
         style={[
           styles.card,
           {
@@ -324,7 +334,10 @@ export const PostCard = memo(
                   hasThreadParent || Boolean(post.external?.quote)
                 }
               />
-              <View renderToHardwareTextureAndroid style={styles.chromeTexture}>
+              <View
+                renderToHardwareTextureAndroid={!cacheRow}
+                style={styles.chromeTexture}
+              >
                 <Pressable
                   accessibilityLabel={`Open ${author?.displayName || username}'s profile`}
                   accessibilityRole="link"
@@ -363,7 +376,10 @@ export const PostCard = memo(
             </View>
 
             <View style={styles.content}>
-              <View renderToHardwareTextureAndroid style={styles.chromeTexture}>
+              <View
+                renderToHardwareTextureAndroid={!cacheRow}
+                style={styles.chromeTexture}
+              >
                 <View style={styles.headerRow}>
                   <View style={styles.headerLeft}>
                     <Pressable
@@ -555,7 +571,10 @@ export const PostCard = memo(
                 </>
               )}
 
-              <View renderToHardwareTextureAndroid style={styles.chromeTexture}>
+              <View
+                renderToHardwareTextureAndroid={!cacheRow}
+                style={styles.chromeTexture}
+              >
                 {post.external ? (
                   <ExternalPostActions
                     post={post.external}

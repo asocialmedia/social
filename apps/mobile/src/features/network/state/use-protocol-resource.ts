@@ -45,7 +45,11 @@ export function invalidateProtocolResources(prefix: string) {
 }
 export function useProtocolResource<T>(
   key: string,
-  read: (signal: AbortSignal) => Promise<T>,
+  read: (
+    signal: AbortSignal,
+    force: boolean,
+    previous: T | undefined
+  ) => Promise<T>,
   enabled = true,
   staleMs = 30_000
 ) {
@@ -87,7 +91,13 @@ export function useProtocolResource<T>(
       update(key, { error: null, loading: true });
       const readResource = loader.current;
       const request = Promise.resolve()
-        .then(() => readResource(AbortSignal.timeout(20_000)))
+        .then(() =>
+          readResource(
+            AbortSignal.timeout(20_000),
+            force,
+            current?.data as T | undefined
+          )
+        )
         .then((data) => update(key, { data, updatedAt: Date.now() }))
         .catch((error: unknown) =>
           update(key, {

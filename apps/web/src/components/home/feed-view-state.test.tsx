@@ -97,6 +97,7 @@ function createFeed() {
   });
   return {
     client,
+    host,
     ids: () =>
       [...host.querySelectorAll("[data-post-id]")].map(
         (node) => node.dataset.postId
@@ -107,6 +108,7 @@ function createFeed() {
       trending = false,
       options: {
         external?: ExternalPost[];
+        groupUpdates?: boolean;
         sourcesPending?: boolean;
         sourceWaitMs?: number | null;
         source?: "all" | "asm";
@@ -117,6 +119,7 @@ function createFeed() {
           <QueryClientProvider client={client}>
             <FeedView
               cacheKey={cacheKey}
+              groupUpdates={options.groupUpdates}
               posts={posts}
               externalPosts={options.external}
               sourcesPending={options.sourcesPending}
@@ -384,4 +387,40 @@ test("a parent-managed stage releases only when its companion loading UI is read
     sourcesPending: false,
   });
   expect(feed.ids()).toEqual(["managed-first", "managed-next"]);
+});
+
+test("Home keeps every bulletin accessible when a page continuation completes a burst", async () => {
+  const feed = createFeed();
+  const updates = [160_649, 160_650, 160_651].map((n) => ({
+    ...source,
+    id: source.id + n,
+    text: `🚨 Notice-${n}\n📊 Score\n🏢 Product ${n}\n📝 Update`,
+    externalLink: {
+      title: "Source",
+      description: "",
+      url: `https://example.org/${n}`,
+    },
+  }));
+  const ids = updates.map((update) => update.id);
+  const render = (external: ExternalPost[], groupUpdates = true) =>
+    feed.render([], ["post-feed", "latest"], false, {
+      source: "all",
+      external,
+      groupUpdates,
+    });
+  await render(updates.slice(0, 2));
+  expect(feed.ids()).toEqual(ids.slice(0, 2));
+  await render(updates);
+  expect(feed.ids()).toEqual(ids.slice(0, 1));
+  const more = feed.host.querySelector("button[aria-expanded]");
+  if (!more) {
+    throw new Error("Missing update group control");
+  }
+  expect(more.textContent).toContain("Show 2 more updates");
+  await act(() => more.click());
+  expect(feed.ids()).toEqual(ids);
+  await act(() => more.click());
+  expect(feed.ids()).toEqual(ids.slice(0, 1));
+  await render(updates, false);
+  expect(feed.ids()).toEqual(ids);
 });

@@ -1,3 +1,4 @@
+import { campaignFeedback } from "@asm/db";
 import { externalFeedbackSchema } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -30,6 +31,13 @@ function handle(request: Request, remove: boolean) {
     }
     await consumeProtocolBudget(session.user.id, "feedback", true);
     await writeExternalFeedback(session.user.id, feedback.data, remove);
+    if (feedback.data.scope === "post") {
+      await campaignFeedback(
+        session.user.id,
+        feedback.data.postId,
+        remove
+      ).catch(() => null);
+    }
     const event = remove ? "UNDO_NOT_INTERESTED" : "NOT_INTERESTED";
     reportFeedFeedback("bluesky", { [event]: 1 });
     return Response.json({ saved: true });

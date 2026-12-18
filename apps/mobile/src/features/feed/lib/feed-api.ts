@@ -4,6 +4,8 @@
 // (authClient.getCookie). Pure and injectable for testing: cookie, apiBase
 // and baseFetch come from the caller, mirroring profile-data.ts.
 
+import { isFeedPromotion } from "@asm/protocols/discovery";
+
 import type { NetworkRequestContext } from "@/features/network/lib/network-query";
 import { appendNetworkQuery } from "@/features/network/lib/network-query";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
@@ -15,6 +17,7 @@ import { parseWavePeaks } from "./waveform";
 import type { WavePeaks } from "./waveform";
 
 export interface ApiCallOptions {
+  archive?: boolean;
   network?: NetworkRequestContext;
   refreshHead?: boolean;
   apiBase: string;
@@ -133,14 +136,30 @@ async function fetchSinglePage(
   } else if (variant === "latest" && options.network && options.refreshHead) {
     path = `${endpoint}?refresh=1`;
   }
-  const response = await callFeedApi(path, options);
+  // Scoped reads select the ranked endpoint before the archive flag is evaluated.
+  const archive = variant === "latest" && options.archive;
+  if (archive) {
+    const query = new URLSearchParams({ archive: "1" });
+    if (cursor) {
+      query.set("cursor", cursor);
+    }
+    path = `${endpoint}?${query.toString()}`;
+  }
+  const response = await callFeedApi(
+    path,
+    archive ? { ...options, network: undefined } : options
+  );
   if (!response.ok) {
     throw new FeedApiError(
       `Feed request failed (${response.status})`,
       response.status
     );
   }
-  return parsePostsPage(await readJson(response));
+  const page = parsePostsPage(await readJson(response));
+  return {
+    ...page,
+    posts: page.posts.filter((post) => !isFeedPromotion(post)),
+  };
 }
 
 // Head page only, for the new-content probe (never touches list state).
@@ -387,8 +406,8 @@ export async function fetchCommentsPage(
         // Ignore unparseable cursor
       }
     }
-    const { readExternal } = await import("./external-interactions");
-    const data = await readExternal(rawUri, parsedCursor);
+    const { readExternalDiscussion } = await import("./external-interactions");
+    const data = await readExternalDiscussion(rawUri, parsedCursor);
     const comments: FeedComment[] = (data.comments.items ?? []).map(
       (comment) => ({
         content: comment.content,

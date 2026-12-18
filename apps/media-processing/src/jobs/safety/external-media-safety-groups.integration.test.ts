@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
-import { redis } from "@asm/db";
+import { EXTERNAL_MEDIA_SAFETY_VERSION, redis } from "@asm/db";
 import sharp from "sharp";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
@@ -42,7 +42,7 @@ test("a later explicit group overrides an earlier uncertain group and receives t
   });
   const { processExternalMediaSafety } =
     await import("./external-media-safety");
-  const key = `external:media-safety:v1:${crypto.randomUUID().replaceAll("-", "").repeat(2)}`;
+  const key = `external:media-safety:${EXTERNAL_MEDIA_SAFETY_VERSION}:${crypto.randomUUID().replaceAll("-", "").repeat(2)}`;
   await processExternalMediaSafety({
     images: Array.from(
       { length: 5 },

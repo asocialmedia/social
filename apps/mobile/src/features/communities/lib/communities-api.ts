@@ -3,6 +3,7 @@ import {
   readCommunityFeedSelection,
 } from "@asm/db/communities";
 import type { CommunityPostFilters } from "@asm/db/communities";
+import { isFeedPromotion } from "@asm/protocols/discovery";
 
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
@@ -643,6 +644,7 @@ export async function fetchCommunityPosts(
       Array.isArray(body.posts)
         ? body.posts.filter(
             (post): post is FeedPost =>
+              !isFeedPromotion(post) &&
               objectOf(post)?.id !== undefined &&
               typeof objectOf(post)?.id === "string"
           )

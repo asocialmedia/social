@@ -62,8 +62,17 @@ import { flattenFeedRows } from "@/features/feed/lib/feed-rows";
 import type { FeedRow } from "@/features/feed/lib/feed-rows";
 import { groupPostsIntoThreads } from "@/features/feed/lib/feed-types";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
+import {
+  advanceHeaderScroll,
+  HEADER_BAR_HEIGHT,
+  resetHeaderScroll,
+  setHeaderHidden,
+} from "@/features/feed/lib/header-visibility";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
-import { MobileHeader } from "@/features/home/components/mobile-header";
+import {
+  headerSlide,
+  MobileHeader,
+} from "@/features/home/components/mobile-header";
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
 import { formatNumber } from "@/lib/format/format-number";
 import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
@@ -83,6 +92,7 @@ import type { CommunityDetail, CommunityPreview } from "../lib/communities-api";
 import { resolveCommunityAccentColor } from "../lib/community-accents";
 import { communityChatUiEnabled } from "../lib/community-chat-features";
 import {
+  COMMUNITY_HIDE_AFTER,
   communityHeaderFrame,
   communityHeaderProgress,
   communityToolbarState,
@@ -377,6 +387,31 @@ export function CommunityDetailScreen() {
   const { width: viewportWidth, fontScale } = useWindowDimensions();
   const showSortIcons = viewportWidth >= 324 * Math.max(1, fontScale);
   const scrollOffset = useSharedValue(0);
+  const visibility = useSharedValue({ baseline: 0, hidden: false });
+  const active = useSharedValue(false);
+  const focused = useRef(false);
+  const publishVisibility = useCallback((hidden: boolean) => {
+    if (focused.current) {
+      setHeaderHidden(hidden);
+    }
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      const baseline = Math.max(0, scrollOffset.get());
+      visibility.set({ baseline, hidden: false });
+      resetHeaderScroll(baseline);
+      focused.current = true;
+      active.set(true);
+      return () => {
+        focused.current = false;
+        active.set(false);
+      };
+    }, [active, scrollOffset, visibility])
+  );
+  const followUp = headerSlide.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -HEADER_BAR_HEIGHT],
+  });
   const listRef = useRef<FlatList<FeedRow>>(null);
   const scrollHeader = useCallback((offset: number) => {
     listRef.current?.scrollToOffset({ animated: false, offset });
@@ -436,6 +471,15 @@ export function CommunityDetailScreen() {
       const offset = event.contentOffset.y;
       const previous = scrollOffset.get();
       scrollOffset.set(offset);
+      if (active.get()) {
+        const state = visibility.get();
+        const next = { ...state };
+        advanceHeaderScroll(next, offset, COMMUNITY_HIDE_AFTER);
+        visibility.set(next);
+        if (state.hidden !== next.hidden) {
+          scheduleOnRN(publishVisibility, next.hidden);
+        }
+      }
       if (offset <= 0 || previous <= 0) {
         scheduleOnRN(reportPullOffset, offset);
       }
@@ -644,13 +688,17 @@ export function CommunityDetailScreen() {
   const banner = communityMediaUrl(community.bannerUrl, apiBase);
   return (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-      <MobileHeader
-        hideOnScroll={false}
-        user={headerUser}
-        unreadCount={unreadNotifications}
-      />
+      <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
       <GestureDetector gesture={pull.gesture}>
-        <View style={styles.listWrap}>
+        <Animated.View
+          style={[
+            styles.listWrap,
+            {
+              marginBottom: -HEADER_BAR_HEIGHT,
+              transform: [{ translateY: followUp }],
+            },
+          ]}
+        >
           <Animated.View
             style={[
               styles.root,
@@ -906,10 +954,12 @@ export function CommunityDetailScreen() {
                 style={{ flex: 1 }}
                 contentContainerStyle={{
                   flexGrow: posts.length ? 0 : 1,
-                  paddingBottom: bottomDockPadding({
-                    bottomInset: insets.bottom,
-                    dockHeight,
-                  }),
+                  paddingBottom:
+                    HEADER_BAR_HEIGHT +
+                    bottomDockPadding({
+                      bottomInset: insets.bottom,
+                      dockHeight,
+                    }),
                 }}
                 data={rows}
                 keyExtractor={(row) => row.post.id}
@@ -947,7 +997,7 @@ export function CommunityDetailScreen() {
             </GestureDetector>
           </Animated.View>
           {pull.loader}
-        </View>
+        </Animated.View>
       </GestureDetector>
       <MobileBottomNav onHeightChange={setDockHeight} />
       <MoreMenu

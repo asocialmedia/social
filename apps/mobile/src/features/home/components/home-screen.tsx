@@ -116,7 +116,9 @@ export default function HomeScreen() {
   const [composerHeight, setComposerHeight] = useState(0);
   const composerScrollOffset = useSharedValue(0);
   const composerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -composerScrollOffset.get() }],
+    transform: [
+      { translateY: -Math.min(composerHeight, composerScrollOffset.get()) },
+    ],
   }));
   const composerOpen = useComposerStore((state) => state.isOpen);
   const [bannerHeight, setBannerHeight] = useState(90);
@@ -260,6 +262,7 @@ export default function HomeScreen() {
             // the session: first paint wins, and the session upgrade
             // re-keys (guest to user) and refetches with identity.
             <View
+              collapsable={false}
               key={index === 0 ? "discovery" : def.value}
               style={styles.content}
             >
@@ -269,6 +272,7 @@ export default function HomeScreen() {
               ).map((variant) => (
                 <View
                   key={variant}
+                  collapsable={false}
                   style={[
                     styles.content,
                     variant !== def.value && styles.hiddenFeed,

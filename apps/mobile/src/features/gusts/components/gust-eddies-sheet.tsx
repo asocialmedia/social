@@ -58,6 +58,7 @@ function ExternalGustDiscussion({
   return (
     <ExternalDiscussion
       asm={post.asm}
+      partial={discussion.partial}
       comments={discussion.comments}
       hasMore={discussion.hasMore}
       loadingMore={discussion.loadingMore}

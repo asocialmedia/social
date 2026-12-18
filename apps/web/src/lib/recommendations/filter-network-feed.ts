@@ -1,5 +1,12 @@
-import { readNetworkPreferences, filterExternalMediaSafety } from "@asm/db";
-import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import {
+  promotionPolicy,
+  readNetworkPreferences,
+  filterExternalMediaSafety,
+} from "@asm/db";
+import {
+  isFeedPromotion,
+  defaultNetworkPreferences,
+} from "@asm/protocols/discovery";
 import type { NetworkTopicScope } from "@asm/protocols/discovery";
 
 import {
@@ -25,14 +32,19 @@ export async function filterNetworkFeed<T extends PresentedPost>(
   const external = posts.flatMap((post) =>
     post.external ? [post.external] : []
   );
-  const safeExternal = new Set(
-    (preferences.showExplicitContent
-      ? external
-      : await filterExternalMediaSafety(external)
-    ).map((post) => post.id)
+  const visible = await filterExternalMediaSafety(external, {
+    feed: true,
+    includeExplicit: preferences.showExplicitContent,
+  });
+  const policy = await promotionPolicy(
+    posts.map((post) => post.external ?? post),
+    userId
   );
+  const safeExternal = new Set(visible.map((post) => post.id));
   return posts.filter(
     (post) =>
+      !policy.suppressed.has(post.external?.id ?? post.id) &&
+      !isFeedPromotion(post) &&
       (!post.external || safeExternal.has(post.external.id)) &&
       networkPostRecommended(post, preferences, scope) &&
       // A guest has no persona to personalise with, so quality is the gate:

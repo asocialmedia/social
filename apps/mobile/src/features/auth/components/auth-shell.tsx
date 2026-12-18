@@ -102,19 +102,21 @@ export function AuthShell({
                 />
                 {children}
               </View>
-              <Pressable
-                className="mt-4 flex-row items-center justify-center gap-1.5 py-1"
-                hitSlop={6}
-                onPress={onGuestPress}
-              >
-                <ArrowLeft color={theme.guestLink} size={15} />
-                <Text
-                  className="text-sm"
-                  style={[styles.fontMedium, { color: theme.guestLink }]}
+              {onGuestPress ? (
+                <Pressable
+                  className="mt-4 flex-row items-center justify-center gap-1.5 py-1"
+                  hitSlop={6}
+                  onPress={onGuestPress}
                 >
-                  Skip for now — continue browsing as guest
-                </Text>
-              </Pressable>
+                  <ArrowLeft color={theme.guestLink} size={15} />
+                  <Text
+                    className="text-sm"
+                    style={[styles.fontMedium, { color: theme.guestLink }]}
+                  >
+                    Skip for now — continue browsing as guest
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           </ScrollView>
         </KeyboardAvoidingView>

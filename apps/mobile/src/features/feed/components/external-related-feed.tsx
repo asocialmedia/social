@@ -1,4 +1,7 @@
-import { externalNetworkPostRecommended } from "@asm/protocols/discovery";
+import {
+  isFeedPromotion,
+  externalNetworkPostRecommended,
+} from "@asm/protocols/discovery";
 import { useEffect, useMemo } from "react";
 import type { MutableRefObject } from "react";
 import { StyleSheet, View } from "react-native";
@@ -49,7 +52,13 @@ export function ExternalRelatedFeed({
     () =>
       mixedFeedRows(
         incomingFeedRows(
-          [...new Map(native.items.map((post) => [post.id, post])).values()],
+          [
+            ...new Map(
+              native.items
+                .filter((post) => !isFeedPromotion(post))
+                .map((post) => [post.id, post])
+            ).values(),
+          ],
           new Set()
         ),
         external.pages

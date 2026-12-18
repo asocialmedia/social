@@ -1,15 +1,4 @@
 import { Shield } from "lucide-react-native";
-// Native port of web's `settings/tabs/privacy-settings.tsx`.
-//
-// One setting, because that is all Privacy has yet: who may put this account in
-// a group without being asked. The three options and the note about invite links
-// are the same words as on the web, because the note is the part a reader of a
-// privacy screen most needs and the part a strict option would otherwise appear
-// to take away.
-//
-// The native app has no den picker, so nothing here is about eligibility
-// rendering: the setting is a read and a write against the same server route the
-// web tab uses, and the greying-out of rows lives on the web only.
 import { useCallback, useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
@@ -25,6 +14,7 @@ import { useAppTheme } from "@/theme";
 import { fetchGroupAddSetting, setGroupAddPolicy } from "../lib/settings-api";
 import type { GroupAddPolicy } from "../lib/settings-api";
 import { SectionAnchor } from "../lib/settings-scroll";
+import { BlockedAccounts } from "./blocked-accounts";
 import { LegalSettingsLinks } from "./legal-settings-links";
 import { SettingsChoice } from "./settings-choice";
 import { SettingsFooterArt } from "./settings-footer-art";
@@ -188,6 +178,7 @@ export function PrivacyTab({
           </Text>
         </SettingsCard>
       </SectionAnchor>
+      <BlockedAccounts />
       <SectionAnchor id="settings-legal" tab="privacy">
         <LegalSettingsLinks />
       </SectionAnchor>

@@ -169,3 +169,19 @@ test("backfill budget exhaustion reserves capacity for fresh uploads", async () 
   );
   expect(fresh.tags).toContain("anime");
 });
+
+test("commercial and editorial assessments use an isolated multimodal scope and background budget", async () => {
+  const decision = await withAnalysisLane(true, () =>
+    evaluateClef({ scope: "promotion", source: "external", text: "sample" })
+  );
+  expect(Object.keys(decision.probabilities).toSorted()).toEqual([
+    "commercial",
+    "creative",
+    "editorial",
+    "solicitation",
+  ]);
+  expect(decision.tags).toEqual([]);
+  await evaluateClef({ scope: "safety", text: "sample" });
+  expect(fetchRequests).toHaveLength(2);
+  expect(await consumed()).toBeGreaterThan(0);
+});
