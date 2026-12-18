@@ -13,6 +13,7 @@ import {
   TransactionRetryError,
 } from "@/lib/aura/db-transactions";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { areBlocked } from "@/lib/moderation/relationships";
 import {
   flushNotificationEvents,
   newNotificationEvents,
@@ -122,7 +123,7 @@ export async function POST(
       )
         .where({ id: commentId })
         .first();
-      if (!comment?.userId) {
+      if (!comment?.userId || (await areBlocked(user.id, comment.userId, tx))) {
         return null;
       }
 

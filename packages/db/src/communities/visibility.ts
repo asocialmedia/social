@@ -5,19 +5,35 @@ import type { AnyExpression } from "@prisma/orm-postgres/relational-core/ast";
 import type { Contract } from "../../generated/prisma/contract";
 import { toPrismaDateTime } from "../prisma";
 
+export function visibleAccount(viewer: string) {
+  return (user: ModelAccessor<Contract, "Users", "public">) =>
+    and(
+      user.blocks.none((edge) => edge.blockerId.eq(viewer)),
+      user.blocksBlocks.none((edge) => edge.blockedId.eq(viewer))
+    );
+}
+export function visibleAuthor(viewer: string) {
+  return (post: ModelAccessor<Contract, "Posts", "public">) =>
+    and(
+      post.user.some(visibleAccount(viewer)),
+      post.parentPost.none((parent) => parent.user.none(visibleAccount(viewer)))
+    );
+}
+
 export function communityVisibilityWhere(
   userId: string
 ): (post: ModelAccessor<Contract, "Posts", "public">) => AnyExpression {
   return (post) => {
     const readableCommunity = communityContentVisibilityWhere(userId);
 
-    return or(
+    const allowed = or(
       and(post.communityId.isNull(), post.communityPostShares.none()),
       post.community.some(readableCommunity),
       post.communityPostShares.some((share) =>
         share.community.some(readableCommunity)
       )
     );
+    return userId ? and(allowed, visibleAuthor(userId)(post)) : allowed;
   };
 }
 
@@ -56,6 +72,7 @@ export function communityNotificationVisibilityWhere(
 ) => AnyExpression {
   return (notification) =>
     and(
+      notification.issuer.some(visibleAccount(userId)),
       or(
         notification.commentId.isNull(),
         notification.comment.some((comment) =>

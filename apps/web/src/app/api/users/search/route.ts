@@ -1,4 +1,4 @@
-import { and, prisma, toPrismaDateTime } from "@asm/db";
+import { visibleAccount, and, prisma, toPrismaDateTime } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 
@@ -25,7 +25,12 @@ export async function GET(request: Request) {
         "id",
         "username"
       )
-        .where((candidate) => candidate.username.ilike(pattern))
+        .where((candidate) =>
+          and(
+            visibleAccount(user.id)(candidate),
+            candidate.username.ilike(pattern)
+          )
+        )
         .limit(10)
         .all(),
       prisma.orm.public.Users.select(
@@ -34,11 +39,17 @@ export async function GET(request: Request) {
         "id",
         "username"
       )
-        .where((candidate) => candidate.displayName.ilike(pattern))
+        .where((candidate) =>
+          and(
+            visibleAccount(user.id)(candidate),
+            candidate.displayName.ilike(pattern)
+          )
+        )
         .limit(10)
         .all(),
       prisma.orm.public.UsernameAliases.where((alias) =>
         and(
+          alias.user.some(visibleAccount(user.id)),
           alias.expiresAt.gt(toPrismaDateTime(new Date())),
           alias.username.ilike(pattern)
         )

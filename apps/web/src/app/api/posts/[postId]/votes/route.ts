@@ -15,6 +15,7 @@ import {
   TransactionRetryError,
 } from "@/lib/aura/db-transactions";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { areBlocked } from "@/lib/moderation/relationships";
 import {
   flushNotificationEvents,
   newNotificationEvents,
@@ -123,7 +124,7 @@ export async function POST(
       const post = await tx.orm.public.Posts.select("id", "userId")
         .where({ id: postId })
         .first();
-      if (!post) {
+      if (!post || (await areBlocked(user.id, post.userId, tx))) {
         return null;
       }
 

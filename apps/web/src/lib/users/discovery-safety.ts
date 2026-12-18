@@ -1,4 +1,9 @@
-import { prisma, SYSTEM_MODERATION_USER_ID } from "@asm/db";
+import {
+  visibleAccount,
+  and,
+  prisma,
+  SYSTEM_MODERATION_USER_ID,
+} from "@asm/db";
 import { blueskyMediaIsExplicit } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -37,7 +42,10 @@ export async function safeUserDiscoveryResponse(response: Response) {
   const includeExplicit = await explicitContentEnabled(session?.user.id ?? "");
   const current = users.length
     ? await prisma.orm.public.Users.where((candidate) =>
-        candidate.id.in(users.map((user) => user.id))
+        and(
+          candidate.id.in(users.map((user) => user.id)),
+          ...(session ? [visibleAccount(session.user.id)(candidate)] : [])
+        )
       )
         .select(
           "id",

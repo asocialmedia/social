@@ -13,6 +13,7 @@ import {
 import type { BookmarkInfo } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { areBlocked } from "@/lib/moderation/relationships";
 import { recordRecommendationInteraction } from "@/lib/recommendations/record-event";
 
 export async function GET(
@@ -60,7 +61,7 @@ export async function POST(
     .where({ id: postId })
     .first();
 
-  if (!post) {
+  if (!post || (await areBlocked(user.id, post.userId))) {
     return Response.json({ error: "Post not found" }, { status: 404 });
   }
 

@@ -1,5 +1,6 @@
 import { hackerNewsAPI } from "@asm/aggregator/hackernews";
 import {
+  visibleAccount,
   and,
   cleanupExpiredPublishedNotifications,
   cleanupSinglePublishedNotification,
@@ -183,6 +184,17 @@ async function deliverNotificationPush(
     .first();
   if (!selectedNotification) {
     // Deleted (or already cleaned up) between creation and delivery.
+    return;
+  }
+  const visible = await prisma.orm.public.Users.select("id")
+    .where((user) =>
+      and(
+        user.id.eq(selectedNotification.issuerId),
+        visibleAccount(selectedNotification.recipientId)(user)
+      )
+    )
+    .first();
+  if (!visible) {
     return;
   }
   if (

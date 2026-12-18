@@ -21,6 +21,8 @@ export * from "./src/communities/media";
 export * from "./src/communities/service";
 export * from "./src/communities/slug";
 export {
+  visibleAccount,
+  visibleAuthor,
   communityVisibilityWhere,
   communityNotificationVisibilityWhere,
 } from "./src/communities/visibility";

@@ -1,4 +1,6 @@
 import {
+  fromPrismaDateTime,
+  or,
   followerInfoCache,
   invalidateAuraSignals,
   invalidateFypProfile,
@@ -15,13 +17,22 @@ import { suggestedUsersCache } from "@/lib/users/suggested-users-cache";
 // Hard cap so an unbounded block list can never balloon a response.
 const BLOCK_LIST_LIMIT = 100;
 
-export async function GET() {
+export async function GET(request?: Request) {
   const session = await getSessionFromApi();
   const user = session?.user;
   if (!user) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const params = request ? new URL(request.url).searchParams : null;
+  const cursor = params?.get("cursor");
+  const q = params?.get("q")?.trim().slice(0, 80);
+  const boundary = cursor
+    ? await prisma.orm.public.Blocks.where({
+        blockerId: user.id,
+        blockedId: cursor,
+      }).first()
+    : null;
   const blocks = await prisma.orm.public.Blocks.select(
     "blockerId",
     "blockedId",
@@ -30,14 +41,52 @@ export async function GET() {
     .include("blocked", (blocked) =>
       blocked.select("avatarUrl", "displayName", "id", "username")
     )
-    .where((block) => block.blockerId.eq(user.id))
-    .orderBy((block) => block.createdAt.desc())
-    .limit(BLOCK_LIST_LIMIT)
+    .where((block) =>
+      and(
+        block.blockerId.eq(user.id),
+        ...(boundary
+          ? [
+              or(
+                block.createdAt.lt(boundary.createdAt),
+                and(
+                  block.createdAt.eq(boundary.createdAt),
+                  block.blockedId.lt(boundary.blockedId)
+                )
+              ),
+            ]
+          : []),
+        ...(q
+          ? [
+              block.blocked.some((account) =>
+                or(
+                  account.username.ilike(`%${q}%`),
+                  account.displayName.ilike(`%${q}%`)
+                )
+              ),
+            ]
+          : [])
+      )
+    )
+    .orderBy(
+      (block) => block.createdAt.desc(),
+      (block) => block.blockedId.desc()
+    )
+    .limit(BLOCK_LIST_LIMIT + 1)
     .all();
 
-  return Response.json({
-    blockedUsers: blocks.map((block) => block.blocked),
-  });
+  return Response.json(
+    {
+      cursor:
+        blocks.length > BLOCK_LIST_LIMIT
+          ? blocks[BLOCK_LIST_LIMIT - 1]?.blockedId
+          : null,
+      blockedUsers: blocks.slice(0, BLOCK_LIST_LIMIT).map((block) => ({
+        ...block.blocked,
+        blockedAt: fromPrismaDateTime(block.createdAt).toISOString(),
+      })),
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }
 
 export async function POST(request: Request) {

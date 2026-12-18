@@ -1,6 +1,7 @@
 import { and, prisma } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { lockRelationship } from "@/lib/moderation/relationships";
 
 export async function DELETE(
   _request: Request,
@@ -13,9 +14,12 @@ export async function DELETE(
   }
 
   const { userId } = await ctx.params;
-  await prisma.orm.public.Blocks.where((block) =>
-    and(block.blockedId.eq(userId), block.blockerId.eq(user.id))
-  ).delete();
+  await prisma.transaction(async (tx) => {
+    await lockRelationship(tx, user.id, userId);
+    await tx.orm.public.Blocks.where((block) =>
+      and(block.blockedId.eq(userId), block.blockerId.eq(user.id))
+    ).delete();
+  });
 
   return Response.json({ ok: true });
 }

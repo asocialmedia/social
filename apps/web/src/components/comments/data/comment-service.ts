@@ -22,6 +22,7 @@ import type { CommentData } from "@asm/db";
 import { CLAIMABLE_STATUSES } from "@asm/media";
 import { revalidateTag } from "next/cache";
 
+import { areBlocked } from "@/lib/moderation/relationships";
 import {
   flushNotificationEvents,
   newNotificationEvents,
@@ -80,7 +81,10 @@ export async function createComment(
       .where({ id: parentId })
       .first();
 
-    if (!parent) {
+    if (
+      !parent ||
+      (parent.userId && (await areBlocked(params.userId, parent.userId)))
+    ) {
       throw new Error("Parent comment not found");
     }
 
