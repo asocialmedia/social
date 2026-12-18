@@ -1,5 +1,9 @@
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { mixFeedItems, reconcileFeedOrder } from "@asm/protocols/discovery";
+import {
+  feedHeadFreshMs,
+  mixFeedItems,
+  reconcileFeedOrder,
+} from "@asm/protocols/discovery";
 import type { FeedSource, MixedFeedItem } from "@asm/protocols/discovery";
 
 import type { FeedRow } from "./feed-rows";
@@ -136,4 +140,69 @@ export function stableTimelineRows(
     return [...next];
   }
   return result;
+}
+
+// A cursor can still produce rows newer than the other source's oldest row.
+// Commit only the shared chronological range. Retain the rest in the source
+// caches until the next page extends that range or a source stops paging.
+export function latestWindow(
+  rows: TimelineRow[],
+  nativeMore: boolean,
+  externalMore: boolean
+) {
+  if (!nativeMore && !externalMore) {
+    return { rows, pageNative: true, pageExternal: true };
+  }
+  let nativeEnd = -1;
+  let externalEnd = -1;
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    if (rows[i]?.kind === "asm") {
+      if (nativeMore && nativeEnd < 0) {
+        nativeEnd = i;
+      }
+    } else if (externalMore && externalEnd < 0) {
+      externalEnd = i;
+    }
+    if (
+      (!nativeMore || nativeEnd >= 0) &&
+      (!externalMore || externalEnd >= 0)
+    ) {
+      break;
+    }
+  }
+  let end = rows.length - 1;
+  if (nativeEnd >= 0) {
+    end = Math.min(end, nativeEnd);
+  }
+  if (externalEnd >= 0) {
+    end = Math.min(end, externalEnd);
+  }
+  return {
+    rows: end === rows.length - 1 ? rows : rows.slice(0, end + 1),
+    pageNative: nativeEnd < 0 || nativeEnd === end,
+    pageExternal: externalEnd < 0 || externalEnd === end,
+  };
+}
+
+// A cached thread may have an old root and a brand new reply.
+export function staleLatestHead(rows: TimelineRow[], now: number) {
+  for (const row of rows) {
+    if (Date.parse(row.createdAt) >= now - feedHeadFreshMs) {
+      return false;
+    }
+    if (row.kind === "bluesky" || !row.value.hasThreadChild) {
+      break;
+    }
+  }
+  return rows.length > 0;
+}
+
+// Cache misses return a new empty pages array on every read. Never schedule
+// another render for equivalent rows just because the input was rebuilt.
+export function needsTimelineCommit(
+  previous: TimelineRow[],
+  next: TimelineRow[],
+  contextChanged: boolean
+) {
+  return contextChanged || !areTimelineRowsIdentical(previous, next);
 }

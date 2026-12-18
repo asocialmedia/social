@@ -6,6 +6,9 @@ import { groupFeedUpdates, toggleUpdateGroup } from "@asm/protocols/discovery";
 import type { FeedRow } from "./feed-rows";
 import {
   mixedFeedRows,
+  needsTimelineCommit,
+  latestWindow,
+  staleLatestHead,
   orderedTimelineRows,
   areTimelineRowsIdentical,
   nativePostForRow,
@@ -316,4 +319,86 @@ test("Latest orders a long interleaved feed without reparsing dates per comparis
     "bluesky:1198",
   ]);
   expect(mixed).toHaveLength(1200);
+});
+
+test("Latest advances the limiting cursor and releases buffered posts in time order", () => {
+  const local = ["10", "01"].map((day) => ({
+    hasThreadChild: false,
+    hasThreadParent: false,
+    post: { id: day, userId: "asm", createdAt: `2026-10-${day}T00:00:00Z` },
+  }));
+  const remote = [
+    external,
+    { ...external, id: "second", createdAt: "2026-10-05T00:00:00Z" },
+  ];
+  const first = latestWindow(
+    mixedFeedRows(local, [external], "all", true),
+    true,
+    true
+  );
+  expect(first.rows.map((row) => row.id)).toEqual([`bluesky:${external.id}`]);
+  expect(first.pageNative).toBe(false);
+  expect(first.pageExternal).toBe(true);
+  const mixed = mixedFeedRows(local, remote, "all", true);
+  expect(latestWindow(mixed, true, true).rows.map((row) => row.id)).toEqual([
+    `bluesky:${external.id}`,
+    "asm:10",
+    "bluesky:second",
+  ]);
+  expect(latestWindow(mixed, true, false).rows).toBe(mixed);
+  expect(latestWindow(mixed, false, false).rows.at(-1)?.id).toBe("asm:01");
+  const reverse = latestWindow(
+    mixedFeedRows(local.slice(0, 1), remote, "all", true),
+    true,
+    true
+  );
+  expect(reverse.pageNative).toBe(true);
+  expect(reverse.pageExternal).toBe(false);
+  expect(latestWindow([], true, true)).toEqual({
+    rows: [],
+    pageNative: true,
+    pageExternal: true,
+  });
+});
+
+test("an old first paint waits for the second network unless the thread has a fresh reply", () => {
+  const now = Date.parse("2026-10-16T00:00:05Z");
+  expect(staleLatestHead(mixedFeedRows([], [external], "all", true), now)).toBe(
+    true
+  );
+  const thread = mixedFeedRows(
+    [
+      {
+        hasThreadChild: true,
+        hasThreadParent: false,
+        post: { id: "old", userId: "asm", createdAt: external.createdAt },
+      },
+      {
+        hasThreadChild: false,
+        hasThreadParent: true,
+        post: { id: "new", userId: "asm", createdAt: "2026-10-16T00:00:00Z" },
+      },
+    ],
+    [],
+    "all",
+    true
+  );
+  expect(staleLatestHead(thread, now)).toBe(false);
+  expect(latestWindow(thread, true, true).rows).toEqual(thread);
+  expect(staleLatestHead([], now)).toBe(false);
+});
+
+const cold = () => mixedFeedRows([], [], "all", true);
+test("repeated cold cache misses settle without scheduling another render", () => {
+  expect(needsTimelineCommit(cold(), cold(), false)).toBe(false);
+  expect(needsTimelineCommit(cold(), cold(), true)).toBe(true);
+  const loaded = mixedFeedRows([], [external], "all", true);
+  expect(needsTimelineCommit(cold(), loaded, false)).toBe(true);
+  expect(
+    needsTimelineCommit(
+      loaded,
+      stableTimelineRows(loaded, mixedFeedRows([], [external], "all", true)),
+      false
+    )
+  ).toBe(false);
 });
