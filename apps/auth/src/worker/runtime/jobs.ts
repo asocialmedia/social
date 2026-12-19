@@ -1,6 +1,6 @@
 import { hackerNewsAPI } from "@asm/aggregator/hackernews";
 import {
-  visibleAccount,
+  communityNotificationVisibilityWhere,
   and,
   cleanupExpiredPublishedNotifications,
   cleanupSinglePublishedNotification,
@@ -133,16 +133,11 @@ export async function processNotificationCreated(
   await withSpan(
     "job.notification-created",
     async () => {
-      await (notificationId
-        ? unreadNotificationCache.incrementOnce(recipientId, notificationId)
-        : unreadNotificationCache.increment(recipientId));
-      // Push fan-out is best-effort and additive: the unread counter above is
-      // the durable part, so a push outage must never fail the job. The row is
-      // only re-read when the producer captured its id.
       if (!notificationId) {
+        await unreadNotificationCache.increment(recipientId);
         return;
       }
-      await deliverNotificationPush(notificationId, log);
+      await deliverNotificationPush(notificationId, recipientId, log);
     },
     { "user.id": recipientId }
   );
@@ -153,11 +148,15 @@ export async function processNotificationCreated(
 // failure path has one place to live.
 async function deliverNotificationPush(
   notificationId: string,
+  recipientId: string,
   log: WorkerLogger
 ): Promise<void> {
   const selectedNotification = await prisma.orm.public.Notifications.where({
     id: notificationId,
+    recipientId,
+    read: false,
   })
+    .where(communityNotificationVisibilityWhere(recipientId))
     .include("issuer", (issuer) =>
       issuer.select("avatarUrl", "displayName", "id", "username")
     )
@@ -186,17 +185,7 @@ async function deliverNotificationPush(
     // Deleted (or already cleaned up) between creation and delivery.
     return;
   }
-  const visible = await prisma.orm.public.Users.select("id")
-    .where((user) =>
-      and(
-        user.id.eq(selectedNotification.issuerId),
-        visibleAccount(selectedNotification.recipientId)(user)
-      )
-    )
-    .first();
-  if (!visible) {
-    return;
-  }
+  await unreadNotificationCache.incrementOnce(recipientId, notificationId);
   if (
     ["COMMUNITY_JOIN_APPROVED", "COMMUNITY_JOIN_DECLINED"].includes(
       selectedNotification._type
@@ -206,8 +195,7 @@ async function deliverNotificationPush(
   }
   const isJoinRequest = selectedNotification._type === "COMMUNITY_JOIN_REQUEST";
   if (isJoinRequest) {
-    const { communityId, membershipRequestId, recipientId, issuerId } =
-      selectedNotification;
+    const { communityId, membershipRequestId, issuerId } = selectedNotification;
     if (
       selectedNotification.read ||
       selectedNotification.community?._type !== "PRIVATE" ||

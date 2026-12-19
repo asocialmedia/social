@@ -1,5 +1,10 @@
 import type { NotificationCountInfo } from "@asm/db";
-import { and, prisma, unreadNotificationCache } from "@asm/db";
+import {
+  communityNotificationVisibilityWhere,
+  and,
+  prisma,
+  unreadNotificationCache,
+} from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 
@@ -23,7 +28,9 @@ export async function GET() {
   const unreadResult = await prisma.orm.public.Notifications.where(
     (notification) =>
       and(notification.read.eq(false), notification.recipientId.eq(userId))
-  ).aggregate((aggregate) => ({ count: aggregate.count() }));
+  )
+    .where(communityNotificationVisibilityWhere(userId))
+    .aggregate((aggregate) => ({ count: aggregate.count() }));
   const unreadCount = unreadResult.count;
 
   if (unreadCount > 0) {

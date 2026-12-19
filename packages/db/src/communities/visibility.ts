@@ -76,12 +76,25 @@ export function communityNotificationVisibilityWhere(
       or(
         notification.commentId.isNull(),
         notification.comment.some((comment) =>
-          comment.post.some(communityVisibilityWhere(userId))
+          and(
+            comment.deleted.eq(false),
+            comment.post.some((post) =>
+              and(
+                post.moderated.eq(false),
+                communityVisibilityWhere(userId)(post)
+              )
+            )
+          )
         )
       ),
       or(
         notification.postId.isNull(),
-        notification.post.some(communityVisibilityWhere(userId))
+        notification.post.some((post) =>
+          and(
+            or(notification._type.eq("MODERATION"), post.moderated.eq(false)),
+            communityVisibilityWhere(userId)(post)
+          )
+        )
       ),
       or(
         notification.communityId.isNull(),

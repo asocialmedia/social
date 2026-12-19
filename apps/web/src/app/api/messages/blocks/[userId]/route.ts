@@ -1,4 +1,10 @@
-import { consumeRateLimit, setExternalBlock, and, prisma } from "@asm/db";
+import {
+  unreadNotificationCache,
+  consumeRateLimit,
+  setExternalBlock,
+  and,
+  prisma,
+} from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { lockRelationship } from "@/lib/moderation/relationships";
@@ -62,6 +68,8 @@ export async function DELETE(
       and(block.blockedId.eq(userId), block.blockerId.eq(user.id))
     ).deleteAndCount();
   });
-
+  await Promise.allSettled(
+    [user.id, userId].map((id) => unreadNotificationCache.reset(id))
+  );
   return Response.json({ ok: true });
 }

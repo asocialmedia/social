@@ -1,4 +1,5 @@
 import {
+  unreadNotificationCache,
   setExternalBlock,
   toPrismaDateTime,
   fromPrismaDateTime,
@@ -183,6 +184,7 @@ export async function POST(request: Request) {
   await Promise.allSettled([
     invalidateAuraSignals([user.id, blockedId]),
     ...[user.id, blockedId].flatMap((id) => [
+      unreadNotificationCache.reset(id),
       followerInfoCache.invalidate(id),
       invalidateFypProfile(id),
       invalidateDiscoverySuggestions(id),
