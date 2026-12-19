@@ -5,6 +5,7 @@ import {
   prisma,
   rawQuery,
   messageInteractionAllowed,
+  communityContentVisibilityWhere,
   communityVisibilityWhere,
   getCommunityChatMessageRoomAccess,
   fromPrismaDateTime,
@@ -245,6 +246,7 @@ async function resolveTarget(
     case "community": {
       const community = await db.Communities.select("ownerId")
         .where({ id: key })
+        .where(communityContentVisibilityWhere(viewer))
         .first();
       subject = community?.ownerId;
       break;
@@ -417,6 +419,34 @@ async function withSafetyUpdates(
   flushNotificationEvents(events, "safety");
   return response;
 }
+const urgentCategories = [
+  "Child safety",
+  "Threats and violence",
+  "Self-harm and suicide",
+];
+async function alertReviewer(
+  tx: PrismaTransaction,
+  notify: (id: string | null) => Promise<void>,
+  conflicts: (string | null)[],
+  appeal = false
+) {
+  const eligible = await tx.orm.public.Users.select("id")
+    .where((u) =>
+      and(
+        u.role.in(appeal ? ["safety_reviewer", "admin"] : ["admin"]),
+        u.accountDeletionAcceptedAt.isNull(),
+        u.banned.eq(false),
+        ...conflicts.flatMap((excluded) =>
+          excluded ? [u.id.neq(excluded)] : []
+        )
+      )
+    )
+    .orderBy((u) => u.id.asc())
+    .first();
+  if (eligible) {
+    await notify(eligible.id);
+  }
+}
 async function submit(input: z.infer<typeof report>, reporterId: string) {
   if (!validReason(input.kind, input.category, input.detail)) {
     return fail(400);
@@ -491,6 +521,12 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
       reason: selectedText ? sealEvidence(created.id, selectedText) : "",
     });
     await notify(reporterId);
+    if (
+      urgentCategories.includes(input.category) ||
+      input.detail === "Non-consensual intimate content"
+    ) {
+      await alertReviewer(tx, notify, [reporterId, resolved.subjectId]);
+    }
     return respond(created, 201);
   });
 }
@@ -757,6 +793,14 @@ function transition(
     ) {
       recordReviewTime("review", fromPrismaDateTime(row.createdAt));
     }
+    if (action === "appeal" || action === "escalate") {
+      await alertReviewer(
+        tx,
+        notify,
+        [row.reporterId, row.subjectId, row.decidedBy, user.id],
+        action === "appeal"
+      );
+    }
     if (action === "provideContext" && question?.actorId) {
       await notify(question.actorId);
     }
@@ -949,11 +993,7 @@ export async function GET(request: Request) {
         ? [
             row.status.in(["pending", "reviewing", "escalated"]),
             or(
-              row.category.in([
-                "Child safety",
-                "Threats and violence",
-                "Self-harm and suicide",
-              ]),
+              row.category.in(urgentCategories),
               row.detail.eq("Non-consensual intimate content")
             ),
           ]

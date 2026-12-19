@@ -512,3 +512,100 @@ test("local external decisions apply to guest and signed-in candidates and resto
     await db.ExternalPosts.where({ uri }).deleteAndCount();
   }
 });
+
+test("private community targets require membership and urgent reports notify an eligible reviewer once", async () => {
+  const community = await db.Communities.create({
+    _type: "PRIVATE",
+    slug: `safety${crypto.randomUUID().replaceAll("-", "")}`,
+    name: "Private fixture",
+    description: "Fixture",
+    ownerId: subject,
+  });
+  const communityId = community.id;
+  const room = await db.CommunityChatRooms.create({
+    communityId,
+    creatorId: subject,
+    kind: "CHANNEL",
+    channelType: "TEXT",
+    name: "general",
+    slug: "general",
+    nextSequence: 1n,
+  });
+  const chat = await db.CommunityChatMessages.create({
+    roomId: room.id,
+    senderId: subject,
+    sequence: 1n,
+    changeSequence: 1n,
+    payload: { type: "text", content: "Test" },
+  });
+  const post = await db.Posts.create({
+    communityId,
+    userId: subject,
+    content: "Test",
+  });
+  const comment = await db.Comments.create({
+    postId: post.id,
+    userId: subject,
+    content: "Reply",
+  });
+  const nested = await db.Comments.create({
+    postId: post.id,
+    userId: subject,
+    parentId: comment.id,
+    rootId: comment.id,
+    content: "Nested",
+  });
+  const targets = [
+    ["community", communityId],
+    ["chat", chat.id],
+    ["communityPost", post.id],
+    ["reply", nested.id],
+  ];
+  const submitTargets = () =>
+    Promise.all(
+      targets.map(([kind, id]) =>
+        status(
+          send({
+            kind,
+            id,
+            category: "Spam",
+            detail: "Other spam",
+            explanation: "",
+          })
+        )
+      )
+    );
+  actor = reporter;
+  expect(await submitTargets()).toEqual([404, 404, 404, 404]);
+  await db.CommunityMembers.create({
+    communityId,
+    userId: reporter,
+    status: "ACTIVE",
+  });
+  expect(await submitTargets()).toEqual([201, 201, 201, 201]);
+  const gust = await db.Posts.create({
+    userId: subject,
+    content: "Gust",
+    isGust: true,
+  });
+  const urgent = {
+    kind: "post",
+    id: gust.id,
+    category: "Threats and violence",
+    detail: "Threats or incitement",
+    explanation: "Never put this in push",
+  };
+  const notices = () =>
+    db.Notifications.select("id")
+      .where({ recipientId: reviewer, _type: "MODERATION" })
+      .all();
+  const before = await notices();
+  expect(await status(send(urgent))).toBe(201);
+  expect(await status(send(urgent))).toBe(200);
+  expect(await notices()).toHaveLength(before.length + 1);
+  actor = reviewer;
+  const queue = await GET(
+    new Request(`${url}?view=queue&filter=High%20priority`)
+  );
+  expect(await queue.text()).toContain(`gust:${gust.id}`);
+});

@@ -18,14 +18,15 @@ export async function GET(
     limit: 120,
     windowSeconds: 60,
   });
-  if (!limit.allowed)
-    {return Response.json(
+  if (!limit.allowed) {
+    return Response.json(
       { error: "Too many requests" },
       {
         status: 429,
         headers: { "Retry-After": String(limit.retryAfterSeconds) },
       }
-    );}
+    );
+  }
   const { userId } = await ctx.params;
   const db = prisma.orm.public;
   const outgoing = userId.startsWith("did:")
