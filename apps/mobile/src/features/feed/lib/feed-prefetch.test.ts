@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import { feedAvatar } from "./feed-avatar";
 import {
   feedPrefetchStart,
   feedPrefetchUrls,
   newPrefetchUrls,
 } from "./feed-prefetch";
 import type { FeedMedia, FeedPost } from "./feed-types";
+import { feedImagePixelWidth } from "./media-url";
 
 function post(id: string, attachments: FeedMedia[]): FeedPost {
   return {
@@ -109,4 +111,24 @@ test("Bluesky prefetch warms display images and posters without fetching video s
       API
     )
   ).toEqual([image, poster]);
+});
+
+test("prefetch and display use the same avatar thumbnail and responsive image", () => {
+  const avatarUrl =
+    "https://cdn.bsky.app/img/avatar/plain/did:plc:test/example";
+  const user = { id: "test", avatarUrl };
+  const original = post("photo", [{ type: "IMAGE", id: "photo" }]);
+  const item = { ...original, user };
+  const width = feedImagePixelWidth({ width: 390, scale: 2 });
+  expect(feedAvatar(user, API)).toEqual({
+    original: avatarUrl,
+    thumbnail: avatarUrl.replace("/avatar/", "/avatar_thumbnail/"),
+  });
+  expect(feedPrefetchUrls([item, item], API, width)).toEqual([
+    feedAvatar(user, API).thumbnail,
+    `${API}/api/media/photo/v/md-webp.webp?d=4&format=avif`,
+  ]);
+  expect(
+    feedAvatar({ id: "asm", avatarUrl: "/avatars/a.png" }, API).thumbnail
+  ).toBe(`${API}/avatars/a.png`);
 });

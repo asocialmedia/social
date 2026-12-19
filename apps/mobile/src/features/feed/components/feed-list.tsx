@@ -20,7 +20,14 @@ import { Image } from "expo-image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import {
   createAnimatedComponent,
@@ -70,6 +77,7 @@ import {
   resetHeaderScroll,
 } from "../lib/header-visibility";
 import { hasVideoAttachment } from "../lib/media-kind";
+import { feedImagePixelWidth } from "../lib/media-url";
 import {
   needsTimelineCommit,
   latestWindow,
@@ -324,6 +332,7 @@ export const FeedList = memo(
   }: FeedListProps) => {
     const isActive = active ?? enabled;
     const { theme } = useAppTheme();
+    const pixelWidth = feedImagePixelWidth(useWindowDimensions());
     const { user } = useSessionContext();
     const network = useNetworkSettings();
     const selectedSource = useFeedSourceStore((state) => state.source);
@@ -1120,7 +1129,7 @@ export const FeedList = memo(
                 ? row.value.post
                 : getExternalPostView(row.value)
             );
-          const current = feedPrefetchUrls(ahead, getApiBaseUrl());
+          const current = feedPrefetchUrls(ahead, getApiBaseUrl(), pixelWidth);
           const urls = newPrefetchUrls(previousMedia.current, current);
           previousMedia.current = current;
           if (urls.length) {
@@ -1136,7 +1145,7 @@ export const FeedList = memo(
         clearTimeout(timer);
         schedulePrefetch.current = null;
       };
-    }, [isActive, enabled, rows]);
+    }, [isActive, enabled, rows, pixelWidth]);
     const waitingForBluesky =
       source === "all" && !rows.length && Boolean(external.sourceStatus);
     const externalPending =

@@ -36,6 +36,7 @@ import {
 } from "../../home/components/bio-content";
 import { resolveAvatarWithFallback } from "../../home/components/profile-utils";
 import { UserBadge } from "../../home/components/user-badge";
+import { feedAvatar } from "../lib/feed-avatar";
 import { getPostRailColor } from "../lib/feed-rail";
 import type { FeedPost } from "../lib/feed-types";
 import {
@@ -152,19 +153,18 @@ export const PostCard = memo(
     const router = useRouter();
     const prefetchProfile = usePrefetchProfile();
     const [showComments, setShowComments] = useRecyclingState(false, [post.id]);
-    const [avatarFailed, setAvatarFailed] = useRecyclingState(false, [post.id]);
 
     const apiBase = getApiBaseUrl();
     const author = post.user;
     const contextCommunity = post.community;
     const displayName = author?.displayName || author?.username || "unknown";
     const username = author?.username ?? "unknown";
-    const authorSeed = author?.username || author?.id || null;
-    const avatarUri = resolveAvatarWithFallback(
-      author?.avatarUrl,
-      apiBase,
-      authorSeed
+    const { original, thumbnail } = feedAvatar(author, apiBase);
+    const [failedAvatar, setFailedAvatar] = useRecyclingState<string | null>(
+      null,
+      [post.id, original]
     );
+    const avatarUri = failedAvatar === thumbnail ? original : thumbnail;
 
     const requireLogin = () => {
       router.push("/(auth)/login");
@@ -347,13 +347,17 @@ export const PostCard = memo(
                     postId={post.id}
                     cachePolicy="memory-disk"
                     contentFit="cover"
-                    recyclingKey={avatarUri ?? "avatar-placeholder"}
+                    recyclingKey={
+                      failedAvatar === original
+                        ? "avatar-placeholder"
+                        : avatarUri
+                    }
                     transition={Platform.OS === "android" ? 0 : 150}
-                    onError={() => setAvatarFailed(true)}
+                    onError={() => setFailedAvatar(avatarUri)}
                     source={
-                      avatarUri && !avatarFailed
-                        ? { uri: avatarUri }
-                        : avatarPlaceholder
+                      failedAvatar === original
+                        ? avatarPlaceholder
+                        : { uri: avatarUri }
                     }
                     style={[styles.avatar, { backgroundColor: theme.cardBg }]}
                   />

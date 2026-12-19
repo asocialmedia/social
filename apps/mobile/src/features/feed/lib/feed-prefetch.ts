@@ -1,3 +1,4 @@
+import { feedAvatar } from "./feed-avatar";
 import type { FeedPost } from "./feed-types";
 import { embedImageUrl } from "./link-embeds";
 import {
@@ -10,12 +11,16 @@ import {
 
 // Match the rendered image URLs, deduplicate shared avatars, and key work by
 // media identity so view-count updates do not restart the same prefetch batch.
-export function feedPrefetchUrls(posts: FeedPost[], apiBase: string): string[] {
+export function feedPrefetchUrls(
+  posts: FeedPost[],
+  apiBase: string,
+  pixelWidth?: number
+): string[] {
   const urls = new Set<string>();
   for (const post of posts.slice(0, 20)) {
     const avatar = post.user?.avatarUrl;
     if (avatar) {
-      urls.add(avatar.startsWith("http") ? avatar : `${apiBase}${avatar}`);
+      urls.add(feedAvatar(post.user, apiBase).thumbnail);
     }
     if (post.explicitContent || post.moderated) {
       continue;
@@ -36,7 +41,7 @@ export function feedPrefetchUrls(posts: FeedPost[], apiBase: string): string[] {
       } else {
         urls.add(
           attachments.length === 1
-            ? mediaImageUrl(apiBase, media)
+            ? mediaImageUrl(apiBase, media, pixelWidth)
             : mediaGridImageUrl(apiBase, media)
         );
       }

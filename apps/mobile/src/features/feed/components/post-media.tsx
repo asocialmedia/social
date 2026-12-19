@@ -71,6 +71,7 @@ import {
   isAudioMedia,
   isVideoMedia,
   mediaAudioUrl,
+  feedImagePixelWidth,
   mediaGridImageUrl,
   mediaImageUrl,
   mediaPosterUrl,
@@ -264,11 +265,7 @@ function SingleImage({
   onPressMedia?: (index: number) => void;
 }) {
   const viewport = useWindowDimensions();
-  const imageUri = mediaImageUrl(
-    apiBase,
-    media,
-    Math.min(viewport.width - 32, 640) * viewport.scale
-  );
+  const imageUri = mediaImageUrl(apiBase, media, feedImagePixelWidth(viewport));
   const stored =
     media.width && media.height && media.height > 0
       ? { h: media.height, w: media.width }
