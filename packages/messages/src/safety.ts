@@ -103,6 +103,9 @@ export function isRestriction(action: string): action is RestrictionAction {
   return restrictionActions.some((value) => value === action);
 }
 function actionLabel(action: string) {
+  if (action === "lockReplies") {
+    return "Lock replies";
+  }
   if (action === "hideLocal") {
     return "Hide on Asocialmedia";
   }
@@ -174,6 +177,7 @@ export function caseActions(
     if (
       row.status === "restricted" ||
       row.status === "warned" ||
+      row.status === "locked" ||
       row.status === "removed"
     ) {
       return ["appeal"];
@@ -205,7 +209,7 @@ export function caseActions(
         }
       }
       if (/^(?:post|gust|communityPost):/u.test(row.target)) {
-        choices.push("remove");
+        choices.push("remove", "lockReplies");
       }
       if (row.canRestrict !== false && /^(?:at:\/\/|did:)/u.test(row.target)) {
         choices.push("hideLocal");
@@ -947,6 +951,7 @@ export class SafetyWorkflow {
       if (
         isRestriction(this.action) ||
         this.action === "warn" ||
+        this.action === "lockReplies" ||
         this.action === "remove"
       ) {
         text.push(

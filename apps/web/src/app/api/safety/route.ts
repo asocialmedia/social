@@ -109,6 +109,7 @@ const change = z.strictObject({
     "dismiss",
     ...restrictionActions,
     "warn",
+    "lockReplies",
     "remove",
     "appeal",
     "withdraw",
@@ -549,6 +550,7 @@ const statuses = {
   escalate: "escalated",
   dismiss: "dismissed",
   warn: "warned",
+  lockReplies: "locked",
   remove: "removed",
   appeal: "appealed",
   withdraw: "withdrawn",
@@ -702,7 +704,7 @@ function transition(
           .first()
       );
     const postId = row.target.slice(row.target.indexOf(":") + 1);
-    if (removing || restoring) {
+    if (removing || restoring || action === "lockReplies") {
       if (!row.subjectId) {
         return fail();
       }
@@ -711,7 +713,7 @@ function transition(
         .where({ id: postId })
         .first();
       if (
-        removing &&
+        (removing || action === "lockReplies") &&
         (!post || post.moderated || post.userId !== row.subjectId)
       ) {
         return fail(409);
@@ -728,6 +730,7 @@ function transition(
       ...(isRestriction(action) ||
       action === "warn" ||
       action === "hideLocal" ||
+      action === "lockReplies" ||
       removing
         ? {
             decision: note,
@@ -757,6 +760,7 @@ function transition(
       isRestriction(action) ||
       removing ||
       action === "hideLocal" ||
+      action === "lockReplies" ||
       action === "dismiss" ||
       action === "warn"
     ) {
@@ -766,6 +770,7 @@ function transition(
       isRestriction(action) ||
       [
         "remove",
+        "lockReplies",
         "warn",
         "accept",
         "reject",
@@ -789,7 +794,7 @@ function transition(
     }
     if (
       isRestriction(action) ||
-      ["dismiss", "warn", "remove"].includes(action)
+      ["dismiss", "warn", "remove", "lockReplies", "hideLocal"].includes(action)
     ) {
       recordReviewTime("review", fromPrismaDateTime(row.createdAt));
     }
@@ -1005,6 +1010,7 @@ export async function GET(request: Request) {
               "restored",
               "restricted",
               "warned",
+              "locked",
               "removed",
               "reversed",
               "upheld",

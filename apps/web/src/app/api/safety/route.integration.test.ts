@@ -609,3 +609,36 @@ test("private community targets require membership and urgent reports notify an 
   );
   expect(await queue.text()).toContain(`gust:${gust.id}`);
 });
+
+test("locking replies blocks actual comments until independent appeal restoration", async () => {
+  const { createComment } =
+    await import("@/components/comments/data/comment-service");
+  const post = await db.Posts.create({ userId: subject, content: "Thread" });
+  actor = reporter;
+  const result = await send({
+    kind: "post",
+    id: post.id,
+    category: "Spam",
+    detail: "Other spam",
+    explanation: "",
+  });
+  const { id } = await result.json();
+  const act = (action: string, version: number) =>
+    status(send({ action, version, id, reason: "Spam policy" }));
+  actor = reviewer;
+  expect(await act("claim", 0)).toBe(200);
+  expect(await act("lockReplies", 1)).toBe(200);
+  const reply = () =>
+    createComment({ postId: post.id, content: "Reply", userId: reporter });
+  await expect(reply()).rejects.toThrow("Replies are locked");
+  actor = subject;
+  expect(await act("appeal", 2)).toBe(200);
+  await expect(reply()).rejects.toThrow("Replies are locked");
+  actor = second;
+  expect(await act("accept", 3)).toBe(200);
+  const { requireOpenReplies } =
+    await import("@/lib/moderation/post-enforcement");
+  await expect(
+    prisma.transaction((tx) => requireOpenReplies(tx, post.id))
+  ).resolves.toMatchObject({ moderated: false });
+});

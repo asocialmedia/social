@@ -46,6 +46,7 @@ import { revalidateTag } from "next/cache";
 
 import { resolvePostEmbeds } from "@/lib/link-embeds/server";
 import { MAX_POST_EMBEDS } from "@/lib/link-embeds/shared";
+import { requireOpenReplies } from "@/lib/moderation/post-enforcement";
 import { getModerationSystemUserId } from "@/lib/moderation/system-moderation-user";
 import {
   flushNotificationEvents,
@@ -463,6 +464,7 @@ export async function submitPost(input: CreatePostInput) {
         if (parentPost.moderated) {
           throw new Error("That post is no longer available to respond to");
         }
+        await requireOpenReplies(tx, parentPost.id);
         if (parentPost.parentPostId === null) {
           // Direct response to a top-level post: this node is the thread's
           // first level, so there is no higher response to group under.

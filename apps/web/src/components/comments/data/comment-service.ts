@@ -23,6 +23,7 @@ import type { CommentData } from "@asm/db";
 import { CLAIMABLE_STATUSES } from "@asm/media";
 import { revalidateTag } from "next/cache";
 
+import { requireOpenReplies } from "@/lib/moderation/post-enforcement";
 import { areBlocked } from "@/lib/moderation/relationships";
 import {
   flushNotificationEvents,
@@ -133,6 +134,18 @@ export async function createComment(
   const comment = await prisma.transaction(async (tx) => {
     if (!(await lockActiveAccount(tx, params.userId))) {
       throw new Error("Account unavailable");
+    }
+    const source = await requireOpenReplies(tx, params.postId);
+    if (
+      source.communityId &&
+      (await hasSafetyRestriction(
+        params.userId,
+        ["restrictCommunity"],
+        new Date(),
+        tx.orm
+      ))
+    ) {
+      throw new Error("Community participation is temporarily restricted.");
     }
     // Eddies carry images and GIFs only, uploaded by the commenter. A crafted
     // request could attach another user's media, a video, or a stale id, so
