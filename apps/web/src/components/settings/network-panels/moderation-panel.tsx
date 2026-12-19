@@ -1,8 +1,16 @@
 "use client";
 
+import { Button } from "@asm/ui/shadui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "@asm/ui/shadui/dialog";
 import { Label } from "@asm/ui/shadui/label";
 import { Switch } from "@asm/ui/shadui/switch";
 import { Shield, Sparkles } from "lucide-react";
+import { useState } from "react";
 
 import type { NetworkPanelProps } from "./panel-props";
 import { SettingsPanelSection } from "./settings-panel-section";
@@ -16,6 +24,7 @@ export default function ModerationPanel({
   profile,
   save,
 }: NetworkPanelProps) {
+  const [confirming, setConfirming] = useState(false);
   const avoided = preferences.avoidedTopics;
   return (
     <>
@@ -40,11 +49,42 @@ export default function ModerationPanel({
             checked={preferences.showExplicitContent}
             disabled={isSaving}
             id="network-show-explicit"
-            onCheckedChange={(checked) =>
-              save({ ...preferences, showExplicitContent: checked })
-            }
+            onCheckedChange={(checked) => {
+              if (checked) {
+                setConfirming(true);
+              } else {
+                save({ ...preferences, showExplicitContent: false });
+              }
+            }}
           />
         </div>
+        <Dialog open={confirming} onOpenChange={setConfirming}>
+          <DialogContent className="rounded-[22px]! sm:max-w-md">
+            <DialogTitle>Show explicit content?</DialogTitle>
+            <DialogDescription>
+              This preference applies across your devices. Only enable it if you
+              are 18 or older. Media warnings will stay on.
+            </DialogDescription>
+            <div className="grid gap-2">
+              <Button
+                variant="premium-neutral"
+                onClick={() => setConfirming(false)}
+              >
+                Keep hidden
+              </Button>
+              <Button
+                variant="premium"
+                disabled={isSaving}
+                onClick={() => {
+                  setConfirming(false);
+                  save({ ...preferences, showExplicitContent: true });
+                }}
+              >
+                I’m 18 or older · Show content
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </SettingsPanelSection>
 
       <SettingsPanelSection
