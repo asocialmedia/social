@@ -607,3 +607,30 @@ test("blocked authors cannot return via stale pages, quotes or a late disk resto
     cache.applyPage("feed", [original], null, {}, false).pages.flat()
   ).toHaveLength(1);
 });
+
+test("blocking a Bluesky author removes cached ASM quotes and prevents late restores", () => {
+  const cache = new FeedCache();
+  const quote = {
+    ...post("quote"),
+    externalParent: { uri: "at://did:plc:a/app.bsky.feed.post/123" },
+  };
+  const unrelated = {
+    ...post("other"),
+    externalParent: { uri: "at://did:plc:ab/app.bsky.feed.post/123" },
+  };
+  const snapshot = cache.applyPage(
+    "latest",
+    [quote, unrelated],
+    null,
+    {},
+    false
+  );
+  cache.setAuthorBlocked("did:plc:a", true);
+  expect(cache.get("latest").pages.flat()).toEqual([unrelated]);
+  cache.set("restored", snapshot);
+  expect(cache.get("restored").pages.flat()).toEqual([unrelated]);
+  cache.setAuthorBlocked("did:plc:a", false);
+  expect(
+    cache.applyPage("latest", [quote], null, {}, false).pages.flat()
+  ).toEqual([quote]);
+});

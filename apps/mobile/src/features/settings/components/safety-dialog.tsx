@@ -85,9 +85,8 @@ export function SafetyDialog({
             useFeedSourceStore
               .getState()
               .exclude(user.id, `blocked:${id}`, active);
-          } else {
-            feedCache.setAuthorBlocked(id, active);
           }
+          feedCache.setAuthorBlocked(id, active);
           clearExploreCache();
         }
       )
