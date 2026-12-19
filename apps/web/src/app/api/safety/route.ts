@@ -15,6 +15,9 @@ import {
   restrictionActions,
   isRestriction,
   queueFilters,
+  queueTargets,
+  queueAges,
+  reasons,
   caseActions,
   validReason,
 } from "@asm/messages";
@@ -784,6 +787,19 @@ export async function GET(request: Request) {
     return fail(400);
   }
   const bucket = queue ? filter.data : "All reports";
+  const category = queue ? params.get("category") : null;
+  const kind = queue ? params.get("kind") : null;
+  const age = queue ? params.get("age") : null;
+  const oldest = queue && params.get("sort") === "Oldest";
+  if (
+    (category && !Object.hasOwn(reasons, category)) ||
+    (kind && !queueTargets.some((t) => t === kind)) ||
+    (age && !queueAges.some((a) => a === age))
+  ) {
+    return fail(400);
+  }
+  const dayAgo = toPrismaDateTime(new Date(Date.now() - 86_400_000));
+  const weekAgo = toPrismaDateTime(new Date(Date.now() - 7 * 86_400_000));
   const status = queue ? params.get("status") : null;
   const cursor = params.get("cursor");
   const boundary = cursor
@@ -879,21 +895,58 @@ export async function GET(request: Request) {
       ...(bucket === "External networks"
         ? [or(row.target.like("at://%"), row.target.like("did:%"))]
         : []),
+      ...(category ? [row.category.eq(category)] : []),
+      ...(kind ? [row.target.like(`${kind}:%`)] : []),
+      ...(age === "Past day" ? [row.createdAt.gte(dayAgo)] : []),
+      ...(age === "Past week" ? [row.createdAt.gte(weekAgo)] : []),
+      ...(age === "Over a week" ? [row.createdAt.lt(weekAgo)] : []),
       ...(status ? [row.status.eq(status)] : []),
       ...(boundary
         ? [
             or(
-              row.createdAt.lt(boundary.createdAt),
-              and(row.createdAt.eq(boundary.createdAt), row.id.lt(boundary.id))
+              oldest
+                ? row.createdAt.gt(boundary.createdAt)
+                : row.createdAt.lt(boundary.createdAt),
+              and(
+                row.createdAt.eq(boundary.createdAt),
+                oldest ? row.id.gt(boundary.id) : row.id.lt(boundary.id)
+              )
             ),
           ]
         : [])
     )
   )
-    .orderBy([(row) => row.createdAt.desc(), (row) => row.id.desc()])
+    .orderBy([
+      (row) => (oldest ? row.createdAt.asc() : row.createdAt.desc()),
+      (row) => (oldest ? row.id.asc() : row.id.desc()),
+    ])
     .limit(26)
     .all();
   const page = rows.slice(0, 25);
+  const related = new Map<
+    string,
+    { relatedCount: number; recentCount: number }
+  >();
+  if (queue && user.role === "admin" && page.length) {
+    const targets = page.map((row) => row.target);
+    const since = toPrismaDateTime(new Date(Date.now() - 3_600_000));
+    const reports = db.SafetyCases.where((row) => row.target.in(targets));
+    const [total, recent] = await Promise.all([
+      reports.groupBy("target").aggregate((a) => ({ total: a.count() })),
+      reports
+        .where((row) => row.createdAt.gte(since))
+        .groupBy("target")
+        .aggregate((a) => ({ total: a.count() })),
+    ]);
+    for (const entry of total) {
+      related.set(entry.target, {
+        relatedCount: Number(entry.total),
+        recentCount: Number(
+          recent.find((r) => r.target === entry.target)?.total ?? 0
+        ),
+      });
+    }
+  }
   const histories = new Map<string, { action: string; createdAt: string }[]>();
   if ((queue || view === "account") && page.length) {
     const events = await db.SafetyEvents.select("caseId", "action", "createdAt")
@@ -951,6 +1004,7 @@ export async function GET(request: Request) {
         queue || view === "account" ? row.status : publicStatus(row.status),
       ...(queue
         ? {
+            ...related.get(row.target),
             assignedTo: row.assignedTo,
             assignedToMe: row.assignedTo === user.id,
             canReassign: user.role === "admin",

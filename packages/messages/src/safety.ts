@@ -16,6 +16,24 @@ export const queueFilters = [
   "Community reports",
   "External networks",
 ] as const;
+export const queueTargets = [
+  "account",
+  "post",
+  "communityPost",
+  "reply",
+  "gust",
+  "message",
+  "chat",
+  "community",
+  "did",
+  "at",
+] as const;
+export const queueAges = [
+  "Any time",
+  "Past day",
+  "Past week",
+  "Over a week",
+] as const;
 export type QueueFilter = (typeof queueFilters)[number];
 export const reasons: Record<string, string[]> = {
   Spam: [
@@ -107,6 +125,8 @@ function actionLabel(action: string) {
     : action.charAt(0).toUpperCase() + action.slice(1);
 }
 export interface SafetyRow {
+  relatedCount?: number;
+  recentCount?: number;
   restriction?: string;
   expiresAt?: string;
   decidedAt?: string;
@@ -442,9 +462,17 @@ export class SafetyWorkflow {
     }
   }
   private filter: QueueFilter = "All reports";
-  private async load(view: string, cursor = "", filter = this.filter) {
+  private facets = { category: "", kind: "", age: "Any time", sort: "Newest" };
+  private async load(
+    view: string,
+    cursor = "",
+    filter = this.filter,
+    facets = this.facets
+  ) {
+    const query =
+      view === "queue" ? `&${new URLSearchParams(facets).toString()}` : "";
     const result = await this.request(
-      `/api/safety?view=${view}&filter=${encodeURIComponent(filter)}&cursor=${encodeURIComponent(cursor)}`
+      `/api/safety?view=${view}&filter=${encodeURIComponent(filter)}&cursor=${encodeURIComponent(cursor)}${query}`
     );
     if (!result.rows) {
       throw new Error("Invalid safety response");
@@ -453,6 +481,7 @@ export class SafetyWorkflow {
     this.selected = undefined;
     this.list = result;
     this.filter = filter;
+    this.facets = facets;
     this.view = view;
     this.note = "";
     this.move("history");
@@ -546,7 +575,68 @@ export class SafetyWorkflow {
         ],
       };
     }
+    if (
+      this.stage === "categories" ||
+      this.stage === "targets" ||
+      this.stage === "ages"
+    ) {
+      const facet = (
+        { categories: "category", targets: "kind", ages: "age" } as const
+      )[this.stage];
+      const options = {
+        category: ["", ...Object.keys(reasons)],
+        kind: ["", ...queueTargets],
+        age: queueAges,
+      }[facet];
+      for (const value of options) {
+        const labels: Record<string, string> = {
+          at: "Bluesky posts",
+          did: "Bluesky accounts",
+          communityPost: "Community posts",
+          chat: "Community chat",
+          message: "Private messages",
+        };
+        add(
+          value ? (labels[value] ?? actionLabel(value)) : "All",
+          () =>
+            this.run(() =>
+              this.load("queue", "", this.filter, {
+                ...this.facets,
+                [facet]: value,
+              })
+            ),
+          this.facets[facet] === value
+        );
+      }
+      add("Cancel", () => this.move("filters"));
+      return {
+        ...base,
+        title: `Filter by ${facet === "kind" ? "target" : facet}`,
+      };
+    }
     if (this.stage === "filters") {
+      add(`Category · ${this.facets.category || "All"}`, () =>
+        this.move("categories")
+      );
+      add(`Target · ${this.facets.kind || "All"}`, () => this.move("targets"));
+      add(`Submitted · ${this.facets.age}`, () => this.move("ages"));
+      const sort = this.facets.sort === "Oldest" ? "Newest" : "Oldest";
+      add(`Show ${sort.toLowerCase()} first`, () =>
+        this.run(() =>
+          this.load("queue", "", this.filter, { ...this.facets, sort })
+        )
+      );
+      add("Reset filters", () =>
+        this.run(() =>
+          this.load("queue", "", "All reports", {
+            category: "",
+            kind: "",
+            age: "Any time",
+            sort: "Newest",
+          })
+        )
+      );
+
       for (const filter of queueFilters) {
         add(
           filter,
@@ -602,6 +692,12 @@ export class SafetyWorkflow {
         new Date(row.createdAt).toLocaleString(),
         `Reference ${row.id}`
       );
+      if (row.relatedCount && row.relatedCount > 1) {
+        text.push(
+          `${row.relatedCount} reports for this target · ${row.recentCount ?? 0} in the past hour`,
+          "Check for coordinated reporting. Assess the evidence independently of report volume."
+        );
+      }
       if (row.decidedAt) {
         text.push(`Decided · ${new Date(row.decidedAt).toLocaleString()}`);
       }

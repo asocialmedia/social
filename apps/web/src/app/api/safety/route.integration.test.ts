@@ -93,6 +93,21 @@ test("reports deduplicate, protect reporter identity, serialize decisions and re
     return response.text();
   };
   expect(await filtered("Unassigned")).toContain(id);
+  const scoped = await GET(
+    new Request(
+      `${url}?view=queue&category=Spam&age=Past%20day&kind=account&sort=Oldest`
+    )
+  );
+  const entries = await scoped.json();
+  expect(entries.rows).toContainEqual(
+    expect.objectContaining({ id, relatedCount: 1, recentCount: 1 })
+  );
+  const unrelated = await GET(new Request(`${url}?view=queue&kind=reply`));
+  expect(await unrelated.text()).not.toContain(id);
+  expect(await status(GET(new Request(`${url}?view=queue&kind=%25`)))).toBe(
+    400
+  );
+
   expect(await filtered("High priority")).not.toContain(id);
   expect(await filtered("External networks")).not.toContain(id);
   expect(await filtered("Community reports")).not.toContain(id);
