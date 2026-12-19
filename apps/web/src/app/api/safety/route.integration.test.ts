@@ -6,6 +6,7 @@ import {
   hiddenExternalTargets,
   recordExpiredRestrictions,
   expireSafetyEvidence,
+  toPrismaDateTime,
   prisma,
   closePrisma,
   redis,
@@ -753,4 +754,89 @@ test("escalated appeals leave the reviewer queue and preserve private handoff no
   actor = reviewer;
   expect(await queueText()).toContain("internal handoff");
   expect(await act("accept", 4)).toBe(200);
+});
+
+test("a sensitive decision survives deletion and enforces the appeal deadline without leaking evidence", async () => {
+  const post = await db.Posts.create({ userId: subject, content: "fixture" });
+  actor = moderator;
+  const submitted = await send({
+    kind: "post",
+    id: post.id,
+    category: "Child safety",
+    detail: "Other child safety concerns",
+    explanation: "restricted context",
+  });
+  expect(submitted.status).toBe(201);
+  const { id } = await submitted.json();
+  const act = (action: string, version: number) =>
+    status(send({ id, action, version, reason: "Policy review" }));
+  try {
+    actor = reviewer;
+    expect(await act("claim", 0)).toBe(200);
+    expect(await act("warn", 1)).toBe(200);
+    await db.Posts.where({ id: post.id }).deleteAndCount();
+    await db.SafetyCases.where({ id }).updateAndCount({
+      decidedAt: toPrismaDateTime(new Date(Date.now() - 31 * 86_400_000)),
+    });
+    actor = subject;
+    expect(await act("appeal", 2)).toBe(409);
+    const history = await historyText("account");
+    expect(history).toContain(id);
+    expect(history).not.toContain("restricted context");
+    await db.SafetyCases.where({ id }).updateAndCount({
+      decidedAt: toPrismaDateTime(new Date()),
+    });
+    expect(await act("appeal", 2)).toBe(200);
+    actor = second;
+    expect(await queueText()).not.toContain(id);
+    expect(await act("accept", 3)).toBe(403);
+    actor = reviewer;
+    expect(await act("accept", 3)).toBe(403);
+    actor = moderator;
+    expect(await act("dismiss", 3)).toBe(404);
+  } finally {
+    await db.SafetyCases.where({ id }).deleteAndCount();
+  }
+});
+
+const reportPost = ({ id }: { id: string }) =>
+  send({
+    kind: "post",
+    id,
+    category: "Spam",
+    detail: "Other spam",
+    explanation: "",
+  });
+
+test("concurrent reports enforce the rolling quota but leave prior receipts available and posts untouched", async () => {
+  const posts = await Promise.all(
+    Array.from({ length: 21 }, () =>
+      db.Posts.select("id").create({ userId: subject, content: "fixture" })
+    )
+  );
+  actor = second;
+  try {
+    const responses = await Promise.all(posts.map(reportPost));
+    expect(
+      responses.filter((response) => response.status === 201)
+    ).toHaveLength(20);
+    expect(
+      responses.filter((response) => response.status === 429)
+    ).toHaveLength(1);
+    const index = responses.findIndex((response) => response.status === 201);
+    const original = await responses[index].json();
+    const retry = await reportPost(posts[index]);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual(original);
+    const current = await db.Posts.select("moderated")
+      .where((p) => p.id.in(posts.map((post) => post.id)))
+      .all();
+    expect(current).toHaveLength(21);
+    expect(current.every((post) => !post.moderated)).toBe(true);
+  } finally {
+    await db.SafetyCases.where({ reporterId: second }).deleteAndCount();
+    await db.Posts.where((p) =>
+      p.id.in(posts.map((post) => post.id))
+    ).deleteAndCount();
+  }
 });
