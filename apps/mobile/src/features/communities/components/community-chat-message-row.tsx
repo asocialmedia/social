@@ -12,6 +12,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { SavableSticker } from "@/features/messages/components/savable-sticker";
+import {
+  surface3d,
+  iconButton3d,
+} from "@/features/messages/lib/message-recipes";
+import { useAppTheme } from "@/theme";
 
 import type { CommunityDetail } from "../lib/communities-api";
 
@@ -52,6 +57,9 @@ function CommunityChatMessageRow({
   onReact: (message: CommunityChatMessage, emoji: string) => void;
   showThreadLink: boolean;
 }) {
+  const { isDark } = useAppTheme();
+  const surface = surface3d(isDark);
+  const icon = iconButton3d(isDark);
   let body: ReactNode = null;
   if (message.payload?.type === "text") {
     body = (
@@ -91,7 +99,16 @@ function CommunityChatMessageRow({
           onOpenActions(message);
         }
       }}
-      style={[styles.messageRow, grouped && styles.groupedMessage]}
+      style={({ pressed }) => [
+        styles.messageRow,
+        grouped && styles.groupedMessage,
+        pressed &&
+          !message.deletedAt && {
+            backgroundColor: surface.background,
+            borderColor: surface.border,
+            boxShadow: surface.shadows,
+          },
+      ]}
     >
       <View style={styles.messageAvatarSlot}>
         {grouped ? null : (
@@ -103,7 +120,7 @@ function CommunityChatMessageRow({
           />
         )}
       </View>
-      <View style={[styles.messageBody, grouped && { paddingRight: 36 }]}>
+      <View style={styles.messageBody}>
         {grouped ? null : (
           <View style={styles.messageMeta}>
             <Text
@@ -196,6 +213,9 @@ function CommunityChatMessageRow({
             style={{
               alignItems: "center",
               justifyContent: "center",
+              backgroundColor: icon.background,
+              boxShadow: icon.shadows,
+              borderRadius: 18,
               minHeight: 36,
               minWidth: 36,
               position: "absolute",
@@ -216,15 +236,19 @@ const styles = StyleSheet.create({
   deletedText: { fontFamily: "SofiaProReg", fontSize: 13, fontStyle: "italic" },
   groupedMessage: { paddingTop: 2 },
   messageAvatarSlot: { alignItems: "center", paddingTop: 2, width: 36 },
-  messageBody: { flex: 1, gap: 3, minWidth: 0 },
+  messageBody: { paddingRight: 42, flex: 1, gap: 3, minWidth: 0 },
   messageMeta: {
     alignItems: "baseline",
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 7,
-    paddingRight: 36,
   },
   messageRow: {
+    borderWidth: 1,
+    borderColor: "transparent",
+    borderRadius: 16,
+    minHeight: 48,
+    paddingHorizontal: 6,
     flexDirection: "row",
     gap: 9,
     paddingBottom: 7,

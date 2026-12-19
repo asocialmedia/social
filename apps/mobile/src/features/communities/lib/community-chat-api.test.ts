@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   CommunityChatApiError,
+  sendCommunityChatMessage,
   fetchCommunityChatPins,
   fetchCommunityChatThreadFollowing,
   mutateCommunityChatMessage,
@@ -49,6 +50,22 @@ function transport(status = 200) {
 }
 
 describe("native community chat management", () => {
+  test("sends sticker replies directly to the room without a private delivery or text draft", async () => {
+    const { options, requests } = transport();
+    const body = {
+      clientId: "retry-id",
+      stickerId: "saved-sticker",
+      replyToId: "parent",
+    };
+    await sendCommunityChatMessage("a/b", "room/id", body, options);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      url: "https://example.test/api/communities/a%2Fb/chat/rooms/room%2Fid/messages",
+      method: "POST",
+      body,
+    });
+    expect(requests[0]?.body).toEqual(body);
+  });
   test("creates private starters inside the thread with bounded member lookup", async () => {
     const { options, requests } = transport();
     await fetchCommunityChatMembers("a/b", "Ari & Mira", "member/id", options);

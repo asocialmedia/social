@@ -1,6 +1,8 @@
 import type { CommunityChatMessage } from "@asm/messages";
 import { QUICK_MESSAGE_REACTIONS } from "@asm/messages";
 import {
+  Flag,
+  Ban,
   Link2,
   MessageCircle,
   Pencil,
@@ -8,7 +10,7 @@ import {
   Reply,
   Trash2,
 } from "lucide-react-native";
-import { useState, memo } from "react";
+import { useRef, useState, memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { surface3d } from "@/features/messages/lib/message-recipes";
@@ -36,6 +38,7 @@ function CommunityChatMessageActions({
   accent,
   gating,
   message,
+  onBlocked,
   onCopyLink,
   onDelete,
   onEdit,
@@ -47,6 +50,7 @@ function CommunityChatMessageActions({
   accent: string;
   gating: CommunityChatMessageActionGating;
   message: CommunityChatMessage;
+  onBlocked: () => void;
   onCopyLink: () => void;
   onDelete: () => void;
   onEdit: () => void;
@@ -56,7 +60,8 @@ function CommunityChatMessageActions({
   onStartThread: () => void;
 }) {
   const { theme, isDark } = useAppTheme();
-  const [reporting, setReporting] = useState(false);
+  const blocked = useRef(false);
+  const [safety, setSafety] = useState<"report" | "block" | null>(null);
   const surface = surface3d(isDark);
   // Web gates per item: only reacting, replying, threading and editing need
   // send access. Copy link, staff Pin and Delete stay available, so a
@@ -120,20 +125,38 @@ function CommunityChatMessageActions({
           onPress={onCopyLink}
         />
         {gating.isOwn ? null : (
-          <ActionRow
-            icon={<MessageCircle color={accent} size={18} />}
-            label="Report message"
-            onPress={() => setReporting(true)}
-          />
+          <>
+            <ActionRow
+              icon={<Flag color={accent} size={18} />}
+              label="Report message"
+              onPress={() => setSafety("report")}
+            />
+            <ActionRow
+              icon={<Ban color={accent} size={18} />}
+              label="Block account"
+              onPress={() => setSafety("block")}
+            />
+          </>
         )}
-        {reporting ? (
+        {safety ? (
           <SafetyDialog
-            close={() => setReporting(false)}
+            onBlocked={() => {
+              blocked.current = true;
+            }}
+            block={safety === "block"}
+            close={() => {
+              setSafety(null);
+              if (blocked.current) {
+                blocked.current = false;
+                onBlocked();
+              }
+            }}
             target={{
               kind: "chat",
               id: message.id,
               authorId: message.senderId,
-              label: "Community chat message",
+              account: message.sender,
+              label: `Message from @${message.sender.username}`,
             }}
           />
         ) : null}
