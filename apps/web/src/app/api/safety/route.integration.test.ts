@@ -840,3 +840,158 @@ test("concurrent reports enforce the rolling quota but leave prior receipts avai
     ).deleteAndCount();
   }
 });
+
+test("only administrators can change staff roles, revoke sessions and restore platform access", async () => {
+  const id = crypto.randomUUID();
+  await db.Users.create({ id, username: id, displayName: "staff fixture" });
+  const changeRole = (manage: string, version: number) =>
+    status(send({ manage, id, version, reason: "policy fixture" }));
+  const directory = () =>
+    GET(new Request(`${url}?view=management&username=${id}`));
+  try {
+    actor = moderator;
+    expect(await status(directory())).toBe(403);
+    expect(await changeRole("safety_moderator", 0)).toBe(403);
+    actor = reviewer;
+    expect(await changeRole("admin", 0)).toBe(400);
+    expect(
+      await status(
+        send({ manage: "suspend", id: reviewer, version: 0, reason: "test" })
+      )
+    ).toBe(403);
+    expect(await changeRole("safety_moderator", 0)).toBe(200);
+    actor = id;
+    expect(await status(GET(new Request(`${url}?view=queue`)))).toBe(200);
+    actor = reviewer;
+    const assigned = await db.SafetyCases.create({
+      assignedTo: id,
+      status: "reviewing",
+      target: `account:${subject}`,
+      category: "Other",
+      detail: "Other concern",
+      explanation: "",
+    });
+    expect(await changeRole("safety_reviewer", 1)).toBe(200);
+    expect(
+      await db.SafetyCases.where({ id: assigned.id }).first()
+    ).toMatchObject({ version: 1, assignedTo: null, status: "pending" });
+    expect(
+      await db.SafetyEvents.where({ caseId: assigned.id }).first()
+    ).toMatchObject({ actorId: reviewer, action: "release" });
+    await db.SafetyCases.where({ id: assigned.id }).deleteAndCount();
+    expect(await changeRole("user", 2)).toBe(200);
+    await db.Sessions.create({
+      userId: id,
+      token: crypto.randomUUID(),
+      expiresAt: toPrismaDateTime(new Date(Date.now() + 86_400_000)),
+    });
+    const attempts = await Promise.all([
+      changeRole("suspend", 3),
+      changeRole("suspend", 3),
+    ]);
+    expect(attempts.toSorted()).toEqual([200, 409]);
+    expect(await db.Sessions.where({ userId: id }).first()).toBeNull();
+    actor = id;
+    expect(await status(GET(new Request(url)))).toBe(401);
+    actor = reviewer;
+    expect(await changeRole("reinstate", 4)).toBe(200);
+    const response = await directory();
+    const result = await response.json();
+    expect(result.accounts[0]).toMatchObject({
+      role: "user",
+      banned: false,
+      safetyVersion: 5,
+    });
+    expect(result.changes).toHaveLength(5);
+    expect(await db.Blocks.where({ blockedId: id }).first()).toBeNull();
+  } finally {
+    await db.SafetyAdminEvents.where({ userId: id }).deleteAndCount();
+    await db.Users.where({ id }).deleteAndCount();
+  }
+});
+
+test("community review uses current membership and excludes platform, sensitive and unrelated community cases", async () => {
+  const id = crypto.randomUUID();
+  const group = await db.Communities.create({
+    name: "Scope",
+    slug: `scope${id}`,
+    description: "fixture",
+    ownerId: subject,
+  });
+  const communityId = group.id;
+  await db.Users.create({ id, username: id, displayName: "Scoped moderator" });
+  const post = await db.Posts.create({
+    userId: subject,
+    communityId,
+    content: "fixture",
+  });
+  const submitCase = (category: string, detail: string) =>
+    send({
+      kind: "communityPost",
+      id: post.id,
+      category,
+      detail,
+      explanation: "private explanation",
+    });
+  try {
+    actor = moderator;
+    const reportResponse = await submitCase("Spam", "Other spam");
+    expect(reportResponse.status).toBe(201);
+    const reportCase = await reportResponse.json();
+    const sensitiveResponse = await submitCase(
+      "Child safety",
+      "Other child safety concerns"
+    );
+    expect(sensitiveResponse.status).toBe(201);
+    const sensitive = await sensitiveResponse.json();
+    const action = (key: string, version: number, name: string) =>
+      status(
+        send({ id: key, version, action: name, reason: "Community rule" })
+      );
+    actor = id;
+    expect(await action(reportCase.id, 0, "claim")).toBe(403);
+    await db.CommunityMembers.create({
+      userId: id,
+      communityId,
+      status: "ACTIVE",
+      role: "MODERATOR",
+    });
+    const result = await GET(new Request(`${url}?view=queue`));
+    const page = await result.json();
+    expect(page.rows).toHaveLength(1);
+    expect(page.rows[0]).toMatchObject({
+      id: reportCase.id,
+      communityName: "Scope",
+      communityOnly: true,
+    });
+    expect(JSON.stringify(page)).not.toContain("private explanation");
+    expect(await action(sensitive.id, 0, "claim")).toBe(403);
+    expect(await action(reportCase.id, 0, "claim")).toBe(200);
+    expect(await action(reportCase.id, 1, "restrictPosting")).toBe(403);
+    await db.CommunityMembers.where({ userId: id, communityId }).updateAndCount(
+      { role: "MEMBER" }
+    );
+    expect(await action(reportCase.id, 1, "remove")).toBe(403);
+    expect(await status(send({ readEvidence: reportCase.id }))).toBe(403);
+    await db.CommunityMembers.where({ userId: id, communityId }).updateAndCount(
+      { role: "MODERATOR" }
+    );
+    const sanction = await db.CommunityChatSanctions.create({
+      communityId,
+      userId: id,
+      actorId: subject,
+      kind: "BAN",
+    });
+    expect(await status(GET(new Request(`${url}?view=queue`)))).toBe(403);
+    expect(await action(reportCase.id, 1, "remove")).toBe(403);
+    await db.CommunityChatSanctions.where({ id: sanction.id }).deleteAndCount();
+    expect(await action(reportCase.id, 1, "remove")).toBe(200);
+    expect(
+      await db.Posts.select("moderated").where({ id: post.id }).first()
+    ).toEqual({ moderated: true });
+  } finally {
+    await db.SafetyCases.where({ communityId }).deleteAndCount();
+    await db.Communities.where({ id: communityId }).deleteAndCount();
+    await db.Users.where({ id }).deleteAndCount();
+  }
+});

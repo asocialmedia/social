@@ -390,3 +390,103 @@ test("report header tracks the target and step without disclosing evidence", () 
     preview: "Message from River",
   });
 });
+
+test("admin account actions require a reason, confirmation and a versioned server acknowledgment", async () => {
+  const sent: object[] = [];
+  const flow = new SafetyWorkflow(
+    (path, body) => {
+      if (body) {
+        sent.push(body);
+        return { ok: sent.length > 1 };
+      }
+      if (path.includes("management")) {
+        return {
+          accounts: [
+            {
+              id: "river-id",
+              username: "river",
+              displayName: "River",
+              role: "user",
+              safetyVersion: 7,
+              banned: false,
+            },
+          ],
+        };
+      }
+      return { staff: true, admin: true, rows: [] };
+    },
+    () => {},
+    () => {}
+  );
+  await flow.history();
+  await flow
+    .screen()
+    .navigation?.find((c) => c.label === "Administration")
+    ?.press();
+  await flow
+    .screen()
+    .controls.find((c) => c.managed)
+    ?.press();
+  flow
+    .screen()
+    .controls.find((c) => c.label === "Suspend platform access")
+    ?.press();
+  expect(flow.screen().controls.some((c) => c.label === "Confirm change")).toBe(
+    false
+  );
+  flow.setNote("Platform spam policy");
+  const confirm = flow
+    .screen()
+    .controls.find((c) => c.label === "Confirm change");
+  await confirm?.press();
+  expect(flow.error).toBeTruthy();
+  expect(sent).toEqual([
+    {
+      id: "river-id",
+      manage: "suspend",
+      version: 7,
+      reason: "Platform spam policy",
+    },
+  ]);
+  await confirm?.press();
+  expect(flow.screen().title).toBe("Account updated");
+});
+
+test("community moderation offers only local decisions and escalation", async () => {
+  const flow = new SafetyWorkflow(
+    () => ({
+      staff: true,
+      communityOnly: true,
+      rows: [
+        {
+          id: "case1",
+          category: "Spam",
+          target: "communityPost:post",
+          status: "reviewing",
+          communityOnly: true,
+          assignedToMe: true,
+          version: 1,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    }),
+    () => {},
+    () => {}
+  );
+  await flow.history("queue");
+  expect(
+    flow.screen().navigation?.some((c) => c.label === "Administration")
+  ).toBe(false);
+  expect(flow.screen().queues?.some((c) => c.label === "Global posts")).toBe(
+    false
+  );
+  flow
+    .screen()
+    .controls.find((c) => c.row)
+    ?.press();
+  const labels = flow.screen().controls.map((c) => c.label);
+  expect(labels).toContain("Remove");
+  expect(labels).toContain("Escalate");
+  expect(labels).not.toContain("Assign moderator");
+  expect(labels).not.toContain("Warn");
+});
