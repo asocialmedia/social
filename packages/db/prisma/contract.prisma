@@ -1,6 +1,7 @@
 // use prisma-8
 namespace public {
   model Communities {
+    safetyCases SafetyCases[]
     id                     String                   @id(map: "communities_pkey") @onCreate(uuid())
     slug                   String
     name                   String
@@ -402,7 +403,25 @@ namespace public {
     @@map("account_deletion_reservations")
   }
 
+  model SafetyAdminEvents {
+    id String @id @onCreate(uuid())
+    actorId String?
+    userId String?
+    action String
+    previous String
+    reason String
+    createdAt TimestampTemporal(3) @default(now())
+    actor Users? @relation(name: "safety_administrator", fields: [actorId], references: [id], onDelete: SetNull)
+    user Users? @relation(name: "safety_admin_subject", fields: [userId], references: [id], onDelete: SetNull, index: false)
+
+    @@index([userId, createdAt, id])
+    @@map("safety_admin_events")
+  }
+
   model SafetyCases {
+    communityId String?
+    community Communities? @relation(fields: [communityId], references: [id], onDelete: SetNull, index: false)
+    @@index([communityId, status, createdAt, id])
     id String @id @onCreate(uuid())
     reporterId String?
     subjectId String?
@@ -445,6 +464,9 @@ namespace public {
   }
 
   model Users {
+    safetyAdminActions SafetyAdminEvents[] @relation(name: "safety_administrator")
+    safetyAdminHistory SafetyAdminEvents[] @relation(name: "safety_admin_subject")
+    safetyVersion Int @default(0)
     safetyReports SafetyCases[] @relation(name: "safety_reporter")
     safetyDecisions SafetyCases[] @relation(name: "safety_subject")
     safetyEvents SafetyEvents[]
