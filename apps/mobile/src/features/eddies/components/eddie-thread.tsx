@@ -1,3 +1,4 @@
+import { replyReportKind } from "@asm/messages";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -273,6 +274,7 @@ export function EddieRow({
   const beyondCap = depth > MAX_EDDIE_DEPTH;
   const hasChildren = node.children.length > 0;
   const replying = inlineReplyFor === comment.id;
+  const [safetyAnchor, setSafetyAnchor] = useState<MenuAnchor | null>(null);
   const [safety, setSafety] = useState<string | null>(null);
   const isOwn = Boolean(viewerId && commentUser?.id === viewerId);
   const isBluesky =
@@ -365,22 +367,41 @@ export function EddieRow({
             />
             {viewerId && !isOwn && commentUser && !isDeleted ? (
               <>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Report reply"
-                  hitSlop={8}
-                  onPress={() => setSafety("report")}
-                >
-                  <Text style={{ color: theme.inputText }}>Report</Text>
-                </Pressable>
+                <MoreButton onPress={setSafetyAnchor} />
+                {safetyAnchor ? (
+                  <MoreMenu
+                    anchor={safetyAnchor}
+                    entries={[
+                      {
+                        action: { type: "report" },
+                        label: "Report reply",
+                        icon: ACTION_ICONS.report,
+                      },
+                      {
+                        action: { type: "block" },
+                        label: isBluesky
+                          ? "Block author on Asocialmedia"
+                          : "Block author",
+                        icon: ACTION_ICONS.block,
+                        destructive: true,
+                      },
+                    ]}
+                    onClose={() => setSafetyAnchor(null)}
+                    onAction={(action) => {
+                      setSafetyAnchor(null);
+                      setSafety(action.type);
+                    }}
+                  />
+                ) : null}
                 {safety ? (
                   <SafetyDialog
+                    block={safety === "block"}
                     close={() => setSafety(null)}
                     target={{
-                      kind: isBluesky ? "external" : "reply",
+                      kind: replyReportKind(comment.id, postId),
                       id: comment.id,
                       account: commentUser,
-                      authorId: isBluesky ? undefined : commentUser.id,
+                      authorId: commentUser.id,
                       label: (comment.content ?? "").slice(0, 100),
                     }}
                   />

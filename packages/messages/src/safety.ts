@@ -21,6 +21,7 @@ export const queueTargets = [
   "post",
   "communityPost",
   "reply",
+  "externalReply",
   "gust",
   "message",
   "chat",
@@ -69,6 +70,10 @@ export const reasons: Record<string, string[]> = {
   "Community rules": ["Rule violation"],
   Other: ["Other concern"],
 };
+export function replyReportKind(id: string, postId: string) {
+  if (id.startsWith("at://")) {return "external";}
+  return postId.startsWith("at://") ? "externalReply" : "reply";
+}
 export function reportReasons(kind: string) {
   return Object.keys(reasons).filter(
     (key) =>
@@ -592,6 +597,7 @@ export class SafetyWorkflow {
         const labels: Record<string, string> = {
           at: "Bluesky posts",
           did: "Bluesky accounts",
+          externalReply: "Local replies on Bluesky posts",
           communityPost: "Community posts",
           chat: "Community chat",
           message: "Private messages",
@@ -738,7 +744,9 @@ export class SafetyWorkflow {
         text.push(row.detail);
       }
       if (
-        /^(?:message|post|communityPost|gust|reply):/u.test(row.target) &&
+        /^(?:message|post|communityPost|gust|reply|externalReply):/u.test(
+          row.target
+        ) &&
         this.view === "queue" &&
         row.status === "reviewing" &&
         row.assignedToMe

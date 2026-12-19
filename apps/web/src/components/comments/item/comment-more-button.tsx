@@ -1,4 +1,5 @@
 import type { CommentData } from "@asm/db";
+import { replyReportKind } from "@asm/messages";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -80,7 +81,7 @@ export default function CommentMoreButton({
               <DropdownMenuItem onSelect={() => setSafety("report")}>
                 Report reply
               </DropdownMenuItem>
-              {comment.user && !comment.user.id.startsWith("did:") ? (
+              {comment.user ? (
                 <DropdownMenuItem onSelect={() => setSafety("block")}>
                   Block author
                 </DropdownMenuItem>
@@ -94,13 +95,11 @@ export default function CommentMoreButton({
           block={safety === "block"}
           close={() => setSafety(null)}
           target={{
-            kind: comment.id.startsWith("at://") ? "external" : "reply",
+            kind: replyReportKind(comment.id, comment.postId),
             id: comment.id,
             label: comment.content.slice(0, 100),
             account: comment.user ?? undefined,
-            authorId: comment.user?.id.startsWith("did:")
-              ? undefined
-              : comment.user?.id,
+            authorId: comment.user?.id,
           }}
         />
       ) : null}

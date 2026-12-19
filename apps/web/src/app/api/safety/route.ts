@@ -70,6 +70,7 @@ const report = z.strictObject({
     "post",
     "communityPost",
     "reply",
+    "externalReply",
     "community",
     "message",
     "chat",
@@ -186,6 +187,33 @@ async function resolveTarget(
       target = `${post.isGust ? "gust" : kind}:${key}`;
       snapshot = post.content?.slice(0, 2000);
       subject = post.userId;
+      break;
+    }
+    case "externalReply": {
+      const comment = await db.ExternalComments.select("userId", "content")
+        .where({ id: key, deleted: false })
+        .first();
+      if (comment) {
+        subject = comment.userId ?? undefined;
+        snapshot = comment.content.slice(0, 2000);
+        break;
+      }
+      // Fleet responses are ordinary posts displayed alongside local comments.
+      const response = await db.Posts.select("userId", "content", "isGust")
+        .where((p) =>
+          and(
+            p.id.eq(key),
+            p.externalParentId.isNotNull(),
+            p.moderated.eq(false),
+            p.communityId.isNull(),
+            communityVisibilityWhere(viewer)(p)
+          )
+        )
+        .first();
+      if (!response) {return null;}
+      target = `${response.isGust ? "gust" : "post"}:${key}`;
+      subject = response.userId;
+      snapshot = response.content.slice(0, 2000);
       break;
     }
     case "reply": {
@@ -703,7 +731,9 @@ export async function POST(request: Request) {
         !row ||
         row.reporterId === user.id ||
         row.subjectId === user.id ||
-        !/^(?:message|post|communityPost|gust|reply):/u.test(row.target) ||
+        !/^(?:message|post|communityPost|gust|reply|externalReply):/u.test(
+          row.target
+        ) ||
         (user.role !== "admin" &&
           (row.target.startsWith("message:") ||
             row.category === "Child safety" ||
@@ -836,6 +866,7 @@ export async function GET(request: Request) {
               row.target.like("post:%"),
               row.target.like("gust:%"),
               row.target.like("reply:%"),
+              row.target.like("externalReply:%"),
               row.target.like("community:%"),
               row.target.like("communityPost:%"),
               row.target.like("chat:%"),

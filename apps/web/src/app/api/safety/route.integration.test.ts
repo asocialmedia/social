@@ -454,6 +454,27 @@ test("local external decisions apply to guest and signed-in candidates and resto
       expect(await change("hideLocal", 3)).toBe(200);
       return change;
     };
+    const comment = await db.ExternalComments.select("id").create({
+      userId: subject,
+      externalPostId: uri,
+      requestId: crypto.randomUUID(),
+      content: "Local reply",
+    });
+    actor = reporter;
+    const local = await send({
+      kind: "externalReply",
+      id: comment.id,
+      category: "Spam",
+      detail: "Other spam",
+      explanation: "",
+    });
+    expect(local.status).toBe(201);
+    const reported = await local.json();
+    expect(
+      await db.SafetyCases.select("subjectId", "target")
+        .where({ id: reported.id })
+        .first()
+    ).toEqual({ subjectId: subject, target: `externalReply:${comment.id}` });
     const post = await hide("external", uri);
     expect(await hiddenExternalTargets(ids)).toEqual(new Set([uri]));
     const author = await hide("did", did);
