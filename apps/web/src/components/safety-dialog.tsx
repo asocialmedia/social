@@ -1,5 +1,5 @@
 "use client";
-import { SafetyWorkflow, safetyRequest } from "@asm/messages";
+import { safetyTargetName, SafetyWorkflow, safetyRequest } from "@asm/messages";
 import type { blockPresentation, SafetyTarget } from "@asm/messages";
 import { Avatar, AvatarFallback, AvatarImage } from "@asm/ui/shadui/avatar";
 import { Button } from "@asm/ui/shadui/button";
@@ -9,10 +9,23 @@ import {
   DialogContent,
   DialogDescription,
 } from "@asm/ui/shadui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@asm/ui/shadui/dropdown-menu";
 import { Input } from "@asm/ui/shadui/input";
 import { RadioGroup, RadioGroupItem } from "@asm/ui/shadui/radio-group";
 import { Textarea } from "@asm/ui/shadui/textarea";
 import {
+  ShieldCheck,
+  Flag,
+  SlidersHorizontal,
+  ArrowRight,
+  Inbox,
+  Clock3,
+  ChevronDown,
   ChevronRight,
   Search,
   Ban,
@@ -55,6 +68,16 @@ export function SafetyDialog({
     }
   }, [flow, target, block]);
   const screen = flow.screen();
+  const { step, historyView, summary } = screen;
+  const queue = historyView === "queue";
+  let width = step === 1 ? "max-w-[610px]" : "max-w-[500px]";
+  if (historyView) {
+    width = queue ? "max-w-[920px]" : "max-w-[700px]";
+  }
+  const rows = screen.controls.filter((c) => c.row);
+  const next = screen.controls.find((c) => c.primary);
+  const Icon = step ? Flag : ShieldCheck;
+  const filters = screen.controls.find((c) => c.label === "Filters");
   return (
     <Dialog
       open
@@ -75,193 +98,389 @@ export function SafetyDialog({
         />
       ) : (
         <DialogContent
-          className={`max-h-[85dvh] overflow-y-auto rounded-[22px]! p-5 ${screen.historyView ? "sm:max-w-2xl" : "sm:max-w-md"}`}
+          className={`flex! max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-[24px]! p-0 ${width}`}
+          onClick={(event) => event.stopPropagation()}
         >
-          <DialogTitle className="pr-10">{screen.title}</DialogTitle>
-          <DialogDescription>
-            Asocialmedia · Trust &amp; Safety
-          </DialogDescription>
-          {screen.text.map((line, index) => (
-            <p
-              className="text-sm wrap-anywhere whitespace-pre-wrap"
-              key={index}
-            >
-              {line}
-            </p>
-          ))}
-          {screen.choices ? (
-            <RadioGroup
-              aria-label="Reason"
-              value={screen.selected}
-              onValueChange={(value) => screen.select?.(value)}
-            >
-              {screen.choices.map((choice) => (
-                <label
-                  key={choice}
-                  className="hover:bg-muted flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm"
-                >
-                  <RadioGroupItem value={choice} />
-                  {choice}
-                </label>
-              ))}
-            </RadioGroup>
-          ) : null}
-          {screen.search ? (
-            <form
-              className="flex items-center gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                screen.search?.();
-              }}
-            >
-              <Input
-                type="search"
-                className="min-w-0 flex-1"
-                value={flow.note}
-                aria-label={screen.input}
-                placeholder={screen.input}
-                maxLength={80}
-                onChange={(event) => flow.setNote(event.target.value)}
-              />
-              <Button
-                aria-label="Search"
-                type="submit"
-                variant="premium-neutral"
-                className="size-11 p-0"
-                disabled={flow.busy}
+          <div className="flex shrink-0 items-center gap-3 px-5 pt-5 pr-14 pb-4">
+            <span className="btn-3d flex size-10 shrink-0 items-center justify-center rounded-[14px]!">
+              <Icon aria-hidden size={20} />
+            </span>
+            <div className="min-w-0">
+              <DialogTitle
+                aria-live="polite"
+                className="text-lg font-semibold tracking-tight"
               >
-                <Search />
-              </Button>
-            </form>
+                {screen.title}
+              </DialogTitle>
+              <DialogDescription className="truncate text-xs">
+                {step
+                  ? `Step ${step} of 3 · ${screen.preview}`
+                  : "Trust & Safety"}
+              </DialogDescription>
+            </div>
+          </div>
+          {step ? (
+            <div className="mx-5 mb-3 flex gap-1.5" aria-hidden>
+              {[1, 2, 3].map((n) => (
+                <span
+                  key={n}
+                  className={`h-1 flex-1 rounded-full ${n <= step ? "bg-primary" : "bg-muted"}`}
+                />
+              ))}
+            </div>
           ) : null}
-          {screen.input && !screen.search ? (
-            <label className="grid gap-2 text-sm">
-              {screen.input}
-              <Textarea
-                maxLength={1000}
-                value={flow.note}
-                onChange={(e) => {
-                  flow.setNote(e.target.value);
-                  refresh();
-                }}
-              />
-              <span className="text-muted-foreground text-right text-xs">
-                {flow.note.length}/1000
-              </span>
-            </label>
+          {screen.navigation ? (
+            <nav
+              aria-label="Safety center"
+              className="bg-muted/60 mx-4 mb-3 grid shrink-0 grid-cols-2 gap-1 rounded-2xl p-1.5 sm:flex"
+            >
+              {screen.navigation.map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  aria-current={c.primary ? "page" : undefined}
+                  disabled={flow.busy}
+                  onClick={() => c.press()}
+                  className={`min-h-10 grow rounded-xl! px-1 text-xs font-semibold ${c.primary ? "surface-3d" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </nav>
           ) : null}
-          {flow.error ? (
-            <p role="alert" className="text-destructive text-sm">
-              {flow.error}
-            </p>
-          ) : null}
-          {flow.busy ? <output>Working…</output> : null}
           <div
-            className={
-              screen.historyView
-                ? "grid grid-cols-2 gap-2 sm:grid-cols-4"
-                : "grid gap-2"
-            }
+            className={`min-h-0 ${queue ? "grid grid-rows-[minmax(0,1fr)] md:grid-cols-[198px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]" : "flex flex-col"}`}
           >
-            {screen.controls.map((control) => {
-              const { account, row } = control;
-              if (row) {
-                return (
+            {queue ? (
+              <nav
+                aria-label="Queues"
+                className="border-border hidden [scrollbar-width:thin] gap-1 overflow-auto px-4 pb-3 md:flex md:flex-col md:border-r md:pb-5"
+              >
+                {screen.queues?.map((c) => (
                   <button
-                    key={row.id}
-                    type="button"
+                    key={c.label}
                     disabled={flow.busy}
-                    onClick={() => control.press()}
-                    className="surface-3d hover:bg-muted focus-visible:ring-ring col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl! px-4 py-3 text-left focus-visible:ring-2"
+                    type="button"
+                    onClick={() => c.press()}
+                    aria-current={c.primary ? "true" : undefined}
+                    className={`min-h-10 rounded-xl! px-3 text-left text-[13px] font-medium whitespace-nowrap ${c.primary ? "btn-3d" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
                   >
-                    <span className="grid min-w-0 gap-1.5">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold">
-                          {row.category}
+                    {c.label}
+                  </button>
+                ))}
+              </nav>
+            ) : null}
+            <div
+              key={screen.title + screen.filter}
+              className="flex min-h-0 min-w-0 [scrollbar-width:thin] flex-col gap-3 overflow-y-auto overscroll-contain px-4 pb-4"
+            >
+              {filters ? (
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="hidden text-sm font-semibold md:block">
+                    {screen.filter}{" "}
+                    <span className="chip-3d ml-1 rounded-full px-2 py-0.5 text-xs">
+                      {rows.length}
+                    </span>
+                  </h3>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="premium-neutral"
+                        disabled={flow.busy}
+                        className="min-w-0 gap-1 px-3 text-xs! md:hidden"
+                      >
+                        <span className="truncate">{screen.filter}</span>
+                        <ChevronDown size={14} />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="start"
+                      className="z-[70] max-h-[52dvh] overflow-auto"
+                    >
+                      {screen.queues?.map((c) => (
+                        <DropdownMenuItem
+                          key={c.label}
+                          className="min-h-11 justify-between"
+                          onSelect={() => c.press()}
+                        >
+                          {c.label}
+                          {c.primary ? <Check size={15} /> : null}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <Button
+                    variant="premium-neutral"
+                    disabled={flow.busy}
+                    onClick={() => filters.press()}
+                    className="h-9 gap-2 px-3 text-xs!"
+                  >
+                    <SlidersHorizontal size={14} />
+                    Filters
+                  </Button>
+                </div>
+              ) : null}
+              {screen.review ? (
+                <div className="surface-3d grid gap-1 rounded-2xl! p-4 text-sm">
+                  <span className="text-muted-foreground text-xs">Reason</span>
+                  <strong>{screen.review.category}</strong>
+                  <span>{screen.review.detail}</span>
+                  {screen.review.note ? (
+                    <>
+                      <span className="text-muted-foreground mt-3 text-xs">
+                        Your explanation
+                      </span>
+                      <p className="wrap-anywhere whitespace-pre-wrap">
+                        {screen.review.note}
+                      </p>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+              {summary ? (
+                <div className="surface-3d grid gap-1 rounded-2xl! p-4">
+                  <span className="text-muted-foreground text-xs">
+                    {safetyTargetName(summary.target)} · {summary.status}
+                  </span>
+                  <strong>{summary.category}</strong>
+                  <span className="text-muted-foreground text-xs wrap-anywhere">
+                    {summary.target}
+                  </span>
+                </div>
+              ) : null}
+              {step === 1 ? (
+                <h3 className="text-sm font-medium">What’s wrong?</h3>
+              ) : null}
+              {screen.text.map((line, index) =>
+                historyView ? (
+                  <div
+                    className="text-muted-foreground flex flex-col items-center gap-3 py-12 text-sm"
+                    key={index}
+                  >
+                    <Inbox size={30} />
+                    {line}
+                  </div>
+                ) : (
+                  <p
+                    className={`wrap-anywhere whitespace-pre-wrap ${step === 2 && index === 0 ? "text-base font-semibold" : "text-muted-foreground text-sm"}`}
+                    key={index}
+                  >
+                    {line}
+                  </p>
+                )
+              )}
+              {screen.choices ? (
+                <RadioGroup
+                  aria-label={step === 1 ? "Reason" : "Subcategory"}
+                  disabled={flow.busy}
+                  className={`surface-3d grid shrink-0 gap-1 rounded-2xl! p-1.5 ${step === 1 ? "sm:grid-cols-2" : ""}`}
+                  value={screen.selected}
+                  onValueChange={(value) => screen.select?.(value)}
+                >
+                  {screen.choices.map((choice) => (
+                    <label
+                      key={choice}
+                      className="hover:bg-muted has-data-[state=checked]:bg-primary/10 has-data-[state=checked]:text-primary has-focus-visible:ring-primary flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium has-focus-visible:ring-2"
+                    >
+                      <RadioGroupItem value={choice} />
+                      {choice}
+                    </label>
+                  ))}
+                </RadioGroup>
+              ) : null}
+              {screen.search ? (
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    screen.search?.();
+                  }}
+                >
+                  <Input
+                    type="search"
+                    className="min-w-0 flex-1"
+                    value={flow.note}
+                    aria-label={screen.input}
+                    placeholder={screen.input}
+                    maxLength={80}
+                    onChange={(event) => flow.setNote(event.target.value)}
+                  />
+                  <Button
+                    aria-label="Search"
+                    type="submit"
+                    variant="premium-neutral"
+                    className="size-11 p-0"
+                    disabled={flow.busy}
+                  >
+                    <Search />
+                  </Button>
+                </form>
+              ) : null}
+              {screen.input && !screen.search ? (
+                <label className="grid gap-2 text-sm">
+                  {screen.input}
+                  <Textarea
+                    maxLength={1000}
+                    value={flow.note}
+                    onChange={(e) => {
+                      flow.setNote(e.target.value);
+                      refresh();
+                    }}
+                  />
+                  <span className="text-muted-foreground text-right text-xs">
+                    {flow.note.length}/1000
+                  </span>
+                </label>
+              ) : null}
+              {flow.error ? (
+                <p role="alert" className="text-destructive text-sm">
+                  {flow.error}
+                </p>
+              ) : null}
+              {flow.busy ? <output>Working…</output> : null}
+              {rows.length ? (
+                <div className="surface-3d divide-border shrink-0 divide-y rounded-2xl! px-1.5">
+                  {rows.map(({ row, press }) =>
+                    row ? (
+                      <button
+                        key={row.id}
+                        type="button"
+                        disabled={flow.busy}
+                        onClick={press}
+                        className="hover:bg-muted focus-visible:ring-ring grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-2 py-2.5 text-left focus-visible:ring-2"
+                      >
+                        <span className="grid min-w-0 gap-1">
+                          <span className="text-muted-foreground text-xs">
+                            {safetyTargetName(row.target)} ·{" "}
+                            <span className="font-mono">
+                              #{row.id.slice(0, 8)}
+                            </span>
+                          </span>
+                          <span className="text-sm font-semibold">
+                            {row.category}
+                          </span>
+                          <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+                            <Clock3 size={12} />
+                            <time dateTime={row.createdAt}>
+                              {new Date(row.createdAt).toLocaleString(
+                                undefined,
+                                {
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                }
+                              )}
+                            </time>
+                            {row.assignedToMe ? " · Assigned to me" : ""}
+                          </span>
                         </span>
-                        <span className="chip-3d rounded-full px-2 py-0.5 text-xs capitalize">
+                        <span
+                          className={`chip-3d rounded-full px-2.5 py-1 text-xs font-medium capitalize ${["pending", "escalated", "appealed"].includes(row.status) ? "text-primary" : ""}`}
+                        >
                           {row.status}
                         </span>
-                        {row.assignedToMe ? (
-                          <span className="text-primary text-xs font-semibold">
-                            Assigned to me
-                          </span>
-                        ) : null}
-                      </span>
-                      <span
-                        className="text-muted-foreground truncate text-xs"
-                        title={row.target}
+                        <ChevronRight
+                          aria-hidden
+                          className="text-muted-foreground size-4"
+                        />
+                      </button>
+                    ) : null
+                  )}
+                </div>
+              ) : null}
+              <div
+                className={
+                  summary
+                    ? "grid gap-2 sm:grid-cols-2"
+                    : "grid gap-2 empty:hidden"
+                }
+              >
+                {screen.controls
+                  .filter(
+                    (c) =>
+                      !c.row &&
+                      c !== filters &&
+                      !(step && (c.primary || c.label === "Back"))
+                  )
+                  .map((control) => {
+                    const { account } = control;
+                    if (account) {
+                      const external = account.id.startsWith("did:");
+                      return (
+                        <div
+                          key={account.id}
+                          className="surface-3d flex flex-wrap items-center gap-3 rounded-2xl! p-3"
+                        >
+                          <Avatar className="size-10 rounded-xl">
+                            {account.avatarUrl ? (
+                              <AvatarImage src={account.avatarUrl} alt="" />
+                            ) : null}
+                            <AvatarFallback className="rounded-xl bg-linear-to-b from-indigo-400 to-indigo-600 font-semibold text-white">
+                              {account.displayName.slice(0, 1).toUpperCase()}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0 flex-1 basis-28">
+                            <p className="text-sm font-semibold wrap-anywhere">
+                              {account.displayName}
+                            </p>
+                            <p className="text-muted-foreground text-xs wrap-anywhere">
+                              {external ? account.id : `@${account.username}`}
+                            </p>
+                            <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                              <span className="chip-3d rounded-full px-2 py-0.5">
+                                {external ? "Bluesky" : "ASM"}
+                              </span>
+                              {new Date(account.blockedAt).toLocaleDateString()}
+                            </div>
+                          </div>
+                          <Button
+                            variant="premium-neutral"
+                            aria-label={`Unblock ${account.username}`}
+                            className="min-h-11 px-3 text-xs"
+                            disabled={flow.busy}
+                            onClick={() => control.press()}
+                          >
+                            Unblock
+                          </Button>
+                        </div>
+                      );
+                    }
+                    return (
+                      <Button
+                        key={control.label}
+                        variant={buttonTone(control)}
+                        className={`h-auto min-h-11 px-2 text-sm! wrap-anywhere whitespace-normal ${screen.historyView && (control.label.startsWith("Filter") || control.label === "Next page") ? "col-span-full" : ""}`}
+                        disabled={flow.busy}
+                        onClick={() => control.press()}
                       >
-                        {row.target}
-                      </span>
-                      <span className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
-                        <time dateTime={row.createdAt}>
-                          {new Date(row.createdAt).toLocaleString()}
-                        </time>
-                        <span className="font-mono">#{row.id.slice(0, 8)}</span>
-                      </span>
-                    </span>
-                    <ChevronRight
-                      aria-hidden
-                      className="text-muted-foreground size-4"
-                    />
-                  </button>
-                );
-              }
-              if (account) {
-                const external = account.id.startsWith("did:");
-                return (
-                  <div
-                    key={account.id}
-                    className="surface-3d flex flex-wrap items-center gap-3 rounded-2xl! p-3"
-                  >
-                    <Avatar className="size-10 rounded-xl">
-                      {account.avatarUrl ? (
-                        <AvatarImage src={account.avatarUrl} alt="" />
-                      ) : null}
-                      <AvatarFallback className="rounded-xl bg-linear-to-b from-indigo-400 to-indigo-600 font-semibold text-white">
-                        {account.displayName.slice(0, 1).toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0 flex-1 basis-28">
-                      <p className="text-sm font-semibold wrap-anywhere">
-                        {account.displayName}
-                      </p>
-                      <p className="text-muted-foreground text-xs wrap-anywhere">
-                        {external ? account.id : `@${account.username}`}
-                      </p>
-                      <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-2 text-xs">
-                        <span className="chip-3d rounded-full px-2 py-0.5">
-                          {external ? "Bluesky" : "ASM"}
-                        </span>
-                        {new Date(account.blockedAt).toLocaleDateString()}
-                      </div>
-                    </div>
-                    <Button
-                      variant="premium-neutral"
-                      aria-label={`Unblock ${account.username}`}
-                      className="min-h-11 px-3 text-xs"
-                      disabled={flow.busy}
-                      onClick={() => control.press()}
-                    >
-                      Unblock
-                    </Button>
-                  </div>
-                );
-              }
-              return (
-                <Button
-                  key={control.label}
-                  variant={buttonTone(control)}
-                  className={`h-auto min-h-11 px-2 text-sm! wrap-anywhere whitespace-normal ${screen.historyView && (control.label.startsWith("Filter") || control.label === "Next page") ? "col-span-full" : ""}`}
-                  disabled={flow.busy}
-                  onClick={() => control.press()}
-                >
-                  {control.label}
-                </Button>
-              );
-            })}
+                        {control.label}
+                      </Button>
+                    );
+                  })}
+              </div>
+            </div>
           </div>
+          {step ? (
+            <div className="border-border flex shrink-0 items-center justify-between gap-3 border-t px-5 py-4">
+              <Button
+                variant="premium-neutral"
+                disabled={flow.busy}
+                onClick={() => flow.back()}
+              >
+                {step === 1 ? "Cancel" : "Back"}
+              </Button>
+              <Button
+                variant="premium"
+                disabled={!next || flow.busy}
+                onClick={next?.press}
+                className="min-h-11 gap-2"
+              >
+                {next?.label ?? (step === 1 ? "Continue" : "Review")}
+                <ArrowRight aria-hidden size={16} />
+              </Button>
+            </div>
+          ) : null}
         </DialogContent>
       )}
     </Dialog>

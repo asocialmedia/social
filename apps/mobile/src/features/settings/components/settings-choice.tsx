@@ -72,27 +72,27 @@ export function SettingsChoice({
         ) : null}
       </View>
       <View style={{ flex: 1, gap: 4 }}>
+        <Text
+          style={{
+            color: theme.inputText,
+            fontFamily: "SofiaProMed",
+            fontSize: 14,
+          }}
+        >
+          {label}
+        </Text>
         {description ? (
           <Text
             style={{
-              color: theme.inputText,
-              fontFamily: "SofiaProMed",
-              fontSize: 14,
+              color: theme.dividerText,
+              fontFamily: "SofiaProReg",
+              fontSize: 13,
+              lineHeight: 18,
             }}
           >
-            {label}
+            {description}
           </Text>
         ) : null}
-        <Text
-          style={{
-            color: theme.dividerText,
-            fontFamily: "SofiaProReg",
-            fontSize: 13,
-            lineHeight: 18,
-          }}
-        >
-          {description}
-        </Text>
       </View>
     </Pressable>
   );

@@ -1,5 +1,6 @@
-import { SafetyWorkflow, safetyRequest } from "@asm/messages";
+import { safetyTargetName, SafetyWorkflow, safetyRequest } from "@asm/messages";
 import type { SafetyTarget } from "@asm/messages";
+import { Flag, ShieldCheck, X, ChevronRight } from "lucide-react-native";
 import { useState, useEffect, useReducer } from "react";
 import {
   Modal,
@@ -11,6 +12,7 @@ import {
 } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { panel3d } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { clearExploreCache } from "@/features/explore/lib/explore-cache-native";
 import { feedCache } from "@/features/feed/state/feed-store";
@@ -31,7 +33,7 @@ export function SafetyDialog({
   block?: boolean;
   close: () => void;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
   const [, refresh] = useReducer((value: number) => value + 1, 0);
   const [flow] = useReducer(
     (current: SafetyWorkflow) => current,
@@ -74,6 +76,12 @@ export function SafetyDialog({
     );
   }
   const color = { color: theme.inputText };
+  const panel = panel3d(isDark);
+  const { step, summary } = screen;
+  const next = screen.controls.find((c) => c.primary);
+  const Icon = step ? Flag : ShieldCheck;
+  const headerColor = { color: theme.dividerText };
+  const navigation = [screen.navigation, screen.queues];
   return (
     <Modal
       visible
@@ -88,22 +96,152 @@ export function SafetyDialog({
         behavior="padding"
         className="flex-1 justify-center bg-black/60 px-4 py-12"
       >
-        <SettingsCard style={{ maxHeight: "95%" }}>
-          <ScrollView
-            key={screen.title}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: 12 }}
-          >
-            <Text
-              accessibilityLiveRegion="polite"
-              accessibilityRole="header"
-              style={color}
-              className="text-xl font-semibold"
+        <View
+          accessibilityViewIsModal
+          style={{
+            maxHeight: "100%",
+            width: "100%",
+            maxWidth: 560,
+            alignSelf: "center",
+            backgroundColor: panel.background,
+            borderColor: panel.border,
+            borderWidth: 1,
+            boxShadow: panel.shadows,
+            borderRadius: 24,
+            padding: 16,
+            gap: 12,
+          }}
+        >
+          <View className="flex-row items-center gap-3">
+            <View
+              style={{
+                backgroundColor: theme.cardBg,
+                boxShadow: panel.shadows,
+                borderColor: panel.border,
+                borderWidth: 1,
+                borderRadius: 14,
+                padding: 10,
+              }}
             >
-              {screen.title}
-            </Text>
+              <Icon size={20} color="#ee690d" />
+            </View>
+            <View className="flex-1">
+              <Text
+                accessibilityRole="header"
+                accessibilityLiveRegion="polite"
+                style={color}
+                className="text-lg font-semibold"
+              >
+                {screen.title}
+              </Text>
+              <Text numberOfLines={1} style={headerColor} className="text-xs">
+                {step
+                  ? `Step ${step} of 3 · ${screen.preview}`
+                  : "Trust & Safety"}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityLabel="Close"
+              accessibilityRole="button"
+              disabled={flow.busy}
+              onPress={close}
+              className="size-11 items-center justify-center"
+            >
+              <X size={19} color={theme.inputText} />
+            </Pressable>
+          </View>
+          {step ? (
+            <View className="flex-row gap-2">
+              {[1, 2, 3].map((n) => (
+                <View
+                  key={n}
+                  style={{
+                    backgroundColor: n <= step ? "#ee690d" : theme.cardBorder,
+                    flex: 1,
+                    height: 4,
+                    borderRadius: 4,
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
+          <ScrollView
+            key={screen.title + screen.filter}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ gap: 12, padding: 3 }}
+          >
+            {navigation.map((items, index) =>
+              items?.length ? (
+                <ScrollView
+                  key={index}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8, padding: 3 }}
+                >
+                  {items.map((c) => (
+                    <Pressable
+                      key={c.label}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: c.primary }}
+                      disabled={flow.busy}
+                      onPress={() => c.press()}
+                      style={{
+                        minHeight: 44,
+                        justifyContent: "center",
+                        paddingHorizontal: 13,
+                        borderRadius: 14,
+                        borderColor: c.primary ? "#ee690d" : theme.cardBorder,
+                        borderWidth: 1,
+                        backgroundColor: theme.cardBg,
+                        boxShadow: panel.shadows,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: c.primary ? "#ef761b" : theme.inputText,
+                          fontFamily: "SofiaProMed",
+                        }}
+                      >
+                        {c.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              ) : null
+            )}
+            {screen.review ? (
+              <SettingsCard>
+                <Text style={headerColor}>Reason</Text>
+                <Text className="font-semibold" style={color}>
+                  {screen.review.category}
+                </Text>
+                <Text style={color}>{screen.review.detail}</Text>
+                {screen.review.note ? (
+                  <>
+                    <Text style={headerColor}>Your explanation</Text>
+                    <Text style={color}>{screen.review.note}</Text>
+                  </>
+                ) : null}
+              </SettingsCard>
+            ) : null}
+            {summary ? (
+              <SettingsCard>
+                <Text style={headerColor}>
+                  {safetyTargetName(summary.target)} · {summary.status}
+                </Text>
+                <Text style={color} className="font-semibold">
+                  {summary.category}
+                </Text>
+                <Text style={headerColor}>{summary.target}</Text>
+              </SettingsCard>
+            ) : null}
+            {step === 1 ? (
+              <Text style={color} className="font-semibold">
+                What’s wrong?
+              </Text>
+            ) : null}
             {screen.text.map((line, index) => (
-              <Text style={color} key={index}>
+              <Text style={index === 0 ? color : headerColor} key={index}>
                 {line}
               </Text>
             ))}
@@ -158,103 +296,118 @@ export function SafetyDialog({
                 Working…
               </Text>
             ) : null}
-            {screen.controls.map((control) => {
-              const { account, row } = control;
-              if (row) {
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={control.label}
-                    disabled={flow.busy}
-                    key={row.id}
-                    onPress={() => control.press()}
-                  >
-                    <SettingsCard>
-                      <View className="flex-row flex-wrap items-center justify-between gap-2">
-                        <Text style={color} className="font-semibold">
-                          {row.category}
-                        </Text>
+            {screen.controls
+              .filter((c) => !(step && (c.primary || c.label === "Back")))
+              .map((control) => {
+                const { account, row } = control;
+                if (row) {
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={control.label}
+                      disabled={flow.busy}
+                      key={row.id}
+                      onPress={() => control.press()}
+                    >
+                      <SettingsCard>
+                        <View className="flex-row flex-wrap items-center justify-between gap-2">
+                          <Text style={color} className="font-semibold">
+                            {row.category}
+                          </Text>
+                          <Text
+                            className="text-sm capitalize"
+                            style={{ color: theme.dividerText }}
+                          >
+                            {row.status}
+                          </Text>
+                        </View>
+                        <View className="flex-row items-center justify-between">
+                          <Text style={headerColor}>
+                            {safetyTargetName(row.target)}
+                          </Text>
+                          <ChevronRight size={16} color={theme.dividerText} />
+                        </View>
+                        {row.assignedToMe ? (
+                          <Text style={color}>Assigned to me</Text>
+                        ) : null}
                         <Text
-                          className="text-sm capitalize"
+                          className="text-xs"
                           style={{ color: theme.dividerText }}
                         >
-                          {row.status}
+                          {new Date(row.createdAt).toLocaleString()} · #
+                          {row.id.slice(0, 8)}
                         </Text>
+                      </SettingsCard>
+                    </Pressable>
+                  );
+                }
+                if (account) {
+                  return (
+                    <SettingsCard key={account.id}>
+                      <View className="flex-row items-center gap-3">
+                        <UserAvatar
+                          size={40}
+                          radius={12}
+                          url={account.avatarUrl ?? null}
+                          seed={account.username}
+                        />
+                        <View className="flex-1">
+                          <Text style={color} className="font-semibold">
+                            {account.displayName}
+                          </Text>
+                          <Text style={color}>
+                            {account.id.startsWith("did:")
+                              ? account.id
+                              : `@${account.username} · ASM`}
+                          </Text>
+                          <Text style={{ color: theme.dividerText }}>
+                            {new Date(account.blockedAt).toLocaleDateString()}
+                          </Text>
+                        </View>
                       </View>
-                      <Text numberOfLines={2} style={color}>
-                        {row.target}
-                      </Text>
-                      {row.assignedToMe ? (
-                        <Text style={color}>Assigned to me</Text>
-                      ) : null}
-                      <Text
-                        className="text-xs"
-                        style={{ color: theme.dividerText }}
-                      >
-                        {new Date(row.createdAt).toLocaleString()} · #
-                        {row.id.slice(0, 8)}
-                      </Text>
-                    </SettingsCard>
-                  </Pressable>
-                );
-              }
-              if (account) {
-                return (
-                  <SettingsCard key={account.id}>
-                    <View className="flex-row items-center gap-3">
-                      <UserAvatar
-                        size={40}
-                        radius={12}
-                        url={account.avatarUrl ?? null}
-                        seed={account.username}
+                      <SettingsButton
+                        label="Unblock"
+                        tone="gray"
+                        disabled={flow.busy}
+                        onPress={() => control.press()}
                       />
-                      <View className="flex-1">
-                        <Text style={color} className="font-semibold">
-                          {account.displayName}
-                        </Text>
-                        <Text style={color}>
-                          {account.id.startsWith("did:")
-                            ? account.id
-                            : `@${account.username} · ASM`}
-                        </Text>
-                        <Text style={{ color: theme.dividerText }}>
-                          {new Date(account.blockedAt).toLocaleDateString()}
-                        </Text>
-                      </View>
-                    </View>
-                    <SettingsButton
-                      label="Unblock"
-                      tone="gray"
-                      disabled={flow.busy}
-                      onPress={() => control.press()}
-                    />
-                  </SettingsCard>
+                    </SettingsCard>
+                  );
+                }
+                let tone: "primary" | "gray" | "danger" = control.primary
+                  ? "primary"
+                  : "gray";
+                if (control.destructive) {
+                  tone = "danger";
+                }
+                return (
+                  <SettingsButton
+                    key={control.label}
+                    tone={tone}
+                    disabled={flow.busy}
+                    label={control.label}
+                    onPress={() => control.press()}
+                  />
                 );
-              }
-              let tone: "primary" | "gray" | "danger" = control.primary
-                ? "primary"
-                : "gray";
-              if (control.destructive) {
-                tone = "danger";
-              }
-              return (
-                <SettingsButton
-                  key={control.label}
-                  tone={tone}
-                  disabled={flow.busy}
-                  label={control.label}
-                  onPress={() => control.press()}
-                />
-              );
-            })}
-            <SettingsButton
-              label="Close"
-              tone="gray"
-              disabled={flow.busy}
-              onPress={close}
-            />
+              })}
           </ScrollView>
-        </SettingsCard>
+          {step ? (
+            <View className="flex-row flex-wrap justify-between gap-2">
+              <SettingsButton
+                label={step === 1 ? "Cancel" : "Back"}
+                tone="gray"
+                disabled={flow.busy}
+                onPress={() => flow.back()}
+              />
+              <SettingsButton
+                label={next?.label ?? (step === 1 ? "Continue" : "Review")}
+                disabled={flow.busy || !next}
+                loading={flow.busy}
+                onPress={() => next?.press()}
+              />
+            </View>
+          ) : null}
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );

@@ -378,7 +378,31 @@ interface Control {
   destructive?: boolean;
   primary?: boolean;
 }
+export function safetyTargetName(target: string) {
+  const names: Record<string, string> = {
+    account: "Account",
+    post: "Post",
+    gust: "Gust",
+    reply: "Reply",
+    communityPost: "Community post",
+    community: "Community",
+    chat: "Community chat",
+    message: "Private message",
+    externalReply: "Reply on Bluesky",
+    at: "Bluesky post",
+    external: "Bluesky post",
+    did: "Bluesky account",
+  };
+  return names[target.split(":")[0]] ?? "Content";
+}
 export interface SafetyScreen {
+  step?: number;
+  preview?: string;
+  navigation?: Control[];
+  queues?: Control[];
+  filter?: string;
+  summary?: SafetyRow;
+  review?: { category: string; detail: string; note: string };
   historyView?: string;
   search?: () => void;
   confirmation?: ReturnType<typeof blockPresentation>;
@@ -804,13 +828,6 @@ export class SafetyWorkflow {
         )
       );
 
-      for (const filter of queueFilters) {
-        add(
-          filter,
-          () => this.run(() => this.load("queue", "", filter)),
-          filter === this.filter
-        );
-      }
       add("Cancel", () => this.move("history"));
       return { ...base, title: "Filter reports" };
     }
@@ -825,11 +842,24 @@ export class SafetyWorkflow {
       if (this.list.staff) {
         add("Review queue", () => this.history("queue"), this.view === "queue");
       }
+      const navigation = controls.splice(0);
+      const queues: Control[] = [];
       if (this.view === "queue") {
-        add(`Filter · ${this.filter}`, () => this.move("filters"));
+        for (const label of queueFilters) {
+          queues.push({
+            label,
+            primary: label === this.filter,
+            press: () => this.run(() => this.load("queue", "", label)),
+          });
+        }
+        add("Filters", () => this.move("filters"));
       }
       if (!this.busy && !this.error && !this.list.rows?.length) {
-        text.push("Nothing here yet.");
+        text.push(
+          this.view === "queue"
+            ? "No reports match this view."
+            : "Nothing here yet."
+        );
       }
       for (const row of this.list.rows ?? []) {
         controls.push({
@@ -846,6 +876,9 @@ export class SafetyWorkflow {
       }
       return {
         ...base,
+        navigation,
+        queues,
+        filter: this.filter,
         historyView: this.view,
         title: this.view === "queue" ? "Review queue" : "Safety center",
       };
@@ -853,9 +886,6 @@ export class SafetyWorkflow {
     const row = this.selected;
     if (row && this.stage === "case") {
       text.push(
-        row.category,
-        row.status,
-        row.target,
         new Date(row.createdAt).toLocaleString(),
         `Reference ${row.id}`
       );
@@ -936,7 +966,7 @@ export class SafetyWorkflow {
         });
       }
       add("Back", () => this.move("history"));
-      return { ...base, title: "Case details" };
+      return { ...base, summary: row, title: "Case details" };
     }
     if (row && this.stage === "details") {
       text.push(
@@ -1022,7 +1052,9 @@ export class SafetyWorkflow {
     if (!target) {
       return { ...base, title: "Safety" };
     }
-    text.push(target.label);
+    if (!["reason", "detail", "review"].includes(this.stage)) {
+      text.push(target.label);
+    }
     const identity =
       target.account ??
       (target.kind === "account" && target.label.startsWith("@")
@@ -1131,7 +1163,9 @@ export class SafetyWorkflow {
       }
       return {
         ...base,
-        title: "Report · 1 of 3",
+        step: 1,
+        preview: target.label,
+        title: `Report ${safetyTargetName(target.kind).toLowerCase()}`,
         choices: reportReasons(target.kind),
         selected: this.category,
         select: (choice) => {
@@ -1152,7 +1186,9 @@ export class SafetyWorkflow {
       );
       return {
         ...base,
-        title: "Details · 2 of 3",
+        step: 2,
+        preview: target.label,
+        title: "Add details",
         input: "Optional explanation",
         choices: reasons[this.category],
         selected: this.detail,
@@ -1163,9 +1199,6 @@ export class SafetyWorkflow {
       };
     }
     text.push(
-      this.category,
-      this.detail,
-      this.note,
       "This report goes to Asocialmedia. Reporting does not block the account."
     );
     if (target.kind === "message") {
@@ -1210,7 +1243,13 @@ export class SafetyWorkflow {
     }
     add("Submit report", () => this.run(() => this.submit()), true);
     add("Back", () => this.move("detail"));
-    return { ...base, title: "Review · 3 of 3" };
+    return {
+      ...base,
+      step: 3,
+      review: { category: this.category, detail: this.detail, note: this.note },
+      preview: target.label,
+      title: "Review report",
+    };
   }
 }
 

@@ -311,3 +311,82 @@ test("leaving after a community report requires separate confirmation and a veri
   await press("Confirm leave");
   expect(left).toBe(true);
 });
+
+test("queue navigation is separate from case actions and keeps the selected view", async () => {
+  const requests: string[] = [];
+  const flow = new SafetyWorkflow(
+    (path) => {
+      requests.push(path);
+      return {
+        staff: true,
+        rows: [
+          {
+            id: "case",
+            version: 1,
+            category: "Spam",
+            target: "post:fixture",
+            status: "pending",
+            createdAt: "2026-01-01T00:00:00Z",
+          },
+        ],
+      };
+    },
+    () => {},
+    () => {}
+  );
+  await flow.history();
+  expect(flow.screen().queues).toHaveLength(0);
+  await flow
+    .screen()
+    .navigation?.find((c) => c.label === "Review queue")
+    ?.press();
+  await flow
+    .screen()
+    .queues?.find((c) => c.label === "Assigned to me")
+    ?.press();
+  expect(flow.screen().filter).toBe("Assigned to me");
+  expect(requests.at(-1)).toContain("filter=Assigned%20to%20me");
+  flow
+    .screen()
+    .controls.find((c) => c.row)
+    ?.press();
+  expect(flow.screen().summary?.target).toBe("post:fixture");
+  flow.back();
+  expect(flow.screen().queues?.find((c) => c.primary)?.label).toBe(
+    "Assigned to me"
+  );
+});
+
+test("report header tracks the target and step without disclosing evidence", () => {
+  const flow = new SafetyWorkflow(
+    () => ({}),
+    () => {},
+    () => {}
+  );
+  flow.start({
+    kind: "message",
+    label: "Message from River",
+    id: "selected",
+    evidence: "private",
+  });
+  expect(flow.screen()).toMatchObject({
+    step: 1,
+    title: "Report private message",
+    preview: "Message from River",
+  });
+  flow.screen().select?.("Spam");
+  flow
+    .screen()
+    .controls.find((c) => c.primary)
+    ?.press();
+  expect(flow.screen().step).toBe(2);
+  flow.screen().select?.("Bot activity");
+  flow
+    .screen()
+    .controls.find((c) => c.primary)
+    ?.press();
+  expect(flow.screen()).toMatchObject({
+    step: 3,
+    preview: "Message from River",
+  });
+});
