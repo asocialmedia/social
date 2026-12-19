@@ -4,12 +4,19 @@ import {
   externalPostSchema,
 } from "@asm/protocols/discovery";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { ArrowLeft, Share2 } from "lucide-react-native";
 import { useState } from "react";
-import { FlatList, Text, View } from "react-native";
+import { FlatList, Share, Text, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { z } from "zod";
 
 import { Spinner3D } from "@/components/feedback/spinner-3d";
+import { toast } from "@/components/feedback/toast";
 import { useSessionContext } from "@/features/auth/state/session";
+import {
+  RailButton,
+  RAIL_ICON_COLOR,
+} from "@/features/gusts/components/rail-button";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useProtocolPages } from "@/features/network/state/use-protocol-pages";
@@ -18,15 +25,19 @@ import {
   useProtocolResource,
 } from "@/features/network/state/use-protocol-resource";
 import { ProfileHeader } from "@/features/profile/components/profile-header";
+import { externalProfileLayout } from "@/features/profile/lib/external-profile-layout";
 import type { ProfileHeaderProfile } from "@/features/profile/lib/profile-view-model";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { openExternalUrl } from "@/lib/interaction/open-url";
+import { PROD_API_URL } from "@/lib/network/api-base";
 import { useAppTheme } from "@/theme";
 
 import { cachedExternalAuthor } from "../lib/external-cache";
 import type { FeedPost } from "../lib/feed-types";
 import { useExternalFollow } from "../state/use-external-follow";
 import { BlueskyPostCard } from "./bluesky-post-card";
+import { FeedErrorState } from "./feed-error-state";
+import { FeedSkeleton } from "./feed-skeleton";
 import { FeedTabs } from "./feed-tabs";
 import { ShareSheet } from "./share-sheet";
 
@@ -56,7 +67,7 @@ function authorProfile(
     badges: [],
     bannerUrl: author.bannerUrl ?? null,
     bio: author.description ?? null,
-    blueskyHandle: author.handle ?? null,
+    blueskyHandle: null,
     communityMemberships: [],
     createdAt: "",
     customDomain: null,
@@ -81,6 +92,8 @@ export function ExternalProfileScreen() {
 function ExternalProfileContent({ actor }: { actor: string }) {
   const router = useRouter();
   const { theme } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
   const network = useNetworkSettings();
   const { user } = useSessionContext();
   const [tab, setTab] = useState<"posts" | "replies" | "media">("posts");
@@ -121,72 +134,132 @@ function ExternalProfileContent({ actor }: { actor: string }) {
   const posts = [
     ...new Map(feed.items.map((post) => [post.id, post])).values(),
   ];
+  const { scrollTabs } = externalProfileLayout(width, fontScale, Boolean(user));
+  const loading = network.ready ? feed.loading : !network.error;
+  const error = network.ready ? feed.error : network.error;
+  const shareProfile = async () => {
+    if (!author) {
+      return;
+    }
+    const url = `${PROD_API_URL}/network/bluesky/profile?actor=${encodeURIComponent(author.id)}`;
+    try {
+      await Share.share({
+        message: `@${author.handle} on asocialmedia ${url}`,
+        url,
+      });
+    } catch {
+      toast({ title: "Couldn't share profile", variant: "destructive" });
+    }
+  };
   return (
     <View style={{ backgroundColor: theme.containerBg, flex: 1 }}>
       <FlatList
         showsVerticalScrollIndicator={false}
-        showsHorizontalScrollIndicator={false}
         data={posts}
         keyExtractor={(post) => post.id}
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior="never"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
         ListHeaderComponent={
-          <View className="gap-3">
-            <SettingsButton
-              label="Back"
-              tone="gray"
-              onPress={() =>
-                router.canGoBack() ? router.back() : router.replace("/")
-              }
-            />
-            {profile.loading && !author ? <Spinner3D size={24} /> : null}
-            {profile.error ? (
-              <>
-                <Text selectable style={{ color: theme.dividerText }}>
-                  {profile.error}
-                </Text>
-                <SettingsButton
-                  label="Retry profile"
-                  tone="gray"
-                  onPress={() => {
-                    void profile.refetch();
-                  }}
-                />
-              </>
-            ) : null}
+          <View>
             {author ? (
-              <>
-                <ProfileHeader
-                  external={author}
-                  profile={authorProfile(author, follow.following)}
-                  canFollow={Boolean(user)}
-                  canMessage={false}
-                  followPending={follow.pending}
-                  isFollowing={follow.following}
-                  isOwnProfile={false}
-                  onFollow={() => {
-                    if (user) {
-                      void follow.toggle();
-                    } else {
-                      router.push("/login");
-                    }
-                  }}
-                  onEdit={() => router.push("/settings")}
-                  onMessage={() => {
-                    void openExternalUrl(author.url);
+              <ProfileHeader
+                external={author}
+                profile={authorProfile(author, follow.following)}
+                canFollow={Boolean(user && !follow.failed)}
+                canMessage={false}
+                followPending={follow.pending}
+                isFollowing={follow.following}
+                isOwnProfile={false}
+                onFollow={() => {
+                  void follow.toggle();
+                }}
+                onEdit={() => router.push("/settings")}
+                onMessage={() => {
+                  void openExternalUrl(author.url);
+                }}
+              />
+            ) : (
+              <View
+                style={{
+                  height: 128 + insets.top,
+                  backgroundColor: theme.dividerLine,
+                  marginBottom: 56,
+                }}
+              >
+                <View
+                  className="absolute -bottom-14 left-4 rounded-2xl border-4"
+                  style={{
+                    height: 104,
+                    width: 104,
+                    borderColor: theme.containerBg,
+                    backgroundColor: theme.dividerLine,
                   }}
                 />
-                <FeedTabs tabs={TABS} active={tab} onChange={setTab} />
-              </>
+              </View>
+            )}
+            {profile.loading && !author ? <Spinner3D size={24} /> : null}
+            {profile.error || !actor ? (
+              <FeedErrorState
+                compact={Boolean(author)}
+                message="Couldn't load this Bluesky profile."
+                retryLabel={actor ? "Retry profile" : "Go home"}
+                onRetry={() => {
+                  if (actor) {
+                    void profile.refetch();
+                  } else {
+                    router.replace("/");
+                  }
+                }}
+              />
             ) : null}
-            {follow.failed ? (
-              <SettingsButton
-                label="Retry follow state"
-                tone="gray"
-                onPress={() => {
+            {user && follow.failed ? (
+              <FeedErrorState
+                compact
+                message="Couldn't check whether you follow this account."
+                onRetry={() => {
                   void follow.toggle();
                 }}
               />
             ) : null}
+            {author ? (
+              <FeedTabs
+                tabs={TABS}
+                active={tab}
+                fill={!scrollTabs}
+                scrollable={scrollTabs}
+                onChange={setTab}
+              />
+            ) : null}
+            <View
+              pointerEvents="box-none"
+              className="absolute flex-row justify-between"
+              style={{
+                top: insets.top + 6,
+                left: insets.left + 12,
+                right: insets.right + 12,
+              }}
+            >
+              <RailButton
+                accessibilityLabel="Go back"
+                size={40}
+                onPress={() =>
+                  router.canGoBack() ? router.back() : router.replace("/")
+                }
+              >
+                <ArrowLeft color={RAIL_ICON_COLOR} size={20} />
+              </RailButton>
+              {author ? (
+                <RailButton
+                  accessibilityLabel="Share profile"
+                  size={40}
+                  onPress={() => {
+                    void shareProfile();
+                  }}
+                >
+                  <Share2 color={RAIL_ICON_COLOR} size={20} />
+                </RailButton>
+              ) : null}
+            </View>
           </View>
         }
         renderItem={({ item }) => (
@@ -194,38 +267,63 @@ function ExternalProfileContent({ actor }: { actor: string }) {
         )}
         ListEmptyComponent={
           <>
-            {feed.loading ? <Spinner3D size={24} /> : null}
-            {!feed.loading && author && !feed.error ? (
-              <Text className="p-6" style={{ color: theme.dividerText }}>
+            {author && !error && loading ? (
+              <FeedSkeleton count={2} source="bluesky" />
+            ) : null}
+            {author && !error && !loading && !feed.hasMore ? (
+              <Text
+                className="p-6 text-center"
+                style={{ color: theme.dividerText, fontFamily: "SofiaProMed" }}
+              >
                 No {tab} to show.
               </Text>
             ) : null}
           </>
         }
+        onEndReachedThreshold={0.5}
+        onEndReached={() => {
+          if (
+            posts.length &&
+            feed.hasMore &&
+            !loading &&
+            !feed.loadingMore &&
+            !error
+          ) {
+            void feed.fetchNext();
+          }
+        }}
         ListFooterComponent={
-          <View className="gap-3 p-4">
-            {feed.error ? (
-              <>
-                <Text style={{ color: theme.dividerText }}>{feed.error}</Text>
-                <SettingsButton
-                  label="Retry posts"
-                  tone="gray"
-                  onPress={() => {
+          author ? (
+            <View className="p-4">
+              {error ? (
+                <FeedErrorState
+                  compact={posts.length > 0}
+                  message={
+                    network.ready
+                      ? `Couldn't load ${tab}.`
+                      : "Couldn't load network preferences."
+                  }
+                  onRetry={() => {
+                    if (!network.ready) {
+                      void network.refetch();
+                      return;
+                    }
                     void (feed.hasMore ? feed.fetchNext() : feed.refresh());
                   }}
                 />
-              </>
-            ) : null}
-            {feed.hasMore ? (
-              <SettingsButton
-                disabled={feed.loadingMore}
-                label={feed.loadingMore ? "Loading…" : "Load more"}
-                onPress={() => {
-                  void feed.fetchNext();
-                }}
-              />
-            ) : null}
-          </View>
+              ) : null}
+              {!error && feed.loadingMore ? <Spinner3D size={24} /> : null}
+              {!error && !feed.loadingMore && feed.hasMore ? (
+                <SettingsButton
+                  label="Load more"
+                  tone="gray"
+                  onPress={() => {
+                    void feed.fetchNext();
+                  }}
+                />
+              ) : null}
+            </View>
+          ) : undefined
         }
       />
       <ShareSheet onClose={() => setSharePost(null)} post={sharePost} />
