@@ -13,6 +13,7 @@ import { useSession } from "@/app/(main)/session-provider";
 import { useSetMemberRoleMutation } from "@/communities/mutations";
 import RowBannerWash from "@/components/layouts/shell/row-banner-wash";
 import UserAvatar from "@/components/layouts/user/user-avatar";
+import { SafetyDialog } from "@/components/safety-dialog";
 import { useCommunityMembersQuery } from "@/lib/communities/client";
 import type {
   AssignableCommunityRole,
@@ -84,6 +85,8 @@ function PersonRow({
   ) => void;
   onSelf: boolean;
 }) {
+  const { user } = useSession();
+  const [safety, setSafety] = useState<"block" | "report" | null>(null);
   const isPending = member.status === "PENDING";
   const nextRole: AssignableCommunityRole =
     member.role === "PARTICIPANT" ? "MEMBER" : "PARTICIPANT";
@@ -131,19 +134,19 @@ function PersonRow({
           </span>
         </a>
 
-        {editable ? (
+        {user && !onSelf ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
-                aria-label={`Change role for ${member.user.username}`}
+                aria-label={`Actions for ${member.user.username}`}
                 className="text-muted-foreground hover:text-foreground shrink-0 text-[11px] font-medium transition-colors [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/person:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
                 type="button"
               >
-                Manage
+                {editable ? "Manage" : "More"}
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {canAppointModerator ? (
+              {editable && canAppointModerator ? (
                 <DropdownMenuItem
                   onClick={() =>
                     onRoleChange(
@@ -156,17 +159,38 @@ function PersonRow({
                   Make moderator
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuItem
-                onClick={() =>
-                  onRoleChange(member.user.id, nextRole, nextRoleMessage)
-                }
-              >
-                {nextRole === "MEMBER" ? "Make member" : "Remove member role"}
+              {editable ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    onRoleChange(member.user.id, nextRole, nextRoleMessage)
+                  }
+                >
+                  {nextRole === "MEMBER" ? "Make member" : "Remove member role"}
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem onSelect={() => setSafety("report")}>
+                Report account
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setSafety("block")}>
+                Block account
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
       </div>
+      {safety ? (
+        <SafetyDialog
+          close={() => setSafety(null)}
+          block={safety === "block"}
+          target={{
+            kind: "account",
+            id: member.user.id,
+            authorId: member.user.id,
+            label: `@${member.user.username}`,
+            account: member.user,
+          }}
+        />
+      ) : null}
     </li>
   );
 }

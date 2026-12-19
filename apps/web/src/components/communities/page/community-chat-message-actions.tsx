@@ -1,7 +1,6 @@
 "use client";
 
 import { QUICK_MESSAGE_REACTIONS } from "@asm/messages";
-import { Button } from "@asm/ui/shadui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,6 +10,8 @@ import {
   DropdownMenuTrigger,
 } from "@asm/ui/shadui/dropdown-menu";
 import {
+  Flag,
+  Ban,
   Link2,
   MessageCircle,
   MoreHorizontal,
@@ -19,12 +20,24 @@ import {
   Reply,
   Trash2,
 } from "lucide-react";
-import { useRef } from "react";
+import { useState, useRef } from "react";
+
+import { SafetyDialog } from "@/components/safety-dialog";
 
 interface MessageActionsProps {
+  target?: {
+    id: string;
+    senderId: string;
+    sender: {
+      username: string;
+      displayName: string;
+      avatarUrl?: string | null;
+    };
+  };
   canManage: boolean;
   canSend: boolean;
   isOwn: boolean;
+  onBlocked: () => void;
   onCopyLink: () => void;
   onDelete: () => void;
   onEdit: () => void;
@@ -38,23 +51,51 @@ interface MessageActionsProps {
 export default function CommunityChatMessageActions(
   props: MessageActionsProps
 ) {
+  const blocked = useRef(false);
+  const [safety, setSafety] = useState<"report" | "block" | null>(null);
   const replyAfterClose = useRef(false);
   return (
-    <div className="absolute top-0 right-0 z-10">
+    <fieldset
+      aria-label="Message actions"
+      className="panel-3d absolute top-2 right-[9px] z-10 flex items-center rounded-full! has-[[data-state=open]]:pointer-events-auto! has-[[data-state=open]]:opacity-100! @min-[28rem]:pointer-fine:pointer-events-none @min-[28rem]:pointer-fine:-top-5 @min-[28rem]:pointer-fine:p-[3px] @min-[28rem]:pointer-fine:opacity-0 @min-[28rem]:pointer-fine:group-focus-within/message:pointer-events-auto @min-[28rem]:pointer-fine:group-focus-within/message:opacity-100 @min-[28rem]:pointer-fine:group-hover/message:pointer-events-auto @min-[28rem]:pointer-fine:group-hover/message:opacity-100"
+    >
+      {props.canSend ? (
+        <div className="hidden items-center @min-[28rem]:pointer-fine:flex">
+          {QUICK_MESSAGE_REACTIONS.slice(0, 3).map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              className="hover:bg-muted grid size-8 place-items-center rounded-full text-base"
+              aria-label={`React ${emoji}`}
+              onClick={() => props.onReact(emoji)}
+            >
+              {emoji}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="hover:bg-muted grid size-8 place-items-center rounded-full"
+            aria-label="Reply"
+            title="Reply"
+            onClick={props.onReply}
+          >
+            <Reply size={16} />
+          </button>
+        </div>
+      ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
+          <button
+            type="button"
             aria-label="More message actions"
-            className="text-muted-foreground/60 hover:text-foreground size-11 rounded-full sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
-            size="icon"
-            variant="ghost"
+            className="hover:bg-muted grid size-[42px] place-items-center rounded-full @min-[28rem]:pointer-fine:size-8"
           >
-            <MoreHorizontal className="size-4" />
-          </Button>
+            <MoreHorizontal className="size-5" />
+          </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
-          className="min-w-52"
+          className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-52 overflow-y-auto [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:rounded-xl"
           onCloseAutoFocus={(event) => {
             if (replyAfterClose.current) {
               event.preventDefault();
@@ -67,7 +108,7 @@ export default function CommunityChatMessageActions(
             <>
               <DropdownMenuGroup
                 aria-label="React to message"
-                className="m-0 flex min-w-0 items-center gap-0.5 border-0 p-1"
+                className="surface-3d m-0 flex min-w-0 items-center gap-0.5 rounded-2xl! p-1"
               >
                 {QUICK_MESSAGE_REACTIONS.map((emoji) => (
                   <DropdownMenuItem
@@ -96,6 +137,18 @@ export default function CommunityChatMessageActions(
               <MessageCircle className="mr-2 size-4" />
               Start a thread
             </DropdownMenuItem>
+          ) : null}
+          {props.target && !props.isOwn ? (
+            <>
+              <DropdownMenuItem onSelect={() => setSafety("report")}>
+                <Flag className="mr-2 size-4" />
+                Report message
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setSafety("block")}>
+                <Ban className="mr-2 size-4" />
+                Block account
+              </DropdownMenuItem>
+            </>
           ) : null}
           <DropdownMenuItem onSelect={props.onCopyLink}>
             <Link2 className="mr-2 size-4" />
@@ -127,6 +180,28 @@ export default function CommunityChatMessageActions(
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-    </div>
+      {safety && props.target ? (
+        <SafetyDialog
+          onBlocked={() => {
+            blocked.current = true;
+          }}
+          block={safety === "block"}
+          close={() => {
+            setSafety(null);
+            if (blocked.current) {
+              blocked.current = false;
+              props.onBlocked();
+            }
+          }}
+          target={{
+            kind: "chat",
+            id: props.target.id,
+            authorId: props.target.senderId,
+            account: props.target.sender,
+            label: `Message from @${props.target.sender.username}`,
+          }}
+        />
+      ) : null}
+    </fieldset>
   );
 }

@@ -567,3 +567,43 @@ describe("scheduled feed reads", () => {
     expect(mergeScheduledHead(entry, key, head, 200, 2_000_000)).toBe(entry);
   });
 });
+
+test("blocked authors cannot return via stale pages, quotes or a late disk restore", () => {
+  const cache = new FeedCache();
+  const original = post("a");
+  const quote = {
+    ...post("b"),
+    userId: "other",
+    parentPost: { userId: "u", createdAt: original.createdAt },
+  };
+  const visible = { ...post("c"), userId: "other" };
+  const before = cache.applyPage(
+    "feed",
+    [original, quote, visible],
+    "cursor",
+    {},
+    false
+  );
+  cache.setAuthorBlocked("u", true);
+  expect(
+    cache
+      .get("feed")
+      .pages.flat()
+      .map((row) => row.id)
+  ).toEqual(["c"]);
+  cache.set("late", before);
+  expect(
+    cache
+      .get("late")
+      .pages.flat()
+      .map((row) => row.id)
+  ).toEqual(["c"]);
+  expect(
+    cache.applyPage("feed", [original], "next", {}, true).pages.flat()
+  ).toHaveLength(1);
+  cache.setAuthorBlocked("u", false);
+  expect(cache.get("feed").pages.flat()).toHaveLength(1);
+  expect(
+    cache.applyPage("feed", [original], null, {}, false).pages.flat()
+  ).toHaveLength(1);
+});

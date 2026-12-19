@@ -1,4 +1,4 @@
-import { redis } from "@asm/db";
+import { externalBlockIds, redis } from "@asm/db";
 import { externalFeedbackKey } from "@asm/protocols/discovery";
 import type { ExternalFeedback } from "@asm/protocols/discovery";
 
@@ -11,16 +11,23 @@ export async function readExternalFeedback(
 ): Promise<Set<string>> {
   const now = Date.now();
   const key = keyFor(userId);
-  return new Set(
-    await redis.zrangebyscore(
-      key,
-      String(now - RETENTION_SECONDS * 1000),
-      "+inf",
-      "LIMIT",
-      0,
-      MAX_SIGNALS
-    )
-  );
+  const [blocked, signals] = await Promise.all([
+    externalBlockIds(userId),
+    redis
+      .zrangebyscore(
+        key,
+        String(now - RETENTION_SECONDS * 1000),
+        "+inf",
+        "LIMIT",
+        0,
+        MAX_SIGNALS
+      )
+      .catch(() => []),
+  ]);
+  return new Set([
+    ...signals,
+    ...Array.from(blocked, (did) => `author:${did}`),
+  ]);
 }
 
 export async function writeExternalFeedback(

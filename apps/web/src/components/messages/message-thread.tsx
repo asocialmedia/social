@@ -1,8 +1,8 @@
 "use client";
 
 import type { ConversationType } from "@asm/db/messages/dens";
-import { BubbleEntranceRegistry } from "@asm/messages";
-import type { IncognitoSession } from "@asm/messages";
+import type { SafetyTarget, IncognitoSession } from "@asm/messages";
+import { nearbyMessageText, BubbleEntranceRegistry } from "@asm/messages";
 import { Button } from "@asm/ui/shadui/button";
 import {
   Dialog,
@@ -78,6 +78,7 @@ import {
   shouldShowSenderName,
 } from "@/components/messages/message-sender-name";
 import { MessageThreadSkeleton } from "@/components/messages/messages-skeleton";
+import { SafetyDialog } from "@/components/safety-dialog";
 import { toast } from "@/lib/gooey-toast";
 import {
   ACCESS_ENDED_DISMISS_LABEL,
@@ -824,6 +825,7 @@ function NormalMessageThread({
 
   // Desktop options pane: the message it targets plus that message's bubble rect
   // in viewport coordinates. `preferEnd` puts own messages' pane on the left.
+  const [reportTarget, setReportTarget] = useState<SafetyTarget | null>(null);
   const [optionsTarget, setOptionsTarget] = useState<{
     messageId: string;
     preferEnd: boolean;
@@ -5320,8 +5322,51 @@ function NormalMessageThread({
                   </button>
                 ) : null}
 
+                {reportTarget ? (
+                  <SafetyDialog
+                    target={reportTarget}
+                    close={() => setReportTarget(null)}
+                  />
+                ) : null}
                 {optionsMessage && optionsTarget ? (
                   <MessageOptionsMenu
+                    onReport={
+                      optionsMessage.senderId !== userId &&
+                      !optionsMessage.deletedAt
+                        ? () => {
+                            const evidence =
+                              optionsContent &&
+                              typeof optionsContent === "object" &&
+                              optionsContent.type === "text"
+                                ? optionsContent.content
+                                : undefined;
+                            closeOptions();
+                            setReportTarget({
+                              kind: "message",
+                              id: optionsMessage.id,
+                              authorId: optionsMessage.senderId,
+                              label: `Selected message · ${new Date(
+                                optionsMessage.createdAt
+                              ).toLocaleString()}`,
+                              nearby: evidence
+                                ? nearbyMessageText(
+                                    renderedMessages,
+                                    optionsMessage.id,
+                                    (id) => {
+                                      const value = messageDecryptor.get(id);
+                                      return value &&
+                                        typeof value === "object" &&
+                                        value.type === "text"
+                                        ? value.content
+                                        : undefined;
+                                    }
+                                  )
+                                : undefined,
+                              evidence,
+                            });
+                          }
+                        : undefined
+                    }
                     anchorRect={optionsTarget.rect}
                     canDeleteForEveryone={
                       !deletedPeer &&

@@ -1,4 +1,5 @@
 import {
+  hiddenExternalTargets,
   promotionPolicy,
   externalPostStates,
   networkContentTopics,
@@ -379,6 +380,9 @@ export function GET(request: Request) {
         ].map((post) => [post.id, post])
       ).values(),
     ];
+    const hidden = await hiddenExternalTargets(
+      candidates.map((post) => post.id)
+    );
     const stopFeatures = timing.start("inference");
     const metadata = new Map(
       candidates.map((post) => [
@@ -394,7 +398,7 @@ export function GET(request: Request) {
     const stopFiltering = timing.start("filtering");
     const now = Date.now();
     const eligibleCandidates = filterExternalRecommendations(
-      candidates,
+      candidates.filter((post) => !hidden.has(post.id)),
       excluded
     ).filter(
       (post) =>

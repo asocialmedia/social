@@ -1,6 +1,7 @@
 import { createCommentSchema } from "@asm/auth/validation";
 import {
   and,
+  hasSafetyRestriction,
   lockActiveAccount,
   applyFlatAward,
   applyWeightedAward,
@@ -22,6 +23,8 @@ import type { CommentData } from "@asm/db";
 import { CLAIMABLE_STATUSES } from "@asm/media";
 import { revalidateTag } from "next/cache";
 
+import { requireOpenReplies } from "@/lib/moderation/post-enforcement";
+import { areBlocked } from "@/lib/moderation/relationships";
 import {
   flushNotificationEvents,
   newNotificationEvents,
@@ -63,6 +66,9 @@ export async function createComment(
     throw new Error("Post not found");
   }
 
+  if (await hasSafetyRestriction(params.userId, ["restrictComments"])) {
+    throw new Error("Comments are temporarily restricted. See Account status.");
+  }
   let parent: {
     id: string;
     postId: string;
@@ -80,7 +86,10 @@ export async function createComment(
       .where({ id: parentId })
       .first();
 
-    if (!parent) {
+    if (
+      !parent ||
+      (parent.userId && (await areBlocked(params.userId, parent.userId)))
+    ) {
       throw new Error("Parent comment not found");
     }
 
@@ -125,6 +134,18 @@ export async function createComment(
   const comment = await prisma.transaction(async (tx) => {
     if (!(await lockActiveAccount(tx, params.userId))) {
       throw new Error("Account unavailable");
+    }
+    const source = await requireOpenReplies(tx, params.postId);
+    if (
+      source.communityId &&
+      (await hasSafetyRestriction(
+        params.userId,
+        ["restrictCommunity"],
+        new Date(),
+        tx.orm
+      ))
+    ) {
+      throw new Error("Community participation is temporarily restricted.");
     }
     // Eddies carry images and GIFs only, uploaded by the commenter. A crafted
     // request could attach another user's media, a video, or a stale id, so

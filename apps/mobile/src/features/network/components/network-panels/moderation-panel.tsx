@@ -1,12 +1,18 @@
 // Native port of web's `network-panels/moderation-panel.tsx`: Explicit content
 // and Not interested.
 import { Shield, Sparkles } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { themeText } from "@/components/surface/recipes";
-import { SettingsSwitch } from "@/features/settings/components/settings-ui";
+import {
+  SettingsCard,
+  SettingsButton,
+  SettingsSwitch,
+} from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
+import { explicitPreferenceAction } from "../../lib/explicit-preference";
 import { TopicPicker } from "../topic-picker";
 import type { NetworkPanelProps } from "./panel-props";
 import { PanelSection, SettingsPill, panelStyles } from "./panel-ui";
@@ -20,6 +26,20 @@ export function ModerationPanel({
 }: NetworkPanelProps) {
   const { isDark, theme } = useAppTheme();
   const text = themeText(isDark);
+  const [confirming, setConfirming] = useState(false);
+  const websiteOnly = Platform.OS === "ios" && !preferences.showExplicitContent;
+  function changeExplicit(requested: boolean, confirmed = false) {
+    const action = explicitPreferenceAction(
+      Platform.OS,
+      preferences.showExplicitContent,
+      requested,
+      confirmed
+    );
+    setConfirming(action === "confirm");
+    if (action === "show" || action === "hide") {
+      void save({ ...preferences, showExplicitContent: action === "show" });
+    }
+  }
   const avoided = preferences.avoidedTopics;
 
   return (
@@ -42,19 +62,39 @@ export function ModerationPanel({
                 { color: text.muted },
               ]}
             >
-              Enable only if you’re 18 or older. Off by default, and applies to
-              Home, Explore, Gusts, and every profile.
+              {websiteOnly
+                ? "Hidden. Adults can change this preference on the Asocialmedia website under Settings → Network → Moderation."
+                : "Off by default. Applies to Home, Explore, Gusts and profiles on all your devices."}
             </Text>
           </View>
           <SettingsSwitch
             accessibilityLabel="Show explicit content (18+)"
-            disabled={isSaving}
-            onValueChange={(checked) => {
-              void save({ ...preferences, showExplicitContent: checked });
-            }}
+            disabled={isSaving || websiteOnly || confirming}
+            onValueChange={(checked) => changeExplicit(checked)}
             value={preferences.showExplicitContent}
           />
         </View>
+        {confirming && !websiteOnly && !preferences.showExplicitContent ? (
+          <SettingsCard>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{ color: text.foreground }}
+            >
+              Only show explicit content if you’re 18 or older. This applies
+              across your devices.
+            </Text>
+            <SettingsButton
+              tone="gray"
+              label="Keep hidden"
+              onPress={() => setConfirming(false)}
+            />
+            <SettingsButton
+              disabled={isSaving}
+              label="I’m 18 or older · Show content"
+              onPress={() => changeExplicit(true, true)}
+            />
+          </SettingsCard>
+        ) : null}
       </PanelSection>
 
       <PanelSection

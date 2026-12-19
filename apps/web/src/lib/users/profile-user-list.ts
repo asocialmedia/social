@@ -1,14 +1,19 @@
-import { and, prisma } from "@asm/db";
+import { visibleAccount, and, prisma } from "@asm/db";
 import type {
   ProfileUserListData,
   UserListMutual,
 } from "@asm/ui/lib/user-list";
+
+import { areBlocked } from "@/lib/moderation/relationships";
 
 export async function getProfileUserList(
   profileId: string,
   viewerId: string,
   kind: "followers" | "following"
 ): Promise<ProfileUserListData[]> {
+  if (await areBlocked(profileId, viewerId)) {
+    return [];
+  }
   const [users, viewerFollows, external, viewerExternal] = await Promise.all([
     prisma.orm.public.Users.select(
       "avatarUrl",
@@ -17,6 +22,7 @@ export async function getProfileUserList(
       "id",
       "username"
     )
+      .where(visibleAccount(viewerId))
       .where((user) =>
         kind === "followers"
           ? user.follows.some((follow) => follow.followingId.eq(profileId))

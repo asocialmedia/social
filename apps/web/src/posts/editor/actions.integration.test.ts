@@ -356,6 +356,24 @@ test("rejects missing and moderated parents without writing a response", async (
   expect(await tables.Posts.where({ userId: author }).all()).toEqual([]);
 });
 
+test("a block hides the parent even when it has been moderated", async () => {
+  const parent = await tables.Posts.create({
+    content: "Private moderation state",
+    moderated: true,
+    userId: peer,
+  });
+  const pair = { blockerId: peer, blockedId: author };
+  await tables.Blocks.create(pair);
+  try {
+    await expect(publish({ parentPostId: parent.id })).rejects.toThrow(
+      "no longer exists"
+    );
+    expect(await tables.Posts.where({ userId: author }).all()).toEqual([]);
+  } finally {
+    await tables.Blocks.where(pair).deleteAndCount();
+  }
+});
+
 test("rejects unavailable or mixed external parents without retaining a snapshot", async () => {
   await expect(
     publish({

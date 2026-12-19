@@ -1,4 +1,5 @@
 import {
+  hiddenExternalTargets,
   promotionPolicy,
   externalPostStates,
   filterExternalMediaSafety,
@@ -39,8 +40,10 @@ export function GET(request: Request) {
       includeExplicit: network.preferences.showExplicitContent,
     });
     const policy = await promotionPolicy(visible, session.user.id);
+    const hidden = await hiddenExternalTargets(visible.map((post) => post.id));
     const items = visible.filter(
       (post) =>
+        !hidden.has(post.id) &&
         !policy.suppressed.has(post.id) &&
         !isFeedPromotion(post) &&
         !excluded.has(`post:${post.id}`) &&

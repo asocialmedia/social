@@ -12,6 +12,8 @@ import type {
 
 import type { Contract } from "../generated/prisma/contract";
 import {
+  visibleAccount,
+  visibleAuthor,
   communityContentVisibilityWhere,
   communityVisibilityWhere,
 } from "./communities/visibility";
@@ -65,7 +67,8 @@ export function mapUserData(user: UserQueryData): UserData {
 }
 
 export function getPublicUserQuery(orm: PrismaOrm, loggedInUserId: string) {
-  return projectPublicUserQuery(orm.public.Users, loggedInUserId);
+  const query = projectPublicUserQuery(orm.public.Users, loggedInUserId);
+  return loggedInUserId ? query.where(visibleAccount(loggedInUserId)) : query;
 }
 
 function projectPublicUserQuery(
@@ -414,7 +417,8 @@ export function getPostDataQuery(
   orm: PrismaOrm,
   loggedInUserId: string
 ): PostDataQuery {
-  return buildPostDataQuery(orm, loggedInUserId);
+  const query = buildPostDataQuery(orm, loggedInUserId);
+  return loggedInUserId ? query.where(visibleAuthor(loggedInUserId)) : query;
 }
 
 export interface PostParentData {
@@ -640,9 +644,24 @@ export interface PostsPage {
 }
 
 export function getCommentDataQuery(orm: PrismaOrm, loggedInUserId: string) {
-  return orm.public.Comments.include("commentVotes", (commentVotes) =>
+  const query = orm.public.Comments.include("commentVotes", (commentVotes) =>
     commentVotes.where({ userId: loggedInUserId }).select("userId", "value")
   ).include("user", (user) => projectPublicUserQuery(user, loggedInUserId));
+  return loggedInUserId
+    ? query
+        .where((comment) =>
+          comment.user.none((author) =>
+            author.blocks.some((edge) => edge.blockerId.eq(loggedInUserId))
+          )
+        )
+        .where((comment) =>
+          comment.user.none((author) =>
+            author.blocksBlocks.some((edge) =>
+              edge.blockedId.eq(loggedInUserId)
+            )
+          )
+        )
+    : query;
 }
 
 export type CommentQueryData = ResultType<

@@ -35,6 +35,7 @@ import {
   Pin,
   Reply,
   Send,
+  Smile,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -51,6 +52,7 @@ import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { DropdownIndicator } from "@/components/dropdown-indicator";
 import { SavableSticker } from "@/components/messages/savable-sticker";
 import { StickerPicker } from "@/components/messages/sticker-picker";
 import { communityAccentStyle } from "@/lib/communities/accent";
@@ -1861,11 +1863,14 @@ function CommunityChatTimeline({
             </div>
           ) : null}
           {threadRoot ? (
-            <details className="border-border/50 shrink-0 border-b px-4 py-2 text-xs">
-              <summary className="text-muted-foreground cursor-pointer">
-                Thread started by {displayName(threadRoot.sender)}
+            <details className="group/disclosure border-border/50 shrink-0 border-b px-4 text-xs">
+              <summary className="text-muted-foreground focus-visible:outline-ring flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 wrap-anywhere">
+                  Thread started by {displayName(threadRoot.sender)}
+                </span>
+                <DropdownIndicator />
               </summary>
-              <p className="text-foreground/80 mt-2 max-h-24 overflow-y-auto whitespace-pre-wrap">
+              <p className="text-foreground/80 mb-2 max-h-24 overflow-y-auto whitespace-pre-wrap">
                 {threadRoot.payload?.type === "text"
                   ? threadRoot.payload.content
                   : "The original message was deleted. Replies remain in this thread."}
@@ -2032,7 +2037,7 @@ function CommunityChatTimeline({
             <>
               <div
                 aria-live="polite"
-                className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 py-2 [overflow-anchor:none] sm:px-5 sm:py-4"
+                className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pt-6 pb-3 [overflow-anchor:none] sm:px-5"
                 onScroll={onTranscriptScroll}
                 ref={transcriptRef}
                 role="log"
@@ -2065,7 +2070,7 @@ function CommunityChatTimeline({
                     </p>
                   </div>
                 ) : (
-                  <div className="mt-auto space-y-1 pb-2">
+                  <div className="mt-auto space-y-1">
                     {sortedMessages.map((message, index) => {
                       const previous = sortedMessages[index - 1];
                       const linkedThread = threads.find(
@@ -2093,10 +2098,31 @@ function CommunityChatTimeline({
                           ) : null}
                           <article
                             data-chat-message-id={message.id}
-                            className={`group hover:bg-muted/35 relative flex gap-3 rounded-xl px-2 py-1.5 transition-colors ${isGrouped ? "pt-0.5" : "mt-2"}`}
+                            className={`group/message @container relative isolate flex min-h-[60px] gap-2 rounded-2xl px-[9px] py-2 focus-within:z-10 hover:z-10 has-[[data-state=open]]:z-10 ${isGrouped ? "" : "mt-2"}`}
                           >
+                            <span
+                              aria-hidden
+                              className="surface-3d pointer-events-none absolute inset-0 -z-10 rounded-2xl! opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 group-has-[[data-state=open]]/message:opacity-100 motion-safe:transition-opacity"
+                            />
                             {!message.deletedAt ? (
                               <CommunityChatMessageActions
+                                onBlocked={() => {
+                                  setMessages([]);
+                                  setReplyTarget(null);
+                                  setPendingDraft(null);
+                                  setPinnedMessages([]);
+                                  setThreads([]);
+                                  setPublicThreadSource(null);
+                                  void openWindow().catch(() =>
+                                    setLoadError(
+                                      "Unable to refresh the conversation."
+                                    )
+                                  );
+                                  void refreshThreads().catch(() =>
+                                    setThreadsError(true)
+                                  );
+                                }}
+                                target={user ? message : undefined}
                                 canManage={canManage}
                                 canSend={canSend}
                                 isOwn={user?.id === message.senderId}
@@ -2129,7 +2155,7 @@ function CommunityChatTimeline({
                                 pinned={message.pinned ?? false}
                               />
                             ) : null}
-                            <div className="w-9 shrink-0">
+                            <div className="flex w-11 shrink-0 justify-center pt-1">
                               {!isGrouped ? (
                                 <Avatar className="ring-border/60 size-9 ring-1">
                                   <AvatarImage
@@ -2144,11 +2170,9 @@ function CommunityChatTimeline({
                                 </Avatar>
                               ) : null}
                             </div>
-                            <div
-                              className={`min-w-0 flex-1 ${isGrouped ? "pr-9" : ""}`}
-                            >
+                            <div className="min-w-0 flex-1 pr-[52px] @min-[28rem]:pointer-fine:pr-0">
                               {!isGrouped ? (
-                                <div className="mb-1 flex min-h-6 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 pr-9">
+                                <div className="mb-0.5 flex min-h-5 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 @min-[28rem]:pointer-fine:pr-44">
                                   <span className="text-foreground text-[13px] font-bold">
                                     {displayName(message.sender)}
                                   </span>
@@ -2178,7 +2202,7 @@ function CommunityChatTimeline({
                                 </div>
                               ) : (
                                 <time
-                                  className="text-muted-foreground invisible text-[10px] group-hover:visible"
+                                  className="text-muted-foreground invisible block min-h-5 text-[10px] group-focus-within/message:visible group-hover/message:visible"
                                   dateTime={message.createdAt}
                                 >
                                   {formatTime(message.createdAt)}
@@ -2319,7 +2343,7 @@ function CommunityChatTimeline({
                               ) : null}
                               {!threadId && linkedThread ? (
                                 <Link
-                                  className="hover:bg-muted/60 mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-[var(--community-accent-resolved)]"
+                                  className="chip-3d mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-[var(--community-accent-resolved)]"
                                   href={`/a/${slug}/chat/${channelId}/threads/${linkedThread.room.id}`}
                                   prefetch={false}
                                   onNavigate={(event) => {
@@ -2359,7 +2383,7 @@ function CommunityChatTimeline({
               {callToChat}
               {canSend ? (
                 <form
-                  className="surface-3d mx-3 mt-1 mb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0 rounded-3xl! px-2 py-1.5 sm:mx-5"
+                  className="surface-3d mx-3 mb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0 rounded-3xl! p-2 sm:mx-5"
                   onSubmit={(event) => {
                     event.preventDefault();
                     void send();
@@ -2410,19 +2434,19 @@ function CommunityChatTimeline({
                     </div>
                   ) : null}
                   <div className="flex items-end gap-2">
-                    <Button
+                    <button
+                      className="icon-btn-3d focus-visible:ring-ring aria-expanded:text-primary inline-grid size-11 shrink-0 place-items-center rounded-full focus-visible:ring-2"
                       aria-label="Open stickers"
                       aria-expanded={stickerPickerOpen}
                       type="button"
-                      variant="ghost"
                       onClick={() => setStickerPickerOpen((value) => !value)}
                     >
-                      ☺
-                    </Button>
+                      <Smile aria-hidden className="size-5" />
+                    </button>
                     <Textarea
                       rows={1}
                       aria-label={`Message ${channelName}`}
-                      className="max-h-36 min-h-11 resize-none border-0 bg-transparent px-3 py-2.5 text-base shadow-none focus-visible:ring-0"
+                      className="max-h-36 min-h-11 resize-none border-0 bg-transparent! px-0 py-2.5 text-base leading-6 shadow-none! focus-visible:ring-0"
                       maxLength={4000}
                       disabled={sending}
                       ref={composerRef}
@@ -2453,7 +2477,7 @@ function CommunityChatTimeline({
                     </span>
                     <Button
                       aria-label="Send message"
-                      className="size-11 shrink-0 rounded-full p-0"
+                      className="grid! size-11! shrink-0 place-items-center rounded-full! p-0!"
                       disabled={!content.trim() || sending}
                       size="sm"
                       type="submit"
@@ -2462,7 +2486,7 @@ function CommunityChatTimeline({
                       <span className="sr-only">
                         {sending ? "Sending…" : "Send"}
                       </span>
-                      <Send className="size-4" />
+                      <Send aria-hidden className="size-5!" />
                     </Button>
                   </div>
                   {sendError ? (

@@ -21,6 +21,8 @@
 import { canFollowPostAuthor } from "@asm/protocols/discovery";
 import {
   Captions,
+  Flag,
+  Ban,
   EyeOff,
   Pencil,
   Repeat2,
@@ -95,6 +97,9 @@ export const ACTION_ICONS: Record<
   delete: Trash2,
   "edit-tags": Pencil,
   follow: UserPlus,
+  report: Flag,
+  account: Flag,
+  block: Ban,
   hide: EyeOff,
   moderate: ShieldCheck,
   "share-to-feed": Repeat2,

@@ -331,3 +331,26 @@ test("retryable transport failures leave the same unread count after retried del
   expect(delivered).toHaveLength(2);
   expect(await unreadNotificationCache.get(owner)).toBe(1);
 });
+
+test("queued notifications respect either block direction before counting or dispatching", async () => {
+  const notification = await prisma.orm.public.Notifications.create({
+    _type: "FOLLOW",
+    issuerId: moderator,
+    recipientId: owner,
+  });
+  const job = { recipientId: owner, notificationId: notification.id };
+  await unreadNotificationCache.reset(owner);
+  const attempt = async (blockerId: string, blockedId: string) => {
+    const pair = { blockerId, blockedId };
+    await prisma.orm.public.Blocks.create(pair);
+    try {
+      await processNotificationCreated(job);
+      expect(delivered).toHaveLength(0);
+      expect(await unreadNotificationCache.get(owner)).toBeNull();
+    } finally {
+      await prisma.orm.public.Blocks.where(pair).deleteAndCount();
+    }
+  };
+  await attempt(owner, moderator);
+  await attempt(moderator, owner);
+});

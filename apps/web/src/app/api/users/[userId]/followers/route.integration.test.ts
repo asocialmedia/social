@@ -195,3 +195,85 @@ test.each([4, 0])(
     }
   }
 );
+
+test("a racing block severs follows, prevents refollow in both directions and never restores follows", async () => {
+  const { POST: block } = await import("../../../../api/messages/blocks/route");
+  const { GET: outgoingBlock, DELETE: unblock } =
+    await import("../../../../api/messages/blocks/[userId]/route");
+  const sendBlock = () =>
+    block(
+      new Request("http://localhost/api/messages/blocks", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: target }),
+      })
+    );
+  await tables.Follows.create({
+    followerId: target,
+    followingId: fixtureViewer,
+  });
+  const [first, second] = await Promise.all([
+    sendBlock(),
+    sendBlock(),
+    follow(),
+  ]);
+  expect([first.status, second.status]).toEqual([201, 201]);
+  const state = await outgoingBlock(
+    new Request("http://localhost"),
+    context(target)
+  );
+  expect(await state.json()).toEqual({ blocked: true });
+  const denied = await follow();
+  expect(denied.status).toBe(404);
+  viewer = target;
+  const reverseState = await outgoingBlock(
+    new Request("http://localhost"),
+    context(fixtureViewer)
+  );
+  expect(await reverseState.json()).toEqual({ blocked: false });
+  const reverse = await follow(fixtureViewer);
+  expect(reverse.status).toBe(404);
+  viewer = fixtureViewer;
+  await unblock(new Request("http://localhost"), context(target));
+  expect(
+    await tables.Follows.where((row) =>
+      row.followerId.in([target, fixtureViewer])
+    ).all()
+  ).toEqual([]);
+  const allowed = await follow();
+  expect(allowed.status).toBe(200);
+});
+
+test("blocked authors and direct quotes stay hidden after applying id filters", async () => {
+  const { getUserDataQuery, getPostDataQuery, findVisiblePost } =
+    await import("@asm/db");
+  const post = await tables.Posts.select("id").create({
+    userId: target,
+    content: "fixture",
+  });
+  const quote = await tables.Posts.select("id").create({
+    userId: fixtureViewer,
+    content: "reply",
+    parentPostId: post.id,
+  });
+  expect(await findVisiblePost(post.id, fixtureViewer)).toBeTruthy();
+  await tables.Blocks.create({ blockerId: target, blockedId: fixtureViewer });
+  expect(
+    await getUserDataQuery(prisma.orm, fixtureViewer)
+      .where({ id: target })
+      .first()
+  ).toBeNull();
+  expect(
+    await getUserDataQuery(prisma.orm, target)
+      .where({ id: fixtureViewer })
+      .first()
+  ).toBeNull();
+  expect(
+    await getPostDataQuery(prisma.orm, fixtureViewer)
+      .where({ id: post.id })
+      .first()
+  ).toBeNull();
+  expect(await findVisiblePost(quote.id, fixtureViewer)).toBeNull();
+  expect(await findVisiblePost(post.id, fixtureViewer)).toBeNull();
+  expect(await findVisiblePost(post.id, "")).toBeTruthy();
+});

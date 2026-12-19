@@ -26,6 +26,7 @@ import {
 import { SlidersHorizontal, X } from "lucide-react";
 import { useId, useState } from "react";
 
+import { MenuSelect } from "@/components/dropdown-indicator";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 export default function CommunityPostFilters({
@@ -124,8 +125,8 @@ export default function CommunityPostFilters({
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-2">
           <Label htmlFor={`${id}-range`}>Posted</Label>
-          <select
-            className="premium-input min-h-11 w-full px-3 text-base"
+          <MenuSelect
+            className="text-base"
             id={`${id}-range`}
             value={draft.range}
             onChange={(event) =>
@@ -142,12 +143,12 @@ export default function CommunityPostFilters({
                 {item.label}
               </option>
             ))}
-          </select>
+          </MenuSelect>
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${id}-rating`}>Content rating</Label>
-          <select
-            className="premium-input min-h-11 w-full px-3 text-base"
+          <MenuSelect
+            className="text-base"
             id={`${id}-rating`}
             value={draft.rating}
             onChange={(event) =>
@@ -164,7 +165,7 @@ export default function CommunityPostFilters({
                 {item.label}
               </option>
             ))}
-          </select>
+          </MenuSelect>
         </div>
       </div>
       <div className="space-y-2">

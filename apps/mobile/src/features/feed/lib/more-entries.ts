@@ -19,6 +19,9 @@ export type MoreAction =
   | { type: "follow" }
   | { type: "delete" }
   | { type: "edit-tags" }
+  | { type: "report" }
+  | { type: "block" }
+  | { type: "account" }
   | { type: "hide" }
   | { type: "moderate" }
   | { type: "share-to-feed" }
@@ -55,6 +58,21 @@ export function buildMoreEntries(options: {
     });
   }
   if (viewerId && !isOwner) {
+    if (post.external) {
+      entries.push(
+        {
+          action: { type: "report" },
+          label: "Report to Asocialmedia",
+        },
+        { action: { type: "block" }, label: "Block author on Asocialmedia" }
+      );
+    } else {
+      entries.push(
+        { action: { type: "report" }, label: "Report content" },
+        { action: { type: "account" }, label: "Report account" },
+        { action: { type: "block" }, label: "Block account" }
+      );
+    }
     entries.push({
       action: { type: "hide" },
       label: "Not interested",

@@ -287,6 +287,13 @@ test("expiration sweeps delete only expired tokens and aliases", async () => {
 test("notification jobs deduplicate redelivery in Redis and decrement unread counts", async () => {
   const recipientId = await account();
   const notificationId = crypto.randomUUID();
+  const issuerId = await account();
+  await prisma.orm.public.Notifications.create({
+    id: notificationId,
+    issuerId,
+    recipientId,
+    _type: "FOLLOW",
+  });
   redisKeys.add(`unread:notif:${recipientId}`);
   redisKeys.add(`unread:notif:event:${notificationId}`);
   await processNotificationCreated({ notificationId, recipientId });

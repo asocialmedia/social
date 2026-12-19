@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import externalInteractionsSql from "../../sql/protocols/external-interactions.sql" with { type: "text" };
 import { getPostDataQuery, mapPostData } from "../client";
+import { visibleAccount } from "../communities/visibility";
 import { fromPrismaDateTime, toPrismaDateTime } from "../dates";
 import { rawExecute } from "../messages/infrastructure/raw-sql";
 import { readSqlBundle } from "../messages/infrastructure/sql-template";
@@ -351,7 +352,8 @@ export async function mutateExternalPost(input: {
 
 export async function externalComments(
   uri: string,
-  after?: { createdAt: string; id: string }
+  after?: { createdAt: string; id: string },
+  viewer?: string
 ) {
   let query = prisma.orm.public.ExternalComments.where({
     externalPostId: externalPostId(uri),
@@ -365,6 +367,9 @@ export async function externalComments(
       (comment) => comment.id.asc(),
     ])
     .limit(31);
+  if (viewer) {
+    query = query.where((comment) => comment.user.some(visibleAccount(viewer)));
+  }
   if (after) {
     query = query.cursor({
       createdAt: toPrismaDateTime(new Date(after.createdAt)),

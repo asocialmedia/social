@@ -144,6 +144,16 @@ test("comments are idempotent and another account cannot delete them", async () 
   );
   const comments = await externalComments(original.id);
   expect(comments.items).toHaveLength(1);
+  const block = { blockerId: userId, blockedId: otherId };
+  await prisma.orm.public.Blocks.create(block);
+  try {
+    const filtered = await externalComments(original.id, undefined, otherId);
+    expect(filtered.items).toHaveLength(0);
+  } finally {
+    await prisma.orm.public.Blocks.where(block).deleteAndCount();
+  }
+  const restored = await externalComments(original.id, undefined, otherId);
+  expect(restored.items).toHaveLength(1);
   const [comment] = comments.items;
   expect(comment?.content).toBe("Local discussion");
   if (!comment) {

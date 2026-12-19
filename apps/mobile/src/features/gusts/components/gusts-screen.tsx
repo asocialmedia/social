@@ -17,6 +17,8 @@ import { StatusBar } from "expo-status-bar";
 import {
   Captions,
   ChevronLeft,
+  Flag,
+  Ban,
   EyeOff,
   Speech,
   Subtitles,
@@ -64,6 +66,7 @@ import { networkRequest } from "@/features/network/lib/network-api";
 import { trackNetworkObservation } from "@/features/network/lib/network-learning";
 import { externalShareUrl } from "@/features/network/lib/network-paths";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { haptic } from "@/lib/interaction/haptics";
 import type { ViewToken } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
@@ -179,6 +182,19 @@ function gustMoreEntries(options: {
     );
   }
   if (viewerId && viewerId !== post.user?.id) {
+    if (post.external) {
+      entries.push({
+        action: { type: "report" },
+        icon: Flag,
+        label: "Report to Asocialmedia",
+      });
+    } else {
+      entries.push(
+        { action: { type: "report" }, icon: Flag, label: "Report content" },
+        { action: { type: "account" }, icon: Flag, label: "Report account" },
+        { action: { type: "block" }, icon: Ban, label: "Block account" }
+      );
+    }
     entries.push({
       action: { type: "hide" },
       icon: EyeOff,
@@ -289,6 +305,10 @@ export function GustsScreen() {
   const [eddiesPost, setEddiesPost] = useState<FeedPost | null>(null);
   const eddiesPostId = eddiesPost?.id ?? null;
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
+  const [safety, setSafety] = useState<{
+    post: FeedPost;
+    action: string;
+  } | null>(null);
   const [moreTarget, setMoreTarget] = useState<{
     anchor: MenuAnchor;
     post: FeedPost;
@@ -591,6 +611,14 @@ export function GustsScreen() {
   const handleMoreAction = (action: MoreAction) => {
     const post = moreTarget?.post;
     if (!post) {
+      return;
+    }
+    if (
+      action.type === "report" ||
+      action.type === "account" ||
+      action.type === "block"
+    ) {
+      setSafety({ post, action: action.type });
       return;
     }
     if (action.type === "toggle-captions") {
@@ -1053,6 +1081,40 @@ export function GustsScreen() {
         }
         title="Share Gust"
       />
+      {safety ? (
+        <SafetyDialog
+          block={safety.action === "block"}
+          close={() => setSafety(null)}
+          target={
+            safety.action === "report"
+              ? {
+                  kind: safety.post.community ? "communityPost" : "post",
+                  id: safety.post.id,
+                  account: safety.post.user ?? undefined,
+                  authorId:
+                    safety.post.external?.author.id ?? safety.post.userId,
+                  label: `@${
+                    safety.post.user?.username ?? "account"
+                  } · ${(safety.post.content ?? "").slice(0, 100)}`,
+                  ...(safety.post.external
+                    ? {
+                        kind: "external",
+                        id: safety.post.external.id,
+                        label: safety.post.external.url,
+                      }
+                    : {}),
+                }
+              : {
+                  kind: "account",
+                  id: safety.post.userId,
+                  account: safety.post.user ?? undefined,
+                  authorId:
+                    safety.post.external?.author.id ?? safety.post.userId,
+                  label: `@${safety.post.user?.username ?? "account"}`,
+                }
+          }
+        />
+      ) : null}
       <MoreMenu
         anchor={moreTarget?.anchor ?? null}
         entries={moreEntries}

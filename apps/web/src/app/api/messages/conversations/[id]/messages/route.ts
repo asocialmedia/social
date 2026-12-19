@@ -1,4 +1,5 @@
 import {
+  hasSafetyRestriction,
   and,
   ChatLifecycleError,
   guardNormalChatSend,
@@ -43,6 +44,7 @@ import {
   parseJsonBody,
 } from "@/lib/messages/server";
 import type { MessageData, MessagePage } from "@/lib/messages/types";
+import { lockRelationship } from "@/lib/moderation/relationships";
 import {
   flushNotificationEvents,
   newNotificationEvents,
@@ -689,6 +691,12 @@ export async function POST(
   // block could silence a whole room depending on row order. The den does not get
   // that block enforced by anyone, including its own members - the answer here is
   // no because the rule does not apply, not because nobody was found.
+  if (await hasSafetyRestriction(user.id, ["restrictMessaging"])) {
+    return Response.json(
+      { error: "Messaging is temporarily restricted. See Account status." },
+      { status: 403 }
+    );
+  }
   const blockedPeer = blockedSendPeer(conversation, user.id);
   if (blockedPeer && (await areBlocked(user.id, blockedPeer))) {
     return Response.json(
@@ -748,6 +756,12 @@ export async function POST(
       // Reset at the top so a retried attempt starts clean rather than
       // enqueueing the same recipient twice.
       resetNotificationEvents(notificationEvents);
+      if (blockedPeer) {
+        await lockRelationship(tx, user.id, blockedPeer);
+        if (await areBlocked(user.id, blockedPeer, tx)) {
+          throw new ChatLifecycleError("CHAT_NOT_FOUND", 403);
+        }
+      }
       const lifetime = await guardNormalChatSend(
         id,
         user.id,

@@ -123,7 +123,10 @@ export function fetchCommunityChatMessage(
 export function sendCommunityChatMessage(
   slug: string,
   roomId: string,
-  input: { clientId: string; content: string; replyToId?: string },
+  input: { clientId: string; replyToId?: string } & (
+    | { content: string; stickerId?: never }
+    | { stickerId: string; content?: never }
+  ),
   options: ApiCallOptions
 ): Promise<{ message: CommunityChatMessage }> {
   return requestJson(

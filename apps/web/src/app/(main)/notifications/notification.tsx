@@ -219,12 +219,19 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
     icon: AtSign,
   },
   MODERATION: {
-    action: (notification) =>
-      notification.post?.isGust
+    action: (notification) => {
+      if (!notification.postId && !notification.post) {
+        return "has an update for you in Safety center";
+      }
+      return notification.post?.isGust
         ? `flagged your gust${communitySuffix(notification)}`
-        : `flagged your post${communitySuffix(notification)}`,
+        : `flagged your post${communitySuffix(notification)}`;
+    },
     badgeClass: "bg-gradient-to-b from-amber-400 to-orange-500",
-    href: getNotificationPostHref,
+    href: (notification) =>
+      notification.postId || notification.post
+        ? getNotificationPostHref(notification)
+        : "/settings?tab=privacy",
     icon: ShieldAlert,
   },
   // Platform-persona notice: the pipeline finished publishing the upload.

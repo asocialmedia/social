@@ -85,6 +85,9 @@ export function nativeNotificationAction(
         },
       };
     }
+    case "safety": {
+      return { path: "/settings?tab=privacy" };
+    }
     case "none": {
       // The membership that ended, or a row whose subject is gone. There is
       // nothing to open by construction, so the receipt is the whole message.

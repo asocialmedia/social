@@ -14,7 +14,7 @@ import {
   MessageCircle,
   Pencil,
 } from "lucide-react-native";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { useSessionContext } from "@/features/auth/state/session";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { BioContent } from "@/features/home/components/bio-content";
 import {
@@ -37,6 +38,8 @@ import {
   safeSocialUrl,
 } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -193,6 +196,9 @@ export function ProfileHeader({
   profile: ProfileHeaderProfile;
 }) {
   const { theme, isDark } = useAppTheme();
+  const [blockedProfile, setBlockedProfile] = useState<string | null>(null);
+  const [safety, setSafety] = useState<string | null>(null);
+  const { user: viewer } = useSessionContext();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const apiBase = getApiBaseUrl();
@@ -425,6 +431,43 @@ export function ProfileHeader({
           {external ? null : actions}
         </View>
         {external && !layout.besideAvatar ? actions : null}
+        {viewer && !isOwnProfile ? (
+          <View style={styles.safetyActions}>
+            <SettingsButton
+              size="sm"
+              tone="gray"
+              label="Report"
+              onPress={() => setSafety("report")}
+            />
+
+            <SettingsButton
+              size="sm"
+              tone="danger"
+              label={
+                blockedProfile === (external?.id ?? profile.id)
+                  ? "Unblock"
+                  : "Block"
+              }
+              onPress={() => setSafety("block")}
+            />
+
+            {safety ? (
+              <SafetyDialog
+                block={safety === "block"}
+                close={() => setSafety(null)}
+                target={{
+                  onProfileBlockChange: (id, active) =>
+                    setBlockedProfile(active ? id : null),
+                  kind: external ? "did" : "account",
+                  id: external?.id ?? profile.id,
+                  label: `@${profile.username}`,
+                  account: profile,
+                  authorId: external?.id ?? profile.id,
+                }}
+              />
+            ) : null}
+          </View>
+        ) : null}
         <ProfileCommunityRoles roles={profile.communityMemberships} />
         {profile.bio ? (
           <View style={styles.bio}>
@@ -575,6 +618,12 @@ function InlineStat({
 }
 
 const styles = StyleSheet.create({
+  safetyActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 8,
+  },
   actions: {
     alignItems: "flex-end",
     flexDirection: "column",

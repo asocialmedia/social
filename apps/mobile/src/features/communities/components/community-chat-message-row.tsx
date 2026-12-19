@@ -12,6 +12,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { SavableSticker } from "@/features/messages/components/savable-sticker";
+import {
+  surface3d,
+  iconButton3d,
+} from "@/features/messages/lib/message-recipes";
+import { useAppTheme } from "@/theme";
 
 import type { CommunityDetail } from "../lib/communities-api";
 
@@ -52,6 +57,9 @@ function CommunityChatMessageRow({
   onReact: (message: CommunityChatMessage, emoji: string) => void;
   showThreadLink: boolean;
 }) {
+  const { isDark } = useAppTheme();
+  const surface = surface3d(isDark);
+  const icon = iconButton3d(isDark);
   let body: ReactNode = null;
   if (message.payload?.type === "text") {
     body = (
@@ -91,19 +99,27 @@ function CommunityChatMessageRow({
           onOpenActions(message);
         }
       }}
-      style={[styles.messageRow, grouped && styles.groupedMessage]}
+      style={({ pressed }) => [
+        styles.messageRow,
+        pressed &&
+          !message.deletedAt && {
+            backgroundColor: surface.background,
+            borderColor: surface.border,
+            boxShadow: surface.shadows,
+          },
+      ]}
     >
       <View style={styles.messageAvatarSlot}>
         {grouped ? null : (
           <UserAvatar
-            size={34}
+            size={36}
             radius={15}
             url={message.sender.avatarUrl}
             username={message.sender.username}
           />
         )}
       </View>
-      <View style={[styles.messageBody, grouped && { paddingRight: 36 }]}>
+      <View style={styles.messageBody}>
         {grouped ? null : (
           <View style={styles.messageMeta}>
             <Text
@@ -191,16 +207,19 @@ function CommunityChatMessageRow({
           <Pressable
             accessibilityLabel="Message actions"
             accessibilityRole="button"
-            hitSlop={6}
+            hitSlop={4}
             onPress={() => onOpenActions(message)}
             style={{
               alignItems: "center",
               justifyContent: "center",
+              backgroundColor: icon.background,
+              boxShadow: icon.shadows,
+              borderRadius: 18,
               minHeight: 36,
               minWidth: 36,
               position: "absolute",
-              right: 0,
-              top: 0,
+              right: 4,
+              top: 4,
             }}
           >
             <MoreHorizontal color={dividerText} size={18} />
@@ -214,21 +233,31 @@ function CommunityChatMessageRow({
 const styles = StyleSheet.create({
   channelTopic: { fontFamily: "SofiaProReg", fontSize: 12, marginTop: 3 },
   deletedText: { fontFamily: "SofiaProReg", fontSize: 13, fontStyle: "italic" },
-  groupedMessage: { paddingTop: 2 },
-  messageAvatarSlot: { alignItems: "center", paddingTop: 2, width: 36 },
-  messageBody: { flex: 1, gap: 3, minWidth: 0 },
+  messageAvatarSlot: { alignItems: "center", paddingTop: 4, width: 44 },
+  messageBody: {
+    paddingRight: 52,
+    flex: 1,
+    gap: 2,
+    minHeight: 44,
+    justifyContent: "center",
+    minWidth: 0,
+  },
   messageMeta: {
     alignItems: "baseline",
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 7,
-    paddingRight: 36,
+    columnGap: 6,
+    rowGap: 2,
+    minHeight: 20,
   },
   messageRow: {
+    borderWidth: 1,
+    borderColor: "transparent",
+    borderRadius: 16,
+    minHeight: 62,
+    padding: 8,
     flexDirection: "row",
-    gap: 9,
-    paddingBottom: 7,
-    paddingTop: 9,
+    gap: 8,
   },
   messageText: { fontFamily: "SofiaProReg", fontSize: 15, lineHeight: 22 },
   retryAction: { fontFamily: "SofiaProBold", fontSize: 12 },

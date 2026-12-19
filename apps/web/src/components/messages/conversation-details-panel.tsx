@@ -37,6 +37,7 @@ import Spinner3D from "@/components/layouts/feedback/spinner-3d";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import { ConversationDetailsDrawer } from "@/components/messages/conversation-details-drawer";
+import { SafetyDialog } from "@/components/safety-dialog";
 import { toast } from "@/lib/gooey-toast";
 import {
   rejectionCopy,
@@ -180,6 +181,7 @@ export function ConversationDetailsBody({
   const queryClient = useQueryClient();
   // True while a tile is being jumped to, so the tabs can hold the panel rather
   // than let the user act on a list that is about to be replaced underneath them.
+  const [safety, setSafety] = useState<string | null>(null);
   const [openingMedia, setOpeningMedia] = useState(false);
   const [denActionsContainer, setDenActionsContainer] =
     useState<HTMLDivElement | null>(null);
@@ -622,6 +624,19 @@ export function ConversationDetailsBody({
       </div>
 
       <ChatLifecycleTools detail={detail} />
+      {peer && safety ? (
+        <SafetyDialog
+          block={safety === "block"}
+          target={{
+            kind: "account",
+            id: peer.id,
+            account: peer,
+            authorId: peer.id,
+            label: `@${peer.username}`,
+          }}
+          close={() => setSafety(null)}
+        />
+      ) : null}
 
       <ThemeRow onChange={handleThemeChange} selectedKey={prefs.themeKey} />
 
@@ -802,21 +817,34 @@ export function ConversationDetailsBody({
               />
 
               <ChatLifecycleTools detail={detail} />
+              {peer && safety ? (
+                <SafetyDialog
+                  block={safety === "block"}
+                  target={{
+                    kind: "account",
+                    id: peer.id,
+                    account: peer,
+                    authorId: peer.id,
+                    label: `@${peer.username}`,
+                  }}
+                  close={() => setSafety(null)}
+                />
+              ) : null}
 
               {peer ? (
                 <>
                   <ActionRow
                     icon={<Ban className="size-4" />}
                     label="Block"
-                    onClick={() => notifyNotWired("Blocking")}
+                    onClick={() => setSafety("block")}
                     sublabel="Stop messages both ways"
                     tone="destructive"
                   />
                   <ActionRow
                     icon={<Flag className="size-4" />}
                     label="Report"
-                    onClick={() => notifyNotWired("Reporting")}
-                    sublabel="Send this chat to moderation"
+                    onClick={() => setSafety("report")}
+                    sublabel="Report account without sharing messages"
                     tone="destructive"
                   />
                 </>
@@ -1653,16 +1681,4 @@ function mutedSinceLabel(mutedAt: string): string {
     return "Muted";
   }
   return `Muted ${relative} ago`;
-}
-
-// Block and Report are presented but deliberately not wired: no moderation
-// endpoint backs them yet. Rather than pretend the action happened (or silently
-// block someone against the real /api/messages/blocks the user did not ask for),
-// each says plainly that it is not connected.
-function notifyNotWired(action: string) {
-  toast({
-    description: `${action} isn't connected yet. Nothing was sent or changed.`,
-    title: "Not available yet",
-    variant: "destructive",
-  });
 }

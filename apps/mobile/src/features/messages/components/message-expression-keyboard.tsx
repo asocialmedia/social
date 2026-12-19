@@ -104,6 +104,7 @@ function requestStickerPage(
 export function MessageExpressionKeyboard({
   canCreate,
   conversationId,
+  onCommunitySticker,
   disabled,
   incognitoSessionId,
   onEmoji,
@@ -114,16 +115,26 @@ export function MessageExpressionKeyboard({
   stickersEnabled,
 }: {
   canCreate: boolean;
-  conversationId: string;
   disabled: boolean;
   incognitoSessionId?: string;
   onEmoji: (emoji: string) => void;
-  onGifSelect: (gif: KlipyGif) => void;
-  onSendSticker: (payload: MessagePayload) => Promise<void>;
   tab: ExpressionTab;
   onTabChange: (tab: ExpressionTab) => void;
   stickersEnabled: boolean;
-}) {
+} & (
+  | {
+      conversationId: string;
+      onGifSelect: (gif: KlipyGif) => void;
+      onSendSticker: (payload: MessagePayload) => Promise<void>;
+      onCommunitySticker?: never;
+    }
+  | {
+      conversationId?: never;
+      onGifSelect?: never;
+      onSendSticker?: never;
+      onCommunitySticker: (stickerId: string) => Promise<void>;
+    }
+)) {
   const { isDark, theme } = useAppTheme();
   const panel = panel3d(isDark);
   const input = reelsInput(isDark);
@@ -385,6 +396,11 @@ export function MessageExpressionKeyboard({
     const operationId = operationIds.current.get(sticker.id) ?? randomUUID();
     operationIds.current.set(sticker.id, operationId);
     try {
+      if (onCommunitySticker) {
+        await onCommunitySticker(sticker.id);
+        operationIds.current.delete(sticker.id);
+        return;
+      }
       const delivery = await apiJson<StickerDelivery>(
         `/api/messages/conversations/${encodeURIComponent(conversationId)}/sticker-deliveries`,
         {
@@ -423,6 +439,13 @@ export function MessageExpressionKeyboard({
 
   const textColor = isDark ? "#f1f1f1" : "#202020";
   const mutedColor = theme.dividerText;
+  const tabs: ExpressionTab[] = ["emoji"];
+  if (!onCommunitySticker) {
+    tabs.push("gifs");
+  }
+  if (stickersEnabled) {
+    tabs.push("stickers");
+  }
   const visibleTab = !stickersEnabled && tab === "stickers" ? "emoji" : tab;
   let emojiResults: ReactNode;
   if (!catalog) {
@@ -600,10 +623,7 @@ export function MessageExpressionKeyboard({
         accessibilityRole="tablist"
         style={[styles.tabs, { backgroundColor: input.background }]}
       >
-        {(stickersEnabled
-          ? (["emoji", "gifs", "stickers"] as const)
-          : (["emoji", "gifs"] as const)
-        ).map((value) => (
+        {tabs.map((value) => (
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: visibleTab === value }}
@@ -680,7 +700,7 @@ export function MessageExpressionKeyboard({
           {emojiResults}
         </View>
       )}
-      {visibleTab === "gifs" && (
+      {visibleTab === "gifs" && onGifSelect && (
         <GifPicker disabled={disabled} onSelect={onGifSelect} />
       )}
       {visibleTab === "stickers" && stickersEnabled && (

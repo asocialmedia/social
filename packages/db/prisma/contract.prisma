@@ -1,6 +1,7 @@
 // use prisma-8
 namespace public {
   model Communities {
+    safetyCases SafetyCases[]
     id                     String                   @id(map: "communities_pkey") @onCreate(uuid())
     slug                   String
     name                   String
@@ -58,6 +59,17 @@ namespace public {
 
     @@index([nextCheckAt])
     @@map("external_authors")
+  }
+
+  model ExternalBlocks {
+    userId String
+    authorDid String
+    createdAt TimestampTemporal(3) @default(now())
+    user Users @relation(fields: [userId], references: [id], onDelete: Cascade, index: false)
+
+    @@id([userId, authorDid])
+    @@index([userId, createdAt, authorDid])
+    @@map("external_blocks")
   }
 
   model ExternalFollows {
@@ -391,7 +403,73 @@ namespace public {
     @@map("account_deletion_reservations")
   }
 
+  model SafetyAdminEvents {
+    id String @id @onCreate(uuid())
+    actorId String?
+    userId String?
+    action String
+    previous String
+    reason String
+    createdAt TimestampTemporal(3) @default(now())
+    actor Users? @relation(name: "safety_administrator", fields: [actorId], references: [id], onDelete: SetNull)
+    user Users? @relation(name: "safety_admin_subject", fields: [userId], references: [id], onDelete: SetNull, index: false)
+
+    @@index([userId, createdAt, id])
+    @@map("safety_admin_events")
+  }
+
+  model SafetyCases {
+    communityId String?
+    community Communities? @relation(fields: [communityId], references: [id], onDelete: SetNull, index: false)
+    @@index([communityId, status, createdAt, id])
+    id String @id @onCreate(uuid())
+    reporterId String?
+    subjectId String?
+    target String
+    category String
+    detail String
+    explanation String
+    status String @default("pending")
+    version Int @default(0)
+    assignedTo String?
+    decidedBy String?
+    decision String?
+    decidedAt TimestampTemporal(3)?
+    createdAt TimestampTemporal(3) @default(now())
+    reporter Users? @relation(name: "safety_reporter", fields: [reporterId], references: [id], onDelete: SetNull, index: false)
+    subject Users? @relation(name: "safety_subject", fields: [subjectId], references: [id], onDelete: SetNull, index: false)
+    events SafetyEvents[]
+
+    @@unique([reporterId, target, category])
+    @@index([reporterId, createdAt, id])
+    @@index([subjectId, createdAt, id])
+    @@index([status, createdAt, id])
+    @@index([target, createdAt])
+    @@map("safety_cases")
+  }
+
+  model SafetyEvents {
+    id String @id @onCreate(uuid())
+    caseId String
+    version Int
+    actorId String?
+    action String
+    reason String
+    createdAt TimestampTemporal(3) @default(now())
+    report SafetyCases @relation(fields: [caseId], references: [id], onDelete: Cascade, index: false)
+    actor Users? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+    @@unique([caseId, version])
+    @@map("safety_events")
+  }
+
   model Users {
+    safetyAdminActions SafetyAdminEvents[] @relation(name: "safety_administrator")
+    safetyAdminHistory SafetyAdminEvents[] @relation(name: "safety_admin_subject")
+    safetyVersion Int @default(0)
+    safetyReports SafetyCases[] @relation(name: "safety_reporter")
+    safetyDecisions SafetyCases[] @relation(name: "safety_subject")
+    safetyEvents SafetyEvents[]
     id                                String                       @id(map: "users_pkey") @onCreate(uuid())
     aura                              Int                          @default(0)
     username                          String
@@ -442,6 +520,7 @@ namespace public {
     externalEngagements               ExternalEngagements[]
     externalComments                  ExternalComments[]
     externalFollows                   ExternalFollows[]
+    externalBlocks                    ExternalBlocks[]
     commentVotes                      CommentVotes[]
     comments                          Comments[]
     communities                       Communities[]

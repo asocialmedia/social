@@ -1,12 +1,8 @@
-// Native port of web's CommunityChatMessageActions
-// (apps/web/src/components/communities/page/community-chat-message-actions.tsx).
-// Web renders a dropdown anchored to the message row; native renders the same
-// items inside the message-actions DialogPanel (bottom-sheet adaptation):
-// quick reactions, Reply, Start a thread, Copy message link, Pin/Unpin
-// (staff), Edit (own), Delete (own or staff). Same gating props as web.
 import type { CommunityChatMessage } from "@asm/messages";
 import { QUICK_MESSAGE_REACTIONS } from "@asm/messages";
 import {
+  Flag,
+  Ban,
   Link2,
   MessageCircle,
   Pencil,
@@ -14,10 +10,17 @@ import {
   Reply,
   Trash2,
 } from "lucide-react-native";
-import { memo } from "react";
+import { useRef, useState, memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { surface3d } from "@/features/messages/lib/message-recipes";
+// Native port of web's CommunityChatMessageActions
+// (apps/web/src/components/communities/page/community-chat-message-actions.tsx).
+// Web renders a dropdown anchored to the message row; native renders the same
+// items inside the message-actions DialogPanel (bottom-sheet adaptation):
+// quick reactions, Reply, Start a thread, Copy message link, Pin/Unpin
+// (staff), Edit (own), Delete (own or staff). Same gating props as web.
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { useAppTheme } from "@/theme";
 
 import { CommunityControl } from "./community-control";
@@ -35,6 +38,7 @@ function CommunityChatMessageActions({
   accent,
   gating,
   message,
+  onBlocked,
   onCopyLink,
   onDelete,
   onEdit,
@@ -46,6 +50,7 @@ function CommunityChatMessageActions({
   accent: string;
   gating: CommunityChatMessageActionGating;
   message: CommunityChatMessage;
+  onBlocked: () => void;
   onCopyLink: () => void;
   onDelete: () => void;
   onEdit: () => void;
@@ -55,6 +60,8 @@ function CommunityChatMessageActions({
   onStartThread: () => void;
 }) {
   const { theme, isDark } = useAppTheme();
+  const blocked = useRef(false);
+  const [safety, setSafety] = useState<"report" | "block" | null>(null);
   const surface = surface3d(isDark);
   // Web gates per item: only reacting, replying, threading and editing need
   // send access. Copy link, staff Pin and Delete stay available, so a
@@ -117,6 +124,42 @@ function CommunityChatMessageActions({
           messageId={message.id}
           onPress={onCopyLink}
         />
+        {gating.isOwn ? null : (
+          <>
+            <ActionRow
+              icon={<Flag color={accent} size={18} />}
+              label="Report message"
+              onPress={() => setSafety("report")}
+            />
+            <ActionRow
+              icon={<Ban color={accent} size={18} />}
+              label="Block account"
+              onPress={() => setSafety("block")}
+            />
+          </>
+        )}
+        {safety ? (
+          <SafetyDialog
+            onBlocked={() => {
+              blocked.current = true;
+            }}
+            block={safety === "block"}
+            close={() => {
+              setSafety(null);
+              if (blocked.current) {
+                blocked.current = false;
+                onBlocked();
+              }
+            }}
+            target={{
+              kind: "chat",
+              id: message.id,
+              authorId: message.senderId,
+              account: message.sender,
+              label: `Message from @${message.sender.username}`,
+            }}
+          />
+        ) : null}
         {gating.canManage ? (
           <ActionRow
             icon={<Pin color={accent} size={18} />}

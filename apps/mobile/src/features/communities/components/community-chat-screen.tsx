@@ -26,6 +26,7 @@ import {
   Pin,
   Reply,
   Send,
+  Smile,
   X,
 } from "lucide-react-native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -33,6 +34,7 @@ import type { RefObject } from "react";
 import {
   ActivityIndicator,
   AppState,
+  BackHandler,
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
@@ -54,6 +56,8 @@ import { premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
+import { MessageExpressionKeyboard } from "@/features/messages/components/message-expression-keyboard";
+import { surface3d } from "@/features/messages/lib/message-recipes";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { readSseStream } from "@/lib/network/sse-stream";
@@ -240,6 +244,8 @@ const CommunityChatComposer = memo(
     inputRef,
     onClearReply,
     onSubmit,
+    onSticker,
+    onRetry,
     replyingToName,
     resetKey,
     sendError,
@@ -250,14 +256,30 @@ const CommunityChatComposer = memo(
     inputRef: RefObject<TextInputInstance | null>;
     onClearReply: () => void;
     onSubmit: (content: string) => void;
+    onSticker: (id: string) => Promise<void>;
+    onRetry: () => void;
     replyingToName: string | null;
     resetKey: number;
     sendError: string | null;
     sending: boolean;
   }) => {
-    const { theme } = useAppTheme();
+    const { theme, isDark } = useAppTheme();
+    const surface = surface3d(isDark);
     const insets = useSafeAreaInsets();
     const [content, setContent] = useState("");
+    const [expressions, setExpressions] = useState<"emoji" | "stickers" | null>(
+      null
+    );
+    useEffect(() => {
+      if (!expressions) {
+        return;
+      }
+      const back = BackHandler.addEventListener("hardwareBackPress", () => {
+        setExpressions(null);
+        return true;
+      });
+      return () => back.remove();
+    }, [expressions]);
     const [keyboardVisible, setKeyboardVisible] = useState(false);
     useEffect(() => {
       const show = Keyboard.addListener(
@@ -287,8 +309,9 @@ const CommunityChatComposer = memo(
         style={[
           styles.composer,
           {
-            backgroundColor: theme.cardBg,
-            borderColor: theme.cardBorder,
+            backgroundColor: surface.background,
+            borderColor: surface.border,
+            boxShadow: surface.shadows,
             marginBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 10),
           },
         ]}
@@ -307,7 +330,30 @@ const CommunityChatComposer = memo(
             </Pressable>
           </View>
         ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Community stickers and emoji"
+          accessibilityState={{ expanded: !!expressions }}
+          disabled={sending}
+          onPress={() => {
+            Keyboard.dismiss();
+            setExpressions(expressions ? null : "stickers");
+          }}
+          style={({ pressed }) => [
+            styles.sendButton,
+            {
+              backgroundColor: surface.background,
+              borderColor: surface.border,
+              borderWidth: 1,
+              boxShadow: surface.shadows,
+              opacity: pressed ? 0.75 : 1,
+            },
+          ]}
+        >
+          <Smile size={20} color={expressions ? accent : theme.inputText} />
+        </Pressable>
         <TextInput
+          onFocus={() => setExpressions(null)}
           ref={inputRef}
           accessibilityLabel={`Message ${channelName}`}
           editable={!sending}
@@ -337,7 +383,7 @@ const CommunityChatComposer = memo(
           {sending ? (
             <ActivityIndicator color="#fff" size="small" />
           ) : (
-            <Send color="#fff" size={17} />
+            <Send color="#fff" size={20} />
           )}
         </Pressable>
         {sendError ? (
@@ -348,10 +394,31 @@ const CommunityChatComposer = memo(
             <Pressable
               accessibilityRole="button"
               disabled={sending}
-              onPress={() => onSubmit(trimmed)}
+              onPress={onRetry}
             >
               <Text style={[styles.retryAction, { color: accent }]}>Retry</Text>
             </Pressable>
+          </View>
+        ) : null}
+        {expressions ? (
+          <View style={{ width: "100%" }}>
+            <MessageExpressionKeyboard
+              canCreate
+              disabled={sending}
+              stickersEnabled
+              tab={expressions}
+              onTabChange={(tab) => {
+                if (tab !== "gifs") {
+                  setExpressions(tab);
+                }
+              }}
+              onEmoji={(emoji) =>
+                setContent((value) =>
+                  value.length + emoji.length <= 4000 ? value + emoji : value
+                )
+              }
+              onCommunitySticker={onSticker}
+            />
           </View>
         ) : null}
       </View>
@@ -434,11 +501,9 @@ function CommunityChatTimelineScreen() {
     kind: "idle",
   });
   const sendStateRef = useRef<CommunityChatSendState>({ kind: "idle" });
-  const [pending, setPending] = useState<{
-    clientId: string;
-    content: string;
-    replyToId?: string;
-  } | null>(null);
+  const [pending, setPending] = useState<
+    Parameters<typeof sendCommunityChatMessage>[2] | null
+  >(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -1150,21 +1215,25 @@ function CommunityChatTimelineScreen() {
   // the timeline. The pending/error restore only reuses the previous attempt
   // when the text is unchanged since the failure.
   const submit = useCallback(
-    async (text: string) => {
+    async (text: string, stickerId?: string) => {
       const state = sendStateRef.current;
       if (state.kind !== "idle" && state.kind !== "failed") {
         return;
       }
       const trimmed = text.trim();
       const outgoing =
-        pending && pending.content === trimmed
+        pending &&
+        pending.replyToId === replyTarget?.id &&
+        (stickerId
+          ? pending.stickerId === stickerId
+          : pending.content === trimmed)
           ? pending
           : {
               clientId: randomUUID(),
-              content: trimmed,
+              ...(stickerId ? { stickerId } : { content: trimmed }),
               replyToId: replyTarget?.id,
             };
-      if (!outgoing.content || !permissions?.canSend) {
+      if ((!outgoing.content && !outgoing.stickerId) || !permissions?.canSend) {
         return;
       }
       setPending(outgoing);
@@ -1197,7 +1266,9 @@ function CommunityChatTimelineScreen() {
         }
         setPending(null);
         setReplyTarget(null);
-        setComposerResetKey((value) => value + 1);
+        if (!outgoing.stickerId) {
+          setComposerResetKey((value) => value + 1);
+        }
         const idle: CommunityChatSendState = { kind: "idle" };
         sendStateRef.current = idle;
         setSendState(idle);
@@ -1638,6 +1709,13 @@ function CommunityChatTimelineScreen() {
               channelName={channelName}
               inputRef={composerRef}
               onClearReply={handleClearReply}
+              key={roomId}
+              onSticker={(id) => submit("", id)}
+              onRetry={() => {
+                if (pending) {
+                  void submit(pending.content ?? "", pending.stickerId);
+                }
+              }}
               onSubmit={(text) => void submit(text)}
               replyingToName={replyTarget ? userLabel(replyTarget) : null}
               resetKey={composerResetKey}
@@ -1919,6 +1997,13 @@ function CommunityChatTimelineScreen() {
             </View>
           ) : (
             <CommunityChatMessageActions
+              onBlocked={() => {
+                setActionMessage(null);
+                setPins(null);
+                setThreads([]);
+                setThreadSource(null);
+                void loadPage();
+              }}
               accent={communityAccent}
               gating={{
                 canManage: permissions?.canManage ?? false,
@@ -2131,24 +2216,25 @@ const styles = StyleSheet.create({
   },
   composer: {
     alignItems: "flex-end",
-    borderRadius: 19,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 24,
+    borderWidth: 1,
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
     marginHorizontal: 12,
-    marginTop: 8,
-    padding: 9,
+    padding: 8,
   },
   composerInput: {
     flex: 1,
     fontFamily: "SofiaProReg",
     fontSize: 16,
     maxHeight: 112,
-    minHeight: 38,
-    paddingHorizontal: 6,
-    paddingTop: 8,
-    textAlignVertical: "top",
+    minHeight: 44,
+    lineHeight: 24,
+    includeFontPadding: false,
+    paddingHorizontal: 0,
+    paddingVertical: 10,
+    textAlignVertical: "center",
   },
   emptyMessages: {
     alignItems: "center",
@@ -2192,7 +2278,9 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   sendButton: {
     alignItems: "center",
-    borderRadius: 15,
+    borderRadius: 22,
+    boxShadow:
+      "inset 0 0 0 1px rgba(0,0,0,0.15), inset 0 2px 1px rgba(255,255,255,0.4), 0 2px 3px rgba(0,0,0,0.15)",
     height: 44,
     justifyContent: "center",
     width: 44,

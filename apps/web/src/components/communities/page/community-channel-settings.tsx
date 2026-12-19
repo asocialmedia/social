@@ -19,6 +19,8 @@ import { Textarea } from "@asm/ui/shadui/textarea";
 import { Settings2 } from "lucide-react";
 import { useState } from "react";
 
+import { MenuSelect } from "@/components/dropdown-indicator";
+
 interface ChannelSettingsProps {
   canArchive: boolean;
   onUpdated: (channel: CommunityChatRoom) => void;
@@ -151,9 +153,9 @@ export default function CommunityChannelSettings({
               htmlFor={`${room.id}-slow-mode`}
             >
               Slow mode
-              <select
+              <MenuSelect
                 id={`${room.id}-slow-mode`}
-                className="premium-input w-full px-3 py-2 text-sm"
+                className="text-sm"
                 onChange={(event) => setSlowMode(Number(event.target.value))}
                 value={slowMode}
               >
@@ -162,7 +164,7 @@ export default function CommunityChannelSettings({
                     {seconds === 0 ? "Off" : `${seconds} seconds`}
                   </option>
                 ))}
-              </select>
+              </MenuSelect>
             </label>
             <label
               className="grid gap-1.5 text-sm font-medium"

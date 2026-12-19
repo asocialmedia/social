@@ -1,0 +1,481 @@
+[
+  {
+    "id": "table.safety_admin_events",
+    "label": "Create table \"safety_admin_events\"",
+    "summary": "Creates table \"safety_admin_events\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "safety_admin_events"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"safety_admin_events\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"safety_admin_events\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"safety_admin_events\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"safety_admin_events\"",
+        "sql": "CREATE TABLE \"public\".\"safety_admin_events\" (\n  \"action\" text NOT NULL,\n  \"actorId\" text,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"id\" text NOT NULL,\n  \"previous\" text NOT NULL,\n  \"reason\" text NOT NULL,\n  \"userId\" text,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"safety_admin_events\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"safety_admin_events\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"safety_admin_events\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.safety_cases.communityId",
+    "label": "Add column \"communityId\" to \"safety_cases\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "communityId",
+        "table": "safety_cases"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"communityId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "safety_cases",
+          "communityId"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"communityId\" on \"safety_cases\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"communityId\"",
+        "sql": "ALTER TABLE \"public\".\"safety_cases\" ADD COLUMN \"communityId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"communityId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "safety_cases",
+          "communityId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"communityId\" on \"safety_cases\""
+        }
+      },
+      {
+        "description": "verify column \"communityId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "safety_cases",
+          "communityId",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.users.safetyVersion",
+    "label": "Add column \"safetyVersion\" to \"users\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "safetyVersion",
+        "table": "users"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"safetyVersion\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "users",
+          "safetyVersion"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"safetyVersion\" on \"users\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"safetyVersion\"",
+        "sql": "ALTER TABLE \"public\".\"users\" ADD COLUMN \"safetyVersion\" int4 DEFAULT 0 NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"safetyVersion\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "users",
+          "safetyVersion"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"safetyVersion\" on \"users\""
+        }
+      },
+      {
+        "description": "verify column \"safetyVersion\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "users",
+          "safetyVersion",
+          "integer"
+        ]
+      },
+      {
+        "description": "verify column \"safetyVersion\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "users",
+          "safetyVersion",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.safety_admin_events.safety_admin_events_actorId_idx_a58f6b4b",
+    "label": "Create index \"safety_admin_events_actorId_idx_a58f6b4b\" on \"safety_admin_events\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "safety_admin_events_actorId_idx_a58f6b4b",
+        "table": "safety_admin_events"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"safety_admin_events_actorId_idx_a58f6b4b\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"safety_admin_events_actorId_idx_a58f6b4b\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"safety_admin_events_actorId_idx_a58f6b4b\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"safety_admin_events_actorId_idx_a58f6b4b\"",
+        "sql": "CREATE INDEX \"safety_admin_events_actorId_idx_a58f6b4b\" ON \"public\".\"safety_admin_events\" (\"actorId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"safety_admin_events_actorId_idx_a58f6b4b\" exists on \"safety_admin_events\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"safety_admin_events_actorId_idx_a58f6b4b\"",
+          "i",
+          "I",
+          "\"public\".\"safety_admin_events\"",
+          "btree",
+          "[\"actorId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.safety_admin_events.safety_admin_events_userId_createdAt_id_idx_786b3fe4",
+    "label": "Create index \"safety_admin_events_userId_createdAt_id_idx_786b3fe4\" on \"safety_admin_events\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "safety_admin_events_userId_createdAt_id_idx_786b3fe4",
+        "table": "safety_admin_events"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"safety_admin_events_userId_createdAt_id_idx_786b3fe4\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"safety_admin_events_userId_createdAt_id_idx_786b3fe4\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"safety_admin_events_userId_createdAt_id_idx_786b3fe4\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"safety_admin_events_userId_createdAt_id_idx_786b3fe4\"",
+        "sql": "CREATE INDEX \"safety_admin_events_userId_createdAt_id_idx_786b3fe4\" ON \"public\".\"safety_admin_events\" (\"userId\", \"createdAt\", \"id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"safety_admin_events_userId_createdAt_id_idx_786b3fe4\" exists on \"safety_admin_events\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"safety_admin_events_userId_createdAt_id_idx_786b3fe4\"",
+          "i",
+          "I",
+          "\"public\".\"safety_admin_events\"",
+          "btree",
+          "[\"userId\",\"createdAt\",\"id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.safety_cases.safety_cases_communityId_status_createdAt_id_idx_f02ec157",
+    "label": "Create index \"safety_cases_communityId_status_createdAt_id_idx_f02ec157\" on \"safety_cases\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "safety_cases_communityId_status_createdAt_id_idx_f02ec157",
+        "table": "safety_cases"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"safety_cases_communityId_status_createdAt_id_idx_f02ec157\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"safety_cases_communityId_status_createdAt_id_idx_f02ec157\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"safety_cases_communityId_status_createdAt_id_idx_f02ec157\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"safety_cases_communityId_status_createdAt_id_idx_f02ec157\"",
+        "sql": "CREATE INDEX \"safety_cases_communityId_status_createdAt_id_idx_f02ec157\" ON \"public\".\"safety_cases\" (\"communityId\", \"status\", \"createdAt\", \"id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"safety_cases_communityId_status_createdAt_id_idx_f02ec157\" exists on \"safety_cases\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"safety_cases_communityId_status_createdAt_id_idx_f02ec157\"",
+          "i",
+          "I",
+          "\"public\".\"safety_cases\"",
+          "btree",
+          "[\"communityId\",\"status\",\"createdAt\",\"id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.safety_admin_events.safety_admin_events_actorId_fkey",
+    "label": "Add foreign key \"safety_admin_events_actorId_fkey\" on \"safety_admin_events\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "safety_admin_events_actorId_fkey",
+        "table": "safety_admin_events"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"safety_admin_events_actorId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "safety_admin_events_actorId_fkey",
+          "public",
+          "\"public\".\"safety_admin_events\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"safety_admin_events_actorId_fkey\" on \"safety_admin_events\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"safety_admin_events_actorId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"safety_admin_events\"\nADD CONSTRAINT \"safety_admin_events_actorId_fkey\"\nFOREIGN KEY (\"actorId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE SET NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"safety_admin_events_actorId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "safety_admin_events_actorId_fkey",
+          "public",
+          "\"public\".\"safety_admin_events\"",
+          "f",
+          "[\"actorId\"]",
+          "\"public\".\"users\"",
+          "[\"id\"]",
+          "n",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.safety_admin_events.safety_admin_events_userId_fkey",
+    "label": "Add foreign key \"safety_admin_events_userId_fkey\" on \"safety_admin_events\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "safety_admin_events_userId_fkey",
+        "table": "safety_admin_events"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"safety_admin_events_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "safety_admin_events_userId_fkey",
+          "public",
+          "\"public\".\"safety_admin_events\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"safety_admin_events_userId_fkey\" on \"safety_admin_events\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"safety_admin_events_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"safety_admin_events\"\nADD CONSTRAINT \"safety_admin_events_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE SET NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"safety_admin_events_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "safety_admin_events_userId_fkey",
+          "public",
+          "\"public\".\"safety_admin_events\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"users\"",
+          "[\"id\"]",
+          "n",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.safety_cases.safety_cases_communityId_fkey",
+    "label": "Add foreign key \"safety_cases_communityId_fkey\" on \"safety_cases\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "safety_cases_communityId_fkey",
+        "table": "safety_cases"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"safety_cases_communityId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "safety_cases_communityId_fkey",
+          "public",
+          "\"public\".\"safety_cases\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"safety_cases_communityId_fkey\" on \"safety_cases\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"safety_cases_communityId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"safety_cases\"\nADD CONSTRAINT \"safety_cases_communityId_fkey\"\nFOREIGN KEY (\"communityId\")\nREFERENCES \"public\".\"communities\" (\"id\")\nON DELETE SET NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"safety_cases_communityId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "safety_cases_communityId_fkey",
+          "public",
+          "\"public\".\"safety_cases\"",
+          "f",
+          "[\"communityId\"]",
+          "\"public\".\"communities\"",
+          "[\"id\"]",
+          "n",
+          "a"
+        ]
+      }
+    ]
+  }
+]

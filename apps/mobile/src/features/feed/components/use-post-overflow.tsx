@@ -13,6 +13,7 @@ import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useComposerStore } from "@/features/composer/state/composer-store";
 import { setNotInterested } from "@/features/gusts/lib/gusts-api";
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 
@@ -75,6 +76,10 @@ export function usePostOverflow(handlers: PostOverflowHandlers): {
   onAction: (action: MoreAction, post: FeedPost) => void;
 } {
   const openWithContext = useComposerStore((state) => state.openWithContext);
+  const [safety, setSafety] = useState<{
+    post: FeedPost;
+    action: string;
+  } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FeedPost | null>(null);
   const [moderateTarget, setModerateTarget] = useState<FeedPost | null>(null);
   const [tagsTarget, setTagsTarget] = useState<FeedPost | null>(null);
@@ -96,6 +101,14 @@ export function usePostOverflow(handlers: PostOverflowHandlers): {
   // default branch that the linter and the formatter argue about.
   const onAction = useCallback(
     (action: MoreAction, post: FeedPost) => {
+      if (
+        action.type === "report" ||
+        action.type === "account" ||
+        action.type === "block"
+      ) {
+        setSafety({ post, action: action.type });
+        return;
+      }
       if (action.type === "hide") {
         handlers.onHide(post);
         void persistNotInterested(post.id, true);
@@ -163,6 +176,40 @@ export function usePostOverflow(handlers: PostOverflowHandlers): {
 
   const dialogs = (
     <>
+      {safety ? (
+        <SafetyDialog
+          block={safety.action === "block"}
+          close={() => setSafety(null)}
+          target={
+            safety.action === "report"
+              ? {
+                  kind: safety.post.community ? "communityPost" : "post",
+                  id: safety.post.id,
+                  account: safety.post.user ?? undefined,
+                  authorId:
+                    safety.post.external?.author.id ?? safety.post.userId,
+                  label: `@${
+                    safety.post.user?.username ?? "account"
+                  } · ${(safety.post.content ?? "").slice(0, 100)}`,
+                  ...(safety.post.external
+                    ? {
+                        kind: "external",
+                        id: safety.post.external.id,
+                        label: safety.post.external.url,
+                      }
+                    : {}),
+                }
+              : {
+                  kind: "account",
+                  id: safety.post.userId,
+                  account: safety.post.user ?? undefined,
+                  authorId:
+                    safety.post.external?.author.id ?? safety.post.userId,
+                  label: `@${safety.post.user?.username ?? "account"}`,
+                }
+          }
+        />
+      ) : null}
       <DeletePostDialog
         onClose={() => setDeleteTarget(null)}
         onDeleted={(postId) => {

@@ -46,6 +46,13 @@ function postPath(notification: NotificationRecord): string | null {
 }
 
 export function notificationPath(notification: NotificationRecord): string {
+  if (
+    notification.type === "MODERATION" &&
+    !notification.postId &&
+    !notification.post
+  ) {
+    return "/settings?tab=privacy";
+  }
   switch (notification.type) {
     case "FOLLOW": {
       return notification.issuer.username

@@ -31,6 +31,8 @@ import { isMessageReactionEmoji } from "../messages/reactions";
 import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../prisma";
 import type { PrismaOrm, PrismaTransaction } from "../prisma";
 import { redis } from "../redis";
+import { hasSafetyRestriction } from "../safety";
+import { visibleAccount } from "./visibility";
 
 const { extracted: extractedSql } = readExtractedSqlBundle(extractedSqlSource, {
   extracted: ["statement1", "statement2", "statement3"],
@@ -493,7 +495,11 @@ async function hydrateChatMessages(
     replyIds.length
       ? messageQuery(prisma.orm)
           .where((message) =>
-            and(message.id.in(replyIds), message.roomId.in(roomIds))
+            and(
+              message.sender.some(visibleAccount(userId)),
+              message.id.in(replyIds),
+              message.roomId.in(roomIds)
+            )
           )
           .all()
       : [],
@@ -555,7 +561,11 @@ export async function getCommunityChatMessage(input: {
   const access = await requireRoomAccess(input.roomId, input.userId);
   const row = await messageQuery(prisma.orm)
     .where((message) =>
-      and(message.id.eq(input.messageId), message.roomId.eq(access.room.id))
+      and(
+        message.sender.some(visibleAccount(input.userId)),
+        message.id.eq(input.messageId),
+        message.roomId.eq(access.room.id)
+      )
     )
     .first();
   if (!row) {
@@ -628,7 +638,11 @@ export async function listCommunityChatThreads(
   const sources = sourceIds.length
     ? await messageQuery(prisma.orm)
         .where((message) =>
-          and(message.id.in(sourceIds), message.roomId.eq(channelId))
+          and(
+            message.sender.some(visibleAccount(userId)),
+            message.id.in(sourceIds),
+            message.roomId.eq(channelId)
+          )
         )
         .all()
     : [];
@@ -674,6 +688,7 @@ export async function searchCommunityChatMembers(input: {
     "username"
   ).where((user) =>
     and(
+      visibleAccount(input.userId)(user),
       or(user.username.ilike(pattern), user.displayName.ilike(pattern)),
       user.communityMembers.some((member) =>
         and(
@@ -747,12 +762,16 @@ export async function getCommunityChatMessages(input: {
   }
 
   let query = messageQuery(prisma.orm).where((message) =>
-    message.roomId.eq(access.room.id)
+    and(
+      message.sender.some(visibleAccount(input.userId)),
+      message.roomId.eq(access.room.id)
+    )
   );
   if (input.aroundMessageId) {
     const anchor = await messageQuery(prisma.orm)
       .where((message) =>
         and(
+          message.sender.some(visibleAccount(input.userId)),
           message.id.eq(input.aroundMessageId ?? ""),
           message.roomId.eq(access.room.id)
         )
@@ -855,6 +874,20 @@ async function checkContributionPolicy(
   },
   orm: PrismaOrm = prisma.orm
 ): Promise<void> {
+  if (
+    input.room.kind === "CHANNEL" &&
+    (await hasSafetyRestriction(
+      input.userId,
+      ["restrictCommunity"],
+      new Date(),
+      orm
+    ))
+  ) {
+    throw new CommunityChatError(
+      "FORBIDDEN",
+      "Community participation is temporarily restricted. See Account status."
+    );
+  }
   if (input.room.kind === "THREAD" && input.room.parentRoomId) {
     const parent = await roomDataById(orm, input.room.parentRoomId);
     if (!parent) {
@@ -988,6 +1021,7 @@ export async function createCommunityChatThread(input: {
     const source = await prisma.orm.public.CommunityChatMessages.select("id")
       .where((message) =>
         and(
+          message.sender.some(visibleAccount(input.creatorId)),
           message.id.eq(sourceMessageId),
           message.roomId.eq(channel.id),
           message.deletedAt.isNull()
@@ -1044,6 +1078,7 @@ export async function createCommunityChatThread(input: {
           and(
             member.communityId.eq(channel.communityId),
             member.status.eq("ACTIVE"),
+            member.user.some(visibleAccount(input.creatorId)),
             member.userId.in(inviteeIds)
           )
         )
@@ -1245,6 +1280,7 @@ export async function updateCommunityChatThreadInvitations(input: {
           and(
             member.communityId.eq(room.communityId),
             member.status.eq("ACTIVE"),
+            member.user.some(visibleAccount(input.actorId)),
             member.userId.in(addUserIds)
           )
         )
@@ -1463,6 +1499,7 @@ export async function sendCommunityChatMessage(input: {
     )
       .where((message) =>
         and(
+          message.sender.some(visibleAccount(input.userId)),
           message.id.eq(replyToId),
           message.roomId.eq(input.roomId),
           message.deletedAt.isNull()
@@ -1945,6 +1982,7 @@ export async function setCommunityChatReaction(input: {
   const message = await prisma.orm.public.CommunityChatMessages.select("roomId")
     .where((row) =>
       and(
+        row.sender.some(visibleAccount(input.actorId)),
         row.id.eq(input.messageId),
         row.roomId.eq(input.roomId),
         row.deletedAt.isNull()
@@ -2177,6 +2215,7 @@ export async function listCommunityChatPins(input: {
   const rows = await messageQuery(prisma.orm)
     .where((message) =>
       and(
+        message.sender.some(visibleAccount(input.userId)),
         message.id.in(messageIds),
         message.roomId.eq(input.roomId),
         message.deletedAt.isNull()
@@ -2672,7 +2711,11 @@ export async function getCommunityChatRoomChanges(input: {
   const messageRows = ids.length
     ? await messageQuery(prisma.orm)
         .where((message) =>
-          and(message.roomId.eq(input.roomId), message.id.in(ids))
+          and(
+            message.sender.some(visibleAccount(input.userId)),
+            message.roomId.eq(input.roomId),
+            message.id.in(ids)
+          )
         )
         .all()
     : [];
@@ -2689,7 +2732,8 @@ export async function getCommunityChatRoomChanges(input: {
     kind: row.kind,
     message: row.messageId ? (messagesById.get(row.messageId) ?? null) : null,
     messageId: row.messageId,
-    payload: row.payload,
+    payload:
+      row.messageId && !messagesById.has(row.messageId) ? null : row.payload,
     roomId: row.roomId,
   }));
   const changes: typeof candidates = [];

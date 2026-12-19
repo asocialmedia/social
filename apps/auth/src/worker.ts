@@ -63,10 +63,19 @@ if (import.meta.main) {
   const workerServiceName = messageSearchWorkerRole.only
     ? "message-search-worker"
     : "worker";
-  const { initTelemetry, createLogger } = await import("@asm/logger");
+  const { getTelemetryApi, initTelemetry, createLogger } =
+    await import("@asm/logger");
   const telemetry = initTelemetry({
     serviceName: workerServiceName,
     version: "1.0.0",
+  });
+  const safetyMeter = getTelemetryApi().meter;
+  const expiryFailures = safetyMeter.createCounter(
+    "asm.safety.expiry.failures"
+  );
+  const queueDepth = safetyMeter.createGauge("asm.safety.queue.depth");
+  const oldestPending = safetyMeter.createGauge("asm.safety.queue.oldest", {
+    unit: "s",
   });
   const logger = createLogger({ serviceName: workerServiceName });
   const {
@@ -92,6 +101,10 @@ if (import.meta.main) {
     listRunnableMessageSearchBackfills,
     listRunnableMessageUnreadCounters,
     listRunnableMessageSearchOutbox,
+    readSafetyBacklog,
+    expireSafetyEvidence,
+    recordExpiredRestrictions,
+    enqueueNotificationCreated,
     sweepAccountDeletions,
     registerMaintenanceSchedulers,
     createBullConnection,
@@ -480,6 +493,25 @@ if (import.meta.main) {
               }
               case "expired-username-aliases": {
                 return processExpiredUsernameAliases(logger);
+              }
+              case "safety-expiry": {
+                const [purged, notices] = await Promise.all([
+                  expireSafetyEvidence(),
+                  recordExpiredRestrictions(),
+                ]).catch((error) => {
+                  expiryFailures.add(1);
+                  throw error;
+                });
+
+                await Promise.all(
+                  notices.map((notice) =>
+                    enqueueNotificationCreated(notice.recipientId, notice.id)
+                  )
+                );
+                const backlog = await readSafetyBacklog();
+                queueDepth.record(backlog.depth);
+                oldestPending.record(backlog.oldestSeconds);
+                return { purged, expired: notices.length };
               }
               case "account-deletions": {
                 return sweepAccountDeletions();

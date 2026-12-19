@@ -21,6 +21,10 @@ export * from "./src/communities/media";
 export * from "./src/communities/service";
 export * from "./src/communities/slug";
 export {
+  visibleAccount,
+  visibleAuthor,
+  activeCommunityReviewer,
+  communityContentVisibilityWhere,
   communityVisibilityWhere,
   communityNotificationVisibilityWhere,
 } from "./src/communities/visibility";
@@ -240,7 +244,10 @@ export * from "./src/recommendation/topics/shared-topic-graph";
 export * from "./src/messages/lifecycle";
 export * from "./src/messages/reactions";
 export * from "./src/messages/view-once-receipts";
-export { messageInteractionAllowed } from "./src/messages/access/interaction-access";
+export {
+  messageInteractionAllowed,
+  messageReportAllowed,
+} from "./src/messages/access/interaction-access";
 export * from "./src/messages/lifecycle-cleanup";
 export * from "./src/messages/chat-export";
 export * from "./src/messages/chat-export-worker";
@@ -263,3 +270,10 @@ export {
   NATIVE_CLASSIFICATION_SECONDS,
   recordPromotionObservations,
 } from "./src/promotion-policy";
+
+export {
+  hasSafetyRestriction,
+  readSafetyBacklog,
+  recordExpiredRestrictions,
+  expireSafetyEvidence,
+} from "./src/safety";

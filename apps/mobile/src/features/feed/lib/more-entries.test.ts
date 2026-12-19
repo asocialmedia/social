@@ -37,8 +37,13 @@ function labels(
 }
 
 describe("buildMoreEntries", () => {
-  test("a reader on a plain post only gets Not interested", () => {
-    expect(labels(post(), { id: "reader" })).toEqual(["Not interested"]);
+  test("a reader on a plain post can report, block and hide separately", () => {
+    expect(labels(post(), { id: "reader" })).toEqual([
+      "Report content",
+      "Report account",
+      "Block account",
+      "Not interested",
+    ]);
   });
 
   test("a signed-out viewer gets no entries at all", () => {

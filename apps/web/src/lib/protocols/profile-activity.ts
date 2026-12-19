@@ -1,5 +1,7 @@
 import {
   and,
+  hiddenExternalTargets,
+  externalBlockIds,
   externalPostStates,
   filterExternalMediaSafety,
   fromPrismaDateTime,
@@ -85,7 +87,19 @@ export async function profileExternalActivity(
           id: entry.id,
         }));
   const page = rows.slice(0, 20);
-  const stored = page.flatMap((row) =>
+  const [blocked, hidden] = await Promise.all([
+    externalBlockIds(viewerId),
+    hiddenExternalTargets(
+      page.flatMap((row) => (row.externalPost ? [row.externalPost.uri] : []))
+    ),
+  ]);
+  const permitted = page.filter(
+    (row) =>
+      row.externalPost &&
+      !hidden.has(row.externalPost.uri) &&
+      !blocked.has(row.externalPost.uri.split("/")[2])
+  );
+  const stored = permitted.flatMap((row) =>
     row.externalPost ? [row.externalPost] : []
   );
   const posts = new Map<string, ExternalPost>();
@@ -137,7 +151,7 @@ export async function profileExternalActivity(
   const visible = new Map(
     safe.map((post) => [post.id, { ...post, asm: states.get(post.id) }])
   );
-  const items: ExternalProfileActivityItem[] = page.flatMap((row) =>
+  const items: ExternalProfileActivityItem[] = permitted.flatMap((row) =>
     row.externalPost
       ? [
           {

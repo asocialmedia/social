@@ -10,11 +10,15 @@ import {
   invalidateAuraSignals,
   invalidateFypProfile,
   prisma,
-  reverseExactAura,
 } from "@asm/db";
 import type { FollowerInfo } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import {
+  areBlocked,
+  lockRelationship,
+  removeFollow,
+} from "@/lib/moderation/relationships";
 import {
   flushNotificationEvents,
   newNotificationEvents,
@@ -51,6 +55,10 @@ export async function POST(
 
     const notificationEvents = newNotificationEvents();
     const result = await prisma.transaction(async (tx) => {
+      await lockRelationship(tx, loggedInUser.id, userId);
+      if (await areBlocked(loggedInUser.id, userId, tx)) {
+        return { userData: null };
+      }
       // Only reward aura when the follow is actually created, so repeated
       // follow calls (double-clicks, retries) cannot farm aura.
       const existingFollow = await tx.orm.public.Follows.where((follow) =>
@@ -186,7 +194,12 @@ export async function GET(
     const session = await getSessionFromApi();
     const loggedInUser = session?.user;
 
-    const cachedData = await followerInfoCache.get(userId);
+    if (loggedInUser && (await areBlocked(loggedInUser.id, userId))) {
+      return Response.json({ error: "User not found" }, { status: 404 });
+    }
+    const cachedData = loggedInUser
+      ? null
+      : await followerInfoCache.get(userId);
     if (cachedData) {
       return Response.json(cachedData);
     }
@@ -217,7 +230,9 @@ export async function GET(
       isFollowedByUser: Boolean(loggedInUser && isFollowing),
     };
 
-    await followerInfoCache.set(userId, data);
+    if (!loggedInUser) {
+      await followerInfoCache.set(userId, data);
+    }
 
     return Response.json(data);
   } catch (error) {
@@ -251,55 +266,10 @@ export async function DELETE(
 
     const notificationEvents = newNotificationEvents();
     const result = await prisma.transaction(async (tx) => {
-      // Read the stored open positions before deleting: unfollowing reverses
-      // exactly what this follow awarded. Legacy follows carry zeros and
-      // reverse nothing - conservative under-refund by design.
-      const existingFollow = await tx.orm.public.Follows.where((follow) =>
-        and(
-          follow.followerId.eq(loggedInUser.id),
-          follow.followingId.eq(userId)
-        )
-      ).first();
-
-      if (existingFollow) {
-        await tx.orm.public.Follows.where((follow) =>
-          and(
-            follow.followerId.eq(loggedInUser.id),
-            follow.followingId.eq(userId)
-          )
-        ).delete();
-
-        await tx.orm.public.Notifications.where((notification) =>
-          and(
-            notification.issuerId.eq(loggedInUser.id),
-            notification.recipientId.eq(userId),
-            notification._type.eq("FOLLOW")
-          )
-        ).delete();
-
+      await lockRelationship(tx, loggedInUser.id, userId);
+      if (await removeFollow(tx, loggedInUser.id, userId)) {
         notificationEvents.deleted.push(userId);
-
-        if (existingFollow.gainedAura !== 0) {
-          await reverseExactAura(tx, {
-            issuerId: loggedInUser.id,
-            openAmount: existingFollow.gainedAura,
-            recipientId: userId,
-            targetUserId: userId,
-            type: "FOLLOW_GAINED",
-          });
-        }
-
-        if (existingFollow.givenAura !== 0) {
-          await reverseExactAura(tx, {
-            issuerId: loggedInUser.id,
-            openAmount: existingFollow.givenAura,
-            recipientId: loggedInUser.id,
-            targetUserId: loggedInUser.id,
-            type: "FOLLOW_GIVEN",
-          });
-        }
       }
-
       const [userData, followerCount] = await Promise.all([
         tx.orm.public.Users.select("displayName", "id", "username")
           .where({ id: userId })

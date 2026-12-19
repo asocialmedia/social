@@ -1,8 +1,8 @@
+import { blockPresentation } from "@asm/messages";
 import { Shield } from "lucide-react-native";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
-import { showDialog } from "@/components/feedback/dialog-queue";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
@@ -11,9 +11,11 @@ import {
   unblockMessageUser,
 } from "@/features/messages/lib/client";
 import type { BlockedAccount } from "@/features/messages/lib/client";
+import { BlockDialog } from "@/features/settings/components/block-dialog";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { SafetyCenter } from "./safety-dialog";
 import {
   SettingsButton,
   SettingsCard,
@@ -31,6 +33,7 @@ export function BlockedAccounts() {
 function AccountList() {
   const { theme } = useAppTheme();
   const { runWithInstallToken } = useInstall();
+  const [selected, setSelected] = useState<BlockedAccount | null>(null);
   const [accounts, setAccounts] = useState<BlockedAccount[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -56,6 +59,7 @@ function AccountList() {
         () => false
       );
       if (confirmed) {
+        setSelected(null);
         setAccounts((rows) => rows?.filter((row) => row.id !== id) ?? null);
         await refresh();
       }
@@ -66,6 +70,18 @@ function AccountList() {
   };
   return (
     <SettingsCard>
+      <SafetyCenter />
+      {selected ? (
+        <BlockDialog
+          model={blockPresentation(selected, "unblock")}
+          busy={busy}
+          error={error ? "Couldn’t unblock this account. Try again." : null}
+          cancel={() => setSelected(null)}
+          confirm={() => {
+            void unblock(selected.id);
+          }}
+        />
+      ) : null}
       <SettingsCardHeading
         icon={Shield}
         title="Blocked accounts"
@@ -85,21 +101,10 @@ function AccountList() {
             tone="gray"
             label="Unblock"
             disabled={busy}
-            onPress={() =>
-              showDialog(
-                `Unblock @${account.username}?`,
-                "This account may be able to message you again. Previously revoked message keys are not restored.",
-                [
-                  { text: "Cancel", style: "cancel" },
-                  {
-                    text: "Unblock",
-                    onPress: () => {
-                      void unblock(account.id);
-                    },
-                  },
-                ]
-              )
-            }
+            onPress={() => {
+              setError(false);
+              setSelected(account);
+            }}
           />
         </View>
       ))}
