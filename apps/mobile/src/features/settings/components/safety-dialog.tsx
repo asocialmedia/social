@@ -8,7 +8,6 @@ import {
   Flag,
   ShieldCheck,
   X,
-  ChevronDown,
   ChevronRight,
 } from "lucide-react-native";
 import { useState, useEffect, useReducer } from "react";
@@ -22,6 +21,7 @@ import {
 } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { DropdownIndicator } from "@/components/surface/dropdown-indicator";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { iconButton, panel3d } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -348,29 +348,7 @@ export function SafetyDialog({
                   >
                     Recent changes ({activity.length})
                   </Text>
-                  <View
-                    accessible={false}
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 14,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: actionIcon.background,
-                      boxShadow: actionIcon.shadows,
-                    }}
-                  >
-                    <ChevronDown
-                      size={16}
-                      strokeWidth={2.25}
-                      color={actionIcon.color}
-                      style={{
-                        transform: [
-                          { rotate: showChanges ? "180deg" : "0deg" },
-                        ],
-                      }}
-                    />
-                  </View>
+                  <DropdownIndicator isDark={isDark} expanded={showChanges} />
                 </Pressable>
                 {showChanges
                   ? activity.map((event, index) => (

@@ -39,6 +39,8 @@ import {
 } from "lucide-react";
 import { useState, useReducer, useEffect } from "react";
 
+import { DropdownIndicator } from "@/components/dropdown-indicator";
+
 const managementIcons: Record<string, typeof ShieldCheck> = {
   safety_moderator: ShieldCheck,
   safety_reviewer: Scale,
@@ -305,19 +307,10 @@ export function SafetyDialog({
                 </div>
               ) : null}
               {activity?.length ? (
-                <details className="surface-3d group/history shrink-0 rounded-2xl! px-4 open:pb-3">
+                <details className="surface-3d group/disclosure shrink-0 rounded-2xl! px-4 open:pb-3">
                   <summary className="focus-visible:outline-ring -mx-4 flex min-h-13 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
                     Recent changes ({activity.length})
-                    <span
-                      aria-hidden="true"
-                      className="icon-btn-3d grid size-7 shrink-0 place-items-center"
-                    >
-                      <ChevronDown
-                        size={16}
-                        strokeWidth={2.25}
-                        className="group-open/history:rotate-180 motion-safe:transition-transform"
-                      />
-                    </span>
+                    <DropdownIndicator />
                   </summary>
                   {activity.map((event, index) => (
                     <div

@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 
+import { MenuSelect } from "@/components/dropdown-indicator";
+
 async function resolutionRequest(
   id: string,
   body?: unknown
@@ -261,10 +263,14 @@ function AccountVerification({
           >
             {twoFactor ? (
               <>
-                <label className="block space-y-1 text-xs">
+                <label
+                  htmlFor={`${labelId}-method`}
+                  className="block space-y-1 text-xs"
+                >
                   <span>Two-factor method</span>
-                  <select
-                    className="premium-input h-10 w-full px-3 text-sm"
+                  <MenuSelect
+                    id={`${labelId}-method`}
+                    className="text-sm"
                     value={method}
                     onChange={(event) => {
                       const { value } = event.target;
@@ -280,7 +286,7 @@ function AccountVerification({
                     <option value="totp">Authenticator app</option>
                     <option value="otp">Email code</option>
                     <option value="backup-code">Backup code</option>
-                  </select>
+                  </MenuSelect>
                 </label>
                 {method === "otp" && (
                   <Button

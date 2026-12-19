@@ -52,6 +52,7 @@ import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { DropdownIndicator } from "@/components/dropdown-indicator";
 import { SavableSticker } from "@/components/messages/savable-sticker";
 import { StickerPicker } from "@/components/messages/sticker-picker";
 import { communityAccentStyle } from "@/lib/communities/accent";
@@ -1862,11 +1863,14 @@ function CommunityChatTimeline({
             </div>
           ) : null}
           {threadRoot ? (
-            <details className="border-border/50 shrink-0 border-b px-4 py-2 text-xs">
-              <summary className="text-muted-foreground cursor-pointer">
-                Thread started by {displayName(threadRoot.sender)}
+            <details className="group/disclosure border-border/50 shrink-0 border-b px-4 text-xs">
+              <summary className="text-muted-foreground focus-visible:outline-ring flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 wrap-anywhere">
+                  Thread started by {displayName(threadRoot.sender)}
+                </span>
+                <DropdownIndicator />
               </summary>
-              <p className="text-foreground/80 mt-2 max-h-24 overflow-y-auto whitespace-pre-wrap">
+              <p className="text-foreground/80 mb-2 max-h-24 overflow-y-auto whitespace-pre-wrap">
                 {threadRoot.payload?.type === "text"
                   ? threadRoot.payload.content
                   : "The original message was deleted. Replies remain in this thread."}

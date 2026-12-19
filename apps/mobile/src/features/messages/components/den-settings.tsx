@@ -5,6 +5,7 @@ import { Pressable, Text, TextInput, View } from "react-native";
 
 import { showDialog } from "@/components/feedback/dialog-queue";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
+import { DropdownIndicator } from "@/components/surface/dropdown-indicator";
 import { premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { uploadMedia } from "@/features/media-upload/lib/upload-client";
@@ -237,10 +238,25 @@ export function DenSettings({
               );
             }}
           >
-            <Text style={{ ...text, paddingVertical: 12 }}>
-              New invite expiry ·{" "}
-              {duration === null ? "Never" : `${duration} days`} ▾
-            </Text>
+            <View
+              style={{
+                ...input,
+                minHeight: 44,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingRight: 8,
+                paddingVertical: 6,
+              }}
+            >
+              <Text style={{ ...text, flex: 1 }}>
+                New invite expiry ·{" "}
+                {duration === null
+                  ? "Never"
+                  : `${duration} day${duration === 1 ? "" : "s"}`}
+              </Text>
+              <DropdownIndicator isDark={isDark} />
+            </View>
           </MenuView>
           {(["link", "code"] as const).map((kind) => {
             const value =

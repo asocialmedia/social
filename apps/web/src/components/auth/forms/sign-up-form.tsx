@@ -52,6 +52,7 @@ import {
 import { LoadingButton } from "@/components/auth/fields/loading-button";
 import { PasswordInput } from "@/components/auth/fields/password-input";
 import { TurnstileWidget } from "@/components/auth/fields/turnstile-widget";
+import { DropdownIndicator } from "@/components/dropdown-indicator";
 import Spinner3D from "@/components/layouts/feedback/spinner-3d";
 import { useSignupUrlState } from "@/hooks/auth/use-signup-url-state";
 // Imported statically (it guards window access itself) so component bodies
@@ -1071,23 +1072,10 @@ export default function SignUpForm() {
                         })()}
                       </Button>
 
-                      <details className="group">
-                        <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center justify-center gap-1 text-center text-xs transition-colors">
+                      <details className="group/disclosure">
+                        <summary className="text-muted-foreground hover:text-foreground flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 text-center text-xs transition-colors [&::-webkit-details-marker]:hidden">
                           <span>More info</span>
-                          <svg
-                            className="h-3 w-3 transition-transform group-open:rotate-180"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            viewBox="0 0 24 24"
-                          >
-                            <title>Toggle more info</title>
-                            <path
-                              d="M19 9l-7 7-7-7"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
+                          <DropdownIndicator />
                         </summary>
                         <p className="text-muted-foreground mt-2 text-center text-xs">
                           Please check your inbox to complete your registration
