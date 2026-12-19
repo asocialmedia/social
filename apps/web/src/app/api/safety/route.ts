@@ -210,7 +210,9 @@ async function resolveTarget(
           )
         )
         .first();
-      if (!response) {return null;}
+      if (!response) {
+        return null;
+      }
       target = `${response.isGust ? "gust" : "post"}:${key}`;
       subject = response.userId;
       snapshot = response.content.slice(0, 2000);

@@ -17,6 +17,7 @@ import { withAuthHeaders } from "@/lib/network/auth-headers";
 import { useAppTheme } from "@/theme";
 
 import { BlockDialog } from "./block-dialog";
+import { SettingsChoice } from "./settings-choice";
 import { SettingsButton, SettingsCard, SettingsInput } from "./settings-ui";
 
 export function SafetyDialog({
@@ -73,7 +74,7 @@ export function SafetyDialog({
       transparent
       onRequestClose={() => {
         if (!flow.busy) {
-          close();
+          flow.back();
         }
       }}
     >
@@ -83,10 +84,12 @@ export function SafetyDialog({
       >
         <SettingsCard style={{ maxHeight: "95%" }}>
           <ScrollView
+            key={screen.title}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ gap: 12 }}
           >
             <Text
+              accessibilityLiveRegion="polite"
               accessibilityRole="header"
               style={color}
               className="text-xl font-semibold"
@@ -98,22 +101,19 @@ export function SafetyDialog({
                 {line}
               </Text>
             ))}
-            {screen.choices?.map((choice) => (
-              <Pressable
-                key={choice}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: screen.selected === choice }}
-                className="min-h-12 flex-row items-center gap-3"
-                onPress={() => screen.select?.(choice)}
-              >
-                <Text style={color}>
-                  {screen.selected === choice ? "◉" : "○"}
-                </Text>
-                <Text className="flex-1" style={color}>
-                  {choice}
-                </Text>
-              </Pressable>
-            ))}
+            {screen.choices ? (
+              <View accessibilityRole="radiogroup" className="gap-2">
+                {screen.choices.map((choice) => (
+                  <SettingsChoice
+                    key={choice}
+                    checked={screen.selected === choice}
+                    label={choice}
+                    disabled={flow.busy}
+                    onPress={() => screen.select?.(choice)}
+                  />
+                ))}
+              </View>
+            ) : null}
             {screen.input && screen.search ? (
               <View className="gap-2">
                 <SettingsInput

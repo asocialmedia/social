@@ -71,7 +71,9 @@ export const reasons: Record<string, string[]> = {
   Other: ["Other concern"],
 };
 export function replyReportKind(id: string, postId: string) {
-  if (id.startsWith("at://")) {return "external";}
+  if (id.startsWith("at://")) {
+    return "external";
+  }
   return postId.startsWith("at://") ? "externalReply" : "reply";
 }
 export function reportReasons(kind: string) {
@@ -441,6 +443,29 @@ export class SafetyWorkflow {
     this.target = target;
     this.stage = block ? "block" : "reason";
     this.render();
+  }
+  back() {
+    if (this.busy) {return;}
+    const destination: Record<string, string> = {
+      detail: "reason",
+      review: "detail",
+      details: "case",
+      action: "case",
+      case: "history",
+      filters: "history",
+      categories: "filters",
+      targets: "filters",
+      ages: "filters",
+      unblock: "blocks",
+    };
+    if (this.stage === "details") {this.evidence = "";}
+    if (this.stage === "blocks") {
+      void this.history();
+      return;
+    }
+    const previous = destination[this.stage];
+    if (previous) {this.move(previous);}
+    else {this.close();}
   }
   private move(stage: string) {
     this.stage = stage;

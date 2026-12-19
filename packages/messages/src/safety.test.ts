@@ -139,3 +139,33 @@ test("changing the selected message resets consent and the explanation", () => {
       .controls.some((c) => c.label === "I consent to share this text")
   ).toBe(true);
 });
+
+test("back navigation returns to the selected reason without sending a report", () => {
+  let closed = 0;
+  const flow = new SafetyWorkflow(
+    () => {
+      throw new Error("unexpected request");
+    },
+    () => {},
+    () => {
+      closed += 1;
+    }
+  );
+  flow.start({ kind: "post", id: "local", label: "Post" });
+  flow.screen().select?.("Spam");
+  flow
+    .screen()
+    .controls.find((c) => c.label === "Continue")
+    ?.press();
+  flow.screen().select?.("Other spam");
+  flow
+    .screen()
+    .controls.find((c) => c.label === "Review")
+    ?.press();
+  flow.back();
+  expect(flow.screen().selected).toBe("Other spam");
+  flow.back();
+  expect(flow.screen().selected).toBe("Spam");
+  flow.back();
+  expect(closed).toBe(1);
+});

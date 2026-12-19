@@ -15,7 +15,7 @@ export function SettingsChoice({
   checked: boolean;
   disabled?: boolean;
   label: string;
-  description: string;
+  description?: string;
   onPress: () => void;
   selectionRole?: "checkbox" | "radio";
 }) {
@@ -72,15 +72,17 @@ export function SettingsChoice({
         ) : null}
       </View>
       <View style={{ flex: 1, gap: 4 }}>
-        <Text
-          style={{
-            color: theme.inputText,
-            fontFamily: "SofiaProMed",
-            fontSize: 14,
-          }}
-        >
-          {label}
-        </Text>
+        {description ? (
+          <Text
+            style={{
+              color: theme.inputText,
+              fontFamily: "SofiaProMed",
+              fontSize: 14,
+            }}
+          >
+            {label}
+          </Text>
+        ) : null}
         <Text
           style={{
             color: theme.dividerText,
