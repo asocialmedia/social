@@ -6,6 +6,7 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import type { ReactNode } from "react";
 import { useEffect, useMemo } from "react";
 
+import { resetBlockedContent } from "@/lib/posts/block-refresh";
 import { refreshExpiredFeeds } from "@/lib/posts/feed-wake-refresh";
 import {
   FEED_SNAPSHOT_AGE,
@@ -51,6 +52,33 @@ export function FeedCacheProvider({
       window.clearInterval(interval);
     };
   }, [client]);
+  useEffect(() => {
+    if (viewer === "guest") {
+      return;
+    }
+    const channel =
+      typeof BroadcastChannel === "function"
+        ? new BroadcastChannel(`asm:blocks:${viewer}`)
+        : null;
+    const refresh = () => {
+      try {
+        feedStorage(viewer)?.removeItem(`asm:feeds:v2:${viewer}`);
+      } catch {
+        // Browser storage may be disabled.
+      }
+      void resetBlockedContent(client);
+    };
+    const notify = () => {
+      channel?.postMessage("refresh", channel.location.origin);
+      refresh();
+    };
+    channel?.addEventListener("message", refresh);
+    window.addEventListener("asm:blocks-changed", notify);
+    return () => {
+      window.removeEventListener("asm:blocks-changed", notify);
+      channel?.close();
+    };
+  }, [client, viewer]);
   const persistOptions = useMemo(() => {
     const storage = feedStorage(viewer);
     const persister = createSyncStoragePersister({

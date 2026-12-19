@@ -41,7 +41,10 @@ export function SafetyDialog({
       new SafetyWorkflow(
         (path, body, method) => safetyRequest("", {}, path, body, method),
         refresh,
-        close
+        close,
+        () => {
+          window.dispatchEvent(new Event("asm:blocks-changed"));
+        }
       )
   );
   useEffect(() => {

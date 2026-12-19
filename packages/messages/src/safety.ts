@@ -333,12 +333,15 @@ export class SafetyWorkflow {
   ) => Promise<Result>;
   private readonly render: () => void;
   private readonly close: () => void;
+  private readonly onBlockChange?: (id: string, active: boolean) => void;
   constructor(
     request: (path: string, body?: object, method?: string) => Promise<Result>,
     render: () => void,
-    close: () => void
+    close: () => void,
+    onBlockChange?: (id: string, active: boolean) => void
   ) {
     this.request = request;
+    this.onBlockChange = onBlockChange;
     this.render = render;
     this.close = close;
   }
@@ -445,7 +448,9 @@ export class SafetyWorkflow {
     this.render();
   }
   back() {
-    if (this.busy) {return;}
+    if (this.busy) {
+      return;
+    }
     const destination: Record<string, string> = {
       detail: "reason",
       review: "detail",
@@ -458,14 +463,19 @@ export class SafetyWorkflow {
       ages: "filters",
       unblock: "blocks",
     };
-    if (this.stage === "details") {this.evidence = "";}
+    if (this.stage === "details") {
+      this.evidence = "";
+    }
     if (this.stage === "blocks") {
       void this.history();
       return;
     }
     const previous = destination[this.stage];
-    if (previous) {this.move(previous);}
-    else {this.close();}
+    if (previous) {
+      this.move(previous);
+    } else {
+      this.close();
+    }
   }
   private move(stage: string) {
     this.stage = stage;
@@ -586,6 +596,7 @@ export class SafetyWorkflow {
             if (!response.ok) {
               throw new Error("Unblock failed");
             }
+            this.onBlockChange?.(account.id, false);
             this.note = this.query;
             await this.loadBlocks();
           }),
@@ -903,6 +914,9 @@ export class SafetyWorkflow {
             });
             if (!result.ok) {
               throw new Error("Invalid safety response");
+            }
+            if (target.authorId) {
+              this.onBlockChange?.(target.authorId, true);
             }
             this.move("blocked");
           }),

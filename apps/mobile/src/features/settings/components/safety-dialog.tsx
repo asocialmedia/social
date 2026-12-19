@@ -12,6 +12,8 @@ import {
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { clearExploreCache } from "@/features/explore/lib/explore-cache-native";
+import { feedCache } from "@/features/feed/state/feed-store";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 import { useAppTheme } from "@/theme";
@@ -45,7 +47,11 @@ export function SafetyDialog({
             method
           ),
         refresh,
-        close
+        close,
+        (id, active) => {
+          feedCache.setAuthorBlocked(id, active);
+          clearExploreCache();
+        }
       )
   );
   useEffect(() => {

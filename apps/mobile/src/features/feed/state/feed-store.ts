@@ -152,6 +152,7 @@ export function prependPosts(
 export type FeedCacheChangeKeys = ReadonlySet<string> | null;
 
 export class FeedCache {
+  private blockedAuthors = new Set<string>();
   private listeners = new Set<(changedKeys?: FeedCacheChangeKeys) => void>();
   private now: () => number;
   private tabs = new Map<string, TabFeed>();
@@ -226,19 +227,64 @@ export class FeedCache {
     scheduleFeedPersist();
   }
 
+  private visible(feed: TabFeed): TabFeed {
+    if (!this.blockedAuthors.size) {
+      return feed;
+    }
+    let changed = false;
+    const pages = feed.pages.map((page) => {
+      const filtered = page.filter(
+        (post) =>
+          !this.blockedAuthors.has(post.userId) &&
+          !(
+            post.parentPost && this.blockedAuthors.has(post.parentPost.userId)
+          ) &&
+          !(
+            post.externalParent &&
+            this.blockedAuthors.has(post.externalParent.uri.split("/")[2])
+          )
+      );
+      if (filtered.length === page.length) {
+        return page;
+      }
+      changed = true;
+      return filtered;
+    });
+    return changed ? { ...feed, pages, anchorId: undefined } : feed;
+  }
+
+  setAuthorBlocked(id: string, active: boolean) {
+    if (active) {
+      this.blockedAuthors.add(id);
+    } else {
+      this.blockedAuthors.delete(id);
+    }
+    const changed = new Set<string>();
+    for (const [key, feed] of this.tabs) {
+      const visible = this.visible(feed);
+      if (visible !== feed || !active) {
+        this.tabs.set(key, { ...visible, stale: true });
+        changed.add(key);
+      }
+    }
+    if (changed.size) {
+      this.notify(changed);
+      scheduleFeedPersist();
+    }
+  }
   set(key: string, feed: TabFeed): void {
-    this.tabs.set(key, feed);
+    this.tabs.set(key, this.visible(feed));
     this.residentAt.set(key, this.now());
     this.notify(new Set([key]));
   }
 
   patch(key: string, partial: Partial<TabFeed>): TabFeed {
     const current = this.get(key);
-    const next = {
+    const next = this.visible({
       ...current,
       ...partial,
       fetchedAt: partial.fetchedAt ?? current.fetchedAt,
-    };
+    });
     this.tabs.set(key, next);
     this.residentAt.set(key, this.now());
     this.notify(new Set([key]));
@@ -371,6 +417,7 @@ export class FeedCache {
   }
 
   clear(): void {
+    this.blockedAuthors.clear();
     this.tabs.clear();
     this.residentAt.clear();
   }
