@@ -30,6 +30,11 @@ test("read-only chat keeps More actions without quick reactions or reply", () =>
 });
 test("chat shortcuts have accessible reaction and reply labels", () => {
   const markup = actions(true);
-  expect(markup.match(/aria-label="React /g)).toHaveLength(3);
-  expect(markup).toContain('aria-label="Reply"');
+  const group =
+    markup.match(
+      /<fieldset[^>]*aria-label="Message actions"[^>]*>.*?<\/fieldset>/
+    )?.[0] ?? "";
+  expect(group).toContain('aria-label="More message actions"');
+  expect(group).toContain('aria-label="Reply"');
+  expect(group.match(/aria-label="React /g)).toHaveLength(3);
 });

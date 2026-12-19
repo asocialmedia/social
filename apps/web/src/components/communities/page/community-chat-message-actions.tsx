@@ -55,9 +55,12 @@ export default function CommunityChatMessageActions(
   const [safety, setSafety] = useState<"report" | "block" | null>(null);
   const replyAfterClose = useRef(false);
   return (
-    <div className="absolute top-0 right-1 z-10 flex items-center gap-1 rounded-full has-[[data-state=open]]:pointer-events-auto! has-[[data-state=open]]:opacity-100! sm:top-1 sm:pointer-fine:pointer-events-none sm:pointer-fine:opacity-0 sm:pointer-fine:group-focus-within/message:pointer-events-auto sm:pointer-fine:group-focus-within/message:opacity-100 sm:pointer-fine:group-hover/message:pointer-events-auto sm:pointer-fine:group-hover/message:opacity-100">
+    <fieldset
+      aria-label="Message actions"
+      className="panel-3d absolute top-2 right-[9px] z-10 flex items-center rounded-full! has-[[data-state=open]]:pointer-events-auto! has-[[data-state=open]]:opacity-100! @min-[28rem]:pointer-fine:pointer-events-none @min-[28rem]:pointer-fine:-top-5 @min-[28rem]:pointer-fine:p-[3px] @min-[28rem]:pointer-fine:opacity-0 @min-[28rem]:pointer-fine:group-focus-within/message:pointer-events-auto @min-[28rem]:pointer-fine:group-focus-within/message:opacity-100 @min-[28rem]:pointer-fine:group-hover/message:pointer-events-auto @min-[28rem]:pointer-fine:group-hover/message:opacity-100"
+    >
       {props.canSend ? (
-        <div className="panel-3d absolute right-full bottom-full -mb-1 hidden items-center gap-0.5 rounded-full! px-1 py-0.5 sm:pointer-fine:flex">
+        <div className="hidden items-center @min-[28rem]:pointer-fine:flex">
           {QUICK_MESSAGE_REACTIONS.slice(0, 3).map((emoji) => (
             <button
               key={emoji}
@@ -71,7 +74,7 @@ export default function CommunityChatMessageActions(
           ))}
           <button
             type="button"
-            className="icon-btn-3d grid size-8 place-items-center rounded-full"
+            className="hover:bg-muted grid size-8 place-items-center rounded-full"
             aria-label="Reply"
             title="Reply"
             onClick={props.onReply}
@@ -85,7 +88,7 @@ export default function CommunityChatMessageActions(
           <button
             type="button"
             aria-label="More message actions"
-            className="icon-btn-3d grid size-11 place-items-center rounded-full sm:pointer-fine:size-9"
+            className="hover:bg-muted grid size-[42px] place-items-center rounded-full @min-[28rem]:pointer-fine:size-8"
           >
             <MoreHorizontal className="size-5" />
           </button>
@@ -199,6 +202,6 @@ export default function CommunityChatMessageActions(
           }}
         />
       ) : null}
-    </div>
+    </fieldset>
   );
 }

@@ -383,7 +383,7 @@ const CommunityChatComposer = memo(
           {sending ? (
             <ActivityIndicator color="#fff" size="small" />
           ) : (
-            <Send color="#fff" size={17} />
+            <Send color="#fff" size={20} />
           )}
         </Pressable>
         {sendError ? (
@@ -2222,8 +2222,7 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 8,
     marginHorizontal: 12,
-    marginTop: 8,
-    padding: 9,
+    padding: 8,
   },
   composerInput: {
     flex: 1,
@@ -2231,7 +2230,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     maxHeight: 112,
     minHeight: 44,
-    paddingHorizontal: 6,
+    lineHeight: 24,
+    includeFontPadding: false,
+    paddingHorizontal: 0,
     paddingVertical: 10,
     textAlignVertical: "center",
   },
