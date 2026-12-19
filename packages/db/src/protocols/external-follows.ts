@@ -1,4 +1,5 @@
 import type { ExternalAuthor } from "@asm/protocols/contracts";
+import { and } from "@prisma/orm-postgres/orm-client";
 
 import followsSql from "../../sql/protocols/external-follows.sql" with { type: "text" };
 import { fromPrismaDateTime, toPrismaDateTime } from "../dates";
@@ -97,7 +98,13 @@ export function setExternalFollow(
     }
     if (
       active &&
-      (await tx.orm.public.ExternalBlocks.where({ userId, authorDid }).first())
+      ((await tx.orm.public.ExternalBlocks.where({
+        userId,
+        authorDid,
+      }).first()) ||
+        (await tx.orm.public.SafetyCases.select("id")
+          .where({ target: authorDid, status: "hidden" })
+          .first()))
     ) {
       throw new ExternalFollowError(403, "author_blocked");
     }
@@ -211,4 +218,29 @@ export function reconcileExternalAuthor(input: {
       await rawExecute(sql.scrub, [input.did], tx);
     }
   });
+}
+
+// Apply local decisions after cache reads. Query only identities on the current page.
+export async function hiddenExternalTargets(ids: readonly string[]) {
+  const targets = new Set(ids);
+  for (const id of ids) {
+    if (id.startsWith("at://")) {
+      targets.add(id.split("/")[2]);
+    }
+  }
+  if (!targets.size) {
+    return targets;
+  }
+  const cases = await prisma.orm.public.SafetyCases.select("target")
+    .where((row) => and(row.status.eq("hidden"), row.target.in([...targets])))
+    .all();
+  const hidden = new Set(cases.map((row) => row.target));
+  return new Set(
+    ids.filter((id) => hidden.has(id) || hidden.has(id.split("/")[2]))
+  );
+}
+
+export async function externalTargetHidden(id: string) {
+  const hidden = await hiddenExternalTargets([id]);
+  return hidden.has(id);
 }

@@ -1,4 +1,4 @@
-import { prisma, externalBlockIds } from "@asm/db";
+import { externalTargetHidden, prisma, externalBlockIds } from "@asm/db";
 import { externalUriSchema } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -67,7 +67,8 @@ export function POST(request: Request) {
     const excludedAuthors = await externalBlockIds(session.user.id);
     if (
       parsed.data.active &&
-      excludedAuthors.has(parsed.data.uri.split("/")[2])
+      (excludedAuthors.has(parsed.data.uri.split("/")[2]) ||
+        (await externalTargetHidden(parsed.data.uri)))
     ) {
       throw new ProtocolGatewayError(403, "author_blocked");
     }

@@ -1,4 +1,5 @@
 import {
+  hiddenExternalTargets,
   promotionPolicy,
   readNetworkPreferences,
   externalBlockIds,
@@ -47,12 +48,16 @@ export function GET(request: Request) {
       throw new ProtocolGatewayError(503, "invalid_response");
     }
     const blocked = await externalBlockIds(session?.user.id);
+    const hidden = await hiddenExternalTargets(
+      result.items.map((post) => post.id)
+    );
     const policy = await promotionPolicy(result.items, session?.user.id);
     return Response.json(
       {
         ...result,
         items: result.items.filter(
           (post) =>
+            !hidden.has(post.id) &&
             !blocked.has(post.author.id) &&
             !policy.suppressed.has(post.id) &&
             !isFeedPromotion(post) &&

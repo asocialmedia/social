@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { CreatePostInput } from "@asm/auth/validation";
 import { createGustSchema, createPostSchema } from "@asm/auth/validation";
 import {
+  externalTargetHidden,
   and,
   hasSafetyRestriction,
   visibleAccount,
@@ -243,6 +244,7 @@ export async function submitPost(input: CreatePostInput) {
       );
       if (
         !externalParent ||
+        (await externalTargetHidden(externalParent.id)) ||
         (await prisma.orm.public.ExternalBlocks.where({
           authorDid: externalParent.author.id,
           userId: sessionData.user.id,

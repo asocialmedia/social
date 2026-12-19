@@ -2,6 +2,7 @@ import { beforeAll, afterAll, expect, mock, test } from "bun:test";
 
 import {
   hasSafetyRestriction,
+  hiddenExternalTargets,
   recordExpiredRestrictions,
   expireSafetyEvidence,
   prisma,
@@ -396,5 +397,62 @@ test("a moderator can review a sealed post excerpt after edits, with no excerpt 
     } else {
       process.env.SAFETY_EVIDENCE_KEY = previous;
     }
+  }
+});
+
+test("local external decisions apply to guest and signed-in candidates and restore independently", async () => {
+  const did = `did:web:${crypto.randomUUID()}.test`;
+  const uri = `at://${did}/app.bsky.feed.post/3kvkxzvblbs2b`;
+  const sibling = `at://${did}/app.bsky.feed.post/3kvkxzvblbs2c`;
+  const ids = [did, uri, sibling, "did:web:unrelated.test"];
+  await db.ExternalPosts.create({
+    id: uri,
+    authorId: did,
+    source: "bluesky",
+    uri,
+  });
+  try {
+    await db.ExternalAuthors.create({
+      did,
+      handle: "example.test",
+      displayName: "Test",
+    });
+    const hide = async (kind: string, target: string) => {
+      actor = reporter;
+      const result = await send({
+        kind,
+        id: target,
+        category: "Spam",
+        detail: "Bot activity",
+        explanation: "",
+      });
+      expect(result.status).toBe(201);
+      const { id } = await result.json();
+      const change = (action: string, version: number) =>
+        status(send({ action, version, id, reason: "Spam policy" }));
+      actor = moderator;
+      expect(await change("claim", 0)).toBe(200);
+      expect(await change("hideLocal", 1)).toBe(403);
+      expect(await change("release", 1)).toBe(200);
+      actor = reviewer;
+      expect(await change("claim", 2)).toBe(200);
+      expect(await change("hideLocal", 3)).toBe(200);
+      return change;
+    };
+    const post = await hide("external", uri);
+    expect(await hiddenExternalTargets(ids)).toEqual(new Set([uri]));
+    const author = await hide("did", did);
+    expect(await hiddenExternalTargets(ids)).toEqual(
+      new Set([uri, sibling, did])
+    );
+    expect(await post("restoreLocal", 4)).toBe(200);
+    expect(await hiddenExternalTargets(ids)).toEqual(
+      new Set([uri, sibling, did])
+    );
+    expect(await author("restoreLocal", 4)).toBe(200);
+    expect(await hiddenExternalTargets(ids)).toEqual(new Set());
+  } finally {
+    await db.ExternalAuthors.where({ did }).deleteAndCount();
+    await db.ExternalPosts.where({ uri }).deleteAndCount();
   }
 });

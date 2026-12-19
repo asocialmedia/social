@@ -78,6 +78,12 @@ export function isRestriction(action: string): action is RestrictionAction {
   return restrictionActions.some((value) => value === action);
 }
 function actionLabel(action: string) {
+  if (action === "hideLocal") {
+    return "Hide on Asocialmedia";
+  }
+  if (action === "restoreLocal") {
+    return "Restore on Asocialmedia";
+  }
   if (action === "requestContext") {
     return "Request more context";
   }
@@ -174,7 +180,13 @@ export function caseActions(
       if (/^(?:post|gust|communityPost):/u.test(row.target)) {
         choices.push("remove");
       }
+      if (row.canRestrict !== false && /^(?:at:\/\/|did:)/u.test(row.target)) {
+        choices.push("hideLocal");
+      }
       return choices;
+    }
+    case "hidden": {
+      return row.canRestrict === false ? [] : ["restoreLocal"];
     }
     case "dismissed": {
       return ["reopen"];
@@ -699,6 +711,11 @@ export class SafetyWorkflow {
       if (["requestContext", "accept", "reject"].includes(this.action)) {
         text.push(
           "The account holder will see your explanation. Keep reporter details and internal notes private."
+        );
+      }
+      if (["hideLocal", "restoreLocal"].includes(this.action)) {
+        text.push(
+          "This affects Asocialmedia only. The original Bluesky account or post stays on Bluesky. Other restrictions remain in effect."
         );
       }
       if (this.action === "provideContext") {

@@ -1,4 +1,8 @@
-import { externalPostStates, externalBlockIds } from "@asm/db";
+import {
+  hiddenExternalTargets,
+  externalPostStates,
+  externalBlockIds,
+} from "@asm/db";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -51,17 +55,23 @@ export function GET(request: Request) {
       id
     );
     const blocked = await externalBlockIds(session?.user.id);
-    if (blocked.has(parsed.data.actor)) {
+    const hidden = await hiddenExternalTargets([
+      parsed.data.actor,
+      ...("items" in resource
+        ? resource.items.map((p) => p.id)
+        : [resource.id]),
+    ]);
+    if (hidden.has(parsed.data.actor) || blocked.has(parsed.data.actor)) {
       throw new ProtocolGatewayError(404, "unavailable");
     }
     if (!("items" in resource)) {
-      if (blocked.has(resource.id)) {
+      if (hidden.has(resource.id) || blocked.has(resource.id)) {
         throw new ProtocolGatewayError(404, "unavailable");
       }
       return Response.json(resource);
     }
     const visible = resource.items.filter(
-      (post) => !blocked.has(post.author.id)
+      (post) => !hidden.has(post.id) && !blocked.has(post.author.id)
     );
     const states = await externalPostStates(
       visible.map((post) => post.id),

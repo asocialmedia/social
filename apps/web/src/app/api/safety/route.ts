@@ -90,6 +90,8 @@ const change = z.strictObject({
   action: z.enum([
     "assign",
     "note",
+    "hideLocal",
+    "restoreLocal",
     "reopen",
     "claim",
     "release",
@@ -412,6 +414,8 @@ function staff(role: string) {
 const statuses = {
   assign: "reviewing",
   note: "reviewing",
+  hideLocal: "hidden",
+  restoreLocal: "restored",
   reopen: "pending",
   claim: "reviewing",
   release: "pending",
@@ -453,6 +457,12 @@ function transition(
       personal !== (row.subjectId === user.id)
     ) {
       return fail();
+    }
+    if (
+      (action === "hideLocal" || action === "restoreLocal") &&
+      user.role !== "admin"
+    ) {
+      return fail(403);
     }
     if (row.version !== version) {
       return fail(409);
@@ -588,7 +598,10 @@ function transition(
       status,
       version: version + 1,
       assignedTo: assignee,
-      ...(isRestriction(action) || action === "warn" || removing
+      ...(isRestriction(action) ||
+      action === "warn" ||
+      action === "hideLocal" ||
+      removing
         ? {
             decision: note,
             decidedAt: toPrismaDateTime(new Date()),
@@ -616,6 +629,7 @@ function transition(
     if (
       isRestriction(action) ||
       removing ||
+      action === "hideLocal" ||
       action === "dismiss" ||
       action === "warn"
     ) {
@@ -840,6 +854,8 @@ export async function GET(request: Request) {
       ...(bucket === "Resolved"
         ? [
             row.status.in([
+              "hidden",
+              "restored",
               "restricted",
               "warned",
               "removed",
