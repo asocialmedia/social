@@ -111,3 +111,9 @@ if (process.argv.includes("fail")) {
     });
   }
 );
+test("layout checks include React Native heading text but exclude empty containers", () => {
+  const nodes = parseUiNodes(
+    '<node text="Privacy" class="android.view.View"/><node class="android.view.View" text=""/>'
+  );
+  expect(nodes.map((node) => node.isText)).toEqual([true, false]);
+});

@@ -24,6 +24,12 @@ import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import {
+  ORANGE_GRADIENT,
+  orangeSurfaceShadows,
+  btnGray,
+} from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { MessageSharePicker } from "@/features/messages/components/message-share-picker";
@@ -31,7 +37,10 @@ import { fetchConversationList } from "@/features/messages/lib/client";
 import type { ConversationListItem } from "@/features/messages/lib/client";
 import { MessagesIdentityProvider } from "@/features/messages/state/message-identity";
 import { useSharedPostDraft } from "@/features/messages/state/shared-post-draft";
-import { externalShareUrl } from "@/features/network/lib/network-paths";
+import {
+  externalShareUrl,
+  profileShareUrl,
+} from "@/features/network/lib/network-paths";
 import {
   SettingsButton,
   SettingsInput,
@@ -82,20 +91,53 @@ export function ShareSheet(props: ShareSheetProps) {
   ) : null;
 }
 
+interface SharedProfile {
+  username: string;
+  actor?: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+  bio?: string | null;
+}
+
+export function ProfileShareSheet({
+  profile,
+  onClose,
+}: {
+  profile: SharedProfile;
+  onClose: () => void;
+}) {
+  return (
+    <ShareDialog
+      key={profile.actor ?? profile.username}
+      title="Share Profile"
+      description="Share this profile with your network"
+      profile={profile}
+      onClose={onClose}
+      post={null}
+    />
+  );
+}
+
 function ShareDialog({
   description = "Share this post with your network",
   onClose,
   post,
+  profile,
   shareUrl = getSharePostUrl,
   thumbnail,
   title = "Share Post",
-}: ShareSheetProps & { post: FeedPost }) {
-  const { theme } = useAppTheme();
+}: ShareSheetProps &
+  (
+    | { post: FeedPost; profile?: never }
+    | { post: null; profile: SharedProfile }
+  )) {
+  const { theme, isDark } = useAppTheme();
+  const gray = btnGray(isDark).resting;
   const { user } = useSessionContext();
   const router = useRouter();
   // Web's defaultTab is "social": the platform grid opens first.
   const [tab, setTab] = useState<"social" | "link" | "qr" | "messages">(
-    "social"
+    profile ? "link" : "social"
   );
   const [stats, setStats] = useState<ShareStats[]>([]);
   const [copied, setCopied] = useState(false);
@@ -108,11 +150,20 @@ function ShareDialog({
   const [query, setQuery] = useState("");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const apiBase = getApiBaseUrl();
-  const url = shareUrl(post);
-  const caption = post.content?.slice(0, 160) || "Post on asocialmedia";
+  const url = post
+    ? shareUrl(post)
+    : profileShareUrl(
+        profile.actor
+          ? { actor: profile.actor }
+          : { username: profile.username },
+        PROD_API_URL
+      );
+  const caption = profile
+    ? `${profile.displayName || profile.username} (@${profile.username}) on asocialmedia`
+    : post.content?.slice(0, 160) || "Post on asocialmedia";
   // Web's thumbnail header: the post's first visual attachment. An explicit
   // thumbnail prop wins, like web's caller-passed thumbnail.
-  const thumbMedia = (post.attachments ?? []).find(
+  const thumbMedia = (post?.attachments ?? []).find(
     (media) => !isAudioMedia(media)
   );
   const headerThumbnail =
@@ -120,14 +171,15 @@ function ShareDialog({
   const qrSvgRef = useRef<{
     toDataURL: (callback: (base64: string) => void) => void;
   } | null>(null);
+  const statsId = post && !post.external ? post.id : null;
   useEffect(() => {
     let active = true;
-    if (post.external) {
+    if (!statsId) {
       return;
     }
     void (async () => {
       try {
-        const rows = await fetchShareStats(post.id, {
+        const rows = await fetchShareStats(statsId, {
           apiBase: getApiBaseUrl(),
           cookie: await authClient.getCookie(),
         });
@@ -141,7 +193,7 @@ function ShareDialog({
     return () => {
       active = false;
     };
-  }, [post.id, post.external]);
+  }, [statsId]);
   const loadMessages = async (cursor?: string) => {
     setLoading(true);
     setLoadError(null);
@@ -162,7 +214,7 @@ function ShareDialog({
     setLoading(false);
   };
   const recordShare = async (platform: string) => {
-    if (post.external) {
+    if (!post || post.external) {
       return;
     }
     try {
@@ -177,7 +229,7 @@ function ShareDialog({
     }
   };
   const recordClick = async (platform: string) => {
-    if (post.external) {
+    if (!post || post.external) {
       return;
     }
     try {
@@ -248,7 +300,10 @@ function ShareDialog({
     try {
       const directory = new Directory(Paths.cache, "qr-codes");
       directory.create({ idempotent: true, intermediates: true });
-      const file = new File(directory, `qr-code-${post.id}.png`);
+      const file = new File(
+        directory,
+        `qr-code-${encodeURIComponent(post?.id ?? profile?.actor ?? profile?.username ?? "profile")}.png`
+      );
       const writer = file.writableStream().getWriter();
       await writer.write(decodeBase64ToBytes(base64));
       await writer.close();
@@ -295,43 +350,73 @@ function ShareDialog({
   const totalShares = stats.reduce((sum, row) => sum + row.shares, 0);
   return (
     <DialogPanel title={title} description={description} onClose={onClose}>
-      <View style={styles.tabs}>
-        {(["social", "link", "qr", "messages"] as const).map((value) => (
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === value }}
-            key={value}
-            onPress={() => {
-              setTab(value);
-              if (value === "messages" && user) {
-                void loadMessages();
-              }
-            }}
-            style={[
-              styles.tab,
-              {
-                backgroundColor:
-                  tab === value ? theme.passkeyBg : "transparent",
-              },
-            ]}
-          >
+      {profile ? (
+        <View className="mb-4 flex-row items-center gap-3">
+          <UserAvatar
+            size={48}
+            url={profile.avatarUrl}
+            seed={profile.username}
+          />
+          <View className="min-w-0 flex-1">
             <Text
-              style={{
-                color: tab === value ? theme.inputText : theme.dividerText,
-                fontFamily: "SofiaProMed",
-                fontSize: 12,
-              }}
+              numberOfLines={1}
+              style={{ color: theme.inputText }}
+              className="text-base font-semibold"
             >
-              {value === "qr"
-                ? "QR code"
-                : value[0].toUpperCase() + value.slice(1)}
+              {profile.displayName || profile.username}
             </Text>
-          </Pressable>
-        ))}
+            <Text numberOfLines={1} style={{ color: theme.dividerText }}>
+              @{profile.username}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+      <View style={styles.tabs}>
+        {(["social", "link", "qr", "messages"] as const)
+          .filter((value) => post || value !== "messages")
+          .map((value) => (
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === value }}
+              key={value}
+              onPress={() => {
+                setTab(value);
+                if (value === "messages" && user) {
+                  void loadMessages();
+                }
+              }}
+              style={{ flex: 1 }}
+            >
+              <Gradient3D
+                colors={tab === value ? ORANGE_GRADIENT : gray.colors}
+                shadows={
+                  tab === value ? orangeSurfaceShadows(isDark) : gray.shadows
+                }
+                radius={12}
+                style={styles.tab}
+              >
+                <Text
+                  style={{
+                    color: tab === value ? "#fff" : theme.inputText,
+                    fontFamily: "SofiaProMed",
+                    fontSize: 12,
+                  }}
+                >
+                  {value === "qr"
+                    ? "QR code"
+                    : value[0].toUpperCase() + value.slice(1)}
+                </Text>
+              </Gradient3D>
+            </Pressable>
+          ))}
       </View>
       {tab === "link" ? (
         <View style={styles.body}>
-          <SettingsInput label="Post link" value={url} editable={false} />
+          <SettingsInput
+            label={profile ? "Profile link" : "Post link"}
+            value={url}
+            editable={false}
+          />
           <View style={styles.actions}>
             <SettingsButton
               label={copied ? "Copied!" : "Copy link"}
@@ -340,7 +425,7 @@ function ShareDialog({
               }}
             />
             <SettingsButton
-              label="Share…"
+              label="More apps…"
               tone="gray"
               onPress={() => {
                 void share();
@@ -363,7 +448,7 @@ function ShareDialog({
           ) : null}
           <View style={styles.targets}>
             {socialShareTargets(url, caption, {
-              description: caption,
+              description: profile?.bio || caption,
               mediaUrl: headerThumbnail,
             }).map((target) => {
               const stat = stats.find(
@@ -413,7 +498,7 @@ function ShareDialog({
             />
           </View>
           <Text style={[styles.hint, { color: theme.dividerText }]}>
-            Scan to open this post
+            {profile ? "Scan to open this profile" : "Scan to open this post"}
           </Text>
           <View style={styles.actions}>
             <SettingsButton
@@ -440,7 +525,7 @@ function ShareDialog({
           })()}
         </View>
       ) : null}
-      {tab === "messages" ? (
+      {post && tab === "messages" ? (
         <View style={styles.body}>
           {user && !post.external ? (
             // Web's messages tab is the share picker itself: search, recents,
@@ -587,8 +672,13 @@ const styles = StyleSheet.create({
     marginTop: 4,
     textAlign: "center",
   },
-  tab: { alignItems: "center", borderRadius: 10, flex: 1, paddingVertical: 10 },
-  tabs: { flexDirection: "row", gap: 4, marginBottom: 18 },
+  tab: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 44,
+    paddingVertical: 8,
+  },
+  tabs: { flexDirection: "row", gap: 8, marginBottom: 18 },
   targetCell: { alignItems: "center" },
   targets: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   targetsWrap: { gap: 16 },

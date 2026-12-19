@@ -6,12 +6,11 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft, Share2 } from "lucide-react-native";
 import { useState } from "react";
-import { FlatList, Share, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { z } from "zod";
 
 import { Spinner3D } from "@/components/feedback/spinner-3d";
-import { toast } from "@/components/feedback/toast";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
   RailButton,
@@ -29,7 +28,6 @@ import { externalProfileLayout } from "@/features/profile/lib/external-profile-l
 import type { ProfileHeaderProfile } from "@/features/profile/lib/profile-view-model";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { openExternalUrl } from "@/lib/interaction/open-url";
-import { PROD_API_URL } from "@/lib/network/api-base";
 import { useAppTheme } from "@/theme";
 
 import { readVisibleAuthorPage } from "../lib/author-page";
@@ -40,7 +38,7 @@ import { BlueskyPostCard } from "./bluesky-post-card";
 import { FeedErrorState } from "./feed-error-state";
 import { FeedSkeleton } from "./feed-skeleton";
 import { FeedTabs } from "./feed-tabs";
-import { ShareSheet } from "./share-sheet";
+import { ProfileShareSheet, ShareSheet } from "./share-sheet";
 
 const pageSchema = z.object({
   cursor: z.string().nullable(),
@@ -98,6 +96,7 @@ function ExternalProfileContent({ actor }: { actor: string }) {
   const network = useNetworkSettings();
   const { user } = useSessionContext();
   const [tab, setTab] = useState<"posts" | "replies" | "media">("posts");
+  const [sharingProfile, setSharingProfile] = useState(false);
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
   const cached = cachedExternalAuthor(actor);
   const profileKey = `bluesky-profile:${actor}`;
@@ -143,20 +142,6 @@ function ExternalProfileContent({ actor }: { actor: string }) {
   const { scrollTabs } = externalProfileLayout(width, fontScale, Boolean(user));
   const loading = network.ready ? feed.loading : !network.error;
   const error = network.ready ? feed.error : network.error;
-  const shareProfile = async () => {
-    if (!author) {
-      return;
-    }
-    const url = `${PROD_API_URL}/network/bluesky/profile?actor=${encodeURIComponent(author.id)}`;
-    try {
-      await Share.share({
-        message: `@${author.handle} on asocialmedia ${url}`,
-        url,
-      });
-    } catch {
-      toast({ title: "Couldn't share profile", variant: "destructive" });
-    }
-  };
   return (
     <View style={{ backgroundColor: theme.containerBg, flex: 1 }}>
       <FlatList
@@ -259,7 +244,7 @@ function ExternalProfileContent({ actor }: { actor: string }) {
                   accessibilityLabel="Share profile"
                   size={40}
                   onPress={() => {
-                    void shareProfile();
+                    setSharingProfile(true);
                   }}
                 >
                   <Share2 color={RAIL_ICON_COLOR} size={20} />
@@ -332,6 +317,18 @@ function ExternalProfileContent({ actor }: { actor: string }) {
           ) : undefined
         }
       />
+      {sharingProfile && author ? (
+        <ProfileShareSheet
+          profile={{
+            actor: author.id,
+            username: author.handle,
+            displayName: author.displayName,
+            avatarUrl: author.avatarUrl,
+            bio: author.description,
+          }}
+          onClose={() => setSharingProfile(false)}
+        />
+      ) : null}
       <ShareSheet onClose={() => setSharePost(null)} post={sharePost} />
     </View>
   );

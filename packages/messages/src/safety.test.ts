@@ -530,7 +530,7 @@ test("settings opens blocked accounts directly and searches the chosen network",
 test("dialog snapshots distinguish loading, empty views and an external report", async () => {
   const frames: ReturnType<SafetyWorkflow["snapshot"]>[] = [];
   const flow: SafetyWorkflow = new SafetyWorkflow(
-    async () => ({ rows: [], blockedUsers: [] }),
+    () => ({ rows: [], blockedUsers: [] }),
     () => frames.push(flow.snapshot()),
     () => {}
   );

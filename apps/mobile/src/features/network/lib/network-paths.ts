@@ -173,3 +173,17 @@ export function externalShareUrl(
 ) {
   return `${origin.replace(/\/+$/, "")}/network/bluesky?${new URLSearchParams({ uri })}`;
 }
+
+export function profileShareUrl(
+  profile: { username: string } | { actor: string },
+  origin = "https://asocialmedia.cc"
+) {
+  const base = origin.replace(/\/+$/, "");
+  if ("actor" in profile) {
+    return `${base}/network/bluesky/profile?${new URLSearchParams({ actor: profile.actor })}`;
+  }
+  const prefix = WEB_APP_PATHS.has(profile.username.toLowerCase())
+    ? "/users"
+    : "";
+  return `${base}${prefix}/${encodeURIComponent(profile.username)}`;
+}
