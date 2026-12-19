@@ -78,6 +78,12 @@ export function isRestriction(action: string): action is RestrictionAction {
   return restrictionActions.some((value) => value === action);
 }
 function actionLabel(action: string) {
+  if (action === "assign") {
+    return "Assign moderator";
+  }
+  if (action === "note") {
+    return "Add internal note";
+  }
   const labels: Record<RestrictionAction, string> = {
     restrictPosting: "Restrict posting",
     restrictComments: "Restrict replies and comments",
@@ -102,6 +108,8 @@ export interface SafetyRow {
   detail?: string;
   explanation?: string;
   decision?: string | null;
+  assignedToMe?: boolean;
+  internalNotes?: string[];
   assignedTo?: string | null;
   appeal?: string;
 }
@@ -122,10 +130,13 @@ export function caseActions(row: SafetyRow, view: string) {
   switch (row.status) {
     case "pending":
     case "escalated": {
-      return ["claim"];
+      return ["claim", "assign"];
     }
     case "reviewing": {
-      const choices = ["release", "escalate", "dismiss"];
+      if (row.assignedToMe === false) {
+        return [];
+      }
+      const choices = ["release", "assign", "note", "escalate", "dismiss"];
       if (!row.target.startsWith("at://") && !row.target.startsWith("did:")) {
         choices.push("warn", ...restrictionActions);
       }
@@ -133,6 +144,9 @@ export function caseActions(row: SafetyRow, view: string) {
         choices.push("remove");
       }
       return choices;
+    }
+    case "dismissed": {
+      return ["reopen"];
     }
     case "appealed": {
       return ["accept", "reject"];
@@ -558,6 +572,11 @@ export class SafetyWorkflow {
           `${new Date(event.createdAt).toLocaleString()} · ${actionLabel(event.action)}`
         );
       }
+      if (row.assignedTo) {
+        text.push(
+          row.assignedToMe ? "Assigned to you" : "Assigned to another moderator"
+        );
+      }
       if (row.decision) {
         text.push(`Decision · ${row.decision}`);
       }
@@ -567,7 +586,8 @@ export class SafetyWorkflow {
       if (
         row.target.startsWith("message:") &&
         this.view === "queue" &&
-        row.status === "reviewing"
+        row.status === "reviewing" &&
+        row.assignedToMe
       ) {
         add("Request selected evidence", () =>
           this.run(async () => {
@@ -582,7 +602,7 @@ export class SafetyWorkflow {
           })
         );
       }
-      if (row.explanation || row.appeal) {
+      if (row.explanation || row.appeal || row.internalNotes?.length) {
         add("Show private details", () => this.move("details"));
       }
       for (const action of caseActions(row, this.view)) {
@@ -597,10 +617,17 @@ export class SafetyWorkflow {
     }
     if (row && this.stage === "details") {
       text.push(
-        "Reporter-provided information",
-        row.explanation ?? "",
-        row.appeal ?? "",
-        this.evidence
+        ...(row.explanation ? ["Reporter explanation", row.explanation] : []),
+        ...(row.appeal ? ["Appeal explanation", row.appeal] : []),
+        ...(row.internalNotes?.length
+          ? ["Internal notes", ...row.internalNotes]
+          : []),
+        ...(this.evidence
+          ? [
+              "Reporter-provided text · not independently verified",
+              this.evidence,
+            ]
+          : [])
       );
       add("Conceal", () => {
         this.evidence = "";
@@ -609,6 +636,8 @@ export class SafetyWorkflow {
       return { ...base, title: "Private details" };
     }
     if (this.stage === "action") {
+      const inputLabel =
+        this.action === "assign" ? "Moderator username" : "Explanation";
       const needsNote = !["release", "claim", "withdraw"].includes(this.action);
       if (
         isRestriction(this.action) ||
@@ -617,6 +646,16 @@ export class SafetyWorkflow {
       ) {
         text.push(
           "The account holder will see this decision. Explain the policy without identifying the reporter."
+        );
+      }
+      if (this.action === "assign") {
+        text.push(
+          "Enter the username of a platform administrator. The assignee will receive a private notification."
+        );
+      }
+      if (this.action === "note") {
+        text.push(
+          "Internal notes are visible to platform administrators. Leave out private messages and identifying details."
         );
       }
       if (!needsNote || this.note.trim()) {
@@ -631,7 +670,7 @@ export class SafetyWorkflow {
       return {
         ...base,
         title: "Review action",
-        input: needsNote ? "Explanation" : undefined,
+        input: needsNote ? inputLabel : undefined,
       };
     }
     if (this.stage === "saved") {

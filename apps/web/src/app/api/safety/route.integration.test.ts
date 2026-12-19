@@ -277,3 +277,34 @@ test("independent restrictions expire at enforcement time and reversing one leav
   await reverse(other);
   expect(await hasSafetyRestriction(subject, ["restrictPosting"])).toBe(false);
 });
+
+test("assignment, internal notes and reopening are scoped and versioned", async () => {
+  actor = reporter;
+  const submitted = await send({
+    kind: "account",
+    id: subject,
+    category: "Privacy",
+    detail: "Doxxing",
+    explanation: "",
+  });
+  expect(submitted.status).toBe(201);
+  const { id } = await submitted.json();
+  const act = (action: string, version: number, reason: string) =>
+    status(send({ id, action, version, reason }));
+  actor = reviewer;
+  expect(await act("assign", 0, subject)).toBe(400);
+  expect(await act("assign", 0, reviewer)).toBe(200);
+  expect(await act("note", 1, "staff only")).toBe(200);
+  expect(await act("note", 1, "duplicate")).toBe(409);
+  const queue = await GET(new Request(`${url}?view=queue`));
+  expect(await queue.text()).toContain("staff only");
+  actor = reporter;
+  const history = await GET(new Request(`${url}?view=reports`));
+  expect(await history.text()).not.toContain("staff only");
+  actor = reviewer;
+  expect(await act("dismiss", 2, "Insufficient context")).toBe(200);
+  expect(await act("reopen", 3, "New context")).toBe(200);
+  const current = await db.SafetyCases.where({ id }).first();
+  expect(current?.status).toBe("pending");
+  expect(current?.assignedTo).toBeNull();
+});

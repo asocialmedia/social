@@ -34,6 +34,7 @@ import { areBlocked } from "@/lib/moderation/relationships";
 import { getModerationSystemUserId } from "@/lib/moderation/system-moderation-user";
 import {
   newNotificationEvents,
+  resetNotificationEvents,
   flushNotificationEvents,
 } from "@/lib/notifications/deferred-events";
 import {
@@ -82,6 +83,9 @@ const change = z.strictObject({
   id,
   version: z.number().int().nonnegative(),
   action: z.enum([
+    "assign",
+    "note",
+    "reopen",
     "claim",
     "release",
     "escalate",
@@ -283,8 +287,9 @@ async function withSafetyUpdates(
 ) {
   const events = newNotificationEvents();
   const issuerId = await getModerationSystemUserId();
-  const response = await prisma.transaction((tx) =>
-    work(tx, async (recipientId) => {
+  const response = await prisma.transaction((tx) => {
+    resetNotificationEvents(events);
+    return work(tx, async (recipientId) => {
       if (!recipientId) {
         return;
       }
@@ -292,8 +297,8 @@ async function withSafetyUpdates(
         "id"
       ).create({ _type: "MODERATION", issuerId, recipientId });
       events.created.push({ notificationId: notification.id, recipientId });
-    })
-  );
+    });
+  });
   flushNotificationEvents(events, "safety");
   return response;
 }
@@ -375,6 +380,9 @@ function staff(role: string) {
   return role === "admin" || role === "safety_reviewer";
 }
 const statuses = {
+  assign: "reviewing",
+  note: "reviewing",
+  reopen: "pending",
   claim: "reviewing",
   release: "pending",
   escalate: "escalated",
@@ -448,6 +456,31 @@ function transition(
     ) {
       return fail(409);
     }
+    let assignee: string | null = null;
+    if (action === "claim" || action === "note") {
+      assignee = user.id;
+    }
+    if (action === "assign") {
+      const candidate = await tables.Users.select("id")
+        .where((u) =>
+          and(
+            u.username.eq(note.replace(/^@/u, "")),
+            u.banned.eq(false),
+            u.accountDeletionAcceptedAt.isNull(),
+            u.role.eq("admin")
+          )
+        )
+        .first();
+      if (
+        !candidate ||
+        candidate.id === row.reporterId ||
+        candidate.id === row.subjectId ||
+        candidate.id === row.assignedTo
+      ) {
+        return fail(400);
+      }
+      assignee = candidate.id;
+    }
     const removing = action === "remove";
     const restoring =
       action === "accept" &&
@@ -479,7 +512,7 @@ function transition(
     }).updateAndCount({
       status,
       version: version + 1,
-      assignedTo: action === "claim" ? user.id : null,
+      assignedTo: assignee,
       ...(isRestriction(action) || action === "warn" || removing
         ? {
             decision: note,
@@ -501,7 +534,7 @@ function transition(
       caseId: key,
       version: version + 1,
       actorId: user.id,
-      reason: note,
+      reason: action === "assign" ? (assignee ?? "") : note,
       action,
     });
     if (
@@ -520,8 +553,8 @@ function transition(
     ) {
       await notify(row.subjectId);
     }
-    if (action === "claim") {
-      await notify(user.id);
+    if (action === "claim" || action === "assign") {
+      await notify(assignee);
     }
     return respond({ status });
   });
@@ -727,6 +760,18 @@ export async function GET(request: Request) {
       histories.set(event.caseId, history);
     }
   }
+  const notes =
+    queue && user.role === "admin" && page.length
+      ? await db.SafetyEvents.select("caseId", "reason")
+          .where((event) =>
+            and(
+              event.caseId.in(page.map((row) => row.id)),
+              event.action.eq("note")
+            )
+          )
+          .orderBy((event) => event.version.asc())
+          .all()
+      : [];
   const appeals =
     queue && page.length
       ? await db.SafetyEvents.select("caseId", "reason")
@@ -749,6 +794,10 @@ export async function GET(request: Request) {
       ...(queue
         ? {
             assignedTo: row.assignedTo,
+            assignedToMe: row.assignedTo === user.id,
+            internalNotes: notes
+              .filter((note) => note.caseId === row.id)
+              .map((note) => note.reason),
             detail: row.detail,
             explanation: user.role === "admin" ? row.explanation : undefined,
             appeal: appeals.find((a) => a.caseId === row.id)?.reason,
