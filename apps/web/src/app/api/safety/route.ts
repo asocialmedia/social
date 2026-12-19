@@ -100,6 +100,8 @@ const change = z.strictObject({
     "remove",
     "appeal",
     "withdraw",
+    "requestContext",
+    "provideContext",
     "accept",
     "reject",
   ]),
@@ -419,6 +421,8 @@ const statuses = {
   remove: "removed",
   appeal: "appealed",
   withdraw: "withdrawn",
+  requestContext: "appealed",
+  provideContext: "appealed",
   accept: "reversed",
   reject: "upheld",
 };
@@ -427,7 +431,8 @@ function transition(
   user: { role: string; id: string }
 ) {
   const { id: key, version, action, reason: note } = input;
-  const personal = action === "appeal" || action === "withdraw";
+  const personal =
+    action === "appeal" || action === "withdraw" || action === "provideContext";
   if (!personal && !staff(user.role)) {
     return fail(403);
   }
@@ -452,9 +457,26 @@ function transition(
     if (row.version !== version) {
       return fail(409);
     }
+    const context =
+      row.status === "appealed"
+        ? await tables.SafetyEvents.select("action", "actorId")
+            .where((e) =>
+              and(
+                e.caseId.eq(key),
+                e.action.in(["requestContext", "provideContext"])
+              )
+            )
+            .all()
+        : [];
+    const question = context.find((e) => e.action === "requestContext");
     if (
       !caseActions(
-        { target: row.target, status: row.status },
+        {
+          target: row.target,
+          status: row.status,
+          question: question?.action,
+          response: context.find((e) => e.action === "provideContext")?.action,
+        },
         personal ? "account" : "queue"
       ).includes(action)
     ) {
@@ -601,9 +623,15 @@ function transition(
     }
     if (
       isRestriction(action) ||
-      ["remove", "warn", "accept", "reject", "appeal", "withdraw"].includes(
-        action
-      )
+      [
+        "remove",
+        "warn",
+        "accept",
+        "reject",
+        "appeal",
+        "withdraw",
+        "requestContext",
+      ].includes(action)
     ) {
       await notify(row.subjectId);
     }
@@ -623,6 +651,9 @@ function transition(
       ["dismiss", "warn", "remove"].includes(action)
     ) {
       recordReviewTime("review", fromPrismaDateTime(row.createdAt));
+    }
+    if (action === "provideContext" && question?.actorId) {
+      await notify(question.actorId);
     }
     if (action === "claim" || action === "assign") {
       await notify(assignee);
@@ -875,10 +906,19 @@ export async function GET(request: Request) {
           .all()
       : [];
   const appeals =
-    queue && page.length
-      ? await db.SafetyEvents.select("caseId", "reason")
+    (queue || view === "account") && page.length
+      ? await db.SafetyEvents.select("caseId", "reason", "action")
           .where((e) =>
-            and(e.caseId.in(page.map((row) => row.id)), e.action.eq("appeal"))
+            and(
+              e.caseId.in(page.map((row) => row.id)),
+              e.action.in([
+                "appeal",
+                "requestContext",
+                "provideContext",
+                "accept",
+                "reject",
+              ])
+            )
           )
           .all()
       : [];
@@ -907,11 +947,28 @@ export async function GET(request: Request) {
             appeal:
               user.role === "safety_moderator"
                 ? undefined
-                : appeals.find((a) => a.caseId === row.id)?.reason,
+                : appeals.find(
+                    (a) => a.caseId === row.id && a.action === "appeal"
+                  )?.reason,
           }
         : {}),
       ...(queue || view === "account"
         ? {
+            ...(queue && user.role === "safety_moderator"
+              ? {}
+              : {
+                  question: appeals.find(
+                    (a) => a.caseId === row.id && a.action === "requestContext"
+                  )?.reason,
+                  response: appeals.find(
+                    (a) => a.caseId === row.id && a.action === "provideContext"
+                  )?.reason,
+                  outcome: appeals.find(
+                    (a) =>
+                      a.caseId === row.id &&
+                      ["accept", "reject"].includes(a.action)
+                  )?.reason,
+                }),
             decision: row.decision,
             decidedAt: row.decidedAt
               ? fromPrismaDateTime(row.decidedAt).toISOString()

@@ -78,6 +78,12 @@ export function isRestriction(action: string): action is RestrictionAction {
   return restrictionActions.some((value) => value === action);
 }
 function actionLabel(action: string) {
+  if (action === "requestContext") {
+    return "Request more context";
+  }
+  if (action === "provideContext") {
+    return "Respond to reviewer";
+  }
   if (action === "assign") {
     return "Assign moderator";
   }
@@ -114,11 +120,20 @@ export interface SafetyRow {
   internalNotes?: string[];
   assignedTo?: string | null;
   appeal?: string;
+  question?: string;
+  response?: string;
+  outcome?: string;
 }
 export function caseActions(
   row: Pick<
     SafetyRow,
-    "target" | "status" | "assignedToMe" | "canReassign" | "canRestrict"
+    | "target"
+    | "status"
+    | "question"
+    | "response"
+    | "assignedToMe"
+    | "canReassign"
+    | "canRestrict"
   >,
   view: string
 ) {
@@ -130,7 +145,12 @@ export function caseActions(
     ) {
       return ["appeal"];
     }
-    return row.status === "appealed" ? ["withdraw"] : [];
+    if (row.status !== "appealed") {
+      return [];
+    }
+    return row.question && !row.response
+      ? ["provideContext", "withdraw"]
+      : ["withdraw"];
   }
   if (view !== "queue") {
     return [];
@@ -160,7 +180,9 @@ export function caseActions(
       return ["reopen"];
     }
     case "appealed": {
-      return ["accept", "reject"];
+      return row.question
+        ? ["accept", "reject"]
+        : ["requestContext", "accept", "reject"];
     }
     default: {
       return [];
@@ -595,6 +617,15 @@ export class SafetyWorkflow {
       if (row.decision) {
         text.push(`Decision · ${row.decision}`);
       }
+      if (row.question) {
+        text.push("Reviewer question", row.question);
+      }
+      if (row.response) {
+        text.push("Additional context", row.response);
+      }
+      if (row.outcome) {
+        text.push("Appeal outcome", row.outcome);
+      }
       if (row.detail) {
         text.push(row.detail);
       }
@@ -663,6 +694,16 @@ export class SafetyWorkflow {
       ) {
         text.push(
           "The account holder will see this decision. Explain the policy without identifying the reporter."
+        );
+      }
+      if (["requestContext", "accept", "reject"].includes(this.action)) {
+        text.push(
+          "The account holder will see your explanation. Keep reporter details and internal notes private."
+        );
+      }
+      if (this.action === "provideContext") {
+        text.push(
+          "This response goes to appeal reviewers. Leave out unrelated personal information and private messages."
         );
       }
       if (this.action === "assign") {

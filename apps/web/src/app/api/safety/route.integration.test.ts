@@ -31,6 +31,11 @@ function send(body: object) {
     })
   );
 }
+async function historyText(view: "account" | "reports") {
+  const response = await GET(new Request(`${url}?view=${view}`));
+  expect(response.status).toBe(200);
+  return response.text();
+}
 async function status(response: Promise<Response>) {
   const result = await response;
   return result.status;
@@ -105,8 +110,43 @@ test("reports deduplicate, protect reporter identity, serialize decisions and re
   actor = reviewer;
   expect(await status(act("accept", 3))).toBe(403);
   actor = second;
-  expect(await status(act("accept", 3))).toBe(200);
-  expect(await db.SafetyEvents.where({ caseId: id }).all()).toHaveLength(5);
+  expect(await status(act("provideContext", 3))).toBe(404);
+  expect(
+    await status(
+      send({
+        id,
+        version: 3,
+        action: "requestContext",
+        reason: "Clarify timeline",
+      })
+    )
+  ).toBe(200);
+  expect(await status(act("requestContext", 4))).toBe(409);
+  actor = subject;
+  expect(await historyText("account")).toContain("Clarify timeline");
+  expect(
+    await status(
+      send({
+        id,
+        version: 4,
+        action: "provideContext",
+        reason: "Private timeline",
+      })
+    )
+  ).toBe(200);
+  expect(await status(act("provideContext", 5))).toBe(409);
+  actor = reporter;
+  expect(await historyText("reports")).not.toContain("Private timeline");
+  actor = second;
+  expect(await filtered("Appeals")).toContain("Private timeline");
+  expect(
+    await status(
+      send({ id, version: 5, action: "accept", reason: "Decision corrected" })
+    )
+  ).toBe(200);
+  actor = subject;
+  expect(await historyText("account")).toContain("Decision corrected");
+  expect(await db.SafetyEvents.where({ caseId: id }).all()).toHaveLength(7);
 
   const post = await db.Posts.select("id").create({
     content: "local fixture",
