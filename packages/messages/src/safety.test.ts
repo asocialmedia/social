@@ -259,3 +259,55 @@ test("profile checks the outgoing block before offering an explicit unblock", as
   expect(calls).toEqual(["GET", "DELETE"]);
   expect(flow.screen().title).toBe("Account unblocked");
 });
+
+test("leaving after a community report requires separate confirmation and a verified membership response", async () => {
+  let attempts = 0;
+  let left = false;
+  const flow = new SafetyWorkflow(
+    (path, body, method) => {
+      if (path === "/api/safety") {
+        expect(body).not.toHaveProperty("membership");
+        return { id: "receipt" };
+      }
+      expect(method).toBe("DELETE");
+      expect(path).toBe("/api/communities/river/membership");
+      attempts += 1;
+      return { membership: attempts === 1 ? { status: "ACTIVE" } : null };
+    },
+    () => {},
+    () => {}
+  );
+  flow.start({
+    kind: "community",
+    label: "River",
+    id: "stable",
+    membership: {
+      slug: "river",
+      onLeave: () => {
+        left = true;
+      },
+    },
+  });
+  const press = (label: string) => {
+    const entry = flow.screen().controls.find((item) => item.label === label);
+    if (!entry) {
+      throw new Error(label);
+    }
+    return entry.press();
+  };
+  flow.screen().select?.("Community rules");
+  press("Continue");
+  flow.screen().select?.("Rule violation");
+  press("Review");
+  await press("Submit report");
+  press("Leave community");
+  flow.back();
+  expect(flow.screen().title).toBe("Report received");
+  expect(attempts).toBe(0);
+  press("Leave community");
+  await press("Confirm leave");
+  expect(left).toBe(false);
+  expect(flow.error).toBeTruthy();
+  await press("Confirm leave");
+  expect(left).toBe(true);
+});

@@ -340,6 +340,7 @@ export function nearbyMessageText(
   return choices;
 }
 export interface SafetyTarget {
+  membership?: { slug: string; onLeave: () => void };
   onProfileBlockChange?: (id: string, active: boolean) => void;
   nearby?: NearbyText[];
   account?: SafetyIdentity;
@@ -357,6 +358,7 @@ interface BlockedProfile {
   avatarUrl?: string | null;
 }
 interface Result {
+  membership?: { status: string } | null;
   blocked?: boolean;
   blockedUsers?: BlockedProfile[];
   version?: number;
@@ -559,7 +561,9 @@ export class SafetyWorkflow {
       categories: "filters",
       targets: "filters",
       ages: "filters",
-      unblock: "blocks",
+      unblock: this.previous === "profile" ? "" : "blocks",
+      leave: "done",
+      block: this.previous,
     };
     if (this.stage === "details") {
       this.evidence = "";
@@ -1078,7 +1082,39 @@ export class SafetyWorkflow {
         title: "Account blocked",
       };
     }
+    const membership =
+      target.kind === "community" ? target.membership : undefined;
+    if (this.stage === "leave" && membership) {
+      text.push(
+        "You’ll lose member access to posts and chat. You may need approval to rejoin. Leaving won’t withdraw your report."
+      );
+      add(
+        "Confirm leave",
+        () =>
+          this.run(async () => {
+            const result = await this.request(
+              `/api/communities/${encodeURIComponent(membership.slug)}/membership`,
+              undefined,
+              "DELETE"
+            );
+            if (result.membership !== null) {
+              throw new SafetyFailureError(
+                "Could not confirm that you left. Check your membership before retrying."
+              );
+            }
+            this.close();
+            membership.onLeave();
+          }),
+        false,
+        true
+      );
+      add("Cancel", () => this.move("done"));
+      return { ...base, title: "Leave this community?" };
+    }
     if (this.stage === "done") {
+      if (membership) {
+        add("Leave community", () => this.move("leave"));
+      }
       text.push(`Reference ${this.receipt}`);
       add("View my reports", () => this.history(), true);
       if (target.authorId) {

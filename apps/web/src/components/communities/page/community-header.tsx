@@ -162,6 +162,13 @@ export default function CommunityHeader({
                       close={() => setReporting(false)}
                       target={{
                         kind: "community",
+                        membership:
+                          membership?.status === "ACTIVE"
+                            ? {
+                                slug: community.slug,
+                                onLeave: () => window.location.reload(),
+                              }
+                            : undefined,
                         id: community.id,
                         label: community.name,
                       }}

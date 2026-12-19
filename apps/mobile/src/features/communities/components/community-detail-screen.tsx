@@ -799,6 +799,13 @@ export function CommunityDetailScreen() {
                               close={() => setReporting(false)}
                               target={{
                                 kind: "community",
+                                membership:
+                                  membership.membership?.status === "ACTIVE"
+                                    ? {
+                                        slug: community.slug,
+                                        onLeave: () => router.back(),
+                                      }
+                                    : undefined,
                                 id: community.id,
                                 label: community.name,
                               }}
