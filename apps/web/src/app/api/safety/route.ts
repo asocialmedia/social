@@ -147,6 +147,7 @@ async function resolveTarget(
   viewer: string
 ) {
   let subject: string | undefined;
+  let snapshot: string | undefined;
   let target = `${kind}:${key}`;
   switch (kind) {
     case "account": {
@@ -158,7 +159,12 @@ async function resolveTarget(
     }
     case "post":
     case "communityPost": {
-      const post = await db.Posts.select("userId", "communityId", "isGust")
+      const post = await db.Posts.select(
+        "userId",
+        "communityId",
+        "isGust",
+        "content"
+      )
         .where((p) =>
           and(
             p.id.eq(key),
@@ -171,11 +177,12 @@ async function resolveTarget(
         return null;
       }
       target = `${post.isGust ? "gust" : kind}:${key}`;
+      snapshot = post.content?.slice(0, 2000);
       subject = post.userId;
       break;
     }
     case "reply": {
-      const comment = await db.Comments.select("userId")
+      const comment = await db.Comments.select("userId", "content")
         .where((c) =>
           and(
             c.id.eq(key),
@@ -189,6 +196,7 @@ async function resolveTarget(
           )
         )
         .first();
+      snapshot = comment?.content.slice(0, 2000);
       subject = comment?.userId ?? undefined;
       break;
     }
@@ -287,7 +295,7 @@ async function resolveTarget(
   if (!subject || subject === viewer || (await areBlocked(viewer, subject))) {
     return null;
   }
-  return { subjectId: subject, target };
+  return { subjectId: subject, target, snapshot };
 }
 
 async function withSafetyUpdates(
@@ -338,6 +346,11 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
   if (!resolved) {
     return fail();
   }
+  const selectedText =
+    input.evidence?.text ??
+    ("snapshot" in resolved && canSealEvidence()
+      ? resolved.snapshot
+      : undefined);
   return withSafetyUpdates(async (tx, notify) => {
     await rawQuery<{ ok: string }>(
       lockReporter,
@@ -380,9 +393,7 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
       action: "submitted",
       actorId: reporterId,
       version: 0,
-      reason: input.evidence
-        ? sealEvidence(created.id, input.evidence.text)
-        : "",
+      reason: selectedText ? sealEvidence(created.id, selectedText) : "",
     });
     await notify(reporterId);
     return respond(created, 201);
@@ -630,7 +641,7 @@ export async function POST(request: Request) {
   const body = await parseBoundedJsonBody(request, 12_000).catch(() => null);
   const access = z.strictObject({ readEvidence: id }).safeParse(body);
   if (access.success) {
-    if (user.role !== "admin") {
+    if (user.role !== "admin" && user.role !== "safety_moderator") {
       return fail(403);
     }
     const caseId = access.data.readEvidence;
@@ -644,7 +655,11 @@ export async function POST(request: Request) {
         !row ||
         row.reporterId === user.id ||
         row.subjectId === user.id ||
-        !row.target.startsWith("message:")
+        !/^(?:message|post|communityPost|gust|reply):/u.test(row.target) ||
+        (user.role !== "admin" &&
+          (row.target.startsWith("message:") ||
+            row.category === "Child safety" ||
+            row.detail === "Non-consensual intimate content"))
       ) {
         return fail();
       }

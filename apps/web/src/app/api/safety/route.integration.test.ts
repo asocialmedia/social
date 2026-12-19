@@ -316,3 +316,45 @@ test("assignment, internal notes and reopening are scoped and versioned", async 
   expect(current?.status).toBe("pending");
   expect(current?.assignedTo).toBeNull();
 });
+
+test("a moderator can review a sealed post excerpt after edits, with no excerpt in queue results", async () => {
+  const previous = process.env.SAFETY_EVIDENCE_KEY;
+  process.env.SAFETY_EVIDENCE_KEY = crypto
+    .randomUUID()
+    .replaceAll("-", "")
+    .repeat(2);
+  try {
+    const original = "original public text for review";
+    const post = await db.Posts.select("id").create({
+      content: original,
+      userId: subject,
+    });
+    actor = reporter;
+    const response = await send({
+      kind: "post",
+      id: post.id,
+      category: "Spam",
+      detail: "Bot activity",
+      explanation: "",
+    });
+    expect(response.status).toBe(201);
+    const { id } = await response.json();
+    await db.Posts.where({ id: post.id }).updateAndCount({ content: "edited" });
+    actor = moderator;
+    const queue = await GET(new Request(`${url}?view=queue`));
+    expect(await queue.text()).not.toContain(original);
+    expect(
+      await status(send({ action: "claim", id, version: 0, reason: "" }))
+    ).toBe(200);
+    const evidence = await send({ readEvidence: id });
+    expect(await evidence.json()).toMatchObject({ evidence: original });
+    actor = reporter;
+    expect(await status(send({ readEvidence: id }))).toBe(403);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.SAFETY_EVIDENCE_KEY;
+    } else {
+      process.env.SAFETY_EVIDENCE_KEY = previous;
+    }
+  }
+});

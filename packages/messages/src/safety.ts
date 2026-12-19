@@ -599,7 +599,7 @@ export class SafetyWorkflow {
         text.push(row.detail);
       }
       if (
-        row.target.startsWith("message:") &&
+        /^(?:message|post|communityPost|gust|reply):/u.test(row.target) &&
         this.view === "queue" &&
         row.status === "reviewing" &&
         row.assignedToMe
@@ -639,7 +639,9 @@ export class SafetyWorkflow {
           : []),
         ...(this.evidence
           ? [
-              "Reporter-provided text · not independently verified",
+              row.target.startsWith("message:")
+                ? "Reporter-provided text · not independently verified"
+                : "Original text recorded by Asocialmedia · up to 2,000 characters",
               this.evidence,
             ]
           : [])
