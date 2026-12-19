@@ -22,7 +22,7 @@ import { revalidateTag } from "next/cache";
 import { getSessionFromApi } from "@/lib/auth/session";
 import {
   lockPostModeration,
-  hasCaseRemoval,
+  hasCasePostAction,
 } from "@/lib/moderation/post-enforcement";
 import { getModerationSystemUserId } from "@/lib/moderation/system-moderation-user";
 import {
@@ -134,7 +134,7 @@ export async function updatePostModeration(
     // Moderated transition: conditional on the current DB value.
     if (data.moderated !== undefined) {
       await lockPostModeration(tx, id);
-      if (!data.moderated && (await hasCaseRemoval(tx, id))) {
+      if (!data.moderated && (await hasCasePostAction(tx, id))) {
         throw new Error(
           "Resolve the safety decision before restoring this post."
         );
@@ -151,6 +151,15 @@ export async function updatePostModeration(
 
     // Explicit-content transition: conditional on the current DB value.
     if (data.explicitContent !== undefined) {
+      await lockPostModeration(tx, id);
+      if (
+        !data.explicitContent &&
+        (await hasCasePostAction(tx, id, "sensitive"))
+      ) {
+        throw new Error(
+          "Resolve the safety decision before removing the sensitive label."
+        );
+      }
       const flip = await tx.orm.public.Posts.where((candidate) =>
         and(
           candidate.id.eq(id),

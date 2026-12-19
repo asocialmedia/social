@@ -642,3 +642,41 @@ test("locking replies blocks actual comments until independent appeal restoratio
     prisma.transaction((tx) => requireOpenReplies(tx, post.id))
   ).resolves.toMatchObject({ moderated: false });
 });
+
+test("reversing a sensitive label preserves an independent removal", async () => {
+  const post = await db.Posts.create({ userId: subject, content: "Fixture" });
+  const decide = async (category: string, detail: string, action: string) => {
+    actor = reporter;
+    const response = await send({
+      kind: "post",
+      id: post.id,
+      category,
+      detail,
+      explanation: "",
+    });
+    expect(response.status).toBe(201);
+    const { id } = await response.json();
+    actor = reviewer;
+    const act = (next: string, version: number) =>
+      status(send({ action: next, id, version, reason: "Policy" }));
+    expect(await act("claim", 0)).toBe(200);
+    expect(await act(action, 1)).toBe(200);
+    return act;
+  };
+  const label = await decide(
+    "Sexual content",
+    "Unwanted sexual content",
+    "sensitive"
+  );
+  await decide("Spam", "Other spam", "remove");
+  const state = () =>
+    db.Posts.select("explicitContent", "moderated")
+      .where({ id: post.id })
+      .first();
+  expect(await state()).toEqual({ explicitContent: true, moderated: true });
+  actor = subject;
+  expect(await label("appeal", 2)).toBe(200);
+  actor = second;
+  expect(await label("accept", 3)).toBe(200);
+  expect(await state()).toEqual({ explicitContent: false, moderated: true });
+});

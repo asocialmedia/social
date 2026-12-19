@@ -109,6 +109,7 @@ const change = z.strictObject({
     "dismiss",
     ...restrictionActions,
     "warn",
+    "sensitive",
     "lockReplies",
     "remove",
     "appeal",
@@ -550,6 +551,7 @@ const statuses = {
   escalate: "escalated",
   dismiss: "dismissed",
   warn: "warned",
+  sensitive: "labeled",
   lockReplies: "locked",
   remove: "removed",
   appeal: "appealed",
@@ -696,25 +698,45 @@ function transition(
       assignee = candidate.id;
     }
     const removing = action === "remove";
-    const restoring =
-      action === "accept" &&
-      Boolean(
-        await tables.SafetyEvents.select("id")
-          .where({ caseId: key, action: "remove" })
-          .first()
-      );
+    const labeling = action === "sensitive";
+    const reversal =
+      action === "accept"
+        ? await tables.SafetyEvents.select("action")
+            .where((event) =>
+              and(
+                event.caseId.eq(key),
+                event.action.in(["remove", "sensitive"])
+              )
+            )
+            .first()
+        : null;
+    const restoring = reversal?.action === "remove";
+    const unlabeling = reversal?.action === "sensitive";
     const postId = row.target.slice(row.target.indexOf(":") + 1);
-    if (removing || restoring || action === "lockReplies") {
+    if (
+      removing ||
+      restoring ||
+      labeling ||
+      unlabeling ||
+      action === "lockReplies"
+    ) {
       if (!row.subjectId) {
         return fail();
       }
       await lockPostModeration(tx, postId);
-      const post = await tables.Posts.select("userId", "moderated")
+      const post = await tables.Posts.select(
+        "userId",
+        "moderated",
+        "explicitContent"
+      )
         .where({ id: postId })
         .first();
       if (
-        (removing || action === "lockReplies") &&
-        (!post || post.moderated || post.userId !== row.subjectId)
+        (removing || labeling || action === "lockReplies") &&
+        (!post ||
+          post.moderated ||
+          (labeling && post.explicitContent) ||
+          post.userId !== row.subjectId)
       ) {
         return fail(409);
       }
@@ -729,6 +751,7 @@ function transition(
       assignedTo: assignee,
       ...(isRestriction(action) ||
       action === "warn" ||
+      labeling ||
       action === "hideLocal" ||
       action === "lockReplies" ||
       removing
@@ -741,6 +764,12 @@ function transition(
     });
     if (!count) {
       return fail(409);
+    }
+    if ((labeling || unlabeling) && row.subjectId) {
+      await tables.Posts.where({
+        id: postId,
+        userId: row.subjectId,
+      }).updateAndCount({ explicitContent: labeling });
     }
     if ((removing || restoring) && row.subjectId) {
       await tables.Posts.where({
@@ -759,6 +788,7 @@ function transition(
     if (
       isRestriction(action) ||
       removing ||
+      labeling ||
       action === "hideLocal" ||
       action === "lockReplies" ||
       action === "dismiss" ||
@@ -770,6 +800,7 @@ function transition(
       isRestriction(action) ||
       [
         "remove",
+        "sensitive",
         "lockReplies",
         "warn",
         "accept",
@@ -794,7 +825,14 @@ function transition(
     }
     if (
       isRestriction(action) ||
-      ["dismiss", "warn", "remove", "lockReplies", "hideLocal"].includes(action)
+      [
+        "dismiss",
+        "warn",
+        "remove",
+        "lockReplies",
+        "hideLocal",
+        "sensitive",
+      ].includes(action)
     ) {
       recordReviewTime("review", fromPrismaDateTime(row.createdAt));
     }
@@ -900,7 +938,7 @@ export async function POST(request: Request) {
   );
   if (
     response.ok &&
-    ["remove", "accept"].includes(edit.data.action) &&
+    ["remove", "sensitive", "accept"].includes(edit.data.action) &&
     process.env.NODE_ENV !== "test"
   ) {
     revalidateTag("og-post-card", { expire: 0 });
@@ -1010,6 +1048,7 @@ export async function GET(request: Request) {
               "restored",
               "restricted",
               "warned",
+              "labeled",
               "locked",
               "removed",
               "reversed",
