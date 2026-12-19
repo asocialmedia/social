@@ -276,9 +276,9 @@ export function SafetyDialog({
             ) : null}
             {screen.input && !screen.search ? (
               <SettingsInput
-                label={`${screen.input} · ${flow.note.length}/1000`}
+                label={`${screen.input} · ${flow.note.length}/${screen.maxLength ?? 1000}`}
                 multiline
-                maxLength={1000}
+                maxLength={screen.maxLength ?? 1000}
                 value={flow.note}
                 onChangeText={(value) => {
                   flow.setNote(value);
@@ -299,7 +299,8 @@ export function SafetyDialog({
             {screen.controls
               .filter((c) => !(step && (c.primary || c.label === "Back")))
               .map((control) => {
-                const { account, row } = control;
+                const { row } = control;
+                const account = control.account ?? control.managed;
                 if (row) {
                   return (
                     <Pressable
@@ -361,12 +362,16 @@ export function SafetyDialog({
                               : `@${account.username} · ASM`}
                           </Text>
                           <Text style={{ color: theme.dividerText }}>
-                            {new Date(account.blockedAt).toLocaleDateString()}
+                            {control.account
+                              ? new Date(
+                                  control.account.blockedAt
+                                ).toLocaleDateString()
+                              : control.label}
                           </Text>
                         </View>
                       </View>
                       <SettingsButton
-                        label="Unblock"
+                        label={control.managed ? "Manage" : "Unblock"}
                         tone="gray"
                         disabled={flow.busy}
                         onPress={() => control.press()}

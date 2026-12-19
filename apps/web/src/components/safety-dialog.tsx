@@ -132,7 +132,7 @@ export function SafetyDialog({
           {screen.navigation ? (
             <nav
               aria-label="Safety center"
-              className="bg-muted/60 mx-4 mb-3 grid shrink-0 grid-cols-2 gap-1 rounded-2xl p-1.5 sm:flex"
+              className="bg-muted/60 mx-4 mb-3 grid shrink-0 grid-cols-2 gap-1 rounded-2xl p-1.5 sm:flex sm:flex-wrap"
             >
               {screen.navigation.map((c) => (
                 <button
@@ -320,7 +320,7 @@ export function SafetyDialog({
                 <label className="grid gap-2 text-sm">
                   {screen.input}
                   <Textarea
-                    maxLength={1000}
+                    maxLength={screen.maxLength ?? 1000}
                     value={flow.note}
                     onChange={(e) => {
                       flow.setNote(e.target.value);
@@ -328,7 +328,7 @@ export function SafetyDialog({
                     }}
                   />
                   <span className="text-muted-foreground text-right text-xs">
-                    {flow.note.length}/1000
+                    {flow.note.length}/{screen.maxLength ?? 1000}
                   </span>
                 </label>
               ) : null}
@@ -404,7 +404,7 @@ export function SafetyDialog({
                       !(step && (c.primary || c.label === "Back"))
                   )
                   .map((control) => {
-                    const { account } = control;
+                    const account = control.account ?? control.managed;
                     if (account) {
                       const external = account.id.startsWith("did:");
                       return (
@@ -431,17 +431,21 @@ export function SafetyDialog({
                               <span className="chip-3d rounded-full px-2 py-0.5">
                                 {external ? "Bluesky" : "ASM"}
                               </span>
-                              {new Date(account.blockedAt).toLocaleDateString()}
+                              {control.account
+                                ? new Date(
+                                    control.account.blockedAt
+                                  ).toLocaleDateString()
+                                : control.label}
                             </div>
                           </div>
                           <Button
                             variant="premium-neutral"
-                            aria-label={`Unblock ${account.username}`}
+                            aria-label={`${control.managed ? "Manage" : "Unblock"} ${account.username}`}
                             className="min-h-11 px-3 text-xs"
                             disabled={flow.busy}
                             onClick={() => control.press()}
                           >
-                            Unblock
+                            {control.managed ? "Manage" : "Unblock"}
                           </Button>
                         </div>
                       );

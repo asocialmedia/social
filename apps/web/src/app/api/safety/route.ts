@@ -5,6 +5,7 @@ import {
   prisma,
   rawQuery,
   messageReportAllowed,
+  activeCommunityReviewer,
   communityContentVisibilityWhere,
   communityVisibilityWhere,
   getCommunityChatMessageRoomAccess,
@@ -51,6 +52,7 @@ import {
   ProtocolBudgetError,
 } from "@/lib/protocols/budget";
 
+import { administer, directory } from "./administration";
 import lockReporter from "./lockReporter.sql" with { type: "text" };
 
 const db = prisma.orm.public;
@@ -163,6 +165,7 @@ async function resolveTarget(
   { kind, id: key, evidence }: z.infer<typeof report>,
   viewer: string
 ) {
+  let communityId: string | null = null;
   let subject: string | undefined;
   let snapshot: string | undefined;
   let target = `${kind}:${key}`;
@@ -193,6 +196,7 @@ async function resolveTarget(
       if (!post || Boolean(post.communityId) !== (kind === "communityPost")) {
         return null;
       }
+      ({ communityId } = post);
       target = `${post.isGust ? "gust" : kind}:${key}`;
       snapshot = post.content?.slice(0, 2000);
       subject = post.userId;
@@ -228,7 +232,7 @@ async function resolveTarget(
       break;
     }
     case "reply": {
-      const comment = await db.Comments.select("userId", "content")
+      const comment = await db.Comments.select("userId", "content", "postId")
         .where((c) =>
           and(
             c.id.eq(key),
@@ -242,6 +246,12 @@ async function resolveTarget(
           )
         )
         .first();
+      if (comment) {
+        const parent = await db.Posts.select("communityId")
+          .where({ id: comment.postId })
+          .first();
+        communityId = parent?.communityId ?? null;
+      }
       snapshot = comment?.content.slice(0, 2000);
       subject = comment?.userId ?? undefined;
       break;
@@ -261,11 +271,26 @@ async function resolveTarget(
       if (!access) {
         return null;
       }
-      const message = await db.CommunityChatMessages.select("senderId")
+      const message = await db.CommunityChatMessages.select(
+        "senderId",
+        "payload"
+      )
         .where((m) =>
           and(m.id.eq(key), m.roomId.eq(access.room.id), m.deletedAt.isNull())
         )
         .first();
+      if (access.room.visibility === "PUBLIC") {
+        ({ communityId } = access);
+        const payload = message?.payload;
+        if (
+          payload &&
+          typeof payload === "object" &&
+          "content" in payload &&
+          typeof payload.content === "string"
+        ) {
+          snapshot = payload.content.slice(0, 2000);
+        }
+      }
       subject = message?.senderId;
       break;
     }
@@ -400,7 +425,7 @@ async function resolveTarget(
   ) {
     return null;
   }
-  return { subjectId: subject, target, snapshot };
+  return { subjectId: subject, target, snapshot, communityId };
 }
 
 async function withSafetyUpdates(
@@ -516,6 +541,7 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
       createdAt: toPrismaDateTime(new Date()),
       ...identity,
       subjectId: resolved.subjectId,
+      communityId: "communityId" in resolved ? resolved.communityId : null,
       detail: input.detail,
       explanation: input.explanation,
     });
@@ -529,6 +555,8 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
     });
     await notify(reporterId);
     if (
+      (/^(?:post|gust):/u.test(resolved.target) &&
+        !("communityId" in resolved && resolved.communityId)) ||
       urgentCategories.includes(input.category) ||
       input.detail === "Non-consensual intimate content"
     ) {
@@ -574,9 +602,7 @@ function transition(
   const { id: key, version, action, reason: note } = input;
   const personal =
     action === "appeal" || action === "withdraw" || action === "provideContext";
-  if (!personal && !staff(user.role)) {
-    return fail(403);
-  }
+  const local = !personal && !staff(user.role);
   if (
     !note &&
     action !== "claim" &&
@@ -587,7 +613,44 @@ function transition(
   }
   return withSafetyUpdates(async (tx, notify) => {
     const tables = tx.orm.public;
+    if (!personal) {
+      const current = await tables.Users.select("id")
+        .where({
+          id: user.id,
+          role: user.role,
+          banned: false,
+          accountDeletionAcceptedAt: null,
+        })
+        .forUpdate()
+        .first();
+      if (!current) {
+        return fail(403);
+      }
+    }
     const row = await tables.SafetyCases.where({ id: key }).first();
+    if (local) {
+      if (
+        !row?.communityId ||
+        !["pending", "reviewing"].includes(row.status) ||
+        ![
+          "claim",
+          "release",
+          "dismiss",
+          "escalate",
+          "remove",
+          "lockReplies",
+        ].includes(action)
+      ) {
+        return fail(403);
+      }
+      const membership = await tables.CommunityMembers.select("id")
+        .where(activeCommunityReviewer(user.id, row.communityId))
+        .forUpdate()
+        .first();
+      if (!membership) {
+        return fail(403);
+      }
+    }
     if (
       !row ||
       row.reporterId === user.id ||
@@ -738,6 +801,7 @@ function transition(
       const post = await tables.Posts.select(
         "userId",
         "moderated",
+        "communityId",
         "explicitContent"
       )
         .where({ id: postId })
@@ -747,7 +811,8 @@ function transition(
         (!post ||
           post.moderated ||
           (labeling && post.explicitContent) ||
-          post.userId !== row.subjectId)
+          post.userId !== row.subjectId ||
+          (local && post.communityId !== row.communityId))
       ) {
         return fail(409);
       }
@@ -880,9 +945,12 @@ export async function POST(request: Request) {
     return fail(415);
   }
   const body = await parseBoundedJsonBody(request, 32_000).catch(() => null);
+  if (body && typeof body === "object" && "manage" in body) {
+    return administer(user, body);
+  }
   const access = z.strictObject({ readEvidence: id }).safeParse(body);
   if (access.success) {
-    if (user.role !== "admin" && user.role !== "safety_moderator") {
+    if (user.role === "safety_reviewer") {
       return fail(403);
     }
     const caseId = access.data.readEvidence;
@@ -892,11 +960,26 @@ export async function POST(request: Request) {
         assignedTo: user.id,
         status: "reviewing",
       }).first();
+      if (!staff(user.role)) {
+        if (
+          !row?.communityId ||
+          !/^(?:communityPost|gust|reply|chat):/u.test(row.target)
+        ) {
+          return fail(403);
+        }
+        const member = await tx.orm.public.CommunityMembers.select("id")
+          .where(activeCommunityReviewer(user.id, row.communityId))
+          .forUpdate()
+          .first();
+        if (!member) {
+          return fail(403);
+        }
+      }
       if (
         !row ||
         row.reporterId === user.id ||
         row.subjectId === user.id ||
-        !/^(?:message|post|communityPost|gust|reply|externalReply):/u.test(
+        !/^(?:message|post|communityPost|gust|reply|externalReply|chat):/u.test(
           row.target
         ) ||
         (user.role !== "admin" &&
@@ -971,8 +1054,17 @@ export async function GET(request: Request) {
   }
   const params = new URL(request.url).searchParams;
   const view = params.get("view");
+  if (view === "management") {
+    return directory(user, params);
+  }
   const queue = view === "queue";
-  if (queue && !staff(user.role)) {
+  const local = !staff(user.role);
+  const membership = local
+    ? await db.CommunityMembers.select("id")
+        .where(activeCommunityReviewer(user.id))
+        .first()
+    : null;
+  if (queue && local && !membership) {
     return fail(403);
   }
   const filter = z
@@ -1020,11 +1112,20 @@ export async function GET(request: Request) {
         ? [and(row.subjectId.eq(user.id), row.decision.isNotNull())]
         : []),
       ...(!queue && view !== "account" ? [row.reporterId.eq(user.id)] : []),
+      ...(queue && local
+        ? [
+            row.community.some((c) =>
+              c.communityMembers.some(activeCommunityReviewer(user.id))
+            ),
+            row.status.in(["pending", "reviewing"]),
+            or(row.assignedTo.isNull(), row.assignedTo.eq(user.id)),
+          ]
+        : []),
       ...(queue && user.role !== "admin"
         ? [
-            user.role === "safety_moderator"
-              ? row.status.neq("appealed")
-              : row.status.eq("appealed"),
+            user.role === "safety_reviewer"
+              ? row.status.eq("appealed")
+              : row.status.neq("appealed"),
             row.events.none((event) =>
               event.action.in(["escalate", "escalateAppeal"])
             ),
@@ -1079,9 +1180,16 @@ export async function GET(request: Request) {
         : []),
       ...(bucket === "Dismissed" ? [row.status.eq("dismissed")] : []),
       ...(bucket === "Appeals" ? [row.status.eq("appealed")] : []),
+      ...(bucket === "Global posts"
+        ? [
+            row.communityId.isNull(),
+            or(row.target.like("post:%"), row.target.like("gust:%")),
+          ]
+        : []),
       ...(bucket === "Community reports"
         ? [
             or(
+              row.communityId.isNotNull(),
               row.target.like("community:%"),
               row.target.like("communityPost:%"),
               row.target.like("chat:%")
@@ -1119,6 +1227,15 @@ export async function GET(request: Request) {
     .limit(26)
     .all();
   const page = rows.slice(0, 25);
+  const communityIds = page.flatMap((row) =>
+    row.communityId ? [row.communityId] : []
+  );
+  const communities =
+    queue && communityIds.length
+      ? await db.Communities.select("id", "name")
+          .where((c) => c.id.in(communityIds))
+          .all()
+      : [];
   const related = new Map<
     string,
     { relatedCount: number; recentCount: number }
@@ -1188,7 +1305,9 @@ export async function GET(request: Request) {
           .all()
       : [];
   return respond({
-    staff: staff(user.role),
+    staff: staff(user.role) || Boolean(membership),
+    admin: user.role === "admin",
+    communityOnly: local && Boolean(membership),
     cursor: rows.length > 25 ? page.at(-1)?.id : null,
     rows: page.map((row) => ({
       id: row.id,
@@ -1201,6 +1320,10 @@ export async function GET(request: Request) {
       ...(queue
         ? {
             ...related.get(row.target),
+            communityOnly: local,
+            communityName: communities.find((c) => c.id === row.communityId)
+              ?.name,
+            subjectId: user.role === "admin" ? row.subjectId : undefined,
             assignedTo: row.assignedTo,
             assignedToMe: row.assignedTo === user.id,
             canEscalateAppeal: user.role === "safety_reviewer",
@@ -1212,7 +1335,7 @@ export async function GET(request: Request) {
             detail: row.detail,
             explanation: user.role === "admin" ? row.explanation : undefined,
             appeal:
-              user.role === "safety_moderator"
+              local || user.role === "safety_moderator"
                 ? undefined
                 : appeals.find(
                     (a) => a.caseId === row.id && a.action === "appeal"
@@ -1221,7 +1344,7 @@ export async function GET(request: Request) {
         : {}),
       ...(queue || view === "account"
         ? {
-            ...(queue && user.role === "safety_moderator"
+            ...(queue && (local || user.role === "safety_moderator")
               ? {}
               : {
                   question: appeals.find(
@@ -1251,7 +1374,7 @@ export async function GET(request: Request) {
                       restrictionLifetime
                   ).toISOString()
                 : undefined,
-            history: queue ? histories.get(row.id) : undefined,
+            history: queue && !local ? histories.get(row.id) : undefined,
           }
         : {}),
     })),

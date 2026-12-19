@@ -4,6 +4,7 @@ export const SAFETY_EVIDENCE_LIFETIME = 30 * 86_400_000;
 
 export const queueFilters = [
   "All reports",
+  "Global posts",
   "Unassigned",
   "Assigned to me",
   "Pending review",
@@ -141,6 +142,9 @@ function actionLabel(action: string) {
     : action.charAt(0).toUpperCase() + action.slice(1);
 }
 export interface SafetyRow {
+  communityOnly?: boolean;
+  communityName?: string;
+  subjectId?: string;
   relatedCount?: number;
   recentCount?: number;
   restriction?: string;
@@ -175,6 +179,7 @@ export function caseActions(
     | "question"
     | "response"
     | "assignedToMe"
+    | "communityOnly"
     | "canReassign"
     | "canEscalateAppeal"
     | "canRestrict"
@@ -200,6 +205,22 @@ export function caseActions(
   }
   if (view !== "queue") {
     return [];
+  }
+  if (row.communityOnly) {
+    if (row.status === "pending") {
+      return ["claim"];
+    }
+    if (row.status !== "reviewing" || !row.assignedToMe) {
+      return [];
+    }
+    return [
+      "release",
+      "escalate",
+      "dismiss",
+      ...(/^(?:communityPost|gust):/u.test(row.target)
+        ? ["lockReplies", "remove"]
+        : []),
+    ];
   }
   switch (row.status) {
     case "pending":
@@ -357,7 +378,38 @@ interface BlockedProfile {
   blockedAt: string;
   avatarUrl?: string | null;
 }
+interface ManagedAccount extends SafetyIdentity {
+  id: string;
+  username: string;
+  displayName: string;
+  role: string;
+  banned: boolean;
+  safetyVersion: number;
+}
+const managementLabels: Record<string, string> = {
+  user: "Remove staff access",
+  safety_moderator: "Appoint moderator",
+  safety_reviewer: "Appoint appeals reviewer",
+  suspend: "Suspend platform access",
+  reinstate: "Reinstate platform access",
+};
+function queueTitle(local?: boolean) {
+  return local ? "Community review" : "Review queue";
+}
+function roleName(account: ManagedAccount) {
+  if (account.banned) {
+    return "Suspended";
+  }
+  if (account.role === "safety_moderator") {
+    return "Moderator";
+  }
+  return account.role === "safety_reviewer" ? "Appeals reviewer" : "Member";
+}
 interface Result {
+  admin?: boolean;
+  communityOnly?: boolean;
+  accounts?: ManagedAccount[];
+  changes?: { createdAt: string; action: string; reason: string }[];
   membership?: { status: string } | null;
   blocked?: boolean;
   blockedUsers?: BlockedProfile[];
@@ -372,6 +424,7 @@ interface Result {
 }
 interface Control {
   row?: SafetyRow;
+  managed?: ManagedAccount;
   account?: BlockedProfile;
   label: string;
   press: () => void;
@@ -396,6 +449,7 @@ export function safetyTargetName(target: string) {
   return names[target.split(":")[0]] ?? "Content";
 }
 export interface SafetyScreen {
+  maxLength?: number;
   step?: number;
   preview?: string;
   navigation?: Control[];
@@ -455,6 +509,44 @@ export class SafetyWorkflow {
   private blocked?: BlockedProfile;
   private query = "";
   private network = "asm";
+  private directory: Result = {};
+  private managed?: ManagedAccount;
+  private directoryQuery = "";
+  private async loadDirectory(query = "list=staff", cursor = "") {
+    const result = await this.request(
+      `/api/safety?view=management&${query}&cursor=${encodeURIComponent(cursor)}`
+    );
+    if (!result.accounts) {
+      throw new TypeError("Missing accounts");
+    }
+    this.directory = result;
+    this.directoryQuery = query;
+    this.note = "";
+    this.managed = undefined;
+    if (
+      (query.startsWith("subject=") || query.startsWith("username=")) &&
+      result.accounts.length === 1
+    ) {
+      const [entry] = result.accounts;
+      this.managed = entry;
+      this.move("manageAccount");
+      return;
+    }
+    this.move("management");
+  }
+  private async applyManagement(account: ManagedAccount) {
+    const result = await this.request("/api/safety", {
+      manage: this.action,
+      id: account.id,
+      version: account.safetyVersion,
+      reason: this.note.trim(),
+    });
+    if (!result.ok) {
+      throw new TypeError("Missing confirmation");
+    }
+    this.note = "";
+    this.move("managed");
+  }
   private async loadBlocks(cursor = "", network = this.network) {
     const result = await this.request(
       `/api/messages/blocks?network=${network}&q=${encodeURIComponent(this.note)}&cursor=${encodeURIComponent(cursor)}`
@@ -576,6 +668,10 @@ export class SafetyWorkflow {
       return;
     }
     const destination: Record<string, string> = {
+      management: "history",
+      manageAccount: "management",
+      confirmManagement: "manageAccount",
+      managed: "history",
       detail: "reason",
       review: "detail",
       details: "case",
@@ -591,6 +687,11 @@ export class SafetyWorkflow {
     };
     if (this.stage === "details") {
       this.evidence = "";
+    }
+    if (
+      ["management", "manageAccount", "confirmManagement"].includes(this.stage)
+    ) {
+      this.note = "";
     }
     if (this.stage === "blocks") {
       void this.history();
@@ -714,6 +815,135 @@ export class SafetyWorkflow {
     const text: string[] = [];
     const { target } = this;
     const base = { controls, text };
+    if (this.stage === "managed") {
+      text.push(
+        `${managementLabels[this.action]} · @${this.managed?.username}`
+      );
+      add(
+        "Return to administration",
+        () => this.run(() => this.loadDirectory()),
+        true
+      );
+      add("Safety center", () => this.history());
+      return { ...base, title: "Account updated" };
+    }
+    if (this.stage === "management") {
+      add(
+        "Moderators",
+        () => this.run(() => this.loadDirectory()),
+        this.directoryQuery === "list=staff"
+      );
+      add(
+        "Suspended accounts",
+        () => this.run(() => this.loadDirectory("list=suspended")),
+        this.directoryQuery === "list=suspended"
+      );
+      const navigation = controls.splice(0);
+      if (!this.directory.accounts?.length) {
+        text.push("No matching accounts.");
+      }
+      for (const managed of this.directory.accounts ?? []) {
+        controls.push({
+          managed,
+          label: roleName(managed),
+          press: () =>
+            this.run(() =>
+              this.loadDirectory(`subject=${encodeURIComponent(managed.id)}`)
+            ),
+        });
+      }
+      if (this.directory.cursor) {
+        add("Next page", () =>
+          this.run(() =>
+            this.loadDirectory(this.directoryQuery, this.directory.cursor)
+          )
+        );
+      }
+      add("Back", () => this.back());
+      return {
+        ...base,
+        title: "Administration",
+        navigation,
+        input: "Find an account by username",
+        search: () =>
+          this.run(() =>
+            this.loadDirectory(
+              `username=${encodeURIComponent(this.note.trim())}`
+            )
+          ),
+      };
+    }
+    const { managed } = this;
+    if (managed && this.stage === "manageAccount") {
+      text.push(
+        `${managed.displayName} · @${managed.username}`,
+        roleName(managed)
+      );
+      if (!managed.banned) {
+        text.push(
+          "Moderators review routine platform reports. Appeals reviewers independently review decisions. Community roles are managed in the community roster."
+        );
+      }
+      for (const change of this.directory.changes ?? []) {
+        text.push(
+          `${new Date(change.createdAt).toLocaleDateString()} · ${managementLabels[change.action]} · ${change.reason}`
+        );
+      }
+      const actions = managed.banned
+        ? ["reinstate"]
+        : ["safety_moderator", "safety_reviewer", "user", "suspend"];
+      for (const action of actions) {
+        if (action !== managed.role) {
+          add(
+            managementLabels[action],
+            () => {
+              this.action = action;
+              this.note = "";
+              this.move("confirmManagement");
+            },
+            false,
+            action === "suspend" || action === "user"
+          );
+        }
+      }
+      add("Back", () => this.run(() => this.loadDirectory()));
+      return { ...base, title: "Manage account" };
+    }
+    if (managed && this.stage === "confirmManagement") {
+      text.push(`@${managed.username} · ${roleName(managed)}`);
+      const warnings: Record<string, string> = {
+        suspend:
+          "This revokes all sessions and platform staff access. Sign-in stays disabled until reinstatement. The reason is shown at sign-in. Do not identify the reporter.",
+        reinstate:
+          "This lifts the platform suspension. Other restrictions and personal blocks stay in place. Staff roles require a separate appointment.",
+        user: "This removes platform review access and returns assigned cases to the queue.",
+        safety_moderator:
+          "This grants platform-wide access to routine reports and content actions. It replaces the current staff role.",
+        safety_reviewer:
+          "This grants access to appeal explanations and independent appeal decisions. It replaces the current staff role.",
+      };
+      text.push(warnings[this.action]);
+      if (this.note.trim().length >= 3 && this.note.trim().length <= 500) {
+        add(
+          "Confirm change",
+          () => this.run(() => this.applyManagement(managed)),
+          true,
+          this.action === "suspend"
+        );
+      }
+      add("Cancel", () => this.back());
+      add("Refresh account", () =>
+        this.run(() =>
+          this.loadDirectory(`subject=${encodeURIComponent(managed.id)}`)
+        )
+      );
+      return {
+        ...base,
+        title: managementLabels[this.action],
+        input: "Policy or reason (3–500 characters)",
+        maxLength: 500,
+      };
+    }
     if (this.stage === "checkingBlock" && target?.authorId) {
       const id = target.authorId;
       if (this.error) {
@@ -842,10 +1072,26 @@ export class SafetyWorkflow {
       if (this.list.staff) {
         add("Review queue", () => this.history("queue"), this.view === "queue");
       }
+      if (this.list.admin) {
+        add("Administration", () => this.run(() => this.loadDirectory()));
+      }
       const navigation = controls.splice(0);
       const queues: Control[] = [];
       if (this.view === "queue") {
         for (const label of queueFilters) {
+          if (
+            this.list.communityOnly &&
+            ![
+              "All reports",
+              "Unassigned",
+              "Assigned to me",
+              "Pending review",
+              "Under review",
+              "High priority",
+            ].includes(label)
+          ) {
+            continue;
+          }
           queues.push({
             label,
             primary: label === this.filter,
@@ -880,7 +1126,10 @@ export class SafetyWorkflow {
         queues,
         filter: this.filter,
         historyView: this.view,
-        title: this.view === "queue" ? "Review queue" : "Safety center",
+        title:
+          this.view === "queue"
+            ? queueTitle(this.list.communityOnly)
+            : "Safety center",
       };
     }
     const row = this.selected;
@@ -889,6 +1138,18 @@ export class SafetyWorkflow {
         new Date(row.createdAt).toLocaleString(),
         `Reference ${row.id}`
       );
+      if (row.communityName) {
+        text.push(row.communityName);
+      }
+      if (row.subjectId && this.view === "queue") {
+        add("Manage reported account", () =>
+          this.run(() =>
+            this.loadDirectory(
+              `subject=${encodeURIComponent(row.subjectId ?? "")}`
+            )
+          )
+        );
+      }
       if (row.relatedCount && row.relatedCount > 1) {
         text.push(
           `${row.relatedCount} reports for this target · ${row.recentCount ?? 0} in the past hour`,
@@ -935,7 +1196,7 @@ export class SafetyWorkflow {
         text.push(row.detail);
       }
       if (
-        /^(?:message|post|communityPost|gust|reply|externalReply):/u.test(
+        /^(?:message|post|communityPost|gust|reply|externalReply|chat):/u.test(
           row.target
         ) &&
         this.view === "queue" &&

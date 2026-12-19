@@ -23,6 +23,7 @@ export * from "./src/communities/slug";
 export {
   visibleAccount,
   visibleAuthor,
+  activeCommunityReviewer,
   communityContentVisibilityWhere,
   communityVisibilityWhere,
   communityNotificationVisibilityWhere,

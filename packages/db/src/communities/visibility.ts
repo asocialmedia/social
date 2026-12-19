@@ -118,3 +118,23 @@ export function communityNotificationVisibilityWhere(
       )
     );
 }
+
+export function activeCommunityReviewer(userId: string, communityId?: string) {
+  const now = toPrismaDateTime(new Date());
+  return (member: ModelAccessor<Contract, "CommunityMembers", "public">) =>
+    and(
+      member.userId.eq(userId),
+      member.status.eq("ACTIVE"),
+      member.role.in(["OWNER", "MODERATOR"]),
+      ...(communityId ? [member.communityId.eq(communityId)] : []),
+      member.community.some((community) =>
+        community.communityChatSanctions.none((sanction) =>
+          and(
+            sanction.userId.eq(userId),
+            sanction.kind.eq("BAN"),
+            or(sanction.expiresAt.isNull(), sanction.expiresAt.gt(now))
+          )
+        )
+      )
+    );
+}
