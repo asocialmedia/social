@@ -1,4 +1,4 @@
-import type { ExternalAuthor } from "@asm/protocols/contracts";
+import type { ExternalAuthor, ExternalPost } from "@asm/protocols/contracts";
 import {
   externalAuthorSchema,
   externalPostSchema,
@@ -32,6 +32,7 @@ import { openExternalUrl } from "@/lib/interaction/open-url";
 import { PROD_API_URL } from "@/lib/network/api-base";
 import { useAppTheme } from "@/theme";
 
+import { readVisibleAuthorPage } from "../lib/author-page";
 import { cachedExternalAuthor } from "../lib/external-cache";
 import type { FeedPost } from "../lib/feed-types";
 import { useExternalFollow } from "../state/use-external-follow";
@@ -116,19 +117,24 @@ function ExternalProfileContent({ actor }: { actor: string }) {
   );
   const author = profile.data;
   const follow = useExternalFollow(author?.id ?? actor, Boolean(author));
-  const feed = useProtocolPages(
+  const feed = useProtocolPages<ExternalPost, string>(
     `bluesky-author-feed:${network.viewer}:${actor}:${tab}:${network.scope}`,
-    async (cursor: string | null, signal) => {
-      const params = new URLSearchParams({ actor, tab });
-      if (cursor) {
-        params.set("cursor", cursor);
-      }
-      return pageSchema.parse(
-        await networkRequest(`/api/protocols/bluesky/profile?${params}`, {
-          signal,
-        })
-      );
-    },
+    (start, signal, previous) =>
+      readVisibleAuthorPage(
+        async (cursor) => {
+          const params = new URLSearchParams({ actor, limit: "40", tab });
+          if (cursor) {
+            params.set("cursor", cursor);
+          }
+          return pageSchema.parse(
+            await networkRequest(`/api/protocols/bluesky/profile?${params}`, {
+              signal,
+            })
+          );
+        },
+        start,
+        previous
+      ),
     Boolean(author && network.ready)
   );
   const posts = [
@@ -315,7 +321,7 @@ function ExternalProfileContent({ actor }: { actor: string }) {
               {!error && feed.loadingMore ? <Spinner3D size={24} /> : null}
               {!error && !feed.loadingMore && feed.hasMore ? (
                 <SettingsButton
-                  label="Load more"
+                  label={posts.length ? "Load more" : `Check older ${tab}`}
                   tone="gray"
                   onPress={() => {
                     void feed.fetchNext();
