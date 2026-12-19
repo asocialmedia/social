@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { SafetyWorkflow, validReason } from "./safety";
+import { nearbyMessageText, SafetyWorkflow, validReason } from "./safety";
 
 describe("Safety reports", () => {
   test("category and detail must match the context", () => {
@@ -168,4 +168,63 @@ test("back navigation returns to the selected reason without sending a report", 
   expect(flow.screen().selected).toBe("Spam");
   flow.back();
   expect(closed).toBe(1);
+});
+
+test("only explicitly included neighboring text leaves the device", async () => {
+  const sent: object[] = [];
+  const flow = new SafetyWorkflow(
+    (_, body) => {
+      if (body) {
+        sent.push(body);
+      }
+      return { id: "receipt" };
+    },
+    () => {},
+    () => {}
+  );
+  const rows = ["before", "current", "after"].map((id) => ({
+    id,
+    senderId: "sender",
+  }));
+  const nearby = nearbyMessageText(rows, "current", (id) => `${id} text`);
+  expect(nearby).toHaveLength(2);
+  flow.start({
+    kind: "message",
+    id: "current",
+    label: "Message",
+    evidence: "selected",
+    nearby,
+  });
+  const press = (label: string) =>
+    flow
+      .screen()
+      .controls.find((control) => control.label === label)
+      ?.press();
+  flow.screen().select?.("Spam");
+  press("Continue");
+  flow.screen().select?.("Bot activity");
+  press("Review");
+  press("I consent to share this text");
+  press("Include previous message");
+  await press("Submit report");
+  expect(sent).toHaveLength(1);
+  expect(JSON.stringify(sent)).not.toContain("after text");
+  expect(sent[0]).toMatchObject({
+    evidence: {
+      consent: true,
+      text: "selected",
+      context: [{ id: "before", text: "before text" }],
+    },
+  });
+  expect(
+    nearbyMessageText(
+      [
+        { ...rows[0], senderId: "other" },
+        rows[1],
+        { ...rows[2], expiresAt: "soon" },
+      ],
+      "current",
+      (id) => id
+    )
+  ).toEqual([]);
 });

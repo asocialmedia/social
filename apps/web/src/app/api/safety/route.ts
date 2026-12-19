@@ -84,6 +84,11 @@ const report = z.strictObject({
   evidence: z
     .strictObject({
       consent: z.literal(true),
+      context: z
+        .array(z.strictObject({ id, text: z.string().min(1).max(1000) }))
+        .min(1)
+        .max(2)
+        .optional(),
       text: z.string().min(1).max(2000),
     })
     .optional(),
@@ -151,7 +156,7 @@ async function actor() {
     .first();
 }
 async function resolveTarget(
-  { kind, id: key }: z.infer<typeof report>,
+  { kind, id: key, evidence }: z.infer<typeof report>,
   viewer: string
 ) {
   let subject: string | undefined;
@@ -260,7 +265,12 @@ async function resolveTarget(
       break;
     }
     case "message": {
-      const message = await db.Messages.select("senderId", "conversationId")
+      const message = await db.Messages.select(
+        "senderId",
+        "conversationId",
+        "creationSequence",
+        "expiresAt"
+      )
         .where({ id: key })
         .first();
       if (
@@ -272,6 +282,55 @@ async function resolveTarget(
         }))
       ) {
         return null;
+      }
+      if (evidence?.context) {
+        const ids = new Set(evidence.context.map((row) => row.id));
+        if (
+          ids.size !== evidence.context.length ||
+          ids.has(key) ||
+          message.expiresAt
+        ) {
+          return null;
+        }
+        const context = await db.Messages.select("id", "creationSequence")
+          .where((row) =>
+            and(
+              row.conversationId.eq(message.conversationId),
+              row.senderId.eq(message.senderId),
+              row.id.in([...ids]),
+              row.expiresAt.isNull(),
+              row.deletedAt.isNull()
+            )
+          )
+          .all();
+        if (
+          context.length !== ids.size ||
+          context.some(
+            (row) =>
+              Math.abs(row.creationSequence - message.creationSequence) !== 1
+          )
+        ) {
+          return null;
+        }
+        const access = await Promise.all(
+          context.map((row) =>
+            messageInteractionAllowed({
+              messageId: row.id,
+              userId: viewer,
+              conversationId: message.conversationId,
+            })
+          )
+        );
+        if (!access.every(Boolean)) {
+          return null;
+        }
+        snapshot = JSON.stringify({
+          selected: evidence.text,
+          context: evidence.context.map((entry) => ({
+            messageId: entry.id,
+            text: entry.text,
+          })),
+        });
       }
       subject = message.senderId;
       break;
@@ -384,10 +443,9 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
     return fail();
   }
   const selectedText =
-    input.evidence?.text ??
     ("snapshot" in resolved && canSealEvidence()
       ? resolved.snapshot
-      : undefined);
+      : undefined) ?? input.evidence?.text;
   return withSafetyUpdates(async (tx, notify) => {
     await rawQuery<{ ok: string }>(
       lockReporter,
@@ -716,7 +774,7 @@ export async function POST(request: Request) {
   if (!request.headers.get("content-type")?.includes("application/json")) {
     return fail(415);
   }
-  const body = await parseBoundedJsonBody(request, 12_000).catch(() => null);
+  const body = await parseBoundedJsonBody(request, 32_000).catch(() => null);
   const access = z.strictObject({ readEvidence: id }).safeParse(body);
   if (access.success) {
     if (user.role !== "admin" && user.role !== "safety_moderator") {

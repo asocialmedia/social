@@ -232,7 +232,24 @@ test("message evidence needs membership and consent, is sealed and expires indep
         send({ ...body, evidence: { ...body.evidence, consent: false } })
       )
     ).toBe(400);
-    const result = await send(body);
+    const sibling = await db.Messages.select("id").create({
+      conversationId,
+      senderId: subject,
+      creationSequence: 2,
+      ratchetIndex: 1,
+      ciphertext: "encrypted neighbor",
+      iv: "iv2",
+    });
+    const include = (id: string) => ({
+      ...body,
+      evidence: {
+        ...body.evidence,
+        context: [{ id, text: "chosen neighbor" }],
+      },
+    });
+    expect(await status(send(include(message.id)))).toBe(404);
+    expect(await status(send(include(crypto.randomUUID())))).toBe(404);
+    const result = await send(include(sibling.id));
     expect(result.status).toBe(201);
     const { id } = await result.json();
     const read = () => send({ readEvidence: id });
@@ -249,9 +266,12 @@ test("message evidence needs membership and consent, is sealed and expires indep
       await status(send({ action: "claim", version: 0, reason: "", id }))
     ).toBe(200);
     const response = await read();
-    expect(await response.json()).toMatchObject({
-      evidence: body.evidence.text,
+    const disclosed = await response.json();
+    expect(JSON.parse(disclosed.evidence)).toEqual({
+      selected: body.evidence.text,
+      context: [{ messageId: sibling.id, text: "chosen neighbor" }],
     });
+    expect(initial?.reason).not.toContain("chosen neighbor");
     await expireSafetyEvidence(new Date(Date.now() + 31 * 86_400_000));
     const expired = await db.SafetyEvents.where({
       caseId: id,

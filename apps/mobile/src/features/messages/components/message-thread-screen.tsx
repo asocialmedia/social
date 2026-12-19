@@ -1,5 +1,5 @@
 import type { SafetyTarget } from "@asm/messages";
-import { messageIsRetained } from "@asm/messages";
+import { nearbyMessageText, messageIsRetained } from "@asm/messages";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import {
@@ -1822,6 +1822,18 @@ function NormalMessageThreadScreen({
                       label: `Selected message · ${new Date(
                         optionsMessage.createdAt
                       ).toLocaleString()}`,
+                      nearby: evidence
+                        ? nearbyMessageText(
+                            messages,
+                            optionsMessage.id,
+                            (id) => {
+                              const value = decrypted.get(id);
+                              return isPayload(value) && value.type === "text"
+                                ? value.content
+                                : undefined;
+                            }
+                          )
+                        : undefined,
                       evidence,
                     });
                   }

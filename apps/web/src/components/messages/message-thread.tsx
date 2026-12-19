@@ -2,7 +2,7 @@
 
 import type { ConversationType } from "@asm/db/messages/dens";
 import type { SafetyTarget, IncognitoSession } from "@asm/messages";
-import { BubbleEntranceRegistry } from "@asm/messages";
+import { nearbyMessageText, BubbleEntranceRegistry } from "@asm/messages";
 import { Button } from "@asm/ui/shadui/button";
 import {
   Dialog,
@@ -5348,6 +5348,20 @@ function NormalMessageThread({
                               label: `Selected message · ${new Date(
                                 optionsMessage.createdAt
                               ).toLocaleString()}`,
+                              nearby: evidence
+                                ? nearbyMessageText(
+                                    renderedMessages,
+                                    optionsMessage.id,
+                                    (id) => {
+                                      const value = messageDecryptor.get(id);
+                                      return value &&
+                                        typeof value === "object" &&
+                                        value.type === "text"
+                                        ? value.content
+                                        : undefined;
+                                    }
+                                  )
+                                : undefined,
                               evidence,
                             });
                           }

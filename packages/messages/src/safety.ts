@@ -279,7 +279,52 @@ export function blockPresentation(
       : localEffects,
   };
 }
+interface NearbyText {
+  id: string;
+  text: string;
+  position: "previous" | "next";
+}
+
+export function nearbyMessageText(
+  rows: readonly {
+    id: string;
+    senderId: string | null;
+    deletedAt?: unknown;
+    expiresAt?: unknown;
+  }[],
+  selectedId: string,
+  read: (id: string) => string | undefined
+): NearbyText[] {
+  const index = rows.findIndex((row) => row.id === selectedId);
+  const selected = rows[index];
+  if (!selected?.senderId || selected.expiresAt || selected.deletedAt) {
+    return [];
+  }
+  const choices: NearbyText[] = [];
+  for (const offset of [-1, 1]) {
+    const row = rows[index + offset];
+    if (
+      !row ||
+      row.senderId !== selected.senderId ||
+      row.deletedAt ||
+      row.expiresAt ||
+      row.id === selectedId
+    ) {
+      continue;
+    }
+    const text = read(row.id);
+    if (text && text.length <= 1000) {
+      choices.push({
+        id: row.id,
+        text,
+        position: offset === -1 ? "previous" : "next",
+      });
+    }
+  }
+  return choices;
+}
 export interface SafetyTarget {
+  nearby?: NearbyText[];
   account?: SafetyIdentity;
   id: string;
   kind: string;
@@ -424,6 +469,7 @@ export class SafetyWorkflow {
     };
   }
 
+  private contextIds = new Set<string>();
   private consent = false;
   private evidence = "";
   start(target: SafetyTarget, block = false) {
@@ -432,6 +478,7 @@ export class SafetyWorkflow {
       this.target.kind === target.kind &&
       this.target.authorId === target.authorId &&
       this.target.evidence === target.evidence &&
+      JSON.stringify(this.target.nearby) === JSON.stringify(target.nearby) &&
       this.startedBlocking === block
     ) {
       return;
@@ -442,6 +489,7 @@ export class SafetyWorkflow {
     this.category = "";
     this.detail = "";
     this.error = "";
+    this.contextIds.clear();
     this.consent = false;
     this.target = target;
     this.stage = block ? "block" : "reason";
@@ -534,6 +582,9 @@ export class SafetyWorkflow {
     if (!target) {
       return;
     }
+    const context = target.nearby
+      ?.filter((row) => this.contextIds.has(row.id))
+      .map(({ id, text }) => ({ id, text }));
     const result = await this.request("/api/safety", {
       kind: target.kind,
       id: target.id,
@@ -541,7 +592,13 @@ export class SafetyWorkflow {
       detail: this.detail,
       explanation: this.note,
       ...(this.consent && target.kind === "message" && target.evidence
-        ? { evidence: { consent: true, text: target.evidence } }
+        ? {
+            evidence: {
+              consent: true,
+              text: target.evidence,
+              ...(context?.length ? { context } : {}),
+            },
+          }
         : {}),
     });
     if (!result.id) {
@@ -1009,14 +1066,35 @@ export class SafetyWorkflow {
             ? "Remove selected text"
             : "I consent to share this text",
           () => {
+            this.contextIds.clear();
             this.consent = !this.consent;
             this.render();
           }
         );
       }
+      if (this.consent) {
+        for (const neighbor of target.nearby ?? []) {
+          const selected = this.contextIds.has(neighbor.id);
+          text.push(
+            `${selected ? "Included" : "Not shared"} · ${neighbor.position} message from this sender`,
+            neighbor.text
+          );
+          add(
+            `${selected ? "Remove" : "Include"} ${neighbor.position} message`,
+            () => {
+              if (selected) {
+                this.contextIds.delete(neighbor.id);
+              } else {
+                this.contextIds.add(neighbor.id);
+              }
+              this.render();
+            }
+          );
+        }
+      }
       text.push(
         this.consent
-          ? "Only the text above is included as reporter-provided evidence. Authorized reviewers can access it for 30 days."
+          ? "Only the selected message and messages marked Included will be shared as reporter-provided evidence. Authorized reviewers can access it for 30 days."
           : "Only the message reference, reason and your explanation will be sent. No message text or attachments."
       );
     }
