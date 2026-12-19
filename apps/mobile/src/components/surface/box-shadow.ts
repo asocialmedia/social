@@ -26,10 +26,15 @@ function splitLayers(shadows: string): string[] {
   return layers;
 }
 
-export function splitBoxShadow(shadows: string): {
-  inset: string;
-  outer: string;
-} {
+type Layers = Readonly<{ inset: string; outer: string }>;
+const recipes = new Map<string, Layers>();
+const maxRecipes = 128;
+
+export function splitBoxShadow(shadows: string): Layers {
+  const cached = recipes.get(shadows);
+  if (cached) {
+    return cached;
+  }
   const inset: string[] = [];
   const outer: string[] = [];
   for (const layer of splitLayers(shadows)) {
@@ -39,5 +44,16 @@ export function splitBoxShadow(shadows: string): {
       outer.push(layer);
     }
   }
-  return { inset: inset.join(", "), outer: outer.join(", ") };
+  const layers = Object.freeze({
+    inset: inset.join(", "),
+    outer: outer.join(", "),
+  });
+  if (recipes.size >= maxRecipes) {
+    const oldest = recipes.keys().next();
+    if (!oldest.done) {
+      recipes.delete(oldest.value);
+    }
+  }
+  recipes.set(shadows, layers);
+  return layers;
 }

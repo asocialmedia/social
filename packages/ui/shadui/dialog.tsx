@@ -59,7 +59,7 @@ const DialogContent = ({
     >
       {children}
       {showCloseButton ? (
-        <DialogPrimitive.Close className="icon-btn-3d focus-visible:ring-ring absolute top-3 right-3 flex size-9 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden disabled:pointer-events-none">
+        <DialogPrimitive.Close className="icon-btn-3d focus-visible:ring-ring focus-visible:outline-foreground absolute top-3 right-3 flex size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none sm:size-9">
           <Cross2Icon className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>

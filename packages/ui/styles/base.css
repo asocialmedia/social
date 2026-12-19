@@ -71,3 +71,9 @@ body:not(:hover)::-webkit-scrollbar-thumb {
 body:hover::-webkit-scrollbar-thumb {
   animation: fadeIn 0.3s ease;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

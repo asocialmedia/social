@@ -122,7 +122,7 @@ export default function SettingsSearch({ onNavigate }: SettingsSearchProps) {
       </div>
 
       {showPanel ? (
-        <div className="apple-panel absolute top-full right-0 z-50 mt-2 w-[min(90vw,26rem)] overflow-hidden rounded-2xl p-1.5 shadow-none">
+        <div className="panel-3d absolute top-full right-0 z-50 mt-2 w-[min(90vw,26rem)] overflow-hidden rounded-2xl p-1.5">
           <div className="flex flex-col gap-0.5">
             {results.map((result, index) => (
               <button
@@ -154,7 +154,7 @@ export default function SettingsSearch({ onNavigate }: SettingsSearchProps) {
       ) : null}
 
       {showEmpty ? (
-        <div className="apple-panel absolute top-full right-0 z-50 mt-2 w-[min(90vw,26rem)] rounded-2xl p-4 shadow-none">
+        <div className="panel-3d absolute top-full right-0 z-50 mt-2 w-[min(90vw,26rem)] rounded-2xl p-4">
           <div className="flex flex-col items-center justify-center gap-2 py-2 text-center">
             <Image
               alt=""

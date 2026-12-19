@@ -90,14 +90,14 @@ export default function HomeScreen() {
     memoryReady
   );
   useEffect(() => {
-    if (!memoryReady || !rawTabParam) {
+    if (!memoryReady || !rawTabParam || (isPending && !user)) {
       return;
     }
     if (isTabValue(HOME_TABS, rawTabParam)) {
       setHomeTab(rawTabParam, user?.id);
     }
     router.setParams({ tab: undefined });
-  }, [memoryReady, rawTabParam, setHomeTab, user?.id, router]);
+  }, [memoryReady, rawTabParam, setHomeTab, user, isPending, router]);
   const [rememberedDiscovery, setRememberedDiscovery] =
     useState<DiscoveryFleetFeed>("personalized");
   const discovery = discoveryFleetFeed(tab, rememberedDiscovery);

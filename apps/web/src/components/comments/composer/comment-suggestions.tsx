@@ -128,7 +128,7 @@ export const CommentSuggestions = forwardRef<
   ) {
     return (
       <div
-        className="apple-panel absolute bottom-full left-0 z-40 mb-2 w-64 overflow-hidden rounded-2xl p-2 shadow-[0_4px_20px_rgba(0,0,0,0.25)]"
+        className="panel-3d absolute bottom-full left-0 z-40 mb-2 w-64 overflow-hidden rounded-2xl p-2"
         ref={containerRef}
       >
         <p className="text-muted-foreground p-2 text-center text-xs">
@@ -144,7 +144,7 @@ export const CommentSuggestions = forwardRef<
 
   return (
     <div
-      className="apple-panel absolute bottom-full left-0 z-40 mb-2 w-64 overflow-hidden rounded-2xl p-1 shadow-[0_4px_20px_rgba(0,0,0,0.25)]"
+      className="panel-3d absolute bottom-full left-0 z-40 mb-2 w-64 overflow-hidden rounded-2xl p-1"
       ref={containerRef}
     >
       {loading && items.length === 0 ? (

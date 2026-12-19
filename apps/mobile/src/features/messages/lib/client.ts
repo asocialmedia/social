@@ -45,7 +45,7 @@ import type {
   GlobalMessageSearchFilter,
   GlobalMessageSearchPage,
 } from "./global-message-search";
-import { HistoryThrottledError } from "./history-throttle";
+import { HistoryThrottledError, historyRetrySeconds } from "./history-throttle";
 import type {
   MessageConversationData,
   MessageData,
@@ -230,9 +230,9 @@ async function parseError(response: Response): Promise<Error> {
   // A throttled history read is not a failure the caller should treat as fatal:
   // the loader waits and retries the same page.
   if (response.status === 429) {
-    const headerRetry = Number(response.headers.get("retry-after"));
     const wait =
-      retryAfterSeconds ?? (Number.isFinite(headerRetry) ? headerRetry : 1);
+      retryAfterSeconds ??
+      historyRetrySeconds(response.headers.get("retry-after"));
     throw new HistoryThrottledError(wait);
   }
   return new MessagesApiError(message, response.status, expectedIndex, code);

@@ -1,13 +1,5 @@
-// Native port of web's FloatingPostComposer: the same modal on every
-// breakpoint - a black/40 backdrop that closes on tap (Android back too),
-// and a top-anchored apple-panel card (rounded 16, px-16 from the edges,
-// 24px under the status bar) scrolling within 85% of the screen, holding
-// the PostEditor. Closing keeps the draft (text, picks, attachments) like
-// web; publishing clears it. The toast stack is re-mounted inside so
-// composer toasts show above the modal layer.
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -18,6 +10,14 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Toaster } from "@/components/feedback/toast";
+// Native port of web's FloatingPostComposer: the same modal on every
+// breakpoint - a black/40 backdrop that closes on tap (Android back too),
+// and a top-anchored apple-panel card (rounded 16, px-16 from the edges,
+// 24px under the status bar) scrolling within 85% of the screen, holding
+// the PostEditor. Closing keeps the draft (text, picks, attachments) like
+// web; publishing clears it. The toast stack is re-mounted inside so
+// composer toasts show above the modal layer.
+import { MotionModal } from "@/components/surface/motion-modal";
 import { APPLE_PANEL_TOKENS } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
@@ -40,7 +40,7 @@ export function ComposerModal() {
   }
 
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       navigationBarTranslucent
       onRequestClose={close}
@@ -83,7 +83,7 @@ export function ComposerModal() {
         </View>
         <Toaster />
       </KeyboardAvoidingView>
-    </Modal>
+    </MotionModal>
   );
 }
 

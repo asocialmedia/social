@@ -1,8 +1,9 @@
-// oxlint-disable react/todo -- The compiler cannot lower the guarded save request and finalizer.
 import { useEffect, useState } from "react";
-import { DeviceEventEmitter, Modal, Pressable, Text, View } from "react-native";
+import { DeviceEventEmitter, Pressable, Text, View } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
+// oxlint-disable react/todo -- The compiler cannot lower the guarded save request and finalizer.
+import { MotionModal } from "@/components/surface/motion-modal";
 import { apiJson } from "@/features/media-upload/lib/upload-api";
 import { panel3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
@@ -121,7 +122,7 @@ export function SavableSticker({
       >
         {children}
       </Pressable>
-      <Modal
+      <MotionModal
         animationType="fade"
         onRequestClose={() => setOpen(false)}
         transparent
@@ -217,7 +218,7 @@ export function SavableSticker({
             </Pressable>
           </View>
         </View>
-      </Modal>
+      </MotionModal>
     </>
   );
 }

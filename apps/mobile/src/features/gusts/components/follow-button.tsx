@@ -10,6 +10,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { followButtonTone } from "@/features/profile/lib/follow-button-tone";
@@ -18,7 +19,11 @@ import { useAppTheme } from "@/theme";
 function PulseDot({ color, delay }: { color: string; delay: number }) {
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
   const [opacity] = useState(() => new Animated.Value(0.3));
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
+    if (reduceMotion) {
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.delay(delay),
@@ -36,7 +41,7 @@ function PulseDot({ color, delay }: { color: string; delay: number }) {
     );
     loop.start();
     return () => loop.stop();
-  }, [delay, opacity]);
+  }, [reduceMotion, delay, opacity]);
   return (
     <Animated.View style={[styles.dot, { backgroundColor: color, opacity }]} />
   );

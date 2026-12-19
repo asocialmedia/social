@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { RequestTimeoutError } from "@/lib/network/http-get";
 
-import { HistoryThrottledError } from "./history-throttle";
+import { HistoryThrottledError, historyRetrySeconds } from "./history-throttle";
 import { messageReadRetryDelay } from "./read-retry";
 
 test("identity and transcript retries respect the server cooldown", () => {
@@ -26,4 +26,16 @@ test("membership and session errors are never automatically hammered", () => {
   expect(messageReadRetryDelay({ status: 401 }, 0)).toBeNull();
   expect(messageReadRetryDelay({ status: 403 }, 0)).toBeNull();
   expect(messageReadRetryDelay({ status: 404 }, 0)).toBeNull();
+});
+
+test("history retries accept HTTP dates and delay seconds", () => {
+  const now = Date.UTC(2026, 11, 18);
+  expect(
+    historyRetrySeconds(new Date(now + 60_000).toUTCString(), now + 50)
+  ).toBe(60);
+  expect(historyRetrySeconds("90", now)).toBe(90);
+  expect(historyRetrySeconds("invalid", now)).toBe(1);
+  expect(historyRetrySeconds(new Date(now).toUTCString(), now + 60_000)).toBe(
+    1
+  );
 });

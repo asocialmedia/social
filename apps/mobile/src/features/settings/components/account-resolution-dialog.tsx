@@ -437,12 +437,12 @@ export function AccountResolutionDialog({
                           @{profile.username}
                         </Text>
                         <Text
-                          style={{ color: theme.dividerText, fontSize: 10 }}
+                          style={{ color: theme.dividerText, fontSize: 12 }}
                         >
                           {profile.posts} posts · {profile.comments} comments
                         </Text>
                         <Text
-                          style={{ color: theme.dividerText, fontSize: 10 }}
+                          style={{ color: theme.dividerText, fontSize: 12 }}
                         >
                           {profile.providers.join(" + ") || "Email & password"}
                         </Text>

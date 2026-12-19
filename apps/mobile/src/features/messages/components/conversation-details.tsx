@@ -1,5 +1,4 @@
-// oxlint-disable eslint/no-await-in-loop -- Reconciliation follows opaque cursors sequentially and decrypts one bounded page at a time.
-import { Host, Slider, Switch } from "@expo/ui";
+import { Host, Slider } from "@expo/ui";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -43,6 +42,8 @@ import {
   pickProfileImage,
   stabilizePickedImage,
 } from "@/features/profile/lib/profile-media";
+// oxlint-disable eslint/no-await-in-loop -- Reconciliation follows opaque cursors sequentially and decrypts one bounded page at a time.
+import { SwitchTrack } from "@/features/settings/components/settings-ui";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -747,9 +748,12 @@ export function ConversationDetails({
         <>
           <Pressable
             disabled={busy || conversationLeft(conversation, userId)}
-            accessibilityLabel={
-              prefs.mutedAt ? "Unmute conversation" : "Mute conversation"
-            }
+            accessibilityRole="switch"
+            accessibilityLabel="Mute conversation"
+            accessibilityState={{
+              checked: Boolean(prefs.mutedAt),
+              disabled: busy || conversationLeft(conversation, userId),
+            }}
             onPress={() => {
               void handleWritePrefs({ muted: !prefs.mutedAt });
             }}
@@ -773,18 +777,10 @@ export function ConversationDetails({
             >
               {prefs.mutedAt ? "Unmute" : "Mute"}
             </Text>
-            <Host
-              style={{ height: 32, width: 52 }}
-              colorScheme={isDark ? "dark" : "light"}
-            >
-              <Switch
-                value={Boolean(prefs.mutedAt)}
-                disabled={busy || conversationLeft(conversation, userId)}
-                onValueChange={(value) => {
-                  void handleWritePrefs({ muted: value });
-                }}
-              />
-            </Host>
+            <SwitchTrack
+              value={Boolean(prefs.mutedAt)}
+              disabled={busy || conversationLeft(conversation, userId)}
+            />
           </Pressable>
           {isDen && tab === "members" ? (
             <>
@@ -1152,7 +1148,7 @@ export function ConversationDetails({
                           style={{
                             color: "#ffffff",
                             fontFamily: "SofiaProBold",
-                            fontSize: 10,
+                            fontSize: 12,
                           }}
                         >
                           GIF

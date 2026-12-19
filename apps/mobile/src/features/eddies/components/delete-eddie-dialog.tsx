@@ -1,16 +1,16 @@
-// "Delete Eddie?" confirmation, port of web's DeleteCommentDialog on the
-// shadcn Dialog: black/80 overlay, centered panel-3d card (p-6, gap-4),
-// title + description, and the footer stacked on phones (sm:flex-row) with
-// the destructive Delete (spinner while pending) over the outline Cancel.
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 
+// "Delete Eddie?" confirmation, port of web's DeleteCommentDialog on the
+// shadcn Dialog: black/80 overlay, centered panel-3d card (p-6, gap-4),
+// title + description, and the footer stacked on phones (sm:flex-row) with
+// the destructive Delete (spinner while pending) over the outline Cancel.
+import { MotionModal } from "@/components/surface/motion-modal";
 import { APPLE_PANEL_TOKENS, themeText } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
 
@@ -32,7 +32,7 @@ export function DeleteEddieDialog({
     return null;
   }
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       navigationBarTranslucent
       onRequestClose={onCancel}
@@ -109,7 +109,7 @@ export function DeleteEddieDialog({
           </View>
         </View>
       </View>
-    </Modal>
+    </MotionModal>
   );
 }
 

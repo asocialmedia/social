@@ -12,6 +12,7 @@
 // bunched the header and the action bar at the top over a black void.
 import { useEffect, useMemo } from "react";
 import { Animated, StyleSheet, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const STRONG = "rgba(255, 255, 255, 0.15)";
@@ -19,7 +20,11 @@ const FAINT = "rgba(255, 255, 255, 0.1)";
 
 function Pulse({ children }: { children: React.ReactNode }) {
   const pulse = useMemo(() => new Animated.Value(0.45), []);
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
+    if (reduceMotion) {
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, {
@@ -38,7 +43,7 @@ function Pulse({ children }: { children: React.ReactNode }) {
     return () => {
       loop.stop();
     };
-  }, [pulse]);
+  }, [reduceMotion, pulse]);
   return (
     <Animated.View style={[styles.pulse, { opacity: pulse }]}>
       {children}

@@ -1,11 +1,15 @@
-// oxlint-disable promise/avoid-new -- The crop UI resolves a promise when the user applies or cancels.
 import { File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Modal, Switch, Text, View, useWindowDimensions } from "react-native";
+import { Text, View, useWindowDimensions } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
-import { SettingsCard } from "@/features/settings/components/settings-ui";
+// oxlint-disable promise/avoid-new -- The crop UI resolves a promise when the user applies or cancels.
+import { MotionModal } from "@/components/surface/motion-modal";
+import {
+  SettingsCard,
+  SettingsSwitch,
+} from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
 import { cropFileType } from "../lib/crop-file-type";
@@ -145,7 +149,7 @@ function ProfileMediaCropper({
     });
   };
   return (
-    <Modal
+    <MotionModal
       visible
       transparent
       animationType="fade"
@@ -232,7 +236,7 @@ function ProfileMediaCropper({
               >
                 View once
               </Text>
-              <Switch
+              <SettingsSwitch
                 accessibilityLabel="Send as a view once photo"
                 accessibilityHint={
                   request.messagePhoto.canViewOnce
@@ -247,6 +251,6 @@ function ProfileMediaCropper({
           ) : null}
         </SettingsCard>
       </View>
-    </Modal>
+    </MotionModal>
   );
 }

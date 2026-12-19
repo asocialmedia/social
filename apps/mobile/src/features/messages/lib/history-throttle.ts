@@ -4,6 +4,17 @@
 // A separate module so the loader does not have to import the whole messages
 // client just for an error type, and so the client does not depend on the loader.
 
+export function historyRetrySeconds(header: string | null, now = Date.now()) {
+  if (!header?.trim()) {
+    return 1;
+  }
+  const seconds = Number(header);
+  const delay = Number.isFinite(seconds)
+    ? seconds
+    : (Date.parse(header) - now) / 1000;
+  return Number.isFinite(delay) ? Math.max(1, Math.ceil(delay)) : 1;
+}
+
 export class HistoryThrottledError extends Error {
   // Server's advice, in seconds. The loader waits this long rather than
   // inventing its own backoff, so a throttled read slows down exactly as much as

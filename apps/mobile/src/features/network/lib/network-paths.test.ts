@@ -142,3 +142,16 @@ test("Android claims video share links", () => {
     ).toBe(true);
   }
 });
+
+test("hostless app links preserve the selected home tab and nested paths", () => {
+  expect(nativeNetworkPath("asocialmedia:///?tab=latest")).toBe("/?tab=latest");
+  expect(nativeNetworkPath("asocialmedia://?tab=following")).toBe(
+    "/?tab=following"
+  );
+  expect(nativeNetworkPath("asocialmedia:///settings?tab=privacy")).toBe(
+    "/settings?tab=privacy"
+  );
+  expect(
+    nativeNetworkPath("asocialmedia:////other.example/settings")
+  ).toBeNull();
+});

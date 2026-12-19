@@ -112,9 +112,36 @@ test.each(["READY", "REJECTED", "DELETED"] as const)(
   }
 );
 
+test("a duplicate delivery cannot steal a live publication before the key is set", async () => {
+  const fixture = await createUpload({ status: "PROCESSING" });
+  expect(await processMediaScan(fixture.job)).toMatchObject({
+    outcome: "skipped",
+  });
+  expect(await fixture.row()).toMatchObject({
+    attempts: 0,
+    status: "PROCESSING",
+    publishedKey: null,
+  });
+  expect(await fixture.publishedObjects()).toEqual([]);
+  expect(await fixture.processJob()).toBeUndefined();
+});
+
+test("a stalled job can resume an interrupted publication", async () => {
+  const fixture = await createUpload({ status: "PROCESSING" });
+  expect(await processMediaScan(fixture.job, 1)).toMatchObject({
+    outcome: "published",
+  });
+  expect(await fixture.row()).toMatchObject({ attempts: 1, status: "READY" });
+  expect(await fixture.publishedObjects()).toHaveLength(1);
+  expect(await fixture.processJob()).toMatchObject({ data: fixture.job });
+});
+
 test("a live PROCESSING claim with a published key is left alone", async () => {
   const publishedKey = "media/another-worker/original.png";
   const fixture = await createUpload({ publishedKey, status: "PROCESSING" });
+  expect(await processMediaScan(fixture.job, 1)).toMatchObject({
+    outcome: "skipped",
+  });
   expect(await processMediaScan(fixture.job)).toMatchObject({
     outcome: "skipped",
   });

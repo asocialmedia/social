@@ -127,28 +127,6 @@
   background-color: hsl(var(--foreground) / 0.1);
 }
 
-.apple-panel {
-  background: hsl(var(--background-alt));
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.7),
-    inset 0 1px 2px rgba(255, 255, 255, 0.8),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.03),
-    0 1px 3px rgba(0, 0, 0, 0.06),
-    0 4px 12px rgba(0, 0, 0, 0.1) !important;
-}
-
-.dark .apple-panel {
-  background: hsl(var(--background-alt));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 1px 2px rgba(255, 255, 255, 0.06),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.1),
-    0 1px 3px rgba(0, 0, 0, 0.2),
-    0 4px 14px rgba(0, 0, 0, 0.3) !important;
-}
-
 .hn-story-solid {
   background: linear-gradient(to bottom, #fff7ed, #ffedd5);
   border: 1px solid rgba(234, 88, 12, 0.18);
@@ -892,29 +870,6 @@
     0 0 0 1px rgba(150, 90, 0, 0.95),
     0 1px 1px rgba(255, 255, 255, 0.35),
     0 3px 6px rgba(0, 0, 0, 0.25);
-}
-
-.reels-panel {
-  background: hsl(var(--background-alt));
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.7),
-    inset 0 1px 2px rgba(255, 255, 255, 0.8),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.03),
-    0 0 0 1px rgba(0, 0, 0, 0.1),
-    0 1px 3px rgba(0, 0, 0, 0.06),
-    0 6px 20px rgba(0, 0, 0, 0.12);
-}
-
-.dark .reels-panel {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 1px 2px rgba(255, 255, 255, 0.06),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.1),
-    0 0 0 1px rgba(45, 50, 60, 0.95),
-    0 1px 1px rgba(255, 255, 255, 0.35),
-    0 3px 5px rgba(0, 0, 0, 0.2);
 }
 
 .reels-input {

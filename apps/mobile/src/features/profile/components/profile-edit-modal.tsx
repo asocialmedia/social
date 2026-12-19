@@ -6,7 +6,6 @@ import { useCallback, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   Text,
@@ -16,6 +15,7 @@ import {
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { toast } from "@/components/feedback/toast";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import {
@@ -227,7 +227,12 @@ export function ProfileEditModal({
     }
   };
   return (
-    <Modal animationType="fade" onRequestClose={close} transparent visible>
+    <MotionModal
+      animationType="fade"
+      onRequestClose={close}
+      transparent
+      visible
+    >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={{
@@ -428,6 +433,6 @@ export function ProfileEditModal({
           </View>
         </SettingsCard>
       </KeyboardAvoidingView>
-    </Modal>
+    </MotionModal>
   );
 }

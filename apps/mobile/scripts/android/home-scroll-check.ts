@@ -26,6 +26,29 @@ export function frameStats(output: string) {
     p95,
   };
 }
+export function frameCauses(output: string) {
+  const counter = (label: string) => {
+    const line = output.split("\n").find((entry) => entry.startsWith(label));
+    const count = line ? Number(line.slice(label.length).trim()) : undefined;
+    return Number.isSafeInteger(count) ? count : undefined;
+  };
+  return {
+    slowDraw: counter("Number Slow issue draw commands:"),
+    slowUi: counter("Number Slow UI thread:"),
+    slowUploads: counter("Number Slow bitmap uploads:"),
+  };
+}
+
+export function frameTail(output: string) {
+  const p99 = /99th percentile:\s*(?<count>\d+)ms/.exec(output)?.groups?.count;
+  const misses = /Number Missed Vsync:\s*(?<count>\d+)/.exec(output)?.groups
+    ?.count;
+  return {
+    p99: p99 === undefined ? undefined : Number(p99),
+    missedVsync: misses === undefined ? undefined : Number(misses),
+  };
+}
+
 export function runHomeCheck(serial: string) {
   if (!serial || !/^emulator-\d+$/.test(serial)) {
     throw new Error("Specify an emulator serial");
@@ -67,7 +90,12 @@ export function runHomeCheck(serial: string) {
   if (foreground() !== pid) {
     throw new Error("App restarted after scrolling");
   }
-  return frameStats(shell("dumpsys", "gfxinfo", app));
+  const output = shell("dumpsys", "gfxinfo", app);
+  return {
+    ...frameStats(output),
+    ...frameCauses(output),
+    ...frameTail(output),
+  };
 }
 if (import.meta.main) {
   console.log(runHomeCheck(Bun.argv[2]));

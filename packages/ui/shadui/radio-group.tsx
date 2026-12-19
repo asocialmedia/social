@@ -27,7 +27,7 @@ const RadioGroupItem = ({
 }) => (
   <Item
     className={cn(
-      "premium-radio shrink-0 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+      "premium-radio shrink-0 disabled:cursor-not-allowed disabled:opacity-50",
       className
     )}
     ref={ref}

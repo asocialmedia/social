@@ -12,7 +12,7 @@ import { mediaReshareLabel } from "@asm/media";
 import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { memo, useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { GestureResponderEvent } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
@@ -334,10 +334,7 @@ export const PostCard = memo(
                   hasThreadParent || Boolean(post.external?.quote)
                 }
               />
-              <View
-                renderToHardwareTextureAndroid={!cacheRow}
-                style={styles.chromeTexture}
-              >
+              <View style={styles.chromeTexture}>
                 <Pressable
                   accessibilityLabel={`Open ${author?.displayName || username}'s profile`}
                   accessibilityRole="link"
@@ -351,7 +348,7 @@ export const PostCard = memo(
                     cachePolicy="memory-disk"
                     contentFit="cover"
                     recyclingKey={avatarUri ?? "avatar-placeholder"}
-                    transition={150}
+                    transition={Platform.OS === "android" ? 0 : 150}
                     onError={() => setAvatarFailed(true)}
                     source={
                       avatarUri && !avatarFailed
@@ -364,11 +361,25 @@ export const PostCard = memo(
                     pointerEvents="none"
                     style={[
                       styles.avatarRing,
-                      {
-                        boxShadow: isDark
-                          ? AVATAR_RING_SHADOWS_DARK
-                          : AVATAR_RING_SHADOWS,
-                      },
+                      // Draw the Android lip as a border instead of blurring multiple inset masks.
+                      Platform.OS === "android"
+                        ? {
+                            borderWidth: 1,
+                            borderColor: isDark
+                              ? "rgba(255,255,255,0.12)"
+                              : "rgba(255,255,255,0.5)",
+                            borderTopColor: isDark
+                              ? "rgba(255,255,255,0.22)"
+                              : "rgba(255,255,255,0.7)",
+                            boxShadow: isDark
+                              ? "0 0 0 1px rgba(45,50,60,0.95)"
+                              : "0 0 0 1px rgba(0,0,0,0.14)",
+                          }
+                        : {
+                            boxShadow: isDark
+                              ? AVATAR_RING_SHADOWS_DARK
+                              : AVATAR_RING_SHADOWS,
+                          },
                     ]}
                   />
                 </Pressable>
@@ -376,10 +387,7 @@ export const PostCard = memo(
             </View>
 
             <View style={styles.content}>
-              <View
-                renderToHardwareTextureAndroid={!cacheRow}
-                style={styles.chromeTexture}
-              >
+              <View style={styles.chromeTexture}>
                 <View style={styles.headerRow}>
                   <View style={styles.headerLeft}>
                     <Pressable
@@ -571,10 +579,7 @@ export const PostCard = memo(
                 </>
               )}
 
-              <View
-                renderToHardwareTextureAndroid={!cacheRow}
-                style={styles.chromeTexture}
-              >
+              <View style={styles.chromeTexture}>
                 {post.external ? (
                   <ExternalPostActions
                     post={post.external}
@@ -683,8 +688,7 @@ const styles = StyleSheet.create({
   cardPressed: {
     opacity: 0.94,
   },
-  // Cache only small static chrome, with room for the unchanged shadow bleed.
-  // FlatList bounds their lifetime; images, text bodies and players stay live.
+  // Leave room for shadow bleed without allocating a hardware layer per control.
   chromeTexture: {
     margin: -4,
     padding: 4,

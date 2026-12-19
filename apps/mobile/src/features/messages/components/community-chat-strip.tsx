@@ -1,14 +1,8 @@
-// The 64px column of joined communities on the left of the messages list.
-//
-// Ported from apps/web/src/components/messages/community-chat-strip.tsx. Touch
-// has no hover, so web's touch branch is the reference: a tap opens a preview
-// card with an explicit "Open community chat" action rather than navigating.
 import { useRouter } from "expo-router";
 import { MessageCircle, RotateCw, Users } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +13,12 @@ import {
 import type { ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+// The 64px column of joined communities on the left of the messages list.
+//
+// Ported from apps/web/src/components/messages/community-chat-strip.tsx. Touch
+// has no hover, so web's touch branch is the reference: a tap opens a preview
+// card with an explicit "Open community chat" action rather than navigating.
+import { MotionModal } from "@/components/surface/motion-modal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { CommunityAvatar } from "@/features/communities/components/community-avatar";
@@ -241,7 +241,7 @@ function CommunityChatShortcut({ entry }: { entry: CommunityChatInboxEntry }) {
           />
         ) : null}
       </Pressable>
-      <Modal
+      <MotionModal
         animationType="fade"
         onRequestClose={close}
         statusBarTranslucent
@@ -313,7 +313,7 @@ function CommunityChatShortcut({ entry }: { entry: CommunityChatInboxEntry }) {
             </View>
           </View>
         ) : null}
-      </Modal>
+      </MotionModal>
     </>
   );
 }

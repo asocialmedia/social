@@ -35,3 +35,14 @@ describe("authDeepLinkPath", () => {
     ).toBeNull();
   });
 });
+
+test("hostless auth links preserve only approved parameters and reject a second authority", () => {
+  expect(
+    authDeepLinkPath(
+      "asocialmedia:///reset-password/confirm?token=x&next=external"
+    )
+  ).toBe("/confirm-reset?token=x");
+  expect(
+    authDeepLinkPath("asocialmedia:////other.example/verify-email?token=x")
+  ).toBeNull();
+});

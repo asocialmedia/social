@@ -506,7 +506,7 @@ export default function CommentInput({
       {/* Inline GIF picker: expands as part of the eddie bar instead of an
           external popup, so the composer stays in context. */}
       {gifPickerOpen ? (
-        <div className="apple-panel mt-2 w-full rounded-2xl p-2">
+        <div className="surface-3d mt-2 w-full rounded-2xl p-2">
           <KlipyGifPicker disabled={isUploading} onSelect={handleGifSelect} />
         </div>
       ) : null}

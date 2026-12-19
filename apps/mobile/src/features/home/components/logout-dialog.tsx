@@ -1,13 +1,14 @@
+import { LinearGradient } from "expo-linear-gradient";
+import { LogOut } from "lucide-react-native";
+import { useEffect, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+
 // 1:1 native port of web LogoutDialog
 // (components/layouts/dialogs/logout-dialog.tsx): the orange 3D icon tile,
 // a fresh joke per opening, the sign-out copy, and Cancel + red Logout.
 // A fresh joke is picked in an effect (not during render) so the React
 // Compiler has no render-phase setState to complain about.
-import { LinearGradient } from "expo-linear-gradient";
-import { LogOut } from "lucide-react-native";
-import { useEffect, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-
+import { MotionModal } from "@/components/surface/motion-modal";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 
 import { getRandomJoke } from "./logout-jokes";
@@ -33,7 +34,7 @@ export function LogoutDialog({ onClose, onLogout, open }: LogoutDialogProps) {
   }, [open]);
 
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       onRequestClose={onClose}
       transparent
@@ -105,7 +106,7 @@ export function LogoutDialog({ onClose, onLogout, open }: LogoutDialogProps) {
           </View>
         </Pressable>
       </Pressable>
-    </Modal>
+    </MotionModal>
   );
 }
 

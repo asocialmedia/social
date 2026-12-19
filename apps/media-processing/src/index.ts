@@ -192,7 +192,10 @@ if (import.meta.main) {
       switch (job.name) {
         case MEDIA_JOB_NAMES.scan: {
           try {
-            return await processMediaScan(job.data as MediaScanJobData);
+            return await processMediaScan(
+              job.data as MediaScanJobData,
+              job.stalledCounter
+            );
           } catch (error) {
             if (!(error instanceof ClamAvUnavailableError) || !job.token) {
               throw error;

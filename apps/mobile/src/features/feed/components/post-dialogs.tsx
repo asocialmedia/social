@@ -1,16 +1,8 @@
-// The three post overflow dialogs: delete, moderation and edit tags.
-//
-// Web drives these through its own dialog components; the native port keeps
-// the same confirm-then-act shape on the shared modal recipe, so a destructive
-// tap always costs a second deliberate press. Every submit runs through
-// runWithInstallToken, because a first-write from a fresh install is exactly
-// the shape the server's bot gate challenges.
 import { ShieldCheck, Trash2 } from "lucide-react-native";
 import type * as React from "react";
 import { useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -19,6 +11,14 @@ import {
 
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
+// The three post overflow dialogs: delete, moderation and edit tags.
+//
+// Web drives these through its own dialog components; the native port keeps
+// the same confirm-then-act shape on the shared modal recipe, so a destructive
+// tap always costs a second deliberate press. Every submit runs through
+// runWithInstallToken, because a first-write from a fresh install is exactly
+// the shape the server's bot gate challenges.
+import { MotionModal } from "@/components/surface/motion-modal";
 import { APPLE_PANEL_TOKENS, themeText } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
@@ -90,7 +90,7 @@ function PostDialogShell({
   const { isDark } = useAppTheme();
   const { panel, text } = shell(isDark);
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       navigationBarTranslucent
       onRequestClose={() => {
@@ -144,7 +144,7 @@ function PostDialogShell({
           {children}
         </View>
       </View>
-    </Modal>
+    </MotionModal>
   );
 }
 
