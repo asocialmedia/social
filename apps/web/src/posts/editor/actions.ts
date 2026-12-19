@@ -453,7 +453,6 @@ export async function submitPost(input: CreatePostInput) {
           .where((row) =>
             and(
               row.id.eq(validatedInput.parentPostId ?? ""),
-              row.moderated.eq(false),
               communityVisibilityWhere(sessionData.user.id)(row)
             )
           )
