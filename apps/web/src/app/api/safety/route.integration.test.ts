@@ -1,6 +1,12 @@
 import { beforeAll, afterAll, expect, mock, test } from "bun:test";
 
-import { expireSafetyEvidence, prisma, closePrisma, redis } from "@asm/db";
+import {
+  hasSafetyRestriction,
+  expireSafetyEvidence,
+  prisma,
+  closePrisma,
+  redis,
+} from "@asm/db";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Use isolated integration services");
@@ -204,4 +210,65 @@ test("message evidence needs membership and consent, is sealed and expires indep
       id: conversationId,
     }).deleteAndCount();
   }
+});
+
+test("independent restrictions expire at enforcement time and reversing one leaves the other intact", async () => {
+  const restrict = async (category: string, detail: string) => {
+    actor = reporter;
+    const response = await send({
+      kind: "account",
+      id: subject,
+      explanation: "",
+      category,
+      detail,
+    });
+    expect(response.status).toBe(201);
+    const { id } = await response.json();
+    actor = reviewer;
+    expect(
+      await status(send({ id, version: 0, action: "claim", reason: "" }))
+    ).toBe(200);
+    expect(
+      await status(
+        send({
+          id,
+          version: 1,
+          action: "restrictPosting",
+          reason: "Publication policy",
+        })
+      )
+    ).toBe(200);
+    return id;
+  };
+  const first = await restrict("Scams and fraud", "Financial fraud");
+  const other = await restrict("Harassment and bullying", "Targeted abuse");
+  expect(await hasSafetyRestriction(subject, ["restrictPosting"])).toBe(true);
+  expect(await hasSafetyRestriction(subject, ["restrictMessaging"])).toBe(
+    false
+  );
+  expect(
+    await hasSafetyRestriction(
+      subject,
+      ["restrictPosting"],
+      new Date(Date.now() + 8 * 86_400_000)
+    )
+  ).toBe(false);
+  const reverse = async (id: string) => {
+    actor = subject;
+    expect(
+      await status(
+        send({ id, version: 2, action: "appeal", reason: "Please review" })
+      )
+    ).toBe(200);
+    actor = second;
+    expect(
+      await status(
+        send({ id, version: 3, action: "accept", reason: "Reversed" })
+      )
+    ).toBe(200);
+  };
+  await reverse(first);
+  expect(await hasSafetyRestriction(subject, ["restrictPosting"])).toBe(true);
+  await reverse(other);
+  expect(await hasSafetyRestriction(subject, ["restrictPosting"])).toBe(false);
 });

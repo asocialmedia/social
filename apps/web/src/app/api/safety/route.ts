@@ -10,7 +10,14 @@ import {
   fromPrismaDateTime,
   toPrismaDateTime,
 } from "@asm/db";
-import { queueFilters, caseActions, validReason } from "@asm/messages";
+import {
+  restrictionLifetime,
+  restrictionActions,
+  isRestriction,
+  queueFilters,
+  caseActions,
+  validReason,
+} from "@asm/messages";
 import { externalUriSchema } from "@asm/protocols/discovery";
 import { revalidateTag } from "next/cache";
 import { z } from "zod";
@@ -79,6 +86,7 @@ const change = z.strictObject({
     "release",
     "escalate",
     "dismiss",
+    ...restrictionActions,
     "warn",
     "remove",
     "appeal",
@@ -429,7 +437,7 @@ function transition(
     if (row.status === "appealed" && row.decidedBy === user.id) {
       return fail(403);
     }
-    if (action === "warn" && !row.subjectId) {
+    if ((isRestriction(action) || action === "warn") && !row.subjectId) {
       return fail(400);
     }
     if (
@@ -464,7 +472,7 @@ function transition(
         return fail(409);
       }
     }
-    const status = statuses[action];
+    const status = isRestriction(action) ? "restricted" : statuses[action];
     const count = await tables.SafetyCases.where({
       id: key,
       version,
@@ -472,7 +480,7 @@ function transition(
       status,
       version: version + 1,
       assignedTo: action === "claim" ? user.id : null,
-      ...(action === "warn" || removing
+      ...(isRestriction(action) || action === "warn" || removing
         ? {
             decision: note,
             decidedAt: toPrismaDateTime(new Date()),
@@ -496,10 +504,16 @@ function transition(
       reason: note,
       action,
     });
-    if (removing || action === "dismiss" || action === "warn") {
+    if (
+      isRestriction(action) ||
+      removing ||
+      action === "dismiss" ||
+      action === "warn"
+    ) {
       await notify(row.reporterId);
     }
     if (
+      isRestriction(action) ||
       ["remove", "warn", "accept", "reject", "appeal", "withdraw"].includes(
         action
       )
@@ -660,6 +674,7 @@ export async function GET(request: Request) {
       ...(bucket === "Resolved"
         ? [
             row.status.in([
+              "restricted",
               "warned",
               "removed",
               "reversed",
@@ -697,6 +712,21 @@ export async function GET(request: Request) {
     .limit(26)
     .all();
   const page = rows.slice(0, 25);
+  const histories = new Map<string, { action: string; createdAt: string }[]>();
+  if ((queue || view === "account") && page.length) {
+    const events = await db.SafetyEvents.select("caseId", "action", "createdAt")
+      .where((e) => e.caseId.in(page.map((row) => row.id)))
+      .orderBy((e) => e.version.asc())
+      .all();
+    for (const event of events) {
+      const history = histories.get(event.caseId) ?? [];
+      history.push({
+        action: event.action,
+        createdAt: fromPrismaDateTime(event.createdAt).toISOString(),
+      });
+      histories.set(event.caseId, history);
+    }
+  }
   const appeals =
     queue && page.length
       ? await db.SafetyEvents.select("caseId", "reason")
@@ -724,7 +754,26 @@ export async function GET(request: Request) {
             appeal: appeals.find((a) => a.caseId === row.id)?.reason,
           }
         : {}),
-      ...(queue || view === "account" ? { decision: row.decision } : {}),
+      ...(queue || view === "account"
+        ? {
+            decision: row.decision,
+            decidedAt: row.decidedAt
+              ? fromPrismaDateTime(row.decidedAt).toISOString()
+              : undefined,
+            restriction: histories
+              .get(row.id)
+              ?.find((e) => isRestriction(e.action))?.action,
+            expiresAt:
+              row.decidedAt &&
+              histories.get(row.id)?.some((e) => isRestriction(e.action))
+                ? new Date(
+                    fromPrismaDateTime(row.decidedAt).getTime() +
+                      restrictionLifetime
+                  ).toISOString()
+                : undefined,
+            history: queue ? histories.get(row.id) : undefined,
+          }
+        : {}),
     })),
   });
 }

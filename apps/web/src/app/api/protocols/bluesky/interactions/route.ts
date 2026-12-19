@@ -1,4 +1,5 @@
 import {
+  hasSafetyRestriction,
   externalBlockIds,
   externalComments,
   externalResponses,
@@ -374,6 +375,11 @@ export function POST(request: Request) {
       throw new ProtocolGatewayError(400, "invalid_interaction");
     }
     const input = parsed.data;
+    if (
+      input.action === "comment" &&
+      (await hasSafetyRestriction(session.user.id, ["restrictComments"]))
+    )
+      {throw new ProtocolGatewayError(403, "comments_restricted");}
     const needsPost =
       input.action === "comment" ||
       ((input.action === "amplify" || input.action === "bookmark") &&

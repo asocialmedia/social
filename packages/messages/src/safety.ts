@@ -66,7 +66,33 @@ export function validReason(kind: string, category: string, detail: string) {
     reasons[category]?.includes(detail)
   );
 }
+export const restrictionActions = [
+  "restrictPosting",
+  "restrictComments",
+  "restrictMessaging",
+  "restrictCommunity",
+] as const;
+export type RestrictionAction = (typeof restrictionActions)[number];
+export const restrictionLifetime = 7 * 86_400_000;
+export function isRestriction(action: string): action is RestrictionAction {
+  return restrictionActions.some((value) => value === action);
+}
+function actionLabel(action: string) {
+  const labels: Record<RestrictionAction, string> = {
+    restrictPosting: "Restrict posting",
+    restrictComments: "Restrict replies and comments",
+    restrictMessaging: "Restrict messaging",
+    restrictCommunity: "Restrict community posting and chat",
+  };
+  return isRestriction(action)
+    ? `${labels[action]} for 7 days`
+    : action.charAt(0).toUpperCase() + action.slice(1);
+}
 export interface SafetyRow {
+  restriction?: string;
+  expiresAt?: string;
+  decidedAt?: string;
+  history?: { action: string; createdAt: string }[];
   id: string;
   version: number;
   status: string;
@@ -81,7 +107,11 @@ export interface SafetyRow {
 }
 export function caseActions(row: SafetyRow, view: string) {
   if (view === "account") {
-    if (row.status === "warned" || row.status === "removed") {
+    if (
+      row.status === "restricted" ||
+      row.status === "warned" ||
+      row.status === "removed"
+    ) {
       return ["appeal"];
     }
     return row.status === "appealed" ? ["withdraw"] : [];
@@ -97,7 +127,7 @@ export function caseActions(row: SafetyRow, view: string) {
     case "reviewing": {
       const choices = ["release", "escalate", "dismiss"];
       if (!row.target.startsWith("at://") && !row.target.startsWith("did:")) {
-        choices.push("warn");
+        choices.push("warn", ...restrictionActions);
       }
       if (/^(?:post|gust|communityPost):/u.test(row.target)) {
         choices.push("remove");
@@ -509,6 +539,21 @@ export class SafetyWorkflow {
         new Date(row.createdAt).toLocaleString(),
         `Reference ${row.id}`
       );
+      if (row.decidedAt)
+        {text.push(`Decided · ${new Date(row.decidedAt).toLocaleString()}`);}
+      if (row.restriction && row.expiresAt) {
+        const end = new Date(row.expiresAt);
+        let state = end.getTime() > Date.now() ? "Active until" : "Expired";
+        if (row.status === "reversed") {state = "Reversed";}
+        text.push(
+          actionLabel(row.restriction),
+          state === "Reversed" ? state : `${state} · ${end.toLocaleString()}`
+        );
+      }
+      for (const event of row.history ?? [])
+        {text.push(
+          `${new Date(event.createdAt).toLocaleString()} · ${actionLabel(event.action)}`
+        );}
       if (row.decision) {
         text.push(`Decision · ${row.decision}`);
       }
@@ -537,7 +582,7 @@ export class SafetyWorkflow {
         add("Show private details", () => this.move("details"));
       }
       for (const action of caseActions(row, this.view)) {
-        add(action.charAt(0).toUpperCase() + action.slice(1), () => {
+        add(actionLabel(action), () => {
           this.action = action;
           this.note = "";
           this.move("action");
@@ -561,14 +606,18 @@ export class SafetyWorkflow {
     }
     if (this.stage === "action") {
       const needsNote = !["release", "claim", "withdraw"].includes(this.action);
-      if (this.action === "warn" || this.action === "remove") {
+      if (
+        isRestriction(this.action) ||
+        this.action === "warn" ||
+        this.action === "remove"
+      ) {
         text.push(
           "The account holder will see this decision. Explain the policy without identifying the reporter."
         );
       }
       if (!needsNote || this.note.trim()) {
         add(
-          `Confirm ${this.action}`,
+          `Confirm · ${actionLabel(this.action)}`,
           () => this.run(() => this.decide()),
           true
         );

@@ -1,6 +1,7 @@
 import { createCommentSchema } from "@asm/auth/validation";
 import {
   and,
+  hasSafetyRestriction,
   lockActiveAccount,
   applyFlatAward,
   applyWeightedAward,
@@ -64,6 +65,8 @@ export async function createComment(
     throw new Error("Post not found");
   }
 
+  if (await hasSafetyRestriction(params.userId, ["restrictComments"]))
+    {throw new Error("Comments are temporarily restricted. See Account status.");}
   let parent: {
     id: string;
     postId: string;

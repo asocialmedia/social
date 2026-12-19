@@ -31,6 +31,7 @@ import { isMessageReactionEmoji } from "../messages/reactions";
 import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../prisma";
 import type { PrismaOrm, PrismaTransaction } from "../prisma";
 import { redis } from "../redis";
+import { hasSafetyRestriction } from "../safety";
 
 const { extracted: extractedSql } = readExtractedSqlBundle(extractedSqlSource, {
   extracted: ["statement1", "statement2", "statement3"],
@@ -855,6 +856,19 @@ async function checkContributionPolicy(
   },
   orm: PrismaOrm = prisma.orm
 ): Promise<void> {
+  if (
+    input.room.kind === "CHANNEL" &&
+    (await hasSafetyRestriction(
+      input.userId,
+      ["restrictCommunity"],
+      new Date(),
+      orm
+    ))
+  )
+    {throw new CommunityChatError(
+      "FORBIDDEN",
+      "Community participation is temporarily restricted. See Account status."
+    );}
   if (input.room.kind === "THREAD" && input.room.parentRoomId) {
     const parent = await roomDataById(orm, input.room.parentRoomId);
     if (!parent) {

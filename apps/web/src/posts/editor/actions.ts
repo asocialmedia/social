@@ -6,6 +6,9 @@ import type { CreatePostInput } from "@asm/auth/validation";
 import { createGustSchema, createPostSchema } from "@asm/auth/validation";
 import {
   and,
+  hasSafetyRestriction,
+  visibleAccount,
+  communityVisibilityWhere,
   applyFlatAward,
   ATTACHMENT_BONUSES,
   cancelMediaCleanup,
@@ -204,6 +207,15 @@ export async function submitPost(input: CreatePostInput) {
     });
     const validatedInput: CreatePostInput = parsed;
     if (
+      await hasSafetyRestriction(sessionData.user.id, [
+        isResponse ? "restrictComments" : "restrictPosting",
+        ...(validatedInput.communityId || validatedInput.communitySharePostId
+          ? ["restrictCommunity" as const]
+          : []),
+      ])
+    )
+      {throw new Error("Posting is temporarily restricted. See Account status.");}
+    if (
       validatedInput.externalParentUri &&
       (validatedInput.parentPostId ||
         validatedInput.communityId ||
@@ -228,7 +240,13 @@ export async function submitPost(input: CreatePostInput) {
       externalParent = posts.find(
         (post) => post.id === validatedInput.externalParentUri
       );
-      if (!externalParent) {
+      if (
+        !externalParent ||
+        (await prisma.orm.public.ExternalBlocks.where({
+          authorDid: externalParent.author.id,
+          userId: sessionData.user.id,
+        }).first())
+      ) {
         throw new Error(
           "The Bluesky post is unavailable. Your draft has been kept."
         );
@@ -269,7 +287,13 @@ export async function submitPost(input: CreatePostInput) {
       null;
     if (validatedInput.communitySharePostId) {
       const source = await prisma.orm.public.Posts.select("communityId", "id")
-        .where({ id: validatedInput.communitySharePostId })
+        .where((row) =>
+          and(
+            row.id.eq(validatedInput.communitySharePostId ?? ""),
+            row.moderated.eq(false),
+            communityVisibilityWhere(sessionData.user.id)(row)
+          )
+        )
         .first();
       if (!source?.communityId) {
         throw new Error("That post is not from a community");
@@ -380,7 +404,12 @@ export async function submitPost(input: CreatePostInput) {
         // naming the author's own account, even though the UI never offers
         // that option.
         const validUsers = await tx.orm.public.Users.select("id")
-          .where((user) => user.id.in(validatedInput.mentions))
+          .where((user) =>
+            and(
+              user.id.in(validatedInput.mentions),
+              visibleAccount(sessionData.user.id)(user)
+            )
+          )
           .all();
 
         const validUserIds = new Set(validUsers.map((u) => u.id));
@@ -417,7 +446,13 @@ export async function submitPost(input: CreatePostInput) {
           "threadTopId",
           "userId"
         )
-          .where({ id: validatedInput.parentPostId })
+          .where((row) =>
+            and(
+              row.id.eq(validatedInput.parentPostId ?? ""),
+              row.moderated.eq(false),
+              communityVisibilityWhere(sessionData.user.id)(row)
+            )
+          )
           .first();
         if (!parentPost) {
           throw new Error("The post you're responding to no longer exists");
@@ -983,6 +1018,17 @@ export async function updatePostMentions(postId: string, mentions: string[]) {
       await tx.orm.public.Mentions.where({ postId }).delete();
 
       if (mentions.length > 0) {
+        const allowed = await tx.orm.public.Users.select("id")
+          .where((user) =>
+            and(
+              user.id.in(mentions),
+              user.id.neq(sessionData.user.id),
+              visibleAccount(sessionData.user.id)(user)
+            )
+          )
+          .all();
+        if (allowed.length !== mentions.length)
+          {throw new Error("One or more mentions are unavailable");}
         await runSequentially(mentions, async (userId) => {
           await tx.orm.public.Mentions.create({ postId, userId });
         });
