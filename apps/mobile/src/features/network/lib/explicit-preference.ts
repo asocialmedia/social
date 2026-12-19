@@ -5,7 +5,11 @@ export function explicitPreferenceAction(
   requested: boolean,
   confirmed = false
 ) {
-  if (!requested) {return "hide";}
-  if (platform === "ios" || enabled) {return "ignore";}
+  if (!requested) {
+    return "hide";
+  }
+  if (platform === "ios" || enabled) {
+    return "ignore";
+  }
   return confirmed ? "show" : "confirm";
 }
