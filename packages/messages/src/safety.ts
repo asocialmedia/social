@@ -113,7 +113,10 @@ export interface SafetyRow {
   assignedTo?: string | null;
   appeal?: string;
 }
-export function caseActions(row: SafetyRow, view: string) {
+export function caseActions(
+  row: Pick<SafetyRow, "target" | "status" | "assignedToMe">,
+  view: string
+) {
   if (view === "account") {
     if (
       row.status === "restricted" ||
@@ -234,6 +237,7 @@ interface Result {
   rows?: SafetyRow[];
 }
 interface Control {
+  row?: SafetyRow;
   account?: BlockedProfile;
   label: string;
   press: () => void;
@@ -241,6 +245,7 @@ interface Control {
   primary?: boolean;
 }
 export interface SafetyScreen {
+  historyView?: string;
   search?: () => void;
   confirmation?: ReturnType<typeof blockPresentation>;
   title: string;
@@ -402,6 +407,8 @@ export class SafetyWorkflow {
     if (!result.rows) {
       throw new Error("Invalid safety response");
     }
+    this.evidence = "";
+    this.selected = undefined;
     this.list = result;
     this.filter = filter;
     this.view = view;
@@ -526,23 +533,23 @@ export class SafetyWorkflow {
         text.push("Nothing here yet.");
       }
       for (const row of this.list.rows ?? []) {
-        add(
-          [
-            row.category,
-            row.status,
-            new Date(row.createdAt).toLocaleDateString(),
-            row.target,
-          ].join(" · "),
-          () => {
+        controls.push({
+          row,
+          label: [row.category, row.status, row.target, row.id].join(" · "),
+          press: () => {
             this.selected = row;
             this.move("case");
-          }
-        );
+          },
+        });
       }
       if (this.list.cursor) {
         add("Next page", () => this.history(this.view, this.list.cursor));
       }
-      return { ...base, title: "Safety center" };
+      return {
+        ...base,
+        historyView: this.view,
+        title: this.view === "queue" ? "Review queue" : "Safety center",
+      };
     }
     const row = this.selected;
     if (row && this.stage === "case") {

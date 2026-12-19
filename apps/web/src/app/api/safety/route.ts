@@ -426,7 +426,7 @@ function transition(
     }
     if (
       !caseActions(
-        { ...row, createdAt: String(row.createdAt) },
+        { target: row.target, status: row.status },
         personal ? "account" : "queue"
       ).includes(action)
     ) {

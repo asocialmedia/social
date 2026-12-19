@@ -13,6 +13,7 @@ import { Input } from "@asm/ui/shadui/input";
 import { RadioGroup, RadioGroupItem } from "@asm/ui/shadui/radio-group";
 import { Textarea } from "@asm/ui/shadui/textarea";
 import {
+  ChevronRight,
   Search,
   Ban,
   Check,
@@ -70,8 +71,10 @@ export function SafetyDialog({
           confirm={screen.controls[0]?.press ?? close}
         />
       ) : (
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
-          <DialogTitle>{screen.title}</DialogTitle>
+        <DialogContent
+          className={`max-h-[85dvh] overflow-y-auto rounded-[22px]! p-5 ${screen.historyView ? "sm:max-w-2xl" : "sm:max-w-md"}`}
+        >
+          <DialogTitle className="pr-10">{screen.title}</DialogTitle>
           <DialogDescription>
             Asocialmedia · Trust &amp; Safety
           </DialogDescription>
@@ -150,9 +153,58 @@ export function SafetyDialog({
             </p>
           ) : null}
           {flow.busy ? <output>Working…</output> : null}
-          <div className="grid gap-2">
+          <div
+            className={
+              screen.historyView
+                ? "grid grid-cols-2 gap-2 sm:grid-cols-4"
+                : "grid gap-2"
+            }
+          >
             {screen.controls.map((control) => {
-              const { account } = control;
+              const { account, row } = control;
+              if (row) {
+                return (
+                  <button
+                    key={row.id}
+                    type="button"
+                    disabled={flow.busy}
+                    onClick={() => control.press()}
+                    className="surface-3d hover:bg-muted focus-visible:ring-ring col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl! px-4 py-3 text-left focus-visible:ring-2"
+                  >
+                    <span className="grid min-w-0 gap-1.5">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold">
+                          {row.category}
+                        </span>
+                        <span className="chip-3d rounded-full px-2 py-0.5 text-xs capitalize">
+                          {row.status}
+                        </span>
+                        {row.assignedToMe ? (
+                          <span className="text-primary text-xs font-semibold">
+                            Assigned to me
+                          </span>
+                        ) : null}
+                      </span>
+                      <span
+                        className="text-muted-foreground truncate text-xs"
+                        title={row.target}
+                      >
+                        {row.target}
+                      </span>
+                      <span className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
+                        <time dateTime={row.createdAt}>
+                          {new Date(row.createdAt).toLocaleString()}
+                        </time>
+                        <span className="font-mono">#{row.id.slice(0, 8)}</span>
+                      </span>
+                    </span>
+                    <ChevronRight
+                      aria-hidden
+                      className="text-muted-foreground size-4"
+                    />
+                  </button>
+                );
+              }
               if (account) {
                 const external = account.id.startsWith("did:");
                 return (
@@ -198,7 +250,7 @@ export function SafetyDialog({
                 <Button
                   key={control.label}
                   variant={buttonTone(control)}
-                  className="h-auto min-h-11 wrap-anywhere whitespace-normal"
+                  className={`h-auto min-h-11 px-2 text-sm! wrap-anywhere whitespace-normal ${screen.historyView && (control.label.startsWith("Filter") || control.label === "Next page") ? "col-span-full" : ""}`}
                   disabled={flow.busy}
                   onClick={() => control.press()}
                 >

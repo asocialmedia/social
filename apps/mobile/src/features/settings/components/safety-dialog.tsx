@@ -153,7 +153,45 @@ export function SafetyDialog({
               </Text>
             ) : null}
             {screen.controls.map((control) => {
-              const { account } = control;
+              const { account, row } = control;
+              if (row) {
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={control.label}
+                    disabled={flow.busy}
+                    key={row.id}
+                    onPress={() => control.press()}
+                  >
+                    <SettingsCard>
+                      <View className="flex-row flex-wrap items-center justify-between gap-2">
+                        <Text style={color} className="font-semibold">
+                          {row.category}
+                        </Text>
+                        <Text
+                          className="text-sm capitalize"
+                          style={{ color: theme.dividerText }}
+                        >
+                          {row.status}
+                        </Text>
+                      </View>
+                      <Text numberOfLines={2} style={color}>
+                        {row.target}
+                      </Text>
+                      {row.assignedToMe ? (
+                        <Text style={color}>Assigned to me</Text>
+                      ) : null}
+                      <Text
+                        className="text-xs"
+                        style={{ color: theme.dividerText }}
+                      >
+                        {new Date(row.createdAt).toLocaleString()} · #
+                        {row.id.slice(0, 8)}
+                      </Text>
+                    </SettingsCard>
+                  </Pressable>
+                );
+              }
               if (account) {
                 return (
                   <SettingsCard key={account.id}>
