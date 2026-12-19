@@ -8,6 +8,7 @@ import {
   Flag,
   ShieldCheck,
   X,
+  ChevronDown,
   ChevronRight,
 } from "lucide-react-native";
 import { useState, useEffect, useReducer } from "react";
@@ -341,16 +342,35 @@ export function SafetyDialog({
                   onPress={() => setShowChanges((value) => !value)}
                   className="min-h-11 flex-row items-center justify-between"
                 >
-                  <Text style={color} className="font-semibold">
+                  <Text
+                    style={color}
+                    className="min-w-0 flex-1 pr-3 font-semibold"
+                  >
                     Recent changes ({activity.length})
                   </Text>
-                  <ChevronRight
-                    size={16}
-                    color={theme.dividerText}
+                  <View
+                    accessible={false}
                     style={{
-                      transform: [{ rotate: showChanges ? "90deg" : "0deg" }],
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: actionIcon.background,
+                      boxShadow: actionIcon.shadows,
                     }}
-                  />
+                  >
+                    <ChevronDown
+                      size={16}
+                      strokeWidth={2.25}
+                      color={actionIcon.color}
+                      style={{
+                        transform: [
+                          { rotate: showChanges ? "180deg" : "0deg" },
+                        ],
+                      }}
+                    />
+                  </View>
                 </Pressable>
                 {showChanges
                   ? activity.map((event, index) => (
