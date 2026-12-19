@@ -1,6 +1,9 @@
 import { and } from "@prisma/orm-postgres/orm-client";
 
-import { communityVisibilityWhere } from "../communities/visibility";
+import {
+  communityVisibilityWhere,
+  visibleAccount,
+} from "../communities/visibility";
 import prisma from "../prisma";
 
 export interface VisiblePost {
@@ -15,7 +18,11 @@ export function findVisiblePost(
 ): Promise<VisiblePost | null> {
   return prisma.orm.public.Posts.select("id", "parentPostId", "userId")
     .where((post) =>
-      and(post.id.eq(postId), communityVisibilityWhere(loggedInUserId)(post))
+      and(
+        post.id.eq(postId),
+        post.moderated.eq(false),
+        communityVisibilityWhere(loggedInUserId)(post)
+      )
     )
     .first();
 }
@@ -25,7 +32,13 @@ export async function findVisibleCommentPost(
   loggedInUserId: string
 ): Promise<{ commentUserId: string; postId: string } | null> {
   const comment = await prisma.orm.public.Comments.select("postId", "userId")
-    .where({ id: commentId })
+    .where((row) =>
+      and(
+        row.id.eq(commentId),
+        row.deleted.eq(false),
+        row.user.some(visibleAccount(loggedInUserId))
+      )
+    )
     .first();
   if (!comment?.userId) {
     return null;
@@ -34,6 +47,7 @@ export async function findVisibleCommentPost(
     .where((candidate) =>
       and(
         candidate.id.eq(comment.postId),
+        candidate.moderated.eq(false),
         communityVisibilityWhere(loggedInUserId)(candidate)
       )
     )

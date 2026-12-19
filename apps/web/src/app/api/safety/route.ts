@@ -4,7 +4,7 @@ import {
   or,
   prisma,
   rawQuery,
-  visibleToUser,
+  messageInteractionAllowed,
   communityVisibilityWhere,
   getCommunityChatMessageRoomAccess,
   fromPrismaDateTime,
@@ -29,6 +29,11 @@ import {
   sealEvidence,
   readEvidence,
 } from "@/lib/moderation/evidence";
+import {
+  countReport,
+  countFailure,
+  recordReviewTime,
+} from "@/lib/moderation/metrics";
 import { lockPostModeration } from "@/lib/moderation/post-enforcement";
 import { areBlocked } from "@/lib/moderation/relationships";
 import { getModerationSystemUserId } from "@/lib/moderation/system-moderation-user";
@@ -154,7 +159,13 @@ async function resolveTarget(
     case "post":
     case "communityPost": {
       const post = await db.Posts.select("userId", "communityId", "isGust")
-        .where((p) => and(p.id.eq(key), communityVisibilityWhere(viewer)(p)))
+        .where((p) =>
+          and(
+            p.id.eq(key),
+            p.moderated.eq(false),
+            communityVisibilityWhere(viewer)(p)
+          )
+        )
         .first();
       if (!post || Boolean(post.communityId) !== (kind === "communityPost")) {
         return null;
@@ -169,7 +180,12 @@ async function resolveTarget(
           and(
             c.id.eq(key),
             c.deleted.eq(false),
-            c.post.some(communityVisibilityWhere(viewer))
+            c.post.some((post) =>
+              and(
+                post.moderated.eq(false),
+                communityVisibilityWhere(viewer)(post)
+              )
+            )
           )
         )
         .first();
@@ -199,25 +215,20 @@ async function resolveTarget(
       break;
     }
     case "message": {
-      const message = await db.Messages.select("senderId")
-        .where((m) =>
-          and(
-            m.id.eq(key),
-            m.deletedAt.isNull(),
-            visibleToUser(viewer)(m),
-            m.conversation.some((conversation) =>
-              conversation.messageConversationMembers.some((member) =>
-                and(
-                  member.userId.eq(viewer),
-                  member.leftAt.isNull(),
-                  member.createdAt.lte(m.createdAt)
-                )
-              )
-            )
-          )
-        )
+      const message = await db.Messages.select("senderId", "conversationId")
+        .where({ id: key })
         .first();
-      subject = message?.senderId;
+      if (
+        !message ||
+        !(await messageInteractionAllowed({
+          messageId: key,
+          userId: viewer,
+          conversationId: message.conversationId,
+        }))
+      ) {
+        return null;
+      }
+      subject = message.senderId;
       break;
     }
     case "did": {
@@ -357,12 +368,14 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
       return fail(429);
     }
     const created = await tables.SafetyCases.select("id").create({
+      createdAt: toPrismaDateTime(new Date()),
       ...identity,
       subjectId: resolved.subjectId,
       detail: input.detail,
       explanation: input.explanation,
     });
     await tables.SafetyEvents.create({
+      createdAt: toPrismaDateTime(new Date()),
       caseId: created.id,
       action: "submitted",
       actorId: reporterId,
@@ -377,7 +390,11 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
 }
 
 function staff(role: string) {
-  return role === "admin" || role === "safety_reviewer";
+  return (
+    role === "admin" ||
+    role === "safety_moderator" ||
+    role === "safety_reviewer"
+  );
 }
 const statuses = {
   assign: "reviewing",
@@ -439,7 +456,23 @@ function transition(
     ) {
       return fail(403);
     }
-    if (row.status === "reviewing" && row.assignedTo !== user.id) {
+    if (
+      user.role === "safety_moderator" &&
+      !personal &&
+      (row.status === "appealed" ||
+        row.target.startsWith("message:") ||
+        row.category === "Child safety" ||
+        row.detail === "Non-consensual intimate content" ||
+        row.status === "escalated" ||
+        isRestriction(action))
+    ) {
+      return fail(403);
+    }
+    if (
+      row.status === "reviewing" &&
+      row.assignedTo !== user.id &&
+      !(action === "assign" && user.role === "admin")
+    ) {
       return fail(403);
     }
     if (row.status === "appealed" && row.decidedBy === user.id) {
@@ -461,13 +494,13 @@ function transition(
       assignee = user.id;
     }
     if (action === "assign") {
-      const candidate = await tables.Users.select("id")
+      const candidate = await tables.Users.select("id", "role")
         .where((u) =>
           and(
             u.username.eq(note.replace(/^@/u, "")),
             u.banned.eq(false),
             u.accountDeletionAcceptedAt.isNull(),
-            u.role.eq("admin")
+            u.role.in(["admin", "safety_moderator"])
           )
         )
         .first();
@@ -478,6 +511,15 @@ function transition(
         candidate.id === row.assignedTo
       ) {
         return fail(400);
+      }
+      if (
+        candidate.role === "safety_moderator" &&
+        (row.target.startsWith("message:") ||
+          row.category === "Child safety" ||
+          row.detail === "Non-consensual intimate content" ||
+          row.status === "escalated")
+      ) {
+        return fail(403);
       }
       assignee = candidate.id;
     }
@@ -531,6 +573,7 @@ function transition(
       }).updateAndCount({ moderated: removing });
     }
     await tables.SafetyEvents.create({
+      createdAt: toPrismaDateTime(new Date()),
       caseId: key,
       version: version + 1,
       actorId: user.id,
@@ -552,6 +595,23 @@ function transition(
       )
     ) {
       await notify(row.subjectId);
+    }
+    if (
+      row.status === "appealed" &&
+      (action === "accept" || action === "reject")
+    ) {
+      const appeal = await tables.SafetyEvents.select("createdAt")
+        .where({ caseId: key, action: "appeal" })
+        .first();
+      if (appeal) {
+        recordReviewTime("appeal", fromPrismaDateTime(appeal.createdAt));
+      }
+    }
+    if (
+      isRestriction(action) ||
+      ["dismiss", "warn", "remove"].includes(action)
+    ) {
+      recordReviewTime("review", fromPrismaDateTime(row.createdAt));
     }
     if (action === "claim" || action === "assign") {
       await notify(assignee);
@@ -610,6 +670,7 @@ export async function POST(request: Request) {
         return fail(409);
       }
       await tx.orm.public.SafetyEvents.create({
+        createdAt: toPrismaDateTime(new Date()),
         caseId,
         actorId: user.id,
         version: row.version + 1,
@@ -621,13 +682,20 @@ export async function POST(request: Request) {
   }
   const submission = report.safeParse(body);
   if (submission.success) {
-    return submit(submission.data, user.id);
+    const submitted = await submit(submission.data, user.id);
+    countReport(submitted.status);
+    return submitted;
   }
   const edit = change.safeParse(body);
   if (!edit.success) {
     return fail(400);
   }
-  const response = await transition(edit.data, user);
+  const response = await Promise.resolve(transition(edit.data, user)).catch(
+    (error) => {
+      countFailure();
+      throw error;
+    }
+  );
   if (
     response.ok &&
     ["remove", "accept"].includes(edit.data.action) &&
@@ -681,6 +749,25 @@ export async function GET(request: Request) {
         ? [and(row.subjectId.eq(user.id), row.decision.isNotNull())]
         : []),
       ...(!queue && view !== "account" ? [row.reporterId.eq(user.id)] : []),
+      ...(queue && user.role === "safety_moderator"
+        ? [
+            row.status.neq("appealed"),
+            row.status.neq("escalated"),
+            row.category.neq("Child safety"),
+            row.detail.neq("Non-consensual intimate content"),
+            or(
+              row.target.like("account:%"),
+              row.target.like("post:%"),
+              row.target.like("gust:%"),
+              row.target.like("reply:%"),
+              row.target.like("community:%"),
+              row.target.like("communityPost:%"),
+              row.target.like("chat:%"),
+              row.target.like("at://%"),
+              row.target.like("did:%")
+            ),
+          ]
+        : []),
       ...(queue && user.role === "safety_reviewer"
         ? [row.status.eq("appealed")]
         : []),
@@ -795,12 +882,17 @@ export async function GET(request: Request) {
         ? {
             assignedTo: row.assignedTo,
             assignedToMe: row.assignedTo === user.id,
+            canReassign: user.role === "admin",
+            canRestrict: user.role === "admin",
             internalNotes: notes
               .filter((note) => note.caseId === row.id)
               .map((note) => note.reason),
             detail: row.detail,
             explanation: user.role === "admin" ? row.explanation : undefined,
-            appeal: appeals.find((a) => a.caseId === row.id)?.reason,
+            appeal:
+              user.role === "safety_moderator"
+                ? undefined
+                : appeals.find((a) => a.caseId === row.id)?.reason,
           }
         : {}),
       ...(queue || view === "account"

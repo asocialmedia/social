@@ -109,12 +109,17 @@ export interface SafetyRow {
   explanation?: string;
   decision?: string | null;
   assignedToMe?: boolean;
+  canReassign?: boolean;
+  canRestrict?: boolean;
   internalNotes?: string[];
   assignedTo?: string | null;
   appeal?: string;
 }
 export function caseActions(
-  row: Pick<SafetyRow, "target" | "status" | "assignedToMe">,
+  row: Pick<
+    SafetyRow,
+    "target" | "status" | "assignedToMe" | "canReassign" | "canRestrict"
+  >,
   view: string
 ) {
   if (view === "account") {
@@ -137,11 +142,14 @@ export function caseActions(
     }
     case "reviewing": {
       if (row.assignedToMe === false) {
-        return [];
+        return row.canReassign ? ["assign"] : [];
       }
       const choices = ["release", "assign", "note", "escalate", "dismiss"];
       if (!row.target.startsWith("at://") && !row.target.startsWith("did:")) {
-        choices.push("warn", ...restrictionActions);
+        choices.push("warn");
+        if (row.canRestrict !== false) {
+          choices.push(...restrictionActions);
+        }
       }
       if (/^(?:post|gust|communityPost):/u.test(row.target)) {
         choices.push("remove");
@@ -657,7 +665,7 @@ export class SafetyWorkflow {
       }
       if (this.action === "assign") {
         text.push(
-          "Enter the username of a platform administrator. The assignee will receive a private notification."
+          "Enter the username of an eligible moderator or administrator. The assignee will receive a private notification."
         );
       }
       if (this.action === "note") {

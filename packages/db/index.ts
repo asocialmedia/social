@@ -268,6 +268,7 @@ export {
 
 export {
   hasSafetyRestriction,
+  readSafetyBacklog,
   recordExpiredRestrictions,
   expireSafetyEvidence,
 } from "./src/safety";

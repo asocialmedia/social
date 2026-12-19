@@ -44,6 +44,7 @@ import {
   parseJsonBody,
 } from "@/lib/messages/server";
 import type { MessageData, MessagePage } from "@/lib/messages/types";
+import { lockRelationship } from "@/lib/moderation/relationships";
 import {
   flushNotificationEvents,
   newNotificationEvents,
@@ -755,6 +756,12 @@ export async function POST(
       // Reset at the top so a retried attempt starts clean rather than
       // enqueueing the same recipient twice.
       resetNotificationEvents(notificationEvents);
+      if (blockedPeer) {
+        await lockRelationship(tx, user.id, blockedPeer);
+        if (await areBlocked(user.id, blockedPeer, tx)) {
+          throw new ChatLifecycleError("CHAT_NOT_FOUND", 403);
+        }
+      }
       const lifetime = await guardNormalChatSend(
         id,
         user.id,

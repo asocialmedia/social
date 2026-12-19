@@ -12,8 +12,9 @@ import {
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Use isolated integration services");
 }
-const [reporter, subject, reviewer, second] = Array.from({ length: 4 }, () =>
-  crypto.randomUUID()
+const [reporter, subject, reviewer, second, moderator] = Array.from(
+  { length: 5 },
+  () => crypto.randomUUID()
 );
 let actor: string | null = null;
 mock.module("@/lib/auth/session", () => ({
@@ -38,19 +39,21 @@ const db = prisma.orm.public;
 afterAll(async () => {
   await db.SafetyCases.where({ reporterId: reporter }).deleteAndCount();
   await db.Users.where((u) =>
-    u.id.in([reporter, subject, reviewer, second])
+    u.id.in([reporter, subject, reviewer, second, moderator])
   ).deleteAndCount();
   redis.disconnect();
   await closePrisma();
 });
 beforeAll(async () => {
   await Promise.all(
-    [reporter, subject, reviewer, second].map((id, i) =>
+    [reporter, subject, reviewer, second, moderator].map((id, i) =>
       db.Users.create({
         id,
         username: id,
         displayName: id,
-        role: ["user", "user", "admin", "safety_reviewer"][i],
+        role: ["user", "user", "admin", "safety_reviewer", "safety_moderator"][
+          i
+        ],
       })
     )
   );
@@ -293,17 +296,22 @@ test("assignment, internal notes and reopening are scoped and versioned", async 
     status(send({ id, action, version, reason }));
   actor = reviewer;
   expect(await act("assign", 0, subject)).toBe(400);
-  expect(await act("assign", 0, reviewer)).toBe(200);
-  expect(await act("note", 1, "staff only")).toBe(200);
-  expect(await act("note", 1, "duplicate")).toBe(409);
+  expect(await act("assign", 0, moderator)).toBe(200);
+  expect(await act("dismiss", 1, "Other assignee")).toBe(403);
+  actor = moderator;
+  expect(await act("restrictPosting", 1, "Insufficient privilege")).toBe(403);
+  expect(await act("assign", 1, reviewer)).toBe(200);
+  actor = reviewer;
+  expect(await act("note", 2, "staff only")).toBe(200);
+  expect(await act("note", 2, "duplicate")).toBe(409);
   const queue = await GET(new Request(`${url}?view=queue`));
   expect(await queue.text()).toContain("staff only");
   actor = reporter;
   const history = await GET(new Request(`${url}?view=reports`));
   expect(await history.text()).not.toContain("staff only");
   actor = reviewer;
-  expect(await act("dismiss", 2, "Insufficient context")).toBe(200);
-  expect(await act("reopen", 3, "New context")).toBe(200);
+  expect(await act("dismiss", 3, "Insufficient context")).toBe(200);
+  expect(await act("reopen", 4, "New context")).toBe(200);
   const current = await db.SafetyCases.where({ id }).first();
   expect(current?.status).toBe("pending");
   expect(current?.assignedTo).toBeNull();

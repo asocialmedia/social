@@ -6,11 +6,32 @@ import {
 import type { RestrictionAction } from "@asm/messages";
 import { and } from "@prisma/orm-postgres/orm-client";
 
-import { toPrismaDateTime } from "./dates";
+import { fromPrismaDateTime, toPrismaDateTime } from "./dates";
 import type { PrismaOrm } from "./prisma";
 import prisma from "./prisma";
 import { SYSTEM_MODERATION_USER_ID } from "./users/reserved-usernames";
 
+export async function readSafetyBacklog() {
+  const pending = prisma.orm.public.SafetyCases.where((row) =>
+    row.status.in(["pending", "reviewing", "escalated", "appealed"])
+  );
+  const [oldest, total] = await Promise.all([
+    pending
+      .select("createdAt")
+      .orderBy((row) => row.createdAt.asc())
+      .first(),
+    pending.aggregate((a) => ({ count: a.count() })),
+  ]);
+  return {
+    depth: Number(total.count),
+    oldestSeconds: oldest
+      ? Math.max(
+          0,
+          Date.now() - fromPrismaDateTime(oldest.createdAt).getTime()
+        ) / 1000
+      : 0,
+  };
+}
 export async function hasSafetyRestriction(
   userId: string,
   actions: readonly RestrictionAction[],
@@ -94,6 +115,7 @@ export function recordExpiredRestrictions(now = new Date()) {
       }
       // oxlint-disable-next-line no-await-in-loop -- Record only successful version transitions.
       await db.SafetyEvents.create({
+        createdAt: toPrismaDateTime(now),
         caseId: row.id,
         action: "expired",
         version: row.version + 1,

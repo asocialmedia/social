@@ -65,7 +65,10 @@ export function setExternalBlock(
     if (await tx.orm.public.ExternalBlocks.where(pair).first()) {
       return;
     }
-    await tx.orm.public.ExternalBlocks.create(pair);
+    await tx.orm.public.ExternalBlocks.create({
+      ...pair,
+      createdAt: toPrismaDateTime(new Date()),
+    });
     const removed =
       await tx.orm.public.ExternalFollows.where(pair).deleteAndCount();
     if (removed) {

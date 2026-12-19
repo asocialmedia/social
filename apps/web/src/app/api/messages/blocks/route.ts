@@ -1,5 +1,6 @@
 import {
   setExternalBlock,
+  toPrismaDateTime,
   fromPrismaDateTime,
   or,
   followerInfoCache,
@@ -155,7 +156,11 @@ export async function POST(request: Request) {
       blockedId,
     }).first();
     if (!existing) {
-      await tx.orm.public.Blocks.create({ blockedId, blockerId: user.id });
+      await tx.orm.public.Blocks.create({
+        createdAt: toPrismaDateTime(new Date()),
+        blockedId,
+        blockerId: user.id,
+      });
     }
     await removeFollow(tx, user.id, blockedId);
     await removeFollow(tx, blockedId, user.id);
