@@ -263,8 +263,8 @@ const styles = StyleSheet.create({
   retryAction: { fontFamily: "SofiaProBold", fontSize: 12 },
   row: { alignItems: "center", flexDirection: "row", gap: 8 },
   senderName: { fontFamily: "SofiaProBold", fontSize: 13, maxWidth: "70%" },
-  staffLabel: { fontFamily: "SofiaProBold", fontSize: 9, letterSpacing: 0.7 },
-  timestamp: { fontFamily: "SofiaProReg", fontSize: 10 },
+  staffLabel: { fontFamily: "SofiaProBold", fontSize: 11, letterSpacing: 0.5 },
+  timestamp: { fontFamily: "SofiaProReg", fontSize: 12 },
 });
 
 export default memo(CommunityChatMessageRow);

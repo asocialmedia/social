@@ -2,39 +2,17 @@
 // NotificationsSkeleton rows: a 40px avatar with the type badge, two header
 // lines, a snippet and a timestamp. The gentle opacity pulse matches the feed
 // skeleton so the two surfaces read as one system.
-import { useEffect, useMemo } from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 
+import { useSkeletonPulse } from "@/components/feedback/use-skeleton-pulse";
 import { useAppTheme } from "@/theme";
 
 function SkeletonRow() {
   const { theme } = useAppTheme();
-  const pulse = useMemo(() => new Animated.Value(0.45), []);
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          duration: 900,
-          toValue: 1,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          duration: 900,
-          toValue: 0.45,
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    loop.start();
-    return () => {
-      loop.stop();
-    };
-  }, [pulse]);
-
   const block = { backgroundColor: theme.dividerLine };
   return (
-    <Animated.View style={[styles.row, { opacity: pulse }]}>
+    <View style={styles.row}>
       <View style={styles.avatarWrap}>
         <View style={[styles.avatar, block]} />
         <View style={[styles.badge, block]} />
@@ -45,14 +23,21 @@ function SkeletonRow() {
         <View style={[styles.line, block, styles.snippet]} />
         <View style={[styles.line, block, styles.time]} />
       </View>
-    </Animated.View>
+    </View>
   );
 }
 
 export function NotificationsSkeleton() {
   const { theme } = useAppTheme();
+  const pulse = useSkeletonPulse();
+  const style = useAnimatedStyle(() => ({ opacity: pulse.value }));
   return (
-    <View>
+    <Animated.View
+      style={style}
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading notifications"
+    >
       {[0, 1, 2, 3, 4].map((index) => (
         <View
           key={index}
@@ -65,7 +50,7 @@ export function NotificationsSkeleton() {
           <SkeletonRow />
         </View>
       ))}
-    </View>
+    </Animated.View>
   );
 }
 

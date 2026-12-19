@@ -9,7 +9,6 @@ import { useRouter } from "expo-router";
 import {
   AlertCircle,
   ArrowLeft,
-  Check,
   Eye,
   EyeOff,
   Mail,
@@ -40,6 +39,7 @@ import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { GoogleIcon } from "@/components/icons/google-icon";
 import { RedditIcon } from "@/components/icons/reddit-icon";
+import { Checkbox3D } from "@/components/surface/radio-3d";
 import { validateSignup } from "@/features/auth/lib/auth-validation";
 import { useSessionContext } from "@/features/auth/state/session";
 import { useSignupState } from "@/features/auth/state/signup-state";
@@ -89,28 +89,22 @@ const TURNSTILE_BASE_URL = resolveTurnstileBaseUrl(
 
 function NativeCheckbox({
   checked,
+  label,
   onChange,
 }: {
   checked: boolean;
+  label: string;
   onChange: (checked: boolean) => void;
 }) {
-  const { theme } = useAppTheme();
   return (
     <Pressable
+      accessibilityLabel={label}
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
-      hitSlop={6}
+      hitSlop={{ top: 10, bottom: 10, left: 12, right: 6 }}
       onPress={() => onChange(!checked)}
-      style={[
-        styles.checkbox,
-        {
-          backgroundColor: checked ? "#ff9500" : theme.inputBg,
-          borderColor: checked ? "#ff9500" : theme.inputPlaceholder,
-          boxShadow: INPUT_SHADOWS,
-        },
-      ]}
     >
-      {checked ? <Check color="#ffffff" size={12} /> : null}
+      <Checkbox3D checked={checked} />
     </Pressable>
   );
 }
@@ -747,6 +741,7 @@ export default function SignupScreen() {
                     <View className="mt-3 gap-3">
                       <View className="flex-row items-center gap-2.5">
                         <NativeCheckbox
+                          label="Confirm I meet the minimum age requirement"
                           checked={isAgeVerified}
                           onChange={setIsAgeVerified}
                         />
@@ -763,6 +758,7 @@ export default function SignupScreen() {
                       <View className="flex-row items-start gap-2.5">
                         <View className="mt-0.5">
                           <NativeCheckbox
+                            label="Accept the terms and privacy policy"
                             checked={acceptedTerms}
                             onChange={setAcceptedTerms}
                           />
@@ -1253,14 +1249,7 @@ const styles = StyleSheet.create({
     maxWidth: 384,
     width: "100%",
   },
-  checkbox: {
-    alignItems: "center",
-    borderRadius: 6,
-    borderWidth: 1,
-    height: 20,
-    justifyContent: "center",
-    width: 20,
-  },
+
   fontBold: {
     fontFamily: "SofiaProBold",
     fontWeight: "normal",

@@ -7,6 +7,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import type { DimensionValue } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 
 function Bar({
   height,
@@ -23,7 +24,11 @@ function Bar({
 export function GustCardSkeleton() {
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
   const [pulse] = useState(() => new Animated.Value(1));
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
+    if (reduceMotion) {
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, {
@@ -42,7 +47,7 @@ export function GustCardSkeleton() {
     );
     loop.start();
     return () => loop.stop();
-  }, [pulse]);
+  }, [reduceMotion, pulse]);
 
   return (
     <View

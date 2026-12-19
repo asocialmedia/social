@@ -1,12 +1,3 @@
-// Floating spotlight search modal: native port of web's Spotlight at phone
-// width (apps/web/src/components/search/spotlight.tsx). The card is the
-// `.panel-3d` floating surface (panel3d in components/surface/recipes.ts),
-// re-themed to the `.bluesky-3d-surface` gradient while searching Bluesky.
-// It carries the title, the Both/ASM/Bluesky switcher, the Filters and Clear
-// history track, the search field and a results list. An empty query shows
-// "Your interests", "Recent", "Suggested accounts" and "Suggested posts"; a
-// query of two or more characters shows Accounts, Posts and Communities.
-// oxlint-disable react/set-state-in-effect
 import { useRouter } from "expo-router";
 import type { Href } from "expo-router";
 import { ChevronDown, Search, X } from "lucide-react-native";
@@ -15,7 +6,6 @@ import type { TextInputInstance } from "react-native";
 import {
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -28,6 +18,16 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
+// Floating spotlight search modal: native port of web's Spotlight at phone
+// width (apps/web/src/components/search/spotlight.tsx). The card is the
+// `.panel-3d` floating surface (panel3d in components/surface/recipes.ts),
+// re-themed to the `.bluesky-3d-surface` gradient while searching Bluesky.
+// It carries the title, the Both/ASM/Bluesky switcher, the Filters and Clear
+// history track, the search field and a results list. An empty query shows
+// "Your interests", "Recent", "Suggested accounts" and "Suggested posts"; a
+// query of two or more characters shows Accounts, Posts and Communities.
+// oxlint-disable react/set-state-in-effect
+import { MotionModal } from "@/components/surface/motion-modal";
 import {
   iconButton,
   panel3d,
@@ -790,7 +790,7 @@ export function SpotlightModal() {
   const surface = blueskySurface(isDark);
 
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       navigationBarTranslucent
       onRequestClose={handleClose}
@@ -843,7 +843,7 @@ export function SpotlightModal() {
           )}
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </MotionModal>
   );
 }
 

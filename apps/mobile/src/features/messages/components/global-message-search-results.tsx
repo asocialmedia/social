@@ -557,7 +557,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   chip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  chipText: { fontFamily: "SofiaProReg", fontSize: 10 },
+  chipText: { fontFamily: "SofiaProReg", fontSize: 12 },
   // `px-1 pt-1 pb-4`.
   content: { paddingBottom: 16, paddingHorizontal: 4, paddingTop: 4 },
   coverage: {
@@ -672,7 +672,7 @@ const styles = StyleSheet.create({
   resultSender: { fontFamily: "SofiaProReg", fontSize: 11, marginTop: 2 },
   resultTime: {
     fontFamily: "SofiaProReg",
-    fontSize: 10,
+    fontSize: 12,
     fontVariant: ["tabular-nums"],
   },
   resultTitle: { flex: 1, fontFamily: "SofiaProBold", fontSize: 13 },

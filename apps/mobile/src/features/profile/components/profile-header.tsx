@@ -14,8 +14,14 @@ import {
   MessageCircle,
   Pencil,
 } from "lucide-react-native";
-import { useState, useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useCallback, useState } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
@@ -47,6 +53,7 @@ import {
   useAppTheme,
 } from "@/theme";
 
+import { externalProfileLayout } from "../lib/external-profile-layout";
 import { followButtonTone } from "../lib/follow-button-tone";
 import type { ProfileHeaderProfile } from "../lib/profile-view-model";
 import { ProfileCommunityRoles } from "./profile-community-roles";
@@ -207,6 +214,123 @@ export function ProfileHeader({
     await openExternalUrl(href);
   }, []);
 
+  const { width, fontScale } = useWindowDimensions();
+  const layout = externalProfileLayout(width, fontScale, canFollow);
+  const actions = (
+    <View
+      style={[
+        styles.actions,
+        external && styles.externalActions,
+        external && layout.stackedActions && styles.stackedActions,
+        external && layout.besideAvatar && styles.byAvatar,
+      ]}
+    >
+      {isOwnProfile ? (
+        <Pressable
+          accessibilityLabel="Edit profile"
+          accessibilityRole="button"
+          onPress={onEdit}
+          style={({ pressed }) => [
+            styles.buttonPressable,
+            { transform: [{ translateY: pressed ? 1 : 0 }] },
+          ]}
+        >
+          <Gradient3D
+            colors={editStyles.gradient}
+            shadows={editStyles.shadows}
+            style={styles.editButton}
+          >
+            <Pencil color={editStyles.color} size={14} />
+            <Text style={[styles.editText, { color: editStyles.color }]}>
+              Edit profile
+            </Text>
+          </Gradient3D>
+        </Pressable>
+      ) : (
+        <>
+          {canFollow ? (
+            <Pressable
+              accessibilityLabel={isFollowing ? "Unfollow" : "Follow"}
+              accessibilityRole="button"
+              accessibilityState={{
+                busy: followPending,
+                disabled: followPending,
+              }}
+              disabled={followPending}
+              hitSlop={4}
+              onPress={onFollow}
+              style={({ pressed }) => [
+                styles.buttonPressable,
+                followPending && styles.disabled,
+                { transform: [{ translateY: pressed ? 1 : 0 }] },
+              ]}
+            >
+              <Gradient3D
+                colors={followStyles.colors}
+                shadows={followStyles.shadows}
+                style={[styles.followButton, external && styles.externalButton]}
+              >
+                <Text
+                  style={[styles.followText, { color: followStyles.textColor }]}
+                >
+                  {followLabel(followPending, isFollowing)}
+                </Text>
+              </Gradient3D>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityLabel={
+              external
+                ? "Visit on Bluesky"
+                : `Message ${profile.displayName || profile.username}`
+            }
+            accessibilityRole={external ? "link" : "button"}
+            disabled={!external && !canMessage}
+            hitSlop={4}
+            onPress={onMessage}
+            style={({ pressed }) => [
+              styles.buttonPressable,
+              !external && !canMessage && styles.disabled,
+              { transform: [{ translateY: pressed ? 1 : 0 }] },
+            ]}
+          >
+            {external ? (
+              // Web's `.btn-3d-bluesky` "Visit on Bluesky" link.
+              <Gradient3D
+                colors={BLUESKY_BUTTON.colors}
+                shadows={BLUESKY_BUTTON.shadows}
+                style={[styles.messageButton, styles.externalButton]}
+              >
+                <BlueskyIcon color="#ffffff" />
+                <Text
+                  style={[
+                    styles.messageText,
+                    { color: "#ffffff", flexShrink: 1 },
+                  ]}
+                >
+                  Visit on Bluesky
+                </Text>
+              </Gradient3D>
+            ) : (
+              <Gradient3D
+                colors={grayStyles.colors}
+                shadows={grayStyles.shadow}
+                style={styles.messageButton}
+              >
+                <MessageCircle color={grayStyles.textColor} size={16} />
+                <Text
+                  style={[styles.messageText, { color: grayStyles.textColor }]}
+                >
+                  Message
+                </Text>
+              </Gradient3D>
+            )}
+          </Pressable>
+        </>
+      )}
+    </View>
+  );
+
   return (
     <View style={styles.root}>
       <View style={[styles.bannerWrap, { height: 128 + insets.top }]}>
@@ -233,7 +357,8 @@ export function ProfileHeader({
               username={profile.username}
             />
           </View>
-          {socials.length > 0 ? (
+          {external && layout.besideAvatar ? actions : null}
+          {!external && socials.length > 0 ? (
             <View style={styles.socials}>
               {socials.map((social) => {
                 const href = safeSocialUrl(social);
@@ -263,8 +388,15 @@ export function ProfileHeader({
         </View>
         <View style={styles.identity}>
           <View style={styles.identityText}>
-            <View style={styles.nameRow}>
-              <Text style={[styles.name, { color: theme.inputText }]}>
+            <View style={[styles.nameRow, external && { flexWrap: "nowrap" }]}>
+              <Text
+                accessibilityRole="header"
+                style={[
+                  styles.name,
+                  external && styles.externalName,
+                  { color: theme.inputText },
+                ]}
+              >
                 {profile.displayName || profile.username}
               </Text>
               {external ? (
@@ -277,7 +409,13 @@ export function ProfileHeader({
                 />
               )}
             </View>
-            <Text style={[styles.username, { color: theme.dividerText }]}>
+            <Text
+              style={[
+                styles.username,
+                external && { fontSize: 14, lineHeight: 20 },
+                { color: theme.dividerText },
+              ]}
+            >
               @{profile.username}
             </Text>
             {/* Web keeps Joined inside the identity column, under the handle. */}
@@ -290,154 +428,53 @@ export function ProfileHeader({
               </View>
             ) : null}
           </View>
-          <View style={[styles.actions, external && styles.actionsStretch]}>
-            {isOwnProfile ? (
-              <Pressable
-                accessibilityLabel="Edit profile"
-                accessibilityRole="button"
-                onPress={onEdit}
-                style={({ pressed }) => [
-                  styles.buttonPressable,
-                  { transform: [{ translateY: pressed ? 1 : 0 }] },
-                ]}
-              >
-                <Gradient3D
-                  colors={editStyles.gradient}
-                  shadows={editStyles.shadows}
-                  style={styles.editButton}
-                >
-                  <Pencil color={editStyles.color} size={14} />
-                  <Text style={[styles.editText, { color: editStyles.color }]}>
-                    Edit profile
-                  </Text>
-                </Gradient3D>
-              </Pressable>
-            ) : (
-              <>
-                {viewer ? (
-                  <>
-                    <SettingsButton
-                      size="sm"
-                      tone="gray"
-                      label="Report"
-                      onPress={() => setSafety("report")}
-                    />
-
-                    <SettingsButton
-                      size="sm"
-                      tone="danger"
-                      label={
-                        blockedProfile === (external?.id ?? profile.id)
-                          ? "Unblock"
-                          : "Block"
-                      }
-                      onPress={() => setSafety("block")}
-                    />
-
-                    {safety ? (
-                      <SafetyDialog
-                        block={safety === "block"}
-                        close={() => setSafety(null)}
-                        target={{
-                          onProfileBlockChange: (id, active) =>
-                            setBlockedProfile(active ? id : null),
-                          kind: external ? "did" : "account",
-                          id: external?.id ?? profile.id,
-                          label: `@${profile.username}`,
-                          account: profile,
-                          authorId: external?.id ?? profile.id,
-                        }}
-                      />
-                    ) : null}
-                  </>
-                ) : null}
-                {canFollow ? (
-                  <Pressable
-                    accessibilityLabel={isFollowing ? "Unfollow" : "Follow"}
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      busy: followPending,
-                      disabled: followPending,
-                    }}
-                    disabled={followPending}
-                    onPress={onFollow}
-                    style={({ pressed }) => [
-                      styles.buttonPressable,
-                      followPending && styles.disabled,
-                      { transform: [{ translateY: pressed ? 1 : 0 }] },
-                    ]}
-                  >
-                    <Gradient3D
-                      colors={followStyles.colors}
-                      shadows={followStyles.shadows}
-                      style={styles.followButton}
-                    >
-                      <Text
-                        style={[
-                          styles.followText,
-                          { color: followStyles.textColor },
-                        ]}
-                      >
-                        {followLabel(followPending, isFollowing)}
-                      </Text>
-                    </Gradient3D>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  accessibilityLabel={
-                    external
-                      ? "Visit on Bluesky"
-                      : `Message ${profile.displayName || profile.username}`
-                  }
-                  accessibilityRole="button"
-                  disabled={!external && !canMessage}
-                  onPress={onMessage}
-                  style={({ pressed }) => [
-                    styles.buttonPressable,
-                    !external && !canMessage && styles.disabled,
-                    { transform: [{ translateY: pressed ? 1 : 0 }] },
-                  ]}
-                >
-                  {external ? (
-                    // Web's `.btn-3d-bluesky` "Visit on Bluesky" link.
-                    <Gradient3D
-                      colors={BLUESKY_BUTTON.colors}
-                      shadows={BLUESKY_BUTTON.shadows}
-                      style={styles.messageButton}
-                    >
-                      <BlueskyIcon color="#ffffff" />
-                      <Text style={[styles.messageText, { color: "#ffffff" }]}>
-                        Visit on Bluesky
-                      </Text>
-                    </Gradient3D>
-                  ) : (
-                    <Gradient3D
-                      colors={grayStyles.colors}
-                      shadows={grayStyles.shadow}
-                      style={styles.messageButton}
-                    >
-                      <MessageCircle color={grayStyles.textColor} size={16} />
-                      <Text
-                        style={[
-                          styles.messageText,
-                          { color: grayStyles.textColor },
-                        ]}
-                      >
-                        Message
-                      </Text>
-                    </Gradient3D>
-                  )}
-                </Pressable>
-              </>
-            )}
-          </View>
+          {external ? null : actions}
         </View>
+        {external && !layout.besideAvatar ? actions : null}
+        {viewer && !isOwnProfile ? (
+          <View style={styles.safetyActions}>
+            <SettingsButton
+              size="sm"
+              tone="gray"
+              label="Report"
+              onPress={() => setSafety("report")}
+            />
+
+            <SettingsButton
+              size="sm"
+              tone="danger"
+              label={
+                blockedProfile === (external?.id ?? profile.id)
+                  ? "Unblock"
+                  : "Block"
+              }
+              onPress={() => setSafety("block")}
+            />
+
+            {safety ? (
+              <SafetyDialog
+                block={safety === "block"}
+                close={() => setSafety(null)}
+                target={{
+                  onProfileBlockChange: (id, active) =>
+                    setBlockedProfile(active ? id : null),
+                  kind: external ? "did" : "account",
+                  id: external?.id ?? profile.id,
+                  label: `@${profile.username}`,
+                  account: profile,
+                  authorId: external?.id ?? profile.id,
+                }}
+              />
+            ) : null}
+          </View>
+        ) : null}
         <ProfileCommunityRoles roles={profile.communityMemberships} />
         {profile.bio ? (
           <View style={styles.bio}>
             <BioContent
               apiBase={apiBase}
               bio={profile.bio}
+              blueskyBio={Boolean(external)}
               textSize={{ fontSize: 14, lineHeight: 22 }}
             />
           </View>
@@ -446,7 +483,12 @@ export function ProfileHeader({
           <>
             {/* Web shows the upstream Bluesky counts as plain text, with no
                 aura and nothing to open. */}
-            <View style={styles.stats}>
+            <View
+              style={[
+                styles.externalStats,
+                layout.stackedStats && styles.stackedStats,
+              ]}
+            >
               {(
                 [
                   ["Following", external.upstreamCounts.following],
@@ -454,25 +496,40 @@ export function ProfileHeader({
                   ["Posts", external.upstreamCounts.posts],
                 ] as const
               ).map(([label, value]) => (
-                <Text
+                <View
                   key={label}
-                  style={[styles.inlineLabel, { color: theme.inputText }]}
+                  accessible
+                  accessibilityLabel={
+                    typeof value === "number"
+                      ? `${value} ${label}`
+                      : `${label} unavailable`
+                  }
+                  style={[
+                    styles.externalStat,
+                    layout.stackedStats && styles.statRow,
+                  ]}
                 >
-                  <Text style={styles.inlineValue}>
-                    {formatNumber(value ?? 0)}
-                  </Text>{" "}
-                  {label}
-                </Text>
+                  <Text style={[styles.statValue, { color: theme.inputText }]}>
+                    {typeof value === "number" ? formatNumber(value) : "—"}
+                  </Text>
+                  <Text
+                    style={[styles.inlineLabel, { color: theme.dividerText }]}
+                  >
+                    {label}
+                  </Text>
+                </View>
               ))}
             </View>
             <View style={styles.externalNote}>
-              <Info color={theme.dividerText} size={14} />
+              <Info
+                color={theme.dividerText}
+                size={14}
+                style={{ marginTop: 2 }}
+              />
               <Text
-                numberOfLines={1}
                 style={[styles.externalNoteText, { color: theme.dividerText }]}
               >
-                This profile is from Bluesky. Interactions here stay on
-                asocialmedia.
+                Interactions with this Bluesky profile stay on asocialmedia.
               </Text>
             </View>
           </>
@@ -561,14 +618,45 @@ function InlineStat({
 }
 
 const styles = StyleSheet.create({
+  safetyActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 8,
+  },
   actions: {
     alignItems: "flex-end",
     flexDirection: "column",
     gap: 8,
   },
-  // Web's `items-stretch`: the external pair shares one width.
-  actionsStretch: {
-    alignItems: "stretch",
+  externalActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 14,
+  },
+  byAvatar: { marginTop: 0, marginBottom: 6 },
+  stackedActions: { flexDirection: "column", alignItems: "stretch" },
+  externalButton: {
+    height: "auto",
+    minHeight: 42,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+  },
+  externalName: { fontSize: 21, lineHeight: 27 },
+  externalStats: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginVertical: 16,
+    gap: 6,
+  },
+  externalStat: { alignItems: "center", flex: 1, gap: 2 },
+  stackedStats: { flexDirection: "column", alignItems: "stretch" },
+  statRow: { flex: 0, flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  statValue: {
+    fontFamily: "SofiaProBold",
+    fontSize: 17,
+    fontVariant: ["tabular-nums"],
   },
   auraLabel: { fontFamily: "SofiaProBold", fontSize: 13 },
   auraStat: {
@@ -617,7 +705,7 @@ const styles = StyleSheet.create({
   },
   editText: { fontFamily: "SofiaProBold", fontSize: 13 },
   externalNote: {
-    alignItems: "center",
+    alignItems: "flex-start",
     flexDirection: "row",
     gap: 6,
     paddingBottom: 16,
@@ -626,6 +714,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontFamily: "SofiaProReg",
     fontSize: 12,
+    lineHeight: 18,
   },
   followButton: {
     flexDirection: "row",

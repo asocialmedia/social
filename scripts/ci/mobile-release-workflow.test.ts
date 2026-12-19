@@ -12,8 +12,8 @@ interface Workflow {
     string,
     {
       needs: string[];
+      if: string;
       strategy?: {
-        "fail-fast": boolean;
         matrix: { include: { abi: string; "build-mode": string }[] };
       };
       steps: WorkflowStep[];
@@ -27,13 +27,26 @@ const workflow = Bun.YAML.parse(
   ).text()
 ) as Workflow;
 
-test("release builds sign phone and emulator APKs and build the AAB only once", () => {
+test("phone releases build a bundle and emulator APKs require a separate dispatch", () => {
   const job = workflow.jobs["build-mobile-apk"];
   expect(job?.strategy?.matrix.include).toEqual([
-    { abi: "arm64-v8a", "build-mode": "--all" },
-    { abi: "x86_64", "build-mode": "" },
+    {
+      abi: "${{ inputs.emulator_apk && 'x86_64' || 'arm64-v8a' }}",
+      "build-mode": "${{ github.event_name == 'push' && '--all' || '' }}",
+    },
   ]);
-  expect(job?.strategy?.["fail-fast"]).toBe(false);
+  expect(job?.if).toContain(
+    "github.event_name == 'workflow_dispatch' && inputs.emulator_apk"
+  );
+  expect(job?.if).toContain(
+    "inputs.replay_pr == '' && needs.quality.result == 'success'"
+  );
+  expect(workflow.jobs["create-release"]?.if).toContain(
+    "github.event_name == 'push'"
+  );
+  expect(workflow.jobs["detect-pr-merge"]?.if).toContain(
+    "!inputs.emulator_apk"
+  );
   const build = job?.steps.find(
     (step) => step.name === "Build signed release APK"
   );
@@ -46,7 +59,7 @@ test("release builds sign phone and emulator APKs and build the AAB only once", 
   );
 });
 
-test("release publishing combines distinct artifacts from both ABI builds", () => {
+test("release publishing downloads only artifacts from the current run", () => {
   const upload = workflow.jobs["build-mobile-apk"]?.steps.find(
     (step) => step.name === "Upload mobile artifacts"
   );
@@ -59,4 +72,24 @@ test("release publishing combines distinct artifacts from both ABI builds", () =
   expect(download?.with?.pattern).toBe("mobile-apk-*");
   expect(download?.with?.["merge-multiple"]).toBe(true);
   expect(download?.with?.path).toBe("build-artifacts");
+});
+
+test("both Android builds verify CMake and Ninja before running Gradle", () => {
+  const { steps } = workflow.jobs["build-mobile-apk"];
+  const index = steps.findIndex(
+    (step) => step.name === "Prepare Android CMake"
+  );
+  expect(index).toBeGreaterThan(
+    steps.findIndex((step) => step.name === "Setup Android SDK")
+  );
+  expect(index).toBeLessThan(
+    steps.findIndex((step) => step.name === "Build signed release APK")
+  );
+  const script = steps[index]?.run;
+  expect(script).toContain("version=3.22.1");
+  expect(script).toContain(
+    'sdkmanager --sdk_root="$ANDROID_HOME" --install "cmake;$version"'
+  );
+  expect(script).toContain('"$bin/cmake" --version');
+  expect(script).toContain('"$bin/ninja" --version');
 });

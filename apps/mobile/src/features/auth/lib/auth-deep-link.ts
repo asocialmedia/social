@@ -14,10 +14,13 @@ function toPathAndQuery(value: string): URL | null {
     }
     const url = new URL(value);
     if (url.protocol === "asocialmedia:") {
-      return new URL(
-        `/${url.host}${url.pathname}${url.search}`,
-        "https://asocialmedia.cc"
-      );
+      const route = url.host
+        ? `/${url.host}${url.pathname}`
+        : url.pathname || "/";
+      if (!route.startsWith("/") || route.startsWith("//")) {
+        return null;
+      }
+      return new URL(`${route}${url.search}`, "https://asocialmedia.cc");
     }
     if (url.protocol === "https:" && HOSTS.has(url.hostname)) {
       return url;

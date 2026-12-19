@@ -455,9 +455,16 @@ export async function readDiscoveryPage(options: {
       const page = discoveryPageSchema.parse(
         await readJsonBounded(response, 2 * 1024 * 1024, controller.signal)
       );
+      const seen = new Set<string>();
       return {
         ...page,
-        items: page.items.filter((item) => !isFeedPromotion(item)),
+        items: page.items.filter((item) => {
+          if (seen.has(item.id) || isFeedPromotion(item)) {
+            return false;
+          }
+          seen.add(item.id);
+          return true;
+        }),
       };
     } catch (error) {
       if (options.signal.aborted) {
@@ -496,6 +503,7 @@ export async function readDiscoveryWindow(
     const items = page.items.filter((item) => !knownIds.has(item.id));
     if (
       items.length ||
+      page.sourceStatus ||
       !page.cursor ||
       visited.has(page.cursor) ||
       index === 2

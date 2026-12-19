@@ -3,9 +3,10 @@
 // challenge without an API round-trip ever revealing why.
 
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Spinner3D } from "@/components/feedback/spinner-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -69,7 +70,7 @@ export function InstallVerificationGate({
   };
 
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       onRequestClose={() => {
         // Android back must not dismiss mid-verification, matching the
@@ -157,7 +158,7 @@ export function InstallVerificationGate({
           </View>
         </View>
       </View>
-    </Modal>
+    </MotionModal>
   );
 }
 

@@ -23,7 +23,6 @@ import {
   Animated,
   Easing,
   useWindowDimensions,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -34,6 +33,7 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { panel3d } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
@@ -165,7 +165,7 @@ export function CommunityNavigationDrawer({
   };
   const detailSection = section === "people" ? people : about;
   return (
-    <Modal
+    <MotionModal
       visible
       transparent
       animationType="fade"
@@ -483,7 +483,7 @@ export function CommunityNavigationDrawer({
         />
         <MobileBottomNav hidden={closing} sidebar onNavigate={close} />
       </View>
-    </Modal>
+    </MotionModal>
   );
 }
 

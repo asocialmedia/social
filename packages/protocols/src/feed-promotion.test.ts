@@ -111,3 +111,23 @@ test("image promotions require sales intent and independent evidence", () => {
     })
   ).toBe(true);
 });
+
+test("clinical terminology does not exempt a provider listing from the location and offer signals", () => {
+  const location = "https://maps.app.goo.gl/example";
+  const pitch = "Dr. Example offers specialist hematology consultation.";
+  const copy = "Testing helps decide whether further investigation is needed.";
+  expect(isFeedPromotion({ content: [copy, pitch, location].join(" ") })).toBe(
+    true
+  );
+  expect(isFeedPromotion({ text: [copy, pitch].join(" ") })).toBe(false);
+  expect(isFeedPromotion({ text: [copy, location].join(" ") })).toBe(false);
+  for (const lead of [
+    "I recommend this clinic.",
+    "News report about an investigation.",
+    "My honest review:",
+  ]) {
+    expect(
+      isFeedPromotion({ text: [lead, copy, pitch, location].join(" ") })
+    ).toBe(false);
+  }
+});

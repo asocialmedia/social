@@ -18,6 +18,16 @@ export function mediaVariantUrl(
   return `${apiBase.replace(/\/+$/, "")}/api/media/${mediaId}/v/${variant}?d=4`;
 }
 
+export function feedImagePixelWidth({
+  width,
+  scale,
+}: {
+  width: number;
+  scale: number;
+}) {
+  return Math.min(width - 32, 640) * scale;
+}
+
 export function mediaImageUrl(
   apiBase: string,
   media: FeedMedia,

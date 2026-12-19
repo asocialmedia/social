@@ -91,7 +91,7 @@ const ExplicitContentGate: React.FC<{
       </button>
     ) : (
       <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/40">
-        <div className="apple-panel flex w-full max-w-xs flex-col gap-3 rounded-2xl p-4">
+        <div className="panel-3d flex w-full max-w-xs flex-col gap-3 rounded-2xl p-4">
           <div className="flex items-center gap-3 text-left">
             <Image
               alt=""

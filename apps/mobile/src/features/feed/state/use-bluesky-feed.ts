@@ -108,6 +108,10 @@ export function useBlueskyFeed(
       void store.refresh();
     }
   }, [active, revision, store]);
+  const posts = useMemo(
+    () => state.pages.flatMap((page) => page.items),
+    [state.pages]
+  );
   const retryAt = state.sourceStatus?.retryAt;
   useEffect(() => {
     if (!active || !retryAt) {
@@ -147,7 +151,7 @@ export function useBlueskyFeed(
               network.settings.topicScope
             ))
     ),
-    posts: state.pages.flatMap((page) => page.items),
+    posts,
     refresh: store.refresh,
     retry: store.retry,
   };

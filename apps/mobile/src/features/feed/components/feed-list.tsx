@@ -20,7 +20,14 @@ import { Image } from "expo-image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import {
   createAnimatedComponent,
@@ -70,8 +77,11 @@ import {
   resetHeaderScroll,
 } from "../lib/header-visibility";
 import { hasVideoAttachment } from "../lib/media-kind";
+import { feedImagePixelWidth } from "../lib/media-url";
 import {
-  areTimelineRowsIdentical,
+  needsTimelineCommit,
+  latestWindow,
+  staleLatestHead,
   mixedFeedRows,
   orderedTimelineRows,
   nativePostForRow,
@@ -146,7 +156,13 @@ function feedRowKey(row: TimelineRow): string {
 // Bluesky cards pool separately, so a recycled cell never flashes the wrong
 // card's image while rebinding. Called per row, so it only reads the kind.
 function feedRowType(row: TimelineRow): string {
-  return row.kind;
+  if (row.kind === "asm") {
+    return row.kind;
+  }
+  if (row.value.media.length) {
+    return "bluesky-media";
+  }
+  return row.value.externalLink ? "bluesky-link" : "bluesky-text";
 }
 
 // FlashList v2 measures rows automatically (no estimatedItemSize prop);
@@ -316,6 +332,7 @@ export const FeedList = memo(
   }: FeedListProps) => {
     const isActive = active ?? enabled;
     const { theme } = useAppTheme();
+    const pixelWidth = feedImagePixelWidth(useWindowDimensions());
     const { user } = useSessionContext();
     const network = useNetworkSettings();
     const selectedSource = useFeedSourceStore((state) => state.source);
@@ -336,28 +353,26 @@ export const FeedList = memo(
     const externalPosts = useMemo(
       () =>
         filterExternalRecommendations(
-          external.pages
-            .flatMap((page) => page.items)
-            .filter(
-              (post) =>
-                network.ready &&
-                (variant === "following"
-                  ? externalNetworkPostAllowed(
-                      post,
-                      network.settings.preferences,
-                      network.settings.topicScope
-                    )
-                  : externalNetworkPostRecommended(
-                      post,
-                      network.settings.preferences,
-                      undefined,
-                      network.settings.topicScope
-                    ))
-            ),
+          external.posts.filter(
+            (post) =>
+              network.ready &&
+              (variant === "following"
+                ? externalNetworkPostAllowed(
+                    post,
+                    network.settings.preferences,
+                    network.settings.topicScope
+                  )
+                : externalNetworkPostRecommended(
+                    post,
+                    network.settings.preferences,
+                    undefined,
+                    network.settings.topicScope
+                  ))
+          ),
           excluded
         ),
       [
-        external.pages,
+        external.posts,
         excluded,
         network.ready,
         network.settings.preferences,
@@ -893,7 +908,7 @@ export const FeedList = memo(
       () => <View style={{ height: headerHeight }} />,
       [headerHeight]
     );
-    const freshRows = useMemo(
+    const mixedRows = useMemo(
       () =>
         mixedFeedRows(
           incomingFeedRows(posts, incomingIds),
@@ -906,48 +921,70 @@ export const FeedList = memo(
         ),
       [externalPosts, incomingIds, posts, source, variant]
     );
-    // Reconciles rebuild every row wrapper around untouched posts, which
-    // would defeat the memoized row and re-render every mounted card
-    // mid-scroll. Stabilize to the previous row objects where nothing moved.
-    // The comparison is stabilization-vs-current (not fresh-vs-current): the
-    // stabilized array reuses old wrappers, so it can never be identical to
-    // the fresh one. Render-phase setState (the sanctioned "adjust state
-    // during render" pattern): fires at most once per input change.
-    const rowScope = `${variant}:${userId ?? "guest"}:${network.scope}:${source}`;
-    const [rowState, setRowState] = useState<{
-      scope: string;
-      rows: TimelineRow[];
-    }>({ rows: [], scope: rowScope });
-    const stableRows =
-      rowState.scope === rowScope ? rowState.rows : EMPTY_TIMELINE;
-    const stabilizedRows = useMemo(() => {
-      const previous = rowState.scope === rowScope ? rowState.rows : [];
-      const orderedRows = orderedTimelineRows(
-        chronologicalHead,
-        previous,
-        freshRows,
-        [
-          posts.map((post) => `asm:${post.id}`),
-          externalPosts.map((post) => `bluesky:${post.id}`),
-        ],
-        source === "all" && variant !== "latest" && variant !== "following"
-      );
-      return stableTimelineRows(previous, orderedRows);
-    }, [
+    const mixedLatest = variant === "latest" && source === "all";
+    const nativeContinues =
+      mixedLatest && hasMore && !sparseTail && status !== "error";
+    const externalContinues =
+      mixedLatest &&
+      external.hasMore &&
+      external.status !== "error" &&
+      !external.sourceStatus;
+    const {
+      rows: freshRows,
+      pageNative,
+      pageExternal,
+    } = useMemo(
+      () => latestWindow(mixedRows, nativeContinues, externalContinues),
+      [mixedRows, nativeContinues, externalContinues]
+    );
+    // Keep the inputs with the committed order. A render-phase state update
+    // must not rebuild the maps, sort or compare every row a second time.
+    const rowScope = `${variant}:${userId ?? "guest"}:${network.scope}:${source}:${network.locale}`;
+    const [rowState, setRowState] = useState({
+      scope: rowScope,
+      input: freshRows,
       chronologicalHead,
-      rowState,
-      rowScope,
-      freshRows,
-      posts,
-      externalPosts,
-      source,
-      variant,
-    ]);
+      rows: freshRows,
+    });
+    const stableRows = rowState.rows;
     if (
       rowState.scope !== rowScope ||
-      !areTimelineRowsIdentical(stabilizedRows, stableRows)
+      rowState.input !== freshRows ||
+      rowState.chronologicalHead !== chronologicalHead
     ) {
-      setRowState({ rows: stabilizedRows, scope: rowScope });
+      const previous =
+        rowState.scope === rowScope ? stableRows : EMPTY_TIMELINE;
+      const ordered =
+        chronologicalHead || !previous.length
+          ? freshRows
+          : orderedTimelineRows(
+              false,
+              previous,
+              freshRows,
+              [
+                posts.map((post) => `asm:${post.id}`),
+                externalPosts.map((post) => `bluesky:${post.id}`),
+              ],
+              source === "all" &&
+                variant !== "latest" &&
+                variant !== "following"
+            );
+      const next = stableTimelineRows(previous, ordered);
+      if (
+        needsTimelineCommit(
+          previous,
+          next,
+          rowState.scope !== rowScope ||
+            rowState.chronologicalHead !== chronologicalHead
+        )
+      ) {
+        setRowState({
+          scope: rowScope,
+          input: freshRows,
+          chronologicalHead,
+          rows: next,
+        });
+      }
     }
     const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
       () => new Set()
@@ -1022,7 +1059,11 @@ export const FeedList = memo(
         return;
       }
       const anchor =
-        source === "bluesky" ? undefined : feedCache.get(cacheKey).anchorId;
+        // A disk anchor only identifies a native post. Restoring it without
+        // the matching Bluesky pages can jump Latest back several days.
+        source === "bluesky" || mixedLatest
+          ? undefined
+          : feedCache.get(cacheKey).anchorId;
       if (anchor && !scrollMemory.has(memoryKey)) {
         const index = rows.findIndex(
           (row) => nativePostForRow(row)?.id === anchor
@@ -1059,6 +1100,7 @@ export const FeedList = memo(
       cacheKey,
       rows,
       memoryKey,
+      mixedLatest,
       posts.length,
       externalPosts.length,
       external.status,
@@ -1071,7 +1113,7 @@ export const FeedList = memo(
 
     // Scrolling updates the next window without re-rendering the entire feed.
     useEffect(() => {
-      if (!isActive || !enabled || source === "bluesky") {
+      if (!isActive || !enabled) {
         previousMedia.current = [];
         return;
       }
@@ -1082,8 +1124,12 @@ export const FeedList = memo(
           const start = prefetchStart.current;
           const ahead = rows
             .slice(start, start + 20)
-            .flatMap((row) => (row.kind === "asm" ? [row.value.post] : []));
-          const current = feedPrefetchUrls(ahead, getApiBaseUrl());
+            .map((row) =>
+              row.kind === "asm"
+                ? row.value.post
+                : getExternalPostView(row.value)
+            );
+          const current = feedPrefetchUrls(ahead, getApiBaseUrl(), pixelWidth);
           const urls = newPrefetchUrls(previousMedia.current, current);
           previousMedia.current = current;
           if (urls.length) {
@@ -1099,7 +1145,7 @@ export const FeedList = memo(
         clearTimeout(timer);
         schedulePrefetch.current = null;
       };
-    }, [isActive, enabled, source, rows]);
+    }, [isActive, enabled, rows, pixelWidth]);
     const waitingForBluesky =
       source === "all" && !rows.length && Boolean(external.sourceStatus);
     const externalPending =
@@ -1107,6 +1153,53 @@ export const FeedList = memo(
     const nativePending =
       source !== "bluesky" &&
       (status === "loading" || (status === "idle" && enabled));
+    // Only defer an old, partial first paint. Never hide an established
+    // timeline during foreground refresh, pagination or a network failure.
+    const [admittedScope, setAdmittedScope] = useState<string | null>(null);
+    const [opening, setOpening] = useState(() => ({
+      scope: rowScope,
+      at: Date.now(),
+    }));
+    useEffect(() => {
+      if (opening.scope === rowScope) {
+        return;
+      }
+      const timer = setTimeout(() => {
+        setOpening({ scope: rowScope, at: Date.now() });
+        setAdmittedScope(null);
+      }, 0);
+      return () => clearTimeout(timer);
+    }, [opening.scope, rowScope]);
+    const awaitingHead =
+      chronologicalHead &&
+      admittedScope !== rowScope &&
+      (externalPending || nativePending) &&
+      (opening.scope !== rowScope || staleLatestHead(rows, opening.at));
+    const hasRows = rows.length > 0;
+    useEffect(() => {
+      if (
+        opening.scope !== rowScope ||
+        !mixedLatest ||
+        !isActive ||
+        !hasRows ||
+        admittedScope === rowScope
+      ) {
+        return;
+      }
+      const timer = setTimeout(
+        () => setAdmittedScope(rowScope),
+        awaitingHead ? 4500 : 0
+      );
+      return () => clearTimeout(timer);
+    }, [
+      opening.scope,
+      mixedLatest,
+      isActive,
+      hasRows,
+      admittedScope,
+      rowScope,
+      awaitingHead,
+    ]);
     const preferencesFailed = !network.ready && Boolean(network.error);
     const availability = preferencesFailed
       ? "error"
@@ -1250,8 +1343,32 @@ export const FeedList = memo(
       !sourceFailed &&
       !sourceDeferred &&
       rows.length > 0;
-    // Web's manual continuation: offered only after a source failed, when
-    // nothing is in flight. Healthy paging stays automatic.
+    // Keep retry separate from paging a healthy network during a partial outage.
+    const fetchExternal = external.fetchNext;
+    const continueAvailable = useCallback(() => {
+      if (source !== "bluesky" && !nativeFailed && hasMore) {
+        fetchNext();
+      } else if (
+        source !== "asm" &&
+        !externalFailed &&
+        external.hasMore &&
+        !sourceDeferred
+      ) {
+        void fetchExternal();
+      } else {
+        retryFailedSources();
+      }
+    }, [
+      source,
+      nativeFailed,
+      hasMore,
+      fetchNext,
+      externalFailed,
+      external.hasMore,
+      sourceDeferred,
+      fetchExternal,
+      retryFailedSources,
+    ]);
     const manualContinuation =
       combinedHasMore && sourceFailed && !sourceFetching && !showLoader;
     // The Following tab surfaces each source's failure inline above the
@@ -1326,13 +1443,13 @@ export const FeedList = memo(
             />
             {archiveButton}
             {manualContinuation ? (
-              <LoadMoreButton onPress={retryFailedSources} />
+              <LoadMoreButton onPress={continueAvailable} />
             ) : null}
           </View>
         );
       }
       if (manualContinuation) {
-        return <LoadMoreButton onPress={retryFailedSources} />;
+        return <LoadMoreButton onPress={continueAvailable} />;
       }
       if (sparseTail && source !== "bluesky") {
         return <LoadMoreButton onPress={fetchNext} />;
@@ -1372,6 +1489,7 @@ export const FeedList = memo(
       fetchNext,
       sparseTail,
       manualContinuation,
+      continueAvailable,
       retryFailedSources,
       showLoader,
       source,
@@ -1415,11 +1533,11 @@ export const FeedList = memo(
     if (availability === "loading" && !isActive) {
       return null;
     }
-    if (availability === "loading") {
+    if (availability === "loading" || awaitingHead) {
       return (
         <FeedState>
           {listHeader}
-          <FeedSkeleton posts={posts} source={source} />
+          <FeedSkeleton count={3} source={source} />
           {waitingForBluesky && !external.refreshing ? (
             <LoadMoreButton label="Retry feed" onPress={retryExternal} />
           ) : null}
@@ -1570,10 +1688,19 @@ export const FeedList = memo(
                 ) {
                   return;
                 }
-                if (source !== "bluesky" && !sparseTail && status !== "error") {
+                if (
+                  pageNative &&
+                  source !== "bluesky" &&
+                  !sparseTail &&
+                  status !== "error"
+                ) {
                   fetchNext();
                 }
-                if (source !== "asm" && external.status !== "error") {
+                if (
+                  pageExternal &&
+                  source !== "asm" &&
+                  external.status !== "error"
+                ) {
                   void external.fetchNext();
                 }
               }}

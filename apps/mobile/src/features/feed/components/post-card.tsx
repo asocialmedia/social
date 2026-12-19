@@ -12,7 +12,7 @@ import { mediaReshareLabel } from "@asm/media";
 import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { memo, useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { GestureResponderEvent } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
@@ -36,6 +36,7 @@ import {
 } from "../../home/components/bio-content";
 import { resolveAvatarWithFallback } from "../../home/components/profile-utils";
 import { UserBadge } from "../../home/components/user-badge";
+import { feedAvatar } from "../lib/feed-avatar";
 import { getPostRailColor } from "../lib/feed-rail";
 import type { FeedPost } from "../lib/feed-types";
 import {
@@ -152,19 +153,18 @@ export const PostCard = memo(
     const router = useRouter();
     const prefetchProfile = usePrefetchProfile();
     const [showComments, setShowComments] = useRecyclingState(false, [post.id]);
-    const [avatarFailed, setAvatarFailed] = useRecyclingState(false, [post.id]);
 
     const apiBase = getApiBaseUrl();
     const author = post.user;
     const contextCommunity = post.community;
     const displayName = author?.displayName || author?.username || "unknown";
     const username = author?.username ?? "unknown";
-    const authorSeed = author?.username || author?.id || null;
-    const avatarUri = resolveAvatarWithFallback(
-      author?.avatarUrl,
-      apiBase,
-      authorSeed
+    const { original, thumbnail } = feedAvatar(author, apiBase);
+    const [failedAvatar, setFailedAvatar] = useRecyclingState<string | null>(
+      null,
+      [post.id, original]
     );
+    const avatarUri = failedAvatar === thumbnail ? original : thumbnail;
 
     const requireLogin = () => {
       router.push("/(auth)/login");
@@ -334,10 +334,7 @@ export const PostCard = memo(
                   hasThreadParent || Boolean(post.external?.quote)
                 }
               />
-              <View
-                renderToHardwareTextureAndroid={!cacheRow}
-                style={styles.chromeTexture}
-              >
+              <View style={styles.chromeTexture}>
                 <Pressable
                   accessibilityLabel={`Open ${author?.displayName || username}'s profile`}
                   accessibilityRole="link"
@@ -350,13 +347,17 @@ export const PostCard = memo(
                     postId={post.id}
                     cachePolicy="memory-disk"
                     contentFit="cover"
-                    recyclingKey={avatarUri ?? "avatar-placeholder"}
-                    transition={150}
-                    onError={() => setAvatarFailed(true)}
+                    recyclingKey={
+                      failedAvatar === original
+                        ? "avatar-placeholder"
+                        : avatarUri
+                    }
+                    transition={Platform.OS === "android" ? 0 : 150}
+                    onError={() => setFailedAvatar(avatarUri)}
                     source={
-                      avatarUri && !avatarFailed
-                        ? { uri: avatarUri }
-                        : avatarPlaceholder
+                      failedAvatar === original
+                        ? avatarPlaceholder
+                        : { uri: avatarUri }
                     }
                     style={[styles.avatar, { backgroundColor: theme.cardBg }]}
                   />
@@ -364,11 +365,25 @@ export const PostCard = memo(
                     pointerEvents="none"
                     style={[
                       styles.avatarRing,
-                      {
-                        boxShadow: isDark
-                          ? AVATAR_RING_SHADOWS_DARK
-                          : AVATAR_RING_SHADOWS,
-                      },
+                      // Draw the Android lip as a border instead of blurring multiple inset masks.
+                      Platform.OS === "android"
+                        ? {
+                            borderWidth: 1,
+                            borderColor: isDark
+                              ? "rgba(255,255,255,0.12)"
+                              : "rgba(255,255,255,0.5)",
+                            borderTopColor: isDark
+                              ? "rgba(255,255,255,0.22)"
+                              : "rgba(255,255,255,0.7)",
+                            boxShadow: isDark
+                              ? "0 0 0 1px rgba(45,50,60,0.95)"
+                              : "0 0 0 1px rgba(0,0,0,0.14)",
+                          }
+                        : {
+                            boxShadow: isDark
+                              ? AVATAR_RING_SHADOWS_DARK
+                              : AVATAR_RING_SHADOWS,
+                          },
                     ]}
                   />
                 </Pressable>
@@ -376,10 +391,7 @@ export const PostCard = memo(
             </View>
 
             <View style={styles.content}>
-              <View
-                renderToHardwareTextureAndroid={!cacheRow}
-                style={styles.chromeTexture}
-              >
+              <View style={styles.chromeTexture}>
                 <View style={styles.headerRow}>
                   <View style={styles.headerLeft}>
                     <Pressable
@@ -571,10 +583,7 @@ export const PostCard = memo(
                 </>
               )}
 
-              <View
-                renderToHardwareTextureAndroid={!cacheRow}
-                style={styles.chromeTexture}
-              >
+              <View style={styles.chromeTexture}>
                 {post.external ? (
                   <ExternalPostActions
                     post={post.external}
@@ -683,8 +692,7 @@ const styles = StyleSheet.create({
   cardPressed: {
     opacity: 0.94,
   },
-  // Cache only small static chrome, with room for the unchanged shadow bleed.
-  // FlatList bounds their lifetime; images, text bodies and players stay live.
+  // Leave room for shadow bleed without allocating a hardware layer per control.
   chromeTexture: {
     margin: -4,
     padding: 4,

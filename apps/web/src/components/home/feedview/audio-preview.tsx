@@ -214,7 +214,7 @@ export const AudioPreview = memo(
       // oxlint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
       <div
         className={cn(
-          "apple-panel relative w-full overflow-hidden rounded-2xl border border-white/10 p-3 sm:p-4",
+          "surface-3d relative w-full overflow-hidden rounded-2xl p-3 sm:p-4",
           fill && "mx-auto max-w-2xl",
           className
         )}

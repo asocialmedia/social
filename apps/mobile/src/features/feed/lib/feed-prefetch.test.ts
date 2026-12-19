@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import { feedAvatar } from "./feed-avatar";
 import {
   feedPrefetchStart,
   feedPrefetchUrls,
   newPrefetchUrls,
 } from "./feed-prefetch";
 import type { FeedMedia, FeedPost } from "./feed-types";
+import { feedImagePixelWidth } from "./media-url";
 
 function post(id: string, attachments: FeedMedia[]): FeedPost {
   return {
@@ -78,4 +80,55 @@ test("overlapping prefetch windows only request newly encountered media", () => 
   expect(newPrefetchUrls(["a", "b", "c"], ["b", "c", "d"])).toEqual(["d"]);
   expect(newPrefetchUrls(["a", "b"], ["b", "a"])).toEqual([]);
   expect(newPrefetchUrls([], ["a"])).toEqual(["a"]);
+});
+
+test("Bluesky prefetch warms display images and posters without fetching video streams or hidden media", () => {
+  const image = "https://cdn.bsky.app/image";
+  const poster = "https://cdn.bsky.app/poster";
+  expect(
+    feedPrefetchUrls(
+      [
+        post("photo", [{ type: "IMAGE", id: image }]),
+        post("video", [
+          {
+            type: "VIDEO",
+            id: "https://video.test/list.m3u8",
+            thumbnailKey: poster,
+          },
+        ]),
+        post("no-poster", [
+          { type: "VIDEO", id: "https://video.test/other.m3u8" },
+        ]),
+        {
+          ...post("hidden", [{ type: "IMAGE", id: "hidden" }]),
+          explicitContent: true,
+        },
+        {
+          ...post("removed", [{ type: "IMAGE", id: "removed" }]),
+          moderated: true,
+        },
+      ],
+      API
+    )
+  ).toEqual([image, poster]);
+});
+
+test("prefetch and display use the same avatar thumbnail and responsive image", () => {
+  const avatarUrl =
+    "https://cdn.bsky.app/img/avatar/plain/did:plc:test/example";
+  const user = { id: "test", avatarUrl };
+  const original = post("photo", [{ type: "IMAGE", id: "photo" }]);
+  const item = { ...original, user };
+  const width = feedImagePixelWidth({ width: 390, scale: 2 });
+  expect(feedAvatar(user, API)).toEqual({
+    original: avatarUrl,
+    thumbnail: avatarUrl.replace("/avatar/", "/avatar_thumbnail/"),
+  });
+  expect(feedPrefetchUrls([item, item], API, width)).toEqual([
+    feedAvatar(user, API).thumbnail,
+    `${API}/api/media/photo/v/md-webp.webp?d=4&format=avif`,
+  ]);
+  expect(
+    feedAvatar({ id: "asm", avatarUrl: "/avatars/a.png" }, API).thumbnail
+  ).toBe(`${API}/avatars/a.png`);
 });
