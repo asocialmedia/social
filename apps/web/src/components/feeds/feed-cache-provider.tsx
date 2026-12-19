@@ -69,7 +69,8 @@ export function FeedCacheProvider({
       void resetBlockedContent(client);
     };
     const notify = () => {
-      channel?.postMessage("refresh", channel.location.origin);
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel only accepts the message.
+      channel?.postMessage({ type: "refresh" });
       refresh();
     };
     channel?.addEventListener("message", refresh);
