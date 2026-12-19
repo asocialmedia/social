@@ -128,7 +128,7 @@ export const BlueskyPostCard = memo(
                     {
                       action: { type: "block" as const },
                       icon: Ban,
-                      label: "Block author on Asocialmedia",
+                      label: "Block author",
                       destructive: true,
                     },
                   ]

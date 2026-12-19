@@ -64,7 +64,7 @@ export function buildMoreEntries(options: {
           action: { type: "report" },
           label: "Report to Asocialmedia",
         },
-        { action: { type: "block" }, label: "Block author on Asocialmedia" }
+        { action: { type: "block" }, label: "Block author" }
       );
     } else {
       entries.push(

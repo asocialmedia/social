@@ -105,7 +105,7 @@ async function tap(node: ReturnType<typeof find>) {
 await tap(search);
 const searchScreen = await snapshot("search");
 const searchInput = searchScreen.find(
-  (node) => node.label === "Search people, posts, and communities"
+  (node) => node.label === "Search" && node.text.startsWith("Search")
 );
 const closeSearch = searchScreen.find((node) => node.label === "Close search");
 if (!searchInput || !closeSearch) {

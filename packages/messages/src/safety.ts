@@ -458,6 +458,7 @@ export function safetyTargetName(target: string) {
   return names[target.split(":")[0]] ?? "Content";
 }
 export interface SafetyScreen {
+  empty?: { title: string; description: string };
   identity?: ManagedAccount & { badge: string };
   activity?: { label: string; date: string; reason: string }[];
   maxLength?: number;
@@ -612,6 +613,19 @@ export class SafetyWorkflow {
       });
     }
     controls.push({ label: "Back", press: () => this.history() });
+    let empty: SafetyScreen["empty"];
+    if (!this.busy && !this.error && this.list.blockedUsers?.length === 0) {
+      const network = this.network === "bluesky" ? "Bluesky" : "ASM";
+      empty = this.query
+        ? {
+            title: "No matches",
+            description: "Check the spelling or clear your search.",
+          }
+        : {
+            title: `No blocked ${network} accounts`,
+            description: "Accounts you block on Asocialmedia will appear here.",
+          };
+    }
     return {
       title: "Blocked accounts",
       search: () => this.run(() => this.loadBlocks()),
@@ -619,7 +633,8 @@ export class SafetyWorkflow {
       controls,
       text: this.list.blockedUsers?.length
         ? ["Choose an account to unblock."]
-        : ["No blocked accounts found."],
+        : [],
+      empty,
     };
   }
 
@@ -821,6 +836,14 @@ export class SafetyWorkflow {
     }
     this.note = "";
     this.move("saved");
+  }
+  snapshot() {
+    return {
+      screen: this.screen(),
+      note: this.note,
+      busy: this.busy,
+      error: this.error,
+    };
   }
   screen(): SafetyScreen {
     const controls: Control[] = [];
@@ -1115,12 +1138,26 @@ export class SafetyWorkflow {
         }
         add("Filters", () => this.move("filters"));
       }
-      if (!this.busy && !this.error && !this.list.rows?.length) {
-        text.push(
-          this.view === "queue"
-            ? "No reports match this view."
-            : "Nothing here yet."
-        );
+      let empty: SafetyScreen["empty"];
+      if (!this.busy && !this.error && this.list.rows?.length === 0) {
+        if (this.view === "queue") {
+          empty = {
+            title: "No matching reports",
+            description: "Try another queue or change the filters.",
+          };
+        } else if (this.view === "account") {
+          empty = {
+            title: "No account actions",
+            description:
+              "If we take action on your account or content, you can review it and appeal here.",
+          };
+        } else {
+          empty = {
+            title: "No reports yet",
+            description:
+              "When you report a post, message or account, you can track its progress here.",
+          };
+        }
       }
       for (const row of this.list.rows ?? []) {
         controls.push({
@@ -1140,6 +1177,7 @@ export class SafetyWorkflow {
         navigation,
         queues,
         filter: this.filter,
+        empty,
         historyView: this.view,
         title:
           this.view === "queue"

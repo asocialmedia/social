@@ -2,6 +2,7 @@ import { safetyTargetName, SafetyWorkflow, safetyRequest } from "@asm/messages";
 import type { SafetyTarget } from "@asm/messages";
 import {
   Ban,
+  Inbox,
   Scale,
   UserRoundCheck,
   UserRoundMinus,
@@ -10,7 +11,7 @@ import {
   X,
   ChevronRight,
 } from "lucide-react-native";
-import { useState, useEffect, useReducer } from "react";
+import { useReducer, useState, useEffect } from "react";
 import {
   Modal,
   View,
@@ -20,10 +21,18 @@ import {
   KeyboardAvoidingView,
 } from "react-native";
 
-import { UserAvatar } from "@/components/avatar/user-avatar";
+import {
+  UserAvatar,
+  useViewerAvatarUrl,
+} from "@/components/avatar/user-avatar";
 import { DropdownIndicator } from "@/components/surface/dropdown-indicator";
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { iconButton, panel3d } from "@/components/surface/recipes";
+import {
+  iconButton,
+  panel3d,
+  ORANGE_GRADIENT,
+  orangeSurfaceShadows,
+} from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { clearExploreCache } from "@/features/explore/lib/explore-cache-native";
@@ -59,14 +68,16 @@ export function SafetyDialog({
   onBlocked?: () => void;
 }) {
   const { user } = useSessionContext();
+  const avatar = useViewerAvatarUrl();
   const [showChanges, setShowChanges] = useState(false);
   const { theme, isDark } = useAppTheme();
-  const [, refresh] = useReducer((value: number) => value + 1, 0);
+  const [snapshot, setSnapshot] =
+    useState<ReturnType<SafetyWorkflow["snapshot"]>>();
   const [flow] = useReducer(
     (current: SafetyWorkflow) => current,
     undefined,
-    () =>
-      new SafetyWorkflow(
+    () => {
+      const workflow: SafetyWorkflow = new SafetyWorkflow(
         async (path, body, method) =>
           safetyRequest(
             getApiBaseUrl(),
@@ -75,7 +86,7 @@ export function SafetyDialog({
             body,
             method
           ),
-        refresh,
+        () => setSnapshot(workflow.snapshot()),
         close,
         (id, active) => {
           if (active) {
@@ -89,7 +100,9 @@ export function SafetyDialog({
           feedCache.setAuthorBlocked(id, active);
           clearExploreCache();
         }
-      )
+      );
+      return workflow;
+    }
   );
   useEffect(() => {
     if (target) {
@@ -100,15 +113,15 @@ export function SafetyDialog({
       void flow.history();
     }
   }, [flow, target, block, showBlocks]);
-  const screen = flow.screen();
+  const { screen, busy, note, error } = snapshot ?? flow.snapshot();
   const { identity, activity } = screen;
   const managementActions = screen.controls.filter((c) => c.managementAction);
   if (screen.confirmation) {
     return (
       <BlockDialog
         model={screen.confirmation}
-        busy={flow.busy}
-        error={flow.error}
+        busy={busy}
+        error={error}
         cancel={screen.controls[1]?.press ?? close}
         confirm={screen.controls[0]?.press ?? close}
       />
@@ -122,13 +135,19 @@ export function SafetyDialog({
   const next = screen.controls.find((c) => c.primary);
   const Icon = step ? Flag : ShieldCheck;
   const headerColor = { color: theme.dividerText };
+  const listIcon = screen.historyView ? Inbox : Ban;
+  const EmptyIcon = screen.historyView === "account" ? ShieldCheck : listIcon;
+  const showViewer =
+    !target && (screen.historyView || screen.title === "Blocked accounts");
+  const subtitle =
+    showViewer && user?.username ? `@${user.username}` : "Trust & Safety";
   const navigation = [screen.navigation, screen.queues];
   return (
     <Modal
       visible
       transparent
       onRequestClose={() => {
-        if (!flow.busy) {
+        if (!busy) {
           flow.back();
         }
       }}
@@ -154,18 +173,26 @@ export function SafetyDialog({
           }}
         >
           <View className="flex-row items-center gap-3">
-            <View
-              style={{
-                backgroundColor: theme.cardBg,
-                boxShadow: panel.shadows,
-                borderColor: panel.border,
-                borderWidth: 1,
-                borderRadius: 14,
-                padding: 10,
-              }}
-            >
-              <Icon size={20} color="#ee690d" />
-            </View>
+            {showViewer || (target?.account && step) ? (
+              <UserAvatar
+                size={44}
+                url={showViewer ? avatar : target?.account?.avatarUrl}
+                seed={showViewer ? user?.id : target?.authorId}
+              />
+            ) : (
+              <View
+                style={{
+                  backgroundColor: theme.cardBg,
+                  boxShadow: panel.shadows,
+                  borderColor: panel.border,
+                  borderWidth: 1,
+                  borderRadius: 14,
+                  padding: 10,
+                }}
+              >
+                <Icon size={20} color="#ee690d" />
+              </View>
+            )}
             <View className="flex-1">
               <Text
                 accessibilityRole="header"
@@ -176,17 +203,20 @@ export function SafetyDialog({
                 {screen.title}
               </Text>
               <Text numberOfLines={1} style={headerColor} className="text-xs">
-                {step
-                  ? `Step ${step} of 3 · ${screen.preview}`
-                  : "Trust & Safety"}
+                {step ? `Step ${step} of 3 · ${screen.preview}` : subtitle}
               </Text>
             </View>
             <Pressable
               accessibilityLabel="Close"
               accessibilityRole="button"
-              disabled={flow.busy}
+              disabled={busy}
               onPress={close}
               className="size-11 items-center justify-center"
+              style={{
+                borderRadius: 22,
+                backgroundColor: actionIcon.background,
+                boxShadow: actionIcon.shadows,
+              }}
             >
               <X size={19} color={theme.inputText} />
             </Pressable>
@@ -213,41 +243,64 @@ export function SafetyDialog({
           >
             {navigation.map((items, index) =>
               items?.length ? (
-                <ScrollView
-                  key={index}
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8, padding: 3 }}
-                >
-                  {items.map((c) => (
-                    <Pressable
-                      key={c.label}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: c.primary }}
-                      disabled={flow.busy}
-                      onPress={() => c.press()}
-                      style={{
-                        minHeight: 44,
-                        justifyContent: "center",
-                        paddingHorizontal: 13,
-                        borderRadius: 14,
-                        borderColor: c.primary ? "#ee690d" : theme.cardBorder,
-                        borderWidth: 1,
-                        backgroundColor: theme.cardBg,
-                        boxShadow: panel.shadows,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          color: c.primary ? "#ef761b" : theme.inputText,
-                          fontFamily: "SofiaProMed",
+                <View key={index} className="flex-row flex-wrap gap-2 p-1">
+                  {items.map((c) => {
+                    const short: Record<string, string> = {
+                      "Blocked accounts": "Blocked",
+                      "My reports": "Reports",
+                      "Account status": "Status",
+                      "Review queue": "Queue",
+                      Administration: "Admin",
+                    };
+                    return (
+                      <Pressable
+                        key={c.label}
+                        accessibilityLabel={c.label}
+                        accessibilityRole="button"
+                        accessibilityState={{
+                          selected: Boolean(c.primary),
+                          disabled: busy,
                         }}
+                        disabled={busy}
+                        onPress={() => c.press()}
+                        style={({ pressed }) => ({
+                          flexGrow: 1,
+                          flexBasis: index === 0 ? "28%" : "44%",
+                          opacity: pressed ? 0.75 : 1,
+                        })}
                       >
-                        {c.label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
+                        <Gradient3D
+                          colors={
+                            c.primary ? ORANGE_GRADIENT : actionSurface.colors
+                          }
+                          shadows={
+                            c.primary
+                              ? orangeSurfaceShadows(isDark)
+                              : actionSurface.shadows
+                          }
+                          radius={14}
+                          style={{
+                            minHeight: 44,
+                            justifyContent: "center",
+                            alignItems: "center",
+                            paddingHorizontal: 6,
+                            paddingVertical: 6,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: c.primary ? "#fff" : theme.inputText,
+                              fontFamily: "SofiaProMed",
+                              textAlign: "center",
+                            }}
+                          >
+                            {short[c.label] ?? c.label}
+                          </Text>
+                        </Gradient3D>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               ) : null
             )}
             {identity ? (
@@ -282,11 +335,11 @@ export function SafetyDialog({
                       accessibilityRole="button"
                       accessibilityLabel={control.label}
                       accessibilityHint={control.hint}
-                      accessibilityState={{ disabled: flow.busy }}
-                      disabled={flow.busy}
+                      accessibilityState={{ disabled: busy }}
+                      disabled={busy}
                       onPress={() => control.press()}
                       style={({ pressed }) => ({
-                        opacity: flow.busy ? 0.6 : 1,
+                        opacity: busy ? 0.6 : 1,
                         transform: [{ translateY: pressed ? 1 : 0 }],
                       })}
                     >
@@ -408,6 +461,35 @@ export function SafetyDialog({
                 What’s wrong?
               </Text>
             ) : null}
+            {screen.empty ? (
+              <View
+                accessibilityLiveRegion="polite"
+                className="items-center gap-2 px-4 py-7"
+              >
+                <View
+                  style={{
+                    backgroundColor: actionIcon.background,
+                    boxShadow: actionIcon.shadows,
+                    borderRadius: 18,
+                  }}
+                  className="mb-2 size-14 items-center justify-center"
+                >
+                  <EmptyIcon size={26} color={BRAND_COLORS.accentDark} />
+                </View>
+                <Text
+                  style={color}
+                  className="text-center text-lg font-semibold"
+                >
+                  {screen.empty.title}
+                </Text>
+                <Text
+                  style={headerColor}
+                  className="max-w-xs text-center text-sm leading-5"
+                >
+                  {screen.empty.description}
+                </Text>
+              </View>
+            ) : null}
             {screen.text.map((line, index) => (
               <Text style={index === 0 ? color : headerColor} key={index}>
                 {line}
@@ -420,7 +502,7 @@ export function SafetyDialog({
                     key={choice}
                     checked={screen.selected === choice}
                     label={choice}
-                    disabled={flow.busy}
+                    disabled={busy}
                     onPress={() => screen.select?.(choice)}
                   />
                 ))}
@@ -431,12 +513,12 @@ export function SafetyDialog({
                 <SettingsInput
                   label={screen.input}
                   maxLength={80}
-                  value={flow.note}
+                  value={note}
                   onChangeText={(text) => flow.setNote(text)}
                 />
                 <SettingsButton
                   tone="gray"
-                  disabled={flow.busy}
+                  disabled={busy}
                   label="Search"
                   onPress={() => screen.search?.()}
                 />
@@ -444,22 +526,21 @@ export function SafetyDialog({
             ) : null}
             {screen.input && !screen.search ? (
               <SettingsInput
-                label={`${screen.input} · ${flow.note.length}/${screen.maxLength ?? 1000}`}
+                label={`${screen.input} · ${note.length}/${screen.maxLength ?? 1000}`}
                 multiline
                 maxLength={screen.maxLength ?? 1000}
-                value={flow.note}
+                value={note}
                 onChangeText={(value) => {
                   flow.setNote(value);
-                  refresh();
                 }}
               />
             ) : null}
-            {flow.error ? (
+            {error ? (
               <Text style={color} accessibilityRole="alert">
-                {flow.error}
+                {error}
               </Text>
             ) : null}
-            {flow.busy ? (
+            {busy ? (
               <Text style={color} accessibilityLiveRegion="polite">
                 Working…
               </Text>
@@ -478,7 +559,7 @@ export function SafetyDialog({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={control.label}
-                      disabled={flow.busy}
+                      disabled={busy}
                       key={row.id}
                       onPress={() => control.press()}
                     >
@@ -545,7 +626,7 @@ export function SafetyDialog({
                       <SettingsButton
                         label={control.managed ? "Manage" : "Unblock"}
                         tone="gray"
-                        disabled={flow.busy}
+                        disabled={busy}
                         onPress={() => control.press()}
                       />
                     </SettingsCard>
@@ -561,7 +642,7 @@ export function SafetyDialog({
                   <SettingsButton
                     key={control.label}
                     tone={tone}
-                    disabled={flow.busy}
+                    disabled={busy}
                     label={control.label}
                     onPress={() => control.press()}
                   />
@@ -573,13 +654,13 @@ export function SafetyDialog({
               <SettingsButton
                 label={step === 1 ? "Cancel" : "Back"}
                 tone="gray"
-                disabled={flow.busy}
+                disabled={busy}
                 onPress={() => flow.back()}
               />
               <SettingsButton
                 label={next?.label ?? (step === 1 ? "Continue" : "Review")}
-                disabled={flow.busy || !next}
-                loading={flow.busy}
+                disabled={busy || !next}
+                loading={busy}
                 onPress={() => next?.press()}
               />
             </View>
