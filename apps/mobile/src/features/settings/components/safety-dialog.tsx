@@ -1,6 +1,15 @@
 import { safetyTargetName, SafetyWorkflow, safetyRequest } from "@asm/messages";
 import type { SafetyTarget } from "@asm/messages";
-import { Flag, ShieldCheck, X, ChevronRight } from "lucide-react-native";
+import {
+  Ban,
+  Scale,
+  UserRoundCheck,
+  UserRoundMinus,
+  Flag,
+  ShieldCheck,
+  X,
+  ChevronRight,
+} from "lucide-react-native";
 import { useState, useEffect, useReducer } from "react";
 import {
   Modal,
@@ -24,15 +33,25 @@ import { BlockDialog } from "./block-dialog";
 import { SettingsChoice } from "./settings-choice";
 import { SettingsButton, SettingsCard, SettingsInput } from "./settings-ui";
 
+const managementIcons: Record<string, typeof ShieldCheck> = {
+  safety_moderator: ShieldCheck,
+  safety_reviewer: Scale,
+  user: UserRoundMinus,
+  suspend: Ban,
+  reinstate: UserRoundCheck,
+};
 export function SafetyDialog({
   target,
   block,
   close,
+  onBlocked,
 }: {
   target?: SafetyTarget;
   block?: boolean;
   close: () => void;
+  onBlocked?: () => void;
 }) {
+  const [showChanges, setShowChanges] = useState(false);
   const { theme, isDark } = useAppTheme();
   const [, refresh] = useReducer((value: number) => value + 1, 0);
   const [flow] = useReducer(
@@ -51,6 +70,7 @@ export function SafetyDialog({
         refresh,
         close,
         (id, active) => {
+          if (active) {onBlocked?.();}
           feedCache.setAuthorBlocked(id, active);
           clearExploreCache();
         }
@@ -64,6 +84,8 @@ export function SafetyDialog({
     }
   }, [flow, target, block]);
   const screen = flow.screen();
+  const { identity, activity } = screen;
+  const managementActions = screen.controls.filter((c) => c.managementAction);
   if (screen.confirmation) {
     return (
       <BlockDialog
@@ -209,6 +231,108 @@ export function SafetyDialog({
                 </ScrollView>
               ) : null
             )}
+            {identity ? (
+              <SettingsCard>
+                <View className="flex-row items-center gap-3">
+                  <UserAvatar
+                    size={46}
+                    radius={15}
+                    url={identity.avatarUrl ?? null}
+                    seed={identity.username}
+                  />
+                  <View className="min-w-0 flex-1">
+                    <Text style={color} className="font-semibold">
+                      {identity.displayName}
+                    </Text>
+                    <Text style={headerColor}>
+                      @{identity.username} · {identity.badge}
+                    </Text>
+                  </View>
+                </View>
+              </SettingsCard>
+            ) : null}
+            {managementActions.length ? (
+              <SettingsCard>
+                {managementActions.map((control) => {
+                  const Glyph =
+                    managementIcons[control.managementAction ?? ""] ??
+                    ShieldCheck;
+                  return (
+                    <Pressable
+                      key={control.label}
+                      accessibilityRole="button"
+                      disabled={flow.busy}
+                      onPress={() => control.press()}
+                      style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+                      className="min-h-14 flex-row items-center gap-3 py-2"
+                    >
+                      <View
+                        style={{
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: panel.border,
+                          backgroundColor: theme.cardBg,
+                          boxShadow: panel.shadows,
+                          padding: 9,
+                        }}
+                      >
+                        <Glyph
+                          color={
+                            control.destructive
+                              ? theme.errorBannerText
+                              : theme.inputText
+                          }
+                          size={18}
+                        />
+                      </View>
+                      <View className="min-w-0 flex-1">
+                        <Text style={color} className="font-semibold">
+                          {control.label}
+                        </Text>
+                        <Text style={headerColor} className="text-xs">
+                          {control.hint}
+                        </Text>
+                      </View>
+                      <ChevronRight size={16} color={theme.dividerText} />
+                    </Pressable>
+                  );
+                })}
+              </SettingsCard>
+            ) : null}
+            {activity?.length ? (
+              <SettingsCard>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showChanges }}
+                  onPress={() => setShowChanges((value) => !value)}
+                  className="min-h-11 flex-row items-center justify-between"
+                >
+                  <Text style={color} className="font-semibold">
+                    Recent changes ({activity.length})
+                  </Text>
+                  <ChevronRight
+                    size={16}
+                    color={theme.dividerText}
+                    style={{
+                      transform: [{ rotate: showChanges ? "90deg" : "0deg" }],
+                    }}
+                  />
+                </Pressable>
+                {showChanges
+                  ? activity.map((event, index) => (
+                      <View key={index} className="gap-1 py-2">
+                        <Text style={color} className="font-semibold">
+                          {event.label}
+                        </Text>
+                        <Text style={headerColor} className="text-xs">
+                          {new Date(event.date).toLocaleString()}
+                        </Text>
+                        <Text style={color}>{event.reason}</Text>
+                      </View>
+                    ))
+                  : null}
+              </SettingsCard>
+            ) : null}
             {screen.review ? (
               <SettingsCard>
                 <Text style={headerColor}>Reason</Text>
@@ -297,7 +421,11 @@ export function SafetyDialog({
               </Text>
             ) : null}
             {screen.controls
-              .filter((c) => !(step && (c.primary || c.label === "Back")))
+              .filter(
+                (c) =>
+                  !c.managementAction &&
+                  !(step && (c.primary || c.label === "Back"))
+              )
               .map((control) => {
                 const { row } = control;
                 const account = control.account ?? control.managed;

@@ -19,6 +19,8 @@ import { Input } from "@asm/ui/shadui/input";
 import { RadioGroup, RadioGroupItem } from "@asm/ui/shadui/radio-group";
 import { Textarea } from "@asm/ui/shadui/textarea";
 import {
+  UserRoundCheck,
+  Scale,
   ShieldCheck,
   Flag,
   SlidersHorizontal,
@@ -37,14 +39,23 @@ import {
 } from "lucide-react";
 import { useState, useReducer, useEffect } from "react";
 
+const managementIcons: Record<string, typeof ShieldCheck> = {
+  safety_moderator: ShieldCheck,
+  safety_reviewer: Scale,
+  user: UserRoundMinus,
+  suspend: Ban,
+  reinstate: UserRoundCheck,
+};
 export function SafetyDialog({
   target,
   block,
   close,
+  onBlocked,
 }: {
   target?: SafetyTarget;
   block?: boolean;
   close: () => void;
+  onBlocked?: () => void;
 }) {
   const [, refresh] = useReducer((value: number) => value + 1, 0);
   const [flow] = useReducer(
@@ -55,7 +66,8 @@ export function SafetyDialog({
         (path, body, method) => safetyRequest("", {}, path, body, method),
         refresh,
         close,
-        () => {
+        (_, active) => {
+          if (active) {onBlocked?.();}
           window.dispatchEvent(new Event("asm:blocks-changed"));
         }
       )
@@ -68,6 +80,8 @@ export function SafetyDialog({
     }
   }, [flow, target, block]);
   const screen = flow.screen();
+  const { identity, activity } = screen;
+  const managementActions = screen.controls.filter((c) => c.managementAction);
   const { step, historyView, summary } = screen;
   const queue = historyView === "queue";
   let width = step === 1 ? "max-w-[610px]" : "max-w-[500px]";
@@ -219,6 +233,93 @@ export function SafetyDialog({
                     Filters
                   </Button>
                 </div>
+              ) : null}
+              {identity ? (
+                <div className="surface-3d flex flex-wrap items-center gap-3 rounded-[18px]! p-3">
+                  <div className="panel-3d rounded-2xl! p-1">
+                    <Avatar className="size-11 rounded-xl">
+                      {identity.avatarUrl ? (
+                        <AvatarImage src={identity.avatarUrl} alt="" />
+                      ) : null}
+                      <AvatarFallback className="rounded-xl bg-linear-to-b from-indigo-400 to-indigo-600 font-semibold text-white">
+                        {identity.displayName.slice(0, 1).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                  </div>
+                  <div className="min-w-0 flex-1 basis-24">
+                    <h3 className="text-base font-semibold wrap-anywhere">
+                      {identity.displayName}
+                    </h3>
+                    <p className="text-muted-foreground text-sm wrap-anywhere">
+                      @{identity.username}
+                    </p>
+                  </div>
+                  <span className="chip-3d rounded-full px-3 py-1 text-xs font-medium">
+                    {identity.badge}
+                  </span>
+                </div>
+              ) : null}
+              {managementActions.length ? (
+                <div className="surface-3d divide-border shrink-0 divide-y rounded-[18px]! p-1.5">
+                  {managementActions.map((control) => {
+                    const Glyph =
+                      managementIcons[control.managementAction ?? ""] ??
+                      ShieldCheck;
+                    return (
+                      <button
+                        type="button"
+                        key={control.label}
+                        disabled={flow.busy}
+                        onClick={() => control.press()}
+                        className="hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-3 rounded-xl p-2.5 text-left focus-visible:ring-2"
+                      >
+                        <span
+                          className={`grid size-9 shrink-0 place-items-center rounded-xl! ${control.destructive ? "btn-3d-danger" : "btn-3d-gray"}`}
+                        >
+                          <Glyph size={17} aria-hidden />
+                        </span>
+                        <span className="grid min-w-0 flex-1 gap-0.5">
+                          <span className="text-sm font-semibold">
+                            {control.label}
+                          </span>
+                          <span className="text-muted-foreground text-xs">
+                            {control.hint}
+                          </span>
+                        </span>
+                        <ChevronRight
+                          size={15}
+                          className="text-muted-foreground"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {activity?.length ? (
+                <details className="surface-3d rounded-2xl! px-4 py-3">
+                  <summary className="cursor-pointer text-sm font-semibold">
+                    Recent changes ({activity.length})
+                  </summary>
+                  {activity.map((event, index) => (
+                    <div
+                      key={index}
+                      className="border-border mt-3 border-t pt-3 text-sm"
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <strong>{event.label}</strong>
+                        <time
+                          className="text-muted-foreground text-xs"
+                          dateTime={event.date}
+                        >
+                          {new Date(event.date).toLocaleString()}
+                        </time>
+                      </div>
+                      <p className="mt-1 wrap-anywhere whitespace-pre-wrap">
+                        {event.reason}
+                      </p>
+                    </div>
+                  ))}
+                </details>
               ) : null}
               {screen.review ? (
                 <div className="surface-3d grid gap-1 rounded-2xl! p-4 text-sm">
@@ -399,6 +500,7 @@ export function SafetyDialog({
                 {screen.controls
                   .filter(
                     (c) =>
+                      !c.managementAction &&
                       !c.row &&
                       c !== filters &&
                       !(step && (c.primary || c.label === "Back"))
@@ -454,7 +556,7 @@ export function SafetyDialog({
                       <Button
                         key={control.label}
                         variant={buttonTone(control)}
-                        className={`h-auto min-h-11 px-2 text-sm! wrap-anywhere whitespace-normal ${screen.historyView && (control.label.startsWith("Filter") || control.label === "Next page") ? "col-span-full" : ""}`}
+                        className={`${control.destructive ? "btn-3d-danger rounded-full!" : ""} h-auto min-h-11 px-2 text-sm! wrap-anywhere whitespace-normal ${screen.historyView && (control.label.startsWith("Filter") || control.label === "Next page") ? "col-span-full" : ""}`}
                         disabled={flow.busy}
                         onClick={() => control.press()}
                       >
@@ -503,7 +605,7 @@ export function SafetyCenter() {
 }
 function buttonTone(control: { destructive?: boolean; primary?: boolean }) {
   if (control.destructive) {
-    return "destructive";
+    return "premium-neutral";
   }
   return control.primary ? "premium" : "premium-neutral";
 }

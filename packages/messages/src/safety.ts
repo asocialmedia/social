@@ -422,7 +422,16 @@ interface Result {
   staff?: boolean;
   rows?: SafetyRow[];
 }
+const staffHints: Record<string, string> = {
+  safety_moderator: "Review routine reports and moderate content",
+  safety_reviewer: "Review appeals independently",
+  user: "Return assigned cases to the queue",
+  suspend: "Revoke sessions and prevent sign-in",
+  reinstate: "Allow sign-in without restoring staff access",
+};
 interface Control {
+  managementAction?: string;
+  hint?: string;
   row?: SafetyRow;
   managed?: ManagedAccount;
   account?: BlockedProfile;
@@ -449,6 +458,8 @@ export function safetyTargetName(target: string) {
   return names[target.split(":")[0]] ?? "Content";
 }
 export interface SafetyScreen {
+  identity?: ManagedAccount & { badge: string };
+  activity?: { label: string; date: string; reason: string }[];
   maxLength?: number;
   step?: number;
   preview?: string;
@@ -875,42 +886,38 @@ export class SafetyWorkflow {
     }
     const { managed } = this;
     if (managed && this.stage === "manageAccount") {
-      text.push(
-        `${managed.displayName} · @${managed.username}`,
-        roleName(managed)
-      );
-      if (!managed.banned) {
-        text.push(
-          "Moderators review routine platform reports. Appeals reviewers independently review decisions. Community roles are managed in the community roster."
-        );
-      }
-      for (const change of this.directory.changes ?? []) {
-        text.push(
-          `${new Date(change.createdAt).toLocaleDateString()} · ${managementLabels[change.action]} · ${change.reason}`
-        );
-      }
+      const activity = this.directory.changes?.map((change) => ({
+        label: managementLabels[change.action] ?? change.action,
+        date: change.createdAt,
+        reason: change.reason,
+      }));
       const actions = managed.banned
         ? ["reinstate"]
         : ["safety_moderator", "safety_reviewer", "user", "suspend"];
       for (const action of actions) {
         if (action !== managed.role) {
-          add(
-            managementLabels[action],
-            () => {
+          controls.push({
+            managementAction: action,
+            hint: staffHints[action],
+            label: managementLabels[action],
+            press: () => {
               this.action = action;
               this.note = "";
               this.move("confirmManagement");
             },
-            false,
-            action === "suspend" || action === "user"
-          );
+            destructive: action === "suspend" || action === "user",
+          });
         }
       }
       add("Back", () => this.run(() => this.loadDirectory()));
-      return { ...base, title: "Manage account" };
+      return {
+        ...base,
+        identity: { ...managed, badge: roleName(managed) },
+        activity,
+        title: "Manage account",
+      };
     }
     if (managed && this.stage === "confirmManagement") {
-      text.push(`@${managed.username} · ${roleName(managed)}`);
       const warnings: Record<string, string> = {
         suspend:
           "This revokes all sessions and platform staff access. Sign-in stays disabled until reinstatement. The reason is shown at sign-in. Do not identify the reporter.",
@@ -939,6 +946,7 @@ export class SafetyWorkflow {
       );
       return {
         ...base,
+        identity: { ...managed, badge: roleName(managed) },
         title: managementLabels[this.action],
         input: "Policy or reason (3–500 characters)",
         maxLength: 500,

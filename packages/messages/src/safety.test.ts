@@ -401,6 +401,13 @@ test("admin account actions require a reason, confirmation and a versioned serve
       }
       if (path.includes("management")) {
         return {
+          changes: [
+            {
+              action: "safety_moderator",
+              reason: "Community support",
+              createdAt: "2026-12-19T00:00:00Z",
+            },
+          ],
           accounts: [
             {
               id: "river-id",
@@ -427,6 +434,11 @@ test("admin account actions require a reason, confirmation and a versioned serve
     .screen()
     .controls.find((c) => c.managed)
     ?.press();
+  expect(flow.screen().identity?.username).toBe("river");
+  expect(flow.screen().activity?.[0]?.reason).toBe("Community support");
+  expect(
+    flow.screen().controls.find((c) => c.managementAction === "suspend")?.hint
+  ).toContain("sign-in");
   flow
     .screen()
     .controls.find((c) => c.label === "Suspend platform access")
