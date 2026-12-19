@@ -574,19 +574,41 @@ const URL_PATTERN = /https?:\/\/[^\s<>"'`{}|\\^]+/gu;
 const INLINE_TOKEN_PATTERN = /@[a-zA-Z0-9_-]+|#[a-zA-Z0-9_-]+/g;
 const TRAILING_PUNCTUATION = /[.,;:!?)\]}'"]+$/u;
 
-function splitInlineTokens(text: string, segments: BioSegment[]): void {
+// Bluesky uses domain handles. Keep contact email addresses intact.
+const BLUESKY_TOKEN_PATTERN =
+  /@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+|#[\p{L}\p{N}_-]+/gu;
+function splitInlineTokens(
+  text: string,
+  segments: BioSegment[],
+  bluesky: boolean
+): void {
   let cursor = 0;
-  for (const match of text.matchAll(INLINE_TOKEN_PATTERN)) {
+  for (const match of text.matchAll(
+    bluesky ? BLUESKY_TOKEN_PATTERN : INLINE_TOKEN_PATTERN
+  )) {
     const [token] = match;
     const index = match.index ?? -1;
     if (index < 0 || !token) {
+      continue;
+    }
+    if (
+      bluesky &&
+      token.startsWith("@") &&
+      index > 0 &&
+      /[\p{L}\p{N}._%+-]/u.test(text[index - 1])
+    ) {
       continue;
     }
     if (index > cursor) {
       segments.push({ text: text.slice(cursor, index), type: "text" });
     }
     if (token.startsWith("@")) {
-      segments.push({ type: "mention", username: token.slice(1) });
+      const username = token.slice(1);
+      segments.push(
+        bluesky
+          ? { type: "mention", username, actor: username }
+          : { type: "mention", username }
+      );
     } else {
       segments.push({ tag: token.slice(1), type: "tag" });
     }
@@ -597,7 +619,10 @@ function splitInlineTokens(text: string, segments: BioSegment[]): void {
   }
 }
 
-export function segmentBioContent(content: string): BioSegment[] {
+export function segmentBioContent(
+  content: string,
+  bluesky = false
+): BioSegment[] {
   const segments: BioSegment[] = [];
   let cursor = 0;
   for (const match of content.matchAll(URL_PATTERN)) {
@@ -607,7 +632,7 @@ export function segmentBioContent(content: string): BioSegment[] {
       continue;
     }
     if (index > cursor) {
-      splitInlineTokens(content.slice(cursor, index), segments);
+      splitInlineTokens(content.slice(cursor, index), segments, bluesky);
     }
     const url = raw.replace(TRAILING_PUNCTUATION, "");
     const trailing = raw.slice(url.length);
@@ -620,7 +645,7 @@ export function segmentBioContent(content: string): BioSegment[] {
     cursor = index + raw.length;
   }
   if (cursor < content.length) {
-    splitInlineTokens(content.slice(cursor), segments);
+    splitInlineTokens(content.slice(cursor), segments, bluesky);
   }
   // Fold adjacent text pieces (URL trailing punctuation plus the next gap
   // split separately) so rendering sees one text node per run.

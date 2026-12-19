@@ -536,6 +536,25 @@ describe("PopupCache", () => {
 });
 
 describe("segmentBioContent", () => {
+  test("Bluesky bios preserve domain handles, email and link destinations", () => {
+    expect(
+      segmentBioContent(
+        "By @art.example.org. mail@art.example.org https://example.org/@art.example.org #絵",
+        true
+      )
+    ).toEqual([
+      { type: "text", text: "By " },
+      {
+        type: "mention",
+        username: "art.example.org",
+        actor: "art.example.org",
+      },
+      { type: "text", text: ". mail@art.example.org " },
+      { type: "url", url: "https://example.org/@art.example.org" },
+      { type: "text", text: " " },
+      { type: "tag", tag: "絵" },
+    ]);
+  });
   test("splits urls, mentions and tags", () => {
     expect(
       segmentBioContent("hi @octo, see https://example.com/a. #ship")

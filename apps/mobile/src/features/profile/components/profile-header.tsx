@@ -431,6 +431,7 @@ export function ProfileHeader({
             <BioContent
               apiBase={apiBase}
               bio={profile.bio}
+              blueskyBio={Boolean(external)}
               textSize={{ fontSize: 14, lineHeight: 22 }}
             />
           </View>

@@ -234,7 +234,9 @@ export function BioContent({
   textColor,
   textSize,
   sourceSegments,
+  blueskyBio = false,
 }: {
+  blueskyBio?: boolean;
   sourceSegments?: TextSegment[];
   apiBase: string;
   bio: string;
@@ -267,7 +269,7 @@ export function BioContent({
   const full = useMemo<BioSegment[]>(() => {
     const source = sourceSegments
       ? externalInlineSegments(sourceSegments)
-      : segmentBioContent(bio);
+      : segmentBioContent(bio, blueskyBio);
     return compactBlankLines || clampsAtAll || sourceSegments
       ? source.map((segment) =>
           segment.type === "text"
@@ -278,7 +280,7 @@ export function BioContent({
             : segment
         )
       : source;
-  }, [bio, sourceSegments, compactBlankLines, clampsAtAll]);
+  }, [bio, blueskyBio, sourceSegments, compactBlankLines, clampsAtAll]);
   // Web's line-clamp cuts at whole lines; the native port cuts at whole
   // segments instead, so a collapsed body never slices a pill or a line of
   // text in half the way the old maxHeight clip did. Show more appears only
