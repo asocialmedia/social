@@ -4,7 +4,7 @@ import {
   or,
   prisma,
   rawQuery,
-  messageInteractionAllowed,
+  messageReportAllowed,
   communityContentVisibilityWhere,
   communityVisibilityWhere,
   getCommunityChatMessageRoomAccess,
@@ -280,7 +280,7 @@ async function resolveTarget(
         .first();
       if (
         !message ||
-        !(await messageInteractionAllowed({
+        !(await messageReportAllowed({
           messageId: key,
           userId: viewer,
           conversationId: message.conversationId,
@@ -319,7 +319,7 @@ async function resolveTarget(
         }
         const access = await Promise.all(
           context.map((row) =>
-            messageInteractionAllowed({
+            messageReportAllowed({
               messageId: row.id,
               userId: viewer,
               conversationId: message.conversationId,
@@ -393,7 +393,11 @@ async function resolveTarget(
       return null;
     }
   }
-  if (!subject || subject === viewer || (await areBlocked(viewer, subject))) {
+  if (
+    !subject ||
+    subject === viewer ||
+    (kind !== "message" && (await areBlocked(viewer, subject)))
+  ) {
     return null;
   }
   return { subjectId: subject, target, snapshot };

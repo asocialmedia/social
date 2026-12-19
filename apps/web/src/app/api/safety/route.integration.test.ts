@@ -2,6 +2,7 @@ import { beforeAll, afterAll, expect, mock, test } from "bun:test";
 
 import {
   hasSafetyRestriction,
+  messageInteractionAllowed,
   hiddenExternalTargets,
   recordExpiredRestrictions,
   expireSafetyEvidence,
@@ -249,7 +250,18 @@ test("message evidence needs membership and consent, is sealed and expires indep
     });
     expect(await status(send(include(message.id)))).toBe(404);
     expect(await status(send(include(crypto.randomUUID())))).toBe(404);
-    const result = await send(include(sibling.id));
+    const block = { blockerId: reporter, blockedId: subject };
+    await db.Blocks.create(block);
+    expect(
+      await messageInteractionAllowed({
+        conversationId,
+        userId: reporter,
+        messageId: message.id,
+      })
+    ).toBe(false);
+    const result = await send(include(sibling.id)).finally(() =>
+      db.Blocks.where(block).deleteAndCount()
+    );
     expect(result.status).toBe(201);
     const { id } = await result.json();
     const read = () => send({ readEvidence: id });

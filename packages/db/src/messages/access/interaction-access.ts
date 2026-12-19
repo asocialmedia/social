@@ -16,14 +16,27 @@ const { extracted: extractedSql } = readExtractedSqlBundle(extractedSqlSource, {
   extracted: ["statement1", "statement2", "statement3", "statement4"],
 } as const);
 
-// Reactions and private media must obey the same reader boundaries as the transcript.
-export async function messageInteractionAllowed(
-  input: {
-    conversationId: string;
-    userId: string;
-    messageId: string;
-    sessionId?: string;
-  },
+interface MessageReference {
+  conversationId: string;
+  userId: string;
+  messageId: string;
+}
+
+// A report never delivers an interaction to the sender. It still requires readable history.
+export function messageReportAllowed(input: MessageReference) {
+  return checkMessageAccess(input, "report");
+}
+
+export function messageInteractionAllowed(
+  input: MessageReference & { sessionId?: string },
+  tx?: PrismaTransaction
+) {
+  return checkMessageAccess(input, "interaction", tx);
+}
+
+async function checkMessageAccess(
+  input: MessageReference & { sessionId?: string },
+  purpose: "interaction" | "report",
   tx?: PrismaTransaction
 ): Promise<boolean> {
   const { conversationId, userId, messageId, sessionId } = input;
@@ -32,7 +45,7 @@ export async function messageInteractionAllowed(
     createdAt: Date;
   }>(
     extractedSql.statement1,
-    [conversationId, userId],
+    [conversationId, userId, purpose === "report"],
     { createdAt: "pg/timestamp-temporal@1", type: "pg/text@1" },
     tx
   );

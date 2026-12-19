@@ -2,7 +2,7 @@
 SELECT c.type::text AS type,v."createdAt" FROM public.message_conversations c
       JOIN public.message_conversation_members v ON v."conversationId"=c.id AND v."userId"=$2
       WHERE c.id=$1 AND v."leftAt" IS NULL
-      AND (c.type='DEN' OR NOT EXISTS (
+      AND ($3::boolean OR c.type='DEN' OR NOT EXISTS (
         SELECT 1 FROM public.message_conversation_members peer JOIN public.blocks b
           ON (b."blockerId"=$2 AND b."blockedId"=peer."userId")
             OR (b."blockedId"=$2 AND b."blockerId"=peer."userId")
