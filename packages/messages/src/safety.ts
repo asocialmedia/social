@@ -539,21 +539,25 @@ export class SafetyWorkflow {
         new Date(row.createdAt).toLocaleString(),
         `Reference ${row.id}`
       );
-      if (row.decidedAt)
-        {text.push(`Decided · ${new Date(row.decidedAt).toLocaleString()}`);}
+      if (row.decidedAt) {
+        text.push(`Decided · ${new Date(row.decidedAt).toLocaleString()}`);
+      }
       if (row.restriction && row.expiresAt) {
         const end = new Date(row.expiresAt);
         let state = end.getTime() > Date.now() ? "Active until" : "Expired";
-        if (row.status === "reversed") {state = "Reversed";}
+        if (row.status === "reversed") {
+          state = "Reversed";
+        }
         text.push(
           actionLabel(row.restriction),
           state === "Reversed" ? state : `${state} · ${end.toLocaleString()}`
         );
       }
-      for (const event of row.history ?? [])
-        {text.push(
+      for (const event of row.history ?? []) {
+        text.push(
           `${new Date(event.createdAt).toLocaleString()} · ${actionLabel(event.action)}`
-        );}
+        );
+      }
       if (row.decision) {
         text.push(`Decision · ${row.decision}`);
       }

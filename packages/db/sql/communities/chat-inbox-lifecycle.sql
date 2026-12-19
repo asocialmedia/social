@@ -17,6 +17,11 @@ SELECT member."communityId",
               WHERE message."roomId" = room.id
                 AND message.sequence > COALESCE(state."readSequence", 0)
                 AND message."senderId" <> $1 AND message."deletedAt" IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.blocks edge
+                  WHERE (edge."blockerId" = $1 AND edge."blockedId" = message."senderId")
+                     OR (edge."blockedId" = $1 AND edge."blockerId" = message."senderId")
+                )
             )
         ) AS "hasUnread"
        FROM public.community_members member

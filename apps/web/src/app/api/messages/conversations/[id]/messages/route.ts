@@ -690,11 +690,12 @@ export async function POST(
   // block could silence a whole room depending on row order. The den does not get
   // that block enforced by anyone, including its own members - the answer here is
   // no because the rule does not apply, not because nobody was found.
-  if (await hasSafetyRestriction(user.id, ["restrictMessaging"]))
-    {return Response.json(
+  if (await hasSafetyRestriction(user.id, ["restrictMessaging"])) {
+    return Response.json(
       { error: "Messaging is temporarily restricted. See Account status." },
       { status: 403 }
-    );}
+    );
+  }
   const blockedPeer = blockedSendPeer(conversation, user.id);
   if (blockedPeer && (await areBlocked(user.id, blockedPeer))) {
     return Response.json(

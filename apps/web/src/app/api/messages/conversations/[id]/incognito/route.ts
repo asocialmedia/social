@@ -157,11 +157,12 @@ export async function POST(request: Request, context: Context) {
         { status: 404 }
       );
     }
-    if (await hasSafetyRestriction(user.id, ["restrictMessaging"]))
-      {return Response.json(
+    if (await hasSafetyRestriction(user.id, ["restrictMessaging"])) {
+      return Response.json(
         { error: "Messaging is temporarily restricted. See Account status." },
         { status: 403 }
-      );}
+      );
+    }
     await sendIncognitoMessage({
       ciphertext: body.ciphertext,
       conversationId: id,

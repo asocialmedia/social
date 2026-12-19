@@ -213,8 +213,9 @@ export async function submitPost(input: CreatePostInput) {
           ? ["restrictCommunity" as const]
           : []),
       ])
-    )
-      {throw new Error("Posting is temporarily restricted. See Account status.");}
+    ) {
+      throw new Error("Posting is temporarily restricted. See Account status.");
+    }
     if (
       validatedInput.externalParentUri &&
       (validatedInput.parentPostId ||
@@ -1027,8 +1028,9 @@ export async function updatePostMentions(postId: string, mentions: string[]) {
             )
           )
           .all();
-        if (allowed.length !== mentions.length)
-          {throw new Error("One or more mentions are unavailable");}
+        if (allowed.length !== mentions.length) {
+          throw new Error("One or more mentions are unavailable");
+        }
         await runSequentially(mentions, async (userId) => {
           await tx.orm.public.Mentions.create({ postId, userId });
         });

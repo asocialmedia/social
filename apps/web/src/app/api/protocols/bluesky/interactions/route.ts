@@ -378,8 +378,9 @@ export function POST(request: Request) {
     if (
       input.action === "comment" &&
       (await hasSafetyRestriction(session.user.id, ["restrictComments"]))
-    )
-      {throw new ProtocolGatewayError(403, "comments_restricted");}
+    ) {
+      throw new ProtocolGatewayError(403, "comments_restricted");
+    }
     const needsPost =
       input.action === "comment" ||
       ((input.action === "amplify" || input.action === "bookmark") &&

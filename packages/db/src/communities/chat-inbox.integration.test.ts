@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 
-import { getCommunityChatInbox, prisma, toPrismaDateTime } from "@asm/db";
+import {
+  getCommunityChatMessages,
+  getCommunityChatMessage,
+  getCommunityChatInbox,
+  prisma,
+  toPrismaDateTime,
+} from "@asm/db";
 
 const run = randomUUID().slice(0, 8);
 const owner = `inbox-owner-${run}`;
@@ -186,4 +192,26 @@ test("mute suppresses the dot; bans and membership removal suppress the shortcut
     id: membership.id,
   }).deleteAndCount();
   expect(await inboxEntry(community.id)).toBeUndefined();
+});
+
+test("a blocked sender cannot light the unread dot or appear in history and direct links", async () => {
+  const { community, room } = await fixture();
+  const sent = await message(room.id);
+  const pair = { blockerId: viewer, blockedId: owner };
+  await prisma.orm.public.Blocks.create(pair);
+  try {
+    const input = { roomId: room.id, userId: viewer };
+    expect(await hasUnread(community.id)).toBe(false);
+    const page = await getCommunityChatMessages(input);
+    expect(page.messages).toHaveLength(0);
+    await expect(
+      getCommunityChatMessage({ ...input, messageId: sent.id })
+    ).rejects.toThrow("Message not found");
+    await expect(
+      getCommunityChatMessages({ ...input, aroundMessageId: sent.id })
+    ).rejects.toThrow("Message not found");
+  } finally {
+    await prisma.orm.public.Blocks.where(pair).deleteAndCount();
+  }
+  expect(await hasUnread(community.id)).toBe(true);
 });
