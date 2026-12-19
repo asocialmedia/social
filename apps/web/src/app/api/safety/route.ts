@@ -106,6 +106,7 @@ const change = z.strictObject({
     "claim",
     "release",
     "escalate",
+    "escalateAppeal",
     "dismiss",
     ...restrictionActions,
     "warn",
@@ -549,6 +550,7 @@ const statuses = {
   claim: "reviewing",
   release: "pending",
   escalate: "escalated",
+  escalateAppeal: "appealed",
   dismiss: "dismissed",
   warn: "warned",
   sensitive: "labeled",
@@ -598,6 +600,21 @@ function transition(
     if (row.version !== version) {
       return fail(409);
     }
+    const specialist =
+      row.target.startsWith("message:") ||
+      row.category === "Child safety" ||
+      row.detail === "Non-consensual intimate content" ||
+      row.status === "escalated" ||
+      Boolean(
+        await tables.SafetyEvents.select("id")
+          .where((e) =>
+            and(e.caseId.eq(key), e.action.in(["escalate", "escalateAppeal"]))
+          )
+          .first()
+      );
+    if (!personal && specialist && user.role !== "admin") {
+      return fail(403);
+    }
     const context =
       row.status === "appealed"
         ? await tables.SafetyEvents.select("action", "actorId")
@@ -615,6 +632,7 @@ function transition(
         {
           target: row.target,
           status: row.status,
+          canEscalateAppeal: user.role === "safety_reviewer",
           question: question?.action,
           response: context.find((e) => e.action === "provideContext")?.action,
         },
@@ -633,12 +651,7 @@ function transition(
     if (
       user.role === "safety_moderator" &&
       !personal &&
-      (row.status === "appealed" ||
-        row.target.startsWith("message:") ||
-        row.category === "Child safety" ||
-        row.detail === "Non-consensual intimate content" ||
-        row.status === "escalated" ||
-        isRestriction(action))
+      (row.status === "appealed" || isRestriction(action))
     ) {
       return fail(403);
     }
@@ -686,13 +699,7 @@ function transition(
       ) {
         return fail(400);
       }
-      if (
-        candidate.role === "safety_moderator" &&
-        (row.target.startsWith("message:") ||
-          row.category === "Child safety" ||
-          row.detail === "Non-consensual intimate content" ||
-          row.status === "escalated")
-      ) {
+      if (candidate.role === "safety_moderator" && specialist) {
         return fail(403);
       }
       assignee = candidate.id;
@@ -741,7 +748,10 @@ function transition(
         return fail(409);
       }
     }
-    const status = isRestriction(action) ? "restricted" : statuses[action];
+    let status = isRestriction(action) ? "restricted" : statuses[action];
+    if (specialist && (action === "release" || action === "reopen")) {
+      status = "escalated";
+    }
     const count = await tables.SafetyCases.where({
       id: key,
       version,
@@ -836,12 +846,16 @@ function transition(
     ) {
       recordReviewTime("review", fromPrismaDateTime(row.createdAt));
     }
-    if (action === "appeal" || action === "escalate") {
+    if (
+      action === "appeal" ||
+      action === "escalate" ||
+      action === "escalateAppeal"
+    ) {
       await alertReviewer(
         tx,
         notify,
         [row.reporterId, row.subjectId, row.decidedBy, user.id],
-        action === "appeal"
+        action === "appeal" && !specialist
       );
     }
     if (action === "provideContext" && question?.actorId) {
@@ -1002,9 +1016,14 @@ export async function GET(request: Request) {
         ? [and(row.subjectId.eq(user.id), row.decision.isNotNull())]
         : []),
       ...(!queue && view !== "account" ? [row.reporterId.eq(user.id)] : []),
-      ...(queue && user.role === "safety_moderator"
+      ...(queue && user.role !== "admin"
         ? [
-            row.status.neq("appealed"),
+            user.role === "safety_moderator"
+              ? row.status.neq("appealed")
+              : row.status.eq("appealed"),
+            row.events.none((event) =>
+              event.action.in(["escalate", "escalateAppeal"])
+            ),
             row.status.neq("escalated"),
             row.category.neq("Child safety"),
             row.detail.neq("Non-consensual intimate content"),
@@ -1021,9 +1040,6 @@ export async function GET(request: Request) {
               row.target.like("did:%")
             ),
           ]
-        : []),
-      ...(queue && user.role === "safety_reviewer"
-        ? [row.status.eq("appealed")]
         : []),
       ...(bucket === "Unassigned"
         ? [row.assignedTo.isNull(), row.status.in(["pending", "escalated"])]
@@ -1144,7 +1160,7 @@ export async function GET(request: Request) {
           .where((event) =>
             and(
               event.caseId.in(page.map((row) => row.id)),
-              event.action.eq("note")
+              event.action.in(["note", "escalate", "escalateAppeal"])
             )
           )
           .orderBy((event) => event.version.asc())
@@ -1183,6 +1199,7 @@ export async function GET(request: Request) {
             ...related.get(row.target),
             assignedTo: row.assignedTo,
             assignedToMe: row.assignedTo === user.id,
+            canEscalateAppeal: user.role === "safety_reviewer",
             canReassign: user.role === "admin",
             canRestrict: user.role === "admin",
             internalNotes: notes

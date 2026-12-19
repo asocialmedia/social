@@ -680,3 +680,65 @@ test("reversing a sensitive label preserves an independent removal", async () =>
   expect(await label("accept", 3)).toBe(200);
   expect(await state()).toEqual({ explicitContent: false, moderated: true });
 });
+
+async function queueText() {
+  const response = await GET(new Request(`${url}?view=queue`));
+  return response.text();
+}
+
+test("specialist escalation survives claim and release and cannot be reassigned to routine staff", async () => {
+  actor = reporter;
+  const submission = await send({
+    kind: "account",
+    id: subject,
+    category: "Other",
+    detail: "Other concern",
+    explanation: "",
+  });
+  expect(submission.status).toBe(201);
+  const { id } = await submission.json();
+  const act = (action: string, version: number, reason = "specialist") =>
+    status(send({ id, action, version, reason }));
+  actor = moderator;
+  expect(await act("claim", 0)).toBe(200);
+  expect(await act("escalate", 1)).toBe(200);
+  actor = reviewer;
+  expect(await act("claim", 2)).toBe(200);
+  expect(await act("assign", 3, moderator)).toBe(403);
+  expect(await act("release", 3)).toBe(200);
+  const released = await db.SafetyCases.where({ id }).first();
+  expect(released?.status).toBe("escalated");
+  actor = moderator;
+  expect(await queueText()).not.toContain(id);
+  expect(await act("claim", 4)).toBe(403);
+});
+
+test("escalated appeals leave the reviewer queue and preserve private handoff notes", async () => {
+  actor = reporter;
+  const submission = await send({
+    kind: "account",
+    id: subject,
+    category: "Misleading information",
+    detail: "False claims",
+    explanation: "",
+  });
+  expect(submission.status).toBe(201);
+  const { id } = await submission.json();
+  const act = (action: string, version: number, reason = "policy") =>
+    status(send({ id, action, version, reason }));
+  actor = moderator;
+  expect(await act("claim", 0)).toBe(200);
+  expect(await act("warn", 1)).toBe(200);
+  actor = subject;
+  expect(await act("appeal", 2)).toBe(200);
+  actor = second;
+  expect(await queueText()).toContain(id);
+  expect(await act("escalateAppeal", 3, "internal handoff")).toBe(200);
+  expect(await queueText()).not.toContain(id);
+  expect(await act("accept", 4)).toBe(403);
+  actor = subject;
+  expect(await historyText("account")).not.toContain("internal handoff");
+  actor = reviewer;
+  expect(await queueText()).toContain("internal handoff");
+  expect(await act("accept", 4)).toBe(200);
+});

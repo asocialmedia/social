@@ -115,6 +115,9 @@ function actionLabel(action: string) {
   if (action === "restoreLocal") {
     return "Restore on Asocialmedia";
   }
+  if (action === "escalateAppeal") {
+    return "Escalate appeal to an administrator";
+  }
   if (action === "requestContext") {
     return "Request more context";
   }
@@ -155,6 +158,7 @@ export interface SafetyRow {
   decision?: string | null;
   assignedToMe?: boolean;
   canReassign?: boolean;
+  canEscalateAppeal?: boolean;
   canRestrict?: boolean;
   internalNotes?: string[];
   assignedTo?: string | null;
@@ -172,6 +176,7 @@ export function caseActions(
     | "response"
     | "assignedToMe"
     | "canReassign"
+    | "canEscalateAppeal"
     | "canRestrict"
   >,
   view: string
@@ -227,9 +232,12 @@ export function caseActions(
       return ["reopen"];
     }
     case "appealed": {
-      return row.question
-        ? ["accept", "reject"]
-        : ["requestContext", "accept", "reject"];
+      return [
+        ...(row.question ? [] : ["requestContext"]),
+        ...(row.canEscalateAppeal ? ["escalateAppeal"] : []),
+        "accept",
+        "reject",
+      ];
     }
     default: {
       return [];
