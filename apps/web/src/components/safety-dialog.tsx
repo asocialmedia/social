@@ -67,7 +67,9 @@ export function SafetyDialog({
         refresh,
         close,
         (_, active) => {
-          if (active) {onBlocked?.();}
+          if (active) {
+            onBlocked?.();
+          }
           window.dispatchEvent(new Event("asm:blocks-changed"));
         }
       )
@@ -260,7 +262,7 @@ export function SafetyDialog({
                 </div>
               ) : null}
               {managementActions.length ? (
-                <div className="surface-3d divide-border shrink-0 divide-y rounded-[18px]! p-1.5">
+                <div className="grid shrink-0 gap-2.5">
                   {managementActions.map((control) => {
                     const Glyph =
                       managementIcons[control.managementAction ?? ""] ??
@@ -271,24 +273,31 @@ export function SafetyDialog({
                         key={control.label}
                         disabled={flow.busy}
                         onClick={() => control.press()}
-                        className="hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-3 rounded-xl p-2.5 text-left focus-visible:ring-2"
+                        className="chip-3d-raised focus-visible:outline-ring flex min-h-[68px] w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-3 text-left hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 active:brightness-95 disabled:cursor-wait disabled:opacity-60 motion-safe:transition-[filter,translate] motion-safe:active:translate-y-px"
                       >
-                        <span
-                          className={`grid size-9 shrink-0 place-items-center rounded-xl! ${control.destructive ? "btn-3d-danger" : "btn-3d-gray"}`}
-                        >
-                          <Glyph size={17} aria-hidden />
+                        <span className="icon-btn-3d grid size-10 shrink-0 place-items-center rounded-xl!">
+                          <Glyph
+                            size={20}
+                            aria-hidden
+                            className={
+                              control.destructive
+                                ? "text-destructive"
+                                : "text-primary"
+                            }
+                          />
                         </span>
-                        <span className="grid min-w-0 flex-1 gap-0.5">
-                          <span className="text-sm font-semibold">
+                        <span className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
+                          <span className="text-[15px] leading-5 font-semibold">
                             {control.label}
                           </span>
-                          <span className="text-muted-foreground text-xs">
+                          <span className="text-foreground/75 text-[13px] leading-[18px]">
                             {control.hint}
                           </span>
                         </span>
                         <ChevronRight
-                          size={15}
-                          className="text-muted-foreground"
+                          size={17}
+                          aria-hidden
+                          className="text-muted-foreground shrink-0"
                         />
                       </button>
                     );

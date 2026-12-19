@@ -21,13 +21,15 @@ import {
 } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { panel3d } from "@/components/surface/recipes";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import { iconButton, panel3d } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { clearExploreCache } from "@/features/explore/lib/explore-cache-native";
 import { feedCache } from "@/features/feed/state/feed-store";
+import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
-import { useAppTheme } from "@/theme";
+import { BRAND_COLORS, useAppTheme } from "@/theme";
 
 import { BlockDialog } from "./block-dialog";
 import { SettingsChoice } from "./settings-choice";
@@ -70,7 +72,9 @@ export function SafetyDialog({
         refresh,
         close,
         (id, active) => {
-          if (active) {onBlocked?.();}
+          if (active) {
+            onBlocked?.();
+          }
           feedCache.setAuthorBlocked(id, active);
           clearExploreCache();
         }
@@ -99,6 +103,8 @@ export function SafetyDialog({
   }
   const color = { color: theme.inputText };
   const panel = panel3d(isDark);
+  const actionSurface = chipRaised(isDark);
+  const actionIcon = iconButton(isDark);
   const { step, summary } = screen;
   const next = screen.controls.find((c) => c.primary);
   const Icon = step ? Flag : ShieldCheck;
@@ -252,7 +258,7 @@ export function SafetyDialog({
               </SettingsCard>
             ) : null}
             {managementActions.length ? (
-              <SettingsCard>
+              <View className="gap-2.5">
                 {managementActions.map((control) => {
                   const Glyph =
                     managementIcons[control.managementAction ?? ""] ??
@@ -261,43 +267,71 @@ export function SafetyDialog({
                     <Pressable
                       key={control.label}
                       accessibilityRole="button"
+                      accessibilityLabel={control.label}
+                      accessibilityHint={control.hint}
+                      accessibilityState={{ disabled: flow.busy }}
                       disabled={flow.busy}
                       onPress={() => control.press()}
-                      style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
-                      className="min-h-14 flex-row items-center gap-3 py-2"
+                      style={({ pressed }) => ({
+                        opacity: flow.busy ? 0.6 : 1,
+                        transform: [{ translateY: pressed ? 1 : 0 }],
+                      })}
                     >
-                      <View
+                      <Gradient3D
+                        colors={actionSurface.colors}
+                        shadows={actionSurface.shadows}
+                        radius={16}
                         style={{
-                          borderRadius: 12,
+                          borderColor: actionSurface.border,
                           borderWidth: 1,
-                          borderColor: panel.border,
-                          backgroundColor: theme.cardBg,
-                          boxShadow: panel.shadows,
-                          padding: 9,
+                          minHeight: 68,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 12,
+                          paddingHorizontal: 14,
+                          paddingVertical: 12,
                         }}
                       >
-                        <Glyph
-                          color={
-                            control.destructive
-                              ? theme.errorBannerText
-                              : theme.inputText
-                          }
-                          size={18}
-                        />
-                      </View>
-                      <View className="min-w-0 flex-1">
-                        <Text style={color} className="font-semibold">
-                          {control.label}
-                        </Text>
-                        <Text style={headerColor} className="text-xs">
-                          {control.hint}
-                        </Text>
-                      </View>
-                      <ChevronRight size={16} color={theme.dividerText} />
+                        <View
+                          style={{
+                            width: 40,
+                            height: 40,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            borderRadius: 12,
+                            backgroundColor: actionIcon.background,
+                            boxShadow: actionIcon.shadows,
+                          }}
+                        >
+                          <Glyph
+                            size={20}
+                            color={
+                              control.destructive
+                                ? theme.errorBannerText
+                                : BRAND_COLORS.accentDark
+                            }
+                          />
+                        </View>
+                        <View className="min-w-0 flex-1 gap-0.5">
+                          <Text
+                            style={color}
+                            className="text-[15px] leading-5 font-semibold"
+                          >
+                            {control.label}
+                          </Text>
+                          <Text
+                            style={color}
+                            className="text-[13px] leading-[18px] opacity-75"
+                          >
+                            {control.hint}
+                          </Text>
+                        </View>
+                        <ChevronRight size={17} color={theme.dividerText} />
+                      </Gradient3D>
                     </Pressable>
                   );
                 })}
-              </SettingsCard>
+              </View>
             ) : null}
             {activity?.length ? (
               <SettingsCard>
