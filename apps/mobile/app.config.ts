@@ -18,6 +18,24 @@ const [major = 0, minor = 0, patch = 0] = version
 // override for out-of-band builds.
 const derivedVersionCode = major * 10_000 + minor * 100 + patch;
 
+// CI run numbers advance even when parallel branches share a display version.
+// A retry of the same workflow keeps its original code.
+export function androidVersionCode(run?: string, override?: string) {
+  const value =
+    override ??
+    (run === undefined ? derivedVersionCode : 1_000_000 + Number(run));
+  const code = Number(value);
+  if (
+    (run !== undefined && !/^[1-9]\d*$/.test(run)) ||
+    !Number.isSafeInteger(code) ||
+    code < 1 ||
+    code > 2_100_000_000
+  ) {
+    throw new Error("Invalid Android version code");
+  }
+  return code;
+}
+
 // Relative to the Expo project root (apps/mobile); the Google Services plugin
 // resolves it against that root.
 const GOOGLE_SERVICES_FILE = "./google-services.json";
@@ -41,7 +59,10 @@ const appConfig = ({ config }: { config: AppConfig }): AppConfig => ({
   ...config,
   android: {
     ...config.android,
-    versionCode: Number(process.env.ANDROID_VERSION_CODE) || derivedVersionCode,
+    versionCode: androidVersionCode(
+      process.env.ASM_ANDROID_RELEASE_RUN,
+      process.env.ANDROID_VERSION_CODE
+    ),
     ...(hasGoogleServices ? { googleServicesFile: GOOGLE_SERVICES_FILE } : {}),
   },
 });

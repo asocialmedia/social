@@ -51,6 +51,7 @@ test("phone releases build a bundle and emulator APKs require a separate dispatc
     (step) => step.name === "Build signed release APK"
   );
   expect(build?.env?.ASM_ANDROID_ABI).toBe("${{ matrix.abi }}");
+  expect(build?.env?.ASM_ANDROID_RELEASE_RUN).toBe("${{ github.run_number }}");
   expect(build?.env?.ANDROID_KEYSTORE_BASE64).toBe(
     "${{ secrets.ANDROID_KEYSTORE_BASE64 }}"
   );
