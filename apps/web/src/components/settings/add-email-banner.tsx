@@ -7,7 +7,7 @@ import Link from "next/link";
 // Reddit-only accounts have no recovery address, so nudge them to add one via
 // the email field in the account settings card.
 const AddEmailBanner: React.FC = () => (
-  <div className="reels-panel relative flex items-start gap-3 overflow-hidden rounded-2xl p-4">
+  <div className="surface-3d relative flex items-start gap-3 overflow-hidden rounded-2xl p-4">
     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-linear-to-b from-[#ff4500] to-[#ff2200] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,30,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)]">
       <MailWarning className="size-4" />
     </div>

@@ -56,7 +56,7 @@ test.each(["all", "video"] as const)(
     const pages = [
       { cursor: "second", items: [known], partial: false },
       { cursor: "third", items: [], partial: false },
-      { cursor: "fourth", items: [fresh], partial: false },
+      { cursor: "fourth", items: [fresh, fresh], partial: false },
     ];
     const cursors: (string | null)[] = [];
     const result = await readDiscoveryWindow(

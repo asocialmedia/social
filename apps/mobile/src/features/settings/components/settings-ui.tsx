@@ -19,6 +19,7 @@ import {
 } from "react-native";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
   btnGray,
   ORANGE_GRADIENT,
@@ -90,7 +91,10 @@ export function SettingsSectionHeader({
         <Icon color="#ffffff" size={20} />
       </Gradient3D>
       <View style={styles.minWidthZero}>
-        <Text style={[styles.sectionHeaderTitle, { color: text.foreground }]}>
+        <Text
+          accessibilityRole="header"
+          style={[styles.sectionHeaderTitle, { color: text.foreground }]}
+        >
           {title}
         </Text>
         <Text style={[styles.sectionHeaderDesc, { color: text.muted }]}>
@@ -183,7 +187,10 @@ export function SettingsCardHeading({
         <Icon color="#ffffff" size={14} />
       </Gradient3D>
       <View style={styles.minWidthZero}>
-        <Text style={[styles.cardHeadingTitle, { color: text.foreground }]}>
+        <Text
+          accessibilityRole="header"
+          style={[styles.cardHeadingTitle, { color: text.foreground }]}
+        >
           {title}
         </Text>
         <Text style={[styles.cardHeadingDesc, { color: text.muted }]}>
@@ -264,7 +271,14 @@ export function SettingsButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: gated }}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: gated, busy: Boolean(loading) }}
+      hitSlop={{
+        top: compact ? 6 : 4,
+        bottom: compact ? 6 : 4,
+        left: 0,
+        right: 0,
+      }}
       disabled={gated}
       onPress={(event) => {
         haptic();
@@ -368,53 +382,16 @@ export function SettingsIconButton({
   onPress: () => void;
   size?: number;
 }) {
-  const { isDark, theme } = useAppTheme();
-  const bg = isDark ? "#232323" : "#f9f9f9";
-  const shadows = isDark
-    ? "inset 0 1px 2px rgba(0,0,0,0.25), 0 0 0 1px rgba(255,255,255,0.08), 0 1px 1px rgba(255,255,255,0.04)"
-    : "inset 0 1px 1px rgba(255,255,255,0.7), 0 0 0 1px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.06)";
   return (
-    <Pressable
+    <IconButton3D
       accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      hitSlop={6}
-      onPress={() => {
-        haptic();
-        onPress();
-      }}
-    >
-      {({ pressed }) => (
-        <View
-          style={[
-            styles.iconButton,
-            {
-              backgroundColor: bg,
-              boxShadow: shadows,
-              height: size,
-              width: size,
-            },
-            pressed ? styles.buttonPressed : null,
-          ]}
-        >
-          <Icon
-            color={iconButtonColor(danger, isDark, theme.passkeyIcon)}
-            size={iconSize}
-          />
-        </View>
-      )}
-    </Pressable>
+      danger={danger}
+      icon={Icon}
+      iconSize={iconSize}
+      size={size}
+      onPress={onPress}
+    />
   );
-}
-
-function iconButtonColor(
-  danger: boolean,
-  isDark: boolean,
-  muted: string
-): string {
-  if (!danger) {
-    return muted;
-  }
-  return isDark ? "#ff8a80" : "#b91c1c";
 }
 
 // Web's `premium-input`, with an optional leading icon or prefix glyph.
@@ -510,52 +487,64 @@ export function SettingsInput({
 
 // Web's `premium-switch`: the tactile toggle used by push settings.
 export function SettingsSwitch({
+  accessibilityHint,
   accessibilityLabel,
   disabled,
   onValueChange,
   value,
 }: {
+  accessibilityHint?: string;
   accessibilityLabel: string;
   disabled?: boolean;
   onValueChange: (next: boolean) => void;
   value: boolean;
 }) {
-  const { isDark } = useAppTheme();
   return (
     <Pressable
+      accessibilityHint={accessibilityHint}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled: Boolean(disabled) }}
       disabled={disabled}
-      hitSlop={6}
+      hitSlop={{ top: 12, bottom: 12, left: 2, right: 2 }}
       onPress={() => {
         haptic();
         onValueChange(!value);
       }}
     >
+      <SwitchTrack value={value} disabled={disabled} />
+    </Pressable>
+  );
+}
+export function SwitchTrack({
+  value,
+  disabled,
+}: {
+  value: boolean;
+  disabled?: boolean;
+}) {
+  const { isDark } = useAppTheme();
+  return (
+    <View
+      style={[
+        styles.switchTrack,
+        {
+          backgroundColor: switchTrackColor(value, isDark),
+          boxShadow: isDark ? SWITCH_TRACK_SHADOWS : SWITCH_TRACK_SHADOWS_LIGHT,
+        },
+        disabled ? styles.buttonGated : null,
+      ]}
+    >
       <View
         style={[
-          styles.switchTrack,
+          styles.switchThumb,
           {
-            backgroundColor: switchTrackColor(value, isDark),
-            boxShadow: isDark
-              ? SWITCH_TRACK_SHADOWS
-              : SWITCH_TRACK_SHADOWS_LIGHT,
+            backgroundColor: "#ffffff",
+            transform: [{ translateX: value ? 22 : 2 }],
           },
-          disabled ? styles.buttonGated : null,
         ]}
-      >
-        <View
-          style={[
-            styles.switchThumb,
-            {
-              backgroundColor: "#ffffff",
-              transform: [{ translateX: value ? 16 : 2 }],
-            },
-          ]}
-        />
-      </View>
-    </Pressable>
+      />
+    </View>
   );
 }
 
@@ -620,11 +609,7 @@ const styles = StyleSheet.create({
   chipText: { fontFamily: "SofiaProBold", fontSize: 12, fontWeight: "normal" },
   field: { gap: 6 },
   fieldLabel: { fontFamily: "SofiaProMed", fontSize: 13 },
-  iconButton: {
-    alignItems: "center",
-    borderRadius: 9999,
-    justifyContent: "center",
-  },
+
   input: {
     flex: 1,
     fontFamily: "SofiaProReg",
@@ -668,13 +653,13 @@ const styles = StyleSheet.create({
   switchThumb: {
     borderRadius: 9999,
     boxShadow: "0 1px 2px rgba(0,0,0,0.2)",
-    height: 16,
-    width: 16,
+    height: 20,
+    width: 20,
   },
   switchTrack: {
     borderRadius: 9999,
-    height: 20,
+    height: 24,
     justifyContent: "center",
-    width: 36,
+    width: 44,
   },
 });

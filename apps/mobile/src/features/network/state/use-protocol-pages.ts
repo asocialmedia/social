@@ -11,13 +11,14 @@ export function useProtocolPages<T, Cursor>(
   key: string,
   read: (
     cursor: Cursor | null,
-    signal: AbortSignal
+    signal: AbortSignal,
+    previous: readonly ProtocolPage<T, Cursor>[]
   ) => Promise<ProtocolPage<T, Cursor>>,
   enabled = true
 ) {
   const first = useProtocolResource(
     key,
-    (signal) => read(null, signal),
+    (signal) => read(null, signal, []),
     enabled
   );
   const [extra, setExtra] = useState<{
@@ -52,7 +53,7 @@ export function useProtocolPages<T, Cursor>(
     setLoadingMore(true);
     setMoreError(null);
     try {
-      const page = await read(cursor, controller.signal);
+      const page = await read(cursor, controller.signal, pages);
       if (!controller.signal.aborted && active.current === key) {
         setExtra((current) => ({
           first: first.data,

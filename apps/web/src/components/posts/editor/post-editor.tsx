@@ -1355,7 +1355,7 @@ export default function PostEditor({
                 {isDragActive ? (
                   <motion.div
                     animate={{ opacity: 1 }}
-                    className="apple-panel border-primary/30 absolute inset-0 flex items-center justify-center rounded-2xl border-2 border-dashed bg-[hsl(var(--background-alt))]/90 backdrop-blur-sm"
+                    className="panel-3d outline-primary/50 absolute inset-0 flex items-center justify-center rounded-2xl outline-2 -outline-offset-4 backdrop-blur-sm outline-dashed"
                     exit={{ opacity: 0 }}
                     initial={{ opacity: 0 }}
                   >
@@ -1448,7 +1448,7 @@ export default function PostEditor({
                   initial={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.25, ease: "easeInOut" }}
                 >
-                  <div className="reels-panel w-full rounded-2xl p-2.5">
+                  <div className="surface-3d w-full rounded-2xl p-2.5">
                     <KlipyGifPicker
                       disabled={isUploading}
                       onSelect={handleGifSelect}

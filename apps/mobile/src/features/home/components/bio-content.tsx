@@ -15,6 +15,7 @@ import { Hash } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -60,8 +61,19 @@ function ChipShell({ children, tint }: { children: ReactNode; tint?: string }) {
           borderColor: isDark
             ? "rgba(255, 255, 255, 0.12)"
             : "rgba(0, 0, 0, 0.1)",
-          boxShadow: isDark ? META_CHIP_SHADOWS_DARK : META_CHIP_SHADOWS,
         },
+        // A chip can repeat many times per card. Draw the Android highlight
+        // directly on its edge without a separate blurred inset mask.
+        Platform.OS === "android"
+          ? {
+              borderTopColor: isDark
+                ? "rgba(255,255,255,0.22)"
+                : "rgba(255,255,255,0.85)",
+              borderBottomColor: isDark
+                ? "rgba(0,0,0,0.35)"
+                : "rgba(0,0,0,0.16)",
+            }
+          : { boxShadow: isDark ? META_CHIP_SHADOWS_DARK : META_CHIP_SHADOWS },
       ]}
     >
       {children}
@@ -222,7 +234,9 @@ export function BioContent({
   textColor,
   textSize,
   sourceSegments,
+  blueskyBio = false,
 }: {
+  blueskyBio?: boolean;
   sourceSegments?: TextSegment[];
   apiBase: string;
   bio: string;
@@ -255,7 +269,7 @@ export function BioContent({
   const full = useMemo<BioSegment[]>(() => {
     const source = sourceSegments
       ? externalInlineSegments(sourceSegments)
-      : segmentBioContent(bio);
+      : segmentBioContent(bio, blueskyBio);
     return compactBlankLines || clampsAtAll || sourceSegments
       ? source.map((segment) =>
           segment.type === "text"
@@ -266,7 +280,7 @@ export function BioContent({
             : segment
         )
       : source;
-  }, [bio, sourceSegments, compactBlankLines, clampsAtAll]);
+  }, [bio, blueskyBio, sourceSegments, compactBlankLines, clampsAtAll]);
   // Web's line-clamp cuts at whole lines; the native port cuts at whole
   // segments instead, so a collapsed body never slices a pill or a line of
   // text in half the way the old maxHeight clip did. Show more appears only
@@ -386,7 +400,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexDirection: "row",
     gap: 6,
-    height: 26,
+    minHeight: 26,
     maxWidth: "100%",
     paddingHorizontal: 10,
   },

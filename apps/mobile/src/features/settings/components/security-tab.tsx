@@ -1,11 +1,3 @@
-// Native port of web's `settings/tabs/security-settings.tsx` plus its
-// `security-sessions-card`, `message-recovery-card` and `push-settings-card`.
-//
-// The two flows that lock people out are preserved exactly:
-//   - Removing the authenticator is disable-then-re-enable-email, so the email
-//     fallback survives an authenticator loss.
-//   - Revoking the current session signs the app out rather than leaving it
-//     holding a cookie the server no longer accepts.
 import { USERNAME_REGEX } from "@asm/auth/validation";
 import {
   BellRing,
@@ -20,17 +12,19 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { ScrollViewInstance } from "react-native";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
 import { toast } from "@/components/feedback/toast";
+// Native port of web's `settings/tabs/security-settings.tsx` plus its
+// `security-sessions-card`, `message-recovery-card` and `push-settings-card`.
+//
+// The two flows that lock people out are preserved exactly:
+//   - Removing the authenticator is disable-then-re-enable-email, so the email
+//     fallback survives an authenticator loss.
+//   - Revoking the current session signs the app out rather than leaving it
+//     holding a cookie the server no longer accepts.
+import { MotionModal } from "@/components/surface/motion-modal";
 import { requestPasswordReset } from "@/features/auth/lib/auth-api";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
@@ -1554,7 +1548,7 @@ function SecurityDialog({
     return null;
   }
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       onRequestClose={onClose}
       statusBarTranslucent
@@ -1587,7 +1581,7 @@ function SecurityDialog({
           {children}
         </Pressable>
       </Pressable>
-    </Modal>
+    </MotionModal>
   );
 }
 

@@ -14,7 +14,7 @@ const Checkbox = ({
 }) => (
   <Root
     className={cn(
-      "premium-checkbox flex shrink-0 items-center justify-center focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+      "premium-checkbox flex shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50",
       className
     )}
     ref={ref}

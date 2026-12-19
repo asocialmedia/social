@@ -2,7 +2,6 @@ import { X } from "lucide-react-native";
 import type { ReactNode } from "react";
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   View,
 } from "react-native";
 
+import { MotionModal } from "@/components/surface/motion-modal";
 import { useAppTheme } from "@/theme";
 
 import { IconButton3D } from "./icon-button-3d";
@@ -34,7 +34,7 @@ export function DialogPanel({
   const { isDark, theme } = useAppTheme();
   const panel = panel3d(isDark);
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       transparent
       statusBarTranslucent
@@ -106,7 +106,7 @@ export function DialogPanel({
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </Modal>
+    </MotionModal>
   );
 }
 

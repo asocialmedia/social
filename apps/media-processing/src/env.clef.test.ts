@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 test.each(["development", "production"])(
-  "%s defaults to zero remote classification requests",
+  "%s reserves remote classification for ASM even with legacy external opt-in",
   async (mode) => {
     const directory = await mkdtemp(path.join(tmpdir(), "asm-clef-settings-"));
     const moduleUrl = new URL("env.ts", import.meta.url).href;
@@ -14,7 +14,7 @@ test.each(["development", "production"])(
         ["0", false, "1", false],
         ["1", true, undefined, false],
         ["1", true, "0", false],
-        ["1", true, "1", true],
+        ["1", true, "1", false],
       ] as const) {
         const child = Bun.spawn(
           [

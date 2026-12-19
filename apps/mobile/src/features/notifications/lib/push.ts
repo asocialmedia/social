@@ -33,6 +33,7 @@ import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
+import { createPushNavigation } from "./push-navigation";
 import { pathToNativeRoute } from "./push-path";
 import {
   publishPushSetupStatus,
@@ -424,30 +425,13 @@ export function subscribeToPushTaps(
     };
   }
 
-  // A tap arriving before the navigator mounts used to be dropped, so a cold
-  // start from a notification landed on home instead of the target. Queue it
-  // and flush on the next ready tap or poll, up to once per launch.
-  let pendingPath: string | null = null;
-  let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+  const navigation = createPushNavigation(navigate, isReady);
   const handled = new Set<string>();
-  const flushPending = (): void => {
-    if (!active) {
-      return;
-    }
-    if (pendingPath && isReady()) {
-      const next = pendingPath;
-      pendingPath = null;
-      navigate(next);
-    } else if (pendingPath) {
-      pendingTimer = setTimeout(flushPending, 100);
-    }
-  };
   const handle = (response: Notifications.NotificationResponse | null) => {
     const path = response?.notification.request.content.data?.path;
     const route =
       typeof path === "string" ? pathToNativeRoute(path) : "/notifications";
     if (!response) {
-      flushPending();
       return;
     }
     const key = `${response.notification.request.identifier}:${response.actionIdentifier}`;
@@ -459,17 +443,7 @@ export function subscribeToPushTaps(
       const notifications = await notificationPromise;
       await notifications.clearLastNotificationResponseAsync();
     });
-    if (!isReady()) {
-      pendingPath = route;
-      // Retry shortly: the navigator usually mounts within a second of the
-      // tap listener subscribing.
-      if (pendingTimer) {
-        clearTimeout(pendingTimer);
-      }
-      pendingTimer = setTimeout(flushPending, 100);
-      return;
-    }
-    navigate(route);
+    navigation.open(route);
   };
 
   runPushListener(async () => {
@@ -486,15 +460,16 @@ export function subscribeToPushTaps(
     } catch {
       lastResponse = null;
     }
-    handle(lastResponse);
+    // A live tap can arrive while the cold-start response is being read.
+    if (handled.size === 0) {
+      handle(lastResponse);
+    }
   });
 
   return {
     remove: () => {
       active = false;
-      if (pendingTimer) {
-        clearTimeout(pendingTimer);
-      }
+      navigation.cancel();
       removeSubscription?.();
     },
   };

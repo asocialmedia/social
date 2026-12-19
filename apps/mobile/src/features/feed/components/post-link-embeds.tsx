@@ -1,3 +1,4 @@
+import { useMappingHelper, useRecyclingState } from "@shopify/flash-list";
 // Link preview cards below post content, ported from web's posts/embeds
 // suite (PostLinkEmbeds + YouTubeEmbed + EmbedCard). Payloads arrive
 // pre-validated (see lib/link-embeds); thumbnails always go through the
@@ -6,7 +7,6 @@
 // instead of swapping in a youtube-nocookie player.
 import { Image } from "expo-image";
 import { Play } from "lucide-react-native";
-import { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { openExternalUrl } from "@/lib/interaction/open-url";
@@ -57,7 +57,10 @@ function YouTubeFacade({
   embed: LinkEmbed;
 }) {
   const { isDark, theme } = useAppTheme();
-  const [thumbFailed, setThumbFailed] = useState(false);
+  const [thumbFailed, setThumbFailed] = useRecyclingState(false, [
+    embed.url,
+    embed.imageUrl,
+  ]);
   const thumbnail = youtubeEmbedThumbnail(embed.videoId);
   if (!thumbnail) {
     return null;
@@ -128,11 +131,13 @@ function OgCard({
   embed: LinkEmbed;
 }) {
   const { isDark, theme } = useAppTheme();
-  const [thumbFailed, setThumbFailed] = useState(false);
+  const [thumbFailed, setThumbFailed] = useRecyclingState(false, [
+    embed.url,
+    embed.imageUrl,
+  ]);
   const showThumb = embed.imageUrl && !thumbFailed;
   return (
     <Pressable
-      renderToHardwareTextureAndroid
       accessibilityLabel={`Open link: ${embed.title}`}
       accessibilityRole="link"
       onPress={() => openEmbedUrl(embed.url)}
@@ -189,6 +194,7 @@ export function PostLinkEmbeds({
   compact?: boolean;
   embeds: LinkEmbed[];
 }) {
+  const { getMappingKey } = useMappingHelper();
   if (embeds.length === 0) {
     return null;
   }
@@ -196,20 +202,20 @@ export function PostLinkEmbeds({
     <View style={styles.column}>
       {embeds
         .slice(0, 5)
-        .map((embed) =>
+        .map((embed, index) =>
           embed.type === "youtube" && embed.videoId ? (
             <YouTubeFacade
               apiBase={apiBase}
               compact={compact}
               embed={embed}
-              key={embed.url}
+              key={getMappingKey(embed.url, index)}
             />
           ) : (
             <OgCard
               apiBase={apiBase}
               compact={compact}
               embed={embed}
-              key={embed.url}
+              key={getMappingKey(embed.url, index)}
             />
           )
         )}

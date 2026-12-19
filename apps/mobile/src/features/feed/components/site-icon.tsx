@@ -39,6 +39,7 @@ export function SiteIcon({ url, size = 16 }: { url: string; size?: number }) {
       )}
       {uri && failedUri !== uri ? (
         <Image
+          recyclingKey={uri}
           source={{ uri }}
           cachePolicy="memory-disk"
           contentFit="contain"

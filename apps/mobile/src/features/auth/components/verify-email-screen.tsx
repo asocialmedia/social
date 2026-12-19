@@ -7,6 +7,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { CircleCheck, Mail, ShieldCheck, XCircle } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, StyleSheet, Text, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Spinner3D } from "@/components/feedback/spinner-3d";
@@ -27,7 +28,11 @@ type VerifyStatus = "error" | "loading" | "success";
 function useLoop(durationMs: number, delayMs = 0): Animated.Value {
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
   const [value] = useState(() => new Animated.Value(0));
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
+    if (reduceMotion) {
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.delay(delayMs),
@@ -46,7 +51,7 @@ function useLoop(durationMs: number, delayMs = 0): Animated.Value {
     );
     loop.start();
     return () => loop.stop();
-  }, [delayMs, durationMs, value]);
+  }, [reduceMotion, delayMs, durationMs, value]);
   return value;
 }
 

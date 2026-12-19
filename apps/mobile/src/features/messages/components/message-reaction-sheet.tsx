@@ -1,4 +1,3 @@
-// oxlint-disable react/exhaustive-effect-dependencies -- Retry revisions reload the catalog; query/category changes reset the scroll position.
 import {
   loadReactionCatalog,
   QUICK_MESSAGE_REACTIONS,
@@ -11,7 +10,6 @@ import { useDeferredValue, useEffect, useRef, useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -22,6 +20,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+// oxlint-disable react/exhaustive-effect-dependencies -- Retry revisions reload the catalog; query/category changes reset the scroll position.
+import { MotionModal } from "@/components/surface/motion-modal";
 import { panel3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
 
@@ -98,7 +98,7 @@ export function MessageReactionSheet({
   }
 
   return (
-    <Modal
+    <MotionModal
       animationType="fade"
       onRequestClose={expanded ? () => setExpanded(false) : onClose}
       transparent
@@ -280,7 +280,7 @@ export function MessageReactionSheet({
           )}
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </MotionModal>
   );
 }
 

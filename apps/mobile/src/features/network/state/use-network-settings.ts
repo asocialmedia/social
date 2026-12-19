@@ -7,6 +7,7 @@ import type {
   NetworkPreferences,
   NetworkSettings,
 } from "@asm/protocols/discovery";
+import * as Network from "expo-network";
 import { useEffect, useMemo } from "react";
 import { AppState } from "react-native";
 import { create } from "zustand";
@@ -14,6 +15,7 @@ import { create } from "zustand";
 import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { watchFeedConnectivity } from "@/features/feed/lib/feed-connectivity";
 
 import { discoveryLocale } from "../lib/discovery-locale";
 import {
@@ -25,6 +27,7 @@ import {
   setNetworkLearningViewer,
   flushNetworkObservations,
 } from "../lib/network-learning";
+import { recoverPreferences } from "../lib/preference-recovery";
 
 export const GUEST_NETWORK_SETTINGS: NetworkSettings = {
   catalog: [],
@@ -336,6 +339,26 @@ export function NetworkSettingsSync() {
   const { viewer } = useNetworkSettings();
   useEffect(() => {
     setNetworkLearningViewer(viewer);
+    let active = true;
+    const watcher = watchFeedConnectivity((online) => {
+      if (!online || viewer === "guest") {
+        return;
+      }
+      void recoverPreferences(
+        reads.get(viewer),
+        () =>
+          active &&
+          AppState.currentState === "active" &&
+          !useNetworkStore.getState().entries[viewer]?.settings,
+        () => refreshNetworkSettings(viewer)
+      );
+    });
+    const network = Network.addNetworkStateListener(watcher.event);
+    void Network.getNetworkStateAsync()
+      .then(watcher.initial)
+      .catch(() => {
+        // Subsequent connection events still work without the initial snapshot.
+      });
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         void refreshNetworkSettings(viewer, true);
@@ -343,7 +366,11 @@ export function NetworkSettingsSync() {
         void flushNetworkObservations();
       }
     });
-    return () => subscription.remove();
+    return () => {
+      active = false;
+      network.remove();
+      subscription.remove();
+    };
   }, [viewer]);
   return null;
 }

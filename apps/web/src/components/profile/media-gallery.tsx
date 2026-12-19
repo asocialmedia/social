@@ -296,7 +296,7 @@ const AudioTile = ({
   // Top-right: 3D audio icon indicator
   // Center: Sound Waveform visualizer bars
   <div
-    className="group apple-panel relative flex w-full flex-col items-center justify-center overflow-hidden rounded-xl border border-white/10 p-3 shadow-xs transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md"
+    className="group surface-3d relative flex w-full flex-col items-center justify-center overflow-hidden rounded-xl p-3 transition-all duration-300 hover:-translate-y-0.5"
     style={{ aspectRatio: Math.max(0.75, Math.min(1.2, aspectRatio)) }}
   >
     <div className="absolute top-2 right-2 z-10">

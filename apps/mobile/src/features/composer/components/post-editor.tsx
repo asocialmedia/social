@@ -1247,7 +1247,7 @@ const styles = StyleSheet.create({
   publish: {
     flexDirection: "row",
     gap: 6,
-    height: 32,
+    minHeight: 32,
     minWidth: 72,
     paddingHorizontal: 16,
   },
@@ -1272,7 +1272,7 @@ const styles = StyleSheet.create({
   segment: {
     alignItems: "center",
     borderRadius: 9999,
-    height: 32,
+    minHeight: 32,
     justifyContent: "center",
     paddingHorizontal: 14,
   },
@@ -1296,7 +1296,7 @@ const styles = StyleSheet.create({
     boxShadow: "0 1px 2px rgba(0, 0, 0, 0.05)",
     flexDirection: "row",
     gap: 2,
-    height: 36,
+    minHeight: 36,
     padding: 2,
   },
   toolButton: {
@@ -1307,6 +1307,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   toolbar: {
+    flexWrap: "wrap",
     alignItems: "center",
     flexDirection: "row",
     gap: 8,
@@ -1320,6 +1321,10 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   toolbarRight: {
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    marginLeft: "auto",
+    maxWidth: "100%",
     alignItems: "center",
     flexDirection: "row",
     gap: 8,

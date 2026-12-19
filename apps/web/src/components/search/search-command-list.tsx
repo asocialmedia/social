@@ -124,7 +124,7 @@ export const SearchCommandList = ({
   const hasQuery = Boolean(input.trim());
 
   return (
-    <div className="apple-panel hide-native-scrollbar max-h-[min(68vh,440px)] overflow-x-hidden overflow-y-auto rounded-2xl p-1.5 shadow-none">
+    <div className="panel-3d hide-native-scrollbar max-h-[min(68vh,440px)] overflow-x-hidden overflow-y-auto rounded-2xl p-1.5">
       {hasQuery && !hasResults && !suggestions?.length ? (
         <div className="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center">
           <Image

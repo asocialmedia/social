@@ -483,7 +483,7 @@ export function ConversationListScreen({
                         style={{
                           color: theme.inputText,
                           fontFamily: "SofiaProMed",
-                          fontSize: 10,
+                          fontSize: 12,
                           textAlign: "center",
                         }}
                       >
@@ -852,7 +852,7 @@ const styles = StyleSheet.create({
   },
   leftChipText: {
     fontFamily: "SofiaProMed",
-    fontSize: 10,
+    fontSize: 12,
   },
   listBody: { flex: 1 },
   listContent: {
@@ -908,7 +908,7 @@ const styles = StyleSheet.create({
   },
   rowTime: {
     fontFamily: "SofiaProReg",
-    fontSize: 10,
+    fontSize: 12,
     fontVariant: ["tabular-nums"],
   },
   rowTop: {
@@ -945,7 +945,7 @@ const styles = StyleSheet.create({
   unreadPillText: {
     color: "#ffffff",
     fontFamily: "SofiaProBold",
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "normal",
   },
 });

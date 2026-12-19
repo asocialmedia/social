@@ -24,3 +24,15 @@ describe("splitBoxShadow", () => {
     });
   });
 });
+
+test("identical 3D surfaces reuse immutable shadow layers without retaining unlimited recipes", () => {
+  const recipe = "inset 0 1px 1px #fff, 0 1px 2px #111";
+  const parsed = splitBoxShadow(recipe);
+  expect(Object.isFrozen(parsed)).toBe(true);
+  expect(splitBoxShadow(recipe)).toBe(parsed);
+  for (let i = 0; i < 140; i += 1) {
+    splitBoxShadow(`0 ${i}px 1px #333`);
+  }
+  expect(splitBoxShadow(recipe)).not.toBe(parsed);
+  expect(splitBoxShadow(recipe)).toEqual(parsed);
+});

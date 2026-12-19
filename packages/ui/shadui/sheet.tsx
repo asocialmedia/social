@@ -98,7 +98,7 @@ const SheetContent = ({
       {...props}
     >
       {showCloseButton ? (
-        <Close className="icon-btn-3d focus-visible:ring-ring absolute top-3 right-3 flex size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden disabled:pointer-events-none sm:size-9">
+        <Close className="icon-btn-3d focus-visible:ring-ring focus-visible:outline-foreground absolute top-3 right-3 flex size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none sm:size-9">
           <Cross2Icon className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </Close>

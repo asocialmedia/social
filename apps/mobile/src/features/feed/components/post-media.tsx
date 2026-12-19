@@ -37,6 +37,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import type { ViewStyle } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 
 import errorImage from "@/assets/images/error.png";
 import noMediaImage from "@/assets/images/nomedia.png";
@@ -1229,7 +1230,11 @@ export function AudioRow({
   // delays), so the row runs as 80 independent bounces on one native loop.
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
   const [eqCycle] = useState(() => new Animated.Value(0));
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
+    if (reduceMotion) {
+      return;
+    }
     if (!animating) {
       return;
     }
@@ -1246,7 +1251,7 @@ export function AudioRow({
       loop.stop();
       eqCycle.setValue(0);
     };
-  }, [animating, eqCycle]);
+  }, [reduceMotion, animating, eqCycle]);
   const barScales = useMemo(
     () => EQ_TABLES.map((table) => eqCycle.interpolate(table)),
     [eqCycle]

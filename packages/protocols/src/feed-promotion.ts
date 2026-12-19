@@ -68,6 +68,25 @@ function score(post: unknown): number {
   const link = field(post, "externalLink");
   const original = copy(field(post, "content")) || copy(field(post, "text"));
   const intent = promotionFeatures(original, copy(field(link, "url")));
+  // A clinical investigation is not investigative reporting. Only disambiguate
+  // it for a provider pitch with a location link, keeping every other exemption.
+  const clinicListing =
+    intent.protected &&
+    storefront.test(original) &&
+    /\bdr\.? [^!?]{1,65} offers (?:specialist|specialized|personalized) (?:[a-z-]+ ){0,3}consultations?\b/iu.test(
+      original
+    );
+  if (
+    clinicListing &&
+    !isPromotionCommentary(
+      original.replaceAll(
+        /\b(?:(?:clinical|diagnostic|further) investigation|investigation of (?:[a-z-]+ ){0,2}(?:medical|clinical|blood) (?:concerns|conditions|disorders|symptoms))\b/giu,
+        "clinical assessment"
+      )
+    )
+  ) {
+    return -85;
+  }
   if (intent.protected) {
     return 0;
   }

@@ -1,3 +1,6 @@
+"use client";
+
+import { MotionConfig } from "motion/react";
 import type { ThemeProviderProps } from "next-themes";
 import { ThemeProvider as NextThemeProvider } from "next-themes";
 
@@ -12,6 +15,6 @@ export const ThemeProvider = ({
     enableSystem
     {...properties}
   >
-    {children}
+    <MotionConfig reducedMotion="user">{children}</MotionConfig>
   </NextThemeProvider>
 );

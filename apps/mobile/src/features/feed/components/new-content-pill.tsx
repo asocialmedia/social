@@ -105,6 +105,7 @@ export function NewContentPill({
           const recipe = pressed ? RAIL_PRESSED : RAIL_BUTTON;
           return (
             <View
+              renderToHardwareTextureAndroid
               style={[
                 styles.pill,
                 {

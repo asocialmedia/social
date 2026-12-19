@@ -34,7 +34,6 @@ import {
 } from "react";
 import {
   AppState,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -55,6 +54,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { sentBubbleShadows } from "@/features/messages/lib/conversation-theme";
 import type { ConversationTheme } from "@/features/messages/lib/conversation-theme";
@@ -329,7 +329,7 @@ function ViewOncePhoto({
           <Text style={styles.viewOnceOpen}>Open</Text>
         ) : null}
       </Pressable>
-      <Modal
+      <MotionModal
         animationType="fade"
         onRequestClose={close}
         statusBarTranslucent
@@ -370,7 +370,7 @@ function ViewOncePhoto({
             <X color="#ffffff" size={21} />
           </Pressable>
         </View>
-      </Modal>
+      </MotionModal>
     </>
   );
 }
@@ -1213,7 +1213,7 @@ const styles = StyleSheet.create({
   },
   edited: {
     fontFamily: "SofiaProReg",
-    fontSize: 10,
+    fontSize: 12,
     fontStyle: "italic",
     marginTop: 2,
     opacity: 0.7,

@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -19,6 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { toast } from "@/components/feedback/toast";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { panel3d, themeText } from "@/components/surface/recipes";
 import { useInstall } from "@/features/auth/state/install";
 import { useProfileMediaCropper } from "@/features/profile/components/profile-media-cropper";
@@ -266,7 +266,7 @@ export function CommunityCreateDialog({
   };
   return (
     <>
-      <Modal
+      <MotionModal
         animationType="fade"
         transparent
         statusBarTranslucent
@@ -663,7 +663,7 @@ export function CommunityCreateDialog({
             </View>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
+      </MotionModal>
       {cropper}
     </>
   );
