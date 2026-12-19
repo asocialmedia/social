@@ -2,6 +2,7 @@ import { beforeAll, afterAll, expect, mock, test } from "bun:test";
 
 import {
   hasSafetyRestriction,
+  recordExpiredRestrictions,
   expireSafetyEvidence,
   prisma,
   closePrisma,
@@ -253,17 +254,21 @@ test("independent restrictions expire at enforcement time and reversing one leav
       new Date(Date.now() + 8 * 86_400_000)
     )
   ).toBe(false);
+  const expiredAt = new Date(Date.now() + 8 * 86_400_000);
+  const notices = await recordExpiredRestrictions(expiredAt);
+  expect(notices.filter((n) => n.recipientId === subject)).toHaveLength(2);
+  expect(await recordExpiredRestrictions(expiredAt)).toHaveLength(0);
   const reverse = async (id: string) => {
     actor = subject;
     expect(
       await status(
-        send({ id, version: 2, action: "appeal", reason: "Please review" })
+        send({ id, version: 3, action: "appeal", reason: "Please review" })
       )
     ).toBe(200);
     actor = second;
     expect(
       await status(
-        send({ id, version: 3, action: "accept", reason: "Reversed" })
+        send({ id, version: 4, action: "accept", reason: "Reversed" })
       )
     ).toBe(200);
   };

@@ -93,6 +93,8 @@ if (import.meta.main) {
     listRunnableMessageUnreadCounters,
     listRunnableMessageSearchOutbox,
     expireSafetyEvidence,
+    recordExpiredRestrictions,
+    enqueueNotificationCreated,
     sweepAccountDeletions,
     registerMaintenanceSchedulers,
     createBullConnection,
@@ -482,8 +484,19 @@ if (import.meta.main) {
               case "expired-username-aliases": {
                 return processExpiredUsernameAliases(logger);
               }
+              case "safety-expiry": {
+                const [purged, notices] = await Promise.all([
+                  expireSafetyEvidence(),
+                  recordExpiredRestrictions(),
+                ]);
+                await Promise.all(
+                  notices.map((notice) =>
+                    enqueueNotificationCreated(notice.recipientId, notice.id)
+                  )
+                );
+                return { purged, expired: notices.length };
+              }
               case "account-deletions": {
-                await expireSafetyEvidence();
                 return sweepAccountDeletions();
               }
               case "inactive-users": {

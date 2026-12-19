@@ -266,4 +266,8 @@ export {
   recordPromotionObservations,
 } from "./src/promotion-policy";
 
-export { hasSafetyRestriction, expireSafetyEvidence } from "./src/safety";
+export {
+  hasSafetyRestriction,
+  recordExpiredRestrictions,
+  expireSafetyEvidence,
+} from "./src/safety";
