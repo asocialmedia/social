@@ -228,3 +228,34 @@ test("only explicitly included neighboring text leaves the device", async () => 
     )
   ).toEqual([]);
 });
+
+test("profile checks the outgoing block before offering an explicit unblock", async () => {
+  const calls: string[] = [];
+  const states: boolean[] = [];
+  const flow = new SafetyWorkflow(
+    (path, _, method) => {
+      calls.push(method ?? "GET");
+      expect(path).toBe("/api/messages/blocks/peer");
+      return method === "DELETE" ? { ok: true } : { blocked: true };
+    },
+    () => {},
+    () => {}
+  );
+  flow.start(
+    {
+      id: "peer",
+      kind: "account",
+      authorId: "peer",
+      label: "@peer",
+      onProfileBlockChange: (_, active) => states.push(active),
+    },
+    true
+  );
+  await Bun.sleep(0);
+  expect(calls).toEqual(["GET"]);
+  expect(flow.screen().confirmation?.mode).toBe("unblock");
+  await flow.screen().controls[0].press();
+  expect(states).toEqual([true, false]);
+  expect(calls).toEqual(["GET", "DELETE"]);
+  expect(flow.screen().title).toBe("Account unblocked");
+});

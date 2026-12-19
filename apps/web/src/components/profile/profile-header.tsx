@@ -134,6 +134,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
 }) => {
   const { data: liveUserData } = useUserDataQuery(userData, !external);
   const { user } = useSession();
+  const [blockedProfile, setBlockedProfile] = useState<string | null>(null);
   const [safety, setSafety] = useState<string | null>(null);
   const { goToLogin } = useRequireAuth();
   const isLoggedIn = Boolean(user);
@@ -330,7 +331,9 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                   className="btn-3d-gray text-destructive min-h-10 rounded-full px-3"
                   onClick={() => setSafety("block")}
                 >
-                  Block
+                  {blockedProfile === (external?.id ?? liveUserData.id)
+                    ? "Unblock"
+                    : "Block"}
                 </button>
 
                 {safety ? (
@@ -338,6 +341,8 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                     block={safety === "block"}
                     close={() => setSafety(null)}
                     target={{
+                      onProfileBlockChange: (id, active) =>
+                        setBlockedProfile(active ? id : null),
                       kind: external ? "did" : "account",
                       id: external?.id ?? liveUserData.id,
                       label: `@${liveUserData.username}`,

@@ -198,7 +198,7 @@ test.each([4, 0])(
 
 test("a racing block severs follows, prevents refollow in both directions and never restores follows", async () => {
   const { POST: block } = await import("../../../../api/messages/blocks/route");
-  const { DELETE: unblock } =
+  const { GET: outgoingBlock, DELETE: unblock } =
     await import("../../../../api/messages/blocks/[userId]/route");
   const sendBlock = () =>
     block(
@@ -218,9 +218,19 @@ test("a racing block severs follows, prevents refollow in both directions and ne
     follow(),
   ]);
   expect([first.status, second.status]).toEqual([201, 201]);
+  const state = await outgoingBlock(
+    new Request("http://localhost"),
+    context(target)
+  );
+  expect(await state.json()).toEqual({ blocked: true });
   const denied = await follow();
   expect(denied.status).toBe(404);
   viewer = target;
+  const reverseState = await outgoingBlock(
+    new Request("http://localhost"),
+    context(fixtureViewer)
+  );
+  expect(await reverseState.json()).toEqual({ blocked: false });
   const reverse = await follow(fixtureViewer);
   expect(reverse.status).toBe(404);
   viewer = fixtureViewer;

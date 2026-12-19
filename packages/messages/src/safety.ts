@@ -324,6 +324,7 @@ export function nearbyMessageText(
   return choices;
 }
 export interface SafetyTarget {
+  onProfileBlockChange?: (id: string, active: boolean) => void;
   nearby?: NearbyText[];
   account?: SafetyIdentity;
   id: string;
@@ -340,6 +341,7 @@ interface BlockedProfile {
   avatarUrl?: string | null;
 }
 interface Result {
+  blocked?: boolean;
   blockedUsers?: BlockedProfile[];
   version?: number;
   evidence?: string;
@@ -492,8 +494,40 @@ export class SafetyWorkflow {
     this.contextIds.clear();
     this.consent = false;
     this.target = target;
+    if (block && target.onProfileBlockChange && target.authorId) {
+      this.stage = "checkingBlock";
+      void this.checkBlock(target, target.authorId);
+      return;
+    }
     this.stage = block ? "block" : "reason";
     this.render();
+  }
+  private checkBlock(target: SafetyTarget, id: string) {
+    return this.run(async () => {
+      const result = await this.request(
+        `/api/messages/blocks/${encodeURIComponent(id)}`
+      );
+      if (typeof result.blocked !== "boolean") {
+        throw new TypeError("Missing block state");
+      }
+      if (this.target !== target) {
+        return;
+      }
+      target.onProfileBlockChange?.(id, result.blocked);
+      if (result.blocked) {
+        this.blocked = {
+          id,
+          username: target.account?.username ?? id,
+          displayName: target.account?.displayName ?? target.label,
+          avatarUrl: target.account?.avatarUrl,
+          blockedAt: "",
+        };
+        this.previous = "profile";
+        this.move("unblock");
+      } else {
+        this.move("block");
+      }
+    });
   }
   back() {
     if (this.busy) {
@@ -636,6 +670,13 @@ export class SafetyWorkflow {
     const text: string[] = [];
     const { target } = this;
     const base = { controls, text };
+    if (this.stage === "checkingBlock" && target?.authorId) {
+      const id = target.authorId;
+      if (this.error) {
+        add("Retry", () => this.checkBlock(target, id));
+      }
+      return { ...base, title: "Checking block status" };
+    }
     if (this.stage === "blocks") {
       return this.blockList();
     }
@@ -654,12 +695,19 @@ export class SafetyWorkflow {
               throw new Error("Unblock failed");
             }
             this.onBlockChange?.(account.id, false);
+            if (this.previous === "profile") {
+              target?.onProfileBlockChange?.(account.id, false);
+              this.move("unblocked");
+              return;
+            }
             this.note = this.query;
             await this.loadBlocks();
           }),
         true
       );
-      add("Cancel", () => this.move("blocks"));
+      add("Cancel", () =>
+        this.previous === "profile" ? this.close() : this.move("blocks")
+      );
       return {
         ...base,
         confirmation: blockPresentation(
@@ -974,6 +1022,7 @@ export class SafetyWorkflow {
             }
             if (target.authorId) {
               this.onBlockChange?.(target.authorId, true);
+              target.onProfileBlockChange?.(target.authorId, true);
             }
             this.move("blocked");
           }),
@@ -991,6 +1040,13 @@ export class SafetyWorkflow {
           target.authorId?.startsWith("did:")
         ),
         title: "Block this account?",
+      };
+    }
+    if (this.stage === "unblocked") {
+      return {
+        ...base,
+        title: "Account unblocked",
+        text: ["Previous follows have not been restored."],
       };
     }
     if (this.stage === "blocked") {

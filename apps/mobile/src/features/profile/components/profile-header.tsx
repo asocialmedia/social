@@ -189,6 +189,7 @@ export function ProfileHeader({
   profile: ProfileHeaderProfile;
 }) {
   const { theme, isDark } = useAppTheme();
+  const [blockedProfile, setBlockedProfile] = useState<string | null>(null);
   const [safety, setSafety] = useState<string | null>(null);
   const { user: viewer } = useSessionContext();
   const insets = useSafeAreaInsets();
@@ -325,7 +326,11 @@ export function ProfileHeader({
                     <SettingsButton
                       size="sm"
                       tone="danger"
-                      label="Block"
+                      label={
+                        blockedProfile === (external?.id ?? profile.id)
+                          ? "Unblock"
+                          : "Block"
+                      }
                       onPress={() => setSafety("block")}
                     />
 
@@ -334,6 +339,8 @@ export function ProfileHeader({
                         block={safety === "block"}
                         close={() => setSafety(null)}
                         target={{
+                          onProfileBlockChange: (id, active) =>
+                            setBlockedProfile(active ? id : null),
                           kind: external ? "did" : "account",
                           id: external?.id ?? profile.id,
                           label: `@${profile.username}`,
