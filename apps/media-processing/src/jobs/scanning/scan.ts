@@ -127,7 +127,8 @@ async function rejectMedia(
 }
 
 export function processMediaScan(
-  jobData: MediaScanJobData
+  jobData: MediaScanJobData,
+  stalledCounter = 0
 ): Promise<ScanOutcome> {
   const { mediaId } = jobData;
   return withSpan(
@@ -148,26 +149,31 @@ export function processMediaScan(
         return { detail: `status ${media.status}`, outcome: "skipped" };
       }
 
-      // Conditional claim: duplicate jobs and post-crash retries become
-      // no-ops instead of double-processing. PROCESSING is also claimable:
-      // the row enters it between the publish flips, so a worker dying
-      // mid-scan (OOM, crash, dev restart) would otherwise strand the row
-      // forever - no serving object exists yet, and the original is still
-      // under quarantine/, so rescanning is the only recovery path. A row
-      // already carrying a published key in PROCESSING is being actively
-      // published by a live worker and stays off-limits (guarded below).
+      // A live publisher has no published key until its final update. Only
+      // BullMQ redelivery after a lost lock can reclaim that intermediate state.
+      const recoverPublication =
+        media.status === "PROCESSING" &&
+        !media.publishedKey &&
+        stalledCounter > 0;
+      if (media.status !== "QUARANTINED" && !recoverPublication) {
+        return {
+          detail: `status ${media.status} not claimable`,
+          outcome: "skipped",
+        };
+      }
+      const attempt = media.attempts + 1;
       const claim = await prisma.orm.public.PostMedia.where((candidate) =>
         and(
           candidate.id.eq(mediaId),
           candidate.attempts.eq(media.attempts),
-          media.status === "PROCESSING" && !media.publishedKey
+          recoverPublication
             ? and(
                 candidate.publishedKey.isNull(),
                 candidate.status.eq("PROCESSING")
               )
             : candidate.status.eq("QUARANTINED")
         )
-      ).updateAndCount({ attempts: media.attempts + 1, status: "SCANNING" });
+      ).updateAndCount({ attempts: attempt, status: "SCANNING" });
       if (claim === 0) {
         return {
           detail: `status ${media.status} not claimable`,
@@ -343,7 +349,11 @@ export function processMediaScan(
         // then flip SCANNING -> PROCESSING -> READY with conditional updates
         // so a concurrent mutation can never publish twice.
         const firstFlip = await prisma.orm.public.PostMedia.where((candidate) =>
-          and(candidate.id.eq(mediaId), candidate.status.eq("SCANNING"))
+          and(
+            candidate.id.eq(mediaId),
+            candidate.attempts.eq(attempt),
+            candidate.status.eq("SCANNING")
+          )
         ).updateAndCount({ status: "PROCESSING" });
         if (firstFlip === 0) {
           return { detail: "lost claim", outcome: "skipped" };
@@ -637,7 +647,11 @@ export function processMediaScan(
 
         const secondFlip = await prisma.orm.public.PostMedia.where(
           (candidate) =>
-            and(candidate.id.eq(mediaId), candidate.status.eq("PROCESSING"))
+            and(
+              candidate.id.eq(mediaId),
+              candidate.attempts.eq(attempt),
+              candidate.status.eq("PROCESSING")
+            )
         ).updateAndCount({
           aiGenerated: provenance ? provenance.verdict.aiGenerated : null,
           aiProvenance: provenance
@@ -694,7 +708,13 @@ export function processMediaScan(
         });
 
         if (secondFlip === 0) {
-          await s3.delete(targetKey);
+          // A replacement attempt may be publishing the same content-addressed key.
+          const current = await prisma.orm.public.PostMedia.select("attempts")
+            .where({ id: mediaId })
+            .first();
+          if (!current || current.attempts === attempt) {
+            await s3.delete(targetKey);
+          }
           return { outcome: "skipped" };
         }
         if (secondFlip > 0) {
@@ -759,6 +779,7 @@ export function processMediaScan(
         await prisma.orm.public.PostMedia.where((candidate) =>
           and(
             candidate.id.eq(mediaId),
+            candidate.attempts.eq(attempt),
             candidate.status.in(["SCANNING", "PROCESSING"]),
             candidate.publishedKey.isNull()
           )
