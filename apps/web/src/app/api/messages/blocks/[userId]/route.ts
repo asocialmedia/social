@@ -1,4 +1,4 @@
-import { setExternalBlock, and, prisma } from "@asm/db";
+import { consumeRateLimit, setExternalBlock, and, prisma } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { lockRelationship } from "@/lib/moderation/relationships";
@@ -12,6 +12,20 @@ export async function GET(
   if (!viewer) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const limit = await consumeRateLimit({
+    bucket: "outgoing-block-state",
+    identifier: viewer,
+    limit: 120,
+    windowSeconds: 60,
+  });
+  if (!limit.allowed)
+    {return Response.json(
+      { error: "Too many requests" },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSeconds) },
+      }
+    );}
   const { userId } = await ctx.params;
   const db = prisma.orm.public;
   const outgoing = userId.startsWith("did:")

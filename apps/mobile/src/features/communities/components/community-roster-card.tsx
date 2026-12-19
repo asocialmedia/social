@@ -1,4 +1,4 @@
-import { Ellipsis } from "lucide-react-native";
+import { Ban, Ellipsis } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -13,6 +13,7 @@ import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -74,6 +75,7 @@ export function CommunityRosterCard({
   slug: string;
 }) {
   const { theme } = useAppTheme();
+  const [blockTarget, setBlockTarget] = useState<CommunityMember | null>(null);
   const [target, setTarget] = useState<CommunityMember | null>(null);
   const { runWithInstallToken } = useInstall();
   const [leaders, setLeaders] = useState<CommunityMember[]>([]);
@@ -237,6 +239,16 @@ export function CommunityRosterCard({
           </Text>
         </View>
       </Pressable>
+      {viewerId && viewerId !== member.id ? (
+        <Pressable
+          accessibilityLabel={`Block @${member.username}`}
+          accessibilityRole="button"
+          className="size-11 items-center justify-center"
+          onPress={() => setBlockTarget(member)}
+        >
+          <Ban size={18} color={theme.dividerText} />
+        </Pressable>
+      ) : null}
       {role ? memberAction(member, role) : null}
     </View>
   );
@@ -282,6 +294,19 @@ export function CommunityRosterCard({
 
   return (
     <View style={styles.roster}>
+      {blockTarget ? (
+        <SafetyDialog
+          block
+          close={() => setBlockTarget(null)}
+          target={{
+            kind: "account",
+            id: blockTarget.id,
+            authorId: blockTarget.id,
+            label: `@${blockTarget.username}`,
+            account: blockTarget,
+          }}
+        />
+      ) : null}
       {target && actor && viewerId ? (
         <CommunityRoleDialog
           member={target}
