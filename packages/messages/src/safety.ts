@@ -190,12 +190,14 @@ interface Result {
   rows?: SafetyRow[];
 }
 interface Control {
+  account?: BlockedProfile;
   label: string;
   press: () => void;
   destructive?: boolean;
   primary?: boolean;
 }
 export interface SafetyScreen {
+  search?: () => void;
   confirmation?: ReturnType<typeof blockPresentation>;
   title: string;
   text: string[];
@@ -269,10 +271,10 @@ export class SafetyWorkflow {
             );
           }),
       },
-      { label: "Search", press: () => this.run(() => this.loadBlocks()) },
     ];
     for (const account of this.list.blockedUsers ?? []) {
       controls.push({
+        account,
         label:
           this.network === "bluesky"
             ? `Bluesky · ${account.id} · ${new Date(account.blockedAt).toLocaleDateString()}`
@@ -292,10 +294,8 @@ export class SafetyWorkflow {
     controls.push({ label: "Back", press: () => this.history() });
     return {
       title: "Blocked accounts",
-      input:
-        this.network === "bluesky"
-          ? "Search by DID"
-          : "Search by name or username",
+      search: () => this.run(() => this.loadBlocks()),
+      input: this.network === "bluesky" ? "Search by DID" : "Name or username",
       controls,
       text: this.list.blockedUsers?.length
         ? ["Choose an account to unblock."]

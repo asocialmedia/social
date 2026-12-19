@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
 } from "react-native";
 
+import { UserAvatar } from "@/components/avatar/user-avatar";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
@@ -113,7 +114,23 @@ export function SafetyDialog({
                 </Text>
               </Pressable>
             ))}
-            {screen.input ? (
+            {screen.input && screen.search ? (
+              <View className="gap-2">
+                <SettingsInput
+                  label={screen.input}
+                  maxLength={80}
+                  value={flow.note}
+                  onChangeText={(text) => flow.setNote(text)}
+                />
+                <SettingsButton
+                  tone="gray"
+                  disabled={flow.busy}
+                  label="Search"
+                  onPress={() => screen.search?.()}
+                />
+              </View>
+            ) : null}
+            {screen.input && !screen.search ? (
               <SettingsInput
                 label={`${screen.input} · ${flow.note.length}/1000`}
                 multiline
@@ -136,6 +153,40 @@ export function SafetyDialog({
               </Text>
             ) : null}
             {screen.controls.map((control) => {
+              const { account } = control;
+              if (account) {
+                return (
+                  <SettingsCard key={account.id}>
+                    <View className="flex-row items-center gap-3">
+                      <UserAvatar
+                        size={40}
+                        radius={12}
+                        url={account.avatarUrl ?? null}
+                        seed={account.username}
+                      />
+                      <View className="flex-1">
+                        <Text style={color} className="font-semibold">
+                          {account.displayName}
+                        </Text>
+                        <Text style={color}>
+                          {account.id.startsWith("did:")
+                            ? account.id
+                            : `@${account.username} · ASM`}
+                        </Text>
+                        <Text style={{ color: theme.dividerText }}>
+                          {new Date(account.blockedAt).toLocaleDateString()}
+                        </Text>
+                      </View>
+                    </View>
+                    <SettingsButton
+                      label="Unblock"
+                      tone="gray"
+                      disabled={flow.busy}
+                      onPress={() => control.press()}
+                    />
+                  </SettingsCard>
+                );
+              }
               let tone: "primary" | "gray" | "danger" = control.primary
                 ? "primary"
                 : "gray";

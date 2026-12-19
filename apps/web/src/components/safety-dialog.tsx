@@ -9,9 +9,11 @@ import {
   DialogContent,
   DialogDescription,
 } from "@asm/ui/shadui/dialog";
+import { Input } from "@asm/ui/shadui/input";
 import { RadioGroup, RadioGroupItem } from "@asm/ui/shadui/radio-group";
 import { Textarea } from "@asm/ui/shadui/textarea";
 import {
+  Search,
   Ban,
   Check,
   BellOff,
@@ -60,6 +62,7 @@ export function SafetyDialog({
     >
       {screen.confirmation ? (
         <BlockPanel
+          key={screen.confirmation.mode}
           model={screen.confirmation}
           busy={flow.busy}
           error={flow.error}
@@ -97,7 +100,35 @@ export function SafetyDialog({
               ))}
             </RadioGroup>
           ) : null}
-          {screen.input ? (
+          {screen.search ? (
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                screen.search?.();
+              }}
+            >
+              <Input
+                type="search"
+                className="min-w-0 flex-1"
+                value={flow.note}
+                aria-label={screen.input}
+                placeholder={screen.input}
+                maxLength={80}
+                onChange={(event) => flow.setNote(event.target.value)}
+              />
+              <Button
+                aria-label="Search"
+                type="submit"
+                variant="premium-neutral"
+                className="size-11 p-0"
+                disabled={flow.busy}
+              >
+                <Search />
+              </Button>
+            </form>
+          ) : null}
+          {screen.input && !screen.search ? (
             <label className="grid gap-2 text-sm">
               {screen.input}
               <Textarea
@@ -120,20 +151,61 @@ export function SafetyDialog({
           ) : null}
           {flow.busy ? <output>Working…</output> : null}
           <div className="grid gap-2">
-            {screen.controls.map((control) => (
-              <Button
-                key={control.label}
-                variant={buttonTone(control)}
-                className="h-auto min-h-11 wrap-anywhere whitespace-normal"
-                disabled={flow.busy}
-                onClick={() => control.press()}
-              >
-                {control.label}
-              </Button>
-            ))}
-            <Button variant="ghost" disabled={flow.busy} onClick={close}>
-              Close
-            </Button>
+            {screen.controls.map((control) => {
+              const { account } = control;
+              if (account) {
+                const external = account.id.startsWith("did:");
+                return (
+                  <div
+                    key={account.id}
+                    className="surface-3d flex flex-wrap items-center gap-3 rounded-2xl! p-3"
+                  >
+                    <Avatar className="size-10 rounded-xl">
+                      {account.avatarUrl ? (
+                        <AvatarImage src={account.avatarUrl} alt="" />
+                      ) : null}
+                      <AvatarFallback className="rounded-xl bg-linear-to-b from-indigo-400 to-indigo-600 font-semibold text-white">
+                        {account.displayName.slice(0, 1).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1 basis-28">
+                      <p className="text-sm font-semibold wrap-anywhere">
+                        {account.displayName}
+                      </p>
+                      <p className="text-muted-foreground text-xs wrap-anywhere">
+                        {external ? account.id : `@${account.username}`}
+                      </p>
+                      <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                        <span className="chip-3d rounded-full px-2 py-0.5">
+                          {external ? "Bluesky" : "ASM"}
+                        </span>
+                        {new Date(account.blockedAt).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <Button
+                      variant="premium-neutral"
+                      aria-label={`Unblock ${account.username}`}
+                      className="min-h-11 px-3 text-xs"
+                      disabled={flow.busy}
+                      onClick={() => control.press()}
+                    >
+                      Unblock
+                    </Button>
+                  </div>
+                );
+              }
+              return (
+                <Button
+                  key={control.label}
+                  variant={buttonTone(control)}
+                  className="h-auto min-h-11 wrap-anywhere whitespace-normal"
+                  disabled={flow.busy}
+                  onClick={() => control.press()}
+                >
+                  {control.label}
+                </Button>
+              );
+            })}
           </div>
         </DialogContent>
       )}
