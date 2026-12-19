@@ -558,6 +558,13 @@ export class SafetyWorkflow {
     this.note = "";
     this.move("managed");
   }
+  openBlocks() {
+    return this.run(async () => {
+      this.note = "";
+      this.move("blocks");
+      await this.loadBlocks();
+    });
+  }
   private async loadBlocks(cursor = "", network = this.network) {
     const result = await this.request(
       `/api/messages/blocks?network=${network}&q=${encodeURIComponent(this.note)}&cursor=${encodeURIComponent(cursor)}`
@@ -591,7 +598,7 @@ export class SafetyWorkflow {
         label:
           this.network === "bluesky"
             ? `Bluesky · ${account.id} · ${new Date(account.blockedAt).toLocaleDateString()}`
-            : `${account.displayName} · @${account.username} · ASM · ${new Date(account.blockedAt).toLocaleDateString()}`,
+            : `${account.displayName || account.username} · @${account.username} · ASM · ${new Date(account.blockedAt).toLocaleDateString()}`,
         press: () => {
           this.blocked = account;
           this.move("unblock");
@@ -1070,7 +1077,7 @@ export class SafetyWorkflow {
       return { ...base, title: "Filter reports" };
     }
     if (this.stage === "history") {
-      add("Blocked accounts", () => this.run(() => this.loadBlocks()));
+      add("Blocked accounts", () => this.openBlocks());
       add("My reports", () => this.history(), this.view === "reports");
       add(
         "Account status",

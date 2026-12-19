@@ -502,3 +502,27 @@ test("community moderation offers only local decisions and escalation", async ()
   expect(labels).not.toContain("Assign moderator");
   expect(labels).not.toContain("Warn");
 });
+
+test("settings opens blocked accounts directly and searches the chosen network", async () => {
+  const requests: string[] = [];
+  const flow = new SafetyWorkflow(
+    (path) => {
+      requests.push(path);
+      return { blockedUsers: [], cursor: null };
+    },
+    () => {},
+    () => {}
+  );
+  await flow.openBlocks();
+  expect(flow.screen().title).toBe("Blocked accounts");
+  expect(requests).toEqual(["/api/messages/blocks?network=asm&q=&cursor="]);
+  await flow
+    .screen()
+    .controls.find((item) => item.label === "View Bluesky blocks")
+    ?.press();
+  flow.setNote("example.test");
+  await flow.screen().search?.();
+  expect(requests.at(-1)).toBe(
+    "/api/messages/blocks?network=bluesky&q=example.test&cursor="
+  );
+});

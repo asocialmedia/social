@@ -25,7 +25,9 @@ import { DropdownIndicator } from "@/components/surface/dropdown-indicator";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { iconButton, panel3d } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { useSessionContext } from "@/features/auth/state/session";
 import { clearExploreCache } from "@/features/explore/lib/explore-cache-native";
+import { useFeedSourceStore } from "@/features/feed/state/feed-source-store";
 import { feedCache } from "@/features/feed/state/feed-store";
 import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -44,16 +46,19 @@ const managementIcons: Record<string, typeof ShieldCheck> = {
   reinstate: UserRoundCheck,
 };
 export function SafetyDialog({
+  showBlocks,
   target,
   block,
   close,
   onBlocked,
 }: {
+  showBlocks?: boolean;
   target?: SafetyTarget;
   block?: boolean;
   close: () => void;
   onBlocked?: () => void;
 }) {
+  const { user } = useSessionContext();
   const [showChanges, setShowChanges] = useState(false);
   const { theme, isDark } = useAppTheme();
   const [, refresh] = useReducer((value: number) => value + 1, 0);
@@ -76,7 +81,13 @@ export function SafetyDialog({
           if (active) {
             onBlocked?.();
           }
-          feedCache.setAuthorBlocked(id, active);
+          if (id.startsWith("did:") && user) {
+            useFeedSourceStore
+              .getState()
+              .exclude(user.id, `blocked:${id}`, active);
+          } else {
+            feedCache.setAuthorBlocked(id, active);
+          }
           clearExploreCache();
         }
       )
@@ -84,10 +95,12 @@ export function SafetyDialog({
   useEffect(() => {
     if (target) {
       flow.start(target, block);
+    } else if (showBlocks) {
+      void flow.openBlocks();
     } else {
       void flow.history();
     }
-  }, [flow, target, block]);
+  }, [flow, target, block, showBlocks]);
   const screen = flow.screen();
   const { identity, activity } = screen;
   const managementActions = screen.controls.filter((c) => c.managementAction);
@@ -578,11 +591,26 @@ export function SafetyDialog({
   );
 }
 export function SafetyCenter() {
-  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState<"blocks" | "reports" | null>(null);
   return (
-    <View>
-      <SettingsButton label="Safety center" onPress={() => setOpen(true)} />
-      {open ? <SafetyDialog close={() => setOpen(false)} /> : null}
-    </View>
+    <>
+      <View style={{ gap: 8 }}>
+        <SettingsButton
+          label="Blocked accounts"
+          onPress={() => setPage("blocks")}
+        />
+        <SettingsButton
+          tone="gray"
+          label="Reports and account status"
+          onPress={() => setPage("reports")}
+        />
+      </View>
+      {page ? (
+        <SafetyDialog
+          showBlocks={page === "blocks"}
+          close={() => setPage(null)}
+        />
+      ) : null}
+    </>
   );
 }

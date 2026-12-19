@@ -49,11 +49,13 @@ const managementIcons: Record<string, typeof ShieldCheck> = {
   reinstate: UserRoundCheck,
 };
 export function SafetyDialog({
+  showBlocks,
   target,
   block,
   close,
   onBlocked,
 }: {
+  showBlocks?: boolean;
   target?: SafetyTarget;
   block?: boolean;
   close: () => void;
@@ -79,10 +81,12 @@ export function SafetyDialog({
   useEffect(() => {
     if (target) {
       flow.start(target, block);
+    } else if (showBlocks) {
+      void flow.openBlocks();
     } else {
       void flow.history();
     }
-  }, [flow, target, block]);
+  }, [flow, target, block, showBlocks]);
   const screen = flow.screen();
   const { identity, activity } = screen;
   const managementActions = screen.controls.filter((c) => c.managementAction);
@@ -605,13 +609,23 @@ export function SafetyDialog({
   );
 }
 export function SafetyCenter() {
-  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState<"blocks" | "reports" | null>(null);
   return (
     <>
-      <Button variant="premium" onClick={() => setOpen(true)}>
-        Safety center · Reports and account status
-      </Button>
-      {open ? <SafetyDialog close={() => setOpen(false)} /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="premium" onClick={() => setPage("blocks")}>
+          Blocked accounts
+        </Button>
+        <Button variant="premium-neutral" onClick={() => setPage("reports")}>
+          Reports and account status
+        </Button>
+      </div>
+      {page ? (
+        <SafetyDialog
+          showBlocks={page === "blocks"}
+          close={() => setPage(null)}
+        />
+      ) : null}
     </>
   );
 }

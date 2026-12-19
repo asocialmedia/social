@@ -1,8 +1,10 @@
 import type { FeedSource } from "@asm/protocols/discovery";
 import * as SecureStore from "expo-secure-store";
+import { useMemo } from "react";
 import { create } from "zustand";
 
 import { selectBackgroundFeed } from "./background-head";
+import { effectiveExclusions } from "./effective-exclusions";
 import { createSourcePersistence } from "./source-persistence";
 
 const EMPTY = new Set<string>();
@@ -35,7 +37,10 @@ export const useFeedSourceStore = create<{
 }));
 
 export function useExternalExclusions(viewer: string) {
-  return useFeedSourceStore((state) => state.excluded[viewer] ?? EMPTY);
+  const excluded = useFeedSourceStore(
+    (state) => state.excluded[viewer] ?? EMPTY
+  );
+  return useMemo(() => effectiveExclusions(excluded), [excluded]);
 }
 
 const persistence = createSourcePersistence(
