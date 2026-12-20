@@ -74,10 +74,11 @@ async function requestJson<T>(
 
 export function fetchCommunityChatChannels(
   slug: string,
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  mode?: "share"
 ): Promise<CommunityChatChannelsResponse> {
   return requestJson(
-    `/api/communities/${encodeURIComponent(slug)}/chat/channels`,
+    `/api/communities/${encodeURIComponent(slug)}/chat/channels${mode === "share" ? "?share=1" : ""}`,
     options
   );
 }

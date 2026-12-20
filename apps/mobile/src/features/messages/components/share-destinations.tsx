@@ -180,9 +180,9 @@ function Channels({
     undefined,
     () =>
       new ChannelShare({
-        inbox: async () => fetchCommunityChatInbox(await options()),
+        inbox: async () => fetchCommunityChatInbox(await options(), "share"),
         channels: async (slug) =>
-          fetchCommunityChatChannels(slug, await options()),
+          fetchCommunityChatChannels(slug, await options(), "share"),
         send: async (slug, id, input) =>
           sendCommunityChatMessage(slug, id, input, await options()),
         update: setView,

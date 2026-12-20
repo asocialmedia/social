@@ -70,10 +70,10 @@ test("community sharing shows the destination logo and post before sending", asy
   };
   const writes: string[] = [];
   const fetchMock = (path: string, options: RequestInit) => {
-    if (path === "/api/communities/chat-inbox") {
+    if (path === "/api/communities/chat-inbox?share=1") {
       return Promise.resolve(Response.json({ communities: [{ community }] }));
     }
-    if (path === "/api/communities/studio/chat/channels") {
+    if (path === "/api/communities/studio/chat/channels?share=1") {
       return Promise.resolve(
         Response.json({
           permissions: { canRead: true, canSend: true, isMember: true },

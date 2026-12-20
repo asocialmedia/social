@@ -153,9 +153,11 @@ function Channels({
     undefined,
     () =>
       new ChannelShare({
-        inbox: () => request("/api/communities/chat-inbox"),
+        inbox: () => request("/api/communities/chat-inbox?share=1"),
         channels: (slug) =>
-          request(`/api/communities/${encodeURIComponent(slug)}/chat/channels`),
+          request(
+            `/api/communities/${encodeURIComponent(slug)}/chat/channels?share=1`
+          ),
         send: (slug, id, input) =>
           request(
             `/api/communities/${encodeURIComponent(slug)}/chat/rooms/${encodeURIComponent(id)}/messages`,

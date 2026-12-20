@@ -1605,9 +1605,15 @@ export interface CommunityChatInboxEntry {
 }
 
 export function fetchCommunityChatInbox(
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  mode?: "share"
 ): Promise<{ communities: CommunityChatInboxEntry[] }> {
-  return request("/api/communities/chat-inbox", options);
+  return request(
+    mode === "share"
+      ? "/api/communities/chat-inbox?share=1"
+      : "/api/communities/chat-inbox",
+    options
+  );
 }
 
 export interface BlockedAccount {

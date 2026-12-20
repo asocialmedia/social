@@ -7,11 +7,15 @@ import {
   listCommunityChatChannels,
   prisma,
   sendCommunityChatMessage,
+  toPrismaDateTime,
 } from "@asm/db";
 import { ChannelShare, sharedPostLink } from "@asm/messages";
 
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
+import { orderShareDestinations } from "./share-order";
+
+const ids = (id: string) => id;
 test.each([
   "https://asocialmedia.cc/posts/12345678",
   "https://asocialmedia.cc/network/bluesky?uri=at%3A%2F%2Fdid%3Aplc%3Atest%2Fapp.bsky.feed.post%2F123",
@@ -68,6 +72,26 @@ test.each([
       flow.send(url, "Read this"),
     ]);
     expect(done).toBe(true);
+    const rooms = ["other", room.id, "third"];
+    expect(await orderShareDestinations(rooms, peer, "channel", ids)).toEqual([
+      room.id,
+      "other",
+      "third",
+    ]);
+    expect(await orderShareDestinations(rooms, owner, "channel", ids)).toEqual(
+      rooms
+    );
+    expect(
+      await orderShareDestinations(["other", "third"], peer, "channel", ids)
+    ).toEqual(["other", "third"]);
+    expect(
+      await orderShareDestinations(
+        ["other", community.id],
+        peer,
+        "community",
+        ids
+      )
+    ).toEqual([community.id, "other"]);
     const page = await getCommunityChatMessages({
       roomId: room.id,
       userId: owner,
@@ -84,6 +108,13 @@ test.each([
       caption: "Read this\n",
       href: url,
     });
+    await db.CommunityChatMessages.where({
+      roomId: room.id,
+      senderId: peer,
+    }).update({ deletedAt: toPrismaDateTime(new Date()) });
+    expect(await orderShareDestinations(rooms, peer, "channel", ids)).toEqual(
+      rooms
+    );
   } finally {
     await db.Communities.where({ id: community.id }).deleteAndCount();
     await users.clean();
