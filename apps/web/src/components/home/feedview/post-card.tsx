@@ -33,6 +33,10 @@ import ExplicitContentGate from "@/components/posts/content/explicit-content-gat
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import ViewTracker from "@/components/posts/effects/view-counter";
+import {
+  embedImageProxyUrl,
+  youtubeEmbedThumbnail,
+} from "@/components/posts/embeds/embed-utils";
 import PostLinkEmbeds from "@/components/posts/embeds/link-embeds";
 import { usePostLinkPreviews } from "@/components/posts/embeds/use-post-link-previews";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
@@ -51,6 +55,7 @@ import { ResponseParentRow } from "@/components/responses/response-parent-card";
 import { PostMeta } from "@/components/tags/post-meta";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { isInteractiveTarget } from "@/lib/interactive-target";
+import type { LinkEmbed } from "@/lib/link-embeds/shared";
 import { isPopupOpen } from "@/lib/popup-tracker";
 import {
   isBookmarkedByUser,
@@ -394,13 +399,26 @@ const PostContent: React.FC<PostContentProps> = ({
   );
   const attachments = post.attachments ?? [];
   const contextCommunity = post.community;
-  const [firstMedia] = attachments;
   // Validated stored embed payloads drive both the inline link badges and
   // the preview cards below the post.
   const { embeds: postEmbeds, ref: linkPreviewRef } = usePostLinkPreviews(
     post.embeds,
     post.external
   );
+  const firstMedia = attachments.find((media) => media.type !== "AUDIO");
+  const firstEmbed: LinkEmbed | undefined = postEmbeds[0];
+  const previewImage =
+    firstEmbed?.imageUrl || youtubeEmbedThumbnail(firstEmbed?.videoId);
+  let shareThumbnail: string | undefined;
+  if (!post.moderated && !post.explicitContent) {
+    if (firstMedia) {
+      shareThumbnail = getMediaProxyUrl(firstMedia);
+    } else if (previewImage) {
+      shareThumbnail = embedImageProxyUrl(previewImage);
+    } else {
+      shareThumbnail = `/posts/${post.id}/opengraph-image`;
+    }
+  }
   // Attachment media and link embeds render as one gated block, so the gap
   // below the content follows the media rule (a roomier top gap only when the
   // post opens straight into attachment media) and an embed-only post keeps
@@ -706,16 +724,22 @@ const PostContent: React.FC<PostContentProps> = ({
                 <ExternalShareButton post={post.external} />
               ) : (
                 <ShareButton
+                  author={
+                    post.moderated
+                      ? undefined
+                      : {
+                          name: authorDisplayName,
+                          handle: authorUsername,
+                          avatarUrl: authorAvatarUrl,
+                          network: "ASM",
+                        }
+                  }
                   defaultTab="link"
                   description={post.moderated ? "" : post.content}
                   dialogDescription="Share this post with your network"
                   dialogTitle="Share Post"
                   postId={post.id}
-                  thumbnail={
-                    post.moderated || !firstMedia
-                      ? `/posts/${post.id}/opengraph-image`
-                      : getMediaProxyUrl(firstMedia)
-                  }
+                  thumbnail={shareThumbnail}
                   title={
                     post.moderated
                       ? `Post on asocialmedia`
@@ -776,16 +800,22 @@ const PostContent: React.FC<PostContentProps> = ({
                 <ExternalShareButton post={post.external} />
               ) : (
                 <ShareButton
+                  author={
+                    post.moderated
+                      ? undefined
+                      : {
+                          name: authorDisplayName,
+                          handle: authorUsername,
+                          avatarUrl: authorAvatarUrl,
+                          network: "ASM",
+                        }
+                  }
                   defaultTab="link"
                   description={post.moderated ? "" : post.content}
                   dialogDescription="Share this post with your network"
                   dialogTitle="Share Post"
                   postId={post.id}
-                  thumbnail={
-                    post.moderated || !firstMedia
-                      ? `/posts/${post.id}/opengraph-image`
-                      : getMediaProxyUrl(firstMedia)
-                  }
+                  thumbnail={shareThumbnail}
                   title={
                     post.moderated
                       ? `Post on asocialmedia`

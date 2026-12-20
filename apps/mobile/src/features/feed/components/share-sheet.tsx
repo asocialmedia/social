@@ -55,9 +55,9 @@ import {
 } from "../lib/feed-api";
 import type { ShareStats } from "../lib/feed-api";
 import type { FeedPost } from "../lib/feed-types";
-import { isAudioMedia, mediaGridImageUrl } from "../lib/media-url";
 import { decodeBase64ToBytes } from "../lib/qr-download";
 import { socialShareTargets } from "../lib/share-targets";
+import { shareThumbnail } from "../lib/share-thumbnail";
 
 const shareBrands: Record<string, [string, string]> = {
   twitter: ["x-twitter", ""],
@@ -169,13 +169,7 @@ function ShareDialog({
   const caption = profile
     ? `${profile.displayName || profile.username} (@${profile.username}) on asocialmedia`
     : post.content?.slice(0, 160) || "Post on asocialmedia";
-  // Web's thumbnail header: the post's first visual attachment. An explicit
-  // thumbnail prop wins, like web's caller-passed thumbnail.
-  const thumbMedia = (post?.attachments ?? []).find(
-    (media) => !isAudioMedia(media)
-  );
-  const headerThumbnail =
-    thumbnail ?? (thumbMedia ? mediaGridImageUrl(apiBase, thumbMedia) : null);
+  const headerThumbnail = shareThumbnail(apiBase, post, thumbnail);
   const qrSvgRef = useRef<{
     toDataURL: (callback: (base64: string) => void) => void;
   } | null>(null);
@@ -565,9 +559,29 @@ function ShareDialog({
         <View style={styles.body}>
           {user ? (
             <ShareDestinations
+              author={
+                post.moderated
+                  ? undefined
+                  : {
+                      name:
+                        post.external?.author.displayName ||
+                        post.user?.displayName ||
+                        post.user?.username ||
+                        "Anonymous",
+                      handle:
+                        post.external?.author.handle ||
+                        post.user?.username ||
+                        "",
+                      avatarUrl:
+                        post.external?.author.avatarUrl ?? post.user?.avatarUrl,
+                      network: post.external ? "Bluesky" : "ASM",
+                    }
+              }
               preview={
-                post.content?.trim() ||
-                (post.external ? "Bluesky post" : "Shared post")
+                post.moderated
+                  ? "Shared post"
+                  : post.content?.trim() ||
+                    (post.external ? "Bluesky post" : "Shared post")
               }
               thumbnail={headerThumbnail}
               key={user.id}

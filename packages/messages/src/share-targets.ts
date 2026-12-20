@@ -3,6 +3,17 @@ import type {
   CommunityChatRoom,
 } from "./community-chat";
 
+export interface ShareAuthor {
+  name: string;
+  handle: string;
+  avatarUrl?: string | null;
+  network: "Bluesky" | "ASM";
+}
+
+export function shareExcerpt(text: string) {
+  return text.replaceAll(/\s+/gu, " ").trim();
+}
+
 interface Peer {
   id: string;
   avatarUrl: string | null;
@@ -29,9 +40,15 @@ export function shareScore(sent: number, lastActive: number, now: number) {
 
 export function suggestedPeople(items: readonly Candidate[], viewer: string) {
   const peers = new Map<string, Peer>();
-  for (const { conversation } of items.toSorted(
-    (a, b) => (b.shareScore ?? 0) - (a.shareScore ?? 0)
-  )) {
+  // Hermes lacks Array.toSorted. Preserve inbox order for ties.
+  const ranked: Candidate[] = [];
+  for (const item of items) {
+    const index = ranked.findIndex(
+      (other) => (other.shareScore ?? 0) < (item.shareScore ?? 0)
+    );
+    ranked.splice(index === -1 ? ranked.length : index, 0, item);
+  }
+  for (const { conversation } of ranked) {
     if (conversation.type === "DEN" || conversation.members.length !== 2) {
       continue;
     }

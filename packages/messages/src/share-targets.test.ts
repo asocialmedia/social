@@ -6,6 +6,7 @@ import {
   sharedPostLink,
   sharedMessage,
   shareScore,
+  shareExcerpt,
   suggestedPeople,
   writableChannels,
 } from "./share-targets";
@@ -160,4 +161,20 @@ test("DM and chat links route only the canonical share, keeping captions intact"
   expect(sharedPostLink("https://asocialmedia.cc/a/test/posts/123")?.path).toBe(
     "/a/test/posts/123"
   );
+});
+
+test("share previews collapse blank lines without modifying the source", () => {
+  expect(shareExcerpt(" Favorite Anime in 2019\n\n Carole and Tuesday ")).toBe(
+    "Favorite Anime in 2019 Carole and Tuesday"
+  );
+});
+test("Hermes suggestions keep the inbox order for equal scores", () => {
+  const inbox = [dm("one", 2), dm("two", 2), dm("three", 4)];
+  Object.defineProperty(inbox, "toSorted", { value: undefined });
+  expect(suggestedPeople(inbox, "me").map((person) => person.id)).toEqual([
+    "three",
+    "one",
+    "two",
+  ]);
+  expect(inbox[0]?.shareScore).toBe(2);
 });

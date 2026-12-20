@@ -1,6 +1,7 @@
 "use client";
 
-import { ChannelShare } from "@asm/messages";
+import { ChannelShare, shareExcerpt } from "@asm/messages";
+import type { ShareAuthor } from "@asm/messages";
 import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
 import {
@@ -10,7 +11,6 @@ import {
   Send,
   Users,
   MessagesSquare,
-  FileText,
 } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useReducer, useState } from "react";
@@ -21,6 +21,7 @@ import { toast } from "@/lib/gooey-toast";
 
 import { MessageIdentityProvider } from "./message-identity-provider";
 import { MessageSharePicker } from "./message-share-picker";
+import { ShareTile } from "./share-tile";
 
 async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch(path, {
@@ -40,17 +41,58 @@ async function request<T>(path: string, body?: object): Promise<T> {
 }
 export function ShareDestinations({
   postId,
+  author,
   preview,
   thumbnail,
   url,
   close,
 }: {
   postId?: string;
+  author?: ShareAuthor;
   preview: string;
   thumbnail?: string | null;
   url: string;
   close: () => void;
 }) {
+  const card = (
+    <article className="grid min-w-0 gap-2 text-sm">
+      {author ? (
+        <div className="flex min-w-0 items-center gap-2">
+          <UserAvatar
+            size={36}
+            avatarUrl={author.avatarUrl}
+            seed={author.handle}
+          />
+          <div className="min-w-0 flex-1">
+            <strong className="block truncate">{author.name}</strong>
+            {author.handle ? (
+              <p className="text-muted-foreground truncate text-xs">
+                @{author.handle}
+              </p>
+            ) : null}
+          </div>
+          <span className="chip-3d px-2 py-1 text-xs font-semibold">
+            {author.network}
+          </span>
+        </div>
+      ) : null}
+      <div className="flex min-w-0 items-center gap-3">
+        <p className="line-clamp-3 flex-1 wrap-anywhere">
+          {shareExcerpt(preview)}
+        </p>
+        {thumbnail ? (
+          <Image
+            width={68}
+            height={68}
+            className="size-17 rounded-xl object-cover"
+            alt=""
+            src={thumbnail}
+            unoptimized
+          />
+        ) : null}
+      </div>
+    </article>
+  );
   const [groups, setGroups] = useState(false);
   return (
     <div className="grid gap-3">
@@ -75,14 +117,10 @@ export function ShareDestinations({
         className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
       >
         {groups ? (
-          <Channels
-            preview={preview}
-            thumbnail={thumbnail}
-            url={url}
-            close={close}
-          />
+          <Channels card={card} url={url} close={close} />
         ) : (
           <MessageIdentityProvider>
+            <div className="surface-3d mb-3 min-w-0 p-3">{card}</div>
             <MessageSharePicker postId={postId} url={url} onSent={close} />
           </MessageIdentityProvider>
         )}
@@ -94,13 +132,11 @@ export function ShareDestinations({
 function Channels({
   url,
   close,
-  preview,
-  thumbnail,
+  card,
 }: {
   url: string;
   close: () => void;
-  preview: string;
-  thumbnail?: string | null;
+  card: React.ReactNode;
 }) {
   const [caption, setCaption] = useState("");
   const [view, setView] = useState<ReturnType<ChannelShare["snapshot"]>>();
@@ -164,21 +200,7 @@ function Channels({
       {view.error ? <p role="alert">{view.error}</p> : null}
       {view.confirm ? (
         <div className="surface-3d grid min-w-0 gap-3 p-3">
-          <div className="flex min-w-0 items-center gap-3">
-            {thumbnail ? (
-              <Image
-                width={56}
-                height={56}
-                className="size-14 rounded-xl object-cover"
-                alt=""
-                src={thumbnail}
-                unoptimized
-              />
-            ) : (
-              <FileText size={22} />
-            )}
-            <p className="line-clamp-3 flex-1 wrap-anywhere">{preview}</p>
-          </div>
+          {card}
           <p className="text-muted-foreground flex items-center gap-2 text-xs">
             <Eye size={15} />
             Visible to everyone with channel access
@@ -204,25 +226,19 @@ function Channels({
         </div>
       ) : null}
       {view.rows.length ? (
-        <div className="grid max-h-72 gap-2 overflow-auto p-1">
+        <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
           {view.rows.map((row) => (
-            <button
-              type="button"
+            <ShareTile
               key={row.id}
+              title={row.title}
+              subtitle={row.subtitle}
+              avatarUrl={row.avatarUrl}
+              channel={view.back}
               disabled={view.busy}
-              onClick={() => {
+              onSelect={() => {
                 void flow.choose(row.id);
               }}
-              className="surface-3d flex min-w-0 items-center gap-3 p-3 text-left motion-safe:transition-transform motion-safe:active:scale-[0.98]"
-            >
-              <UserAvatar size={38} avatarUrl={row.avatarUrl} />
-              <span className="min-w-0">
-                <strong className="block truncate">{row.title}</strong>
-                <span className="text-muted-foreground block truncate">
-                  {row.subtitle}
-                </span>
-              </span>
-            </button>
+            />
           ))}
         </div>
       ) : null}

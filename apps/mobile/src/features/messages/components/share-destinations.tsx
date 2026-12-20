@@ -1,15 +1,14 @@
-import { ChannelShare } from "@asm/messages";
+import { ChannelShare, shareExcerpt } from "@asm/messages";
+import type { ShareAuthor } from "@asm/messages";
 import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import {
   ArrowLeft,
-  ChevronRight,
   Eye,
   Hash,
   Send,
   Users,
   MessagesSquare,
-  FileText,
 } from "lucide-react-native";
 import { useEffect, useReducer, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -36,23 +35,84 @@ import { useAppTheme } from "@/theme";
 import { fetchCommunityChatInbox } from "../lib/client";
 import { MessagesIdentityProvider } from "../state/message-identity";
 import { MessageSharePicker } from "./message-share-picker";
+import { ShareTile } from "./share-tile";
 
 async function options() {
   return { apiBase: getApiBaseUrl(), cookie: await authClient.getCookie() };
 }
 export function ShareDestinations({
   postId,
+  author,
   preview,
   thumbnail,
   url,
   close,
 }: {
   postId?: string;
+  author?: ShareAuthor;
   preview: string;
   thumbnail?: string | null;
   url: string;
   close: () => void;
 }) {
+  const { theme, isDark } = useAppTheme();
+  const tile = chipRaised(isDark);
+  const card = (
+    <View className="gap-2 px-1 py-1">
+      {author ? (
+        <View className="flex-row items-center gap-2">
+          <UserAvatar size={36} url={author.avatarUrl} seed={author.handle} />
+          <View className="flex-1">
+            <Text
+              numberOfLines={1}
+              className="text-sm font-semibold"
+              style={{ color: theme.inputText }}
+            >
+              {author.name}
+            </Text>
+            {author.handle ? (
+              <Text
+                numberOfLines={1}
+                className="text-xs"
+                style={{ color: theme.dividerText }}
+              >
+                @{author.handle}
+              </Text>
+            ) : null}
+          </View>
+          <Gradient3D
+            radius={10}
+            colors={tile.colors}
+            shadows={tile.shadows}
+            style={{ paddingHorizontal: 9, paddingVertical: 4 }}
+          >
+            <Text
+              className="text-xs font-semibold"
+              style={{ color: theme.inputText }}
+            >
+              {author.network}
+            </Text>
+          </Gradient3D>
+        </View>
+      ) : null}
+      <View className="flex-row items-center gap-3">
+        <Text
+          numberOfLines={3}
+          className="flex-1 text-sm leading-5"
+          style={{ color: theme.inputText }}
+        >
+          {shareExcerpt(preview)}
+        </Text>
+        {thumbnail ? (
+          <Image
+            source={{ uri: thumbnail }}
+            style={{ width: 68, height: 68, borderRadius: 12 }}
+            contentFit="cover"
+          />
+        ) : null}
+      </View>
+    </View>
+  );
   const [groups, setGroups] = useState(false);
   return (
     <View className="gap-3">
@@ -83,14 +143,12 @@ export function ShareDestinations({
         entering={FadeInDown.duration(160).reduceMotion(ReduceMotion.System)}
       >
         {groups ? (
-          <Channels
-            preview={preview}
-            thumbnail={thumbnail}
-            url={url}
-            close={close}
-          />
+          <Channels card={card} url={url} close={close} />
         ) : (
           <MessagesIdentityProvider>
+            <View className="mb-3">
+              <SettingsCard>{card}</SettingsCard>
+            </View>
             <MessageSharePicker postId={postId} url={url} onSent={close} />
           </MessagesIdentityProvider>
         )}
@@ -102,13 +160,11 @@ export function ShareDestinations({
 function Channels({
   url,
   close,
-  preview,
-  thumbnail,
+  card,
 }: {
   url: string;
   close: () => void;
-  preview: string;
-  thumbnail?: string | null;
+  card: React.ReactNode;
 }) {
   const { theme, isDark } = useAppTheme();
   const tile = chipRaised(isDark);
@@ -208,20 +264,7 @@ function Channels({
       ) : null}
       {view.confirm ? (
         <SettingsCard>
-          <View className="flex-row items-center gap-3">
-            {thumbnail ? (
-              <Image
-                source={{ uri: thumbnail }}
-                style={{ height: 56, width: 56, borderRadius: 12 }}
-                contentFit="cover"
-              />
-            ) : (
-              <FileText size={22} color={theme.dividerText} />
-            )}
-            <Text style={color} numberOfLines={3} className="flex-1 text-sm">
-              {preview}
-            </Text>
-          </View>
+          {card}
           <View className="flex-row items-center gap-2">
             <Eye size={15} color={theme.dividerText} />
             <Text
@@ -250,32 +293,30 @@ function Channels({
           />
         </SettingsCard>
       ) : null}
-      {view.rows.map((row) => (
-        <Pressable
-          key={row.id}
-          accessibilityRole="button"
-          disabled={view.busy}
-          onPress={() => {
-            void flow.choose(row.id);
+      {view.rows.length ? (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            columnGap: "3%",
+            rowGap: 10,
           }}
-          style={({ pressed }) => ({
-            transform: [{ scale: pressed ? 0.98 : 1 }],
-          })}
         >
-          <SettingsCard>
-            <View className="flex-row items-center gap-3">
-              <UserAvatar size={38} url={row.avatarUrl} seed={row.id} />
-              <View className="flex-1">
-                <Text style={color} className="font-semibold">
-                  {row.title}
-                </Text>
-                <Text style={{ color: theme.dividerText }}>{row.subtitle}</Text>
-              </View>
-              <ChevronRight size={18} color={theme.dividerText} />
-            </View>
-          </SettingsCard>
-        </Pressable>
-      ))}
+          {view.rows.map((row) => (
+            <ShareTile
+              key={row.id}
+              title={row.title}
+              subtitle={row.subtitle}
+              avatarUrl={row.avatarUrl}
+              channel={view.back}
+              disabled={view.busy}
+              onSelect={() => {
+                void flow.choose(row.id);
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
       {!view.busy && !view.confirm && !view.rows.length && !view.error ? (
         <Text style={color}>
           {view.back

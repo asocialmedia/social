@@ -1,6 +1,7 @@
 "use client";
 
 import { clientLog } from "@asm/config/debug";
+import type { ShareAuthor } from "@asm/messages";
 import { Button } from "@asm/ui/shadui/button";
 import {
   Dialog,
@@ -69,6 +70,7 @@ interface ShareButtonProps {
   // inside its own button. The same caveat applies to `className`: because the
   // component sets a `sm:` size, an override needs the `!` modifier to win.
   iconClassName?: string;
+  author?: ShareAuthor;
   postId?: string;
   externalPost?: boolean;
   shareUrl?: string;
@@ -84,6 +86,7 @@ interface ShareStats {
 }
 
 const ShareButton = ({
+  author,
   className,
   defaultTab = "social",
   triggerVariant = "standalone",
@@ -710,7 +713,12 @@ const ShareButton = ({
                 >
                   <ShareDestinations
                     preview={description?.trim() || title || "Shared post"}
-                    thumbnail={thumbnail}
+                    author={author}
+                    thumbnail={
+                      thumbnail?.endsWith("/opengraph-image")
+                        ? undefined
+                        : thumbnail
+                    }
                     key={user?.id}
                     postId={postId}
                     url={postUrl}

@@ -975,6 +975,14 @@ export const GustCard: React.FC<GustCardProps> = ({
               plain h-11 override loses the cascade from sm upward. The `!` is
               what keeps every button in this rail the same 44px/20px. */}
           <ShareButton
+            author={{
+              name: external?.author.displayName || authorName,
+              handle: external?.author.handle || authorUsername,
+              avatarUrl: external
+                ? external.author.avatarUrl
+                : post.user?.avatarUrl,
+              network: external ? "Bluesky" : "ASM",
+            }}
             externalPost={Boolean(external)}
             className="rail-3d-btn flex h-11! w-11! items-center justify-center rounded-full p-0 transition-transform hover:scale-105 active:scale-95"
             defaultTab="link"
@@ -986,7 +994,7 @@ export const GustCard: React.FC<GustCardProps> = ({
             iconClassName="size-5!"
             postId={external ? undefined : post.id}
             shareUrl={`${typeof window === "undefined" ? "" : window.location.origin}/gusts?id=${encodeURIComponent(post.id)}`}
-            thumbnail={thumbUrl}
+            thumbnail={post.explicitContent ? undefined : thumbUrl}
             title={`${authorName} (@${authorUsername})'s Gust on asocialmedia`}
           />
 

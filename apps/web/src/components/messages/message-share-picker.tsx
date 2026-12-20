@@ -21,6 +21,8 @@ import {
 } from "@/lib/messages/client";
 import { useMessageUserSearch } from "@/lib/messages/use-message-user-search";
 
+import { ShareTile } from "./share-tile";
+
 interface MessageSharePickerProps {
   postId?: string;
   url: string;
@@ -96,6 +98,7 @@ export function MessageSharePicker({
 }: MessageSharePickerProps) {
   const { user } = useSession();
   const { privateKey, status } = useMessagesIdentity();
+  const [selected, setSelected] = useState<ShareRecipient | null>(null);
   const [query, setQuery] = useState("");
   const [caption, setCaption] = useState("");
   const [sendingTo, setSendingTo] = useState<string | null>(null);
@@ -173,27 +176,20 @@ export function MessageSharePicker({
         </p>
       );
     }
-    return results.map((result) => (
-      <RecipientRow
-        disabled={Boolean(sendingTo)}
-        key={result.id}
-        onSelect={() => {
-          void handleShare({
-            avatarUrl: result.avatarUrl,
-            displayName: result.displayName,
-            id: result.id,
-            username: result.username,
-          });
-        }}
-        recipient={{
-          avatarUrl: result.avatarUrl,
-          displayName: result.displayName,
-          id: result.id,
-          username: result.username,
-        }}
-        sending={sendingTo === result.id}
-      />
-    ));
+    return (
+      <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
+        {results.map((recipient) => (
+          <ShareTile
+            key={recipient.id}
+            title={recipient.displayName || recipient.username}
+            subtitle={`@${recipient.username}`}
+            avatarUrl={recipient.avatarUrl}
+            disabled={Boolean(sendingTo)}
+            onSelect={() => setSelected(recipient)}
+          />
+        ))}
+      </div>
+    );
   }
 
   function renderRecentRecipients() {
@@ -214,17 +210,18 @@ export function MessageSharePicker({
           <History className="h-3 w-3" />
           Suggested
         </p>
-        {recentRecipients.map((recipient) => (
-          <RecipientRow
-            disabled={Boolean(sendingTo)}
-            key={recipient.id}
-            onSelect={() => {
-              void handleShare(recipient);
-            }}
-            recipient={recipient}
-            sending={sendingTo === recipient.id}
-          />
-        ))}
+        <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
+          {recentRecipients.map((recipient) => (
+            <ShareTile
+              key={recipient.id}
+              title={recipient.displayName || recipient.username}
+              subtitle={`@${recipient.username}`}
+              avatarUrl={recipient.avatarUrl}
+              disabled={Boolean(sendingTo)}
+              onSelect={() => setSelected(recipient)}
+            />
+          ))}
+        </div>
       </>
     );
   }
@@ -261,16 +258,19 @@ export function MessageSharePicker({
     );
   }
 
-  const isSearching = query.trim().length > 0;
+  const renderRecipients =
+    query.trim().length > 0 ? renderSearchResults : renderRecentRecipients;
 
   return (
     <div className="flex flex-col gap-2.5">
       <div className="premium-input flex h-11 items-center gap-2 px-3">
         <Search className="text-muted-foreground h-4 w-4 shrink-0" />
         <input
-          autoFocus
           className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setSelected(null);
+            setQuery(event.target.value);
+          }}
           placeholder="Search people you follow…"
           value={query}
         />
@@ -289,7 +289,28 @@ export function MessageSharePicker({
       </div>
 
       <div className="flex max-h-64 flex-col overflow-y-auto">
-        {isSearching ? renderSearchResults() : renderRecentRecipients()}
+        {selected ? (
+          <>
+            <RecipientRow
+              disabled={Boolean(sendingTo)}
+              recipient={selected}
+              sending={Boolean(sendingTo)}
+              onSelect={() => {
+                void handleShare(selected);
+              }}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={Boolean(sendingTo)}
+              onClick={() => setSelected(null)}
+            >
+              Change recipient
+            </Button>
+          </>
+        ) : (
+          renderRecipients()
+        )}
       </div>
     </div>
   );
@@ -316,7 +337,7 @@ function RecipientRow({
       <UserAvatar avatarUrl={recipient.avatarUrl} size={34} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">
-          {recipient.displayName}
+          Send to {recipient.displayName}
         </span>
         <span className="text-muted-foreground block truncate text-xs">
           @{recipient.username}

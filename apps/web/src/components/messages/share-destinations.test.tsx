@@ -2,13 +2,53 @@ import { expect, mock, test } from "bun:test";
 
 import { Window } from "happy-dom";
 import { act } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 mock.module("./message-identity-provider", () => ({
-  MessageIdentityProvider: () => null,
+  MessageIdentityProvider: ({ children }: { children: ReactNode }) => children,
+  useMessagesIdentity: () => ({ privateKey: {}, status: "ready" }),
 }));
-mock.module("./message-share-picker", () => ({
-  MessageSharePicker: () => null,
+mock.module("@/app/(main)/session-provider", () => ({
+  useSession: () => ({ user: { id: "me" } }),
+}));
+mock.module("@/lib/messages/use-message-user-search", () => ({
+  useMessageUserSearch: () => ({ results: [], searching: false }),
+}));
+const createConversation = mock(() => {
+  throw new Error("unexpected send");
+});
+mock.module("@/lib/messages/client", () => ({
+  createConversation,
+  MessagesApiError: Error,
+  ensureConversationKeys: mock(),
+  fetchConversationDetail: mock(),
+  fetchConversationList: mock(),
+  sendEncryptedMessage: mock(),
+}));
+mock.module("@tanstack/react-query", () => ({
+  useQuery: () => ({
+    data: {
+      items: ["Ada", "Kim"].map((name, index) => ({
+        shareScore: index,
+        conversation: {
+          type: "DM",
+          members: [
+            { userId: "me" },
+            {
+              userId: name,
+              user: {
+                id: name,
+                displayName: name,
+                username: name.toLowerCase(),
+                avatarUrl: `/${name}.png`,
+              },
+            },
+          ],
+        },
+      })),
+    },
+  }),
 }));
 mock.module("@/lib/communities/chat-features", () => ({
   communityChatUiEnabled: true,
@@ -83,13 +123,33 @@ test("community sharing shows the destination logo and post before sending", asy
       root.render(
         <ShareDestinations
           postId="example"
-          preview="Morning light"
+          author={{
+            name: "Nova",
+            handle: "nova",
+            network: "ASM",
+            avatarUrl: "/nova.png",
+          }}
+          preview={"Morning\n\nlight"}
           url={url}
           close={close}
         />
       )
     );
+    expect(
+      [...host.querySelectorAll("button[aria-label*='@']")].map(
+        (b) => b.textContent
+      )
+    ).toEqual(["Kim@kim", "Ada@ada"]);
+    await click("Kim");
+    expect(host.textContent).toContain("Send to Kim");
+    await click("Change recipient");
+    expect(createConversation).not.toHaveBeenCalled();
     await click("Communities");
+    expect(
+      host
+        .querySelector("button[aria-label='Studio a/studio']")
+        ?.parentElement?.classList.contains("grid")
+    ).toBe(true);
     await click("Studio");
     await click("general");
     expect(host.querySelector("[data-avatar]")?.dataset.avatar).toBe(
@@ -97,6 +157,12 @@ test("community sharing shows the destination logo and post before sending", asy
     );
     expect(host.textContent).toContain("a/studio");
     expect(host.textContent).toContain("Morning light");
+    expect(host.querySelector("article")?.textContent).toContain(
+      "Nova@novaASM"
+    );
+    expect(host.querySelector("article [data-avatar]")?.dataset.avatar).toBe(
+      "/nova.png"
+    );
     expect(host.textContent).not.toContain(url);
     expect(writes).toEqual([]);
     await click("Send to channel");

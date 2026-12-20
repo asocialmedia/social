@@ -34,10 +34,12 @@ import {
 } from "@/features/messages/lib/client";
 import { useMessagesIdentity } from "@/features/messages/state/message-identity";
 import { useProfileSearch } from "@/features/messages/state/use-profile-search";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { ConversationListSkeleton } from "./messages-skeleton";
+import { ShareTile } from "./share-tile";
 
 interface ShareRecipient {
   avatarUrl: string | null;
@@ -112,6 +114,7 @@ export function MessageSharePicker({
   const router = useRouter();
   const { user } = useSessionContext();
   const { privateKey, status } = useMessagesIdentity();
+  const [selected, setSelected] = useState<ShareRecipient | null>(null);
   const [query, setQuery] = useState("");
   const [caption, setCaption] = useState("");
   const [sendingTo, setSendingTo] = useState<string | null>(null);
@@ -238,26 +241,27 @@ export function MessageSharePicker({
           </Text>
         );
       }
-      return search.profiles.map((result) => (
-        <RecipientRow
-          key={result.id}
-          onSelect={() =>
-            handleShare({
-              avatarUrl: result.avatarUrl,
-              displayName: result.displayName,
-              id: result.id,
-              username: result.username,
-            })
-          }
-          recipient={{
-            avatarUrl: result.avatarUrl,
-            displayName: result.displayName,
-            id: result.id,
-            username: result.username,
+      return (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            columnGap: "3%",
+            rowGap: 10,
           }}
-          sending={sendingTo === result.id}
-        />
-      ));
+        >
+          {search.profiles.map((recipient) => (
+            <ShareTile
+              key={recipient.id}
+              title={recipient.displayName || recipient.username}
+              subtitle={`@${recipient.username}`}
+              avatarUrl={recipient.avatarUrl}
+              disabled={Boolean(sendingTo)}
+              onSelect={() => setSelected(recipient)}
+            />
+          ))}
+        </View>
+      );
     }
     if (recents.length === 0) {
       return (
@@ -274,14 +278,25 @@ export function MessageSharePicker({
         <Text style={[styles.section, { color: theme.dividerText }]}>
           Suggested
         </Text>
-        {recents.map((recipient) => (
-          <RecipientRow
-            key={recipient.id}
-            onSelect={() => handleShare(recipient)}
-            recipient={recipient}
-            sending={sendingTo === recipient.id}
-          />
-        ))}
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            columnGap: "3%",
+            rowGap: 10,
+          }}
+        >
+          {recents.map((recipient) => (
+            <ShareTile
+              key={recipient.id}
+              title={recipient.displayName || recipient.username}
+              subtitle={`@${recipient.username}`}
+              avatarUrl={recipient.avatarUrl}
+              disabled={Boolean(sendingTo)}
+              onSelect={() => setSelected(recipient)}
+            />
+          ))}
+        </View>
       </>
     );
   }
@@ -294,7 +309,10 @@ export function MessageSharePicker({
           accessibilityLabel="Search people you follow"
           autoCapitalize="none"
           autoCorrect={false}
-          onChangeText={setQuery}
+          onChangeText={(value) => {
+            setSelected(null);
+            setQuery(value);
+          }}
           placeholder="Search people you follow…"
           placeholderTextColor={field.placeholder}
           style={[styles.inputText, { color: field.text }]}
@@ -313,7 +331,23 @@ export function MessageSharePicker({
           value={caption}
         />
       </View>
-      {renderResults()}
+      {selected ? (
+        <>
+          <RecipientRow
+            recipient={selected}
+            sending={Boolean(sendingTo)}
+            onSelect={() => handleShare(selected)}
+          />
+          <SettingsButton
+            tone="gray"
+            label="Change recipient"
+            disabled={Boolean(sendingTo)}
+            onPress={() => setSelected(null)}
+          />
+        </>
+      ) : (
+        renderResults()
+      )}
     </View>
   );
 }
@@ -331,7 +365,7 @@ function RecipientRow({
   const panel = panel3d(isDark);
   return (
     <Pressable
-      accessibilityLabel={`Send to ${recipient.displayName}`}
+      accessibilityLabel={`Send to @${recipient.username}`}
       accessibilityRole="button"
       accessibilityState={{ disabled: sending }}
       disabled={sending}
@@ -356,7 +390,7 @@ function RecipientRow({
           numberOfLines={1}
           style={[styles.rowName, { color: theme.inputText }]}
         >
-          {recipient.displayName}
+          Send to {recipient.displayName}
         </Text>
         <Text
           numberOfLines={1}
