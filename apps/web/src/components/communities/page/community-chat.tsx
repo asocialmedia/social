@@ -54,6 +54,7 @@ import { createPortal } from "react-dom";
 import { useSession } from "@/app/(main)/session-provider";
 import { DropdownIndicator } from "@/components/dropdown-indicator";
 import { SavableSticker } from "@/components/messages/savable-sticker";
+import { SharedPostText } from "@/components/messages/shared-post-text";
 import { StickerPicker } from "@/components/messages/sticker-picker";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import {
@@ -2235,7 +2236,9 @@ function CommunityChatTimeline({
                               ) : null}
                               {message.payload?.type === "text" ? (
                                 <p className="text-foreground/90 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-                                  {message.payload.content}
+                                  <SharedPostText
+                                    content={message.payload.content}
+                                  />
                                 </p>
                               ) : message.payload &&
                                 isStickerMessagePayload(message.payload) ? (

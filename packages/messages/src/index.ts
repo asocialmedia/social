@@ -14,3 +14,4 @@ export { BubbleEntranceRegistry } from "./bubble-entrance";
 export * from "./bubble-motion";
 export * from "./durable-change-replay";
 export * from "./safety";
+export * from "./share-targets";

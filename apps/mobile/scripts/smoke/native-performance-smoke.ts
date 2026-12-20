@@ -26,7 +26,7 @@ const width = Number(dimensions.width);
 const height = Number(dimensions.height);
 
 async function snapshot(): Promise<UiNode[]> {
-  await dumpHierarchy("/sdcard/asm-performance.xml", { fast: true });
+  await dumpHierarchy("/sdcard/asm-performance.xml");
   const xml = await adb("shell", "cat", "/sdcard/asm-performance.xml");
   await Bun.write(`${artifacts}/latest.xml`, xml);
   if (/Something went wrong|keeps stopping/.test(xml)) {

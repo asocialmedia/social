@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 
 // Usage: bun apps/mobile/scripts/smoke/native-profile-layout-smoke.ts <username>
 // Checks the installed release profile without following, editing, or sending a share.
+import { profileShareUrl } from "../../src/features/network/lib/network-paths";
 import { adb, parseUiNodes as nodes } from "./android";
 
 const username = process.argv.at(2);
@@ -105,9 +106,9 @@ async function tap(node: ReturnType<typeof find>) {
 await tap(search);
 const searchScreen = await snapshot("search");
 const searchInput = searchScreen.find(
-  (node) => node.label === "Search people, posts, and communities"
+  (node) => node.label === "Search" && node.text.startsWith("Search")
 );
-const closeSearch = searchScreen.find((node) => node.label === "Close search");
+const closeSearch = searchScreen.find((node) => node.label === "Close");
 if (!searchInput || !closeSearch) {
   throw new Error("Search did not open");
 }
@@ -115,12 +116,36 @@ await tap(closeSearch);
 await Bun.sleep(400);
 await tap(share);
 const shareScreen = await snapshot("share");
+const expectedUrl = profileShareUrl({ username });
+for (const label of [
+  "Share Profile",
+  expectedUrl,
+  "Copy link",
+  "More apps…",
+  "QR code",
+  "Social",
+]) {
+  if (
+    !shareScreen.some((node) => node.text === label || node.label === label)
+  ) {
+    throw new Error(`Missing profile share control: ${label}`);
+  }
+}
 if (
-  !shareScreen.some((node) =>
-    (node.label + node.text).includes(`/users/${username}`)
+  shareScreen.some(
+    (node) => node.label === "Messages" || node.text === "Post link"
   )
 ) {
-  throw new Error("The system share sheet must contain the viewed profile URL");
+  throw new Error("Profile sharing exposed post-only actions");
+}
+const qrTab = shareScreen.find((node) => node.text === "QR code");
+if (!qrTab) {
+  throw new Error("Missing QR tab");
+}
+await tap(qrTab);
+const qr = await snapshot("profile-qr");
+if (!qr.some((node) => node.text === "Scan to open this profile")) {
+  throw new Error("The QR code tab must target the viewed profile");
 }
 await adb("shell", "input", "keyevent", "4");
 await Bun.sleep(600);

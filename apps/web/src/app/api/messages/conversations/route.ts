@@ -11,6 +11,7 @@ import {
   unreadMessagesWhere,
   visibleToUser,
 } from "@asm/db";
+import { shareScore } from "@asm/messages";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { dmPeerId, isHiddenByBlock } from "@/lib/messages/blocks";
@@ -52,6 +53,7 @@ import type {
 const PAGE_SIZE = 20;
 
 export interface ConversationListItem {
+  shareScore?: number;
   conversation: MessageConversationData;
   isNew: boolean;
   lastMessage: {
@@ -533,6 +535,47 @@ export async function GET(request: Request) {
     }
   );
 
+  // Only the share picker requests activity. Count the viewer's own visible sends
+  // within the already authorized page, without loading any message bodies.
+  if (url.searchParams.get("share") === "1") {
+    const ids = items
+      .filter((item) => item.conversation.type !== "DEN")
+      .map((item) => item.conversation.id);
+    if (ids.length) {
+      try {
+        const now = Date.now();
+        const cutoff = toPrismaDateTime(new Date(now - 30 * 86_400_000));
+        const counts = await prisma.orm.public.Messages.where((m) =>
+          and(
+            m.conversationId.in(ids),
+            m.senderId.eq(user.id),
+            m.deletedAt.isNull(),
+            m.createdAt.gte(cutoff),
+            visibleToUser(user.id)(m)
+          )
+        )
+          .groupBy("conversationId")
+          .aggregate((a) => ({ count: a.count() }));
+        const sent = new Map(
+          counts.map((row) => [row.conversationId, row.count])
+        );
+        const scores = items.map((item) =>
+          shareScore(
+            sent.get(item.conversation.id) ?? 0,
+            new Date(
+              item.lastMessage?.createdAt ?? item.conversation.updatedAt
+            ).getTime(),
+            now
+          )
+        );
+        for (const [index, score] of scores.entries()) {
+          items[index].shareScore = score;
+        }
+      } catch {
+        // Activity is optional. Keep the authorized inbox page in its original order.
+      }
+    }
+  }
   const last = visibleConversations.at(-1);
   const response: ConversationListPage & {
     items: ConversationListItem[];

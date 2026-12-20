@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 
 import config from "../../../../app.json";
-import { externalShareUrl, nativeNetworkPath } from "./network-paths";
+import {
+  externalShareUrl,
+  nativeNetworkPath,
+  profileShareUrl,
+} from "./network-paths";
 
 const uri = "at://did:plc:alice/app.bsky.feed.post/123";
 
@@ -154,4 +158,33 @@ test("hostless app links preserve the selected home tab and nested paths", () =>
   expect(
     nativeNetworkPath("asocialmedia:////other.example/settings")
   ).toBeNull();
+});
+
+test("shared profile links use web paths and round trip without resolving reserved names as screens", () => {
+  expect(profileShareUrl({ username: "taylor" })).toBe(
+    "https://asocialmedia.cc/taylor"
+  );
+  expect(profileShareUrl({ username: "Settings" })).toBe(
+    "https://asocialmedia.cc/users/Settings"
+  );
+  expect(nativeNetworkPath(profileShareUrl({ username: "taylor" }))).toBe(
+    "/users/taylor"
+  );
+  const url = profileShareUrl({ actor: "did:plc:alice" });
+  expect(url).toBe(
+    "https://asocialmedia.cc/network/bluesky/profile?actor=did%3Aplc%3Aalice"
+  );
+  expect(nativeNetworkPath(url)).toBe(
+    "/external-profile?actor=did%3Aplc%3Aalice"
+  );
+});
+
+test("history profile shares and the follows settings link resolve without collisions", () => {
+  const url = profileShareUrl({ username: "history" });
+  expect(url).toBe("https://asocialmedia.cc/users/history");
+  expect(nativeNetworkPath(url)).toBe("/users/history");
+  expect(nativeNetworkPath("/history")).toBe("/history");
+  expect(nativeNetworkPath("/network/bluesky/following")).toBe(
+    "/external-following"
+  );
 });

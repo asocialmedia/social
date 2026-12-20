@@ -1117,10 +1117,15 @@ export const FeedList = memo(
         previousMedia.current = [];
         return;
       }
-      let timer: ReturnType<typeof setTimeout>;
+      // Keep one deadline while scrolling. Restarting the timer on every
+      // viewability change used to starve prefetch until the fling stopped.
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const schedule = () => {
-        clearTimeout(timer);
+        if (timer !== undefined) {
+          return;
+        }
         timer = setTimeout(() => {
+          timer = undefined;
           const start = prefetchStart.current;
           const ahead = rows
             .slice(start, start + 20)
@@ -1133,9 +1138,19 @@ export const FeedList = memo(
           const urls = newPrefetchUrls(previousMedia.current, current);
           previousMedia.current = current;
           if (urls.length) {
-            Image.prefetch(urls, { cachePolicy: "memory-disk" }).catch(
-              () => false
-            );
+            const retry = () => {
+              if (previousMedia.current === current) {
+                previousMedia.current = [];
+              }
+            };
+            void Image.prefetch(urls, { cachePolicy: "memory-disk" })
+              .then((ok) => {
+                if (!ok) {
+                  retry();
+                }
+                return ok;
+              })
+              .catch(retry);
           }
         }, 200);
       };

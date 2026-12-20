@@ -3,7 +3,9 @@ import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import {
   ArrowUpRight,
+  Ban,
   EyeOff,
+  Flag,
   UserPlus,
   UserRoundMinus,
 } from "lucide-react-native";
@@ -11,6 +13,7 @@ import { memo, useEffect, useState } from "react";
 
 import { useSessionContext } from "@/features/auth/state/session";
 import { PostDetailCard } from "@/features/post/components/post-detail-card";
+import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 
 import { rememberExternalPost } from "../lib/external-cache";
@@ -45,6 +48,10 @@ export const BlueskyPostCard = memo(
       [post, user?.id]
     );
     const [menuPost, setMenuPost] = useState(post);
+    const [safety, setSafety] = useRecyclingState<"report" | "block" | null>(
+      null,
+      [post.id, user?.id]
+    );
     const feedback = useExternalFeedback(menuPost);
     const [anchor, setAnchor] = useRecyclingState<MenuAnchor | null>(null, [
       post.id,
@@ -100,7 +107,9 @@ export const BlueskyPostCard = memo(
           />
         )}
         {anchor ? (
-          <MoreMenu<{ type: "post" | "author" | "open" | "follow" }>
+          <MoreMenu<{
+            type: "post" | "author" | "open" | "follow" | "report" | "block";
+          }>
             anchor={anchor}
             entries={[
               {
@@ -109,6 +118,21 @@ export const BlueskyPostCard = memo(
                 icon: UserPlus,
                 label: followLabel,
               },
+              ...(user
+                ? [
+                    {
+                      action: { type: "report" as const },
+                      icon: Flag,
+                      label: "Report to Asocialmedia",
+                    },
+                    {
+                      action: { type: "block" as const },
+                      icon: Ban,
+                      label: "Block author",
+                      destructive: true,
+                    },
+                  ]
+                : []),
               {
                 action: { type: "post" },
                 icon: EyeOff,
@@ -126,7 +150,9 @@ export const BlueskyPostCard = memo(
               },
             ]}
             onAction={({ type }) => {
-              if (type === "follow") {
+              if (type === "report" || type === "block") {
+                setSafety(type);
+              } else if (type === "follow") {
                 void follow.toggle();
               } else if (type === "open") {
                 void openExternalUrl(menuPost.url);
@@ -135,6 +161,23 @@ export const BlueskyPostCard = memo(
               }
             }}
             onClose={() => setAnchor(null)}
+          />
+        ) : null}
+        {user && safety ? (
+          <SafetyDialog
+            block={safety === "block"}
+            close={() => setSafety(null)}
+            target={{
+              kind: "external",
+              id: menuPost.id,
+              label: menuPost.url,
+              authorId: menuPost.author.id,
+              account: {
+                username: menuPost.author.handle,
+                displayName: menuPost.author.displayName,
+                avatarUrl: menuPost.author.avatarUrl,
+              },
+            }}
           />
         ) : null}
         {localShare ? (

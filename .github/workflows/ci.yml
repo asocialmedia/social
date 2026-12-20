@@ -890,6 +890,7 @@ jobs:
 
       - name: Build signed release APK
         env:
+          ASM_ANDROID_RELEASE_RUN: ${{ github.run_number }}
           ASM_ANDROID_ABI: ${{ matrix.abi }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

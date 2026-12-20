@@ -11,9 +11,10 @@ import {
   communityChatAvailabilityResponse,
   communityChatErrorResponse,
 } from "@/lib/communities/chat-api";
+import { orderShareDestinations } from "@/lib/communities/share-order";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
   const unavailable = communityChatAvailabilityResponse(false);
@@ -28,12 +29,22 @@ export async function GET(
     return Response.json({ error: "Community not found" }, { status: 404 });
   }
   try {
-    return Response.json(
-      await listCommunityChatChannels(community.id, userId),
-      {
-        headers: { "cache-control": "private, no-store", vary: "Cookie" },
-      }
-    );
+    const result = await listCommunityChatChannels(community.id, userId);
+    if (
+      result.permissions.isMember &&
+      result.permissions.canRead &&
+      new URL(request.url).searchParams.get("share") === "1"
+    ) {
+      result.channels = await orderShareDestinations(
+        result.channels,
+        userId,
+        "channel",
+        (channel) => channel.id
+      );
+    }
+    return Response.json(result, {
+      headers: { "cache-control": "private, no-store", vary: "Cookie" },
+    });
   } catch (error) {
     return communityChatErrorResponse(error);
   }

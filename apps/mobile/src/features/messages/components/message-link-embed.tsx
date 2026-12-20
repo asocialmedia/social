@@ -1,3 +1,5 @@
+import { router } from "expo-router";
+import type { Href } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { StyleProp, TextStyle } from "react-native";
@@ -11,7 +13,7 @@ import {
 import {
   hostnameOf,
   postIdFromUrl,
-  splitMessageText,
+  messageLinkSegments,
   youtubeVideoIdFromUrl,
 } from "@/features/messages/lib/message-links";
 // The first link in a text bubble, resolved into a preview card, plus the body
@@ -180,8 +182,11 @@ export function LinkifiedMessageText({
   linkStyle?: StyleProp<TextStyle>;
   style: StyleProp<TextStyle>;
 }) {
-  const segments = useMemo(() => splitMessageText(content), [content]);
-  if (!segments.some((segment) => segment.kind === "link")) {
+  const { path, segments } = useMemo(
+    () => messageLinkSegments(content),
+    [content]
+  );
+  if (!path && !segments.some((segment) => segment.kind === "link")) {
     return <Text style={style}>{content}</Text>;
   }
   return (
@@ -202,6 +207,15 @@ export function LinkifiedMessageText({
           segment.text
         )
       )}
+      {path ? (
+        <Text
+          accessibilityRole="link"
+          style={[styles.link, linkStyle]}
+          onPress={() => router.push(path as Href)}
+        >
+          Open shared post ↗
+        </Text>
+      ) : null}
     </Text>
   );
 }

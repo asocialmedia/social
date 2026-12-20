@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { feedHeadFreshMs } from "@asm/protocols/discovery";
+
 import type { FeedPost } from "../lib/feed-types";
 import { mergeScheduledHead } from "./background-head";
 import {
   FeedCache,
+  feedHeadExpired,
   findCachedFeedPost,
   FEED_CACHE_RETENTION_MS,
   reconcileFeedHead,
@@ -606,4 +609,38 @@ test("blocked authors cannot return via stale pages, quotes or a late disk resto
   expect(
     cache.applyPage("feed", [original], null, {}, false).pages.flat()
   ).toHaveLength(1);
+});
+
+test("blocking a Bluesky author removes cached ASM quotes and prevents late restores", () => {
+  const cache = new FeedCache();
+  const quote = {
+    ...post("quote"),
+    externalParent: { uri: "at://did:plc:a/app.bsky.feed.post/123" },
+  };
+  const unrelated = {
+    ...post("other"),
+    externalParent: { uri: "at://did:plc:ab/app.bsky.feed.post/123" },
+  };
+  const snapshot = cache.applyPage(
+    "latest",
+    [quote, unrelated],
+    null,
+    {},
+    false
+  );
+  cache.setAuthorBlocked("did:plc:a", true);
+  expect(cache.get("latest").pages.flat()).toEqual([unrelated]);
+  cache.set("restored", snapshot);
+  expect(cache.get("restored").pages.flat()).toEqual([unrelated]);
+  cache.setAuthorBlocked("did:plc:a", false);
+  expect(
+    cache.applyPage("latest", [quote], null, {}, false).pages.flat()
+  ).toEqual([quote]);
+});
+
+test("a retained head expires at the freshness boundary even after clock rollback", () => {
+  expect(feedHeadExpired(0, feedHeadFreshMs)).toBe(false);
+  expect(feedHeadExpired(100, 99)).toBe(true);
+  expect(feedHeadExpired(100, 99 + feedHeadFreshMs)).toBe(false);
+  expect(feedHeadExpired(100, 100 + feedHeadFreshMs)).toBe(true);
 });

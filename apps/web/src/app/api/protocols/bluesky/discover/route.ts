@@ -33,7 +33,11 @@ import {
   externalNetworkPostRecommended,
   externalNetworkInterestScore,
 } from "@/lib/posts/network-content-policy";
-import { uniqueFeedContent } from "@/lib/posts/unique-feed-content";
+import {
+  uniqueFeedContent,
+  externalCopyContext,
+  spaceRepeatedPrompts,
+} from "@/lib/posts/unique-feed-content";
 import { blueskyMediaIsExplicit } from "@/lib/protocols/content-labels";
 import {
   cachedDiscoveryHead,
@@ -471,13 +475,16 @@ export function GET(request: Request) {
     items = uniqueFeedContent(
       items,
       (post) => post.text,
-      (post) => post.quote?.id ?? post.replyRoot ?? ""
+      externalCopyContext
     ).slice(0, 50);
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
         (a, b) =>
           Number(policy.demoted.has(a.id)) - Number(policy.demoted.has(b.id))
       );
+    }
+    if (mode.data !== "latest") {
+      items = spaceRepeatedPrompts(items, (post) => post.text);
     }
     stopRanking();
     let reason: string | undefined = sourceStatus?.reason;

@@ -23,6 +23,9 @@ export function nativeNetworkPath(value: string): string | null {
     return null;
   }
   const url = new URL(path, "https://asocialmedia.cc");
+  if (url.pathname === "/network/bluesky/following") {
+    return "/external-following";
+  }
   if (url.pathname === "/network/bluesky/profile") {
     const actor = url.searchParams.get("actor");
     return actor ? `/external-profile?${new URLSearchParams({ actor })}` : null;
@@ -146,6 +149,7 @@ const WEB_APP_PATHS = new Set([
   "gusts",
   "hackernews",
   "hashtag",
+  "history",
   "llms.txt",
   "login",
   "login-error",
@@ -172,4 +176,18 @@ export function externalShareUrl(
   origin = "https://asocialmedia.cc"
 ) {
   return `${origin.replace(/\/+$/, "")}/network/bluesky?${new URLSearchParams({ uri })}`;
+}
+
+export function profileShareUrl(
+  profile: { username: string } | { actor: string },
+  origin = "https://asocialmedia.cc"
+) {
+  const base = origin.replace(/\/+$/, "");
+  if ("actor" in profile) {
+    return `${base}/network/bluesky/profile?${new URLSearchParams({ actor: profile.actor })}`;
+  }
+  const prefix = WEB_APP_PATHS.has(profile.username.toLowerCase())
+    ? "/users"
+    : "";
+  return `${base}${prefix}/${encodeURIComponent(profile.username)}`;
 }

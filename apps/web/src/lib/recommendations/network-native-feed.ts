@@ -46,7 +46,10 @@ import {
   isGuestQualityPost,
   isTrendingPost,
 } from "@/lib/posts/trending-eligibility";
-import { uniqueFeedContent } from "@/lib/posts/unique-feed-content";
+import {
+  uniqueFeedContent,
+  spaceRepeatedPrompts,
+} from "@/lib/posts/unique-feed-content";
 
 import { exploreTopics } from "./explore-topics";
 import { admitFeedRead } from "./feed-admission";
@@ -747,7 +750,13 @@ async function buildNetworkNativeFeed(
     const eligible = uniqueFeedContent(
       eligiblePool,
       (item) => item.post.content,
-      (item) => item.post.parentPostId ?? ""
+      (item) =>
+        JSON.stringify([
+          item.post.parentPostId,
+          item.post.externalParentId,
+          item.post.communityId,
+          item.post.attachments.map((media) => media.id),
+        ])
     );
     // Rank the whole pool once. Ranking a page at a time reset the author and
     // topic caps on every call, so a dominant author could hold their full share
@@ -780,6 +789,12 @@ async function buildNetworkNativeFeed(
       ];
     }
     ids = ids.slice(0, 400);
+    if (mode !== "latest") {
+      const contents = new Map(
+        eligible.map((item) => [item.id, item.post.content])
+      );
+      ids = spaceRepeatedPrompts(ids, (id) => contents.get(id) ?? "");
+    }
     stopRanking();
     canContinue = await redis
       .set(

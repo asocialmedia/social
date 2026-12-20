@@ -2,14 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { ArrowLeft, Search, Settings, Share2 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Animated,
-  Pressable,
-  Share,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -18,6 +11,8 @@ import { toast } from "@/components/feedback/toast";
 import { RAIL_BUTTON } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { FeedErrorState } from "@/features/feed/components/feed-error-state";
+import { ProfileShareSheet } from "@/features/feed/components/share-sheet";
 import {
   RailButton,
   RAIL_ICON_COLOR,
@@ -25,7 +20,7 @@ import {
 import { createConversation } from "@/features/messages/lib/client";
 import { useProfile, useProfileFeed } from "@/features/profile";
 import { useSearchStore } from "@/features/search/state/search-store";
-import { PROD_API_URL } from "@/lib/network/api-base";
+import { SettingsIconButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -67,6 +62,7 @@ export function ProfileScreen() {
   const { profile, status, reload, refresh, follow, isFollowing } =
     useProfile(username);
   const [tab, setTab] = useState<ProfileViewTab>("posts");
+  const [sharingProfile, setSharingProfile] = useState(false);
   const [editing, setEditing] = useState(false);
   // Set while the conversation is being created, so a second tap cannot open a
   // duplicate thread. The server is idempotent per pair, but two pushes would
@@ -207,36 +203,32 @@ export function ProfileScreen() {
   }
   if (status === "error" || !profile) {
     return (
-      <View style={styles.center}>
-        <Text style={[styles.errorTitle, { color: theme.inputText }]}>
-          Couldn't load this profile
-        </Text>
-        <Pressable
-          onPress={reload}
-          style={[styles.retry, { borderColor: theme.cardBorder }]}
-        >
-          <Text style={{ color: theme.inputText }}>Try again</Text>
-        </Pressable>
+      <View
+        style={{ flex: 1, paddingTop: insets.top + 12, paddingHorizontal: 16 }}
+      >
+        <SettingsIconButton
+          accessibilityLabel="Back"
+          icon={ArrowLeft}
+          size={40}
+          iconSize={20}
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/")
+          }
+        />
+        <FeedErrorState
+          message={
+            username
+              ? `Couldn't load the profile for @${username}. Check the username or try again.`
+              : "Couldn't load this profile."
+          }
+          onRetry={reload}
+        />
       </View>
     );
   }
 
   const own = user?.id === profile.id;
   const locked = !user && tab === "media";
-  const shareProfile = async () => {
-    const url = `${PROD_API_URL}/users/${encodeURIComponent(profile.username)}`;
-    try {
-      await Share.share({
-        message: `Check out @${profile.username} on asocialmedia: ${url}`,
-        url,
-      });
-    } catch {
-      toast({
-        description: "The profile was not shared.",
-        title: "Share cancelled",
-      });
-    }
-  };
   // Opening a thread from a profile. Web resolves this through its
   // `messages:new-conversation` custom event into the conversation list; a phone
   // has no single pane to switch, so it creates the conversation and pushes the
@@ -345,7 +337,7 @@ export function ProfileScreen() {
             accessibilityLabel="Share profile"
             accessibilityRole="button"
             onPress={() => {
-              void shareProfile();
+              setSharingProfile(true);
             }}
             style={styles.pillButton}
           >
@@ -430,6 +422,12 @@ export function ProfileScreen() {
         viewerId={user?.id ?? null}
       />
       {topBar}
+      {sharingProfile ? (
+        <ProfileShareSheet
+          profile={profile}
+          onClose={() => setSharingProfile(false)}
+        />
+      ) : null}
       {editing ? (
         <ProfileEditModal
           onClose={() => setEditing(false)}
@@ -458,7 +456,7 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   centerText: { fontFamily: "SofiaProReg", fontSize: 14 },
-  errorTitle: { fontFamily: "SofiaProBold", fontSize: 18 },
+
   gate: {
     alignItems: "center",
     gap: 12,
@@ -482,12 +480,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 40,
   },
-  retry: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-  },
+
   root: { flex: 1 },
   topBar: {
     alignItems: "center",

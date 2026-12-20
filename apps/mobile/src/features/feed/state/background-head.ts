@@ -73,5 +73,11 @@ export function mergeScheduledHead(
 
 export async function readScheduledHead() {
   const snapshot = await readSnapshot<ScheduledHead>(HEAD_CACHE);
-  return snapshot.entries.head;
+  const { head } = snapshot.entries;
+  if (!head?.data?.cacheKey) {
+    return;
+  }
+  const { safeFeedEntries } = await import("./feed-privacy");
+  const eligible = await safeFeedEntries({ [head.data.cacheKey]: head });
+  return eligible[head.data.cacheKey];
 }

@@ -4,7 +4,11 @@ import { z } from "zod";
 
 import { isAuthenticationNotice } from "./bluesky/auth-feeds";
 import type { ExternalPost } from "./contracts";
-import { feedSourceStatusSchema, mixRankedNetworks } from "./feed-authority";
+import {
+  feedSourceStatusSchema,
+  mixRankedNetworks,
+  isFreshDiscoveryTimestamp,
+} from "./feed-authority";
 import { isFeedPromotion } from "./feed-promotion";
 import {
   abortable,
@@ -346,7 +350,34 @@ export function mixFeedItems<T>(
     dated.sort((a, b) => b.time - a.time || a.index - b.index);
     return dated.map(({ item }) => item);
   }
-  return mixRankedNetworks(local, remote);
+  const ranked = mixRankedNetworks(local, remote);
+  if (!local.length || !remote.length) {
+    return ranked;
+  }
+  // Balance sources within the opening screen without giving a week-old
+  // post priority over fresh inventory. Keep the tail and thread groups intact.
+  const now = Date.now();
+  const recent: MixedFeedItem<T>[] = [];
+  const older: MixedFeedItem<T>[] = [];
+  const limit = Math.min(ranked.length, 20);
+  for (let index = 0; index < limit; index += 1) {
+    const row = ranked[index];
+    if (!row) {
+      continue;
+    }
+    if (isFreshDiscoveryTimestamp(row.createdAt, "trending", now)) {
+      recent.push(row);
+      if (recent.length === 8) {
+        break;
+      }
+    } else {
+      older.push(row);
+    }
+  }
+  if (!older.length || !recent.length) {
+    return ranked;
+  }
+  return [...recent, ...older, ...ranked.slice(recent.length + older.length)];
 }
 
 export const feedSourceLabels: Record<FeedSource, string> = {

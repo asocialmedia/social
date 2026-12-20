@@ -12,7 +12,14 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { ScrollViewInstance } from "react-native";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
 import { toast } from "@/components/feedback/toast";
@@ -186,6 +193,8 @@ export function SecurityTab({
   scrollRef: RefObject<ScrollViewInstance | null>;
   twoFactorEnabled: boolean;
 }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stackedMethods = width < 400 * Math.max(1, fontScale);
   const { theme } = useAppTheme();
   const { runWithInstallToken } = useInstall();
   const { refresh, sessionId, signOut, user } = useSessionContext();
@@ -602,8 +611,12 @@ export function SecurityTab({
             />
           </View>
 
-          <SettingsSubcard style={styles.methodRow}>
-            <View style={styles.methodCopy}>
+          <SettingsSubcard
+            style={[styles.methodRow, stackedMethods && styles.stackedRow]}
+          >
+            <View
+              style={[styles.methodCopy, stackedMethods && styles.stackedCopy]}
+            >
               <Mail color={theme.dividerText} size={16} />
               <View style={styles.minWidthZero}>
                 <Text style={[styles.methodName, { color: theme.inputText }]}>
@@ -614,7 +627,12 @@ export function SecurityTab({
                 </Text>
               </View>
             </View>
-            <View style={styles.methodActions}>
+            <View
+              style={[
+                styles.methodActions,
+                stackedMethods && styles.stackedActions,
+              ]}
+            >
               <SettingsStatusChip
                 label={emailCodesOn ? "On" : "Off"}
                 on={emailCodesOn}
@@ -631,8 +649,12 @@ export function SecurityTab({
             </View>
           </SettingsSubcard>
 
-          <SettingsSubcard style={styles.methodRow}>
-            <View style={styles.methodCopy}>
+          <SettingsSubcard
+            style={[styles.methodRow, stackedMethods && styles.stackedRow]}
+          >
+            <View
+              style={[styles.methodCopy, stackedMethods && styles.stackedCopy]}
+            >
               <Fingerprint color={theme.dividerText} size={16} />
               <View style={styles.minWidthZero}>
                 <Text style={[styles.methodName, { color: theme.inputText }]}>
@@ -645,7 +667,12 @@ export function SecurityTab({
                 </Text>
               </View>
             </View>
-            <View style={styles.methodActions}>
+            <View
+              style={[
+                styles.methodActions,
+                stackedMethods && styles.stackedActions,
+              ]}
+            >
               <SettingsStatusChip
                 label={hasAuthenticatorApp ? "On" : "Off"}
                 on={hasAuthenticatorApp}
@@ -1642,8 +1669,17 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   list: { gap: 8 },
-  methodActions: { alignItems: "center", flexDirection: "row", gap: 8 },
+  methodActions: {
+    minWidth: 132,
+    justifyContent: "space-between",
+    marginLeft: "auto",
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
   methodCopy: {
+    flexBasis: 152,
+    flexGrow: 1,
     alignItems: "center",
     flexDirection: "row",
     flexShrink: 1,
@@ -1652,6 +1688,13 @@ const styles = StyleSheet.create({
   },
   methodDesc: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 16 },
   methodName: { fontFamily: "SofiaProMed", fontSize: 14 },
+  stackedRow: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    flexWrap: "nowrap",
+  },
+  stackedActions: { width: "100%", marginLeft: 0 },
+  stackedCopy: { flexBasis: "auto", flexGrow: 0 },
   methodRow: {
     alignItems: "center",
     flexDirection: "row",

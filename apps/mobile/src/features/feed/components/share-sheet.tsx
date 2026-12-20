@@ -1,3 +1,4 @@
+import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 // Post sharing mirrors web's Social, Link, QR and Messages tabs.
 import * as Clipboard from "expo-clipboard";
 import { Directory, File, Paths } from "expo-file-system";
@@ -9,29 +10,35 @@ import {
   requestPermissionsAsync,
 } from "expo-media-library";
 import { useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
 import {
-  Pressable,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+  Ellipsis,
+  Link2,
+  Mail,
+  MessagesSquare,
+  QrCode,
+  Share2,
+} from "lucide-react-native";
+import { useEffect, useRef, useMemo, useState } from "react";
+import { Pressable, Share, StyleSheet, Text, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import {
+  ORANGE_GRADIENT,
+  orangeSurfaceShadows,
+  btnGray,
+} from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
-import { MessageSharePicker } from "@/features/messages/components/message-share-picker";
-import { fetchConversationList } from "@/features/messages/lib/client";
-import type { ConversationListItem } from "@/features/messages/lib/client";
-import { MessagesIdentityProvider } from "@/features/messages/state/message-identity";
-import { useSharedPostDraft } from "@/features/messages/state/shared-post-draft";
-import { externalShareUrl } from "@/features/network/lib/network-paths";
+import { ShareDestinations } from "@/features/messages/components/share-destinations";
+import {
+  externalShareUrl,
+  profileShareUrl,
+} from "@/features/network/lib/network-paths";
+import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import {
   SettingsButton,
   SettingsInput,
@@ -48,10 +55,26 @@ import {
 } from "../lib/feed-api";
 import type { ShareStats } from "../lib/feed-api";
 import type { FeedPost } from "../lib/feed-types";
-import { isAudioMedia, mediaGridImageUrl } from "../lib/media-url";
 import { decodeBase64ToBytes } from "../lib/qr-download";
 import { socialShareTargets } from "../lib/share-targets";
+import { shareThumbnail } from "../lib/share-thumbnail";
 
+const shareBrands: Record<string, [string, string]> = {
+  twitter: ["x-twitter", ""],
+  facebook: ["facebook", "#1877F2"],
+  linkedin: ["linkedin", "#0A78BE"],
+  instagram: ["instagram", "#E44075"],
+  pinterest: ["pinterest", "#E60023"],
+  reddit: ["reddit", "#FF5700"],
+  whatsapp: ["whatsapp", "#18B560"],
+  discord: ["discord", "#6875FC"],
+};
+const icons = {
+  social: Share2,
+  link: Link2,
+  qr: QrCode,
+  messages: MessagesSquare,
+};
 export function getSharePostUrl(post: FeedPost): string {
   if (post.external) {
     return externalShareUrl(post.external.id);
@@ -82,52 +105,85 @@ export function ShareSheet(props: ShareSheetProps) {
   ) : null;
 }
 
+interface SharedProfile {
+  username: string;
+  actor?: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+  bio?: string | null;
+}
+
+export function ProfileShareSheet({
+  profile,
+  onClose,
+}: {
+  profile: SharedProfile;
+  onClose: () => void;
+}) {
+  return (
+    <ShareDialog
+      key={profile.actor ?? profile.username}
+      title="Share Profile"
+      description="Share this profile with your network"
+      profile={profile}
+      onClose={onClose}
+      post={null}
+    />
+  );
+}
+
 function ShareDialog({
   description = "Share this post with your network",
   onClose,
   post,
+  profile,
   shareUrl = getSharePostUrl,
   thumbnail,
   title = "Share Post",
-}: ShareSheetProps & { post: FeedPost }) {
-  const { theme } = useAppTheme();
+}: ShareSheetProps &
+  (
+    | { post: FeedPost; profile?: never }
+    | { post: null; profile: SharedProfile }
+  )) {
+  const { theme, isDark } = useAppTheme();
+  const tile = chipRaised(isDark);
+  const gray = btnGray(isDark).resting;
   const { user } = useSessionContext();
   const router = useRouter();
-  // Web's defaultTab is "social": the platform grid opens first.
+  const postTab = user ? "messages" : "social";
+  const [pending, setPending] = useState(false);
+  const attempts = useMemo(() => new Map<string, string>(), []);
   const [tab, setTab] = useState<"social" | "link" | "qr" | "messages">(
-    "social"
+    profile ? "link" : postTab
   );
   const [stats, setStats] = useState<ShareStats[]>([]);
   const [copied, setCopied] = useState(false);
   const [qrSaved, setQrSaved] = useState(false);
-  const [conversations, setConversations] = useState<ConversationListItem[]>(
-    []
-  );
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const apiBase = getApiBaseUrl();
-  const url = shareUrl(post);
-  const caption = post.content?.slice(0, 160) || "Post on asocialmedia";
-  // Web's thumbnail header: the post's first visual attachment. An explicit
-  // thumbnail prop wins, like web's caller-passed thumbnail.
-  const thumbMedia = (post.attachments ?? []).find(
-    (media) => !isAudioMedia(media)
-  );
-  const headerThumbnail =
-    thumbnail ?? (thumbMedia ? mediaGridImageUrl(apiBase, thumbMedia) : null);
+  const url = post
+    ? shareUrl(post)
+    : profileShareUrl(
+        profile.actor
+          ? { actor: profile.actor }
+          : { username: profile.username },
+        PROD_API_URL
+      );
+  const caption = profile
+    ? `${profile.displayName || profile.username} (@${profile.username}) on asocialmedia`
+    : post.content?.slice(0, 160) || "Post on asocialmedia";
+  const headerThumbnail = shareThumbnail(apiBase, post, thumbnail);
   const qrSvgRef = useRef<{
     toDataURL: (callback: (base64: string) => void) => void;
   } | null>(null);
+  const statsId = post && !post.external ? post.id : null;
   useEffect(() => {
     let active = true;
-    if (post.external) {
+    if (!statsId) {
       return;
     }
     void (async () => {
       try {
-        const rows = await fetchShareStats(post.id, {
+        const rows = await fetchShareStats(statsId, {
           apiBase: getApiBaseUrl(),
           cookie: await authClient.getCookie(),
         });
@@ -141,28 +197,9 @@ function ShareDialog({
     return () => {
       active = false;
     };
-  }, [post.id, post.external]);
-  const loadMessages = async (cursor?: string) => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const result = await fetchConversationList(
-        { apiBase: getApiBaseUrl(), cookie: await authClient.getCookie() },
-        cursor
-      );
-      setConversations((current) =>
-        cursor ? [...current, ...result.items] : result.items
-      );
-      setNextCursor(result.nextCursor);
-    } catch (error) {
-      setLoadError(
-        error instanceof Error ? error.message : "Couldn't load conversations"
-      );
-    }
-    setLoading(false);
-  };
+  }, [statsId]);
   const recordShare = async (platform: string) => {
-    if (post.external) {
+    if (!post || post.external) {
       return;
     }
     try {
@@ -177,7 +214,7 @@ function ShareDialog({
     }
   };
   const recordClick = async (platform: string) => {
-    if (post.external) {
+    if (!post || post.external) {
       return;
     }
     try {
@@ -248,7 +285,10 @@ function ShareDialog({
     try {
       const directory = new Directory(Paths.cache, "qr-codes");
       directory.create({ idempotent: true, intermediates: true });
-      const file = new File(directory, `qr-code-${post.id}.png`);
+      const file = new File(
+        directory,
+        `qr-code-${encodeURIComponent(post?.id ?? profile?.actor ?? profile?.username ?? "profile")}.png`
+      );
       const writer = file.writableStream().getWriter();
       await writer.write(decodeBase64ToBytes(base64));
       await writer.close();
@@ -295,43 +335,78 @@ function ShareDialog({
   const totalShares = stats.reduce((sum, row) => sum + row.shares, 0);
   return (
     <DialogPanel title={title} description={description} onClose={onClose}>
-      <View style={styles.tabs}>
-        {(["social", "link", "qr", "messages"] as const).map((value) => (
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === value }}
-            key={value}
-            onPress={() => {
-              setTab(value);
-              if (value === "messages" && user) {
-                void loadMessages();
-              }
-            }}
-            style={[
-              styles.tab,
-              {
-                backgroundColor:
-                  tab === value ? theme.passkeyBg : "transparent",
-              },
-            ]}
-          >
+      {profile ? (
+        <View className="mb-4 flex-row items-center gap-3">
+          <UserAvatar
+            size={48}
+            url={profile.avatarUrl}
+            seed={profile.username}
+          />
+          <View className="min-w-0 flex-1">
             <Text
-              style={{
-                color: tab === value ? theme.inputText : theme.dividerText,
-                fontFamily: "SofiaProMed",
-                fontSize: 12,
-              }}
+              numberOfLines={1}
+              style={{ color: theme.inputText }}
+              className="text-base font-semibold"
             >
-              {value === "qr"
-                ? "QR code"
-                : value[0].toUpperCase() + value.slice(1)}
+              {profile.displayName || profile.username}
             </Text>
-          </Pressable>
-        ))}
+            <Text numberOfLines={1} style={{ color: theme.dividerText }}>
+              @{profile.username}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+      <View style={styles.tabs}>
+        {(["social", "link", "qr", "messages"] as const)
+          .filter((value) => post || value !== "messages")
+          .map((value) => {
+            const Glyph = icons[value];
+            return (
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: tab === value }}
+                key={value}
+                disabled={pending}
+                onPress={() => {
+                  setTab(value);
+                }}
+                style={{ flex: 1 }}
+              >
+                <Gradient3D
+                  colors={tab === value ? ORANGE_GRADIENT : gray.colors}
+                  shadows={
+                    tab === value ? orangeSurfaceShadows(isDark) : gray.shadows
+                  }
+                  radius={12}
+                  style={styles.tab}
+                >
+                  <Glyph
+                    size={18}
+                    color={tab === value ? "#fff" : theme.inputText}
+                  />
+                  <Text
+                    style={{
+                      color: tab === value ? "#fff" : theme.inputText,
+                      fontFamily: "SofiaProMed",
+                      fontSize: 11,
+                    }}
+                  >
+                    {value === "qr"
+                      ? "QR code"
+                      : value[0].toUpperCase() + value.slice(1)}
+                  </Text>
+                </Gradient3D>
+              </Pressable>
+            );
+          })}
       </View>
       {tab === "link" ? (
         <View style={styles.body}>
-          <SettingsInput label="Post link" value={url} editable={false} />
+          <SettingsInput
+            label={profile ? "Profile link" : "Post link"}
+            value={url}
+            editable={false}
+          />
           <View style={styles.actions}>
             <SettingsButton
               label={copied ? "Copied!" : "Copy link"}
@@ -340,7 +415,7 @@ function ShareDialog({
               }}
             />
             <SettingsButton
-              label="Share…"
+              label="More apps…"
               tone="gray"
               onPress={() => {
                 void share();
@@ -363,21 +438,61 @@ function ShareDialog({
           ) : null}
           <View style={styles.targets}>
             {socialShareTargets(url, caption, {
-              description: caption,
+              description: profile?.bio || caption,
               mediaUrl: headerThumbnail,
             }).map((target) => {
+              const brand = shareBrands[target.platform];
               const stat = stats.find(
                 (row) => row.platform === target.platform
               );
               return (
                 <View key={target.platform} style={styles.targetCell}>
-                  <SettingsButton
-                    label={target.label}
-                    tone="gray"
+                  <Pressable
+                    accessibilityLabel={target.label}
+                    accessibilityRole="button"
                     onPress={() => {
                       void shareToPlatform(target);
                     }}
-                  />
+                    style={({ pressed }) => ({
+                      width: "100%",
+                      transform: [{ scale: pressed ? 0.95 : 1 }],
+                    })}
+                  >
+                    <Gradient3D
+                      colors={tile.colors}
+                      radius={16}
+                      shadows={tile.shadows}
+                      style={{
+                        minHeight: 74,
+                        borderWidth: 1,
+                        borderColor: tile.border,
+                        justifyContent: "center",
+                        alignItems: "center",
+                        gap: 6,
+                        paddingVertical: 9,
+                      }}
+                    >
+                      {brand ? (
+                        <FontAwesome6
+                          brand
+                          name={brand[0]}
+                          color={brand[1] || theme.inputText}
+                          size={24}
+                        />
+                      ) : (
+                        <Mail size={24} color="#E45142" />
+                      )}
+                      <Text
+                        style={{
+                          fontFamily: "SofiaProMed",
+                          fontSize: 13,
+                          color: theme.inputText,
+                        }}
+                      >
+                        {target.label}
+                      </Text>
+                    </Gradient3D>
+                  </Pressable>
                   {stat && (stat.shares > 0 || stat.clicks > 0) ? (
                     <Text
                       style={[styles.statLine, { color: theme.dividerText }]}
@@ -390,13 +505,16 @@ function ShareDialog({
                 </View>
               );
             })}
-            <SettingsButton
-              label="More apps…"
-              onPress={() => {
-                void share();
-              }}
-            />
           </View>
+          <SettingsButton
+            block
+            leadingIcon={Ellipsis}
+            radius={15}
+            label="More apps…"
+            onPress={() => {
+              void share();
+            }}
+          />
         </View>
       ) : null}
       {tab === "qr" ? (
@@ -413,7 +531,7 @@ function ShareDialog({
             />
           </View>
           <Text style={[styles.hint, { color: theme.dividerText }]}>
-            Scan to open this post
+            {profile ? "Scan to open this profile" : "Scan to open this post"}
           </Text>
           <View style={styles.actions}>
             <SettingsButton
@@ -440,94 +558,43 @@ function ShareDialog({
           })()}
         </View>
       ) : null}
-      {tab === "messages" ? (
+      {post && tab === "messages" ? (
         <View style={styles.body}>
-          {user && !post.external ? (
-            // Web's messages tab is the share picker itself: search, recents,
-            // caption and a direct encrypted send.
-            <MessagesIdentityProvider>
-              <MessageSharePicker postId={post.id} onSent={() => onClose()} />
-            </MessagesIdentityProvider>
-          ) : null}
-          {user && post.external ? (
-            <>
-              <SettingsInput
-                label="Find a conversation"
-                value={query}
-                onChangeText={setQuery}
-                placeholder="Search conversations…"
-              />
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                showsHorizontalScrollIndicator={false}
-                style={{ maxHeight: 240 }}
-                keyboardShouldPersistTaps="handled"
-              >
-                {conversations
-                  .filter((item) =>
-                    conversationName(item, user.id)
-                      .toLowerCase()
-                      .includes(query.toLowerCase())
-                  )
-                  .map((item) => (
-                    <Pressable
-                      key={item.conversation.id}
-                      accessibilityLabel={`Share to ${conversationName(item, user.id)}`}
-                      onPress={() => {
-                        useSharedPostDraft
-                          .getState()
-                          .attach(item.conversation.id, post.id);
-                        onClose();
-                        router.push(`/messages/${item.conversation.id}`);
-                      }}
-                      style={styles.conversation}
-                    >
-                      <UserAvatar
-                        size={36}
-                        url={
-                          item.conversation.members.find(
-                            (member) => member.userId !== user.id
-                          )?.user.avatarUrl
-                        }
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          color: theme.inputText,
-                          flex: 1,
-                          fontFamily: "SofiaProMed",
-                        }}
-                      >
-                        {conversationName(item, user.id)}
-                      </Text>
-                      <Text style={{ color: "#f97316" }}>Attach</Text>
-                    </Pressable>
-                  ))}
-              </ScrollView>
-              {loading ? <Spinner3D size={24} /> : null}
-              {loadError ? (
-                <Text style={{ color: theme.dividerText }}>{loadError}</Text>
-              ) : null}
-              {!loading && !loadError && !conversations.length ? (
-                <Text style={{ color: theme.dividerText }}>
-                  No conversations yet. Start one in Messages.
-                </Text>
-              ) : null}
-              {nextCursor ? (
-                <SettingsButton
-                  label="Load more"
-                  tone="gray"
-                  disabled={loading}
-                  onPress={() => {
-                    void loadMessages(nextCursor);
-                  }}
-                />
-              ) : null}
-              <Text style={[styles.hint, { color: theme.dividerText }]}>
-                Choose a conversation to attach this post. You can add a message
-                before sending.
-              </Text>
-            </>
+          {user ? (
+            <ShareDestinations
+              pending={pending}
+              setPending={setPending}
+              attempts={attempts}
+              author={
+                post.moderated
+                  ? undefined
+                  : {
+                      name:
+                        post.external?.author.displayName ||
+                        post.user?.displayName ||
+                        post.user?.username ||
+                        "Anonymous",
+                      handle:
+                        post.external?.author.handle ||
+                        post.user?.username ||
+                        "",
+                      avatarUrl:
+                        post.external?.author.avatarUrl ?? post.user?.avatarUrl,
+                      network: post.external ? "Bluesky" : "ASM",
+                    }
+              }
+              preview={
+                post.moderated
+                  ? "Shared post"
+                  : post.content?.trim() ||
+                    (post.external ? "Bluesky post" : "Shared post")
+              }
+              thumbnail={headerThumbnail}
+              key={user.id}
+              postId={post.external ? undefined : post.id}
+              url={url}
+              close={onClose}
+            />
           ) : null}
           {user ? null : (
             <>
@@ -556,28 +623,9 @@ function ShareDialog({
   );
 }
 
-function conversationName(
-  item: ConversationListItem,
-  viewerId: string
-): string {
-  if (item.conversation.type === "DEN") {
-    return item.conversation.name || "Den";
-  }
-  const peer = item.conversation.members.find(
-    (member) => member.userId !== viewerId
-  )?.user;
-  return peer?.displayName || peer?.username || "Conversation";
-}
-
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 8, justifyContent: "flex-end" },
   body: { gap: 12 },
-  conversation: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 10,
-    paddingVertical: 10,
-  },
   hint: { fontFamily: "SofiaProReg", fontSize: 12, textAlign: "center" },
   qr: { alignItems: "center", gap: 14 },
   qrCode: { backgroundColor: "white", borderRadius: 16, padding: 16 },
@@ -587,14 +635,25 @@ const styles = StyleSheet.create({
     marginTop: 4,
     textAlign: "center",
   },
-  tab: { alignItems: "center", borderRadius: 10, flex: 1, paddingVertical: 10 },
-  tabs: { flexDirection: "row", gap: 4, marginBottom: 18 },
-  targetCell: { alignItems: "center" },
-  targets: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  tab: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 55,
+    gap: 4,
+    paddingVertical: 8,
+  },
+  tabs: { flexDirection: "row", gap: 8, marginBottom: 18 },
+  targetCell: { alignItems: "center", width: "31%" },
+  targets: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 10,
+  },
   targetsWrap: { gap: 16 },
   thumbWrap: {
     borderRadius: 12,
-    height: 128,
+    height: 104,
     overflow: "hidden",
   },
   thumbnail: { height: "100%", width: "100%" },

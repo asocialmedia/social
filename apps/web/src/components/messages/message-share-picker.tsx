@@ -1,5 +1,6 @@
 "use client";
 
+import { suggestedPeople, sharedMessage } from "@asm/messages";
 import { Button } from "@asm/ui/shadui/button";
 import { useQuery } from "@tanstack/react-query";
 import { History, Lock, MessageSquareQuote, Search, Send } from "lucide-react";
@@ -20,8 +21,13 @@ import {
 } from "@/lib/messages/client";
 import { useMessageUserSearch } from "@/lib/messages/use-message-user-search";
 
+import { ShareTile } from "./share-tile";
+
 interface MessageSharePickerProps {
   postId?: string;
+  url: string;
+  onPending?: (busy: boolean) => void;
+  onSent: () => void;
 }
 
 interface ShareRecipient {
@@ -36,7 +42,8 @@ interface ShareRecipient {
 // and the 409-retry) lives in this module-scoped helper. It rejects on any
 // failure; the caller surfaces the error message.
 async function sharePostToConversation(
-  postId: string,
+  postId: string | undefined,
+  url: string,
   privateKey: CryptoKey,
   recipientId: string,
   senderId: string,
@@ -55,12 +62,7 @@ async function sharePostToConversation(
   // already has in the conversation (the server rejects mismatches with
   // 409). Fetch the current count instead of assuming a fresh thread.
   const { mySentCount } = await fetchConversationDetail(conversation.id);
-  const trimmed = caption?.trim();
-  const payload = {
-    ...(trimmed ? { content: trimmed } : {}),
-    postId,
-    type: "post" as const,
-  };
+  const payload = sharedMessage(postId, url, caption ?? "");
   try {
     await sendEncryptedMessage(
       conversation.id,
@@ -90,9 +92,15 @@ async function sharePostToConversation(
   }
 }
 
-export function MessageSharePicker({ postId }: MessageSharePickerProps) {
+export function MessageSharePicker({
+  postId,
+  url,
+  onPending,
+  onSent,
+}: MessageSharePickerProps) {
   const { user } = useSession();
   const { privateKey, status } = useMessagesIdentity();
+  const [selected, setSelected] = useState<ShareRecipient | null>(null);
   const [query, setQuery] = useState("");
   const [caption, setCaption] = useState("");
   const [sendingTo, setSendingTo] = useState<string | null>(null);
@@ -107,7 +115,8 @@ export function MessageSharePicker({ postId }: MessageSharePickerProps) {
   // People you already chat with, so sharing again doesn't need a search.
   const { data: conversations } = useQuery({
     enabled: Boolean(user),
-    queryFn: () => fetchConversationList(),
+    queryFn: () => fetchConversationList(undefined, true),
+    refetchOnMount: "always",
     queryKey: ["message-share-recents", user?.id],
   });
 
@@ -115,34 +124,20 @@ export function MessageSharePicker({ postId }: MessageSharePickerProps) {
     if (!user || !conversations) {
       return [];
     }
-    return conversations.items
-      .map((item) => {
-        const peer = item.conversation.members.find(
-          (member) => member.userId !== user.id
-        )?.user;
-        if (!peer) {
-          return null;
-        }
-        return {
-          avatarUrl: peer.avatarUrl,
-          displayName: peer.displayName,
-          id: peer.id,
-          username: peer.username,
-        };
-      })
-      .filter((recipient): recipient is ShareRecipient => recipient !== null)
-      .slice(0, 5);
+    return suggestedPeople(conversations.items, user.id);
   }, [conversations, user]);
 
   const handleShare = useCallback(
     async (recipient: ShareRecipient) => {
-      if (!user || !privateKey || !postId) {
+      if (!user || !privateKey || sendingTo) {
         return;
       }
       setSendingTo(recipient.id);
+      onPending?.(true);
       try {
         await sharePostToConversation(
           postId,
+          url,
           privateKey,
           recipient.id,
           user.id,
@@ -152,6 +147,7 @@ export function MessageSharePicker({ postId }: MessageSharePickerProps) {
           description: `Sent to ${recipient.displayName}`,
           title: "Message sent",
         });
+        onSent();
       } catch (error) {
         toast({
           description:
@@ -163,8 +159,9 @@ export function MessageSharePicker({ postId }: MessageSharePickerProps) {
       // The catch above never rethrows and the try body has no early returns,
       // so resetting here matches the previous `finally` semantics.
       setSendingTo(null);
+      onPending?.(false);
     },
-    [caption, postId, privateKey, user]
+    [caption, postId, privateKey, user, url, onSent, onPending, sendingTo]
   );
 
   // Render helpers are declared before any early returns so their function
@@ -183,27 +180,21 @@ export function MessageSharePicker({ postId }: MessageSharePickerProps) {
         </p>
       );
     }
-    return results.map((result) => (
-      <RecipientRow
-        disabled={sendingTo === result.id}
-        key={result.id}
-        onSelect={() => {
-          void handleShare({
-            avatarUrl: result.avatarUrl,
-            displayName: result.displayName,
-            id: result.id,
-            username: result.username,
-          });
-        }}
-        recipient={{
-          avatarUrl: result.avatarUrl,
-          displayName: result.displayName,
-          id: result.id,
-          username: result.username,
-        }}
-        sending={sendingTo === result.id}
-      />
-    ));
+    return (
+      <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
+        {results.map((recipient) => (
+          <ShareTile
+            person
+            key={recipient.id}
+            title={recipient.displayName || recipient.username}
+            subtitle={`@${recipient.username}`}
+            avatarUrl={recipient.avatarUrl}
+            disabled={Boolean(sendingTo)}
+            onSelect={() => setSelected(recipient)}
+          />
+        ))}
+      </div>
+    );
   }
 
   function renderRecentRecipients() {
@@ -220,21 +211,23 @@ export function MessageSharePicker({ postId }: MessageSharePickerProps) {
     }
     return (
       <>
-        <p className="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold tracking-wide uppercase">
+        <p className="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-sm font-medium">
           <History className="h-3 w-3" />
-          Recent
+          Recent chats
         </p>
-        {recentRecipients.map((recipient) => (
-          <RecipientRow
-            disabled={sendingTo === recipient.id}
-            key={recipient.id}
-            onSelect={() => {
-              void handleShare(recipient);
-            }}
-            recipient={recipient}
-            sending={sendingTo === recipient.id}
-          />
-        ))}
+        <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
+          {recentRecipients.map((recipient) => (
+            <ShareTile
+              person
+              key={recipient.id}
+              title={recipient.displayName || recipient.username}
+              subtitle={`@${recipient.username}`}
+              avatarUrl={recipient.avatarUrl}
+              disabled={Boolean(sendingTo)}
+              onSelect={() => setSelected(recipient)}
+            />
+          ))}
+        </div>
       </>
     );
   }
@@ -271,26 +264,29 @@ export function MessageSharePicker({ postId }: MessageSharePickerProps) {
     );
   }
 
-  const isSearching = query.trim().length > 0;
+  const renderRecipients =
+    query.trim().length > 0 ? renderSearchResults : renderRecentRecipients;
 
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="reels-input flex h-9 items-center gap-2 px-3">
+      <div className="premium-input flex h-11 items-center gap-2 px-3">
         <Search className="text-muted-foreground h-4 w-4 shrink-0" />
         <input
-          autoFocus
-          className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
-          onChange={(event) => setQuery(event.target.value)}
+          className="placeholder:text-muted-foreground min-w-0 flex-1 border-0 bg-transparent text-sm shadow-none outline-none"
+          onChange={(event) => {
+            setSelected(null);
+            setQuery(event.target.value);
+          }}
           placeholder="Search people you follow…"
           value={query}
         />
       </div>
 
       {/* Optional caption sent alongside the post card. */}
-      <div className="reels-input flex h-9 items-center gap-2 px-3">
+      <div className="premium-input flex h-11 items-center gap-2 px-3">
         <MessageSquareQuote className="text-muted-foreground h-4 w-4 shrink-0" />
         <input
-          className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
+          className="placeholder:text-muted-foreground min-w-0 flex-1 border-0 bg-transparent text-sm shadow-none outline-none"
           maxLength={500}
           onChange={(event) => setCaption(event.target.value)}
           placeholder="Add a caption (optional)…"
@@ -299,7 +295,28 @@ export function MessageSharePicker({ postId }: MessageSharePickerProps) {
       </div>
 
       <div className="flex max-h-64 flex-col overflow-y-auto">
-        {isSearching ? renderSearchResults() : renderRecentRecipients()}
+        {selected ? (
+          <>
+            <RecipientRow
+              disabled={Boolean(sendingTo)}
+              recipient={selected}
+              sending={Boolean(sendingTo)}
+              onSelect={() => {
+                void handleShare(selected);
+              }}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={Boolean(sendingTo)}
+              onClick={() => setSelected(null)}
+            >
+              Change recipient
+            </Button>
+          </>
+        ) : (
+          renderRecipients()
+        )}
       </div>
     </div>
   );
@@ -318,7 +335,7 @@ function RecipientRow({
 }) {
   return (
     <button
-      className="pill-3d-hover flex items-center gap-2.5 rounded-xl px-2 py-2 text-left"
+      className="surface-3d mx-1 my-1 flex items-center gap-2.5 rounded-xl px-3 py-2 text-left motion-safe:transition-transform motion-safe:active:scale-[0.98]"
       disabled={disabled}
       onClick={onSelect}
       type="button"
@@ -326,7 +343,7 @@ function RecipientRow({
       <UserAvatar avatarUrl={recipient.avatarUrl} size={34} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">
-          {recipient.displayName}
+          Send to {recipient.displayName}
         </span>
         <span className="text-muted-foreground block truncate text-xs">
           @{recipient.username}

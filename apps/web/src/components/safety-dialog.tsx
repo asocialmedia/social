@@ -37,7 +37,7 @@ import {
   UsersRound,
   UserRoundMinus,
 } from "lucide-react";
-import { useState, useReducer, useEffect } from "react";
+import { useReducer, useState, useEffect } from "react";
 
 import { DropdownIndicator } from "@/components/dropdown-indicator";
 
@@ -49,24 +49,27 @@ const managementIcons: Record<string, typeof ShieldCheck> = {
   reinstate: UserRoundCheck,
 };
 export function SafetyDialog({
+  showBlocks,
   target,
   block,
   close,
   onBlocked,
 }: {
+  showBlocks?: boolean;
   target?: SafetyTarget;
   block?: boolean;
   close: () => void;
   onBlocked?: () => void;
 }) {
-  const [, refresh] = useReducer((value: number) => value + 1, 0);
+  const [snapshot, setSnapshot] =
+    useState<ReturnType<SafetyWorkflow["snapshot"]>>();
   const [flow] = useReducer(
     (current: SafetyWorkflow) => current,
     undefined,
-    () =>
-      new SafetyWorkflow(
+    () => {
+      const workflow: SafetyWorkflow = new SafetyWorkflow(
         (path, body, method) => safetyRequest("", {}, path, body, method),
-        refresh,
+        () => setSnapshot(workflow.snapshot()),
         close,
         (_, active) => {
           if (active) {
@@ -74,19 +77,25 @@ export function SafetyDialog({
           }
           window.dispatchEvent(new Event("asm:blocks-changed"));
         }
-      )
+      );
+      return workflow;
+    }
   );
   useEffect(() => {
     if (target) {
       flow.start(target, block);
+    } else if (showBlocks) {
+      void flow.openBlocks();
     } else {
       void flow.history();
     }
-  }, [flow, target, block]);
-  const screen = flow.screen();
+  }, [flow, target, block, showBlocks]);
+  const { screen, busy, note, error } = snapshot ?? flow.snapshot();
   const { identity, activity } = screen;
   const managementActions = screen.controls.filter((c) => c.managementAction);
   const { step, historyView, summary } = screen;
+  const listIcon = historyView ? Inbox : Ban;
+  const EmptyIcon = historyView === "account" ? ShieldCheck : listIcon;
   const queue = historyView === "queue";
   let width = step === 1 ? "max-w-[610px]" : "max-w-[500px]";
   if (historyView) {
@@ -100,7 +109,7 @@ export function SafetyDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !flow.busy) {
+        if (!open && !busy) {
           close();
         }
       }}
@@ -109,8 +118,8 @@ export function SafetyDialog({
         <BlockPanel
           key={screen.confirmation.mode}
           model={screen.confirmation}
-          busy={flow.busy}
-          error={flow.error}
+          busy={busy}
+          error={error}
           cancel={screen.controls[1]?.press ?? close}
           confirm={screen.controls[0]?.press ?? close}
         />
@@ -157,7 +166,7 @@ export function SafetyDialog({
                   key={c.label}
                   type="button"
                   aria-current={c.primary ? "page" : undefined}
-                  disabled={flow.busy}
+                  disabled={busy}
                   onClick={() => c.press()}
                   className={`min-h-10 grow rounded-xl! px-1 text-xs font-semibold ${c.primary ? "surface-3d" : "text-muted-foreground hover:text-foreground"}`}
                 >
@@ -177,7 +186,7 @@ export function SafetyDialog({
                 {screen.queues?.map((c) => (
                   <button
                     key={c.label}
-                    disabled={flow.busy}
+                    disabled={busy}
                     type="button"
                     onClick={() => c.press()}
                     aria-current={c.primary ? "true" : undefined}
@@ -204,7 +213,7 @@ export function SafetyDialog({
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="premium-neutral"
-                        disabled={flow.busy}
+                        disabled={busy}
                         className="min-w-0 gap-1 px-3 text-xs! md:hidden"
                       >
                         <span className="truncate">{screen.filter}</span>
@@ -229,7 +238,7 @@ export function SafetyDialog({
                   </DropdownMenu>
                   <Button
                     variant="premium-neutral"
-                    disabled={flow.busy}
+                    disabled={busy}
                     onClick={() => filters.press()}
                     className="h-9 gap-2 px-3 text-xs!"
                   >
@@ -273,7 +282,7 @@ export function SafetyDialog({
                       <button
                         type="button"
                         key={control.label}
-                        disabled={flow.busy}
+                        disabled={busy}
                         onClick={() => control.press()}
                         className="chip-3d-raised focus-visible:outline-ring flex min-h-[68px] w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-3 text-left hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 active:brightness-95 disabled:cursor-wait disabled:opacity-60 motion-safe:transition-[filter,translate] motion-safe:active:translate-y-px"
                       >
@@ -364,6 +373,20 @@ export function SafetyDialog({
               {step === 1 ? (
                 <h3 className="text-sm font-medium">What’s wrong?</h3>
               ) : null}
+              {screen.empty ? (
+                <div
+                  aria-live="polite"
+                  className="flex flex-col items-center gap-2 px-5 py-10 text-center"
+                >
+                  <span className="icon-btn-3d mb-2 grid size-12 place-items-center text-orange-600">
+                    <EmptyIcon />
+                  </span>
+                  <h3 className="font-semibold">{screen.empty.title}</h3>
+                  <p className="text-muted-foreground max-w-xs text-sm">
+                    {screen.empty.description}
+                  </p>
+                </div>
+              ) : null}
               {screen.text.map((line, index) =>
                 historyView ? (
                   <div
@@ -385,7 +408,7 @@ export function SafetyDialog({
               {screen.choices ? (
                 <RadioGroup
                   aria-label={step === 1 ? "Reason" : "Subcategory"}
-                  disabled={flow.busy}
+                  disabled={busy}
                   className={`surface-3d grid shrink-0 gap-1 rounded-2xl! p-1.5 ${step === 1 ? "sm:grid-cols-2" : ""}`}
                   value={screen.selected}
                   onValueChange={(value) => screen.select?.(value)}
@@ -412,7 +435,7 @@ export function SafetyDialog({
                   <Input
                     type="search"
                     className="min-w-0 flex-1"
-                    value={flow.note}
+                    value={note}
                     aria-label={screen.input}
                     placeholder={screen.input}
                     maxLength={80}
@@ -423,7 +446,7 @@ export function SafetyDialog({
                     type="submit"
                     variant="premium-neutral"
                     className="size-11 p-0"
-                    disabled={flow.busy}
+                    disabled={busy}
                   >
                     <Search />
                   </Button>
@@ -434,23 +457,22 @@ export function SafetyDialog({
                   {screen.input}
                   <Textarea
                     maxLength={screen.maxLength ?? 1000}
-                    value={flow.note}
+                    value={note}
                     onChange={(e) => {
                       flow.setNote(e.target.value);
-                      refresh();
                     }}
                   />
                   <span className="text-muted-foreground text-right text-xs">
-                    {flow.note.length}/{screen.maxLength ?? 1000}
+                    {note.length}/{screen.maxLength ?? 1000}
                   </span>
                 </label>
               ) : null}
-              {flow.error ? (
+              {error ? (
                 <p role="alert" className="text-destructive text-sm">
-                  {flow.error}
+                  {error}
                 </p>
               ) : null}
-              {flow.busy ? <output>Working…</output> : null}
+              {busy ? <output>Working…</output> : null}
               {rows.length ? (
                 <div className="surface-3d divide-border shrink-0 divide-y rounded-2xl! px-1.5">
                   {rows.map(({ row, press }) =>
@@ -458,7 +480,7 @@ export function SafetyDialog({
                       <button
                         key={row.id}
                         type="button"
-                        disabled={flow.busy}
+                        disabled={busy}
                         onClick={press}
                         className="hover:bg-muted focus-visible:ring-ring grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-2 py-2.5 text-left focus-visible:ring-2"
                       >
@@ -556,7 +578,7 @@ export function SafetyDialog({
                             variant="premium-neutral"
                             aria-label={`${control.managed ? "Manage" : "Unblock"} ${account.username}`}
                             className="min-h-11 px-3 text-xs"
-                            disabled={flow.busy}
+                            disabled={busy}
                             onClick={() => control.press()}
                           >
                             {control.managed ? "Manage" : "Unblock"}
@@ -569,7 +591,7 @@ export function SafetyDialog({
                         key={control.label}
                         variant={buttonTone(control)}
                         className={`${control.destructive ? "btn-3d-danger rounded-full!" : ""} h-auto min-h-11 px-2 text-sm! wrap-anywhere whitespace-normal ${screen.historyView && (control.label.startsWith("Filter") || control.label === "Next page") ? "col-span-full" : ""}`}
-                        disabled={flow.busy}
+                        disabled={busy}
                         onClick={() => control.press()}
                       >
                         {control.label}
@@ -583,14 +605,14 @@ export function SafetyDialog({
             <div className="border-border flex shrink-0 items-center justify-between gap-3 border-t px-5 py-4">
               <Button
                 variant="premium-neutral"
-                disabled={flow.busy}
+                disabled={busy}
                 onClick={() => flow.back()}
               >
                 {step === 1 ? "Cancel" : "Back"}
               </Button>
               <Button
                 variant="premium"
-                disabled={!next || flow.busy}
+                disabled={!next || busy}
                 onClick={next?.press}
                 className="min-h-11 gap-2"
               >
@@ -605,13 +627,23 @@ export function SafetyDialog({
   );
 }
 export function SafetyCenter() {
-  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState<"blocks" | "reports" | null>(null);
   return (
     <>
-      <Button variant="premium" onClick={() => setOpen(true)}>
-        Safety center · Reports and account status
-      </Button>
-      {open ? <SafetyDialog close={() => setOpen(false)} /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="premium" onClick={() => setPage("blocks")}>
+          Blocked accounts
+        </Button>
+        <Button variant="premium-neutral" onClick={() => setPage("reports")}>
+          Reports and account status
+        </Button>
+      </div>
+      {page ? (
+        <SafetyDialog
+          showBlocks={page === "blocks"}
+          close={() => setPage(null)}
+        />
+      ) : null}
     </>
   );
 }

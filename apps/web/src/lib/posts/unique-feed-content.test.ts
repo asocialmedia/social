@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { uniqueFeedContent } from "./unique-feed-content";
+import { uniqueFeedContent, spaceRepeatedPrompts } from "./unique-feed-content";
 
 test("syndicated text copies cannot refill later pages while short captions and different quoted discussions survive", () => {
   const text =
@@ -21,7 +21,7 @@ test("syndicated text copies cannot refill later pages while short captions and 
   ).toEqual(["best", "other-thread", "photo-one", "photo-two"]);
 });
 
-test("short meme prompts are clustered across different quotes while ordinary short captions survive", () => {
+test("different answers to the same prompt remain reachable across different quotes", () => {
   const items = [
     { quote: "one", text: "Diminish an anime\nFullmetal Chemist" },
     { quote: "two", text: "diminish an anime!\nRegular O" },
@@ -35,7 +35,14 @@ test("short meme prompts are clustered across different quotes while ordinary sh
       (item) => item.text,
       (item) => item.quote
     )
-  ).toEqual([items[0], items[3], items[4]]);
+  ).toEqual(items);
+  expect(spaceRepeatedPrompts(items, (item) => item.text)).toEqual([
+    items[0],
+    items[3],
+    items[4],
+    items[1],
+    items[2],
+  ]);
 });
 
 test("ordinary shared headings preserve different posts and quoted discussions", () => {
@@ -64,4 +71,32 @@ test("a rejected substantial copy cannot reserve a meme prompt", () => {
     posts[0],
     posts[2],
   ]);
+});
+
+test("reordered claims, different prices, negation and case-sensitive links survive", () => {
+  const base =
+    "This report on new city transport options for the coming tax year says that";
+  const items = [
+    `${base} tickets cost 12`,
+    `${base} tickets cost 13`,
+    `${base} tickets do not cost 12`,
+    `${base} Alice defeated Bob`,
+    `${base} Bob defeated Alice`,
+    `${base} https://example.org/AA`,
+    `${base} https://example.org/aa`,
+  ];
+  expect(uniqueFeedContent(items, (item) => item)).toEqual(items);
+});
+test("spacing works for unseen prompts without mutating source order", () => {
+  const answers = ["One", "Two", "Three"].map(
+    (answer) => `Name your favorite record!\n${answer}`
+  );
+  const input = [...answers, "A different post"];
+  expect(spaceRepeatedPrompts(input, (item) => item)).toEqual([
+    answers[0],
+    "A different post",
+    answers[1],
+    answers[2],
+  ]);
+  expect(input[1]).toBe(answers[1]);
 });

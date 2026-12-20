@@ -502,3 +502,55 @@ test("community moderation offers only local decisions and escalation", async ()
   expect(labels).not.toContain("Assign moderator");
   expect(labels).not.toContain("Warn");
 });
+
+test("settings opens blocked accounts directly and searches the chosen network", async () => {
+  const requests: string[] = [];
+  const flow = new SafetyWorkflow(
+    (path) => {
+      requests.push(path);
+      return { blockedUsers: [], cursor: null };
+    },
+    () => {},
+    () => {}
+  );
+  await flow.openBlocks();
+  expect(flow.screen().title).toBe("Blocked accounts");
+  expect(requests).toEqual(["/api/messages/blocks?network=asm&q=&cursor="]);
+  await flow
+    .screen()
+    .controls.find((item) => item.label === "View Bluesky blocks")
+    ?.press();
+  flow.setNote("example.test");
+  await flow.screen().search?.();
+  expect(requests.at(-1)).toBe(
+    "/api/messages/blocks?network=bluesky&q=example.test&cursor="
+  );
+});
+
+test("dialog snapshots distinguish loading, empty views and an external report", async () => {
+  const frames: ReturnType<SafetyWorkflow["snapshot"]>[] = [];
+  const flow: SafetyWorkflow = new SafetyWorkflow(
+    () => ({ rows: [], blockedUsers: [] }),
+    () => frames.push(flow.snapshot()),
+    () => {}
+  );
+  expect(flow.snapshot().screen.empty).toBeUndefined();
+  await flow.history();
+  expect(frames[0]?.busy).toBe(true);
+  expect(frames[0]?.screen.empty).toBeUndefined();
+  const reports = frames.at(-1);
+  expect(reports?.screen.empty?.title).toBe("No reports yet");
+  await flow.history("account");
+  expect(frames.at(-1)?.screen.empty?.title).toBe("No account actions");
+  await flow.openBlocks();
+  expect(frames.at(-1)?.screen.empty?.title).toBe("No blocked ASM accounts");
+  flow.start({
+    kind: "external",
+    id: "at://did:plc:sample/app.bsky.feed.post/123",
+    authorId: "did:plc:sample",
+    label: "Bluesky post",
+  });
+  expect(frames.at(-1)?.screen.step).toBe(1);
+  expect(frames.at(-1)?.screen.empty).toBeUndefined();
+  expect(reports?.screen.empty?.title).toBe("No reports yet");
+});

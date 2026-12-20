@@ -91,6 +91,7 @@ export interface ConversationDetailResponse {
 }
 
 export interface ConversationListItem {
+  shareScore?: number;
   conversation: MessageConversationData;
   isNew: boolean;
   lastMessage: {
@@ -353,9 +354,17 @@ export async function postConversationKeys(
 
 export function fetchConversationList(
   options: ApiCallOptions,
-  cursor?: string
+  cursor?: string,
+  share = false
 ): Promise<ConversationListResponse> {
-  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  const params = new URLSearchParams();
+  if (cursor) {
+    params.set("cursor", cursor);
+  }
+  if (share) {
+    params.set("share", "1");
+  }
+  const query = params.toString() ? `?${params}` : "";
   return request(`/api/messages/conversations${query}`, options);
 }
 
@@ -1596,9 +1605,15 @@ export interface CommunityChatInboxEntry {
 }
 
 export function fetchCommunityChatInbox(
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  mode?: "share"
 ): Promise<{ communities: CommunityChatInboxEntry[] }> {
-  return request("/api/communities/chat-inbox", options);
+  return request(
+    mode === "share"
+      ? "/api/communities/chat-inbox?share=1"
+      : "/api/communities/chat-inbox",
+    options
+  );
 }
 
 export interface BlockedAccount {

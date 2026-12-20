@@ -16,6 +16,7 @@ import {
   redis,
   toPrismaDateTime,
 } from "@asm/db";
+import * as messageExports from "@asm/messages";
 
 import {
   DEN_CREATE_RATE_LIMIT,
@@ -185,12 +186,46 @@ test("lists only visible threads and hides a blocked DM", async () => {
   expect(body.items.map((item) => item.conversation.id)).toContain(
     created.conversation.id
   );
+  expect(body.items[0]).not.toHaveProperty("shareScore");
+  const ranked = async () => {
+    const response = await GET(
+      new Request("http://localhost/api/messages/conversations?share=1")
+    );
+    expect(response.status).toBe(200);
+    return (await response.json()) as { items: { shareScore: number }[] };
+  };
+  const scoring = spyOn(messageExports, "shareScore").mockImplementationOnce(
+    () => {
+      throw new Error("Ranking unavailable");
+    }
+  );
+  try {
+    const fallback = await ranked();
+    expect(scoring).toHaveBeenCalled();
+    expect(fallback.items).toEqual(body.items);
+  } finally {
+    scoring.mockRestore();
+  }
+  const before = await ranked();
+  await tables.Messages.create({
+    ciphertext: "outgoing",
+    conversationId: created.conversation.id,
+    iv: "iv2",
+    ratchetIndex: 0,
+    senderId: account,
+  });
+  const after = await ranked();
+  expect(after.items[0]?.shareScore).toBeGreaterThan(
+    before.items[0]?.shareScore ?? 1
+  );
   await tables.Blocks.create({ blockedId: peer, blockerId: viewer as string });
   const hiddenResponse = await GET(
     new Request("http://localhost:3000/api/messages/conversations")
   );
   const hidden = (await hiddenResponse.json()) as { items: unknown[] };
   expect(hidden.items).toEqual([]);
+  const blocked = await ranked();
+  expect(blocked.items).toEqual([]);
 });
 
 const read = () =>

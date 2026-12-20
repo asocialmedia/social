@@ -1,7 +1,10 @@
 "use client";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { externalReplyTarget } from "@asm/protocols/discovery";
+import {
+  blueskyMediaIsExplicit,
+  externalReplyTarget,
+} from "@asm/protocols/discovery";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,6 +21,7 @@ import AuraVoteButton from "@/components/posts/actions/aura-vote-button";
 import BookmarkButton from "@/components/posts/actions/bookmark-button";
 import { PostAuthorFollow } from "@/components/posts/actions/post-author-follow";
 import { RespondAction } from "@/components/posts/actions/respond-action";
+import { embedImageProxyUrl } from "@/components/posts/embeds/embed-utils";
 import { SafetyDialog } from "@/components/safety-dialog";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { getPostUrl } from "@/lib/posts/post-url";
@@ -129,8 +133,22 @@ export function ExternalShareButton({
   post: ExternalPost;
   className?: string;
 }) {
+  const [media] = post.media;
+  let thumbnail =
+    media?.thumbnailUrl ?? (media?.type === "image" ? media.url : undefined);
+  if (!thumbnail && post.externalLink?.thumbnailUrl) {
+    thumbnail = embedImageProxyUrl(post.externalLink.thumbnailUrl);
+  }
   return (
     <ShareButton
+      author={{
+        name: post.author.displayName || post.author.handle,
+        handle: post.author.handle,
+        avatarUrl: post.author.avatarUrl,
+        network: "Bluesky",
+      }}
+      thumbnail={blueskyMediaIsExplicit(post) ? undefined : thumbnail}
+      externalPost
       className={className}
       defaultTab="link"
       description={post.text}

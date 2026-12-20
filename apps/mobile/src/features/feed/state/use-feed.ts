@@ -1,6 +1,5 @@
 import {
   isFeedPromotion,
-  feedHeadFreshMs,
   networkPostAllowed,
   networkPostRecommended,
 } from "@asm/protocols/discovery";
@@ -49,6 +48,7 @@ import {
 } from "./background-head";
 import {
   feedCache,
+  feedHeadExpired,
   flattenUniquePosts,
   prependPosts,
   hydrateFeedCache,
@@ -308,11 +308,8 @@ export function useFeedTab({
         return;
       }
       inflightKeys.current.add(cacheKey);
-      const opening = feedFetchStatus(
-        mode,
-        feedCache.get(cacheKey).pages.length > 0,
-        manual
-      );
+      const before = feedCache.get(cacheKey);
+      const opening = feedFetchStatus(mode, before.pages.length > 0, manual);
       feedCache.patch(cacheKey, {
         error: null,
         status: opening,
@@ -324,7 +321,10 @@ export function useFeedTab({
           apiBase,
           cookie,
           network: request,
-          refreshHead: manual,
+          refreshHead:
+            manual ||
+            (mode === "replace" &&
+              (before.stale || feedHeadExpired(before.fetchedAt, Date.now()))),
           archive,
         };
         let expired = false;
@@ -458,10 +458,7 @@ export function useFeedTab({
       }
       const current = feedCache.get(cacheKey);
       const headExpired =
-        active &&
-        variant !== "following" &&
-        current.fetchedAt > 0 &&
-        Date.now() - current.fetchedAt >= feedHeadFreshMs;
+        active && feedHeadExpired(current.fetchedAt, Date.now());
       if (
         headExpired ||
         current.status === "idle" ||
@@ -489,16 +486,7 @@ export function useFeedTab({
     };
     // Runs on mount/tab-switch/enable; runFetch is stable per cacheKey.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- intentional mount-fill keyed by cacheKey via runFetch identity
-  }, [
-    active,
-    cacheKey,
-    enabled,
-    runFetch,
-    stopProbe,
-    startProbe,
-    variant,
-    userId,
-  ]);
+  }, [active, cacheKey, enabled, runFetch, stopProbe, startProbe, userId]);
 
   const fetchNext = useCallback(() => {
     const current = feedCache.get(cacheKey);

@@ -1,3 +1,4 @@
+import { suggestedPeople, sharedMessage } from "@asm/messages";
 import { useRouter } from "expo-router";
 // Shares a post into messages, ported from
 // apps/web/src/components/messages/message-share-picker.tsx. Same flow: an
@@ -19,7 +20,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
 import { ZephLoader } from "@/components/feedback/zeph-loader";
-import { premiumInput } from "@/components/surface/recipes";
+import { panel3d, premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
@@ -33,10 +34,12 @@ import {
 } from "@/features/messages/lib/client";
 import { useMessagesIdentity } from "@/features/messages/state/message-identity";
 import { useProfileSearch } from "@/features/messages/state/use-profile-search";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { ConversationListSkeleton } from "./messages-skeleton";
+import { ShareTile } from "./share-tile";
 
 interface ShareRecipient {
   avatarUrl: string | null;
@@ -52,7 +55,8 @@ interface ShareRecipient {
 async function sharePostToConversation(input: {
   caption: string;
   options: ApiCallOptions;
-  postId: string;
+  postId?: string;
+  url: string;
   privateKey: Parameters<typeof ensureConversationKeys>[1];
   recipientId: string;
   senderId: string;
@@ -81,17 +85,13 @@ async function sharePostToConversation(input: {
     throw new Error("Couldn't prepare conversation keys");
   }
   const detail = await fetchConversationDetail(conversation.id, input.options);
-  const trimmed = input.caption.trim();
+
   await sendEncryptedMessage(
     conversation.id,
     rootKey,
     input.senderId,
     detail.mySentCount,
-    {
-      ...(trimmed ? { content: trimmed } : {}),
-      postId: input.postId,
-      type: "post",
-    },
+    sharedMessage(input.postId, input.url, input.caption),
     input.options
   );
   return conversation.id;
@@ -99,19 +99,24 @@ async function sharePostToConversation(input: {
 
 export function MessageSharePicker({
   postId,
+  url,
   onShare,
+  onPending,
   onSent,
 }: {
   // Sharing a post card. Omit for the forward flow, where the caller sends
   // through `onShare` instead (the options sheet's Forward row).
   postId?: string;
+  url?: string;
   onShare?: (conversationId: string, caption: string) => Promise<void>;
+  onPending?: (busy: boolean) => void;
   onSent?: (conversationId: string) => void;
 }) {
   const { theme, isDark } = useAppTheme();
   const router = useRouter();
   const { user } = useSessionContext();
   const { privateKey, status } = useMessagesIdentity();
+  const [selected, setSelected] = useState<ShareRecipient | null>(null);
   const [query, setQuery] = useState("");
   const [caption, setCaption] = useState("");
   const [sendingTo, setSendingTo] = useState<string | null>(null);
@@ -130,30 +135,11 @@ export function MessageSharePicker({
           apiBase: getApiBaseUrl(),
           cookie: await authClient.getCookie(),
         };
-        const list = await fetchConversationList(options);
+        const list = await fetchConversationList(options, undefined, true);
         if (!active) {
           return;
         }
-        // People you already chat with, so sharing again needs no search.
-        // First DM peer per conversation, capped at five like web.
-        const peers: ShareRecipient[] = [];
-        for (const item of list.items) {
-          const peer = item.conversation.members.find(
-            (member) => member.userId !== user.id
-          )?.user;
-          if (peer) {
-            peers.push({
-              avatarUrl: peer.avatarUrl,
-              displayName: peer.displayName,
-              id: peer.id,
-              username: peer.username,
-            });
-          }
-          if (peers.length >= 5) {
-            break;
-          }
-        }
-        setRecents(peers);
+        setRecents(suggestedPeople(list.items, user.id));
       } catch {
         if (active) {
           setRecents([]);
@@ -198,6 +184,7 @@ export function MessageSharePicker({
       return;
     }
     setSendingTo(recipient.id);
+    onPending?.(true);
     void (async () => {
       try {
         const options = {
@@ -208,11 +195,12 @@ export function MessageSharePicker({
         // the decrypted payload); a post card sends directly like web.
         if (onShare) {
           await onShare(recipient.id, caption);
-        } else if (postId) {
+        } else if (url) {
           const conversationId = await sharePostToConversation({
             caption,
             options,
             postId,
+            url,
             privateKey,
             recipientId: recipient.id,
             senderId: user.id,
@@ -220,6 +208,7 @@ export function MessageSharePicker({
           onSent?.(conversationId);
         } else {
           setSendingTo(null);
+          onPending?.(false);
           return;
         }
         toast({
@@ -235,6 +224,7 @@ export function MessageSharePicker({
         });
       }
       setSendingTo(null);
+      onPending?.(false);
     })();
   };
 
@@ -256,34 +246,35 @@ export function MessageSharePicker({
           </Text>
         );
       }
-      return search.profiles.map((result) => (
-        <RecipientRow
-          key={result.id}
-          onSelect={() =>
-            handleShare({
-              avatarUrl: result.avatarUrl,
-              displayName: result.displayName,
-              id: result.id,
-              username: result.username,
-            })
-          }
-          recipient={{
-            avatarUrl: result.avatarUrl,
-            displayName: result.displayName,
-            id: result.id,
-            username: result.username,
+      return (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            columnGap: "3%",
+            rowGap: 10,
           }}
-          sending={sendingTo === result.id}
-        />
-      ));
+        >
+          {search.profiles.map((recipient) => (
+            <ShareTile
+              person
+              key={recipient.id}
+              title={recipient.displayName || recipient.username}
+              subtitle={`@${recipient.username}`}
+              avatarUrl={recipient.avatarUrl}
+              disabled={Boolean(sendingTo)}
+              onSelect={() => setSelected(recipient)}
+            />
+          ))}
+        </View>
+      );
     }
     if (recents.length === 0) {
       return (
         <View style={styles.empty}>
           <History color={theme.dividerText} size={24} />
           <Text style={[styles.hint, { color: theme.dividerText }]}>
-            No conversations yet. Search for someone you follow to send your
-            first message.
+            Search for someone you follow to share a post.
           </Text>
         </View>
       );
@@ -291,16 +282,28 @@ export function MessageSharePicker({
     return (
       <>
         <Text style={[styles.section, { color: theme.dividerText }]}>
-          Recent
+          Recent chats
         </Text>
-        {recents.map((recipient) => (
-          <RecipientRow
-            key={recipient.id}
-            onSelect={() => handleShare(recipient)}
-            recipient={recipient}
-            sending={sendingTo === recipient.id}
-          />
-        ))}
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            columnGap: "3%",
+            rowGap: 10,
+          }}
+        >
+          {recents.map((recipient) => (
+            <ShareTile
+              person
+              key={recipient.id}
+              title={recipient.displayName || recipient.username}
+              subtitle={`@${recipient.username}`}
+              avatarUrl={recipient.avatarUrl}
+              disabled={Boolean(sendingTo)}
+              onSelect={() => setSelected(recipient)}
+            />
+          ))}
+        </View>
       </>
     );
   }
@@ -310,10 +313,14 @@ export function MessageSharePicker({
       <View style={[styles.input, inputStyle]}>
         <Search color={field.placeholder} size={16} />
         <TextInput
+          underlineColorAndroid="transparent"
           accessibilityLabel="Search people you follow"
           autoCapitalize="none"
           autoCorrect={false}
-          onChangeText={setQuery}
+          onChangeText={(value) => {
+            setSelected(null);
+            setQuery(value);
+          }}
           placeholder="Search people you follow…"
           placeholderTextColor={field.placeholder}
           style={[styles.inputText, { color: field.text }]}
@@ -323,6 +330,7 @@ export function MessageSharePicker({
       <View style={[styles.input, inputStyle]}>
         <MessageSquareQuote color={field.placeholder} size={16} />
         <TextInput
+          underlineColorAndroid="transparent"
           accessibilityLabel="Add a caption, optional"
           maxLength={500}
           onChangeText={setCaption}
@@ -332,7 +340,23 @@ export function MessageSharePicker({
           value={caption}
         />
       </View>
-      {renderResults()}
+      {selected ? (
+        <>
+          <RecipientRow
+            recipient={selected}
+            sending={Boolean(sendingTo)}
+            onSelect={() => handleShare(selected)}
+          />
+          <SettingsButton
+            tone="gray"
+            label="Change recipient"
+            disabled={Boolean(sendingTo)}
+            onPress={() => setSelected(null)}
+          />
+        </>
+      ) : (
+        renderResults()
+      )}
     </View>
   );
 }
@@ -346,15 +370,28 @@ function RecipientRow({
   recipient: ShareRecipient;
   sending: boolean;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const panel = panel3d(isDark);
   return (
     <Pressable
-      accessibilityLabel={`Send to ${recipient.displayName}`}
+      accessibilityLabel={`Send to @${recipient.username}`}
       accessibilityRole="button"
       accessibilityState={{ disabled: sending }}
       disabled={sending}
       onPress={onSelect}
-      style={styles.row}
+      style={({ pressed }) => [
+        styles.row,
+        {
+          borderRadius: 16,
+          backgroundColor: panel.background,
+          borderColor: panel.border,
+          borderWidth: 1,
+          boxShadow: panel.shadows,
+          marginVertical: 4,
+          paddingHorizontal: 12,
+          transform: [{ scale: pressed ? 0.98 : 1 }],
+        },
+      ]}
     >
       <UserAvatar size={34} url={recipient.avatarUrl} userId={recipient.id} />
       <View style={styles.rowText}>
@@ -362,7 +399,7 @@ function RecipientRow({
           numberOfLines={1}
           style={[styles.rowName, { color: theme.inputText }]}
         >
-          {recipient.displayName}
+          Send to {recipient.displayName}
         </Text>
         <Text
           numberOfLines={1}
@@ -399,8 +436,7 @@ const styles = StyleSheet.create({
   },
   input: {
     alignItems: "center",
-    borderRadius: 12,
-    borderWidth: 1,
+    borderRadius: 14,
     flexDirection: "row",
     gap: 8,
     minHeight: 40,
@@ -455,10 +491,7 @@ const styles = StyleSheet.create({
   },
   section: {
     fontFamily: "SofiaProMed",
-    fontSize: 12,
-    letterSpacing: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    textTransform: "uppercase",
+    fontSize: 14,
+    paddingTop: 4,
   },
 });

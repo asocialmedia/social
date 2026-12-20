@@ -114,6 +114,7 @@ export interface ConversationDetailResponse {
 }
 
 export interface ConversationListItem {
+  shareScore?: number;
   conversation: MessageConversationData;
   isNew: boolean;
   lastMessage: {
@@ -1095,9 +1096,17 @@ function isMembershipSeqSnapshotBehind(
 }
 
 export async function fetchConversationList(
-  cursor?: string
+  cursor?: string,
+  share = false
 ): Promise<ConversationListResponse> {
-  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  const params = new URLSearchParams();
+  if (cursor) {
+    params.set("cursor", cursor);
+  }
+  if (share) {
+    params.set("share", "1");
+  }
+  const query = params.toString() ? `?${params}` : "";
   const response = await fetchChatApi(`/api/messages/conversations${query}`, {
     credentials: "same-origin",
   });

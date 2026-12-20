@@ -22,7 +22,11 @@ export function parseUiNodes(xml: string, signedBounds = false) {
         node.match(/bounds="(?<bounds>[^"]*)"/)?.groups?.bounds ?? ""
       ).matchAll(signedBounds ? /-?\d+/g : /\d+/g),
     ].map(([value]) => Number(value)),
-    isText: node.includes('class="android.widget.TextView"'),
+    // Android exposes React Native headings as text-bearing generic views.
+    isText:
+      node.includes('class="android.widget.TextView"') ||
+      (node.includes('class="android.view.View"') &&
+        / text="[^"]+"/.test(node)),
     label: node.match(/content-desc="(?<label>[^"]*)"/)?.groups?.label ?? "",
     resourceId: node.match(/resource-id="(?<id>[^"]*)"/)?.groups?.id ?? "",
     selected: node.includes('selected="true"'),
