@@ -11,6 +11,7 @@ import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
 import { useFollowStateStore } from "@/features/feed/state/follow-state-store";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { registerViewerCache } from "@/lib/offline/logout";
 
 import {
   fetchFollowInfo,
@@ -510,3 +511,8 @@ export function useProfileFeed({
     tab: postTab,
   };
 }
+
+registerViewerCache(() => {
+  profileCache.clear();
+  profileFeedCache.clear();
+});

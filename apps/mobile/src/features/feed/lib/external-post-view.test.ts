@@ -2,11 +2,19 @@ import { expect, test } from "bun:test";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
 
+import { resetViewerCaches } from "@/lib/offline/logout";
+
+import {
+  cachedExternalMedia,
+  forgetExternalPost,
+  rememberExternalPost,
+} from "./external-cache";
 import {
   externalCommentCount,
   externalPostView,
   getExternalPostView,
 } from "./external-post-view";
+import { mediaDownloadDescriptor } from "./media-download";
 import {
   mediaGridImageUrl,
   mediaImageUrl,
@@ -154,4 +162,128 @@ test("getExternalPostView reuses the view per post identity", () => {
   const first = getExternalPostView(post);
   expect(getExternalPostView(post)).toBe(first);
   expect(getExternalPostView({ ...post })).not.toBe(first);
+});
+
+test("external link embeds sanitize tracking params, populate siteName, fall back titles, and detect YouTube links", () => {
+  const linkView = externalPostView({
+    ...post,
+    externalLink: {
+      description: "Read more",
+      title: "   ",
+      url: "http://www.example.com/articles/hello?utm_source=bsky&page=2",
+    },
+  });
+  const [linkEmbed] = JSON.parse(linkView.embeds ?? "[]") as {
+    siteName: string | null;
+    title: string;
+    type: string;
+    url: string;
+    videoId: string | null;
+  }[];
+  expect(linkEmbed).toMatchObject({
+    siteName: "example.com",
+    title: "example.com/articles/hello?utm_source=bsky&page=2",
+    type: "link",
+    url: "https://www.example.com/articles/hello?page=2",
+    videoId: null,
+  });
+
+  const ytView = externalPostView({
+    ...post,
+    externalLink: {
+      description: "",
+      title: "Demo video",
+      url: "https://youtu.be/dQw4w9WgXcQ?si=tracking123&t=42",
+    },
+  });
+  const [ytEmbed] = JSON.parse(ytView.embeds ?? "[]") as {
+    siteName: string | null;
+    title: string;
+    type: string;
+    url: string;
+    videoId: string | null;
+  }[];
+  expect(ytEmbed).toMatchObject({
+    siteName: "youtu.be",
+    title: "Demo video",
+    type: "youtube",
+    url: "https://youtu.be/dQw4w9WgXcQ?t=42",
+    videoId: "dQw4w9WgXcQ",
+  });
+});
+
+test("mirrors web presentation semanticTags and recommendationSources", () => {
+  const sources = [
+    {
+      action: "like" as const,
+      avatarUrl: null,
+      displayName: "Bob",
+      id: "did:plc:bob",
+      username: "bob.bsky.social",
+    },
+  ];
+  const view = externalPostView({
+    ...post,
+    facets: { links: [], mentions: [], tags: ["Astronomy"] },
+    recommendationSources: sources,
+    tags: ["astronomy"],
+  });
+  expect(view.recommendationSources).toEqual(sources);
+  expect(view.semanticTags).toEqual(["astronomy"]);
+});
+
+test("a saved gallery opens for its viewer until removal or logout", () => {
+  const source = {
+    ...post,
+    media: [
+      {
+        alt: "Portrait",
+        type: "image" as const,
+        url: "https://cdn.bsky.app/photo.jpg",
+      },
+    ],
+  };
+  rememberExternalPost(post, "me");
+  expect(cachedExternalMedia(post.id, "me")).toBeUndefined();
+  rememberExternalPost(source, "me");
+  expect(cachedExternalMedia(post.id, "me")?.attachments).toHaveLength(1);
+  expect(cachedExternalMedia(post.id, "guest")).toBeUndefined();
+  forgetExternalPost(post.id, "me");
+  expect(cachedExternalMedia(post.id, "me")).toBeUndefined();
+  rememberExternalPost(source, "me");
+  resetViewerCaches();
+  expect(cachedExternalMedia(post.id, "me")).toBeUndefined();
+});
+
+test("gallery downloads send only a post identity and attachment index to ASM", () => {
+  const source = {
+    ...post,
+    media: [
+      {
+        type: "image" as const,
+        url: "https://cdn.bsky.app/photo.jpg",
+        alt: "Photo",
+      },
+      {
+        type: "video" as const,
+        url: "https://video.bsky.app/watch/playlist.m3u8",
+        alt: "Video",
+      },
+    ],
+  };
+  const item = externalPostView(source).attachments?.[1];
+  if (!item) {
+    throw new Error("Missing media");
+  }
+  const result = mediaDownloadDescriptor(
+    "https://asocialmedia.cc",
+    item,
+    source
+  );
+  expect(result.mimeType).toBe("video/mp4");
+  const url = new URL(result.url);
+  expect(url.origin).toBe("https://asocialmedia.cc");
+  expect(url.searchParams.get("uri")).toBe(post.id);
+  expect(url.searchParams.get("index")).toBe("1");
+  expect(result.url).not.toContain("video.bsky.app");
 });

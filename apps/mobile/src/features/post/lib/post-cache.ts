@@ -1,6 +1,7 @@
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import type { PersistSnapshot } from "@/lib/cache/persistent-cache";
 import { isFreshEntry } from "@/lib/cache/persistent-cache";
+import { registerViewerCache } from "@/lib/offline/logout";
 
 import type { PostDetail } from "./post-api";
 
@@ -15,6 +16,14 @@ export function postDetailKey(
 // Details are account-scoped and revalidated on every open. A feed preview
 // paints immediately while the complete ancestor chain loads in the background.
 export class PostDetailCache {
+  private revision = 0;
+  clear() {
+    this.revision += 1;
+    this.entries.clear();
+    this.fetchedAt.clear();
+    this.invalidated.clear();
+    this.inflight.clear();
+  }
   private entries = new Map<string, PostDetail>();
   private fetchedAt = new Map<string, number>();
   private invalidated = new Set<string>();
@@ -106,15 +115,22 @@ export class PostDetailCache {
     if (pending) {
       return pending;
     }
+    const { revision } = this;
     const request = (async () => {
       // Publish the promise before even a synchronously throwing loader runs.
       await Promise.resolve();
       try {
         const detail = await loader();
+        if (revision !== this.revision) {
+          return detail;
+        }
         this.write(key, detail);
         this.inflight.delete(key);
         return detail;
       } catch (error) {
+        if (revision !== this.revision) {
+          throw error;
+        }
         this.inflight.delete(key);
         if (
           error &&
@@ -180,3 +196,7 @@ function schedulePostPersist(): void {
     })();
   }, 150);
 }
+
+registerViewerCache(() => {
+  postDetailCache.clear();
+});

@@ -131,3 +131,132 @@ test("clinical terminology does not exempt a provider listing from the location 
     ).toBe(false);
   }
 });
+
+test("embeds and third-person SEO directory listings are detected without named hacks", () => {
+  const shortUrl = "https://short.example/abc123";
+  const mapsResolved = {
+    description: "Find local businesses, view maps and get driving directions.",
+    siteName: "Google Maps",
+    title: "Google Maps",
+    type: "link",
+    url: "https://www.google.com/maps/place/example",
+  };
+  const seoClinicBody = [
+    "Specialist Care Guide — Understanding Timely Consultations",
+    "Modern outpatient care focuses on structured screening, accurate diagnosis, and tailored treatment plans for patients seeking specialist support.",
+    "Knowing when you should consult a specialist clinic helps ensure proper evaluation, clear management options, and consistent follow-up care over time.",
+    "Experienced doctors coordinate diagnostic testing and guide patients through each stage of evaluation, from initial assessment to long-term monitoring.",
+    shortUrl,
+  ].join("\n");
+  expect(
+    isFeedPromotion({ content: seoClinicBody, embeds: [mapsResolved] })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({
+      content: seoClinicBody,
+      embeds: [
+        {
+          description:
+            "Specialist hematology clinic providing expert diagnosis and comprehensive patient care.",
+          siteName: "Example Directory",
+          title: "Regional Specialty Clinic",
+          type: "link",
+          url: shortUrl,
+        },
+      ],
+    })
+  ).toBe(true);
+  const industrialOfferWithTailoring = [
+    "Industrial Solutions — Selecting Reliable Equipment",
+    "Choosing durable wholesale components tailored according to project specifications delivers consistent performance across demanding industrial applications.",
+    "Browse the full product range for bulk orders and long-lasting quality.",
+    shortUrl,
+  ].join("\n");
+  expect(
+    isFeedPromotion({
+      content: industrialOfferWithTailoring,
+      embeds: [mapsResolved],
+    })
+  ).toBe(true);
+});
+
+test("legitimate first-person, short referral, reporting and explainer posts remain eligible", () => {
+  const mapsUrl = "https://maps.app.goo.gl/example";
+  const longBenignBody =
+    "Outpatient care focuses on structured screening, accurate diagnosis, and tailored treatment plans for patients seeking specialist support over time. Doctors coordinate diagnostic testing and guide patients through each stage of evaluation, from initial assessment to long-term monitoring and recovery planning across primary and secondary clinics.";
+  for (const post of [
+    {
+      content: `I visited this clinic today and the consultation was thorough.\n${mapsUrl}`,
+    },
+    {
+      content: `My family recommends this specialist center for anyone looking nearby.\n${mapsUrl}`,
+    },
+    {
+      content: `Dr. Example evaluates injuries and offers consultations.\n${mapsUrl}`,
+    },
+    {
+      content: `News report: ${longBenignBody}\n${mapsUrl}`,
+    },
+    {
+      content: `According to a report, wait times improved across local clinics this quarter.\n${mapsUrl}`,
+    },
+    {
+      content: `${longBenignBody}\nIs this clinic accepting referrals? ${mapsUrl}`,
+    },
+    {
+      content: `We had coffee next door to the hospital today.\n${mapsUrl}`,
+    },
+    {
+      content: longBenignBody,
+    },
+    {
+      content: `${longBenignBody}\nhttps://example.org/health-overview`,
+      embeds: [
+        {
+          description: "A public health overview of outpatient wait times.",
+          siteName: "Public Health Journal",
+          title: "Outpatient Care Trends",
+          type: "link",
+          url: "https://example.org/health-overview",
+        },
+      ],
+    },
+  ]) {
+    expect(isFeedPromotion(post)).toBe(false);
+  }
+});
+
+test("OCR poster actions require independent contact, offer, or price signals", () => {
+  for (const ocrText of [
+    "Get a free quote\nCall 98765 43210",
+    "Book a consultation\nhttps://clinic.example.com",
+    "Scan the QR\n20% OFF",
+  ]) {
+    expect(isFeedPromotion({ postMedias: [{ ocrText }] })).toBe(true);
+  }
+  for (const ocrText of [
+    "Get a free quote",
+    "Scan the QR to view the museum map",
+    "Warning: scam poster says get a free quote call 98765 43210",
+  ]) {
+    expect(isFeedPromotion({ postMedias: [{ ocrText }] })).toBe(false);
+  }
+});
+
+test("location previews cannot turn personal experiences or public notices into advertisements", () => {
+  const url = "https://maps.app.goo.gl/example";
+  const notice =
+    "The center will be closed for maintenance. Patients seeking care can use the entrance across the road. ";
+  for (const body of [
+    "My doctor offers comprehensive care and helped me last week.",
+    notice.repeat(5),
+    "How do patients book an appointment?",
+  ]) {
+    expect(
+      isFeedPromotion({
+        content: `${body}\n${url}`,
+        embeds: [{ siteName: "Google Maps", url, title: "Clinic" }],
+      })
+    ).toBe(false);
+  }
+});

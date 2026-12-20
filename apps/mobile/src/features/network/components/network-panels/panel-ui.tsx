@@ -223,12 +223,14 @@ export function SettingsPill({
 // fill web shows on hover.
 export function PressableRow({
   accessibilityLabel,
+  checked,
   children,
   disabled,
   onPress,
   style,
 }: {
   accessibilityLabel?: string;
+  checked?: boolean;
   children: ReactNode;
   disabled?: boolean;
   onPress: () => void;
@@ -239,8 +241,8 @@ export function PressableRow({
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: Boolean(disabled) }}
+      accessibilityRole={checked === undefined ? "button" : "checkbox"}
+      accessibilityState={{ checked, disabled: Boolean(disabled) }}
       disabled={disabled}
       onPress={() => {
         haptic();

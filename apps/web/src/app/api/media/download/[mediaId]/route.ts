@@ -1,9 +1,11 @@
-import { canViewCommunity, prisma } from "@asm/db";
+import { canViewCommunity, consumeRateLimit, prisma } from "@asm/db";
 import { isMessageDocumentMime } from "@asm/media";
 import { GetObjectCommand, S3ServiceException } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { downloadBlueskyMedia } from "@/lib/media/bluesky-download";
+import { downloadBudgets } from "@/lib/media/download-policy";
 import { decideMediaAccess } from "@/lib/media/media-access";
 import { mediaContentIsExplicit } from "@/lib/media/media-content-policy";
 import { mediaError, mediaJsonError } from "@/lib/media/media-responses";
@@ -24,7 +26,7 @@ import {
 // never serialized to the client: only the bytes and a filename leave the
 // server, so storage keys and ownership metadata stay private.
 export async function GET(
-  _req: Request,
+  request: Request,
   ctx: { params: Promise<{ mediaId: string }> }
 ) {
   const session = await getSessionFromApi();
@@ -34,6 +36,33 @@ export async function GET(
   }
 
   const { mediaId } = await ctx.params;
+  if (request.headers.get("sec-fetch-site") === "cross-site") {
+    return mediaError("Forbidden", 403);
+  }
+  const params = new URL(request.url).searchParams;
+  const target =
+    mediaId === "bluesky"
+      ? JSON.stringify([params.get("uri"), params.get("index")])
+      : mediaId;
+  if (target.length > 640) {
+    return mediaError("Invalid target", 400);
+  }
+  for (const budget of downloadBudgets(user.id, target)) {
+    // oxlint-disable-next-line no-await-in-loop -- reject bursts before allocating per-attachment keys
+    const result = await consumeRateLimit({ ...budget, failClosed: true });
+    if (!result.allowed) {
+      return new Response(null, {
+        status: result.unavailable ? 503 : 429,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": String(result.retryAfterSeconds),
+        },
+      });
+    }
+  }
+  if (mediaId === "bluesky") {
+    return downloadBlueskyMedia(request, user.id);
+  }
   const media = await prisma.orm.public.PostMedia.select(
     "safety",
     "altText",
@@ -175,7 +204,7 @@ export async function GET(
         : (response.Body as ReadableStream);
 
     const filename = media.originalName || objectKey.split("/").pop() || "file";
-    const headers = new Headers();
+    const headers = new Headers({ "Cache-Control": "private, no-store" });
     headers.set(
       "Content-Type",
       messageDocument

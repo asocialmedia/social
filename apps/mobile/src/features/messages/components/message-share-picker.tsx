@@ -167,14 +167,11 @@ export function MessageSharePicker({
           Messages are encrypted, and the setup happens on your device. Open
           Messages once to get started.
         </Text>
-        <Pressable
-          accessibilityLabel="Open Messages"
-          accessibilityRole="button"
+        <SettingsButton
+          label="Open Messages"
           onPress={() => router.push("/messages")}
-          style={styles.openButton}
-        >
-          <Text style={styles.openLabel}>Open Messages</Text>
-        </Pressable>
+          size="sm"
+        />
       </View>
     );
   }
@@ -393,7 +390,12 @@ function RecipientRow({
         },
       ]}
     >
-      <UserAvatar size={34} url={recipient.avatarUrl} userId={recipient.id} />
+      <UserAvatar
+        size={34}
+        url={recipient.avatarUrl}
+        userId={recipient.id}
+        username={recipient.username}
+      />
       <View style={styles.rowText}>
         <Text
           numberOfLines={1}
@@ -453,17 +455,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     maxWidth: 224,
     textAlign: "center",
-  },
-  openButton: {
-    backgroundColor: "#ff9500",
-    borderRadius: 9999,
-    minHeight: 32,
-    paddingHorizontal: 16,
-  },
-  openLabel: {
-    color: "#ffffff",
-    fontFamily: "SofiaProMed",
-    fontSize: 12,
   },
   root: {
     gap: 10,

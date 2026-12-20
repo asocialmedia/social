@@ -5,11 +5,13 @@ import { forgetCachedPrivateKey } from "../lib/secure-key-store";
 import { senderRatchet } from "../lib/sender-ratchet";
 import { conversationListStore } from "./conversation-list-store";
 import { clearMessageCacheSession } from "./message-cache";
+import { useMessageTextDraft } from "./message-text-draft";
 import { useSharedPostDraft } from "./shared-post-draft";
 import { transcriptStore } from "./transcript-store";
 import { unreadMessageStore } from "./unread-message-store";
 
 export function clearMessageSession(): void {
+  useMessageTextDraft.setState({ drafts: {} });
   useSharedPostDraft.setState({ drafts: {} });
   clearMessageCacheSession();
   messageDecryptor.configureScope("signed-out");

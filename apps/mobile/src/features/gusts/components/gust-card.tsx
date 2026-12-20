@@ -84,6 +84,7 @@ import {
 import { UserBadge } from "@/features/home/components/user-badge";
 import { haptic } from "@/lib/interaction/haptics";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
+import { useOfflinePreferences } from "@/lib/offline/preferences";
 
 import { gustVideo, gustVideoUrl } from "../lib/gusts-api";
 import { createPlaybackClock } from "../lib/playback-clock";
@@ -188,7 +189,10 @@ export function GustCard({
     mountVideo && video ? gustVideoUrl(apiBase, video.id, video.hasHls) : null;
   const isMuted = useGustMuteStore((state) => state.isMuted);
   const toggleMuted = useGustMuteStore((state) => state.toggleMuted);
-  const player = useVideoPlayer(source, (created) => {
+  const caching = useOfflinePreferences((s) => s.videos);
+  const videoSource =
+    source && caching ? { uri: source, useCaching: true } : source;
+  const player = useVideoPlayer(videoSource, (created) => {
     // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
     created.loop = true;
     // oxlint-disable-next-line react/immutability -- configure native buffering as one object

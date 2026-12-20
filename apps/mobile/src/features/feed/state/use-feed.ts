@@ -5,6 +5,8 @@ import {
 } from "@asm/protocols/discovery";
 import type { FeedSource } from "@asm/protocols/discovery";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { authClient } from "@/features/auth/lib/auth-client";
 // Per-tab feed data hook: infinite cursor pages, pull-refresh, the
 // new-content head probe, and session dismissals with undo. Mirrors web's
 // HomeFeed + useNewContentProbe behavior without React Query: fresh cache
@@ -14,11 +16,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // Dismissal ("Not interested") hides by id for the session; the removed post
 // data is kept in a ref so Undo restores it without a refetch, exactly like
 // web's removedPostsRef.
-
-import { authClient } from "@/features/auth/lib/auth-client";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
 
 import type { FeedVariant } from "../lib/feed-api";
 import {
@@ -588,13 +589,18 @@ export function useFeedTab({
     });
   }, []);
 
+  const offline = useConnectivity((state) => state.offline);
+  const tail = offline ? entry.offlineTail : undefined;
   const posts = useMemo(() => {
-    const flat = filterFeedPosts(flattenUniquePosts(pages), {
-      dismissedIds,
-    }).filter(visible);
+    const flat = filterFeedPosts(
+      flattenUniquePosts(tail ? [...pages, tail] : pages),
+      {
+        dismissedIds,
+      }
+    ).filter(visible);
     // Latest is chronological client-side; ranked variants keep server order.
     return variant === "latest" ? sortPostsNewest(flat) : flat;
-  }, [dismissedIds, pages, variant, visible]);
+  }, [dismissedIds, pages, variant, visible, tail]);
 
   return {
     cacheKey,

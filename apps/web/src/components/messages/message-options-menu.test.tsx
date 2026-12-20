@@ -75,9 +75,47 @@ test("retained chat actions keep Copy and Select without writes", async () => {
   );
   expect(actions).toContain("Copy");
   expect(actions).toContain("Select");
+  expect(actions).not.toContain("Forward");
   expect(actions).not.toContain("Delete for me");
   expect(actions).not.toContain("Reply");
   expect(
     dom.document.querySelector('[aria-label="Choose a reaction"]')
   ).toBeNull();
+});
+
+test("forward row renders after Select and invokes onForward", async () => {
+  let forwarded = 0;
+  await act(() =>
+    root.render(
+      <MessageOptionsMenu
+        anchorRect={{ top: 20, bottom: 60, left: 10, right: 100 }}
+        canDeleteForEveryone={false}
+        canEdit={false}
+        createdAt={new Date()}
+        editedAt={null}
+        onClose={noop}
+        onCopy={noop}
+        onDeleteForEveryone={noop}
+        onEdit={noop}
+        onForward={() => {
+          forwarded += 1;
+        }}
+        onReact={noop}
+        onSelect={noop}
+        preferEnd={false}
+        presentation="sheet"
+        receipt={null}
+      />
+    )
+  );
+  const buttons = [...dom.document.querySelectorAll("button")];
+  const labels = buttons.map((button) => button.textContent);
+  expect(labels.indexOf("Forward")).toBe(labels.indexOf("Select") + 1);
+  const forwardButton = buttons.find(
+    (button) => button.textContent === "Forward"
+  );
+  await act(() => {
+    forwardButton?.click();
+  });
+  expect(forwarded).toBe(1);
 });

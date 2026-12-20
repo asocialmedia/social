@@ -37,12 +37,14 @@ export function ExternalPostPage({
   const params = useSearchParams();
   const uri = params.get("uri") ?? "";
   const router = useRouter();
-  const query = useExternalPost(uri, initialPost);
+  const mediaIndex = params.get("media");
+  const query = useExternalPost(uri, initialPost, mediaIndex === null);
 
   const session = useSession();
   const isLoggedIn = Boolean(session.user);
   const queryClient = useQueryClient();
-  const mediaIndex = params.get("media");
+  const failureTitle =
+    mediaIndex === null ? "Post didn’t load" : "Media didn’t load";
   const externalPostData = query.data;
 
   useEffect(() => {
@@ -149,24 +151,26 @@ export function ExternalPostPage({
           ) : null}
         </div>
       </div>
-      {query.isError ? (
+      <div className="surface-3d mx-4 my-5 rounded-2xl">
         <FeedErrorState
-          message="Couldn't load this Bluesky post."
+          compact
+          title={query.isError ? failureTitle : "Original post unavailable"}
+          message={
+            query.isError
+              ? "We couldn’t reach Bluesky. Try again in a moment."
+              : "You can still read the discussion on ASM."
+          }
           isRetrying={query.isFetching}
-          onRetry={() => {
-            void query.refetch();
-          }}
+          onRetry={
+            query.isError
+              ? () => {
+                  void query.refetch();
+                }
+              : undefined
+          }
         />
-      ) : null}
-      {query.isSuccess ? (
-        <>
-          <p className="text-muted-foreground p-4">
-            The source post is unavailable. asocialmedia discussion is
-            preserved.
-          </p>
-          <ExternalDiscussion post={{ id: uri }} />
-        </>
-      ) : null}
+      </div>
+      {query.isSuccess ? <ExternalDiscussion post={{ id: uri }} /> : null}
     </main>
   );
 }

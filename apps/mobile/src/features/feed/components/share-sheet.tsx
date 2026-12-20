@@ -345,12 +345,22 @@ function ShareDialog({
           <View className="min-w-0 flex-1">
             <Text
               numberOfLines={1}
-              style={{ color: theme.inputText }}
-              className="text-base font-semibold"
+              style={{
+                color: theme.inputText,
+                fontFamily: "SofiaProBold",
+                fontSize: 16,
+              }}
             >
               {profile.displayName || profile.username}
             </Text>
-            <Text numberOfLines={1} style={{ color: theme.dividerText }}>
+            <Text
+              numberOfLines={1}
+              style={{
+                color: theme.dividerText,
+                fontFamily: "SofiaProReg",
+                fontSize: 13,
+              }}
+            >
               @{profile.username}
             </Text>
           </View>
@@ -598,7 +608,13 @@ function ShareDialog({
           ) : null}
           {user ? null : (
             <>
-              <Text style={{ color: theme.dividerText }}>
+              <Text
+                style={{
+                  color: theme.dividerText,
+                  fontFamily: "SofiaProReg",
+                  fontSize: 14,
+                }}
+              >
                 Sign in to share this post in Messages.
               </Text>
               <SettingsButton

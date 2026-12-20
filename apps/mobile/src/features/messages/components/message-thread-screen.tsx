@@ -133,6 +133,8 @@ import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
+import { enqueue, usePending } from "@/lib/offline/queue";
 import { AppThemeOverride, useAppTheme } from "@/theme";
 
 import { NativeChatLifecycleBoundary } from "./chat-lifecycle-context";
@@ -295,6 +297,9 @@ function NormalMessageThreadScreen({
     status,
   } = useMessagesIdentity();
   const userId = user?.id ?? null;
+  const pendingCount = usePending((state) =>
+    state.owner === userId ? (state.threads[conversationId] ?? 0) : 0
+  );
   const transcript = useTranscript(conversationId, !activeIncognito);
   const presence = useMessagePresence();
 
@@ -656,6 +661,27 @@ function NormalMessageThreadScreen({
 
   const handleSend = useCallback(
     async (payload: MessagePayload) => {
+      if (useConnectivity.getState().offline) {
+        if (
+          !activeIncognito &&
+          userId &&
+          privateKey &&
+          identity &&
+          payload.type === "text" &&
+          !payload.replyToId &&
+          payload.content.trim()
+        ) {
+          enqueue(userId, {
+            kind: "message",
+            conversationId,
+            publicKey: identity.publicKey,
+            content: payload.content,
+          });
+          toast({ title: "Queued for when you’re back online" });
+          return;
+        }
+        throw new Error("Reconnect to send this message.");
+      }
       const acknowledged = await runWithInstallToken(
         async () => {
           await send(payload);
@@ -667,7 +693,15 @@ function NormalMessageThreadScreen({
         throw new Error("Message wasn’t sent. Your draft has been kept.");
       }
     },
-    [runWithInstallToken, send]
+    [
+      runWithInstallToken,
+      send,
+      activeIncognito,
+      userId,
+      privateKey,
+      identity,
+      conversationId,
+    ]
   );
 
   // ---- read / delivered ------------------------------------------------------
@@ -1708,6 +1742,18 @@ function NormalMessageThreadScreen({
           ) : null}
         </View>
         {transcript.snapshot.peerTyping ? <TypingDots /> : null}
+        {pendingCount > 0 ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            className="py-2 text-center text-sm"
+            style={{ color: theme.dividerText, fontFamily: "SofiaProMed" }}
+          >
+            {pendingCount === 1
+              ? "1 message queued"
+              : `${pendingCount} messages queued`}{" "}
+            · Waiting to sync
+          </Text>
+        ) : null}
         {hasLeft || peer?.username === "~deleted" ? (
           <View style={{ padding: 16 }}>
             <Text
@@ -1734,6 +1780,9 @@ function NormalMessageThreadScreen({
             onSend={handleSend}
             onSaveEdit={handleSaveEdit}
             onTyping={() => {
+              if (useConnectivity.getState().offline) {
+                return;
+              }
               void (async () => {
                 const options = await apiOptions();
                 await sendTypingIndicator(conversationId, options);

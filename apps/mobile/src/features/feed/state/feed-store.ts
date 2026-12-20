@@ -5,6 +5,8 @@
 // and refresh-on-mount picks up invalidations. Pure and unit-testable.
 import { feedHeadFreshMs } from "@asm/protocols/discovery";
 
+import { pageLimit } from "@/lib/offline/preferences";
+
 import type { FeedFilter, FeedPost } from "../lib/feed-types";
 import { filterFeedPosts, normalizePostsData } from "../lib/feed-types";
 
@@ -21,6 +23,7 @@ export function feedHeadExpired(fetchedAt: number, now: number) {
 
 export interface TabFeed {
   anchorId?: string;
+  offlineTail?: FeedPost[];
   archiveStart?: number;
   cursor: string | null;
   error: string | null;
@@ -242,7 +245,7 @@ export class FeedCache {
       return feed;
     }
     let changed = false;
-    const pages = feed.pages.map((page) => {
+    const filterPage = (page: FeedPost[]) => {
       const filtered = page.filter(
         (post) =>
           !this.blockedAuthors.has(post.userId) &&
@@ -259,8 +262,14 @@ export class FeedCache {
       }
       changed = true;
       return filtered;
-    });
-    return changed ? { ...feed, pages, anchorId: undefined } : feed;
+    };
+    const pages = feed.pages.map(filterPage);
+    const offlineTail = feed.offlineTail
+      ? filterPage(feed.offlineTail)
+      : undefined;
+    return changed
+      ? { ...feed, pages, offlineTail, anchorId: undefined }
+      : feed;
   }
 
   setAuthorBlocked(id: string, active: boolean) {
@@ -330,6 +339,7 @@ export class FeedCache {
       : [cursor];
     return this.patch(key, {
       anchorId: append ? current.anchorId : undefined,
+      offlineTail: undefined,
       archiveStart: archive
         ? (current.archiveStart ?? current.pages.length)
         : undefined,
@@ -413,7 +423,7 @@ export class FeedCache {
   // Marks every tab stale so remounts refetch (publish/moderation paths).
   invalidateAll(): void {
     for (const [key, feed] of this.tabs) {
-      this.tabs.set(key, { ...feed, stale: true });
+      this.tabs.set(key, { ...feed, offlineTail: undefined, stale: true });
     }
     this.notify();
   }
@@ -442,21 +452,22 @@ export type FeedPersistEntry = Pick<
   TabFeed,
   "cursor" | "fetchedAt" | "hasMore" | "pages" | "pageCursors"
 > &
-  Partial<Pick<TabFeed, "stale" | "anchorId">>;
+  Partial<Pick<TabFeed, "stale" | "anchorId" | "offlineTail">>;
 // Disk previews survive a normal next-day launch; their original age still
 // forces background refresh. In-memory unused tabs retain the shorter TTL.
 export const FEED_PERSIST_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const FEED_PERSIST_NAME = "feed-cache-v1";
 export const FEED_PERSIST_MAX_TABS = 8;
 export const FEED_PERSIST_MAX_PAGES = 2;
-export function persistFeedEntry(entry: TabFeed): FeedPersistEntry {
+export function persistFeedEntry(
+  entry: TabFeed,
+  limit = FEED_PERSIST_MAX_PAGES
+): FeedPersistEntry {
   // Legacy entries have no page boundaries. Keep their complete pages rather
   // than pairing a truncated head with a later cursor and skipping content.
   // Archive access is opt-in and its cursor belongs to a separate endpoint.
   const primary = entry.pages.slice(0, entry.archiveStart);
-  const pages = entry.pageCursors
-    ? primary.slice(0, FEED_PERSIST_MAX_PAGES)
-    : primary;
+  const pages = entry.pageCursors ? primary.slice(0, limit) : primary;
   const pageCursors = entry.pageCursors?.slice(0, pages.length);
   const cursor = pageCursors
     ? (pageCursors[pages.length - 1] ?? null)
@@ -467,8 +478,14 @@ export function persistFeedEntry(entry: TabFeed): FeedPersistEntry {
       ? entry.anchorId
       : undefined;
   const truncated = pages.length < primary.length;
+  // Keep recent deep pages separate. Reusing their cursor would skip the gap online.
+  const tail = truncated
+    ? primary.slice(Math.max(pages.length, primary.length - 2)).flat()
+    : entry.offlineTail;
+  const offlineTail = tail?.slice(-limit * 12);
   return {
     ...(anchorId ? { anchorId } : {}),
+    ...(offlineTail?.length ? { offlineTail } : {}),
     cursor,
     fetchedAt: entry.fetchedAt,
     hasMore: truncated || (entry.archiveStart === undefined && entry.hasMore),
@@ -492,7 +509,7 @@ export function feedCacheToSnapshot(
     if (now - entry.fetchedAt > FEED_PERSIST_RETENTION_MS) {
       continue;
     }
-    out[key] = persistFeedEntry(entry);
+    out[key] = persistFeedEntry(entry, pageLimit());
     if (Object.keys(out).length >= FEED_PERSIST_MAX_TABS) {
       break;
     }
@@ -530,6 +547,9 @@ export function restoreFeedCache(
       !entry.pageCursors ||
       now - entry.fetchedAt > HYDRATED_STALE_AFTER_MS;
     feedCache.set(key, {
+      offlineTail: Array.isArray(entry.offlineTail)
+        ? entry.offlineTail
+        : undefined,
       anchorId: typeof entry.anchorId === "string" ? entry.anchorId : undefined,
       cursor: typeof entry.cursor === "string" ? entry.cursor : null,
       error: null,
@@ -613,7 +633,10 @@ export function findCachedFeedPost(
     if (key.split(":")[1] !== account) {
       continue;
     }
-    for (const page of feedCache.get(key).pages) {
+    const entry = feedCache.get(key);
+    for (const page of entry.offlineTail
+      ? [...entry.pages, entry.offlineTail]
+      : entry.pages) {
       const post = page.find((candidate) => candidate.id === postId);
       if (post) {
         return post;

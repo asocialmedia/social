@@ -125,7 +125,12 @@ for (let step = 0; step < scrollSteps; step += 1) {
 }
 await screenshot("hidden");
 // Let the last fling reach idle before measuring a deliberate direction change.
-await snapshot();
+const scrolled = await snapshot();
+if (!scrolled.some((node) => node.resourceId.startsWith("post-"))) {
+  throw new Error(
+    "No feed rows remained mounted after scrolling away from the head"
+  );
+}
 await Bun.sleep(1200);
 // A small slow reverse drag must reveal the dock while still deep in the feed.
 await adb(

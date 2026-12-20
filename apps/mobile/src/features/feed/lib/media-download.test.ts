@@ -18,7 +18,7 @@ describe("original media actions", () => {
     ).toEqual({
       fileName: "asocialmedia-gif1.gif",
       mimeType: "image/gif",
-      url: "https://social.test/api/media/gif1",
+      url: "https://social.test/api/media/download/gif1",
     });
   });
   test("videos retain their original container and unsafe IDs cannot escape the cache directory", () => {
@@ -28,7 +28,9 @@ describe("original media actions", () => {
       type: "VIDEO",
     });
     expect(descriptor.fileName).toBe("asocialmedia-videox.mov");
-    expect(descriptor.url).toBe("https://social.test/api/media/..%2Fvideo%3Fx");
+    expect(descriptor.url).toBe(
+      "https://social.test/api/media/download/..%2Fvideo%3Fx"
+    );
   });
   test("a 429 download failure classifies as rate-limited, other failures do not", () => {
     expect(isRateLimitedDownload(new DownloadRateLimitedError())).toBe(true);
@@ -115,4 +117,13 @@ describe("original media actions", () => {
     expect(layout.y + layout.height).toBe(168);
     expect(layout.width / layout.height).toBeCloseTo(1080 / 1920);
   });
+});
+
+test("unbound remote media never receives authenticated downloads", () => {
+  expect(() =>
+    mediaDownloadDescriptor("https://social.test", {
+      id: "https://cdn.bsky.app/test",
+      type: "IMAGE",
+    })
+  ).toThrow();
 });

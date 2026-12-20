@@ -26,6 +26,7 @@ import {
   PULL_THRESHOLD,
   PullLoader,
 } from "@/features/feed/components/pull-loader";
+import { SHOW_SLIP } from "@/features/feed/lib/header-visibility";
 import { REFRESH_TIMING } from "@/lib/lifecycle/refresh-timing";
 
 import { pullDistance } from "./android-pull";
@@ -54,11 +55,13 @@ function createPullGestures(refs: {
   pullRef: RefObject<number>;
   pullUpdateRef: RefObject<((distance: number) => void) | null>;
   refreshRef: RefObject<() => void>;
+  onReverseDrag?: (distance: number) => void;
   refreshingRef: RefObject<boolean>;
   scrollOffsetRef: RefObject<number>;
   scrollOffset?: Pick<SharedValue<number>, "get">;
 }) {
   let baseline: number | null = null;
+  let reportedReverse = false;
   const offset = () => refs.scrollOffset?.get() ?? refs.scrollOffsetRef.current;
   const resetPull = () => {
     baseline = null;
@@ -73,8 +76,20 @@ function createPullGestures(refs: {
     .failOffsetX([-16, 16])
     .maxPointers(1)
     .simultaneousWithExternalGesture(nativeScroll)
-    .onBegin(resetPull)
+    .onBegin(() => {
+      reportedReverse = false;
+      resetPull();
+    })
     .onUpdate((event) => {
+      if (
+        !reportedReverse &&
+        refs.onReverseDrag &&
+        event.translationY > SHOW_SLIP &&
+        offset() > 0
+      ) {
+        reportedReverse = true;
+        refs.onReverseDrag(event.translationY);
+      }
       if (refs.refreshingRef.current || offset() > 0) {
         baseline = null;
         if (refs.pullRef.current > 0) {
@@ -93,7 +108,15 @@ function createPullGestures(refs: {
         refs.pullShift.setValue(distance);
       }
     })
-    .onFinalize((_event, success) => {
+    .onFinalize((event, success) => {
+      if (
+        !reportedReverse &&
+        success &&
+        event.translationY > 0 &&
+        offset() > 0
+      ) {
+        refs.onReverseDrag?.(event.translationY);
+      }
       const trigger =
         success &&
         offset() <= 0 &&
@@ -137,6 +160,7 @@ export interface PullToRefresh {
 export function usePullToRefresh({
   failed,
   onRefresh,
+  onReverseDrag,
   offsetTop,
   refreshing,
   scrollOffset,
@@ -146,6 +170,7 @@ export function usePullToRefresh({
   // The refresh that just finished failed: the pill says so.
   failed: boolean;
   onRefresh: () => void;
+  onReverseDrag?: (distance: number) => void;
   // Where the chip rests. Screens that start under a notch or punch-hole pass
   // their safe-area inset here so the pill is never parked in the cutout.
   offsetTop?: number;
@@ -189,6 +214,7 @@ export function usePullToRefresh({
       createPullGestures({
         enabled: Platform.OS === "android",
         nativeScroll,
+        onReverseDrag,
         pullRef,
         pullShift,
         pullUpdateRef,
@@ -199,6 +225,7 @@ export function usePullToRefresh({
       }),
     [
       nativeScroll,
+      onReverseDrag,
       pullRef,
       pullShift,
       pullUpdateRef,

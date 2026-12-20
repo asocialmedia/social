@@ -6,6 +6,7 @@ import { Separator } from "@asm/ui/shadui/separator";
 import { Tabs, TabsContent, TabsList } from "@asm/ui/shadui/tabs";
 import noBookmarksImage from "@assets/general/nonotibook.png";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { ArrowLeft, Bookmark, Search } from "lucide-react";
 import Image from "next/image";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
@@ -17,10 +18,10 @@ import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trig
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
-import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
 import SearchField from "@/components/layouts/navigation/search-field";
 import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton";
 import LoadMoreSkeleton from "@/components/layouts/skeletons/load-more-skeleton";
+import { useSpotlight } from "@/components/search/spotlight-provider";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
 import { useBookmarkCount } from "@/hooks/posts/use-bookmark-count";
 import { useGoBack } from "@/hooks/use-go-back";
@@ -45,6 +46,14 @@ interface BookmarksProps {
 // Swipe order mirrors the rendered tab strip order.
 const TAB_ORDER = ["posts", "gusts", "hackernews", "likes"];
 
+function BookmarkBadge({ count }: { count: number }) {
+  return (
+    <span className="chip-3d text-muted-foreground inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full! px-1 text-[10px] font-semibold tabular-nums">
+      <span className="sr-only">{count} bookmarked</span>
+      <span aria-hidden>{count > 99 ? "99+" : count}</span>
+    </span>
+  );
+}
 function FleetsTabBody({
   isFetchingNext,
   onBottomReached,
@@ -160,6 +169,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
 }) => {
   const feedScrollRef = useRef<HTMLDivElement>(null);
   const goBack = useGoBack();
+  const { openSpotlight } = useSpotlight();
   const [activeTab, setActiveTab] = useState("posts");
 
   // Mobile swipes drag the tab strip like a carousel (same mechanism as the
@@ -231,7 +241,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
       }
       return (await response.json()) as HnBookmarksResponse;
     },
-    queryKey: ["hn-bookmarks"],
+    queryKey: ["hn-bookmarks", viewerId],
     refetchOnWindowFocus: false,
     staleTime: 30_000,
   });
@@ -267,7 +277,31 @@ const Bookmarks: React.FC<BookmarksProps> = ({
           value={activeTab}
         >
           <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]/90 pt-2 backdrop-blur-md">
-            <MobileTopBar onBack={goBack} />
+            <header className="grid grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2 px-4 pb-2">
+              <button
+                type="button"
+                aria-label="Back"
+                onClick={goBack}
+                className="icon-btn-3d inline-flex size-10 items-center justify-center rounded-full active:scale-95 motion-safe:transition-transform"
+              >
+                <ArrowLeft className="size-5" aria-hidden />
+              </button>
+              <h1 className="flex items-center justify-center gap-2 text-xl font-semibold">
+                <Bookmark
+                  aria-hidden
+                  className="size-5 fill-current text-orange-500"
+                />
+                Bookmarks
+              </h1>
+              <button
+                type="button"
+                aria-label="Search asocialmedia"
+                onClick={() => openSpotlight()}
+                className="icon-btn-3d inline-flex size-10 items-center justify-center rounded-full active:scale-95 motion-safe:transition-transform md:hidden"
+              >
+                <Search className="size-5" aria-hidden />
+              </button>
+            </header>
             <div className="border-border/60 relative flex items-center border-b py-1.5">
               <TabsList className="flex h-full flex-1 items-center justify-center gap-0 bg-transparent p-0 md:justify-start">
                 <AnimatedTabTrigger
@@ -277,9 +311,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                 >
                   <span className="whitespace-nowrap">Fleets</span>
                   {postsTabCount > 0 ? (
-                    <span className="border-border/60 bg-muted/50 text-muted-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold tabular-nums">
-                      {postsTabCount}
-                    </span>
+                    <BookmarkBadge count={postsTabCount} />
                   ) : null}
                 </AnimatedTabTrigger>
                 <AnimatedTabTrigger
@@ -289,9 +321,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                 >
                   <span className="whitespace-nowrap">Gusts</span>
                   {gustTabCount > 0 ? (
-                    <span className="border-border/60 bg-muted/50 text-muted-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold tabular-nums">
-                      {gustTabCount}
-                    </span>
+                    <BookmarkBadge count={gustTabCount} />
                   ) : null}
                 </AnimatedTabTrigger>
                 <AnimatedTabTrigger
@@ -300,11 +330,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                   value="hackernews"
                 >
                   <span className="whitespace-nowrap">HackerNews</span>
-                  {hnTabCount > 0 ? (
-                    <span className="border-border/60 bg-muted/50 text-muted-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold tabular-nums">
-                      {hnTabCount}
-                    </span>
-                  ) : null}
+                  {hnTabCount > 0 ? <BookmarkBadge count={hnTabCount} /> : null}
                 </AnimatedTabTrigger>
                 <AnimatedTabTrigger
                   active={activeTab === "likes"}
@@ -340,7 +366,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
               </TabsContent>
 
               <TabsContent className="mt-0 pb-12" value="gusts">
-                <BookmarkedGusts />
+                <BookmarkedGusts viewerId={viewerId} />
               </TabsContent>
 
               <TabsContent className="mt-0 pb-12" value="hackernews">

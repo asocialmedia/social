@@ -7,6 +7,7 @@ import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { useThemePreference } from "@/theme/theme-preference-native";
 
 import { SectionAnchor } from "../lib/settings-scroll";
+import { OfflineCard } from "./offline-card";
 import { SettingsChoice } from "./settings-choice";
 import { SettingsFooterArt } from "./settings-footer-art";
 import {
@@ -77,6 +78,7 @@ export function PersonalizationTab({
           </View>
         </SettingsCard>
       </SectionAnchor>
+      <OfflineCard />
       <SettingsFooterArt tab="personalization" />
     </ScrollView>
   );

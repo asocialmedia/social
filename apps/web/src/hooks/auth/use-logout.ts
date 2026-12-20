@@ -13,6 +13,16 @@ function loadAuthClient() {
   return import("@/lib/auth/auth").then((module) => module.authClient);
 }
 
+async function clearOfflineSearch() {
+  await Promise.allSettled([
+    import("@/lib/messages/indexeddb-offline-search-cache").then((module) =>
+      module.clearOfflineSearchOnLogout()
+    ),
+    import("@/lib/messages/indexeddb-search-index").then((module) =>
+      module.clearLegacySearchIndexData()
+    ),
+  ]);
+}
 export function useLogout() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -48,7 +58,8 @@ export function useLogout() {
       } catch (storageError) {
         clientLog.log("Failed to clear storage:", storageError);
       }
-      window.location.assign("/login");
+      await clearOfflineSearch();
+      window.location.replace("/login");
     } catch (error) {
       clientLog.error("Sign-out error:", error);
       toast({

@@ -17,7 +17,7 @@ export function externalCommentsToFeed(
     deleted: comment.deleted,
     id: comment.id,
     parentId: comment.parentId ?? null,
-    source: comment.source,
+    source: comment.source ?? "asm",
     user: comment.accountDeleted
       ? undefined
       : {

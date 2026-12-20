@@ -129,10 +129,12 @@ afterAll(async () => {
 test("refresh counts only the extra pull after reaching the top and ignores cancelled gestures", async () => {
   const refresh = mock(() => {});
   let offset = 1400;
+  const reverse = mock(() => {});
   function Probe() {
     usePullToRefresh({
       failed: false,
       onRefresh: refresh,
+      onReverseDrag: reverse,
       refreshing: false,
       scrollOffset: { get: () => offset },
     });
@@ -143,8 +145,15 @@ test("refresh counts only the extra pull after reaching the top and ignores canc
     await act(() => root.render(<Probe />));
     const gesture = pans.at(-1);
     gesture?.begin?.();
+    gesture?.update?.({ translationY: 4 });
+    gesture?.finalize?.({ translationY: 4 }, false);
+    expect(reverse).not.toHaveBeenCalled();
+    gesture?.begin?.();
     gesture?.update?.({ translationY: 200 });
-    gesture?.finalize?.({}, true);
+    gesture?.update?.({ translationY: 212 });
+    gesture?.finalize?.({ translationY: 200 }, true);
+    expect(reverse).toHaveBeenCalledTimes(1);
+    expect(reverse).toHaveBeenCalledWith(200);
     expect(refresh).not.toHaveBeenCalled();
     gesture?.begin?.();
     offset = 0;

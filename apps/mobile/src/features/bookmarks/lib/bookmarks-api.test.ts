@@ -141,3 +141,25 @@ describe("native bookmarks API", () => {
     ]);
   });
 });
+
+test("Fleets keeps native and Bluesky bookmarks in the API's shared save order", async () => {
+  const uri = "at://did:plc:example/app.bsky.feed.post/test";
+  const posts = [
+    { id: "newest" },
+    { id: uri, external: { id: uri, asm: { bookmarked: true } } },
+    { id: "oldest" },
+  ];
+  const baseFetch = Object.assign(
+    (input: RequestInfo | URL) => {
+      expect(String(input)).toBe("https://api.test/api/posts/bookmarked");
+      return Promise.resolve(Response.json({ posts, nextCursor: null }));
+    },
+    { preconnect: fetch.preconnect }
+  );
+  const page = await fetchBookmarkedPage("posts", {
+    apiBase: "https://api.test",
+    baseFetch,
+  });
+  expect(page.posts.map((item) => item.id)).toEqual(["newest", uri, "oldest"]);
+  expect(page.posts[1]?.external?.asm?.bookmarked).toBe(true);
+});

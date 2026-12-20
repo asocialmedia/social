@@ -202,16 +202,12 @@ describe("getMediaClickPath", () => {
     id: "12345678-abcd-ef01-2345-6789abcdef01",
   };
 
-  test("feed view (detail=false or omitted) navigates to post detail page", () => {
-    // Flow: post card -> post detail page
-    const feedDefault = getMediaClickPath(post, 0);
-    expect(feedDefault).toBe(
-      "/posts/12345678/check-out-this-amazing-photo-of-sunset"
-    );
-
-    const feedExplicit = getMediaClickPath(post, 1, false);
-    expect(feedExplicit).toBe(
-      "/posts/12345678/check-out-this-amazing-photo-of-sunset"
+  test("feed photos open the selected attachment directly", () => {
+    expect(getMediaClickPath(post, 0)).toBe("/posts/12345678/media/0");
+    expect(getMediaClickPath(post, 1, false)).toBe("/posts/12345678/media/1");
+    const id = "at://did:plc:alice/app.bsky.feed.post/first";
+    expect(getMediaClickPath({ ...post, external: { id } }, 2)).toBe(
+      `/network/bluesky?uri=${encodeURIComponent(id)}&media=2`
     );
   });
 
@@ -224,7 +220,7 @@ describe("getMediaClickPath", () => {
     expect(mediaPageSecond).toBe("/posts/12345678/media/2");
   });
 
-  test("gust post navigates to gust route in feed and media route in detail", () => {
+  test("gust attachments also open the viewer", () => {
     const gustPost = {
       content: "Short gust update",
       id: "87654321-dcba-10fe-5432-10fedcba9876",
@@ -232,7 +228,7 @@ describe("getMediaClickPath", () => {
     };
 
     expect(getMediaClickPath(gustPost, 0, false)).toBe(
-      "/gusts?id=87654321-dcba-10fe-5432-10fedcba9876"
+      "/posts/87654321/media/0"
     );
     expect(getMediaClickPath(gustPost, 0, true)).toBe(
       "/posts/87654321/media/0"

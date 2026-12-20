@@ -27,6 +27,7 @@ import {
   VolumeX,
   X,
   Share2,
+  Download,
   Maximize,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -40,12 +41,14 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import errorImage from "@/assets/images/error.png";
 import notFoundImage from "@/assets/images/notfound.png";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
+import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
   ALT_BADGE_GRADIENT,
@@ -88,6 +91,7 @@ import {
   mediaPosterUrl,
   mediaVideoUrl,
 } from "@/features/feed/lib/media-url";
+import { saveMedia } from "@/features/feed/lib/save-media";
 import {
   cuesFromTranscript,
   findActiveCue,
@@ -113,10 +117,12 @@ import { BioContent } from "@/features/home/components/bio-content";
 import { resolveProfileImageUrl } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { externalShareUrl } from "@/features/network/lib/network-paths";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
 import { useAppTheme } from "@/theme";
 
 import { fetchPostDetail } from "../lib/post-api";
@@ -691,6 +697,7 @@ export function PostMediaScreen({
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ mediaId?: string }>();
   const { user } = useSessionContext();
+  const [saving, setSaving] = useState(false);
   const viewerId = user?.id;
   const { width } = useWindowDimensions();
 
@@ -871,6 +878,7 @@ export function PostMediaScreen({
     );
   }, [postHref, postId, router, initialPost]);
 
+  const reduceMotion = useReducedMotion();
   const goTo = useCallback(
     (index: number) => {
       if (media.length === 0) {
@@ -878,11 +886,14 @@ export function PostMediaScreen({
       }
       const next = (index + media.length) % media.length;
       setCurrentIndex(next);
-      pagerRef.current?.scrollToIndex({ animated: true, index: next });
+      pagerRef.current?.scrollToIndex({
+        animated: !reduceMotion && Math.abs(next - currentIndex) === 1,
+        index: next,
+      });
       // The route URL keeps the entry index (shareable entry point); paging
       // stays local with no remount, like web's replaceState onNavigate.
     },
-    [media.length]
+    [currentIndex, media.length, reduceMotion]
   );
 
   const author = post?.user;
@@ -1025,15 +1036,11 @@ export function PostMediaScreen({
         );
       }
       return (
-        <Image
-          accessibilityLabel={item.altText ?? `Media item ${index + 1}`}
-          cachePolicy={imageCachePolicy(
-            mediaImageUrl(apiBase, item),
-            isGifMedia(item)
-          )}
-          contentFit="contain"
-          source={{ uri: mediaImageUrl(apiBase, item) }}
-          style={styles.media}
+        <GalleryImage
+          key={item.id}
+          item={item}
+          index={index}
+          apiBase={apiBase}
         />
       );
     })();
@@ -1110,6 +1117,45 @@ export function PostMediaScreen({
               <X color="#ffffff" size={20} />
             </Gradient3D>
           </Pressable>
+          {user &&
+          !post.moderated &&
+          (currentMedia.type === "IMAGE" || currentMedia.type === "VIDEO") ? (
+            <Pressable
+              accessibilityLabel="Save media"
+              accessibilityRole="button"
+              disabled={saving}
+              accessibilityState={{ busy: saving }}
+              style={[
+                styles.moreBtn,
+                { top: insets.top + 12, right: 62, opacity: saving ? 0.55 : 1 },
+              ]}
+              onPress={async () => {
+                setSaving(true);
+                try {
+                  await saveMedia(post, currentMedia);
+                  toast({ title: "Saved to your gallery" });
+                } catch (error) {
+                  toast({
+                    title:
+                      error instanceof Error
+                        ? error.message
+                        : "Couldn’t save media",
+                    variant: "destructive",
+                  });
+                }
+                setSaving(false);
+              }}
+            >
+              <Gradient3D
+                colors={DARK_CHIP_GRADIENT}
+                radius={9999}
+                shadows={VIEWER_CHIP_SHADOWS}
+                style={styles.chromeBtn}
+              >
+                <Download color="#fff" size={18} />
+              </Gradient3D>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityLabel="Share this media"
             accessibilityRole="button"
@@ -1148,7 +1194,14 @@ export function PostMediaScreen({
                   pressed && styles.circleBtnPressed,
                 ]}
               >
-                <ChevronLeft color="#ffffff" size={24} />
+                <Gradient3D
+                  colors={DARK_CHIP_GRADIENT}
+                  radius={9999}
+                  shadows={VIEWER_CHIP_SHADOWS}
+                  style={{ width: 44, height: 44 }}
+                >
+                  <ChevronLeft color="#ffffff" size={22} />
+                </Gradient3D>
               </Pressable>
               <Pressable
                 accessibilityLabel="Next media"
@@ -1159,7 +1212,14 @@ export function PostMediaScreen({
                   pressed && styles.circleBtnPressed,
                 ]}
               >
-                <ChevronRight color="#ffffff" size={24} />
+                <Gradient3D
+                  colors={DARK_CHIP_GRADIENT}
+                  radius={9999}
+                  shadows={VIEWER_CHIP_SHADOWS}
+                  style={{ width: 44, height: 44 }}
+                >
+                  <ChevronRight color="#ffffff" size={22} />
+                </Gradient3D>
               </Pressable>
               <View
                 pointerEvents="none"
@@ -1402,6 +1462,57 @@ export function PostMediaScreen({
   );
 }
 
+function GalleryImage({
+  item,
+  index,
+  apiBase,
+}: {
+  item: FeedMedia;
+  index: number;
+  apiBase: string;
+}) {
+  const full = mediaImageUrl(apiBase, item);
+  const preview = mediaGridImageUrl(apiBase, item);
+  const [failure, setFailure] = useState<{ url: string; restores: number }>();
+  const { offline, restores } = useConnectivity();
+  const failedUrl = failure?.restores === restores ? failure.url : undefined;
+  const url = failedUrl ? preview : full;
+  if (failedUrl === preview) {
+    return (
+      <View className="flex-1 items-center justify-center gap-3 px-6">
+        <Image
+          source={errorImage}
+          style={{ width: 96, height: 96 }}
+          contentFit="contain"
+        />
+        <Text
+          className="text-base text-white"
+          style={{ fontFamily: "SofiaProBold" }}
+        >
+          {offline ? "Photo unavailable offline" : "Photo didn’t load"}
+        </Text>
+        {offline ? null : (
+          <SettingsButton
+            label="Try again"
+            onPress={() => setFailure(undefined)}
+          />
+        )}
+      </View>
+    );
+  }
+  return (
+    <Image
+      key={url}
+      accessibilityLabel={item.altText ?? `Media item ${index + 1}`}
+      cachePolicy={imageCachePolicy(url, isGifMedia(item))}
+      contentFit="contain"
+      source={{ uri: url }}
+      style={styles.media}
+      onError={() => setFailure({ url, restores })}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
   actions: {
     alignItems: "center",
@@ -1513,8 +1624,8 @@ const styles = StyleSheet.create({
     width: 40,
   },
   circleBtnPressed: {
-    opacity: 0.8,
-    transform: [{ scale: 0.93 }],
+    opacity: 0.9,
+    transform: [{ scale: 0.97 }],
   },
   closeBtn: {
     borderRadius: 9999,
@@ -1634,13 +1745,11 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   nextBtn: {
-    backgroundColor: "rgba(0, 0, 0, 0.4)",
     borderRadius: 9999,
-    padding: 10,
+    marginTop: -22,
     position: "absolute",
     right: 12,
     top: "50%",
-    transform: [{ translateY: -22 }],
     zIndex: 30,
   },
   page: {
@@ -1671,13 +1780,11 @@ const styles = StyleSheet.create({
     width: 48,
   },
   prevBtn: {
-    backgroundColor: "rgba(0, 0, 0, 0.4)",
     borderRadius: 9999,
     left: 12,
-    padding: 10,
+    marginTop: -22,
     position: "absolute",
     top: "50%",
-    transform: [{ translateY: -22 }],
     zIndex: 30,
   },
   root: {

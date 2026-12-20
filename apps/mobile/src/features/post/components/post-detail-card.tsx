@@ -37,6 +37,7 @@ import {
   MediaGallery,
   ModeratedNotice,
 } from "@/features/feed/components/post-media";
+import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
 import { getPostRailColor } from "@/features/feed/lib/feed-rail";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import {
@@ -83,7 +84,7 @@ interface PostDetailCardProps {
 export function PostDetailCard({
   hasThreadParent = false,
   onMore,
-  onOpenMedia,
+  onOpenMedia: openAttachment,
   onShare,
   onToggleEddies,
   post,
@@ -92,6 +93,9 @@ export function PostDetailCard({
 }: PostDetailCardProps) {
   const { isDark, theme } = useAppTheme();
   const router = useRouter();
+  const navigateOnce = usePostNavigation();
+  const onOpenMedia = (index: number) =>
+    navigateOnce(() => openAttachment(index));
   const [avatarFailed, setAvatarFailed] = useState(false);
 
   const apiBase = getApiBaseUrl();

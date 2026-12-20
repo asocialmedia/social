@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import {
   reportFeedScroll,
+  nextFeedMotion,
+  advanceHeaderScroll,
+  FEED_HIDE_AFTER,
   resetHeaderScroll,
   subscribeHeaderVisibility,
 } from "./header-visibility";
@@ -117,4 +120,19 @@ describe("header visibility", () => {
     unsubscribe();
     resetHeaderScroll();
   });
+});
+
+test("a late fling end cannot swallow a short reverse drag", () => {
+  const state = { baseline: 4200, hidden: true };
+  const drag = nextFeedMotion("momentum", "beginDrag");
+  const motion = nextFeedMotion(drag, "endMomentum");
+  expect(motion).toBe("drag");
+  for (const y of [4196, 4190, 4185]) {
+    if (motion === "drag") {
+      advanceHeaderScroll(state, y, FEED_HIDE_AFTER);
+    }
+  }
+  expect(state.hidden).toBe(false);
+  expect(nextFeedMotion(motion, "endDrag")).toBe("idle");
+  expect(nextFeedMotion("momentum", "endMomentum")).toBe("idle");
 });

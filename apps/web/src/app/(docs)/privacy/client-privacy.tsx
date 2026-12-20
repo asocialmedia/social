@@ -428,6 +428,17 @@ export default function PrivacyPolicyPage({
       </DocSection>
       <DocSection id="data-retention" title="Data Retention & Deletion">
         <p>
+          To delete your asocialmedia account, sign in and open{" "}
+          <Link href="/settings?tab=account" className="underline">
+            Settings → Account
+          </Link>
+          . Choose Delete account and follow the confirmation steps. You can do
+          this on the web without installing the app. Deletion is permanent.
+          Your profile and posts disappear immediately. Your username, email and
+          linked sign-ins stay reserved for 30 days. Uploads and remaining
+          account records are scheduled for removal within 30 days.
+        </p>
+        <p>
           We retain personal data only for as long as necessary to fulfill the
           purposes outlined in this policy:
         </p>

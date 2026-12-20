@@ -6,6 +6,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+
+import { authClient } from "@/features/auth/lib/auth-client";
+import { bookmarkChanged } from "@/features/bookmarks/lib/bookmark-changes";
+import { haptic } from "@/lib/interaction/haptics";
 // React binding for the engagement store. One hook backs every surface that
 // shows a post's own vote and bookmark, so a feed card, the detail screen, the
 // media viewer, the explore grid and a gust card all read and write one value.
@@ -14,11 +18,10 @@ import {
 // payload already resolved, and only an explicit `refresh` (or a mutation
 // result) touches the network. That is what took a feed page from ~50 requests
 // to zero.
-
-import { authClient } from "@/features/auth/lib/auth-client";
-import { haptic } from "@/lib/interaction/haptics";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
+import { enqueue } from "@/lib/offline/queue";
 
 import { engagementStore, normalizeEngagement } from "../lib/engagement-store";
 import type { PostEngagement } from "../lib/engagement-store";
@@ -191,6 +194,10 @@ export function usePostEngagement({
       haptic();
       publish(optimistic);
       try {
+        if (viewerId && useConnectivity.getState().offline) {
+          enqueue(viewerId, { kind: "vote", postId, value: target, commentId });
+          return null;
+        }
         const info = await submitVote(
           postId,
           target,
@@ -219,7 +226,7 @@ export function usePostEngagement({
         throw error;
       }
     },
-    [commentId, generations, getSnapshot, key, postId, publish]
+    [viewerId, commentId, generations, getSnapshot, key, postId, publish]
   );
 
   const toggleBookmark = useCallback(async () => {
@@ -229,7 +236,14 @@ export function usePostEngagement({
     haptic();
     publish({ ...previous, isBookmarkedByUser: next });
     try {
+      if (viewerId && useConnectivity.getState().offline) {
+        enqueue(viewerId, { kind: "bookmark", postId, save: next });
+        return;
+      }
       await submitBookmark(postId, next, await requestContext());
+      if (viewerId && generations.isCurrent("bookmark", generation)) {
+        bookmarkChanged(viewerId, postId, next);
+      }
     } catch (error) {
       if (!generations.isCurrent("bookmark", generation)) {
         return;
@@ -242,7 +256,7 @@ export function usePostEngagement({
       });
       throw error;
     }
-  }, [generations, key, postId, publish, getSnapshot]);
+  }, [viewerId, generations, key, postId, publish, getSnapshot]);
 
   return { engagement, publish, refresh, toggleBookmark, vote };
 }

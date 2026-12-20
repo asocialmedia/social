@@ -46,6 +46,7 @@ function LanguageRow({
   return (
     <PressableRow
       accessibilityLabel={label}
+      checked={checked}
       onPress={onPress}
       style={styles.row}
     >

@@ -7,6 +7,7 @@ import { create } from "zustand";
 
 import { toast } from "@/components/feedback/toast";
 import { useSessionContext } from "@/features/auth/state/session";
+import { bookmarkChanged } from "@/features/bookmarks/lib/bookmark-changes";
 import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
 
 import { mutateExternal } from "../lib/external-interactions";
@@ -72,7 +73,9 @@ export function useExternalInteractions(
       const next = await mutateExternal(input);
       update(key, next);
       invalidateProtocolResources(`external-responses:${user.id}:${post.id}`);
-      invalidateProtocolResources("external-library:");
+      if (input.action === "bookmark") {
+        bookmarkChanged(user.id, post.id, next.bookmarked);
+      }
       if (next.upstream === "failed") {
         toast({
           button: { onClick: () => mutate(input), title: "Retry" },

@@ -125,25 +125,50 @@ export function rankFeed<
     deferred = stillDeferred;
   }
 
-  // Completeness fallback: a page must never come back short just because the
-  // pool is dominated by one author, but dumping the remainder still bunches
-  // that author together. Each pick prefers a different author than the one
-  // before it, which keeps a thin pool varied without shortening the page.
-  const leftovers = [...deferred];
-  while (selected.length < pageSize && leftovers.length > 0) {
-    let chosen = 0;
+  const hasDuplicateMedia = (post: T) =>
+    post.mediaKeys?.some((key) => mediaKeys.has(key)) ?? false;
+  const pickLeftover = (
+    leftovers: ScoredCandidate<T>[],
+    previousAuthor: string | null
+  ): number => {
+    let fallbackUnique = -1;
+    let fallbackAuthor = -1;
     for (let index = 0; index < leftovers.length; index += 1) {
       const candidate = leftovers[index];
-      if (candidate && candidate.post.authorId !== lastAuthor) {
-        chosen = index;
-        break;
+      if (!candidate) {
+        continue;
+      }
+      const uniqueMedia = !hasDuplicateMedia(candidate.post);
+      const differentAuthor = candidate.post.authorId !== previousAuthor;
+      if (uniqueMedia && differentAuthor) {
+        return index;
+      }
+      if (uniqueMedia && fallbackUnique < 0) {
+        fallbackUnique = index;
+      }
+      if (differentAuthor && fallbackAuthor < 0) {
+        fallbackAuthor = index;
       }
     }
+    if (fallbackUnique >= 0) {
+      return fallbackUnique;
+    }
+    return Math.max(fallbackAuthor, 0);
+  };
+  // Completeness fallback: a page must never come back short just because the
+  // pool is dominated by one author or duplicate media, but unique media and
+  // alternating authors still win over repeats whenever alternatives exist.
+  const leftovers = [...deferred];
+  while (selected.length < pageSize && leftovers.length > 0) {
+    const chosen = pickLeftover(leftovers, lastAuthor);
     const [next] = leftovers.splice(chosen, 1);
     if (!next) {
       break;
     }
     selected.push(next.post);
+    for (const key of next.post.mediaKeys ?? []) {
+      mediaKeys.add(key);
+    }
     lastAuthor = next.post.authorId;
   }
 

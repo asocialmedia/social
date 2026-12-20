@@ -13,6 +13,8 @@ import type {
   FeedSourceStatus,
 } from "@asm/protocols/discovery";
 
+// Start times keep a delayed response from crossing a later block cutoff.
+export const receivedAt = new WeakMap<ExternalPost, number>();
 export interface BlueskyReadContext {
   timeoutMs?: number;
   scope?: string;
@@ -76,6 +78,7 @@ export function createBlueskyFeed(
     if (controller) {
       return;
     }
+    const startedAt = Date.now();
     const current = new AbortController();
     const requestGeneration = generation;
     let timedOut = false;
@@ -156,6 +159,9 @@ export function createBlueskyFeed(
       }
       // A recovered cursor may overlap the pending head. Accepting the pill
       // must never insert those IDs a second time.
+      for (const item of page.items) {
+        receivedAt.set(item, startedAt);
+      }
       const admitted = new Set(page.items.map((item) => item.id));
       update({
         newItems:
@@ -218,6 +224,7 @@ export function createBlueskyFeed(
     }
     const tail = state.pages.at(-1);
     const recoverContinuation = Boolean(tail?.sourceStatus && !tail.cursor);
+    const startedAt = Date.now();
     const current = new AbortController();
     headController = current;
     const timer = setTimeout(() => {
@@ -250,6 +257,9 @@ export function createBlueskyFeed(
       const known = new Set(
         state.pages.flatMap((entry) => entry.items.map((item) => item.id))
       );
+      for (const item of page.items) {
+        receivedAt.set(item, startedAt);
+      }
       const fresh = page.items.filter((item) => !known.has(item.id));
       const patch: Partial<DiscoveryState> = {
         sourceStatus: page.sourceStatus,

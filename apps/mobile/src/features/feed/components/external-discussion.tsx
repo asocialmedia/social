@@ -14,7 +14,6 @@ import type { TextInputInstance } from "react-native";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import noCommentsImage from "@/assets/images/nocomments.png";
-import noMediaImage from "@/assets/images/nomedia.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { reelsInput } from "@/components/media/gif-picker";
@@ -36,6 +35,7 @@ import { externalCommentsToFeed } from "../lib/external-comments";
 import { useExternalInteractions } from "../state/use-external-interactions";
 import { MoreMenu } from "./more-menu";
 import type { MenuAnchor } from "./more-menu";
+import { PostReadNotice } from "./post-read-notice";
 
 const noop = () => {
   // Row layout offsets only matter for deep scroll, which this thread lacks.
@@ -209,7 +209,13 @@ export function ExternalDiscussion({
                 value={content}
               />
               <View style={styles.submit}>
-                <Text style={{ fontSize: 12, color: theme.dividerText }}>
+                <Text
+                  style={{
+                    color: theme.dividerText,
+                    fontFamily: "SofiaProReg",
+                    fontSize: 12,
+                  }}
+                >
                   {focused || content.length ? `${content.length}/1500` : ""}
                 </Text>
                 <SettingsButton
@@ -263,30 +269,11 @@ export function ExternalDiscussion({
         </View>
       ) : null}
       {status === "error" ? (
-        <View style={eddieThreadStyles.stateWrap}>
-          <Image
-            contentFit="contain"
-            source={noMediaImage}
-            style={eddieThreadStyles.errorArt}
-          />
-          <Text
-            style={[eddieThreadStyles.stateText, { color: theme.dividerText }]}
-          >
-            Couldn't load discussion.
-          </Text>
-          {onRetry ? (
-            <Pressable accessibilityRole="button" onPress={onRetry}>
-              <Text
-                style={[
-                  eddieThreadStyles.retryText,
-                  { color: theme.dividerText },
-                ]}
-              >
-                Try again
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <PostReadNotice
+          title="Discussion unavailable"
+          description="Replies couldn’t load. Try again in a moment."
+          onRetry={onRetry}
+        />
       ) : null}
       {status === "ready" && partial ? (
         <View style={eddieThreadStyles.stateWrap}>
@@ -336,7 +323,7 @@ export function ExternalDiscussion({
               apiBase={apiBase}
               handlers={handlers}
               inlineReplyFor={null}
-              isLast={false}
+              isLast={index === tree.length - 1}
               node={node}
               onCloseInlineReply={noop}
               postId={uri}
@@ -348,7 +335,9 @@ export function ExternalDiscussion({
 
       {hasMore && status === "ready" ? (
         <Pressable
+          accessibilityLabel="Load more eddies"
           accessibilityRole="button"
+          accessibilityState={{ disabled: loadingMore }}
           disabled={loadingMore}
           onPress={onLoadMore}
           style={eddieThreadStyles.previousLink}

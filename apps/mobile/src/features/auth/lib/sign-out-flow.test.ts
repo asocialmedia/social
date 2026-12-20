@@ -59,3 +59,24 @@ describe("native logout", () => {
     expect(events).toEqual(["login", "clear", "complete"]);
   });
 });
+
+test("push failure still revokes and waits for device deletion before unlocking login", async () => {
+  const events: string[] = [];
+  await expect(
+    runSignOutFlow({
+      navigate: () => events.push("login"),
+      unregister: async () => {
+        throw new Error("push unavailable");
+      },
+      revoke: async () => {
+        events.push("revoked");
+      },
+      clear: async () => {
+        await Promise.resolve();
+        events.push("purged");
+      },
+      complete: () => events.push("done"),
+    })
+  ).rejects.toThrow("push unavailable");
+  expect(events).toEqual(["login", "revoked", "purged", "done"]);
+});

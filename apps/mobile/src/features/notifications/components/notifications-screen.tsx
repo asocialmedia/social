@@ -63,6 +63,7 @@ import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useReconnect } from "@/lib/offline/use-reconnect";
 import { useAppTheme } from "@/theme";
 
 import type {
@@ -266,6 +267,11 @@ export function NotificationsScreen() {
   }, [activeTab, loadPage, showUser, tabs]);
 
   // Opening the screen marks everything read and zeroes the badge, like web.
+  useReconnect(() => {
+    if (user) {
+      return loadPage(activeTab, "replace");
+    }
+  });
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;

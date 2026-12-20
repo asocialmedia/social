@@ -169,9 +169,13 @@ test("native feed foreground refresh retains deep rows and uses the previous tai
   };
   try {
     await act(() => root.render(<Probe />));
-    await act(async () => {
-      await Bun.sleep(15);
-    });
+    const deadline = Date.now() + 2000;
+    while (!feed?.newItems.length && Date.now() < deadline) {
+      // oxlint-disable-next-line no-await-in-loop -- Flush React between asynchronous feed updates.
+      await act(async () => {
+        await Bun.sleep(5);
+      });
+    }
     expect(feed?.newItems.map((item) => item.id)).toEqual(["buffered"]);
     await act(async () => {
       feedCache.patch(key, { fetchedAt: Date.now() - feedHeadFreshMs });

@@ -68,6 +68,7 @@ export function CommunityRoleDialog({
         <UserAvatar
           size={44}
           url={member.avatarUrl}
+          userId={member.id}
           username={member.username}
         />
       }

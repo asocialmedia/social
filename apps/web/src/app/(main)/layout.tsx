@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { GooeyToaster } from "@/components/auth/shell/gooey-toaster";
 import LeftSidebar from "@/components/home/sidebars/left-side-bar";
 import FloatingPostComposer from "@/components/layouts/feed/floating-post-composer";
+import { ConnectionStatus } from "@/components/layouts/shell/connection-status";
 import { GuestAuthBar } from "@/components/layouts/shell/guest-auth-bar";
 import { MainShell } from "@/components/layouts/shell/main-shell";
 import AppShellSkeleton from "@/components/layouts/skeletons/app-shell-skeleton";
@@ -47,6 +48,7 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
   const currentSessionId = session?.session.id;
   return (
     <SessionProvider value={session}>
+      <ConnectionStatus />
       {currentSessionId ? (
         <SessionRevocationGuard currentSessionId={currentSessionId} />
       ) : null}

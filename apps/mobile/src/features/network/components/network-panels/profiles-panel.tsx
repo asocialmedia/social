@@ -4,6 +4,7 @@ import { Brain, Check, Plus, Trash2 } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { showDialog } from "@/components/feedback/dialog-queue";
 import { themeText } from "@/components/surface/recipes";
 import {
   SettingsButton,
@@ -34,7 +35,7 @@ function OutlineChoice({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: false }}
+      accessibilityState={{ disabled, selected: false }}
       disabled={disabled}
       onPress={() => {
         haptic();
@@ -142,18 +143,33 @@ export function ProfilesPanel({
         {preferences.profiles.length > 1 ? (
           <View style={styles.deleteRow}>
             <Pressable
+              accessibilityLabel={`Delete ${profile.name}`}
               accessibilityRole="button"
+              accessibilityState={{ disabled: isSaving }}
               disabled={isSaving}
               onPress={() => {
                 haptic();
-                const profiles = preferences.profiles.filter(
-                  (entry) => entry.id !== profile.id
+                showDialog(
+                  `Delete ${profile.name}?`,
+                  "Its chosen interests and learned activity will be removed.",
+                  [
+                    { style: "cancel", text: "Cancel" },
+                    {
+                      onPress: () => {
+                        const profiles = preferences.profiles.filter(
+                          (entry) => entry.id !== profile.id
+                        );
+                        void save({
+                          ...preferences,
+                          activeProfileId: profiles[0]?.id ?? "default",
+                          profiles,
+                        });
+                      },
+                      style: "destructive",
+                      text: "Delete",
+                    },
+                  ]
                 );
-                void save({
-                  ...preferences,
-                  activeProfileId: profiles[0]?.id ?? "default",
-                  profiles,
-                });
               }}
               style={({ pressed }) => [
                 styles.ghost,
@@ -195,7 +211,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     flexDirection: "row",
     gap: 6,
-    height: 32,
+    minHeight: 44,
     paddingHorizontal: 12,
   },
   note: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 17 },

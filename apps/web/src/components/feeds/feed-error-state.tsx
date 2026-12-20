@@ -3,14 +3,16 @@ import errorImage from "@assets/general/error.png";
 import Image from "next/image";
 
 export function FeedErrorState({
+  title,
   message,
   onRetry,
   isRetrying = false,
   compact = false,
   retryLabel = "Try again",
 }: {
+  title?: string;
   message: string;
-  onRetry: () => void;
+  onRetry?: () => void;
   isRetrying?: boolean;
   compact?: boolean;
   retryLabel?: string;
@@ -33,18 +35,23 @@ export function FeedErrorState({
         src={errorImage}
         width={144}
       />
+      {title ? (
+        <h2 className="text-foreground text-base font-semibold">{title}</h2>
+      ) : null}
       <p className="text-muted-foreground max-w-xs text-sm" role="alert">
         {message}
       </p>
-      <Button
-        disabled={isRetrying}
-        className="rounded-full"
-        onClick={onRetry}
-        type="button"
-        variant="premium"
-      >
-        {isRetrying ? "Trying again…" : retryLabel}
-      </Button>
+      {onRetry ? (
+        <Button
+          disabled={isRetrying}
+          className="rounded-full"
+          onClick={onRetry}
+          type="button"
+          variant="premium"
+        >
+          {isRetrying ? "Trying again…" : retryLabel}
+        </Button>
+      ) : null}
     </div>
   );
 }

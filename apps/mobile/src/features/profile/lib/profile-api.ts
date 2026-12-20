@@ -484,11 +484,16 @@ function parseUserListItem(value: unknown): ProfileUserListItem | null {
   ) {
     return null;
   }
+  const source =
+    user.source === "bluesky" || user.source === "asm"
+      ? user.source
+      : undefined;
   return {
     _count: { followers: countOf(objectOf(user._count)?.followers) },
     avatarUrl: textOf(user.avatarUrl),
     bio: textOf(user.bio),
     displayName: textOf(user.displayName),
+    ...(textOf(user.href) ? { href: textOf(user.href) ?? undefined } : {}),
     id: user.id,
     isFollowing: user.isFollowing === true,
     mutualCount: countOf(user.mutualCount),
@@ -511,6 +516,10 @@ function parseUserListItem(value: unknown): ProfileUserListItem | null {
           })
           .slice(0, 3)
       : [],
+    ...(source ? { source } : {}),
+    ...(textOf(user.status)
+      ? { status: textOf(user.status) ?? undefined }
+      : {}),
     username: user.username,
   };
 }

@@ -5,14 +5,14 @@ import { AppState, Platform } from "react-native";
 import { z } from "zod";
 
 import { authClient } from "@/features/auth/lib/auth-client";
-import { writeSnapshot } from "@/lib/cache/persistent-file";
+import { readSnapshot, writeSnapshot } from "@/lib/cache/persistent-file";
 import { loadInstallToken } from "@/lib/installation/install-credentials";
 import { installFetchInterceptor } from "@/lib/installation/install-fetch";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 
 import { fetchFeedPage } from "../lib/feed-api";
 import { HEAD_CACHE, installBackgroundScheduler } from "./background-head";
-import type { BackgroundTarget } from "./background-head";
+import type { BackgroundTarget, ScheduledHead } from "./background-head";
 
 const task = "asm.home.refresh.v1";
 const targetSchema = z.object({
@@ -51,6 +51,12 @@ async function refresh() {
   ) {
     return;
   }
+  try {
+    const { syncPending } = await import("@/lib/offline/replay");
+    await syncPending(target.userId, () => AppState.currentState !== "active");
+  } catch {
+    // An unavailable outbox must not suppress head refresh.
+  }
   const fetchedAt = Date.now();
   const page = await fetchFeedPage(target.variant, null, {
     apiBase,
@@ -72,6 +78,18 @@ async function refresh() {
     entries: { head: { data: { cacheKey: target.cacheKey, page }, fetchedAt } },
     version: 1,
   });
+  // Normal UI cache writes are best effort. A scheduled refresh only succeeds
+  // if its own head or a newer head for this viewer can actually be restored.
+  const snapshot = await readSnapshot<ScheduledHead>(HEAD_CACHE);
+  const { head } = snapshot.entries;
+  if (
+    !head ||
+    head.fetchedAt < fetchedAt ||
+    head.data.cacheKey !== target.cacheKey ||
+    !head.data.page.posts.length
+  ) {
+    throw new Error("Scheduled feed head was not persisted");
+  }
 }
 
 async function configure(target: BackgroundTarget | null) {

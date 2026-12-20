@@ -1,5 +1,9 @@
 import type { ExternalAuthor, ExternalPost } from "@asm/protocols/contracts";
 
+import { registerViewerCache } from "@/lib/offline/logout";
+
+import { getExternalPostView } from "./external-post-view";
+
 const posts = new Map<string, ExternalPost>();
 const authors = new Map<string, ExternalAuthor>();
 export function rememberExternalPost(post: ExternalPost, viewer: string) {
@@ -17,3 +21,17 @@ export const cachedExternalPost = (uri: string, viewer: string) =>
 export const cachedExternalAuthor = (actor: string) =>
   authors.get(actor) ??
   [...authors.values()].find((author) => author.handle === actor);
+
+registerViewerCache(() => {
+  posts.clear();
+  authors.clear();
+});
+
+export function forgetExternalPost(uri: string, viewer: string) {
+  posts.delete(`${viewer}:${uri}`);
+}
+
+export function cachedExternalMedia(uri: string, viewer: string) {
+  const source = cachedExternalPost(uri, viewer);
+  return source?.media.length ? getExternalPostView(source) : undefined;
+}

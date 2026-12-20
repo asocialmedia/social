@@ -33,6 +33,11 @@ import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
+import {
+  galleryNotice,
+  GALLERY_NOTICE_ID,
+  presentationForNotice,
+} from "./gallery-notice";
 import { createPushNavigation } from "./push-navigation";
 import { pathToNativeRoute } from "./push-path";
 import {
@@ -56,17 +61,34 @@ function loadNotifications(): Promise<NotificationsModule> | null {
   notificationsPromise ??= (async () => {
     const notifications = await import("expo-notifications");
     notifications.setNotificationHandler({
-      handleNotification: () =>
-        Promise.resolve({
-          shouldPlaySound: true,
-          shouldSetBadge: true,
-          shouldShowBanner: true,
-          shouldShowList: true,
-        }),
+      handleNotification: (notification) =>
+        Promise.resolve(presentationForNotice(notification.request.identifier)),
     });
     return notifications;
   })();
   return notificationsPromise;
+}
+
+export async function notifyGallerySave(video: boolean) {
+  if (Platform.OS !== "android") {
+    return;
+  }
+  const notifications = await loadNotifications();
+  if (!notifications) {
+    return;
+  }
+  const permission = await notifications.getPermissionsAsync();
+  if (!permission.granted) {
+    return;
+  }
+  await notifications.setNotificationChannelAsync("downloads", {
+    name: "Downloads",
+    importance: notifications.AndroidImportance.LOW,
+    enableVibrate: false,
+    showBadge: false,
+    sound: null,
+  });
+  await notifications.scheduleNotificationAsync(galleryNotice(video));
 }
 
 // Creates the per-category channels the delivery worker posts to (shared ids
@@ -390,7 +412,11 @@ export function subscribeToPushReceived(
     if (!active || !notifications) {
       return;
     }
-    const sub = notifications.addNotificationReceivedListener(onReceived);
+    const sub = notifications.addNotificationReceivedListener((notice) => {
+      if (notice.request.identifier !== GALLERY_NOTICE_ID) {
+        onReceived(notice);
+      }
+    });
     removeSubscription = () => sub.remove();
   });
   return {
@@ -443,7 +469,9 @@ export function subscribeToPushTaps(
       const notifications = await notificationPromise;
       await notifications.clearLastNotificationResponseAsync();
     });
-    navigation.open(route);
+    if (response.notification.request.identifier !== GALLERY_NOTICE_ID) {
+      navigation.open(route);
+    }
   };
 
   runPushListener(async () => {

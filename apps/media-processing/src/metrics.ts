@@ -51,6 +51,8 @@ export async function mediaMetricSnapshot(): Promise<
     "classifier.request",
     "classifier.cache-hit",
     "classifier.cache-miss",
+    "ocr.promotion.scan",
+    "ocr.promotion.error",
   ];
   return Object.fromEntries(
     await Promise.all(

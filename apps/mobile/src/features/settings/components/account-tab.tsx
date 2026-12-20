@@ -18,6 +18,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
 import { MotionModal } from "@/components/surface/motion-modal";
+import { panel3d } from "@/components/surface/recipes";
 import { OtpInput } from "@/features/auth/components/otp-input";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { linkProvider } from "@/features/auth/lib/link-provider";
@@ -112,7 +113,8 @@ export function AccountTab({
   onChanged: () => void;
   scrollRef: RefObject<ScrollViewInstance | null>;
 }) {
-  const { theme } = useAppTheme();
+  const { isDark, theme } = useAppTheme();
+  const dialogPanel = panel3d(isDark);
   const { user, refresh } = useSessionContext();
   const { runWithInstallToken } = useInstall();
   const params = useLocalSearchParams<{
@@ -741,7 +743,7 @@ export function AccountTab({
                 keyboardType="email-address"
                 label="New email"
                 onChangeText={() => {
-                  /* empty */
+                  // Read-only pending address confirmation field.
                 }}
                 value={pendingNewEmail ?? ""}
               />
@@ -866,12 +868,17 @@ export function AccountTab({
           style={styles.backdrop}
         >
           <Pressable
+            accessibilityViewIsModal
             onPress={() => {
               // Taps on the card must not close the sheet.
             }}
             style={[
               styles.dialog,
-              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+              {
+                backgroundColor: dialogPanel.background,
+                borderColor: dialogPanel.border,
+                boxShadow: dialogPanel.shadows,
+              },
             ]}
           >
             <View style={styles.dialogTitleRow}>

@@ -54,6 +54,7 @@ import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useReconnect } from "@/lib/offline/use-reconnect";
 import {
   LOGIN_BUTTON_SHADOWS,
   LOGIN_BUTTON_SHADOWS_LIGHT,
@@ -278,6 +279,7 @@ export function CommunitiesScreen() {
     };
   }, [category, deferredSearch, viewerId]);
 
+  useReconnect(() => load(null, false));
   const refresh = async () => {
     setRefreshing(true);
     try {

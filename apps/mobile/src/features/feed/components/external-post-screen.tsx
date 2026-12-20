@@ -1,14 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance, TextInputInstance } from "react-native";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -24,9 +17,10 @@ import {
   externalUriActor,
 } from "@/features/post/lib/post-header";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
 import { useAppTheme } from "@/theme";
 
-import { cachedExternalPost } from "../lib/external-cache";
+import { cachedExternalPost, forgetExternalPost } from "../lib/external-cache";
 import { readExternalDetail } from "../lib/external-interactions";
 import { externalPostView } from "../lib/external-post-view";
 import type { FeedPost } from "../lib/feed-types";
@@ -35,6 +29,7 @@ import { useExternalDiscussion } from "../state/use-external-discussion";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { ExternalDiscussion } from "./external-discussion";
 import { ExternalRelatedFeed } from "./external-related-feed";
+import { PostReadNotice } from "./post-read-notice";
 import { ShareSheet } from "./share-sheet";
 
 export function ExternalPostScreen() {
@@ -49,12 +44,14 @@ export function ExternalPostScreen() {
 function ExternalPostContent({ uri }: { uri: string }) {
   const { user } = useSessionContext();
   const { theme } = useAppTheme();
+  const offline = useConnectivity((state) => state.offline);
   const composerOpen = useComposerStore((state) => state.isOpen);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const inputRef = useRef<TextInputInstance>(null);
+  const retryRelated = useRef<(() => void) | null>(null);
   const loadMoreRelated = useRef<(() => void) | null>(null);
   const [showDiscussion, setShowDiscussion] = useState(true);
-  const discussion = useExternalDiscussion(uri);
+  const discussion = useExternalDiscussion(uri, !offline);
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -72,11 +69,15 @@ function ExternalPostContent({ uri }: { uri: string }) {
   );
   const header = externalPostHeader(data?.post?.author ?? null, profile.data);
 
+  const viewer = user?.id ?? "guest";
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
         const next = await readExternalDetail(uri, signal);
         if (!signal?.aborted) {
+          if (!next.post) {
+            forgetExternalPost(uri, viewer);
+          }
           setData(next);
 
           setError(false);
@@ -87,12 +88,12 @@ function ExternalPostContent({ uri }: { uri: string }) {
         }
       }
     },
-    [uri]
+    [uri, viewer]
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    if (composerOpen) {
+    if (composerOpen || offline) {
       return () => controller.abort();
     }
     queueMicrotask(() => {
@@ -102,7 +103,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
     });
     return () => controller.abort();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Session changes refresh viewer-specific engagement state.
-  }, [load, composerOpen, user?.id]);
+  }, [load, composerOpen, user?.id, offline]);
 
   // Web client-post records one history visit per open for signed-in
   // viewers. The ref keeps refetches (composer close, session refresh) from
@@ -128,7 +129,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
     setShowDiscussion((current) => !current);
   };
 
-  if (!data && !error && discussion.status === "loading") {
+  if (!offline && !data && !error && discussion.status === "loading") {
     return (
       <View style={{ backgroundColor: theme.containerBg, flex: 1 }}>
         <PostDetailSkeleton />
@@ -169,18 +170,15 @@ function ExternalPostContent({ uri }: { uri: string }) {
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
       >
-        {error ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
+        {error && !data && !offline ? (
+          <PostReadNotice
+            original
+            title="Post didn’t load"
+            description="We couldn’t reach Bluesky. Try again in a moment."
+            onRetry={() => {
               void load();
             }}
-            className="p-4"
-          >
-            <Text style={{ color: theme.dividerText }}>
-              Couldn't load the original post. Try again.
-            </Text>
-          </Pressable>
+          />
         ) : null}
         {data?.post ? (
           <BlueskyPostCard
@@ -192,11 +190,23 @@ function ExternalPostContent({ uri }: { uri: string }) {
           />
         ) : null}
         {data && !data.post ? (
-          <Text className="p-4" style={{ color: theme.dividerText }}>
-            Source post unavailable. asocialmedia discussion is preserved.
-          </Text>
+          <PostReadNotice
+            original
+            title="Original post unavailable"
+            description="You can still read the discussion on ASM."
+          />
         ) : null}
-        {showDiscussion ? (
+        {offline && (!data || data.post) ? (
+          <PostReadNotice
+            title={data?.post ? "Saved post" : "Post unavailable offline"}
+            description={
+              data?.post
+                ? "Replies and related posts will load when you’re back online."
+                : "Reconnect to load this post."
+            }
+          />
+        ) : null}
+        {showDiscussion && !offline ? (
           <View>
             <ExternalDiscussion
               asm={data?.post?.asm}
@@ -213,43 +223,25 @@ function ExternalPostContent({ uri }: { uri: string }) {
               }}
               onReply={() => inputRef.current?.focus()}
               status={discussion.status}
-              onRetry={() => discussion.retry()}
+              onRetry={() => {
+                discussion.retry();
+                if (error) {
+                  void load();
+                }
+                retryRelated.current?.();
+              }}
               uri={uri}
             />
           </View>
         ) : null}
-        {data ? (
-          <>
-            <View className="flex-row items-center justify-between px-4 py-2">
-              <Text
-                className="text-sm font-semibold"
-                style={{
-                  color: theme.inputText,
-                  fontFamily: "SofiaProBold",
-                  fontSize: 14,
-                  lineHeight: 20,
-                }}
-              >
-                View more content
-              </Text>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel="View all posts on the global feed"
-                onPress={() => router.replace("/")}
-              >
-                <Text
-                  className="text-primary text-sm"
-                  style={{ fontFamily: "SofiaProMed", lineHeight: 20 }}
-                >
-                  View all posts
-                </Text>
-              </Pressable>
-            </View>
-            <ExternalRelatedFeed
-              excludeUri={uri}
-              loadMoreRef={loadMoreRelated}
-            />
-          </>
+        {data && !offline ? (
+          <ExternalRelatedFeed
+            excludeUri={uri}
+            retryRef={retryRelated}
+            combinedRetry={showDiscussion && discussion.status === "error"}
+            loadMoreRef={loadMoreRelated}
+            onViewAll={() => router.replace("/")}
+          />
         ) : null}
       </ScrollView>
       {user ? null : (

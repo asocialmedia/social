@@ -12,7 +12,7 @@ import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton"
 import LoadMoreSkeleton from "@/components/layouts/skeletons/load-more-skeleton";
 import kyInstance from "@/lib/ky";
 
-const BookmarkedGusts: React.FC = () => {
+const BookmarkedGusts = ({ viewerId }: { viewerId: string }) => {
   const {
     data,
     fetchNextPage,
@@ -34,7 +34,7 @@ const BookmarkedGusts: React.FC = () => {
         .json<PostsPage>();
       return response;
     },
-    queryKey: ["post-feed", "bookmarks-gusts"],
+    queryKey: ["post-feed", "bookmarks-gusts", viewerId],
   });
 
   const gustPosts = (data?.pages.flatMap((page) => page.posts) || []).filter(

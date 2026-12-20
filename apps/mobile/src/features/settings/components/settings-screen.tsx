@@ -215,6 +215,7 @@ export function SettingsScreen() {
         onIndexChange={handleIndexChange}
       >
         <MemoProfileTab
+          key={user?.id ?? "guest"}
           onChanged={onChanged}
           onNavigateToAccount={navigateToAccount}
           scrollRef={scrollRefs.profile}

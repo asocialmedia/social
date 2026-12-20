@@ -2,9 +2,10 @@ import {
   isFeedPromotion,
   externalNetworkPostRecommended,
 } from "@asm/protocols/discovery";
+import { ChevronRight } from "lucide-react-native";
 import { useEffect, useMemo } from "react";
 import type { MutableRefObject } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, Text } from "react-native";
 
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
@@ -19,12 +20,19 @@ import { useBlueskyFeed } from "../state/use-bluesky-feed";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { FeedSkeleton } from "./feed-skeleton";
 import { ManagedPostCard } from "./managed-post-card";
+import { PostReadNotice } from "./post-read-notice";
 
 export function ExternalRelatedFeed({
   excludeUri,
   loadMoreRef,
+  onViewAll,
+  combinedRetry,
+  retryRef,
 }: {
   excludeUri: string;
+  combinedRetry: boolean;
+  retryRef: MutableRefObject<(() => void) | null>;
+  onViewAll: () => void;
   loadMoreRef: MutableRefObject<(() => void) | null>;
 }) {
   const network = useNetworkSettings();
@@ -96,9 +104,19 @@ export function ExternalRelatedFeed({
       void external.fetchNext();
     }
   };
+  const retry = () => {
+    if (native.error) {
+      void native.refresh();
+    }
+    if (external.status === "error") {
+      void external.refresh();
+    }
+  };
   useEffect(() => {
+    retryRef.current = retry;
     loadMoreRef.current = loadMore;
     return () => {
+      retryRef.current = null;
       loadMoreRef.current = null;
     };
   });
@@ -107,6 +125,28 @@ export function ExternalRelatedFeed({
   }
   return (
     <View>
+      {rows.length > 0 ? (
+        <View className="flex-row items-center justify-between gap-3 px-4 py-3">
+          <Text
+            accessibilityRole="header"
+            className="flex-1"
+            style={{
+              fontFamily: "SofiaProBold",
+              fontSize: 17,
+              color: theme.inputText,
+            }}
+          >
+            More posts
+          </Text>
+          <SettingsButton
+            size="sm"
+            tone="gray"
+            label="View all"
+            trailingIcon={ChevronRight}
+            onPress={onViewAll}
+          />
+        </View>
+      ) : null}
       {rows.map((row) => (
         <View
           key={row.id}
@@ -129,21 +169,16 @@ export function ExternalRelatedFeed({
       {native.loadingMore || external.loadingMore ? (
         <FeedSkeleton source="all" />
       ) : null}
-      {native.error || external.status === "error" ? (
-        <SettingsButton
-          label="Retry related posts"
-          tone="gray"
-          onPress={() => {
-            if (native.error) {
-              void native.refresh();
-            }
-            if (external.status === "error") {
-              void external.refresh();
-            }
-          }}
+      {!combinedRetry && (native.error || external.status === "error") ? (
+        <PostReadNotice
+          title="Related posts unavailable"
+          description="Try again to see more posts."
+          onRetry={retry}
         />
       ) : null}
-      {native.hasMore || external.hasMore ? (
+      {!native.error &&
+      external.status !== "error" &&
+      (native.hasMore || external.hasMore) ? (
         <SettingsButton
           label="Load more posts"
           tone="gray"

@@ -17,7 +17,7 @@ const listeners = new Set<(isHidden: boolean) => void>();
 // deliberate pull up. The old 4px slip flipped on touch jitter and momentum
 // bounce, so a tad up/down around the threshold flickered both bars.
 const HIDE_SLIP = 12;
-const SHOW_SLIP = 12;
+export const SHOW_SLIP = 12;
 export const FEED_HIDE_AFTER = 100;
 
 export function setHeaderHidden(next: boolean): void {
@@ -82,4 +82,23 @@ export function subscribeHeaderVisibility(
   return () => {
     listeners.delete(notifyHidden);
   };
+}
+
+// Android can deliver the previous fling's momentum-end during a new drag.
+export type FeedMotion = "idle" | "drag" | "momentum";
+export function nextFeedMotion(
+  current: FeedMotion,
+  event: "beginDrag" | "endDrag" | "beginMomentum" | "endMomentum"
+): FeedMotion {
+  "worklet";
+  if (event === "beginDrag") {
+    return "drag";
+  }
+  if (event === "endDrag") {
+    return current === "drag" ? "idle" : current;
+  }
+  if (current === "drag") {
+    return current;
+  }
+  return event === "beginMomentum" ? "momentum" : "idle";
 }

@@ -15,9 +15,21 @@ const pitch =
 const offer =
   /\b(?:save (?:up to )?|get )?\d{1,3}\s*%\s*(?:off|discount)|\b(?:on sale now|for sale|free shipping|order yours|starting at|buy one get one)\b/i;
 const storefront =
-  /(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/|google\.com\/maps|maps\.google\.com|maps\.apple\.com)/i;
+  /(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.apple\.com)/i;
+const mapSiteName = /^(?:google|apple)\s+maps$/i;
 const appointmentPitch =
-  /\b(?:offers? (?:specialized|specialist|personalized)|care by dr|book (?:your |an )?(?:appointment|consultation))\b/i;
+  /\b(?:(?:offers?|provides?|delivers?|ensures?|specializ(?:es?|ing)|focused on|known for|committed to|dedicated to)\b.{0,45}\b(?:specialized|specialist|personalized|personalised|comprehensive|expert|advanced|quality|trusted|modern|accurate|timely|tailored|compassionate|evidence[- ]based|medical|clinical|patient|dental|diagnostic|surgical|specialty)\s+(?:[a-z-]+\s+){0,3}(?:care|consultations?|diagnosis|evaluations?|management|treatments?|assessments?|guidance|support|services?|testing|monitoring)|care by dr\.?|book (?:your |an )?(?:appointment|consultation))\b/i;
+const providerRole =
+  /\b(?:dr\.?|doctor|specialist|surgeon|physician|dentist|clinic|hospital|centre|center|diagnostics?|laboratory|practitioner|optometrist|physiotherapist|therapist|cardiolog\w*|hematolog\w*|oncolog\w*|dermatolog\w*|orthop\w*|neurolog\w*|pediatr\w*|gynecol\w*|dealers?|distributors?|suppliers?|manufacturers?|wholesalers?|providers?|agency|studio|consultancy)\b/i;
+const providerOffer =
+  /\b(?:offers?|provides?|delivers?|ensures?|specializ(?:es?|ed|ing)|focused on|known for|committed to|dedicated to|available for|helps? (?:you|patients|clients|customers|businesses)|supports? (?:you|patients|clients|customers|businesses)|serves?|guides?|evaluates?|treats?|diagnos(?:es?|ing)|recommends?|assists?|handles?|performs?|addresses?|manages?|monitors?|combines?|tailors?|plans?)\b/i;
+const providerSpecialty =
+  /\b(?:cardiolog\w*|hematolog\w*|oncolog\w*|dermatolog\w*|orthop\w*|neurolog\w*|pediatr\w*|gynecol\w*|dental|psychiatr\w*|urolog\w*|nephrolog\w*|gastroenterolog\w*|endocrinolog\w*|pulmonolog\w*|rheumatolog\w*|ophthalmolog\w*|radiolog\w*)\b/i;
+const providerService =
+  /\b(?:consultations?|appointments?|care|treatments?|diagnosis|evaluations?|assessments?|management|testing|screening|monitoring|guidance|services?|solutions?|products?|supplies?|equipment|materials?|range)\b/i;
+const firstPersonPronoun = /\b(?:i|i'm|i've|my|me|we|we're|we've|our|us)\b/i;
+const trailingBareUrl = /\n\s*https?:\/\/\S+\s*$/i;
+const minSeoListingLength = 350;
 const businessCopy =
   /\b(?:suppliers?|wholesale|distributors?|dealers?|manufacturers?|visit (?:us|our store)|one stop shop|industrial (?:applications|solutions|products)|product range)\b/i;
 const saleCampaign =
@@ -38,6 +50,39 @@ function copy(value: unknown): string {
   return typeof value === "string" ? value.slice(0, 4096) : "";
 }
 
+function readLinks(post: unknown): {
+  descriptions: string[];
+  siteNames: string[];
+  titles: string[];
+  urls: string[];
+} {
+  const candidates: unknown[] = [];
+  const externalLink = field(post, "externalLink");
+  if (externalLink && typeof externalLink === "object") {
+    candidates.push(externalLink);
+  }
+  const embeds = field(post, "embeds");
+  if (Array.isArray(embeds)) {
+    for (const item of embeds.slice(0, 4)) {
+      if (item && typeof item === "object") {
+        candidates.push(item);
+      }
+    }
+  }
+  return {
+    descriptions: candidates
+      .map((item) => copy(field(item, "description")))
+      .filter(Boolean),
+    siteNames: candidates
+      .map((item) => copy(field(item, "siteName")))
+      .filter(Boolean),
+    titles: candidates
+      .map((item) => copy(field(item, "title")))
+      .filter(Boolean),
+    urls: candidates.map((item) => copy(field(item, "url"))).filter(Boolean),
+  };
+}
+
 // Require independent sales signals because screenshots can quote articles.
 export function promotionalImageText(value: unknown): boolean {
   if (!value) {
@@ -49,7 +94,7 @@ export function promotionalImageText(value: unknown): boolean {
   }
   const action =
     conversion.test(text) ||
-    /\b(?:reserve now|book your slot|book an appointment|call now|order via|contact us today)\b/i.test(
+    /\b(?:reserve now|book your slot|book (?:a |an |your )?(?:appointment|consultation|visit|demo)|get (?:a |your )?(?:free )?quote|scan (?:the )?qr|visit us today|call now|order via|contact us today)\b/i.test(
       text
     );
   const channel =
@@ -65,14 +110,19 @@ function score(post: unknown): number {
   if (!post) {
     return 0;
   }
-  const link = field(post, "externalLink");
+  const links = readLinks(post);
+  const linkUrl = links.urls[0] ?? "";
   const original = copy(field(post, "content")) || copy(field(post, "text"));
-  const intent = promotionFeatures(original, copy(field(link, "url")));
+  const hasStorefront =
+    storefront.test(original) ||
+    links.urls.some((url) => storefront.test(url)) ||
+    links.siteNames.some((siteName) => mapSiteName.test(siteName.trim()));
+  const intent = promotionFeatures(original, linkUrl);
   // A clinical investigation is not investigative reporting. Only disambiguate
   // it for a provider pitch with a location link, keeping every other exemption.
   const clinicListing =
     intent.protected &&
-    storefront.test(original) &&
+    hasStorefront &&
     /\bdr\.? [^!?]{1,65} offers (?:specialist|specialized|personalized) (?:[a-z-]+ ){0,3}consultations?\b/iu.test(
       original
     );
@@ -115,8 +165,8 @@ function score(post: unknown): number {
   const text = [
     copy(field(post, "content")),
     copy(field(post, "text")),
-    copy(field(link, "title")),
-    copy(field(link, "description")),
+    ...links.titles,
+    ...links.descriptions,
     ...(Array.isArray(media)
       ? media
           .slice(0, 8)
@@ -157,7 +207,6 @@ function score(post: unknown): number {
   if (vendor.test(message) && pitch.test(message) && !text.endsWith("?")) {
     return -90;
   }
-  const linkUrl = copy(field(link, "url"));
   if (
     paidDownload.test(message) &&
     price.test(text) &&
@@ -165,15 +214,60 @@ function score(post: unknown): number {
   ) {
     return -90;
   }
+  const leadEndsWithQuestion = message
+    .split(/https?:/i, 1)[0]
+    ?.trimEnd()
+    .endsWith("?");
   if (
-    (storefront.test(text) || storefront.test(linkUrl)) &&
-    (businessCopy.test(message) || appointmentPitch.test(message)) &&
-    !text
-      .split(/https?:/i, 1)[0]
-      ?.trimEnd()
-      .endsWith("?")
+    hasStorefront &&
+    (businessCopy.test(message) ||
+      (appointmentPitch.test(message) && !/\b(?:i|me|my)\b/i.test(message))) &&
+    !leadEndsWithQuestion
   ) {
     return -85;
+  }
+  // Third-person SEO/directory listings pair provider claims with a trailing
+  // location or service-preview link, with no first-person reader commentary.
+  const messageWithoutUrls = message.replaceAll(/https?:\/\/\S+/giu, "").trim();
+  const isThirdPerson = !firstPersonPronoun.test(messageWithoutUrls);
+  if (
+    !leadEndsWithQuestion &&
+    isThirdPerson &&
+    trailingBareUrl.test(message) &&
+    providerRole.test(messageWithoutUrls) &&
+    providerService.test(messageWithoutUrls)
+  ) {
+    const embedText = [...links.titles, ...links.descriptions]
+      .join(" ")
+      .normalize("NFKC")
+      .replaceAll(/\s+/g, " ")
+      .trim();
+    const embedAdvertisesProvider =
+      Boolean(embedText) &&
+      providerRole.test(embedText) &&
+      (appointmentPitch.test(embedText) ||
+        providerSpecialty.test(embedText) ||
+        (providerOffer.test(embedText) && providerService.test(embedText)));
+    // A long public notice with directions is not a listing. Require a separate
+    // headline and multiple paragraphs of copy before using length as evidence.
+    const [headline = "", ...paragraphs] = messageWithoutUrls
+      .split(/\n+/u)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const longFormListing =
+      messageWithoutUrls.length >= minSeoListingLength &&
+      headline.length <= 120 &&
+      !/[.!?]$/u.test(headline) &&
+      paragraphs.filter((line) => line.length >= 80).length >= 2;
+    const hasOfferClaim = providerOffer.test(messageWithoutUrls);
+    if (
+      (hasStorefront &&
+        (longFormListing ||
+          (hasOfferClaim && appointmentPitch.test(messageWithoutUrls)))) ||
+      (embedAdvertisesProvider && (longFormListing || hasOfferClaim))
+    ) {
+      return -80;
+    }
   }
   if (/\bvisit now\b/i.test(message) && (contact.test(message) || linkUrl)) {
     return -85;

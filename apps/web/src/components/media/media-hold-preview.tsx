@@ -43,6 +43,7 @@ import type { Media } from "@/lib/types";
 import { getMediaProxyUrl, getMediaVideoUrl } from "@/lib/utils/image-url";
 import { useComposerStore } from "@/store/composer-store";
 
+import { downloadAttachment } from "./download-attachment";
 import type { MediaBounds } from "./media-hold-gesture";
 import { mediaHoldPreviewLayout } from "./media-hold-layout";
 import {
@@ -349,17 +350,35 @@ export function MediaHoldPreview({
                     postId={post.id}
                   />
                 )}
-                <a
+                <button
+                  type="button"
                   className={MEDIA_MENU_ACTION_CLASS}
-                  href={
-                    post.external
-                      ? post.external.url
-                      : `/api/media/download/${selected.id}`
+                  onClick={() =>
+                    requireUser(async () => {
+                      try {
+                        if (
+                          await downloadAttachment(selected.id, post.external)
+                        ) {
+                          toast({
+                            title: "Download started",
+                            description:
+                              "Check your browser’s downloads for progress.",
+                          });
+                        }
+                      } catch (error) {
+                        toast({
+                          title:
+                            error instanceof Error
+                              ? error.message
+                              : "Download failed",
+                          variant: "destructive",
+                        });
+                      }
+                    })
                   }
-                  download
                 >
                   <MediaMenuActionContent icon={Download} label="Save media" />
-                </a>
+                </button>
                 <button
                   className={MEDIA_MENU_ACTION_CLASS}
                   disabled={sharing}

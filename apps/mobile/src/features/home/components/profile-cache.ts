@@ -1,3 +1,4 @@
+import { registerViewerCache } from "@/lib/offline/logout";
 // Tiny stale-while-revalidate store for the profile popup, mirroring web's
 // React Query usage (5-minute staleTime on the profile query, shared
 // bookmark-count cache). Mobile has no React Query, so this module holds the
@@ -314,3 +315,7 @@ function schedulePopupPersist(): void {
     })();
   }, 150);
 }
+
+registerViewerCache(() => {
+  popupCache.clear();
+});

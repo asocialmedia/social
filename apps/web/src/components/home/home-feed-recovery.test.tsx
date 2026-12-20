@@ -693,3 +693,59 @@ test("a sparse native continuation does not stall a healthy Bluesky page", async
     client.clear();
   }
 });
+
+test("offline Home preserves loaded rows, suspends pagination and announces recovery", async () => {
+  const { ConnectionStatus } =
+    await import("../layouts/shell/connection-status");
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const host = dom.document.createElement("div");
+  const root = createRoot(host);
+  const original = Object.getOwnPropertyDescriptor(dom.navigator, "onLine");
+  Object.defineProperty(dom.navigator, "onLine", {
+    configurable: true,
+    writable: true,
+    value: false,
+  });
+  try {
+    await act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ConnectionStatus />
+          <HomeFeed variant="latest" />
+        </QueryClientProvider>
+      )
+    );
+    expect(host.textContent).toContain("Loaded post");
+    retryExternal.mockClear();
+    requestGlobal.mockClear();
+    await act(() =>
+      [...host.querySelectorAll("button")]
+        .find((button) => button.textContent === "Reach end")
+        ?.click()
+    );
+    expect(retryExternal).not.toHaveBeenCalled();
+    expect(requestGlobal).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Offline");
+    await act(() => {
+      Object.defineProperty(dom.navigator, "onLine", { value: true });
+      dom.dispatchEvent(new dom.Event("online"));
+    });
+    expect(host.textContent).toContain("Back online");
+    expect(host.textContent).not.toContain("No saved posts");
+    await act(() => {
+      Object.defineProperty(dom.navigator, "onLine", { value: false });
+      dom.dispatchEvent(new dom.Event("offline"));
+    });
+    expect(host.textContent).not.toContain("Back online");
+  } finally {
+    await act(() => root.unmount());
+    if (original) {
+      Object.defineProperty(dom.navigator, "onLine", original);
+    } else {
+      Reflect.deleteProperty(dom.navigator, "onLine");
+    }
+    client.clear();
+  }
+});

@@ -10,7 +10,7 @@ import { readExternalDiscussion } from "../lib/external-interactions";
 
 type Cursor = { createdAt: string; id: string } | null;
 
-export function useExternalDiscussion(uri: string) {
+export function useExternalDiscussion(uri: string, enabled = true) {
   const [comments, setComments] = useState<ExternalComment[]>([]);
   const [cursor, setCursor] = useState<Cursor>(null);
   const [status, setStatus] = useState<"error" | "loading" | "ready">(
@@ -43,6 +43,9 @@ export function useExternalDiscussion(uri: string) {
   );
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     const controller = new AbortController();
     queueMicrotask(() => {
       if (!controller.signal.aborted) {
@@ -50,7 +53,7 @@ export function useExternalDiscussion(uri: string) {
       }
     });
     return () => controller.abort();
-  }, [reload]);
+  }, [reload, enabled]);
 
   const loadMore = async () => {
     if (!cursor || loadingMore) {

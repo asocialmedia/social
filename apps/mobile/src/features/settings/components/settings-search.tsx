@@ -14,7 +14,7 @@ import {
 } from "react-native";
 
 import { premiumInput, themeText } from "@/components/surface/recipes";
-import { useAppTheme } from "@/theme";
+import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 
 import type { SettingsTab } from "../lib/settings-tabs";
 
@@ -25,7 +25,8 @@ interface SettingsSearchProps {
 export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
   const { isDark, theme } = useAppTheme();
   const text = themeText(isDark);
-  const field = premiumInput(isDark, false);
+  const [focused, setFocused] = useState(false);
+  const field = premiumInput(isDark, focused);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
 
@@ -55,13 +56,18 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
       >
         <Search color={theme.dividerText} size={16} />
         <TextInput
+          accessibilityLabel="Search settings"
           autoCapitalize="none"
           autoCorrect={false}
+          onBlur={() => setFocused(false)}
           onChangeText={(value) => {
             setQuery(value);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setFocused(true);
+            setOpen(true);
+          }}
           placeholder="Search settings"
           placeholderTextColor={field.placeholder}
           style={[styles.input, { color: field.text }]}
@@ -70,6 +76,7 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
         {query ? (
           <Pressable
             accessibilityLabel="Clear search"
+            accessibilityRole="button"
             hitSlop={8}
             onPress={() => setQuery("")}
             style={styles.clear}
@@ -83,7 +90,11 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
         <View
           style={[
             styles.panel,
-            { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+            {
+              backgroundColor: theme.cardBg,
+              borderColor: theme.cardBorder,
+              boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
+            },
           ]}
         >
           {results.map((result) => (
@@ -135,7 +146,11 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
         <View
           style={[
             styles.panel,
-            { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+            {
+              backgroundColor: theme.cardBg,
+              borderColor: theme.cardBorder,
+              boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
+            },
           ]}
         >
           <View style={styles.empty}>

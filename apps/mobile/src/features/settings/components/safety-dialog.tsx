@@ -43,6 +43,7 @@ import { feedCache } from "@/features/feed/state/feed-store";
 import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
+import { clearPages } from "@/lib/offline/pages";
 import { BRAND_COLORS, useAppTheme } from "@/theme";
 
 import { BlockDialog } from "./block-dialog";
@@ -94,6 +95,7 @@ export function SafetyDialog({
           if (active && user) {
             // Persist before the dialog can acknowledge the server response.
             SecureStore.setItem(privacyKey(user.id), String(Date.now()));
+            clearPages();
           }
           if (id.startsWith("did:") && user) {
             useFeedSourceStore

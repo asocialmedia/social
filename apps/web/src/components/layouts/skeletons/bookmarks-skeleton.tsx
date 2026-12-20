@@ -41,7 +41,11 @@ const BookmarksSkeleton: React.FC = () => (
   // Top bar (mobile header + tab row + search) then the bookmarks feed.
   <div className="border-border/60 mx-auto flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
     <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]/90 pt-2 backdrop-blur-md">
-      <Skeleton className="h-12 w-full rounded-none" />
+      <div className="grid grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2 px-4 pb-2">
+        <Skeleton className="size-10 rounded-full" />
+        <Skeleton className="h-6 w-32 justify-self-center rounded-lg" />
+        <Skeleton className="size-10 rounded-full md:hidden" />
+      </div>
       <div className="border-border/60 flex items-center border-b py-1.5">
         <div className="flex flex-1 items-center justify-center gap-0 p-0 md:justify-start">
           {[0, 1, 2, 3].map((index) => (
@@ -54,7 +58,7 @@ const BookmarksSkeleton: React.FC = () => (
             </div>
           ))}
         </div>
-        <div className="ml-auto hidden w-full max-w-[24rem] pr-1.5 md:flex xl:max-w-md">
+        <div className="ml-auto hidden w-full max-w-[24rem] pr-1.5 md:flex xl:hidden">
           <Skeleton className="h-10 w-full rounded-lg" />
         </div>
       </div>

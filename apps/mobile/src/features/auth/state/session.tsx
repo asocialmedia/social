@@ -24,6 +24,7 @@ import { Platform } from "react-native";
 
 import {
   authClient,
+  clearLocalAuth,
   hasNativePasskey,
   persistBrowserSessionCookie,
 } from "@/features/auth/lib/auth-client";
@@ -52,6 +53,7 @@ import { runSignOutFlow } from "@/features/auth/lib/sign-out-flow";
 import { useInstall } from "@/features/auth/state/install";
 import { clearExploreCache } from "@/features/explore/lib/explore-cache-native";
 import { engagementStore } from "@/features/feed/lib/engagement-store";
+import { clearViewedTimelines } from "@/features/feed/lib/offline-timeline";
 import { viewBatcher } from "@/features/feed/lib/view-batcher";
 import { selectBackgroundFeed } from "@/features/feed/state/background-head";
 import { feedCache } from "@/features/feed/state/feed-store";
@@ -59,11 +61,13 @@ import { useFollowStateStore } from "@/features/feed/state/follow-state-store";
 import { clearHnCache } from "@/features/hackernews/lib/hn-cache-native";
 import { sleep } from "@/features/media-upload/lib/retry";
 import { clearMessageSession } from "@/features/messages/state/clear-message-session";
+import { saveOfflinePolicy } from "@/features/network/lib/offline-preferences";
 import { unregisterPushNotifications } from "@/features/notifications/lib/push";
 import { logError, logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { supportsPasskeyOrigin } from "@/lib/network/api-base";
 import { getApiBaseUrl, getAuthBaseUrl } from "@/lib/network/api-env";
 import { createExpoPoller } from "@/lib/network/expo-poller";
+import { purgeOfflineViewer } from "@/lib/offline/purge";
 
 export interface SessionUser {
   email: string;
@@ -490,15 +494,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       setIsSigningOut(true);
       const flight = runSignOutFlow({
-        clear: () => {
+        clear: async () => {
           engagementStore.clear();
           useFollowStateStore.getState().clear();
           viewBatcher.reset();
           feedCache.clear();
+          clearViewedTimelines();
           selectBackgroundFeed(null);
+          void saveOfflinePolicy();
           clearExploreCache();
           clearHnCache();
           clearMessageSession();
+          await Promise.allSettled([
+            clearLocalAuth(),
+            purgeOfflineViewer(authenticatedUserId),
+          ]);
         },
         complete: () => {
           signOutFlight.current = null;
@@ -523,7 +533,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       signOutFlight.current = flight;
       return flight;
     },
-    [router]
+    [router, authenticatedUserId]
   );
 
   const value = useMemo<SessionContextValue>(() => {

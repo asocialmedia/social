@@ -6,7 +6,7 @@ import { externalAuthorSchema } from "@asm/protocols/discovery";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
 
-export function useBlueskyProfile(actor: string) {
+export function useBlueskyProfile(actor: string, enabled = true) {
   return useProtocolResource(
     `bluesky-profile:${actor}`,
     async (signal) =>
@@ -16,7 +16,7 @@ export function useBlueskyProfile(actor: string) {
           { signal }
         )
       ),
-    Boolean(actor),
+    enabled && Boolean(actor),
     // Web's useBlueskyProfile keeps the author record for 60s.
     60_000
   );

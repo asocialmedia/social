@@ -1,5 +1,7 @@
 import { expect, mock, test } from "bun:test";
 
+const syncPending = mock(async (_user: string) => {});
+mock.module("@/lib/offline/replay", () => ({ syncPending }));
 const target = {
   cacheKey: "latest:alice:home",
   userId: "alice",
@@ -8,7 +10,11 @@ const target = {
 };
 let current = target;
 let execute: (() => Promise<number>) | undefined;
-const write = mock(async () => {});
+let saved: unknown;
+const write = mock((_key: string, value: unknown) => {
+  saved = value;
+  return Promise.resolve();
+});
 const fetchPage = mock(() => ({ posts: [{ id: "post" }] }));
 mock.module("expo-task-manager", () => ({
   defineTask(name: string, executor: () => Promise<number>) {
@@ -32,7 +38,10 @@ mock.module("@/features/auth/lib/auth-client", () => ({
     getSession: () => ({ data: { user: { id: "alice" } } }),
   },
 }));
-mock.module("@/lib/cache/persistent-file", () => ({ writeSnapshot: write }));
+mock.module("@/lib/cache/persistent-file", () => ({
+  writeSnapshot: write,
+  readSnapshot: () => Promise.resolve(saved),
+}));
 mock.module("@/lib/installation/install-credentials", () => ({
   loadInstallToken: () => null,
 }));
@@ -54,8 +63,19 @@ test("cold entry registers without mounting the router and reads without a mutat
   expect(await execute?.()).toBe(1);
   expect(fetchPage).toHaveBeenCalledTimes(1);
   expect(write).toHaveBeenCalledTimes(1);
+  expect(syncPending).toHaveBeenCalledWith("alice", expect.any(Function));
   current = { ...target, userId: "bob" };
   expect(await execute?.()).toBe(1);
   expect(fetchPage).toHaveBeenCalledTimes(1);
   expect(write).toHaveBeenCalledTimes(1);
+  expect(syncPending).toHaveBeenCalledTimes(1);
+});
+
+test("background refresh fails when no new snapshot can be read back", async () => {
+  await import("../../../../index");
+  current = target;
+  saved = { entries: {} };
+  write.mockImplementationOnce(() => Promise.resolve());
+  expect(await execute?.()).toBe(2);
+  expect(await execute?.()).toBe(1);
 });

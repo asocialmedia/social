@@ -8,15 +8,21 @@ export async function runSignOutFlow({
   navigate: () => void;
   unregister: () => Promise<unknown>;
   revoke: () => Promise<unknown>;
-  clear: () => void;
+  clear: () => void | Promise<void>;
   complete: () => void;
 }): Promise<void> {
   navigate();
   try {
-    await unregister();
-    await revoke();
+    try {
+      await unregister();
+    } finally {
+      await revoke();
+    }
   } finally {
-    clear();
-    complete();
+    try {
+      await clear();
+    } finally {
+      complete();
+    }
   }
 }

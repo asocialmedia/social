@@ -1,7 +1,7 @@
 import { useFonts } from "expo-font";
+import { NavigationBar } from "expo-navigation-bar";
 
 import "../global.css";
-import { NavigationBar } from "expo-navigation-bar";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -11,6 +11,7 @@ import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useReducedMotion } from "react-native-reanimated";
 
+import { ConnectivityIndicator } from "@/components/feedback/connectivity-indicator";
 import { DialogHost } from "@/components/feedback/dialog-host";
 import { ErrorBoundary } from "@/components/feedback/error-boundary";
 import { StartupGate } from "@/components/feedback/startup-splash";
@@ -34,6 +35,7 @@ import {
 import { prepareNativeStartup } from "@/lib/lifecycle/startup-native";
 import { initTelemetry } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { OfflineSync } from "@/lib/offline/sync";
 import { useAppTheme } from "@/theme";
 
 import sofiaProBold from "../../assets/fonts/SofiaProSoftBold.ttf";
@@ -200,10 +202,12 @@ export default function RootLayout() {
                 provider so it can react to sign-in/out. */}
                   <PushRegistrar />
                   <NetworkSettingsSync />
+                  <OfflineSync />
                   <ExternalAuthorPreview />
                   {/* Real-time session revocation listener (SSE stream). Terminates
                 the local session immediately if revoked remotely or on 401. */}
                   <SessionRevocationGuard />
+                  <ConnectivityIndicator />
                   <Stack
                     // Preserve covered screens while suspending their effects.
                     activityEnabled={1}

@@ -1,7 +1,83 @@
-import { externalAiDeclaration } from "@asm/protocols/contracts";
+import {
+  externalAiDeclaration,
+  externalPostTopics,
+} from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 
 import type { FeedPost } from "./feed-types";
+import { isSafeYoutubeId, linkFallbackLabel } from "./link-embeds";
+
+const TRACKING_PARAM_RE =
+  /^(?:utm_[a-z_]+|fbclid|gclid|dclid|msclkid|igsh|igshid|si|ref_src|ref_url|cmpid|spm|scid|twclid|yclid|_hsenc|_hsmi|mc_cid|mc_eid)$/i;
+const KEPT_PARAMS = new Set(["v", "t", "start", "list", "index", "abtestid"]);
+
+function sanitizeExternalEmbedUrl(rawUrl: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return null;
+  }
+  parsed.username = "";
+  parsed.password = "";
+  if (parsed.href.length > 2048) {
+    return null;
+  }
+  const kept = new URLSearchParams();
+  for (const [key, value] of parsed.searchParams) {
+    if (KEPT_PARAMS.has(key.toLowerCase()) || !TRACKING_PARAM_RE.test(key)) {
+      kept.append(key, value);
+    }
+  }
+  const query = kept.toString();
+  const base = `https://${parsed.host}${parsed.pathname}`;
+  return query ? `${base}?${query}` : base;
+}
+
+function youtubeVideoIdFromUrl(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.replace(/^www\./i, "").toLowerCase();
+  const isYouTube =
+    host === "youtube.com" ||
+    host === "m.youtube.com" ||
+    host === "music.youtube.com" ||
+    host === "youtube-nocookie.com" ||
+    host === "youtu.be";
+  if (!isYouTube) {
+    return null;
+  }
+  if (host === "youtu.be") {
+    const id = parsed.pathname.slice(1).split("/")[0] ?? "";
+    return isSafeYoutubeId(id) ? id : null;
+  }
+  const vParam = parsed.searchParams.get("v");
+  if (isSafeYoutubeId(vParam)) {
+    return vParam;
+  }
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  const kinds = new Set(["shorts", "embed", "live", "v"]);
+  if (segments.length >= 2 && kinds.has(segments[0]?.toLowerCase() ?? "")) {
+    const id = segments[1] ?? "";
+    return isSafeYoutubeId(id) ? id : null;
+  }
+  return null;
+}
+
+function siteNameFromUrl(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./u, "");
+  } catch {
+    return null;
+  }
+}
 
 const EXPLICIT_LABELS = new Set([
   "adult",
@@ -77,15 +153,23 @@ export function externalPostView(post: ExternalPost): FeedPost {
     createdAt: post.createdAt,
     discoveryContext: post.discoveryContext,
     embeds: post.externalLink
-      ? JSON.stringify([
-          {
-            description: post.externalLink.description,
-            imageUrl: post.externalLink.thumbnailUrl,
-            title: post.externalLink.title,
-            type: "link",
-            url: post.externalLink.url,
-          },
-        ])
+      ? (() => {
+          const rawUrl = post.externalLink.url;
+          const sanitized = sanitizeExternalEmbedUrl(rawUrl) ?? rawUrl;
+          const videoId = youtubeVideoIdFromUrl(rawUrl);
+          return JSON.stringify([
+            {
+              description: post.externalLink.description,
+              imageUrl: post.externalLink.thumbnailUrl,
+              siteName: siteNameFromUrl(rawUrl),
+              title:
+                post.externalLink.title.trim() || linkFallbackLabel(rawUrl),
+              type: videoId ? "youtube" : "link",
+              url: sanitized,
+              videoId,
+            },
+          ]);
+        })()
       : null,
     explicitContent:
       [post.labels, post.selfLabels, post.author.labels].some((labels) =>
@@ -98,6 +182,8 @@ export function externalPostView(post: ExternalPost): FeedPost {
     external: post,
     id: post.id,
     networkRecommendationToken: post.networkRecommendationToken,
+    recommendationSources: post.recommendationSources,
+    semanticTags: externalPostTopics(post),
     user: {
       avatarUrl: post.author.avatarUrl ?? null,
       displayName: post.author.displayName,

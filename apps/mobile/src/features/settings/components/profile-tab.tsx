@@ -31,6 +31,8 @@ import { fetchProfileByUsername } from "@/features/profile/lib/profile-api";
 import type { ProfileHeaderProfile } from "@/features/profile/lib/profile-view-model";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
+import { useReconnect } from "@/lib/offline/use-reconnect";
 import { useAppTheme } from "@/theme";
 
 import { isBioWithinWordLimit } from "../lib/bio-editor";
@@ -213,6 +215,7 @@ export function ProfileTab({
 }) {
   const { theme } = useAppTheme();
   const { runWithInstallToken } = useInstall();
+  const offline = useConnectivity((state) => state.offline);
   const [profile, setProfile] = useState<ProfileHeaderProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<ProfileDraft>({
@@ -235,15 +238,17 @@ export function ProfileTab({
     });
   }, [scrollRef]);
 
+  const profileName = user?.username ?? user?.id;
+  const saveLabel = saving ? "Saving…" : "Save Changes";
   const load = useCallback(async () => {
-    if (!user) {
+    if (!profileName) {
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const cookie = await authClient.getCookie();
-      const next = await fetchProfileByUsername(user.username ?? user.id, {
+      const next = await fetchProfileByUsername(profileName, {
         apiBase: getApiBaseUrl(),
         cookie,
       });
@@ -252,15 +257,16 @@ export function ProfileTab({
       setAvatarUrl(next.avatarUrl);
       setBannerUrl(next.bannerUrl);
     } catch {
-      toast({
-        description: "Couldn't load your profile, pull to retry.",
-        title: "Load failed",
-        variant: "destructive",
-      });
+      // Show the retry inside Profile. Other settings tabs share this pager.
     }
     setLoading(false);
-  }, [user]);
+  }, [profileName]);
 
+  useReconnect(() => {
+    if (!profile) {
+      return load();
+    }
+  });
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- load() awaits the fetch before touching state
     void load();
@@ -411,12 +417,28 @@ export function ProfileTab({
         title="Profile"
       />
 
+      {!profile && !loading ? (
+        <SettingsCard>
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.note, { color: theme.dividerText }]}
+          >
+            {offline
+              ? "Your profile isn’t saved on this device yet. It will load when you’re back online."
+              : "Couldn’t load your profile."}
+          </Text>
+          {offline ? null : (
+            <SettingsButton label="Try again" size="sm" onPress={load} />
+          )}
+        </SettingsCard>
+      ) : null}
       {loading && !profile ? (
         <>
           <SettingsCardSkeleton fields={1} />
           <SettingsCardSkeleton fields={2} />
         </>
-      ) : (
+      ) : null}
+      {profile && (
         <>
           <SectionAnchor id="settings-profile" tab="profile">
             <SettingsCard padded={false} style={styles.heroCard}>
@@ -515,8 +537,8 @@ export function ProfileTab({
 
           <View style={styles.saveRow}>
             <SettingsButton
-              disabled={saving || !isBioWithinWordLimit(draft.bio)}
-              label={saving ? "Saving…" : "Save Changes"}
+              disabled={offline || saving || !isBioWithinWordLimit(draft.bio)}
+              label={offline ? "Reconnect to save" : saveLabel}
               onPress={() => {
                 void save();
               }}

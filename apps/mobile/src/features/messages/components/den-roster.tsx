@@ -190,7 +190,9 @@ export function DenRoster({
         <Text style={textStyle}>{members.length} members</Text>
         {canManage ? (
           <Pressable
+            accessibilityRole="button"
             disabled={busy}
+            hitSlop={8}
             onPress={() => {
               setAdding((value) => !value);
               setAddQuery("");
@@ -265,6 +267,7 @@ export function DenRoster({
             borderRadius: 12,
             boxShadow: field.shadows,
             color: field.text,
+            fontFamily: "SofiaProReg",
             height: 40,
             paddingHorizontal: 12,
           }}
@@ -330,6 +333,7 @@ export function DenRoster({
                   <UserAvatar
                     url={member.user.avatarUrl}
                     userId={member.userId}
+                    username={member.user.username}
                     size={36}
                   />
                   <View style={{ flex: 1 }}>
@@ -337,7 +341,13 @@ export function DenRoster({
                       {member.user.displayName}
                       {member.userId === userId ? " (you)" : ""}
                     </Text>
-                    <Text style={{ color: theme.dividerText, fontSize: 12 }}>
+                    <Text
+                      style={{
+                        color: theme.dividerText,
+                        fontFamily: "SofiaProReg",
+                        fontSize: 12,
+                      }}
+                    >
                       @{member.user.username}
                     </Text>
                   </View>
@@ -348,6 +358,7 @@ export function DenRoster({
                           member.role === "OWNER"
                             ? "#ff9500"
                             : theme.dividerText,
+                        fontFamily: "SofiaProMed",
                         fontSize: 12,
                       }}
                     >
@@ -389,7 +400,14 @@ export function DenRoster({
               );
             })}
       {error ? (
-        <Text accessibilityRole="alert" style={{ color: theme.dividerText }}>
+        <Text
+          accessibilityRole="alert"
+          style={{
+            color: theme.errorBannerText,
+            fontFamily: "SofiaProReg",
+            fontSize: 13,
+          }}
+        >
           {error}
         </Text>
       ) : null}

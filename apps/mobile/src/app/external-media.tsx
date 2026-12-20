@@ -1,59 +1,169 @@
-import { useLocalSearchParams } from "expo-router";
+import { Image } from "expo-image";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { ArrowLeft } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import errorImage from "@/assets/images/error.png";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
-import { readExternal } from "@/features/feed/lib/external-interactions";
-import { externalPostView } from "@/features/feed/lib/external-post-view";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { useSessionContext } from "@/features/auth/state/session";
+import {
+  cachedExternalMedia,
+  forgetExternalPost,
+} from "@/features/feed/lib/external-cache";
+import { readExternalDetail } from "@/features/feed/lib/external-interactions";
+import { getExternalPostView } from "@/features/feed/lib/external-post-view";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { PostMediaScreen } from "@/features/post/components/post-media-screen";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
+import { useConnectivity } from "@/lib/network/connectivity";
+import { useAppTheme } from "@/theme";
 
 export default function ExternalMediaRoute() {
   const { uri, index } = useLocalSearchParams<{
     uri: string;
     index?: string;
   }>();
-  const [result, setResult] = useState<{
-    uri: string;
-    post: FeedPost | null;
-    failed: boolean;
-  } | null>(null);
+  const { user } = useSessionContext();
+  const viewer = user?.id ?? "guest";
+  const offline = useConnectivity((state) => state.offline);
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <ExternalMedia
+      key={JSON.stringify([uri, viewer, attempt])}
+      viewer={viewer}
+      uri={uri}
+      index={Number(index)}
+      offline={offline}
+      onRetry={() => setAttempt((n) => n + 1)}
+    />
+  );
+}
+
+function ExternalMedia({
+  uri,
+  viewer,
+  index,
+  offline,
+  onRetry,
+}: {
+  uri: string;
+  viewer: string;
+  index: number;
+  offline: boolean;
+  onRetry: () => void;
+}) {
+  const router = useRouter();
+  const { theme } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const [post, setPost] = useState<FeedPost | undefined>(() =>
+    cachedExternalMedia(uri, viewer)
+  );
+  const [failure, setFailure] = useState<"missing" | "failed">();
+  const missing = failure === "missing";
   useEffect(() => {
+    if (post || offline || missing) {
+      return;
+    }
     const controller = new AbortController();
     void (async () => {
       try {
-        const payload = await readExternal(uri, undefined, controller.signal);
-        if (!controller.signal.aborted) {
-          setResult({
-            failed: !payload.post,
-            post: payload.post ? externalPostView(payload.post) : null,
-            uri,
-          });
+        const { post: source } = await readExternalDetail(
+          uri,
+          controller.signal
+        );
+        if (controller.signal.aborted) {
+          return;
         }
+        if (!source?.media.length) {
+          forgetExternalPost(uri, viewer);
+          setFailure("missing");
+          return;
+        }
+        setPost(getExternalPostView(source));
       } catch {
         if (!controller.signal.aborted) {
-          setResult({ failed: true, post: null, uri });
+          setFailure("failed");
         }
       }
     })();
     return () => controller.abort();
-  }, [uri]);
-  const post = result?.uri === uri ? result.post : null;
-  const failed = result?.uri === uri && result.failed;
-  return post ? (
-    <PostMediaScreen
-      key={post.id}
-      initialIndex={Number(index) || 0}
-      initialPost={post}
-      postId={uri}
-    />
-  ) : (
-    <View className="flex-1 items-center justify-center bg-black">
-      {failed ? (
-        <Text className="text-white">Couldn't load this media.</Text>
-      ) : (
-        <Spinner3D size={24} />
-      )}
+  }, [uri, viewer, offline, post, missing]);
+  if (post) {
+    return (
+      <PostMediaScreen
+        initialIndex={
+          Number.isInteger(index)
+            ? Math.max(0, Math.min(index, (post.attachments?.length ?? 1) - 1))
+            : 0
+        }
+        initialPost={post}
+        postId={uri}
+      />
+    );
+  }
+  let title = "Media didn’t load";
+  let description = "Check your connection and try again.";
+  if (missing) {
+    title = "Media unavailable";
+    description = "The original post or its media is no longer available.";
+  } else if (offline) {
+    title = "Media unavailable offline";
+    description = "We’ll try again when you’re back online.";
+  }
+  return (
+    <View
+      className="flex-1"
+      style={{
+        backgroundColor: theme.containerBg,
+        paddingTop: insets.top + 8,
+        paddingBottom: insets.bottom + 48,
+      }}
+    >
+      <View className="px-4">
+        <IconButton3D
+          icon={ArrowLeft}
+          size={40}
+          iconSize={20}
+          accessibilityLabel="Go back"
+          onPress={() =>
+            router.canGoBack()
+              ? router.back()
+              : router.replace({ pathname: "/external-post", params: { uri } })
+          }
+        />
+      </View>
+      <View className="flex-1 items-center justify-center gap-3 px-8">
+        {offline || failure ? (
+          <>
+            <Image
+              source={errorImage}
+              contentFit="contain"
+              style={{ width: 112, height: 112 }}
+            />
+            <Text
+              accessibilityRole="header"
+              className="text-center text-xl"
+              style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}
+            >
+              {title}
+            </Text>
+            <Text
+              className="mb-2 max-w-xs text-center text-sm"
+              style={{ color: theme.dividerText, fontFamily: "SofiaProReg" }}
+            >
+              {description}
+            </Text>
+            {!offline && failure !== "missing" ? (
+              <SettingsButton label="Try again" onPress={onRetry} />
+            ) : null}
+          </>
+        ) : (
+          <Spinner3D size={28} />
+        )}
+      </View>
     </View>
   );
 }

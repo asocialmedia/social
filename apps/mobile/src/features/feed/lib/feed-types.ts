@@ -7,7 +7,10 @@
 // `.toSorted(`. All ordering here goes through insertionOrder below, which
 // calls neither.
 
-import type { ExternalPost } from "@asm/protocols/contracts";
+import type {
+  ExternalPost,
+  RecommendationSource,
+} from "@asm/protocols/contracts";
 
 export interface FeedMedia {
   attributionPublic?: boolean;
@@ -141,6 +144,8 @@ export interface FeedPost {
   moderated?: boolean;
   parentPost?: FeedParentPost | null;
   parentPostId?: string | null;
+  recommendationSources?: RecommendationSource[];
+  semanticTags?: string[];
   tags?: FeedTag[];
   user?: FeedUser;
   userId: string;

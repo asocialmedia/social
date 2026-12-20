@@ -75,24 +75,28 @@ export function ModerationPanel({
           />
         </View>
         {confirming && !websiteOnly && !preferences.showExplicitContent ? (
-          <SettingsCard>
+          <SettingsCard style={styles.confirmCard}>
             <Text
               accessibilityLiveRegion="polite"
-              style={{ color: text.foreground }}
+              style={[styles.confirmText, { color: text.foreground }]}
             >
               Only show explicit content if you’re 18 or older. This applies
               across your devices.
             </Text>
-            <SettingsButton
-              tone="gray"
-              label="Keep hidden"
-              onPress={() => setConfirming(false)}
-            />
-            <SettingsButton
-              disabled={isSaving}
-              label="I’m 18 or older · Show content"
-              onPress={() => changeExplicit(true, true)}
-            />
+            <View style={styles.confirmActions}>
+              <SettingsButton
+                tone="gray"
+                size="sm"
+                label="Keep hidden"
+                onPress={() => setConfirming(false)}
+              />
+              <SettingsButton
+                disabled={isSaving}
+                size="sm"
+                label="I’m 18 or older · Show content"
+                onPress={() => changeExplicit(true, true)}
+              />
+            </View>
           </SettingsCard>
         ) : null}
       </PanelSection>
@@ -162,6 +166,9 @@ export function ModerationPanel({
 }
 
 const styles = StyleSheet.create({
+  confirmActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  confirmCard: { gap: 12, marginTop: 12 },
+  confirmText: { fontFamily: "SofiaProReg", fontSize: 13, lineHeight: 19 },
   switchCopy: { flex: 1, minWidth: 0 },
   switchHint: { marginTop: 4 },
   switchLabel: { fontFamily: "SofiaProMed", fontSize: 14 },

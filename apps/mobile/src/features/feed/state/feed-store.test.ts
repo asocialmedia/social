@@ -644,3 +644,27 @@ test("a retained head expires at the freshness boundary even after clock rollbac
   expect(feedHeadExpired(100, 99 + feedHeadFreshMs)).toBe(false);
   expect(feedHeadExpired(100, 100 + feedHeadFreshMs)).toBe(true);
 });
+
+test("offline tail keeps recent ASM rows without advancing the online cursor and honors blocks", () => {
+  const cache = new FeedCache();
+  for (let index = 0; index < 12; index += 1) {
+    cache.applyPage(
+      "deep",
+      [{ ...post(String(index)), userId: `author${index}` }],
+      `after${index}`,
+      {},
+      index > 0
+    );
+  }
+  const snapshot = persistFeedEntry(cache.get("deep"), 8);
+  expect(snapshot.pages).toHaveLength(8);
+  expect(snapshot.cursor).toBe("after7");
+  expect(snapshot.offlineTail?.map((row) => row.id)).toEqual(["10", "11"]);
+  cache.set("restored", { ...cache.get("deep"), ...snapshot });
+  cache.setAuthorBlocked("author11", true);
+  expect(cache.get("restored").offlineTail?.map((row) => row.id)).toEqual([
+    "10",
+  ]);
+  cache.applyPage("restored", [post("fresh")], null, {}, false);
+  expect(cache.get("restored").offlineTail).toBeUndefined();
+});
