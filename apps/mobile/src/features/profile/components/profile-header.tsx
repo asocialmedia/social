@@ -558,6 +558,20 @@ export function ProfileHeader({
                   setSafety("block");
                 }}
               />
+              {viewer?.role === "admin" &&
+              !external &&
+              !profile.id.startsWith("sys-") ? (
+                <SettingsButton
+                  block
+                  tone="danger"
+                  leadingIcon={Ban}
+                  label="Ban from platform"
+                  onPress={() => {
+                    setOptionsOpen(false);
+                    setSafety("ban");
+                  }}
+                />
+              ) : null}
             </View>
           </DialogPanel>
         ) : null}
@@ -566,6 +580,7 @@ export function ProfileHeader({
             block={safety === "block"}
             close={() => setSafety(null)}
             target={{
+              platformBan: safety === "ban",
               onProfileBlockChange: (id, active) =>
                 setBlockedProfile(active ? id : null),
               kind: external ? "did" : "account",

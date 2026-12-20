@@ -54,7 +54,11 @@ afterEach(async () => {
   originalGlobals.clear();
 });
 mock.module("@/app/(main)/session-provider", () => ({
-  useSession: () => ({ user: viewer ? { id: viewer } : null }),
+  useSession: () => ({
+    user: viewer
+      ? { id: viewer, role: viewer === "staff" ? "admin" : "user" }
+      : null,
+  }),
 }));
 mock.module("@/hooks/auth/use-require-auth", () => ({
   useRequireAuth: () => ({}),
@@ -86,10 +90,11 @@ mock.module("@/components/safety-dialog", () => ({
     target,
   }: {
     block: boolean;
-    target: { kind: string };
+    target: { kind: string; platformBan?: boolean };
   }) => (
     <span>
-      {block ? "block" : "report"}-{target.kind}
+      {target.platformBan ? "ban" : null}
+      {!target.platformBan && (block ? "block" : "report")}-{target.kind}
     </span>
   ),
 }));
@@ -141,6 +146,7 @@ function testAccountOptions(external: boolean) {
     );
     expect(dialog?.textContent).toContain("Avatar");
     expect(dialog?.textContent).toContain(external ? "Follow" : "Following");
+    expect(dialog?.textContent).not.toContain("Ban from platform");
     expect(dialog?.textContent).toContain("Report account");
     expect(dialog?.textContent).toContain("Block account");
     const action = [...(dialog?.querySelectorAll("button") ?? [])].find(
@@ -163,3 +169,20 @@ test("guests and owners have no account safety trigger", async () => {
   viewer = "author";
   expect(await renderProfile(false, true)).toBeNull();
 });
+
+test.each([true, false])(
+  "admin sees platform ban only on ASM profiles (external=%s)",
+  async (external) => {
+    viewer = "staff";
+    const trigger = await renderProfile(external);
+    await act(() => trigger?.click());
+    const action = [...dom.document.querySelectorAll("button")].find((button) =>
+      button.textContent.includes("Ban from platform")
+    );
+    expect(Boolean(action)).toBe(!external);
+    if (action) {
+      await act(() => action.click());
+      expect(dom.document.body.textContent).toContain("ban-account");
+    }
+  }
+);

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
   and,
+  communityVisibilityWhere,
   or,
   prisma,
   cacheRedis,
@@ -43,6 +44,7 @@ import { getPostPath } from "@/lib/seo/seo";
 import { profilePath } from "@/lib/users/profile-path";
 
 import { networkFeedContext } from "./network-context";
+import { platformVisibilityVersion } from "./platform-visibility";
 import { readSuggestionPublicSearch } from "./suggestion-public-search";
 import { createSuggestionScorer } from "./suggestion-ranking";
 import { suggestionReason } from "./suggestion-reason";
@@ -75,14 +77,19 @@ export async function readDiscoverySuggestions(
   signal: AbortSignal,
   profileId?: string
 ): Promise<DiscoverySuggestions> {
-  const version = viewerId
-    ? await abortable(
-        redis.get(`rec:suggestions:version:${viewerId}`),
-        AbortSignal.timeout(250)
-      ).catch(() => null)
-    : "guest";
+  const [visibilityVersion, version] = await Promise.all([
+    platformVisibilityVersion(),
+    viewerId
+      ? abortable(
+          redis.get(`rec:suggestions:version:${viewerId}`),
+          AbortSignal.timeout(250)
+        ).catch(() => null)
+      : "guest",
+  ]);
   const key = `rec:suggestions:v5:{${createHash("sha256")
-    .update(`${viewerId}:${profileId ?? "active"}:${version ?? "0"}`)
+    .update(
+      `${visibilityVersion}:${viewerId}:${profileId ?? "active"}:${version ?? "0"}`
+    )
     .digest("hex")}}`;
   return cache.read(
     key,
@@ -279,6 +286,7 @@ export async function buildDiscoverySuggestions(
     .where((post) =>
       and(
         post.moderated.eq(false),
+        communityVisibilityWhere(viewerId)(post),
         post.communityId.isNull(),
         policy.showExplicitContent
           ? post.id.neq("")

@@ -1,6 +1,11 @@
 "use server";
 
-import { prisma, trendingTopicsCache } from "@asm/db";
+import {
+  and,
+  communityVisibilityWhere,
+  prisma,
+  trendingTopicsCache,
+} from "@asm/db";
 import type { TrendingTopic } from "@asm/db";
 
 // How many topics the sidebar renders. Only the tag-name lookup below is
@@ -26,9 +31,13 @@ async function getTrendingTopicsFromDb(): Promise<TrendingTopic[]> {
     // grouped row: `orderBy` on this builder takes only scalar columns of the
     // grouped model, and the aggregate call is terminal, so there is no way to
     // push the count sort or the LIMIT into the same statement.
-    const grouped = await prisma.orm.public.PostToTag.groupBy("b").aggregate(
-      (aggregate) => ({ count: aggregate.count() })
-    );
+    const grouped = await prisma.orm.public.PostToTag.where((edge) =>
+      edge.posts.some((post) =>
+        and(post.moderated.eq(false), communityVisibilityWhere("")(post))
+      )
+    )
+      .groupBy("b")
+      .aggregate((aggregate) => ({ count: aggregate.count() }));
 
     const topTags = [...grouped]
       .toSorted((left, right) => right.count - left.count)

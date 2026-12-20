@@ -400,6 +400,21 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                                 : "Block"}{" "}
                               account
                             </button>
+                            {user?.role === "admin" &&
+                            !external &&
+                            !liveUserData.id.startsWith("sys-") ? (
+                              <button
+                                type="button"
+                                className="btn-3d-danger mt-2 flex min-h-11 items-center justify-center gap-2 rounded-full px-3 text-sm!"
+                                onClick={() => {
+                                  setOptionsOpen(false);
+                                  setSafety("ban");
+                                }}
+                              >
+                                <Ban className="size-4" />
+                                Ban from platform
+                              </button>
+                            ) : null}
                           </div>
                         </div>
                       </DialogContent>
@@ -414,6 +429,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                 block={safety === "block"}
                 close={() => setSafety(null)}
                 target={{
+                  platformBan: safety === "ban",
                   onProfileBlockChange: (id, active) =>
                     setBlockedProfile(active ? id : null),
                   kind: external ? "did" : "account",

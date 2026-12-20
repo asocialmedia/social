@@ -165,6 +165,7 @@ export function prependPosts(
 export type FeedCacheChangeKeys = ReadonlySet<string> | null;
 
 export class FeedCache {
+  private readonly suspendedAuthors = new Set<string>();
   private blockedAuthors = new Set<string>();
   private listeners = new Set<(changedKeys?: FeedCacheChangeKeys) => void>();
   private now: () => number;
@@ -241,20 +242,20 @@ export class FeedCache {
   }
 
   private visible(feed: TabFeed): TabFeed {
-    if (!this.blockedAuthors.size) {
+    if (!this.blockedAuthors.size && !this.suspendedAuthors.size) {
       return feed;
     }
+    const excluded = (id: string) =>
+      this.blockedAuthors.has(id) || this.suspendedAuthors.has(id);
     let changed = false;
     const filterPage = (page: FeedPost[]) => {
       const filtered = page.filter(
         (post) =>
-          !this.blockedAuthors.has(post.userId) &&
-          !(
-            post.parentPost && this.blockedAuthors.has(post.parentPost.userId)
-          ) &&
+          !excluded(post.userId) &&
+          !(post.parentPost && excluded(post.parentPost.userId)) &&
           !(
             post.externalParent &&
-            this.blockedAuthors.has(post.externalParent.uri.split("/")[2])
+            excluded(post.externalParent.uri.split("/")[2])
           )
       );
       if (filtered.length === page.length) {
@@ -273,10 +274,20 @@ export class FeedCache {
   }
 
   setAuthorBlocked(id: string, active: boolean) {
+    this.setAuthorExclusion(this.blockedAuthors, id, active);
+  }
+  setAuthorSuspended(id: string, active: boolean) {
+    this.setAuthorExclusion(this.suspendedAuthors, id, active);
+  }
+  private setAuthorExclusion(
+    exclusions: Set<string>,
+    id: string,
+    active: boolean
+  ) {
     if (active) {
-      this.blockedAuthors.add(id);
+      exclusions.add(id);
     } else {
-      this.blockedAuthors.delete(id);
+      exclusions.delete(id);
     }
     const changed = new Set<string>();
     for (const [key, feed] of this.tabs) {
@@ -438,6 +449,7 @@ export class FeedCache {
 
   clear(): void {
     this.blockedAuthors.clear();
+    this.suspendedAuthors.clear();
     this.tabs.clear();
     this.residentAt.clear();
   }

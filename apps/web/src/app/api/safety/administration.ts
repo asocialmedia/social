@@ -8,6 +8,8 @@ import {
 } from "@asm/db";
 import { z } from "zod";
 
+import { rotatePlatformVisibility } from "@/lib/recommendations/platform-visibility";
+
 const roles = ["safety_moderator", "safety_reviewer"];
 const mutation = z.strictObject({
   manage: z.enum([
@@ -220,6 +222,9 @@ export async function administer(user: Actor, body: unknown) {
   if (result.ok) {
     await Promise.allSettled([
       userCache.invalidateUserDetail(id),
+      ...(["suspend", "reinstate"].includes(manage)
+        ? [rotatePlatformVisibility()]
+        : []),
       ...(manage === "suspend" ? [publishSessionRevocation(id, {})] : []),
     ]);
   }

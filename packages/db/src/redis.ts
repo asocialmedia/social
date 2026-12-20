@@ -365,6 +365,7 @@ export const trendingTopicsCache = {
     try {
       const pipeline = cacheRedis.pipeline();
       pipeline.del(TRENDING_TOPICS_KEY);
+      pipeline.del(TRENDING_TOPICS_BACKUP_KEY);
       pipeline.del(`${TRENDING_TOPICS_KEY}:last_updated`);
       await pipeline.exec();
       console.log("Invalidated trending topics cache");

@@ -668,3 +668,20 @@ test("offline tail keeps recent ASM rows without advancing the online cursor and
   cache.applyPage("restored", [post("fresh")], null, {}, false);
   expect(cache.get("restored").offlineTail).toBeUndefined();
 });
+
+test("platform reinstatement and personal unblocking are independent", () => {
+  const cache = new FeedCache();
+  const refresh = () =>
+    cache.applyPage("latest", [post("one")], null, {}, false).pages.flat();
+  expect(refresh()).toHaveLength(1);
+  cache.setAuthorSuspended("u", true);
+  expect(cache.get("latest").pages.flat()).toEqual([]);
+  cache.setAuthorBlocked("u", true);
+  cache.setAuthorSuspended("u", false);
+  expect(refresh()).toEqual([]);
+  cache.setAuthorSuspended("u", true);
+  cache.setAuthorBlocked("u", false);
+  expect(refresh()).toEqual([]);
+  cache.setAuthorSuspended("u", false);
+  expect(refresh()).toHaveLength(1);
+});

@@ -76,7 +76,8 @@ export function SafetyDialog({
             onBlocked?.();
           }
           window.dispatchEvent(new Event("asm:blocks-changed"));
-        }
+        },
+        () => window.dispatchEvent(new Event("asm:blocks-changed"))
       );
       return workflow;
     }

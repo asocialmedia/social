@@ -1,6 +1,9 @@
 import { beforeAll, afterAll, expect, mock, test } from "bun:test";
 
 import {
+  getPostDataQuery,
+  getUserDataQuery,
+  findVisiblePost,
   hasSafetyRestriction,
   messageInteractionAllowed,
   hiddenExternalTargets,
@@ -844,6 +847,36 @@ test("concurrent reports enforce the rolling quota but leave prior receipts avai
 test("only administrators can change staff roles, revoke sessions and restore platform access", async () => {
   const id = crypto.randomUUID();
   await db.Users.create({ id, username: id, displayName: "staff fixture" });
+  const post = await db.Posts.create({
+    userId: id,
+    content: "Hidden until reinstatement",
+  });
+  const gust = await db.Posts.create({
+    userId: id,
+    content: "Gust",
+    isGust: true,
+  });
+  const quote = await db.Posts.create({
+    userId: reporter,
+    content: "Quote",
+    parentPostId: post.id,
+  });
+  async function checkVisibility(expected: boolean) {
+    await Promise.all(
+      ["", reporter].map(async (viewer) => {
+        const rows = await getPostDataQuery(prisma.orm, viewer)
+          .where((p) => p.id.in([post.id, gust.id, quote.id]))
+          .all();
+        expect(rows.length).toBe(expected ? 3 : 0);
+        expect(
+          Boolean(
+            await getUserDataQuery(prisma.orm, viewer).where({ id }).first()
+          )
+        ).toBe(expected);
+        expect(Boolean(await findVisiblePost(post.id, viewer))).toBe(expected);
+      })
+    );
+  }
   const changeRole = (manage: string, version: number) =>
     status(send({ manage, id, version, reason: "policy fixture" }));
   const directory = () =>
@@ -885,16 +918,22 @@ test("only administrators can change staff roles, revoke sessions and restore pl
       token: crypto.randomUUID(),
       expiresAt: toPrismaDateTime(new Date(Date.now() + 86_400_000)),
     });
+    await checkVisibility(true);
     const attempts = await Promise.all([
       changeRole("suspend", 3),
       changeRole("suspend", 3),
     ]);
     expect(attempts.toSorted()).toEqual([200, 409]);
+    await checkVisibility(false);
+    expect(await db.Posts.where({ id: post.id }).first()).toMatchObject({
+      content: "Hidden until reinstatement",
+    });
     expect(await db.Sessions.where({ userId: id }).first()).toBeNull();
     actor = id;
     expect(await status(GET(new Request(url)))).toBe(401);
     actor = reviewer;
     expect(await changeRole("reinstate", 4)).toBe(200);
+    await checkVisibility(true);
     const response = await directory();
     const result = await response.json();
     expect(result.accounts[0]).toMatchObject({
@@ -905,6 +944,9 @@ test("only administrators can change staff roles, revoke sessions and restore pl
     expect(result.changes).toHaveLength(5);
     expect(await db.Blocks.where({ blockedId: id }).first()).toBeNull();
   } finally {
+    await db.Posts.where((p) =>
+      p.id.in([quote.id, post.id, gust.id])
+    ).deleteAndCount();
     await db.SafetyAdminEvents.where({ userId: id }).deleteAndCount();
     await db.Users.where({ id }).deleteAndCount();
   }

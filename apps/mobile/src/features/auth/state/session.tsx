@@ -70,6 +70,7 @@ import { createExpoPoller } from "@/lib/network/expo-poller";
 import { purgeOfflineViewer } from "@/lib/offline/purge";
 
 export interface SessionUser {
+  role?: string;
   email: string;
   emailVerified?: boolean;
   id: string;

@@ -107,6 +107,15 @@ export function SafetyDialog({
           if (active) {
             onBlocked?.();
           }
+        },
+        (id, suspended) => {
+          if (suspended && user) {
+            SecureStore.setItem(privacyKey(user.id), String(Date.now()));
+          }
+          feedCache.setAuthorSuspended(id, suspended);
+          feedCache.invalidateAll();
+          clearExploreCache();
+          clearPages();
         }
       );
       return workflow;

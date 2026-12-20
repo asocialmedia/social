@@ -1,5 +1,6 @@
 import { and, or } from "@prisma/orm-postgres/orm-client";
 
+import { communityVisibilityWhere } from "./communities/visibility";
 import prisma, { fromPrismaDateTime, toPrismaDateTime } from "./prisma";
 import { SYSTEM_MODERATION_USER_ID } from "./users/reserved-usernames";
 
@@ -154,6 +155,7 @@ export async function searchPosts(
     )
     .where((post) =>
       and(
+        communityVisibilityWhere("")(post),
         post.moderated.eq(false),
         post.rootPostId.isNull(),
         ...(excludeExplicit ? [post.explicitContent.eq(false)] : []),

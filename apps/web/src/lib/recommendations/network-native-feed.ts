@@ -62,6 +62,7 @@ import { nativeCandidateIds } from "./native-candidates";
 import type { NetworkFeedContext } from "./network-context";
 import { networkFeedContext } from "./network-context";
 import { signNetworkObservation } from "./network-observation";
+import { platformVisibilityVersion } from "./platform-visibility";
 import { readServedIds, recordServedIds, servedSetKey } from "./served-set";
 import { containsTopic } from "./topic-match";
 
@@ -234,9 +235,12 @@ async function readNetworkNativeFeed(
         readServedIds(userId, `${surface}:${contentKind}:${mode}`, 50)
       )
     );
-    const version = userId
-      ? await redis.get(`rec:suggestions:version:${userId}`).catch(() => null)
-      : "guest";
+    const [visibilityVersion, version] = await Promise.all([
+      platformVisibilityVersion(),
+      userId
+        ? redis.get(`rec:suggestions:version:${userId}`).catch(() => null)
+        : "guest",
+    ]);
     const key = `rec:native-head:v11:{${createHash("sha256")
       .update(
         JSON.stringify([
@@ -244,6 +248,7 @@ async function readNetworkNativeFeed(
           context.selected.id,
           context.revision,
           version,
+          visibilityVersion,
           mode,
           contentKind,
           query.get("surface"),

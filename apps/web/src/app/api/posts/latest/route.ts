@@ -143,7 +143,7 @@ export async function GET(request: Request) {
   const responseHeaders = userId
     ? { "cache-control": "private, no-cache", vary: "Cookie" }
     : {
-        "cache-control": "public, s-maxage=10, stale-while-revalidate=30",
+        "cache-control": "private, no-store",
         vary: "Cookie",
       };
 
