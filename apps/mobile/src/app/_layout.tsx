@@ -205,6 +205,7 @@ export default function RootLayout() {
                   {/* Real-time session revocation listener (SSE stream). Terminates
                 the local session immediately if revoked remotely or on 401. */}
                   <SessionRevocationGuard />
+                  <ConnectivityIndicator />
                   <Stack
                     // Preserve covered screens while suspending their effects.
                     activityEnabled={1}
@@ -296,7 +297,6 @@ export default function RootLayout() {
                   </Suspense>
                   <MediaPreviewLauncher />
                   <Toaster />
-                  <ConnectivityIndicator />
                   <DialogHost />
                   <StartupGate ready={routeReady} onPresented={markPresented} />
                 </StartupResumePathContext.Provider>

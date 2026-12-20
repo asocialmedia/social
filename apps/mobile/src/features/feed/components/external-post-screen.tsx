@@ -36,6 +36,7 @@ import { useExternalDiscussion } from "../state/use-external-discussion";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { ExternalDiscussion } from "./external-discussion";
 import { ExternalRelatedFeed } from "./external-related-feed";
+import { PostReadNotice } from "./post-read-notice";
 import { ShareSheet } from "./share-sheet";
 
 export function ExternalPostScreen() {
@@ -54,9 +55,10 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const composerOpen = useComposerStore((state) => state.isOpen);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const inputRef = useRef<TextInputInstance>(null);
+  const retryRelated = useRef<(() => void) | null>(null);
   const loadMoreRelated = useRef<(() => void) | null>(null);
   const [showDiscussion, setShowDiscussion] = useState(true);
-  const discussion = useExternalDiscussion(uri);
+  const discussion = useExternalDiscussion(uri, !offline);
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -130,7 +132,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
     setShowDiscussion((current) => !current);
   };
 
-  if (!data && !error && discussion.status === "loading") {
+  if (!offline && !data && !error && discussion.status === "loading") {
     return (
       <View style={{ backgroundColor: theme.containerBg, flex: 1 }}>
         <PostDetailSkeleton />
@@ -171,7 +173,9 @@ function ExternalPostContent({ uri }: { uri: string }) {
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
       >
-        {error && !offline ? (
+        {error &&
+        !offline &&
+        (!showDiscussion || discussion.status !== "error") ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => {
@@ -198,7 +202,17 @@ function ExternalPostContent({ uri }: { uri: string }) {
             Source post unavailable. asocialmedia discussion is preserved.
           </Text>
         ) : null}
-        {showDiscussion ? (
+        {offline ? (
+          <PostReadNotice
+            title={data?.post ? "Saved post" : "Post unavailable offline"}
+            description={
+              data?.post
+                ? "Replies and related posts will load when you’re back online."
+                : "Reconnect to load this post."
+            }
+          />
+        ) : null}
+        {showDiscussion && !offline ? (
           <View>
             <ExternalDiscussion
               asm={data?.post?.asm}
@@ -215,43 +229,25 @@ function ExternalPostContent({ uri }: { uri: string }) {
               }}
               onReply={() => inputRef.current?.focus()}
               status={discussion.status}
-              onRetry={() => discussion.retry()}
+              onRetry={() => {
+                discussion.retry();
+                if (error) {
+                  void load();
+                }
+                retryRelated.current?.();
+              }}
               uri={uri}
             />
           </View>
         ) : null}
-        {data ? (
-          <>
-            <View className="flex-row items-center justify-between px-4 py-2">
-              <Text
-                className="text-sm font-semibold"
-                style={{
-                  color: theme.inputText,
-                  fontFamily: "SofiaProBold",
-                  fontSize: 14,
-                  lineHeight: 20,
-                }}
-              >
-                View more content
-              </Text>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel="View all posts on the global feed"
-                onPress={() => router.replace("/")}
-              >
-                <Text
-                  className="text-primary text-sm"
-                  style={{ fontFamily: "SofiaProMed", lineHeight: 20 }}
-                >
-                  View all posts
-                </Text>
-              </Pressable>
-            </View>
-            <ExternalRelatedFeed
-              excludeUri={uri}
-              loadMoreRef={loadMoreRelated}
-            />
-          </>
+        {data && !offline ? (
+          <ExternalRelatedFeed
+            excludeUri={uri}
+            retryRef={retryRelated}
+            combinedRetry={showDiscussion && discussion.status === "error"}
+            loadMoreRef={loadMoreRelated}
+            onViewAll={() => router.replace("/")}
+          />
         ) : null}
       </ScrollView>
       {user ? null : (

@@ -1,7 +1,7 @@
 import * as Network from "expo-network";
 import { Wifi, WifiOff } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { AppState, Text } from "react-native";
+import { AppState, Text, View } from "react-native";
 import Animated, {
   FadeInUp,
   FadeOutUp,
@@ -14,11 +14,13 @@ import {
   updateConnectivity,
   useConnectivity,
 } from "@/lib/network/connectivity";
+import { useAppTheme } from "@/theme";
 
 export function ConnectivityIndicator() {
   const { offline, restores } = useConnectivity();
   const [dismissed, setDismissed] = useState(0);
   const reduced = useReducedMotion();
+  const { theme } = useAppTheme();
   const { top } = useSafeAreaInsets();
   useEffect(() => {
     const watcher = watchFeedConnectivity(updateConnectivity);
@@ -60,28 +62,34 @@ export function ConnectivityIndicator() {
   }
   const Icon = offline ? WifiOff : Wifi;
   return (
-    <Animated.View
-      key={offline ? "offline" : "online"}
+    <View
       pointerEvents="none"
-      entering={reduced ? undefined : FadeInUp.duration(220)}
-      exiting={reduced ? undefined : FadeOutUp.duration(180)}
-      className="absolute flex-row items-center gap-2 self-center rounded-full px-4 py-2"
-      style={{
-        top: top + 4,
-        zIndex: 500,
-        elevation: 8,
-        backgroundColor: offline ? "#343640" : "#12734a",
-        borderWidth: 1,
-        borderColor: "#ffffff45",
-      }}
+      style={{ backgroundColor: theme.containerBg, zIndex: 500, height: 32 }}
     >
-      <Icon size={15} color="white" />
-      <Text
-        accessibilityLiveRegion="polite"
-        style={{ fontFamily: "SofiaProMed", fontSize: 14, color: "white" }}
+      <Animated.View
+        key={offline ? "offline" : "online"}
+        pointerEvents="none"
+        entering={reduced ? undefined : FadeInUp.duration(220)}
+        exiting={reduced ? undefined : FadeOutUp.duration(180)}
+        className="absolute flex-row items-center justify-center gap-2"
+        style={{
+          top,
+          left: 0,
+          right: 0,
+          height: 32,
+          zIndex: 500,
+
+          backgroundColor: offline ? "#343640" : "#12734a",
+        }}
       >
-        {offline ? "Offline" : "Back online"}
-      </Text>
-    </Animated.View>
+        <Icon size={15} color="white" />
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ fontFamily: "SofiaProMed", fontSize: 14, color: "white" }}
+        >
+          {offline ? "Offline" : "Back online"}
+        </Text>
+      </Animated.View>
+    </View>
   );
 }
