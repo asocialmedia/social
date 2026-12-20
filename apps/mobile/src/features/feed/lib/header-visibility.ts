@@ -17,7 +17,7 @@ const listeners = new Set<(isHidden: boolean) => void>();
 // deliberate pull up. The old 4px slip flipped on touch jitter and momentum
 // bounce, so a tad up/down around the threshold flickered both bars.
 const HIDE_SLIP = 12;
-const SHOW_SLIP = 12;
+export const SHOW_SLIP = 12;
 export const FEED_HIDE_AFTER = 100;
 
 export function setHeaderHidden(next: boolean): void {

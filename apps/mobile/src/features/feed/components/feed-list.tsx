@@ -74,6 +74,7 @@ import {
   advanceHeaderScroll,
   nextFeedMotion,
   FEED_HIDE_AFTER,
+  SHOW_SLIP,
   setHeaderHidden,
   resetHeaderScroll,
 } from "../lib/header-visibility";
@@ -690,7 +691,27 @@ export const FeedList = memo(
     // Above every early return below: a hook called after one is conditional.
     const refreshing = status === "refreshing" || external.refreshing;
     const headNoticeResetRef = useRef<(() => void) | null>(null);
+    // A reverse drag can stop a running fling without moving the native offset.
+    // Use the completed single-finger pan when scroll events missed that reversal.
+    const revealAfterDrag = useCallback(
+      (distance: number) => {
+        if (
+          distance <= SHOW_SLIP ||
+          !enabledRef.current ||
+          !scrollVisibility.get().hidden
+        ) {
+          return;
+        }
+        scrollVisibility.set({
+          baseline: Math.max(0, scrollOffset.get()),
+          hidden: false,
+        });
+        setHeaderHidden(false);
+      },
+      [scrollOffset, scrollVisibility]
+    );
     const pull = usePullToRefresh({
+      onReverseDrag: revealAfterDrag,
       failed: status === "error",
       onRefresh: () => {
         headNoticeResetRef.current?.();
