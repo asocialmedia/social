@@ -627,7 +627,12 @@ export function SecurityTab({
                 </Text>
               </View>
             </View>
-            <View style={styles.methodActions}>
+            <View
+              style={[
+                styles.methodActions,
+                stackedMethods && styles.stackedActions,
+              ]}
+            >
               <SettingsStatusChip
                 label={emailCodesOn ? "On" : "Off"}
                 on={emailCodesOn}
@@ -662,7 +667,12 @@ export function SecurityTab({
                 </Text>
               </View>
             </View>
-            <View style={styles.methodActions}>
+            <View
+              style={[
+                styles.methodActions,
+                stackedMethods && styles.stackedActions,
+              ]}
+            >
               <SettingsStatusChip
                 label={hasAuthenticatorApp ? "On" : "Off"}
                 on={hasAuthenticatorApp}
@@ -1678,7 +1688,12 @@ const styles = StyleSheet.create({
   },
   methodDesc: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 16 },
   methodName: { fontFamily: "SofiaProMed", fontSize: 14 },
-  stackedRow: { flexDirection: "column", alignItems: "stretch" },
+  stackedRow: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    flexWrap: "nowrap",
+  },
+  stackedActions: { width: "100%", marginLeft: 0 },
   stackedCopy: { flexBasis: "auto", flexGrow: 0 },
   methodRow: {
     alignItems: "center",
