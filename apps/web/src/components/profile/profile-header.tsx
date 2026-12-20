@@ -2,6 +2,13 @@
 
 import type { UserCommunityRole, UserData } from "@asm/db";
 import type { ExternalAuthor } from "@asm/protocols/contracts";
+import {
+  Dialog,
+  DialogTrigger,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "@asm/ui/shadui/dialog";
 import { formatDate } from "date-fns";
 import {
   CalendarDays,
@@ -9,6 +16,9 @@ import {
   Globe,
   Info,
   Link2,
+  Ban,
+  Flag,
+  MoreHorizontal,
   MessageCircle,
 } from "lucide-react";
 import Image from "next/image";
@@ -135,6 +145,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   const { data: liveUserData } = useUserDataQuery(userData, !external);
   const { user } = useSession();
   const [blockedProfile, setBlockedProfile] = useState<string | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [safety, setSafety] = useState<string | null>(null);
   const { goToLogin } = useRequireAuth();
   const isLoggedIn = Boolean(user);
@@ -167,53 +178,47 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   // renders when the private own-user payload is present; non-own profiles get
   // the follow/message actions instead.
   let profileActions: React.ReactNode = null;
-  if (isOwnProfile) {
-    if (ownUserData) {
-      profileActions = (
-        <EditProfileButton
-          className="text-[13px] sm:text-sm"
-          user={ownUserData}
-        />
-      );
-    }
-  } else if (external) {
+  if (isOwnProfile && ownUserData) {
     profileActions = (
-      // Both actions stack and share one width so the pair reads as a column of
-      // equal-weight choices rather than two buttons of different sizes.
-      <div className="flex flex-col items-stretch gap-2">
-        <ExternalFollowButton did={external.id} />
-        <a
-          className="btn-3d-bluesky inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[13px] whitespace-nowrap sm:text-sm"
-          href={external.url}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          <BlueskyIcon className="text-white" tooltip={false} />
-          Visit on Bluesky
-        </a>
-      </div>
-    );
-  } else {
-    profileActions = (
-      <div className="flex flex-col items-end gap-2">
-        <FollowButton
-          className="h-9 px-4 text-[13px]! sm:text-sm!"
-          initialState={followerInfo}
-          userId={liveUserData.id}
-        />
-        <Link
-          aria-label={`Message ${liveUserData.displayName || liveUserData.username}`}
-          className="btn-3d-gray flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-[13px]! sm:text-sm!"
-          href={`/messages?dm=${liveUserData.id}`}
-          onClick={handleMessageClick}
-        >
-          <MessageCircle className="h-4 w-4" />
-          Message
-        </Link>
-      </div>
+      <EditProfileButton
+        className="text-[13px] sm:text-sm"
+        user={ownUserData}
+      />
     );
   }
-
+  const followAction = external ? (
+    <ExternalFollowButton did={external.id} />
+  ) : (
+    <FollowButton
+      className="h-9 px-4 text-[13px]! sm:text-sm!"
+      initialState={followerInfo}
+      userId={liveUserData.id}
+    />
+  );
+  const contactAction = external ? (
+    <a
+      className="btn-3d-bluesky inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[13px] whitespace-nowrap sm:text-sm"
+      href={external.url}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      <BlueskyIcon className="text-white" tooltip={false} />
+      Visit on Bluesky
+    </a>
+  ) : (
+    <Link
+      aria-label={`Message ${liveUserData.displayName || liveUserData.username}`}
+      className="btn-3d-gray flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-[13px]! sm:text-sm!"
+      href={`/messages?dm=${liveUserData.id}`}
+      onClick={(event) => {
+        setOptionsOpen(false);
+        handleMessageClick(event);
+      }}
+    >
+      <MessageCircle className="h-4 w-4" />
+      Message
+    </Link>
+  );
   let bannerContent: React.ReactNode;
   if (liveUserData.bannerUrl && !bannerFailed) {
     bannerContent = (
@@ -315,43 +320,109 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
             )}
           </div>
           <div className="shrink-0">
-            {profileActions}
-            {user && !isOwnProfile ? (
-              <div className="mt-2 flex flex-wrap justify-end gap-2 text-xs">
-                <button
-                  type="button"
-                  className="btn-3d-gray min-h-10 rounded-full px-3"
-                  onClick={() => setSafety("report")}
-                >
-                  Report
-                </button>
-
-                <button
-                  type="button"
-                  className="btn-3d-gray text-destructive min-h-10 rounded-full px-3"
-                  onClick={() => setSafety("block")}
-                >
-                  {blockedProfile === (external?.id ?? liveUserData.id)
-                    ? "Unblock"
-                    : "Block"}
-                </button>
-
-                {safety ? (
-                  <SafetyDialog
-                    block={safety === "block"}
-                    close={() => setSafety(null)}
-                    target={{
-                      onProfileBlockChange: (id, active) =>
-                        setBlockedProfile(active ? id : null),
-                      kind: external ? "did" : "account",
-                      id: external?.id ?? liveUserData.id,
-                      label: `@${liveUserData.username}`,
-                      account: liveUserData,
-                      authorId: external?.id ?? liveUserData.id,
-                    }}
-                  />
-                ) : null}
+            {isOwnProfile ? (
+              profileActions
+            ) : (
+              <div className="flex flex-col items-end gap-2">
+                {followAction}
+                <div className="flex items-center gap-2">
+                  {user ? (
+                    <Dialog open={optionsOpen} onOpenChange={setOptionsOpen}>
+                      <DialogTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={`More options for @${liveUserData.username}`}
+                          className="icon-btn-3d grid size-9 shrink-0 place-items-center rounded-full"
+                        >
+                          <MoreHorizontal className="size-5" />
+                        </button>
+                      </DialogTrigger>
+                      <DialogContent className="max-h-[90dvh] max-w-sm gap-0 overflow-y-auto p-0">
+                        <div className="relative h-28 overflow-hidden rounded-t-2xl">
+                          {bannerContent}
+                        </div>
+                        <div className="px-5 pb-5">
+                          <div className="relative -mt-10 mb-3 flex items-end justify-between gap-2">
+                            <UserAvatar
+                              avatarUrl={avatarUrl}
+                              user={liveUserData}
+                              size={80}
+                              className="ring-background size-20 ring-4"
+                            />
+                            <span className="chip-3d inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium">
+                              {external ? (
+                                <BlueskyIcon tooltip={false} />
+                              ) : (
+                                <Image
+                                  alt=""
+                                  width={16}
+                                  height={16}
+                                  src="/favicon/android-chrome-192x192.png"
+                                />
+                              )}
+                              {external ? "Bluesky" : "Asocialmedia"}
+                            </span>
+                          </div>
+                          <DialogTitle className="break-words">
+                            {liveUserData.displayName || liveUserData.username}
+                          </DialogTitle>
+                          <DialogDescription className="break-all">
+                            @{liveUserData.username}
+                          </DialogDescription>
+                          <div className="my-4 flex flex-wrap items-center gap-2">
+                            {followAction}
+                            {contactAction}
+                          </div>
+                          <div className="border-border flex flex-col gap-1 border-t pt-3">
+                            <button
+                              type="button"
+                              className="pill-3d-hover flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium"
+                              onClick={() => {
+                                setOptionsOpen(false);
+                                setSafety("report");
+                              }}
+                            >
+                              <Flag className="size-4" />
+                              Report account
+                            </button>
+                            <button
+                              type="button"
+                              className="pill-3d-hover text-destructive flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium"
+                              onClick={() => {
+                                setOptionsOpen(false);
+                                setSafety("block");
+                              }}
+                            >
+                              <Ban className="size-4" />
+                              {blockedProfile ===
+                              (external?.id ?? liveUserData.id)
+                                ? "Unblock"
+                                : "Block"}{" "}
+                              account
+                            </button>
+                          </div>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
+                  ) : null}
+                  {contactAction}
+                </div>
               </div>
+            )}
+            {user && !isOwnProfile && safety ? (
+              <SafetyDialog
+                block={safety === "block"}
+                close={() => setSafety(null)}
+                target={{
+                  onProfileBlockChange: (id, active) =>
+                    setBlockedProfile(active ? id : null),
+                  kind: external ? "did" : "account",
+                  id: external?.id ?? liveUserData.id,
+                  label: `@${liveUserData.username}`,
+                  account: liveUserData,
+                  authorId: external?.id ?? liveUserData.id,
+                }}
+              />
             ) : null}
           </div>
         </div>
