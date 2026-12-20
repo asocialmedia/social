@@ -72,10 +72,12 @@ import type { FeedPost } from "../lib/feed-types";
 import {
   HEADER_BAR_HEIGHT,
   advanceHeaderScroll,
+  nextFeedMotion,
   FEED_HIDE_AFTER,
   setHeaderHidden,
   resetHeaderScroll,
 } from "../lib/header-visibility";
+import type { FeedMotion } from "../lib/header-visibility";
 import { hasVideoAttachment } from "../lib/media-kind";
 import { feedImagePixelWidth } from "../lib/media-url";
 import {
@@ -403,7 +405,7 @@ export const FeedList = memo(
     const chronologicalHead =
       variant === "latest" && source === "all" && atHead;
     const scrollActive = useSharedValue(false);
-    const userScrolling = useSharedValue(false);
+    const motion = useSharedValue<FeedMotion>("idle");
     const scrollVisibility = useSharedValue({ baseline: 0, hidden: false });
 
     // Latest viewable ids are retained so the tab can publish them when it
@@ -820,21 +822,42 @@ export const FeedList = memo(
 
     const reportPullOffset = pull.onScrollOffset;
     const endPull = pull.onScrollEndDrag;
+    const finishMotion = (event: "endDrag" | "endMomentum", offset: number) => {
+      "worklet";
+      const current = motion.get();
+      if (current === "idle" || nextFeedMotion(current, event) !== "idle") {
+        return;
+      }
+      // Android may coalesce the last scroll sample into the end event.
+      if (scrollActive.get()) {
+        const state = scrollVisibility.get();
+        const next = { ...state };
+        advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
+        scrollVisibility.set(next);
+        if (next.hidden !== state.hidden) {
+          scheduleOnRN(publishHidden, next.hidden);
+        }
+      }
+      motion.set("idle");
+      scheduleOnRN(saveOffset, offset);
+    };
     const handleScroll = useAnimatedScrollHandler({
-      onBeginDrag: () => {
-        userScrolling.set(true);
+      onBeginDrag: (event) => {
+        motion.set(nextFeedMotion(motion.get(), "beginDrag"));
+        scrollVisibility.set({
+          ...scrollVisibility.get(),
+          baseline: Math.max(0, event.contentOffset.y),
+        });
       },
       onEndDrag: (event) => {
-        userScrolling.set(false);
-        scheduleOnRN(saveOffset, event.contentOffset.y);
+        finishMotion("endDrag", event.contentOffset.y);
         scheduleOnRN(endPull);
       },
       onMomentumBegin: () => {
-        userScrolling.set(true);
+        motion.set(nextFeedMotion(motion.get(), "beginMomentum"));
       },
       onMomentumEnd: (event) => {
-        userScrolling.set(false);
-        scheduleOnRN(saveOffset, event.contentOffset.y);
+        finishMotion("endMomentum", event.contentOffset.y);
       },
       onScroll: (event) => {
         const offset = event.contentOffset.y;
@@ -850,16 +873,16 @@ export const FeedList = memo(
           }
           const state = scrollVisibility.get();
           const next = { ...state };
-          if (userScrolling.get()) {
-            advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
-          } else {
+          if (motion.get() === "idle") {
             next.baseline = Math.max(0, offset);
+          } else {
+            advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
           }
           scrollVisibility.set(next);
           if (next.hidden !== state.hidden) {
             scheduleOnRN(publishHidden, next.hidden);
           }
-          if (!userScrolling.get()) {
+          if (motion.get() === "idle") {
             scheduleOnRN(saveOffset, offset);
           }
           if (offset >= 16 && previous < 16) {
@@ -1070,7 +1093,7 @@ export const FeedList = memo(
         );
         if (index > 0) {
           const timer = setTimeout(() => {
-            if (userScrolling.get() || scrollOffset.get() > 0) {
+            if (motion.get() !== "idle" || scrollOffset.get() > 0) {
               return;
             }
             restoredScroll.current = true;
@@ -1108,7 +1131,7 @@ export const FeedList = memo(
       status,
       scrollVisibility,
       scrollOffset,
-      userScrolling,
+      motion,
     ]);
 
     // Scrolling updates the next window without re-rendering the entire feed.

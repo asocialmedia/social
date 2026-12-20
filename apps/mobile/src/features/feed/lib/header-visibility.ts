@@ -83,3 +83,22 @@ export function subscribeHeaderVisibility(
     listeners.delete(notifyHidden);
   };
 }
+
+// Android can deliver the previous fling's momentum-end during a new drag.
+export type FeedMotion = "idle" | "drag" | "momentum";
+export function nextFeedMotion(
+  current: FeedMotion,
+  event: "beginDrag" | "endDrag" | "beginMomentum" | "endMomentum"
+): FeedMotion {
+  "worklet";
+  if (event === "beginDrag") {
+    return "drag";
+  }
+  if (event === "endDrag") {
+    return current === "drag" ? "idle" : current;
+  }
+  if (current === "drag") {
+    return current;
+  }
+  return event === "beginMomentum" ? "momentum" : "idle";
+}
