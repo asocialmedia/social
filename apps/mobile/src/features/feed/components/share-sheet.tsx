@@ -18,7 +18,7 @@ import {
   QrCode,
   Share2,
 } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useMemo, useState } from "react";
 import { Pressable, Share, StyleSheet, Text, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
@@ -151,6 +151,8 @@ function ShareDialog({
   const { user } = useSessionContext();
   const router = useRouter();
   const postTab = user ? "messages" : "social";
+  const [pending, setPending] = useState(false);
+  const attempts = useMemo(() => new Map<string, string>(), []);
   const [tab, setTab] = useState<"social" | "link" | "qr" | "messages">(
     profile ? "link" : postTab
   );
@@ -364,6 +366,7 @@ function ShareDialog({
                 accessibilityRole="tab"
                 accessibilityState={{ selected: tab === value }}
                 key={value}
+                disabled={pending}
                 onPress={() => {
                   setTab(value);
                 }}
@@ -559,6 +562,9 @@ function ShareDialog({
         <View style={styles.body}>
           {user ? (
             <ShareDestinations
+              pending={pending}
+              setPending={setPending}
+              attempts={attempts}
               author={
                 post.moderated
                   ? undefined

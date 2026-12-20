@@ -141,7 +141,7 @@ export class ChannelShare {
   private busy = false;
   private error = "";
   private sent = false;
-  private attempt?: { clientId: string; content: string };
+  private readonly attempts: Map<string, string>;
   private readonly api: {
     inbox: () => Promise<{ communities: { community: Community }[] }>;
     channels: (slug: string) => Promise<Parameters<typeof writableChannels>[0]>;
@@ -150,12 +150,14 @@ export class ChannelShare {
       room: string,
       input: { clientId: string; content: string }
     ) => Promise<unknown>;
+    attempts?: Map<string, string>;
     uuid: () => string;
     update: (view: ChannelShareView) => void;
     done: () => void;
   };
   constructor(api: ChannelShare["api"]) {
     this.api = api;
+    this.attempts = api.attempts ?? new Map();
   }
   snapshot(): ChannelShareView {
     const group = this.community;
@@ -236,7 +238,6 @@ export class ChannelShare {
       this.community = undefined;
     }
     this.error = "";
-    this.attempt = undefined;
     this.api.update(this.snapshot());
   }
   send(url: string, caption: string) {
@@ -245,10 +246,14 @@ export class ChannelShare {
         return;
       }
       const content = sharedLink(url, caption);
-      if (this.attempt?.content !== content) {
-        this.attempt = { clientId: this.api.uuid(), content };
-      }
-      await this.api.send(this.community.slug, this.room.id, this.attempt);
+      const key = JSON.stringify([this.community.slug, this.room.id, content]);
+      const clientId = this.attempts.get(key) ?? this.api.uuid();
+      this.attempts.set(key, clientId);
+      await this.api.send(this.community.slug, this.room.id, {
+        clientId,
+        content,
+      });
+      this.attempts.delete(key);
       this.sent = true;
       this.api.done();
     });

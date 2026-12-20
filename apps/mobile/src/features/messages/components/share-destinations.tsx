@@ -48,7 +48,13 @@ export function ShareDestinations({
   thumbnail,
   url,
   close,
+  attempts,
+  pending,
+  setPending,
 }: {
+  attempts: Map<string, string>;
+  pending: boolean;
+  setPending: (pending: boolean) => void;
   postId?: string;
   author?: ShareAuthor;
   preview: string;
@@ -129,6 +135,7 @@ export function ShareDestinations({
               leadingIcon={MessagesSquare}
               radius={14}
               label="People"
+              disabled={pending}
               onPress={() => setGroups(false)}
             />
           </View>
@@ -138,6 +145,7 @@ export function ShareDestinations({
               leadingIcon={Users}
               radius={14}
               label="Communities"
+              disabled={pending}
               onPress={() => setGroups(true)}
             />
           </View>
@@ -148,13 +156,24 @@ export function ShareDestinations({
         entering={FadeInDown.duration(160).reduceMotion(ReduceMotion.System)}
       >
         {groups ? (
-          <Channels card={card} url={url} close={close} />
+          <Channels
+            attempts={attempts}
+            setPending={setPending}
+            card={card}
+            url={url}
+            close={close}
+          />
         ) : (
           <MessagesIdentityProvider>
             <View className="mb-3">
               <SettingsCard>{card}</SettingsCard>
             </View>
-            <MessageSharePicker postId={postId} url={url} onSent={close} />
+            <MessageSharePicker
+              onPending={setPending}
+              postId={postId}
+              url={url}
+              onSent={close}
+            />
           </MessagesIdentityProvider>
         )}
       </Animated.View>
@@ -163,12 +182,16 @@ export function ShareDestinations({
 }
 
 function Channels({
+  attempts,
+  setPending,
   url,
   close,
   card,
 }: {
   url: string;
   close: () => void;
+  attempts: Map<string, string>;
+  setPending: (pending: boolean) => void;
   card: React.ReactNode;
 }) {
   const { theme, isDark } = useAppTheme();
@@ -180,6 +203,7 @@ function Channels({
     undefined,
     () =>
       new ChannelShare({
+        attempts,
         inbox: async () => fetchCommunityChatInbox(await options(), "share"),
         channels: async (slug) =>
           fetchCommunityChatChannels(slug, await options(), "share"),
@@ -293,7 +317,8 @@ function Channels({
             label="Send to channel"
             disabled={view.busy}
             onPress={() => {
-              void flow.send(url, caption);
+              setPending(true);
+              void flow.send(url, caption).finally(() => setPending(false));
             }}
           />
         </SettingsCard>

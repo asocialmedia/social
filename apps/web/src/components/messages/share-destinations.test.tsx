@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 
 import { Window } from "happy-dom";
-import { act } from "react";
+import { act, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -69,6 +69,7 @@ test("community sharing shows the destination logo and post before sending", asy
     avatarUrl: "/studio.png",
   };
   const writes: string[] = [];
+  const completion = Promise.withResolvers<boolean>();
   const fetchMock = (path: string, options: RequestInit) => {
     if (path === "/api/communities/chat-inbox?share=1") {
       return Promise.resolve(Response.json({ communities: [{ community }] }));
@@ -89,7 +90,9 @@ test("community sharing shows the destination logo and post before sending", asy
       );
     }
     writes.push(path);
-    return Promise.resolve(Response.json({ method: options.method }));
+    return completion.promise.then(() =>
+      Response.json({ method: options.method })
+    );
   };
   const globals = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({
@@ -118,23 +121,29 @@ test("community sharing shows the destination logo and post before sending", asy
   };
   const url = "https://asocialmedia.cc/posts/example";
   const close = mock(() => {});
-  try {
-    await act(() =>
-      root.render(
-        <ShareDestinations
-          postId="example"
-          author={{
-            name: "Nova",
-            handle: "nova",
-            network: "Bluesky",
-            avatarUrl: "/nova.png",
-          }}
-          preview={"Morning\n\nlight"}
-          url={url}
-          close={close}
-        />
-      )
+  function Picker() {
+    const [pending, setPending] = useState(false);
+    const attempts = useMemo(() => new Map<string, string>(), []);
+    return (
+      <ShareDestinations
+        pending={pending}
+        setPending={setPending}
+        attempts={attempts}
+        postId="example"
+        author={{
+          name: "Nova",
+          handle: "nova",
+          network: "Bluesky",
+          avatarUrl: "/nova.png",
+        }}
+        preview={"Morning\n\nlight"}
+        url={url}
+        close={close}
+      />
     );
+  }
+  try {
+    await act(() => root.render(<Picker />));
     expect(
       [...host.querySelectorAll("button[aria-label*='@']")].map(
         (b) => b.textContent
@@ -167,6 +176,16 @@ test("community sharing shows the destination logo and post before sending", asy
     expect(host.textContent).not.toContain(url);
     expect(writes).toEqual([]);
     await click("Send to channel");
+    expect(
+      [...host.querySelectorAll("button")].find((button) =>
+        button.textContent.includes("People")
+      )?.disabled
+    ).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => {
+      completion.resolve(true);
+      await Bun.sleep(5);
+    });
     expect(writes).toEqual([
       "/api/communities/studio/chat/rooms/room/messages",
     ]);

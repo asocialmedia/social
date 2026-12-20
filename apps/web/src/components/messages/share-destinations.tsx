@@ -47,7 +47,13 @@ export function ShareDestinations({
   thumbnail,
   url,
   close,
+  attempts,
+  pending,
+  setPending,
 }: {
+  attempts: Map<string, string>;
+  pending: boolean;
+  setPending: (pending: boolean) => void;
   postId?: string;
   author?: ShareAuthor;
   preview: string;
@@ -112,6 +118,7 @@ export function ShareDestinations({
               aria-pressed={groups === Boolean(i)}
               key={label}
               className={`${groups === Boolean(i) ? "btn-3d" : "btn-3d-gray"} flex min-h-11 items-center justify-center gap-2 rounded-xl! text-sm font-medium motion-safe:transition-transform motion-safe:active:scale-95`}
+              disabled={pending}
               onClick={() => setGroups(Boolean(i))}
             >
               {i === 0 ? <MessagesSquare size={17} /> : <Users size={17} />}{" "}
@@ -125,11 +132,22 @@ export function ShareDestinations({
         className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
       >
         {groups ? (
-          <Channels card={card} url={url} close={close} />
+          <Channels
+            attempts={attempts}
+            setPending={setPending}
+            card={card}
+            url={url}
+            close={close}
+          />
         ) : (
           <MessageIdentityProvider>
             <div className="surface-3d mb-3 min-w-0 p-3">{card}</div>
-            <MessageSharePicker postId={postId} url={url} onSent={close} />
+            <MessageSharePicker
+              onPending={setPending}
+              postId={postId}
+              url={url}
+              onSent={close}
+            />
           </MessageIdentityProvider>
         )}
       </div>
@@ -138,12 +156,16 @@ export function ShareDestinations({
 }
 
 function Channels({
+  attempts,
+  setPending,
   url,
   close,
   card,
 }: {
   url: string;
   close: () => void;
+  attempts: Map<string, string>;
+  setPending: (pending: boolean) => void;
   card: React.ReactNode;
 }) {
   const [caption, setCaption] = useState("");
@@ -153,6 +175,7 @@ function Channels({
     undefined,
     () =>
       new ChannelShare({
+        attempts,
         inbox: () => request("/api/communities/chat-inbox?share=1"),
         channels: (slug) =>
           request(
@@ -228,7 +251,8 @@ function Channels({
             variant="premium"
             disabled={view.busy}
             onClick={() => {
-              void flow.send(url, caption);
+              setPending(true);
+              void flow.send(url, caption).finally(() => setPending(false));
             }}
           >
             <Send size={16} /> Send to channel

@@ -26,6 +26,7 @@ import { ShareTile } from "./share-tile";
 interface MessageSharePickerProps {
   postId?: string;
   url: string;
+  onPending?: (busy: boolean) => void;
   onSent: () => void;
 }
 
@@ -94,6 +95,7 @@ async function sharePostToConversation(
 export function MessageSharePicker({
   postId,
   url,
+  onPending,
   onSent,
 }: MessageSharePickerProps) {
   const { user } = useSession();
@@ -131,6 +133,7 @@ export function MessageSharePicker({
         return;
       }
       setSendingTo(recipient.id);
+      onPending?.(true);
       try {
         await sharePostToConversation(
           postId,
@@ -156,8 +159,9 @@ export function MessageSharePicker({
       // The catch above never rethrows and the try body has no early returns,
       // so resetting here matches the previous `finally` semantics.
       setSendingTo(null);
+      onPending?.(false);
     },
-    [caption, postId, privateKey, user, url, onSent, sendingTo]
+    [caption, postId, privateKey, user, url, onSent, onPending, sendingTo]
   );
 
   // Render helpers are declared before any early returns so their function

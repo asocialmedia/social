@@ -100,6 +100,8 @@ const ShareButton = ({
   dialogTitle = "Share",
   dialogDescription = "Share with your network",
 }: ShareButtonProps) => {
+  const [pending, setPending] = useState(false);
+  const [attempts, setAttempts] = useState(() => new Map<string, string>());
   const [isOpen, setIsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<
@@ -441,14 +443,20 @@ const ShareButton = ({
   const handleOpen = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
+      if (pending) {
+        return;
+      }
       setActiveTab(isLoggedIn && messagesAvailable ? "messages" : defaultTab);
       setIsOpen(true);
       setPopupOpen(true);
     },
-    [isLoggedIn, messagesAvailable, defaultTab]
+    [isLoggedIn, messagesAvailable, defaultTab, pending]
   );
 
   const handleOpenChange = useCallback((open: boolean) => {
+    if (!open) {
+      setAttempts(new Map());
+    }
     setIsOpen(open);
     setPopupOpen(open);
   }, []);
@@ -580,6 +588,7 @@ const ShareButton = ({
               )}
             >
               <TabsTrigger
+                disabled={pending}
                 appearance="raised"
                 className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
                 value="social"
@@ -588,6 +597,7 @@ const ShareButton = ({
                 Social
               </TabsTrigger>
               <TabsTrigger
+                disabled={pending}
                 appearance="raised"
                 className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
                 value="link"
@@ -596,6 +606,7 @@ const ShareButton = ({
                 Link
               </TabsTrigger>
               <TabsTrigger
+                disabled={pending}
                 appearance="raised"
                 className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
                 value="qr"
@@ -605,6 +616,7 @@ const ShareButton = ({
               </TabsTrigger>
               {messagesAvailable ? (
                 <TabsTrigger
+                  disabled={pending}
                   appearance="raised"
                   className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
                   value="messages"
@@ -716,6 +728,9 @@ const ShareButton = ({
                   transition={{ duration: 0.18, ease: "easeOut" }}
                 >
                   <ShareDestinations
+                    pending={pending}
+                    setPending={setPending}
+                    attempts={attempts}
                     preview={description?.trim() || title || "Shared post"}
                     author={author}
                     thumbnail={

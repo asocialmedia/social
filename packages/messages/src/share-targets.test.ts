@@ -100,51 +100,58 @@ test("channel picker hides locked, archived, staff-only and restricted destinati
     })
   ).toEqual([]);
 });
-test("only confirmation sends, repeated taps coalesce and a retry reuses the operation id", async () => {
-  const calls: unknown[] = [];
-  let done = 0;
-  const flow = new ChannelShare({
-    inbox: () =>
-      Promise.resolve({
-        communities: [
-          { community: { name: "Test", slug: "test", avatarUrl: null } },
-        ],
-      }),
-    channels: () => Promise.resolve({ permissions, channels: [room] }),
-    uuid: () => String(calls.length),
-    update: () => {},
-    done: () => {
-      done += 1;
-    },
-    send: (slug, id, input) => {
-      calls.push([slug, id, input]);
-      return calls.length === 1
-        ? Promise.reject(new Error("offline"))
-        : Promise.resolve({});
-    },
-  });
-  await flow.load();
-  await flow.choose("test");
-  await flow.choose("one");
-  expect(flow.snapshot().confirm).toBe(true);
-  expect(flow.snapshot()).toMatchObject({
-    community: { slug: "test", name: "Test" },
-    channelName: "lobby",
-  });
-  expect(calls).toHaveLength(0);
-  await Promise.all([flow.send(url, "test"), flow.send(url, "test")]);
-  expect(flow.snapshot().error).toBeTruthy();
-  await flow.send(url, "test");
-  await flow.send(url, "test");
-  expect(calls).toEqual(
-    Array.from({ length: 2 }, () => [
-      "test",
-      "one",
-      { clientId: "0", content: `test\n${url}` },
-    ])
-  );
-  expect(done).toBe(1);
-});
+test.each([true, false])(
+  "retries reuse the operation id, including after Back (%s)",
+  async (back) => {
+    const calls: unknown[] = [];
+    let done = 0;
+    const flow = new ChannelShare({
+      inbox: () =>
+        Promise.resolve({
+          communities: [
+            { community: { name: "Test", slug: "test", avatarUrl: null } },
+          ],
+        }),
+      channels: () => Promise.resolve({ permissions, channels: [room] }),
+      uuid: () => String(calls.length),
+      update: () => {},
+      done: () => {
+        done += 1;
+      },
+      send: (slug, id, input) => {
+        calls.push([slug, id, input]);
+        return calls.length === 1
+          ? Promise.reject(new Error("offline"))
+          : Promise.resolve({});
+      },
+    });
+    await flow.load();
+    await flow.choose("test");
+    await flow.choose("one");
+    expect(flow.snapshot().confirm).toBe(true);
+    expect(flow.snapshot()).toMatchObject({
+      community: { slug: "test", name: "Test" },
+      channelName: "lobby",
+    });
+    expect(calls).toHaveLength(0);
+    await Promise.all([flow.send(url, "test"), flow.send(url, "test")]);
+    expect(flow.snapshot().error).toBeTruthy();
+    if (back) {
+      flow.back();
+      await flow.choose("one");
+    }
+    await flow.send(url, "test");
+    await flow.send(url, "test");
+    expect(calls).toEqual(
+      Array.from({ length: 2 }, () => [
+        "test",
+        "one",
+        { clientId: "0", content: `test\n${url}` },
+      ])
+    );
+    expect(done).toBe(1);
+  }
+);
 
 test("DM and chat links route only the canonical share, keeping captions intact", () => {
   expect(sharedPostLink(`Look\n${url}`)).toEqual({

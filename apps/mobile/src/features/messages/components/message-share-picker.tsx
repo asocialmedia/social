@@ -101,6 +101,7 @@ export function MessageSharePicker({
   postId,
   url,
   onShare,
+  onPending,
   onSent,
 }: {
   // Sharing a post card. Omit for the forward flow, where the caller sends
@@ -108,6 +109,7 @@ export function MessageSharePicker({
   postId?: string;
   url?: string;
   onShare?: (conversationId: string, caption: string) => Promise<void>;
+  onPending?: (busy: boolean) => void;
   onSent?: (conversationId: string) => void;
 }) {
   const { theme, isDark } = useAppTheme();
@@ -182,6 +184,7 @@ export function MessageSharePicker({
       return;
     }
     setSendingTo(recipient.id);
+    onPending?.(true);
     void (async () => {
       try {
         const options = {
@@ -205,6 +208,7 @@ export function MessageSharePicker({
           onSent?.(conversationId);
         } else {
           setSendingTo(null);
+          onPending?.(false);
           return;
         }
         toast({
@@ -220,6 +224,7 @@ export function MessageSharePicker({
         });
       }
       setSendingTo(null);
+      onPending?.(false);
     })();
   };
 
