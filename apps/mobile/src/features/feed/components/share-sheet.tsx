@@ -1,3 +1,4 @@
+import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 // Post sharing mirrors web's Social, Link, QR and Messages tabs.
 import * as Clipboard from "expo-clipboard";
 import { Directory, File, Paths } from "expo-file-system";
@@ -9,6 +10,14 @@ import {
   requestPermissionsAsync,
 } from "expo-media-library";
 import { useRouter } from "expo-router";
+import {
+  Ellipsis,
+  Link2,
+  Mail,
+  MessagesSquare,
+  QrCode,
+  Share2,
+} from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Share, StyleSheet, Text, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
@@ -29,6 +38,7 @@ import {
   externalShareUrl,
   profileShareUrl,
 } from "@/features/network/lib/network-paths";
+import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import {
   SettingsButton,
   SettingsInput,
@@ -49,6 +59,22 @@ import { isAudioMedia, mediaGridImageUrl } from "../lib/media-url";
 import { decodeBase64ToBytes } from "../lib/qr-download";
 import { socialShareTargets } from "../lib/share-targets";
 
+const shareBrands: Record<string, [string, string]> = {
+  twitter: ["x-twitter", ""],
+  facebook: ["facebook", "#1877F2"],
+  linkedin: ["linkedin", "#0A78BE"],
+  instagram: ["instagram", "#E44075"],
+  pinterest: ["pinterest", "#E60023"],
+  reddit: ["reddit", "#FF5700"],
+  whatsapp: ["whatsapp", "#18B560"],
+  discord: ["discord", "#6875FC"],
+};
+const icons = {
+  social: Share2,
+  link: Link2,
+  qr: QrCode,
+  messages: MessagesSquare,
+};
 export function getSharePostUrl(post: FeedPost): string {
   if (post.external) {
     return externalShareUrl(post.external.id);
@@ -120,6 +146,7 @@ function ShareDialog({
     | { post: null; profile: SharedProfile }
   )) {
   const { theme, isDark } = useAppTheme();
+  const tile = chipRaised(isDark);
   const gray = btnGray(isDark).resting;
   const { user } = useSessionContext();
   const router = useRouter();
@@ -336,38 +363,45 @@ function ShareDialog({
       <View style={styles.tabs}>
         {(["social", "link", "qr", "messages"] as const)
           .filter((value) => post || value !== "messages")
-          .map((value) => (
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected: tab === value }}
-              key={value}
-              onPress={() => {
-                setTab(value);
-              }}
-              style={{ flex: 1 }}
-            >
-              <Gradient3D
-                colors={tab === value ? ORANGE_GRADIENT : gray.colors}
-                shadows={
-                  tab === value ? orangeSurfaceShadows(isDark) : gray.shadows
-                }
-                radius={12}
-                style={styles.tab}
+          .map((value) => {
+            const Glyph = icons[value];
+            return (
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: tab === value }}
+                key={value}
+                onPress={() => {
+                  setTab(value);
+                }}
+                style={{ flex: 1 }}
               >
-                <Text
-                  style={{
-                    color: tab === value ? "#fff" : theme.inputText,
-                    fontFamily: "SofiaProMed",
-                    fontSize: 12,
-                  }}
+                <Gradient3D
+                  colors={tab === value ? ORANGE_GRADIENT : gray.colors}
+                  shadows={
+                    tab === value ? orangeSurfaceShadows(isDark) : gray.shadows
+                  }
+                  radius={12}
+                  style={styles.tab}
                 >
-                  {value === "qr"
-                    ? "QR code"
-                    : value[0].toUpperCase() + value.slice(1)}
-                </Text>
-              </Gradient3D>
-            </Pressable>
-          ))}
+                  <Glyph
+                    size={18}
+                    color={tab === value ? "#fff" : theme.inputText}
+                  />
+                  <Text
+                    style={{
+                      color: tab === value ? "#fff" : theme.inputText,
+                      fontFamily: "SofiaProMed",
+                      fontSize: 11,
+                    }}
+                  >
+                    {value === "qr"
+                      ? "QR code"
+                      : value[0].toUpperCase() + value.slice(1)}
+                  </Text>
+                </Gradient3D>
+              </Pressable>
+            );
+          })}
       </View>
       {tab === "link" ? (
         <View style={styles.body}>
@@ -410,18 +444,58 @@ function ShareDialog({
               description: profile?.bio || caption,
               mediaUrl: headerThumbnail,
             }).map((target) => {
+              const brand = shareBrands[target.platform];
               const stat = stats.find(
                 (row) => row.platform === target.platform
               );
               return (
                 <View key={target.platform} style={styles.targetCell}>
-                  <SettingsButton
-                    label={target.label}
-                    tone="gray"
+                  <Pressable
+                    accessibilityLabel={target.label}
+                    accessibilityRole="button"
                     onPress={() => {
                       void shareToPlatform(target);
                     }}
-                  />
+                    style={({ pressed }) => ({
+                      width: "100%",
+                      transform: [{ scale: pressed ? 0.95 : 1 }],
+                    })}
+                  >
+                    <Gradient3D
+                      colors={tile.colors}
+                      radius={16}
+                      shadows={tile.shadows}
+                      style={{
+                        minHeight: 74,
+                        borderWidth: 1,
+                        borderColor: tile.border,
+                        justifyContent: "center",
+                        alignItems: "center",
+                        gap: 6,
+                        paddingVertical: 9,
+                      }}
+                    >
+                      {brand ? (
+                        <FontAwesome6
+                          brand
+                          name={brand[0]}
+                          color={brand[1] || theme.inputText}
+                          size={24}
+                        />
+                      ) : (
+                        <Mail size={24} color="#E45142" />
+                      )}
+                      <Text
+                        style={{
+                          fontFamily: "SofiaProMed",
+                          fontSize: 13,
+                          color: theme.inputText,
+                        }}
+                      >
+                        {target.label}
+                      </Text>
+                    </Gradient3D>
+                  </Pressable>
                   {stat && (stat.shares > 0 || stat.clicks > 0) ? (
                     <Text
                       style={[styles.statLine, { color: theme.dividerText }]}
@@ -434,13 +508,16 @@ function ShareDialog({
                 </View>
               );
             })}
-            <SettingsButton
-              label="More apps…"
-              onPress={() => {
-                void share();
-              }}
-            />
           </View>
+          <SettingsButton
+            block
+            leadingIcon={Ellipsis}
+            radius={15}
+            label="More apps…"
+            onPress={() => {
+              void share();
+            }}
+          />
         </View>
       ) : null}
       {tab === "qr" ? (
@@ -488,6 +565,11 @@ function ShareDialog({
         <View style={styles.body}>
           {user ? (
             <ShareDestinations
+              preview={
+                post.content?.trim() ||
+                (post.external ? "Bluesky post" : "Shared post")
+              }
+              thumbnail={headerThumbnail}
               key={user.id}
               postId={post.external ? undefined : post.id}
               url={url}
@@ -536,16 +618,22 @@ const styles = StyleSheet.create({
   tab: {
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 44,
+    minHeight: 55,
+    gap: 4,
     paddingVertical: 8,
   },
   tabs: { flexDirection: "row", gap: 8, marginBottom: 18 },
-  targetCell: { alignItems: "center" },
-  targets: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  targetCell: { alignItems: "center", width: "31%" },
+  targets: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 10,
+  },
   targetsWrap: { gap: 16 },
   thumbWrap: {
     borderRadius: 12,
-    height: 128,
+    height: 104,
     overflow: "hidden",
   },
   thumbnail: { height: "100%", width: "100%" },

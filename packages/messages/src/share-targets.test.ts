@@ -126,6 +126,10 @@ test("only confirmation sends, repeated taps coalesce and a retry reuses the ope
   await flow.choose("test");
   await flow.choose("one");
   expect(flow.snapshot().confirm).toBe(true);
+  expect(flow.snapshot()).toMatchObject({
+    community: { slug: "test", name: "Test" },
+    channelName: "lobby",
+  });
   expect(calls).toHaveLength(0);
   await Promise.all([flow.send(url, "test"), flow.send(url, "test")]);
   expect(flow.snapshot().error).toBeTruthy();

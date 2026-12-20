@@ -3,6 +3,16 @@
 import { ChannelShare } from "@asm/messages";
 import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
+import {
+  ArrowLeft,
+  Eye,
+  Hash,
+  Send,
+  Users,
+  MessagesSquare,
+  FileText,
+} from "lucide-react";
+import Image from "next/image";
 import { useEffect, useReducer, useState } from "react";
 
 import UserAvatar from "@/components/layouts/user/user-avatar";
@@ -30,10 +40,14 @@ async function request<T>(path: string, body?: object): Promise<T> {
 }
 export function ShareDestinations({
   postId,
+  preview,
+  thumbnail,
   url,
   close,
 }: {
   postId?: string;
+  preview: string;
+  thumbnail?: string | null;
   url: string;
   close: () => void;
 }) {
@@ -47,9 +61,10 @@ export function ShareDestinations({
               type="button"
               aria-pressed={groups === Boolean(i)}
               key={label}
-              className={`${groups === Boolean(i) ? "btn-3d" : "btn-3d-gray"} min-h-11 rounded-xl! text-sm font-medium motion-safe:transition-transform motion-safe:active:scale-95`}
+              className={`${groups === Boolean(i) ? "btn-3d" : "btn-3d-gray"} flex min-h-11 items-center justify-center gap-2 rounded-xl! text-sm font-medium motion-safe:transition-transform motion-safe:active:scale-95`}
               onClick={() => setGroups(Boolean(i))}
             >
+              {i === 0 ? <MessagesSquare size={17} /> : <Users size={17} />}{" "}
               {label}
             </button>
           ))}
@@ -60,7 +75,12 @@ export function ShareDestinations({
         className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
       >
         {groups ? (
-          <Channels url={url} close={close} />
+          <Channels
+            preview={preview}
+            thumbnail={thumbnail}
+            url={url}
+            close={close}
+          />
         ) : (
           <MessageIdentityProvider>
             <MessageSharePicker postId={postId} url={url} onSent={close} />
@@ -71,7 +91,17 @@ export function ShareDestinations({
   );
 }
 
-function Channels({ url, close }: { url: string; close: () => void }) {
+function Channels({
+  url,
+  close,
+  preview,
+  thumbnail,
+}: {
+  url: string;
+  close: () => void;
+  preview: string;
+  thumbnail?: string | null;
+}) {
   const [caption, setCaption] = useState("");
   const [view, setView] = useState<ReturnType<ChannelShare["snapshot"]>>();
   const [flow] = useReducer(
@@ -103,15 +133,56 @@ function Channels({ url, close }: { url: string; close: () => void }) {
   }
   return (
     <div className="grid min-w-0 gap-3 text-sm">
-      <h3 className="font-semibold wrap-anywhere">{view.title}</h3>
+      <div className="flex items-center gap-3">
+        {view.back ? (
+          <button
+            type="button"
+            aria-label="Back"
+            disabled={view.busy}
+            className="icon-btn-3d grid size-11 place-items-center"
+            onClick={() => flow.back()}
+          >
+            <ArrowLeft size={19} />
+          </button>
+        ) : null}
+        {view.community ? (
+          <UserAvatar size={44} avatarUrl={view.community.avatarUrl} />
+        ) : null}
+        <div className="min-w-0">
+          {view.community ? (
+            <p className="text-muted-foreground truncate text-xs">
+              a/{view.community.slug}
+            </p>
+          ) : null}
+          <h3 className="flex items-center gap-1 font-semibold wrap-anywhere">
+            {view.channelName ? <Hash size={16} /> : null}
+            {view.channelName ?? view.title}
+          </h3>
+        </div>
+      </div>
       {view.busy ? <output>Working…</output> : null}
       {view.error ? <p role="alert">{view.error}</p> : null}
       {view.confirm ? (
         <div className="surface-3d grid min-w-0 gap-3 p-3">
-          <p>
-            Everyone with channel access can see this link and your caption.
+          <div className="flex min-w-0 items-center gap-3">
+            {thumbnail ? (
+              <Image
+                width={56}
+                height={56}
+                className="size-14 rounded-xl object-cover"
+                alt=""
+                src={thumbnail}
+                unoptimized
+              />
+            ) : (
+              <FileText size={22} />
+            )}
+            <p className="line-clamp-3 flex-1 wrap-anywhere">{preview}</p>
+          </div>
+          <p className="text-muted-foreground flex items-center gap-2 text-xs">
+            <Eye size={15} />
+            Visible to everyone with channel access
           </p>
-          <p className="text-muted-foreground truncate">{url}</p>
           <Input
             aria-label="Optional caption"
             placeholder="Optional caption"
@@ -128,7 +199,7 @@ function Channels({ url, close }: { url: string; close: () => void }) {
               void flow.send(url, caption);
             }}
           >
-            Send to channel
+            <Send size={16} /> Send to channel
           </Button>
         </div>
       ) : null}
@@ -171,16 +242,6 @@ function Channels({ url, close }: { url: string; close: () => void }) {
         >
           Retry
         </Button>
-      ) : null}
-      {view.back ? (
-        <button
-          type="button"
-          disabled={view.busy}
-          className="btn-3d-gray min-h-11"
-          onClick={() => flow.back()}
-        >
-          Back
-        </button>
       ) : null}
     </div>
   );

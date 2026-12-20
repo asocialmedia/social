@@ -1,17 +1,30 @@
 import { ChannelShare } from "@asm/messages";
 import { randomUUID } from "expo-crypto";
+import { Image } from "expo-image";
+import {
+  ArrowLeft,
+  ChevronRight,
+  Eye,
+  Hash,
+  Send,
+  Users,
+  MessagesSquare,
+  FileText,
+} from "lucide-react-native";
 import { useEffect, useReducer, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { FadeInDown, ReduceMotion } from "react-native-reanimated";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
+import { Gradient3D } from "@/components/surface/gradient-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import {
   fetchCommunityChatChannels,
   sendCommunityChatMessage,
 } from "@/features/communities/lib/community-chat-api";
 import { communityChatUiEnabled } from "@/features/communities/lib/community-chat-features";
+import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import {
   SettingsButton,
   SettingsCard,
@@ -29,10 +42,14 @@ async function options() {
 }
 export function ShareDestinations({
   postId,
+  preview,
+  thumbnail,
   url,
   close,
 }: {
   postId?: string;
+  preview: string;
+  thumbnail?: string | null;
   url: string;
   close: () => void;
 }) {
@@ -44,6 +61,8 @@ export function ShareDestinations({
           <View className="flex-1">
             <SettingsButton
               tone={groups ? "gray" : "primary"}
+              leadingIcon={MessagesSquare}
+              radius={14}
               label="People"
               onPress={() => setGroups(false)}
             />
@@ -51,6 +70,8 @@ export function ShareDestinations({
           <View className="flex-1">
             <SettingsButton
               tone={groups ? "primary" : "gray"}
+              leadingIcon={Users}
+              radius={14}
               label="Communities"
               onPress={() => setGroups(true)}
             />
@@ -62,7 +83,12 @@ export function ShareDestinations({
         entering={FadeInDown.duration(160).reduceMotion(ReduceMotion.System)}
       >
         {groups ? (
-          <Channels url={url} close={close} />
+          <Channels
+            preview={preview}
+            thumbnail={thumbnail}
+            url={url}
+            close={close}
+          />
         ) : (
           <MessagesIdentityProvider>
             <MessageSharePicker postId={postId} url={url} onSent={close} />
@@ -73,8 +99,19 @@ export function ShareDestinations({
   );
 }
 
-function Channels({ url, close }: { url: string; close: () => void }) {
-  const { theme } = useAppTheme();
+function Channels({
+  url,
+  close,
+  preview,
+  thumbnail,
+}: {
+  url: string;
+  close: () => void;
+  preview: string;
+  thumbnail?: string | null;
+}) {
+  const { theme, isDark } = useAppTheme();
+  const tile = chipRaised(isDark);
   const [caption, setCaption] = useState("");
   const [view, setView] = useState<ReturnType<ChannelShare["snapshot"]>>();
   const [flow] = useReducer(
@@ -104,9 +141,58 @@ function Channels({ url, close }: { url: string; close: () => void }) {
   const color = { color: theme.inputText };
   return (
     <View className="gap-3">
-      <Text style={color} accessibilityRole="header" className="font-semibold">
-        {view.title}
-      </Text>
+      <View className="flex-row items-center gap-3">
+        {view.back ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            disabled={view.busy}
+            onPress={() => flow.back()}
+          >
+            <Gradient3D
+              radius={22}
+              colors={tile.colors}
+              shadows={tile.shadows}
+              style={{
+                width: 44,
+                height: 44,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <ArrowLeft size={20} color={theme.inputText} />
+            </Gradient3D>
+          </Pressable>
+        ) : null}
+        {view.community ? (
+          <UserAvatar
+            size={44}
+            radius={14}
+            url={view.community.avatarUrl}
+            seed={view.community.slug}
+          />
+        ) : null}
+        <View className="min-w-0 flex-1 gap-0.5">
+          {view.community ? (
+            <Text style={{ color: theme.dividerText }} numberOfLines={1}>
+              a/{view.community.slug}
+            </Text>
+          ) : null}
+          <View className="flex-row items-center gap-1">
+            {view.channelName ? (
+              <Hash size={18} color={theme.inputText} />
+            ) : null}
+            <Text
+              numberOfLines={2}
+              style={color}
+              accessibilityRole="header"
+              className="flex-1 text-base font-semibold"
+            >
+              {view.channelName ?? view.title}
+            </Text>
+          </View>
+        </View>
+      </View>
       {view.busy ? (
         <Text accessibilityLiveRegion="polite" style={color}>
           Working…
@@ -122,12 +208,29 @@ function Channels({ url, close }: { url: string; close: () => void }) {
       ) : null}
       {view.confirm ? (
         <SettingsCard>
-          <Text style={color}>
-            Everyone with channel access can see this link and your caption.
-          </Text>
-          <Text style={{ color: theme.dividerText }} numberOfLines={2}>
-            {url}
-          </Text>
+          <View className="flex-row items-center gap-3">
+            {thumbnail ? (
+              <Image
+                source={{ uri: thumbnail }}
+                style={{ height: 56, width: 56, borderRadius: 12 }}
+                contentFit="cover"
+              />
+            ) : (
+              <FileText size={22} color={theme.dividerText} />
+            )}
+            <Text style={color} numberOfLines={3} className="flex-1 text-sm">
+              {preview}
+            </Text>
+          </View>
+          <View className="flex-row items-center gap-2">
+            <Eye size={15} color={theme.dividerText} />
+            <Text
+              className="flex-1 text-xs"
+              style={{ color: theme.dividerText }}
+            >
+              Visible to everyone with channel access
+            </Text>
+          </View>
           <SettingsInput
             label="Optional caption"
             maxLength={500}
@@ -136,6 +239,9 @@ function Channels({ url, close }: { url: string; close: () => void }) {
             editable={!view.busy}
           />
           <SettingsButton
+            block
+            radius={15}
+            leadingIcon={Send}
             label="Send to channel"
             disabled={view.busy}
             onPress={() => {
@@ -165,6 +271,7 @@ function Channels({ url, close }: { url: string; close: () => void }) {
                 </Text>
                 <Text style={{ color: theme.dividerText }}>{row.subtitle}</Text>
               </View>
+              <ChevronRight size={18} color={theme.dividerText} />
             </View>
           </SettingsCard>
         </Pressable>
@@ -182,14 +289,6 @@ function Channels({ url, close }: { url: string; close: () => void }) {
           onPress={() => {
             void flow.load();
           }}
-        />
-      ) : null}
-      {view.back ? (
-        <SettingsButton
-          disabled={view.busy}
-          tone="gray"
-          label="Back"
-          onPress={() => flow.back()}
         />
       ) : null}
     </View>

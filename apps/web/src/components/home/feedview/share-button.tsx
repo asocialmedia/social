@@ -14,6 +14,7 @@ import authImage from "@assets/general/auth.png";
 import noSearchImage from "@assets/general/nosearch.png";
 import { DiscordLogoIcon } from "@radix-ui/react-icons";
 import {
+  MessagesSquare,
   Check,
   Copy,
   Download,
@@ -35,9 +36,9 @@ import {
   FaLinkedin,
   FaPinterest,
   FaReddit,
-  FaTwitter,
   FaWhatsapp,
 } from "react-icons/fa";
+import { FaXTwitter } from "react-icons/fa6";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { ShareDestinations } from "@/components/messages/share-destinations";
@@ -245,8 +246,8 @@ const ShareButton = ({
 
   const socialShareOptions = [
     {
-      color: "#1DA1F2",
-      icon: FaTwitter,
+      color: "currentColor",
+      icon: FaXTwitter,
       name: "Twitter",
       onClick: async () => {
         await trackShare("twitter");
@@ -572,28 +573,36 @@ const ShareButton = ({
               )}
             >
               <TabsTrigger
-                className="rounded-lg py-1.5 text-sm font-medium transition-all duration-200 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white data-[state=active]:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)]"
+                appearance="raised"
+                className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
                 value="social"
               >
+                <Share2 size={18} />
                 Social
               </TabsTrigger>
               <TabsTrigger
-                className="rounded-lg py-1.5 text-sm font-medium transition-all duration-200 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white data-[state=active]:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)]"
+                appearance="raised"
+                className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
                 value="link"
               >
+                <Link2 size={18} />
                 Link
               </TabsTrigger>
               <TabsTrigger
-                className="rounded-lg py-1.5 text-xs font-medium transition-all duration-200 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white data-[state=active]:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)]"
+                appearance="raised"
+                className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
                 value="qr"
               >
+                <QrCode size={18} />
                 QR Code
               </TabsTrigger>
               {messagesAvailable ? (
                 <TabsTrigger
-                  className="rounded-lg py-1.5 text-xs font-medium transition-all duration-200 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white data-[state=active]:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)]"
+                  appearance="raised"
+                  className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
                   value="messages"
                 >
+                  <MessagesSquare size={18} />
                   Messages
                 </TabsTrigger>
               ) : null}
@@ -606,7 +615,7 @@ const ShareButton = ({
                 transition={{ duration: 0.18, ease: "easeOut" }}
               >
                 {thumbnail ? (
-                  <div className="border-border/60 relative mb-4 h-32 overflow-hidden rounded-xl border shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)]">
+                  <div className="surface-3d relative mb-4 h-28 overflow-hidden rounded-2xl!">
                     <Image
                       alt="Post thumbnail"
                       className="object-cover"
@@ -625,7 +634,7 @@ const ShareButton = ({
                     );
                     return (
                       <button
-                        className="pill-3d-hover group border-border/60 flex flex-col items-center justify-center gap-1.5 rounded-xl border bg-[hsl(var(--background))] p-3.5 text-sm transition-all duration-200 active:translate-y-px"
+                        className="surface-3d group flex min-h-20 flex-col items-center justify-center gap-2 rounded-2xl! p-2 text-xs motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95 sm:text-sm"
                         key={option.name}
                         // eslint-disable-next-line react/jsx-handler-names -- handler is defined in the options array
                         onClick={option.onClick}
@@ -635,7 +644,9 @@ const ShareButton = ({
                           className="h-6 w-6"
                           style={{ color: option.color }}
                         />
-                        <span className="font-medium">{option.name}</span>
+                        <span className="font-medium">
+                          {option.name === "Twitter" ? "X" : option.name}
+                        </span>
                         {stats && (stats.shares > 0 || stats.clicks > 0) ? (
                           <div className="text-muted-foreground text-[11px]">
                             {stats.shares > 0 ? `${stats.shares} shares` : null}
@@ -698,6 +709,8 @@ const ShareButton = ({
                   transition={{ duration: 0.18, ease: "easeOut" }}
                 >
                   <ShareDestinations
+                    preview={description?.trim() || title || "Shared post"}
+                    thumbnail={thumbnail}
                     key={user?.id}
                     postId={postId}
                     url={postUrl}

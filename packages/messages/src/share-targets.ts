@@ -105,6 +105,8 @@ interface Destination {
   avatarUrl: string | null;
 }
 export interface ChannelShareView {
+  community?: Community;
+  channelName?: string;
   busy: boolean;
   title: string;
   rows: Destination[];
@@ -160,6 +162,8 @@ export class ChannelShare {
         : "Choose a channel";
     }
     return {
+      community: group,
+      channelName: this.room?.name,
       busy: this.busy,
       title,
       back: Boolean(group),
