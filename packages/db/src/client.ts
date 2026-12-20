@@ -71,6 +71,14 @@ export function getPublicUserQuery(orm: PrismaOrm, loggedInUserId: string) {
   return query.where(visibleAccount(loggedInUserId));
 }
 
+// Existing memberships must resolve even when a deleted account is hidden from discovery.
+export function getConversationMemberQuery(orm: PrismaOrm) {
+  return projectPublicUserQuery(orm.public.Users, "").include(
+    "messageIdentities",
+    (identity) => identity.select("publicKey")
+  );
+}
+
 function projectPublicUserQuery(
   users: HasRow<CollectionRowOf<PrismaOrm["public"]["Users"]>> &
     HasTypeState<CollectionTypeStateOf<PrismaOrm["public"]["Users"]>> &

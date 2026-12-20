@@ -1,6 +1,7 @@
 import {
   and,
   fromPrismaDateTime,
+  getConversationMemberQuery,
   getUserDataQuery,
   mapUserData,
   prisma,
@@ -58,12 +59,7 @@ function loadConversationRow(conversationId: string) {
           "wallpaperKey",
           "wallpaperMediaId"
         )
-        .include("user", (_user) =>
-          getUserDataQuery(prisma.orm, "").include(
-            "messageIdentities",
-            (identity) => identity.select("publicKey")
-          )
-        )
+        .include("user", () => getConversationMemberQuery(prisma.orm))
     )
     .include("messageConversationKeys")
     .where({ id: conversationId })
