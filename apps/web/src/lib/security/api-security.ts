@@ -44,6 +44,10 @@ const PROFILE_IMAGE_PATTERN =
   /^\/api\/(?:(?:users|communities)\/(?:avatar|banner)\/[^/]+\/image|link-preview\/image)\/?$/;
 
 const TIER_RULES: TierRule[] = [
+  {
+    pattern: /^\/api\/media\/download\//,
+    tier: { bucket: "media-download", limitPerMinute: 60 },
+  },
   { pattern: /^\/api\/media\//, tier: MEDIA_TIER },
   // Profile images are fetched in the same bursts as feed media: a single
   // profile or feed view pulls an avatar per visible author. They were falling

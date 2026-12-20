@@ -1,7 +1,6 @@
 // oxlint-disable eslint/no-nested-ternary, unicorn/no-nested-ternary
 "use client";
 
-import { clientLog } from "@asm/config/debug";
 import { Button } from "@asm/ui/shadui/button";
 import { Dialog, DialogContent, DialogTitle } from "@asm/ui/shadui/dialog";
 import { Drawer, DrawerContent, DrawerTitle } from "@asm/ui/shadui/drawer";
@@ -37,6 +36,7 @@ import Spinner3D from "@/components/layouts/feedback/spinner-3d";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import { AiGeneratedBadge } from "@/components/media/ai-generated-badge";
+import { downloadAttachment } from "@/components/media/download-attachment";
 import {
   MobileMediaActions,
   MOBILE_MEDIA_ICON,
@@ -165,14 +165,6 @@ function getShareThumbnail(
     return `/posts/${post.id}/opengraph-image`;
   }
   return undefined;
-}
-
-// React Compiler cannot lower `throw` statements inside component try blocks,
-// so response status checks live in this module-scoped helper.
-function ensureResponseOk(response: Response, message: string): void {
-  if (!response.ok) {
-    throw new Error(message);
-  }
 }
 
 const MediaViewer = ({
@@ -469,54 +461,20 @@ const MediaViewer = ({
   }, [currentMedia]);
 
   const handleDownload = async () => {
+    if (!currentMedia || isDownloading) {
+      return;
+    }
     setIsDownloading(true);
     try {
-      if (currentMedia) {
-        if (post?.external) {
-          window.open(post.external.url, "_blank", "noopener,noreferrer");
-          setIsDownloading(false);
-          return;
-        }
-        const response = await fetch(`/api/media/download/${currentMedia.id}`);
-
-        if (response.status === 429) {
-          toast({
-            description: "Slow down a bit, then try again",
-            title: "Too Many Downloads",
-            variant: "destructive",
-          });
-        } else {
-          ensureResponseOk(response, "Failed to download file");
-
-          const blob = await response.blob();
-          const downloadUrl = window.URL.createObjectURL(blob);
-
-          const a = document.createElement("a");
-          a.href = downloadUrl;
-          a.download = formatFileName(currentMedia.key);
-          document.body.append(a);
-          a.click();
-
-          window.URL.revokeObjectURL(downloadUrl);
-          a.remove();
-        }
-      } else {
-        toast({
-          description: "No file to download yet",
-          title: "Download Failed",
-          variant: "destructive",
-        });
-      }
+      await downloadAttachment(currentMedia.id, post?.external);
     } catch (error) {
-      clientLog.error("Download failed:", error);
       toast({
-        description: "Couldn't download that file, try again?",
-        title: "Download Failed",
+        title: "Download failed",
+        description:
+          error instanceof Error ? error.message : "Try again later.",
         variant: "destructive",
       });
     }
-    // The catch above never rethrows and the try body has no early returns,
-    // so resetting here matches the previous `finally` semantics.
     setIsDownloading(false);
   };
 
@@ -953,6 +911,26 @@ const MediaViewer = ({
             <X className="h-5 w-5" />
           </button>
 
+          {sessionUser &&
+          currentMedia &&
+          !post?.moderated &&
+          !(post?.explicitContent && !explicitRevealed) &&
+          currentMedia.type !== "AUDIO" ? (
+            <button
+              type="button"
+              aria-label="Download media"
+              title="Download media"
+              disabled={isDownloading}
+              onClick={handleDownload}
+              className={cn(
+                "absolute top-3 right-16 z-50 flex size-10 items-center justify-center rounded-full transition-opacity disabled:opacity-50 lg:right-3",
+                MOBILE_CHIP_3D,
+                !uiVisible && "pointer-events-none invisible opacity-0"
+              )}
+            >
+              <Download className="size-5" />
+            </button>
+          ) : null}
           {/* Compact mobile top bar: close (above) + post options (right). */}
           {post ? (
             <div
@@ -974,7 +952,8 @@ const MediaViewer = ({
               <button
                 aria-label="Previous media"
                 className={cn(
-                  "absolute top-1/2 left-3 z-50 -translate-y-1/2 rounded-full bg-black/40 p-2.5 text-white backdrop-blur-md transition-all duration-300 hover:bg-black/60 hover:brightness-110",
+                  "absolute top-1/2 left-3 z-50 -translate-y-1/2 rounded-full p-2.5 text-white transition-[scale,filter] duration-150 hover:brightness-110 active:scale-95 motion-reduce:transition-none",
+                  MOBILE_CHIP_3D,
                   !uiVisible && "pointer-events-none invisible opacity-0"
                 )}
                 onClick={handlePrevious}
@@ -985,7 +964,8 @@ const MediaViewer = ({
               <button
                 aria-label="Next media"
                 className={cn(
-                  "absolute top-1/2 right-3 z-50 -translate-y-1/2 rounded-full bg-black/40 p-2.5 text-white backdrop-blur-md transition-all duration-300 hover:bg-black/60 hover:brightness-110",
+                  "absolute top-1/2 right-3 z-50 -translate-y-1/2 rounded-full p-2.5 text-white transition-[scale,filter] duration-150 hover:brightness-110 active:scale-95 motion-reduce:transition-none",
+                  MOBILE_CHIP_3D,
                   !uiVisible && "pointer-events-none invisible opacity-0"
                 )}
                 onClick={handleNext}

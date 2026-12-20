@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MdPlayArrow } from "react-icons/md";
 import { useMediaQuery } from "usehooks-ts";
 
+import { openPostRoute } from "@/components/home/feedview/post-navigation";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import { MediaHoldDrawer } from "@/components/media/media-hold-drawer";
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
@@ -597,11 +598,12 @@ const MediaGalleryContent: React.FC<MediaGalleryContentProps> = ({
         if (item.post?.isGust) {
           const href = postHrefFor(item);
           if (href) {
-            router.push(href);
+            openPostRoute((path) => router.push(path), href);
           }
           return;
         }
-        router.push(
+        openPostRoute(
+          (path) => router.push(path),
           `${getPostMediaPath(
             { community: item.post?.community ?? null, id: item.postId },
             0

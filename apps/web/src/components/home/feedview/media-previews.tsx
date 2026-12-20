@@ -45,14 +45,13 @@ import {
 import { withViewTransition } from "@/lib/view-transition";
 
 import { AudioPreview } from "./audio-preview";
+import { openPostRoute } from "./post-navigation";
 
 const MediaViewer = dynamic(() => import("./media-viewer"), { ssr: false });
 
 interface MediaPreviewsProps {
   attachments?: Media[];
   autoPlayVideos?: boolean;
-  // When false (e.g. in feeds), clicking media navigates to the post detail page first.
-  // When true (on the post detail page), clicking media navigates to the media viewer route.
   detail?: boolean;
   forceMobile?: boolean;
   initialMediaIndex?: number;
@@ -63,11 +62,8 @@ interface MediaPreviewsProps {
 export function getMediaClickPath(
   post: Parameters<typeof getPostPath>[0],
   index: number,
-  detail = false
+  _detail = false
 ): string {
-  if (!detail) {
-    return getPostPath(post);
-  }
   return getPostMediaPath(post, index);
 }
 
@@ -1066,8 +1062,9 @@ export const MediaPreviews = ({
   const openAtIndex = useCallback(
     (index: number) => {
       if (post) {
-        withViewTransition(() =>
-          router.push(getMediaClickPath(post, index, detail))
+        openPostRoute(
+          (path) => router.push(path),
+          getMediaClickPath(post, index, detail)
         );
         return;
       }

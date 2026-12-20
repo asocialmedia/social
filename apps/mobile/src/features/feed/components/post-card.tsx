@@ -19,6 +19,7 @@ import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
+import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { postDetailCache, postDetailKey } from "@/features/post/lib/post-cache";
 import { usePrefetchProfile } from "@/features/profile";
@@ -36,6 +37,7 @@ import {
 } from "../../home/components/bio-content";
 import { resolveAvatarWithFallback } from "../../home/components/profile-utils";
 import { UserBadge } from "../../home/components/user-badge";
+import { rememberExternalPost } from "../lib/external-cache";
 import { feedAvatar } from "../lib/feed-avatar";
 import { getPostRailColor } from "../lib/feed-rail";
 import type { FeedPost } from "../lib/feed-types";
@@ -172,27 +174,52 @@ export const PostCard = memo(
 
     // Card-wide navigation, mirroring web's handleCardClick (interactive
     // targets opt out by living outside the Pressable below).
-    const openDetail = () => {
-      // The release of a media hold must never navigate the card behind its drawer.
+    const navigateOnce = usePostNavigation();
+    const openMedia = (index: number) => {
       if (useMediaPreviewStore.getState().request) {
         return;
       }
-      if (post.external) {
+      navigateOnce(() => {
+        if (post.external) {
+          rememberExternalPost(post.external, viewerId ?? "guest");
+          router.push({
+            pathname: "/external-media",
+            params: { uri: post.external.id, index: String(index) },
+          });
+          return;
+        }
+        postDetailCache.seed(postDetailKey(post.id, viewerId, apiBase), post);
         router.push({
-          params: { uri: post.external.id },
-          pathname: "/external-post",
+          pathname: "/posts/[postId]/media/[index]",
+          params: { postId: post.id, index: String(index) },
         });
-        return;
-      }
-      if (onOpenDetail) {
-        onOpenDetail(post);
-        return;
-      }
-      // Full id: the backend only resolves an 8-char prefix when it matches
-      // exactly one post, so truncating turns colliding prefixes into 404s.
-      void warmDetail();
-      router.push({ params: { postId: post.id }, pathname: "/posts/[postId]" });
+      });
     };
+    const openDetail = () =>
+      navigateOnce(() => {
+        // The release of a media hold must never navigate the card behind its drawer.
+        if (useMediaPreviewStore.getState().request) {
+          return;
+        }
+        if (post.external) {
+          router.push({
+            params: { uri: post.external.id },
+            pathname: "/external-post",
+          });
+          return;
+        }
+        if (onOpenDetail) {
+          onOpenDetail(post);
+          return;
+        }
+        // Full id: the backend only resolves an 8-char prefix when it matches
+        // exactly one post, so truncating turns colliding prefixes into 404s.
+        void warmDetail();
+        router.push({
+          params: { postId: post.id },
+          pathname: "/posts/[postId]",
+        });
+      });
     const warmDetail = async () => {
       const key = postDetailKey(post.id, viewerId, apiBase);
       postDetailCache.seed(key, post);
@@ -566,7 +593,7 @@ export const PostCard = memo(
                                 active={active}
                                 apiBase={apiBase}
                                 attachments={attachments}
-                                onPressMedia={openDetail}
+                                onPressMedia={openMedia}
                                 postId={post.id}
                               />
                             ) : null}
@@ -584,7 +611,7 @@ export const PostCard = memo(
                               active={active}
                               apiBase={apiBase}
                               attachments={attachments}
-                              onPressMedia={openDetail}
+                              onPressMedia={openMedia}
                               postId={post.id}
                             />
                           ) : null}

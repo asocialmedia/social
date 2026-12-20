@@ -14,6 +14,7 @@ import {
   externalPostView,
   getExternalPostView,
 } from "./external-post-view";
+import { mediaDownloadDescriptor } from "./media-download";
 import {
   mediaGridImageUrl,
   mediaImageUrl,
@@ -252,4 +253,35 @@ test("a saved gallery opens for its viewer until removal or logout", () => {
   rememberExternalPost(source, "me");
   resetViewerCaches();
   expect(cachedExternalMedia(post.id, "me")).toBeUndefined();
+});
+
+test("gallery downloads send only a post identity and attachment index to ASM", () => {
+  const source = {
+    ...post,
+    media: [
+      {
+        type: "image" as const,
+        url: "https://cdn.bsky.app/photo.jpg",
+        alt: "Photo",
+      },
+      {
+        type: "video" as const,
+        url: "https://video.bsky.app/watch/playlist.m3u8",
+        alt: "Video",
+      },
+    ],
+  };
+  const item = externalPostView(source).attachments?.[1];
+  if (!item) {throw new Error("Missing media");}
+  const result = mediaDownloadDescriptor(
+    "https://asocialmedia.cc",
+    item,
+    source
+  );
+  expect(result.mimeType).toBe("video/mp4");
+  const url = new URL(result.url);
+  expect(url.origin).toBe("https://asocialmedia.cc");
+  expect(url.searchParams.get("uri")).toBe(post.id);
+  expect(url.searchParams.get("index")).toBe("1");
+  expect(result.url).not.toContain("video.bsky.app");
 });

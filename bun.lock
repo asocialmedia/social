@@ -115,7 +115,7 @@
     },
     "apps/mobile": {
       "name": "@asocialmedia/mobile",
-      "version": "0.4.54",
+      "version": "0.4.55",
       "dependencies": {
         "@asm/auth": "workspace:*",
         "@asm/db": "workspace:*",
@@ -233,7 +233,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.11.8",
+      "version": "1.11.9",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -513,7 +513,7 @@
     },
     "packages/ui": {
       "name": "@asm/ui",
-      "version": "1.0.88",
+      "version": "1.0.89",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@radix-ui/react-accordion": "^1.3.4",

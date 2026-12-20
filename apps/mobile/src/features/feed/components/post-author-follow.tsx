@@ -75,7 +75,7 @@ export function PostAuthorFollow({
       accessibilityState={{ busy: state.pending, disabled: state.pending }}
       disabled={state.pending}
       onPress={toggle}
-      className="h-9 flex-row items-center gap-3 rounded-lg px-2"
+      className="h-11 flex-row items-center gap-3 rounded-lg px-2"
     >
       <Icon size={16} color={theme.inputText} />
       <Text

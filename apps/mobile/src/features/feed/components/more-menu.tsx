@@ -44,7 +44,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Gradient3D } from "@/components/surface/gradient-3d";
+import { btnGray } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
 import { blueskyConnectionSchema } from "@/features/network/lib/bluesky-connection";
 import { networkRequest } from "@/features/network/lib/network-api";
@@ -147,20 +147,6 @@ const PANEL_DARK = {
   shadows: APPLE_PANEL_SHADOWS_DARK,
 } as const;
 
-// `.pill-3d-hover:hover`, light + dark.
-const ITEM_PRESSED_LIGHT = {
-  color: "#1c1f26",
-  gradient: ["#e4e7ec", "#c6ccd5"],
-  shadows:
-    "inset 0 0 0 1px rgba(255, 255, 255, 0.7), inset 0 1.5px 2px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05), 0 2px 4px rgba(0, 0, 0, 0.06)",
-} as const;
-const ITEM_PRESSED_DARK = {
-  color: "#ffffff",
-  gradient: ["#8f96a3", "#5c6370"],
-  shadows:
-    "inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(45, 50, 60, 0.95), 0 1px 1px rgba(255, 255, 255, 0.4), 0 3px 5px rgba(0, 0, 0, 0.12)",
-} as const;
-
 // --popover-foreground, light + dark.
 const ITEM_TEXT_LIGHT = "#202020";
 const ITEM_TEXT_DARK = "#eeeeee";
@@ -169,9 +155,9 @@ const ITEM_TEXT_DARK = "#eeeeee";
 // around a 20px text-sm line. Height is computed up front so the side flip
 // needs no measuring pass.
 const SIDE_OFFSET = 4;
-const PANEL_PADDING = 6;
+const PANEL_PADDING = 9;
 const PANEL_BORDER = 1;
-const ITEM_HEIGHT = 36;
+const ITEM_HEIGHT = 44;
 const EDGE_MARGIN = 8;
 // tw-animate-css defaults: 150ms, `ease`.
 const ANIM_MS = 150;
@@ -191,7 +177,7 @@ function MenuItem<Action>({
       <PostAuthorFollow post={entry.followPost} menu onSelected={onSelect} />
     );
   }
-  const pressedTone = isDark ? ITEM_PRESSED_DARK : ITEM_PRESSED_LIGHT;
+
   let restingText: string = isDark ? ITEM_TEXT_DARK : ITEM_TEXT_LIGHT;
   if (entry.destructive) {
     restingText = isDark ? "#ff6b6b" : "#dc2626";
@@ -204,25 +190,9 @@ function MenuItem<Action>({
       onPress={onSelect}
     >
       {({ pressed }) => (
-        <View style={styles.item}>
-          {/* Mounted fresh on press (a shadow added to an existing view
-              draws square on Android), with the recipe's inset lip kept
-              above the gradient. */}
-          {pressed ? (
-            <Gradient3D
-              colors={pressedTone.gradient}
-              radius={6}
-              shadows={pressedTone.shadows}
-              style={styles.itemFill}
-            />
-          ) : null}
-          <Icon color={pressed ? pressedTone.color : restingText} size={16} />
-          <Text
-            style={[
-              styles.itemLabel,
-              { color: pressed ? pressedTone.color : restingText },
-            ]}
-          >
+        <View style={[styles.item, pressed && { opacity: 0.72 }]}>
+          <Icon color={restingText} size={16} />
+          <Text style={[styles.itemLabel, { color: restingText }]}>
             {entry.label}
           </Text>
         </View>
@@ -318,9 +288,13 @@ export function MoreMenu<Action extends { type: string } = MoreAction>({
     return null;
   }
 
+  const row = btnGray(isDark).resting;
   const panel = isDark ? PANEL_DARK : PANEL_LIGHT;
   const panelHeight =
-    entries.length * ITEM_HEIGHT + PANEL_PADDING * 2 + PANEL_BORDER * 2;
+    entries.length * ITEM_HEIGHT +
+    Math.max(0, entries.length - 1) * 6 +
+    PANEL_PADDING * 2 +
+    PANEL_BORDER * 2;
   const below = anchor.y + anchor.height + SIDE_OFFSET;
   const roomBelow = window.height - insets.bottom - EDGE_MARGIN - below;
   const side = roomBelow >= panelHeight ? "bottom" : "top";
@@ -396,21 +370,31 @@ export function MoreMenu<Action extends { type: string } = MoreAction>({
         ]}
       >
         {entries.map((entry) => (
-          <MenuItem
-            entry={entry}
-            isDark={isDark}
+          <View
             key={entry.action.type}
-            onSelect={() => {
-              // Web runs the item's handler on click while the menu animates
-              // out; here the action lands once the exit finishes so the
-              // list update never re-renders under a half-closed panel.
-              dismiss(() => {
-                if (!entry.followPost) {
-                  onAction(entry.action);
-                }
-              });
+            style={{
+              height: ITEM_HEIGHT,
+              justifyContent: "center",
+              borderRadius: 11,
+              backgroundColor: row.colors[0],
+              boxShadow: row.shadows,
             }}
-          />
+          >
+            <MenuItem
+              entry={entry}
+              isDark={isDark}
+              onSelect={() => {
+                // Web runs the item's handler on click while the menu animates
+                // out; here the action lands once the exit finishes so the
+                // list update never re-renders under a half-closed panel.
+                dismiss(() => {
+                  if (!entry.followPost) {
+                    onAction(entry.action);
+                  }
+                });
+              }}
+            />
+          </View>
         ))}
       </Animated.View>
     </Modal>
@@ -426,14 +410,6 @@ const styles = StyleSheet.create({
     height: ITEM_HEIGHT,
     paddingHorizontal: 8,
   },
-  itemFill: {
-    borderRadius: 6,
-    bottom: 0,
-    left: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
-  },
   itemLabel: {
     fontFamily: "SofiaProMed",
     fontSize: 14,
@@ -441,7 +417,8 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   panel: {
-    borderRadius: 12,
+    borderRadius: 18,
+    gap: 6,
     borderWidth: PANEL_BORDER,
     minWidth: 128,
     padding: PANEL_PADDING,

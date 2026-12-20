@@ -1,7 +1,34 @@
-import type { FeedMedia } from "./feed-types";
+import type { FeedMedia, FeedPost } from "./feed-types";
 
 // Save and share the original, preserving GIF animation and original video quality.
-export function mediaDownloadDescriptor(apiBase: string, media: FeedMedia) {
+export function mediaDownloadDescriptor(
+  apiBase: string,
+  media: FeedMedia,
+  external?: FeedPost["external"]
+) {
+  const base = apiBase.replace(/\/$/, "");
+  if (external) {
+    const index = external.media.findIndex((item) => item.url === media.id);
+    if (index === -1) {
+      throw new Error("Missing attachment");
+    }
+    const video = media.type === "VIDEO";
+    return {
+      fileName: video ? "bluesky.mp4" : "bluesky.jpg",
+      mimeType: video ? "video/mp4" : "image/jpeg",
+      url: `${base}/api/media/download/bluesky?${new URLSearchParams({
+        uri: external.id,
+        index: String(index),
+      })}`,
+    };
+  }
+  if (
+    media.id.startsWith("https://") ||
+    media.id === "." ||
+    media.id === ".."
+  ) {
+    throw new Error("Missing source post");
+  }
   const extensions: Record<string, string> = {
     "image/avif": "avif",
     "image/gif": "gif",
@@ -20,9 +47,7 @@ export function mediaDownloadDescriptor(apiBase: string, media: FeedMedia) {
     fileName: `asocialmedia-${media.id.replaceAll(/[^a-zA-Z0-9_-]/g, "")}.${extension}`,
     mimeType:
       media.mimeType ?? (media.type === "VIDEO" ? "video/mp4" : "image/jpeg"),
-    url: media.id.startsWith("https://")
-      ? media.id
-      : `${apiBase.replace(/\/+$/, "")}/api/media/${encodeURIComponent(media.id)}`,
+    url: `${base}/api/media/download/${encodeURIComponent(media.id)}`,
   };
 }
 

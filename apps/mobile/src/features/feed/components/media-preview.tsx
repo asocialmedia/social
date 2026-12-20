@@ -1,8 +1,6 @@
 import { externalReplyTarget } from "@asm/protocols/discovery";
 import { BottomSheet, Host } from "@expo/ui";
-import { Directory, File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
-import * as MediaLibrary from "expo-media-library";
 import { useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -23,7 +21,6 @@ import type { ViewInstance } from "react-native";
 import {
   AppState,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -56,7 +53,6 @@ import {
   VOTE_UP_SHADOWS_DARK,
   panel3d,
 } from "@/components/surface/recipes";
-import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
   replyTargetFromPost,
@@ -64,7 +60,6 @@ import {
 } from "@/features/composer/state/composer-store";
 import { haptic } from "@/lib/interaction/haptics";
 import { getApiBaseUrl } from "@/lib/network/api-env";
-import { withAuthHeaders } from "@/lib/network/auth-headers";
 import { useAppTheme } from "@/theme";
 
 import { getUserVote, isBookmarkedByUser } from "../lib/feed-types";
@@ -72,11 +67,7 @@ import {
   mediaDimensionsCache,
   mediaDimensionsKey,
 } from "../lib/media-dimensions";
-import {
-  DownloadRateLimitedError,
-  isRateLimitedDownload,
-  mediaDownloadDescriptor,
-} from "../lib/media-download";
+import { DownloadRateLimitedError } from "../lib/media-download";
 import { mediaPreviewLayout } from "../lib/media-preview-layout";
 import {
   isVideoMedia,
@@ -84,6 +75,7 @@ import {
   mediaPosterUrl,
   mediaVideoUrl,
 } from "../lib/media-url";
+import { downloadMedia, saveMedia } from "../lib/save-media";
 import { useMediaPreviewStore } from "../state/media-preview-store";
 import type { MediaPreviewRequest } from "../state/media-preview-store";
 import { useExternalFeedback } from "../state/use-external-feedback";
@@ -428,44 +420,6 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
       close(() => router.push("/login"));
     }
   };
-  const download = async () => {
-    if (post.external && media.type === "VIDEO") {
-      throw new Error("Open the source post to save this video");
-    }
-    const descriptor = mediaDownloadDescriptor(getApiBaseUrl(), media);
-    const directory = new Directory(Paths.cache, "media-actions");
-    directory.create({ idempotent: true, intermediates: true });
-    const file = new File(directory, descriptor.fileName);
-    // Retain shared files while another app reads them; prune on the next action.
-    for (const older of directory.list()) {
-      if (
-        older instanceof File &&
-        older.uri !== file.uri &&
-        Date.now() - (older.modificationTime ?? 0) > 24 * 60 * 60 * 1000
-      ) {
-        older.delete();
-      }
-    }
-    if (!file.exists || file.size === 0) {
-      try {
-        await File.downloadFileAsync(descriptor.url, file, {
-          headers: withAuthHeaders({}, await authClient.getCookie()),
-          idempotent: true,
-        });
-      } catch (error) {
-        if (file.exists) {
-          file.delete();
-        }
-        // The server rate-limits media downloads; surface web's 429 copy
-        // instead of the generic failure toast.
-        if (isRateLimitedDownload(error)) {
-          throw new DownloadRateLimitedError();
-        }
-        throw error;
-      }
-    }
-    return { descriptor, file };
-  };
   const run = async (action: () => Promise<unknown>, feedback = true) => {
     if (busyRef.current) {
       return;
@@ -502,17 +456,7 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
     }
   };
   const save = async () => {
-    // Android 10+ allows inserting our own downloads without reading the library.
-    if (Platform.OS !== "android" || Number(Platform.Version) < 29) {
-      const permission = await MediaLibrary.requestPermissionsAsync(true);
-      if (!permission.granted) {
-        throw new Error(
-          "Allow saving photos in system settings and try again."
-        );
-      }
-    }
-    const { file } = await download();
-    await MediaLibrary.Asset.create(file.uri);
+    await saveMedia(post, media);
     haptic("success");
     toast({ title: "Saved to your gallery" });
   };
@@ -524,7 +468,7 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
       });
       return;
     }
-    const { descriptor, file } = await download();
+    const { descriptor, file } = await downloadMedia(post, media);
     await Sharing.shareAsync(file.uri, {
       dialogTitle: "Share media",
       mimeType: descriptor.mimeType,
@@ -533,14 +477,18 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
   const actions = [
     {
       action: () => {
-        void run(save);
+        requireUser(() => {
+          void run(save);
+        });
       },
       icon: Download,
       label: "Save media",
     },
     {
       action: () => {
-        void run(share);
+        requireUser(() => {
+          void run(share);
+        });
       },
       icon: Share2,
       label: "Share media",

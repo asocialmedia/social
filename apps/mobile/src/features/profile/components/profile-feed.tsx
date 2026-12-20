@@ -60,6 +60,7 @@ import {
   ShareSheet,
   getSharePostUrl,
 } from "@/features/feed/components/share-sheet";
+import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
 import { usePostOverflow } from "@/features/feed/components/use-post-overflow";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { formatRelativeDate } from "@/features/feed/lib/feed-types";
@@ -976,6 +977,7 @@ export function ProfileFeed({
     [router]
   );
 
+  const navigateOnce = usePostNavigation();
   const openMedia = useCallback(
     (item: ProfileMedia) => {
       if (!item.post) {
@@ -997,12 +999,15 @@ export function ProfileFeed({
         });
         return;
       }
-      router.push({
-        params: { index: "0", mediaId: item.id, postId: item.post.id },
-        pathname: "/posts/[postId]/media/[index]",
-      });
+      const postId = item.post.id;
+      navigateOnce(() =>
+        router.push({
+          params: { index: "0", mediaId: item.id, postId },
+          pathname: "/posts/[postId]/media/[index]",
+        })
+      );
     },
-    [router]
+    [router, navigateOnce]
   );
 
   const onMore = useCallback((post: FeedPost, anchor: MenuAnchor) => {

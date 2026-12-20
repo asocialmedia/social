@@ -11,7 +11,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@asm/ui/shadui/dropdown-menu";
-import { EyeOff, MoreHorizontal, UserRoundMinus } from "lucide-react";
+import {
+  Ban,
+  Flag,
+  EyeOff,
+  MoreHorizontal,
+  UserRoundMinus,
+} from "lucide-react";
 import { useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
@@ -182,14 +188,19 @@ export function ExternalPostMenu({
             <MoreHorizontal className={iconClassName ?? "size-4 sm:size-4.5"} />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="rounded-2xl! p-2">
+        <DropdownMenuContent
+          align="end"
+          className="post-menu-3d flex flex-col gap-1.5 rounded-2xl! p-2.5 [&_[role=menuitem]]:min-h-10 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:rounded-xl [&_[role=menuitem]]:px-3 [&_[role=menuitem][data-highlighted]]:brightness-95"
+        >
           <PostAuthorFollow post={externalPostView(post)} menu />
           {user ? (
             <>
               <DropdownMenuItem onSelect={() => setReporting("block")}>
+                <Ban className="text-destructive size-4" />
                 Block author on Asocialmedia
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setReporting("report")}>
+                <Flag className="size-4" />
                 Report to Asocialmedia
               </DropdownMenuItem>
             </>

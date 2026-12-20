@@ -217,7 +217,10 @@ function NativePostMoreButton({
         {/* `apple-panel` (deprecated, unlayered) used to sit here and fought
             the primitive's `panel-3d` surface; dropping it lets the shared
             3D recipe - and its now-rounded corners - apply. */}
-        <DropdownMenuContent align="end" className="rounded-2xl! p-2">
+        <DropdownMenuContent
+          align="end"
+          className="post-menu-3d flex flex-col gap-1.5 rounded-2xl! p-2.5 [&_[role=menuitem]]:min-h-10 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:rounded-xl [&_[role=menuitem]]:px-3 [&_[role=menuitem][data-highlighted]]:brightness-95"
+        >
           <PostAuthorFollow post={post} menu />
           {extraItems}
           {user && !isOwner ? (

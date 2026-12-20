@@ -67,13 +67,13 @@ import { getPostPath } from "@/lib/seo/seo";
 import { profilePath } from "@/lib/users/profile-path";
 import { cn, formatNumber, formatRelativeDate } from "@/lib/utils";
 import { getMediaProxyUrl } from "@/lib/utils/image-url";
-import { withViewTransition } from "@/lib/view-transition";
 import { useComposerStore } from "@/store/composer-store";
 
 import { FeedPostSurface } from "./feed-post-surface";
 import { HNStoryCard } from "./hn-story-card";
 // eslint-disable-next-line import/no-cycle -- post-card renders media-previews, whose viewer surfaces related posts via post-card
 import { MediaPreviews } from "./media-previews";
+import { openPostRoute } from "./post-navigation";
 import ShareButton from "./share-button";
 import { useContentOverflow } from "./use-content-overflow";
 
@@ -1034,7 +1034,7 @@ const PostCard: React.FC<PostCardProps> = ({
       if (isPopupOpen()) {
         return;
       }
-      withViewTransition(() => router.push(getPostPath(post)));
+      openPostRoute((path) => router.push(path), getPostPath(post));
     },
     [detail, post, router]
   );
@@ -1053,7 +1053,7 @@ const PostCard: React.FC<PostCardProps> = ({
       }
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        withViewTransition(() => router.push(getPostPath(post)));
+        openPostRoute((path) => router.push(path), getPostPath(post));
       }
     },
     [detail, post, router]
