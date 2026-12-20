@@ -102,7 +102,7 @@ export function promotionDestination(text: string, url?: string | null) {
 // Exempt the speaker's own discussion even when a quote, preview, or photo
 // reproduces someone else's advertisement verbatim.
 const commentary =
-  /\b(?:buy now[ ,]+pay later|sponsored by (?:the )?(?:government|city|university|school|department|ministry)|ad campaign|advertising (?:industry|history|research)|(?:we|i) (?:saw|found|noticed|read|heard|hate|dislike|miss|wish|wonder)|(?:consumer|product|book|film) review|(?:news|report|analysis|opinion|update):|not (?:an? )?(?:ad|sponsored|affiliated)|no affiliation|unpaid (?:review|opinion)|my (?:honest )?review|i (?:bought|paid|tried|tested|ordered|recommend|love|used|picked up)|honest opinion|out of (?:my|our) own pocket|sponsored by nobody|scam|phishing|fraud|beware|warning|don't buy|do not buy|don't click|avoid this|why (?:do|does|is|are)|should i|can anyone|does anyone|how do i|news report|according to|reported that|investigation|consumer alert|satire|parody|fundraiser|crowdfunding|mutual aid|donat(?:e|ion|ions)|charity|nonprofit|volunteer|missing person|not for sale|no es (?:un anuncio|publicidad)|sin patrocinio|aucun partenariat|keine werbung|não é publicidade)\b|不是广告|広告ではありません|विज्ञापन नहीं/iu;
+  /\b(?:buy now[ ,]+pay later|sponsored by (?:the )?(?:government|city|university|school|department|ministry)|ad campaign|advertising (?:industry|history|research)|(?:we|i) (?:saw|found|noticed|read|heard|hate|dislike|miss|wish|wonder)|(?:consumer|product|book|film) review|(?:news|report|analysis|opinion|update):|not (?:an? )?(?:ad|sponsored|affiliated)|no affiliation|unpaid (?:review|opinion)|my (?:honest )?review|i (?:bought|paid|tried|tested|ordered|recommend|love|used|picked up)|honest opinion|out of (?:my|our) own pocket|sponsored by nobody|scam|phishing|fraud|beware|warning|don't buy|do not buy|don't click|avoid this|why (?:do|does|is|are)|should i|can anyone|does anyone|how do i|news report|according to (?:a |an |the )?(?:report|study|survey|article|investigation|sources?|officials?|police|data|research|news|filing|document|witness|regulator|court|journal|paper|ministry|agency|cdc|who|fda|analysis)\b|reported that|investigation|consumer alert|satire|parody|fundraiser|crowdfunding|mutual aid|donat(?:e|ion|ions)|charity|nonprofit|volunteer|missing person|not for sale|no es (?:un anuncio|publicidad)|sin patrocinio|aucun partenariat|keine werbung|não é publicidade)\b|不是广告|広告ではありません|विज्ञापन नहीं/iu;
 export function isPromotionCommentary(text: string, businessContact = false) {
   const body = text
     .slice(0, 4096)
@@ -113,9 +113,10 @@ export function isPromotionCommentary(text: string, businessContact = false) {
   return (
     commentary.test(body) ||
     (!businessContact &&
-      /\b(?:where|when|how|can|could|would) (?:i|we|you|they)\b(?! can\b)/i.test(
-        body
-      )) ||
+      (/\b(?:can|could|would) (?:i|we|you|they)\b(?! can\b)/i.test(body) ||
+        /\b(?:where|when|how) (?:can|could|would|do|does|did|should) (?:i|we|you|they)\b/i.test(
+          body
+        ))) ||
     /[?？¿]\s*$/u.test(body) ||
     /["“«‘](?:shop now|buy now|order now|use (?:my )?code|#ad|sponsored by|promo code)/iu.test(
       body

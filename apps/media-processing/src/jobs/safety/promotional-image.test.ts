@@ -29,6 +29,14 @@ test.skipIf(!Bun.which("tesseract"))(
       );
       expect(await hasPromotionalImage([ordinary])).toBe(false);
       expect(await hasPromotionalImage([ordinary, ad])).toBe(true);
+      const outcomes: string[] = [];
+      expect(
+        await hasPromotionalImage(
+          [path.join(dir, "missing.jpg"), ad],
+          (outcome) => outcomes.push(outcome)
+        )
+      ).toBe(true);
+      expect(outcomes).toEqual(["error", "scan"]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

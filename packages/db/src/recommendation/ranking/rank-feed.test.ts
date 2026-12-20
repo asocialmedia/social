@@ -33,6 +33,18 @@ function maxRun(posts: FeedPost[]): number {
   return longest;
 }
 
+function candidateWithMedia(
+  id: string,
+  score: number,
+  authorId: string,
+  mediaKeys: string[]
+) {
+  return {
+    post: { authorId, id, mediaKeys },
+    score,
+  };
+}
+
 describe("rankFeed", () => {
   test("orders purely by score when authors are all distinct", () => {
     const ranked = rankFeed(
@@ -144,5 +156,21 @@ describe("rankFeed", () => {
 
   test("handles an empty candidate list", () => {
     expect(rankFeed([], CONFIG)).toEqual([]);
+  });
+
+  test("prefers unique media over duplicates even in the completeness fallback", () => {
+    const ranked = rankFeed(
+      [
+        candidateWithMedia("first", 100, "author-a", ["media-1"]),
+        candidateWithMedia("dup", 99, "author-b", ["media-1"]),
+        candidateWithMedia("unique-same-author", 50, "author-a", ["media-2"]),
+      ],
+      { maxConsecutivePerAuthor: 1, maxSingleAuthorShare: 0.5, pageSize: 3 }
+    );
+    expect(ranked.map((post) => post.id)).toEqual([
+      "first",
+      "unique-same-author",
+      "dup",
+    ]);
   });
 });

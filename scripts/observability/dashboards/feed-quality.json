@@ -1,0 +1,111 @@
+{
+  "version": 2,
+  "title": "ASM Feed Quality & Backend Health",
+  "description": "OpenObserve dashboard covering feed stage latency, recommendation refresh failures, served freshness, protocol ingestion/warmup degradation, and media classification/OCR pipeline health.",
+  "tabs": [
+    {
+      "tabId": "feed-quality",
+      "name": "Feed Quality",
+      "panels": [
+        {
+          "id": "feed-latency",
+          "type": "table",
+          "title": "Feed Stage Latency (ms)",
+          "queryType": "sql",
+          "sqlFile": "scripts/observability/sql/feed-latency.sql",
+          "queries": [
+            {
+              "query": "SELECT\n  surface,\n  stage,\n  request_kind,\n  COUNT(*) AS samples,\n  ROUND(AVG(value), 2) AS avg_ms,\n  ROUND(MAX(value), 2) AS max_ms\nFROM \"asm_web_metrics\"\nWHERE name = 'asm.feed.stage.duration'\nGROUP BY surface, stage, request_kind\nORDER BY surface ASC, avg_ms DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_web_metrics",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": { "x": 0, "y": 0, "w": 6, "h": 5 }
+        },
+        {
+          "id": "feed-freshness",
+          "type": "table",
+          "title": "Feed Served Freshness (ms)",
+          "queryType": "sql",
+          "sqlFile": "scripts/observability/sql/feed-freshness.sql",
+          "queries": [
+            {
+              "query": "SELECT\n  source,\n  mode,\n  reason,\n  COUNT(*) AS samples,\n  ROUND(AVG(value), 2) AS avg_age_ms,\n  ROUND(MAX(value), 2) AS max_age_ms\nFROM \"asm_web_metrics\"\nWHERE name IN ('asm.feed.newest_served_age', 'asm.feed.served_post_age')\nGROUP BY source, mode, reason\nORDER BY source ASC, mode ASC, max_age_ms DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_web_metrics",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": { "x": 6, "y": 0, "w": 6, "h": 5 }
+        },
+        {
+          "id": "feed-refresh-failures",
+          "type": "table",
+          "title": "Recommendation Refresh Failures",
+          "queryType": "sql",
+          "sqlFile": "scripts/observability/sql/feed-refresh-failures.sql",
+          "queries": [
+            {
+              "query": "SELECT\n  MAX(_timestamp) AS _timestamp,\n  source,\n  COUNT(*) AS failure_count,\n  MAX(error) AS sample_error\nFROM \"asm_web_logs\"\nWHERE severity = 'WARN'\n  AND body = 'Recommendation source unavailable; retaining independent source results'\nGROUP BY source\nORDER BY failure_count DESC\nLIMIT 50",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_web_logs",
+                "stream_type": "logs"
+              }
+            }
+          ],
+          "layout": { "x": 0, "y": 5, "w": 6, "h": 5 }
+        },
+        {
+          "id": "protocols-degraded",
+          "type": "table",
+          "title": "Protocol & Warmup Degradation",
+          "queryType": "sql",
+          "sqlFile": "scripts/observability/sql/protocols-degraded.sql",
+          "queries": [
+            {
+              "query": "SELECT MAX(_timestamp) AS _timestamp, MAX(body) AS body, operation, MAX(code) AS code\nFROM \"asm_protocols_logs\"\nWHERE severity = 'WARN'\n  AND (\n    (\n      body = 'Protocol request failed'\n      AND operation <> 'ingestion.hydrate'\n      AND (code IS NULL OR code NOT IN ('invalid_input', 'restricted', 'cancelled'))\n    )\n    OR body = 'Protocol read worker unavailable; trying available capacity'\n    OR (\n      body = 'Discovery inventory warmup failed'\n      AND (code IS NULL OR code NOT IN ('unavailable', 'rate_limited', 'capacity', 'timeout'))\n    )\n  )\nGROUP BY COALESCE(NULLIF(requestid, ''), CAST(_timestamp AS VARCHAR)), operation\nORDER BY _timestamp DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_protocols_logs",
+                "stream_type": "logs"
+              }
+            }
+          ],
+          "layout": { "x": 6, "y": 5, "w": 6, "h": 5 }
+        },
+        {
+          "id": "media-pipeline-health",
+          "type": "table",
+          "title": "Media Classification Usage (ASM vs External)",
+          "queryType": "sql",
+          "sqlFile": "scripts/observability/sql/media-pipeline-health.sql",
+          "queries": [
+            {
+              "query": "SELECT\n  MAX(_timestamp) AS _timestamp,\n  classificationSource,\n  model,\n  COUNT(*) AS classifications,\n  SUM(COALESCE(inputTokens, 0)) AS total_input_tokens,\n  ROUND(SUM(COALESCE(neurons, 0)), 4) AS total_neurons\nFROM \"asm_media_logs\"\nWHERE body = 'media classification usage'\nGROUP BY classificationSource, model\nORDER BY classifications DESC\nLIMIT 50",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_media_logs",
+                "stream_type": "logs"
+              }
+            }
+          ],
+          "layout": { "x": 0, "y": 10, "w": 6, "h": 5 }
+        },
+        {
+          "id": "media-ocr-and-classifier-metrics",
+          "type": "markdown",
+          "title": "Media Worker Health Snapshot Metrics",
+          "description": "Worker /health exposes Redis-backed 24h p50/p95/p99 summaries from mediaMetricSnapshot() for job.media-scan, job.media-process, job.media-analyze, upload.playable, upload.labeled, classifier.request, classifier.cache-hit, classifier.cache-miss, ocr.promotion.scan, and ocr.promotion.error.",
+          "queries": [],
+          "layout": { "x": 6, "y": 10, "w": 6, "h": 5 }
+        }
+      ]
+    }
+  ]
+}

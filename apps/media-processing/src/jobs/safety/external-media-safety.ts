@@ -15,6 +15,7 @@ import { z } from "zod";
 import { ClefDeferredError } from "../../analyze/classification/clef";
 import { assessExternalImages } from "../../analyze/safety/external-image-assessment";
 import { workerEnv } from "../../env";
+import { recordMediaMetric } from "../../metrics";
 import { hasPromotionalImage } from "./promotional-image";
 
 export class ExternalMediaDownloadDeferredError extends Error {
@@ -205,7 +206,17 @@ export async function processExternalMediaSafety(raw: unknown) {
       }
       if (!promotional && !uncertain) {
         // oxlint-disable-next-line no-await-in-loop -- bound concurrent OCR per job.
-        promotional = await hasPromotionalImage(paths);
+        promotional = await hasPromotionalImage(
+          paths,
+          (outcome, durationMs) => {
+            void recordMediaMetric(
+              outcome === "error"
+                ? "ocr.promotion.error"
+                : "ocr.promotion.scan",
+              durationMs
+            );
+          }
+        );
       }
     }
     if (!explicit && uncertain) {
