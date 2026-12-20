@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 // Usage: bun apps/mobile/scripts/smoke/native-settings-layout-smoke.ts
 // Repeat at a narrower display or larger system font size to check text wrapping.
 // oxlint-disable no-await-in-loop -- Each Android action must finish before inspecting or changing the same screen.
-import { adb, parseUiNodes } from "./android";
+import { adb, dumpHierarchy, parseUiNodes } from "./android";
 
 const artifactDirectory =
   process.env.ASM_SETTINGS_SMOKE_ARTIFACTS ?? "/tmp/asm-settings-layout-smoke";
@@ -67,7 +67,15 @@ for (const tab of tabs) {
     const name = `${tab.name}-${page}`;
     const remotePath = "/sdcard/asm-settings-layout-smoke.xml";
     await adb("shell", "rm", "-f", remotePath);
-    await adb("shell", "uiautomator", "dump", remotePath);
+    let result = await dumpHierarchy(remotePath);
+    if (!result.includes("dumped to:")) {
+      await Bun.sleep(600);
+      await adb("shell", "rm", "-f", remotePath);
+      result = await dumpHierarchy(remotePath, { compressed: true });
+    }
+    if (!result.includes("dumped to:")) {
+      throw new Error(`No fresh Android hierarchy for ${name}`);
+    }
     const xml = await adb("shell", "cat", remotePath);
     await Bun.write(`${artifactDirectory}/${name}.xml`, xml);
     const nodes = parseUiNodes(xml);

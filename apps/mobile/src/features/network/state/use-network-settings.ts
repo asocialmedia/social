@@ -27,6 +27,10 @@ import {
   setNetworkLearningViewer,
   flushNetworkObservations,
 } from "../lib/network-learning";
+import {
+  readOfflinePolicy,
+  saveOfflinePolicy,
+} from "../lib/offline-preferences";
 import { recoverPreferences } from "../lib/preference-recovery";
 
 export const GUEST_NETWORK_SETTINGS: NetworkSettings = {
@@ -106,6 +110,25 @@ export function refreshNetworkSettings(
         updatedAt: Date.now(),
       });
     } catch (error) {
+      // Only a transport failure with confirmed loss of connectivity may
+      // restore policy. Never substitute local data for a server rejection.
+      if (!previous?.settings && error instanceof TypeError) {
+        const state = await Network.getNetworkStateAsync().catch(() => null);
+        if (
+          state?.isConnected === false ||
+          state?.isInternetReachable === false
+        ) {
+          const policy = await readOfflinePolicy(viewer);
+          if (policy && !useNetworkStore.getState().entries[viewer]?.settings) {
+            store.patch(viewer, {
+              error: undefined,
+              settings: { ...GUEST_NETWORK_SETTINGS, ...policy },
+              updatedAt: 0,
+            });
+            return;
+          }
+        }
+      }
       store.patch(viewer, {
         error:
           error instanceof Error
@@ -337,6 +360,12 @@ export function useNetworkSettings({
 
 export function NetworkSettingsSync() {
   const { viewer } = useNetworkSettings();
+  const entry = useNetworkStore((state) => state.entries[viewer]);
+  useEffect(() => {
+    if (viewer !== "guest" && entry?.settings && entry.updatedAt > 0) {
+      void saveOfflinePolicy(viewer, entry.settings, entry.updatedAt);
+    }
+  }, [viewer, entry?.settings, entry?.updatedAt]);
   useEffect(() => {
     setNetworkLearningViewer(viewer);
     let active = true;
@@ -349,7 +378,7 @@ export function NetworkSettingsSync() {
         () =>
           active &&
           AppState.currentState === "active" &&
-          !useNetworkStore.getState().entries[viewer]?.settings,
+          !useNetworkStore.getState().entries[viewer]?.updatedAt,
         () => refreshNetworkSettings(viewer)
       );
     });

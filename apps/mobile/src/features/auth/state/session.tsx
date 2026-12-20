@@ -59,6 +59,7 @@ import { useFollowStateStore } from "@/features/feed/state/follow-state-store";
 import { clearHnCache } from "@/features/hackernews/lib/hn-cache-native";
 import { sleep } from "@/features/media-upload/lib/retry";
 import { clearMessageSession } from "@/features/messages/state/clear-message-session";
+import { saveOfflinePolicy } from "@/features/network/lib/offline-preferences";
 import { unregisterPushNotifications } from "@/features/notifications/lib/push";
 import { logError, logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { supportsPasskeyOrigin } from "@/lib/network/api-base";
@@ -496,6 +497,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           viewBatcher.reset();
           feedCache.clear();
           selectBackgroundFeed(null);
+          void saveOfflinePolicy();
           clearExploreCache();
           clearHnCache();
           clearMessageSession();
