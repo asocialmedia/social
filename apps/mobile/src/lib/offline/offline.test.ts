@@ -120,3 +120,20 @@ test("replay preserves unsent work and ignores replaced or revoked actions", asy
   expect(attempts).toEqual(["blocked", "sent", "timeout"]);
   expect(results).toEqual(["old-expired", "blocked-rejected", "sent-sent"]);
 });
+
+test("logout deletes account snapshots and leaves unrelated files alone", async () => {
+  const { isViewerSnapshot } = await import("./logout");
+  for (const name of [
+    "feed-cache-v1",
+    "messages-ciphertext-v1-af5",
+    "popup-profiles-v2",
+    "post-details-v1",
+    "explore-v1",
+    "hackernews-v1",
+    "scheduled-feed-head-v1",
+    "viewed-home-v1-latest",
+  ]) {
+    expect(isViewerSnapshot(`asm-${name}.json`)).toBe(true);
+  }
+  expect(isViewerSnapshot("asm-other.json")).toBe(false);
+});

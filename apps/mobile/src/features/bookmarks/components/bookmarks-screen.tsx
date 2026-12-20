@@ -37,6 +37,7 @@ import { useTabSwipe } from "@/lib/interaction/use-tab-swipe";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { registerViewerCache } from "@/lib/offline/logout";
 import { useAppTheme } from "@/theme";
 
 import {
@@ -485,4 +486,8 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   tabLabel: { alignItems: "center", flexDirection: "row", gap: 6 },
   tabText: { fontFamily: "SofiaProMed", fontSize: 14 },
+});
+
+registerViewerCache(() => {
+  cache.clear();
 });

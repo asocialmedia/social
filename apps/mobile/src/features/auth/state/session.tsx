@@ -24,6 +24,7 @@ import { Platform } from "react-native";
 
 import {
   authClient,
+  clearLocalAuth,
   hasNativePasskey,
   persistBrowserSessionCookie,
 } from "@/features/auth/lib/auth-client";
@@ -66,8 +67,7 @@ import { logError, logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { supportsPasskeyOrigin } from "@/lib/network/api-base";
 import { getApiBaseUrl, getAuthBaseUrl } from "@/lib/network/api-env";
 import { createExpoPoller } from "@/lib/network/expo-poller";
-import { clearPages } from "@/lib/offline/pages";
-import { forgetPending } from "@/lib/offline/queue";
+import { purgeOfflineViewer } from "@/lib/offline/purge";
 
 export interface SessionUser {
   email: string;
@@ -494,25 +494,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       setIsSigningOut(true);
       const flight = runSignOutFlow({
-        clear: () => {
+        clear: async () => {
           engagementStore.clear();
           useFollowStateStore.getState().clear();
           viewBatcher.reset();
           feedCache.clear();
           clearViewedTimelines();
-          try {
-            clearPages();
-            if (authenticatedUserId) {
-              forgetPending(authenticatedUserId);
-            }
-          } catch {
-            // Session revocation must succeed even if storage is unavailable.
-          }
           selectBackgroundFeed(null);
           void saveOfflinePolicy();
           clearExploreCache();
           clearHnCache();
           clearMessageSession();
+          await Promise.allSettled([
+            clearLocalAuth(),
+            purgeOfflineViewer(authenticatedUserId),
+          ]);
         },
         complete: () => {
           signOutFlight.current = null;

@@ -3,6 +3,7 @@
 // the same code runs on SDK 57 dev builds and older runners. All functions
 // are best-effort and never throw: a missing file or a failed write just
 // means "no cache", never a broken screen.
+import { registerViewerCache } from "../offline/logout";
 import {
   parseSnapshot,
   serializeSnapshot,
@@ -10,9 +11,20 @@ import {
 } from "./persistent-cache";
 import type { PersistSnapshot } from "./persistent-cache";
 
+let revision = 0;
+registerViewerCache(() => {
+  revision += 1;
+});
+export async function readSnapshot<T>(
+  cacheName: string
+): Promise<PersistSnapshot<T>> {
+  const start = revision;
+  const data = await readFileSnapshot<T>(cacheName);
+  return start === revision ? data : parseSnapshot<T>(null);
+}
 // Reads a cache snapshot file. Returns empty when the file is missing,
 // unreadable or corrupt.
-export async function readSnapshot<T>(
+async function readFileSnapshot<T>(
   cacheName: string
 ): Promise<PersistSnapshot<T>> {
   try {
@@ -83,6 +95,7 @@ export async function writeSnapshot<T>(
   cacheName: string,
   snapshot: PersistSnapshot<T>
 ): Promise<void> {
+  const start = revision;
   const body = serializeSnapshot(snapshot);
   try {
     const mod = await import("expo-file-system");
@@ -107,6 +120,9 @@ export async function writeSnapshot<T>(
         } catch {
           // Already exists; overwrite below.
         }
+        if (start !== revision) {
+          return;
+        }
         await file.write?.(body);
         return;
       } catch {
@@ -120,6 +136,9 @@ export async function writeSnapshot<T>(
         writeAsStringAsync?: (uri: string, body: string) => Promise<void>;
       };
       if (fs.cacheDirectory && fs.writeAsStringAsync) {
+        if (start !== revision) {
+          return;
+        }
         await fs.writeAsStringAsync(
           `${fs.cacheDirectory}${snapshotFileName(cacheName)}`,
           body

@@ -1123,6 +1123,24 @@ async function clearConversation(
   }
 }
 
+export async function clearOfflineSearchOnLogout() {
+  if (typeof indexedDB === "undefined") {
+    return;
+  }
+  const stores = [
+    OFFLINE_SEARCH_DOCUMENTS_STORE,
+    OFFLINE_SEARCH_PAYLOADS_STORE,
+    OFFLINE_SEARCH_STATE_STORE,
+    OFFLINE_SEARCH_TOMBSTONES_STORE,
+  ];
+  await runTransaction(stores, "readwrite", (tx) => {
+    for (const name of stores) {
+      tx.objectStore(name).clear();
+    }
+    return true;
+  });
+}
+
 async function clearScope(scope: OfflineSearchCacheScope): Promise<boolean> {
   if (!validScope(scope)) {
     return false;

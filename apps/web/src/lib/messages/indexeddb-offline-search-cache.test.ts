@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
+  clearOfflineSearchOnLogout,
   createIndexedDbOfflineSearchCacheStore,
   OFFLINE_SEARCH_MAX_WRITE_BATCH_MESSAGES,
   resetIndexedDbOfflineSearchCacheStoreForTests,
@@ -545,5 +546,8 @@ describe("IndexedDB offline search cache", () => {
     ).toBeNull();
     expect(await store.activateScope(scope)).toBe(true);
     expect(await store.clearScope(scope)).toBe(true);
+    expect(await store.activateScope(scope)).toBe(true);
+    await clearOfflineSearchOnLogout();
+    expect(await store.clearScope(scope)).toBe(false);
   });
 });
