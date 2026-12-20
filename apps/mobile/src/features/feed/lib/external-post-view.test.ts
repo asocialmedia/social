@@ -272,7 +272,9 @@ test("gallery downloads send only a post identity and attachment index to ASM", 
     ],
   };
   const item = externalPostView(source).attachments?.[1];
-  if (!item) {throw new Error("Missing media");}
+  if (!item) {
+    throw new Error("Missing media");
+  }
   const result = mediaDownloadDescriptor(
     "https://asocialmedia.cc",
     item,
