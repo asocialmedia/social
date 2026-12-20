@@ -143,3 +143,47 @@ test("feedback cannot target asocialmedia IDs or unsupported feedback types", ()
     }).success
   ).toBe(false);
 });
+
+test("a sparse network cannot reserve the first ranked slot for an old post", () => {
+  const old = new Date(Date.now() - 6 * 86_400_000).toISOString();
+  const fresh = new Date().toISOString();
+  const native = [
+    { id: "old", createdAt: old },
+    { id: "recent", createdAt: fresh },
+  ];
+  const remote = Array.from({ length: 25 }, (_, i) => ({
+    ...external,
+    id: `remote-${i}`,
+    createdAt: fresh,
+  }));
+  const rows = mixFeedItems(native, remote, { ...options, latest: false });
+  expect(rows[0]?.kind).toBe("bluesky");
+  expect(rows[1]?.id).toBe("asm:recent");
+  expect(rows[8]?.id).toBe("asm:old");
+  expect(new Set(rows.map((item) => item.id)).size).toBe(27);
+  expect(rows.at(-1)?.id).toBe("bluesky:remote-24");
+  expect(
+    mixFeedItems(native, remote, {
+      ...options,
+      latest: false,
+      source: "asm",
+    }).map((r) => r.id)
+  ).toEqual(["asm:old", "asm:recent"]);
+});
+test("stale upstream posts also yield to fresh native posts without being lost", () => {
+  const native = ["a", "b"].map((id) => ({
+    id,
+    createdAt: new Date().toISOString(),
+  }));
+  const rows = mixFeedItems(
+    native,
+    [
+      {
+        ...external,
+        createdAt: new Date(Date.now() - 5 * 86_400_000).toISOString(),
+      },
+    ],
+    { ...options, latest: false }
+  );
+  expect(rows.map((row) => row.kind)).toEqual(["asm", "asm", "bluesky"]);
+});

@@ -39,7 +39,12 @@ type UiNode = ReturnType<typeof readNodes>[number];
 async function snapshot() {
   const hierarchyPath = "/sdcard/asm-feed-resume.xml";
   await adb("shell", "rm", "-f", hierarchyPath);
-  const result = await dumpHierarchy(hierarchyPath, { compressed: true });
+  let result = await dumpHierarchy(hierarchyPath, { compressed: true });
+  if (!result.includes("dumped to:")) {
+    await Bun.sleep(500);
+    await adb("shell", "rm", "-f", hierarchyPath);
+    result = await dumpHierarchy(hierarchyPath, { compressed: true });
+  }
   if (!result.includes("dumped to:")) {
     throw new Error("Android hierarchy did not settle; no stale dump was read");
   }
@@ -91,7 +96,18 @@ function assertAnchor(screen: UiNode[], anchor: UiNode, description: string) {
   }
 }
 
-await adb("shell", "am", "start", "-W", "-n", `${packageName}/.MainActivity`);
+await adb(
+  "shell",
+  "am",
+  "start",
+  "-W",
+  "-a",
+  "android.intent.action.VIEW",
+  "-d",
+  "asocialmedia://?tab=latest",
+  "-n",
+  `${packageName}/.MainActivity`
+);
 let home = await snapshot();
 await tap(home.find((node) => node.label === feedTab));
 for (let step = 0; step < scrollSteps; step += 1) {
