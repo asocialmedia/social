@@ -142,7 +142,7 @@ test("only confirmation sends, repeated taps coalesce and a retry reuses the ope
 });
 
 test("DM and chat links route only the canonical share, keeping captions intact", () => {
-  expect(sharedPostLink(`Look\n${  url}`)).toEqual({
+  expect(sharedPostLink(`Look\n${url}`)).toEqual({
     caption: "Look\n",
     href: url,
     path: url.slice("https://asocialmedia.cc".length),

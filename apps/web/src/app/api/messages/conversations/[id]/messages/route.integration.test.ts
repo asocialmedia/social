@@ -27,6 +27,7 @@ import {
   redis,
   unreadMessageCache,
 } from "@asm/db";
+import { sharedMessage, encryptMessage, decryptMessage } from "@asm/messages";
 
 import {
   DEN_MESSAGE_SEND_HOUR_RATE_LIMIT,
@@ -762,3 +763,44 @@ test("ordinary and anchored reads avoid the Redis paging budgets, while page and
   const denied = await read("walk=1");
   expect(denied.status).toBe(401);
 });
+
+test.each(["asm", "bluesky"])(
+  "the recipient can open a shared %s post after encrypted delivery",
+  async (network) => {
+    const url =
+      network === "asm"
+        ? "https://asocialmedia.cc/posts/12345678"
+        : "https://asocialmedia.cc/network/bluesky?uri=at%3A%2F%2Fdid%3Aplc%3Aalice%2Fapp.bsky.feed.post%2F123";
+    const payload = sharedMessage(
+      network === "asm" ? "12345678" : undefined,
+      url,
+      "take a look"
+    );
+    const key = crypto.getRandomValues(new Uint8Array(32));
+    const sealed = await encryptMessage(
+      key,
+      sender,
+      0,
+      conversationId,
+      payload
+    );
+    const response = await validSend({ ...sealed });
+    expect(response.status).toBe(201);
+    viewer = peer;
+    const page = await GET(
+      new Request(
+        `http://localhost:3000/api/messages/conversations/${conversationId}/messages`
+      ),
+      { params: Promise.resolve({ id: conversationId }) }
+    );
+    expect(page.status).toBe(200);
+    const body = (await page.json()) as { messages: (typeof sealed)[] };
+    const [row] = body.messages;
+    if (!row) {
+      throw new Error("Shared message missing");
+    }
+    expect(row.ciphertext).not.toContain(url);
+    const opened = await decryptMessage(key, sender, conversationId, row);
+    expect(opened).toEqual(payload);
+  }
+);

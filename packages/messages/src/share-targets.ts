@@ -243,15 +243,17 @@ export function sharedPostLink(content: string) {
     !/^https:\/\/(?:www\.)?asocialmedia\.cc\/(?:posts\/|a\/[\w-]+\/posts\/|network\/bluesky\?uri=|gusts\?id=)[^\s\\]+$/u.test(
       href
     )
-  )
-    {return null;}
+  ) {
+    return null;
+  }
   const url = new URL(href);
   if (
     !/^\/(?:posts\/|a\/[\w-]+\/posts\/|network\/bluesky$|gusts$)/u.test(
       url.pathname
     )
-  )
-    {return null;}
+  ) {
+    return null;
+  }
   return {
     caption: content.slice(0, start),
     href,

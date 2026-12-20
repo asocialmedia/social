@@ -3,7 +3,9 @@ import Link from "next/link";
 
 export function SharedPostText({ content }: { content: string }) {
   const link = sharedPostLink(content);
-  if (!link) {return content;}
+  if (!link) {
+    return content;
+  }
   return (
     <>
       {link.caption}
