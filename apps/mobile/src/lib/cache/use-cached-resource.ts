@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
+import { useReconnect } from "@/lib/offline/use-reconnect";
+
 import type { ResourceCache } from "./resource-cache";
 
 export function useCachedResource<T>(
@@ -18,5 +20,6 @@ export function useCachedResource<T>(
     () => (key ? cache.load(key, loader, true) : Promise.resolve()),
     [cache, key, loader]
   );
+  useReconnect(reload);
   return { ...resource, reload };
 }

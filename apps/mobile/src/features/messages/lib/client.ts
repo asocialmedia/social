@@ -534,7 +534,8 @@ export async function sendEncryptedMessage(
   senderId: string,
   ratchetIndex: number,
   payload: MessagePayload,
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  clientMessageId?: string
 ): Promise<MessageData> {
   let index = ratchetIndex;
   for (let attempt = 0; ; attempt += 1) {
@@ -546,7 +547,8 @@ export async function sendEncryptedMessage(
         senderId,
         index,
         payload,
-        options
+        options,
+        clientMessageId
       );
     } catch (error) {
       if (
@@ -570,7 +572,8 @@ async function sendEncryptedMessageAtIndex(
   senderId: string,
   ratchetIndex: number,
   payload: MessagePayload,
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  clientMessageId?: string
 ): Promise<MessageData> {
   const encrypted = await encryptMessage(
     rootKey,
@@ -603,6 +606,7 @@ async function sendEncryptedMessageAtIndex(
     options,
     {
       body: JSON.stringify({
+        clientMessageId,
         ciphertext: encrypted.ciphertext,
         iv: encrypted.iv,
         mediaIds,

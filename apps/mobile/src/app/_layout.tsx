@@ -1,7 +1,7 @@
 import { useFonts } from "expo-font";
+import { NavigationBar } from "expo-navigation-bar";
 
 import "../global.css";
-import { NavigationBar } from "expo-navigation-bar";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -35,6 +35,7 @@ import {
 import { prepareNativeStartup } from "@/lib/lifecycle/startup-native";
 import { initTelemetry } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { OfflineSync } from "@/lib/offline/sync";
 import { useAppTheme } from "@/theme";
 
 import sofiaProBold from "../../assets/fonts/SofiaProSoftBold.ttf";
@@ -201,6 +202,7 @@ export default function RootLayout() {
                 provider so it can react to sign-in/out. */}
                   <PushRegistrar />
                   <NetworkSettingsSync />
+                  <OfflineSync />
                   <ExternalAuthorPreview />
                   {/* Real-time session revocation listener (SSE stream). Terminates
                 the local session immediately if revoked remotely or on 401. */}

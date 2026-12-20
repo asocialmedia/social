@@ -22,6 +22,7 @@ import { useProfile, useProfileFeed } from "@/features/profile";
 import { useSearchStore } from "@/features/search/state/search-store";
 import { SettingsIconButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useReconnect } from "@/lib/offline/use-reconnect";
 import { useAppTheme } from "@/theme";
 
 import {
@@ -61,6 +62,7 @@ export function ProfileScreen() {
   const { user } = useSessionContext();
   const { profile, status, reload, refresh, follow, isFollowing } =
     useProfile(username);
+  useReconnect(refresh);
   const [tab, setTab] = useState<ProfileViewTab>("posts");
   const [sharingProfile, setSharingProfile] = useState(false);
   const [editing, setEditing] = useState(false);

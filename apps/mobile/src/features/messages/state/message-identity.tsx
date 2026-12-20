@@ -1,3 +1,12 @@
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { ReactNode } from "react";
 // The messages identity lifecycle on native: provision, unlock, recover, reset.
 //
 // Ported from apps/web/src/components/messages/message-identity-provider.tsx.
@@ -19,16 +28,6 @@
 // Release builds derive the backup key on a native background queue. Expo Go
 // yields between JS rounds, so automatic recovery never monopolizes touches.
 
-import {
-  createContext,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-import type { ReactNode } from "react";
-
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resetMessageIdentity } from "@/features/messages/lib/client";
@@ -43,7 +42,13 @@ import { bootstrapMessageIdentity } from "@/features/messages/lib/identity-boots
 import { messageReadRetryDelay } from "@/features/messages/lib/read-retry";
 import { secureMessageKeyStore } from "@/features/messages/lib/secure-key-store";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
 
+import {
+  getStoredPrivateKey,
+  importPrivateKeyJwk,
+  publicKeyJwkToBase64,
+} from "../lib/crypto";
 import { configureNativeMessageCrypto } from "./native-message-crypto";
 
 export type IdentityStatus = "error" | "loading" | "locked" | "ready";
@@ -114,6 +119,7 @@ export function MessagesIdentityProvider({
 }) {
   const { user } = useSessionContext();
   const userId = user?.id ?? null;
+  const offline = useConnectivity((s) => s.offline);
   const [data, setData] = useState<IdentityData>(EMPTY_DATA);
   const [revision, setRevision] = useState(0);
   const [mediaAuth, setMediaAuth] = useState<{
@@ -184,6 +190,27 @@ export function MessagesIdentityProvider({
           setMediaAuth({ cookie: cookie ?? "", userId });
         }
         const options = { apiBase: getApiBaseUrl(), cookie };
+        if (offline) {
+          const stored = await getStoredPrivateKey(userId);
+          if (!stored) {
+            if (!cancelled) {
+              setData({
+                ...EMPTY_DATA,
+                userId,
+                status: "error",
+                error: "Connect to unlock messages on this device.",
+              });
+            }
+            return;
+          }
+          if (!cancelled) {
+            publishReady(
+              publicKeyJwkToBase64(stored),
+              importPrivateKeyJwk(stored)
+            );
+          }
+          return;
+        }
         const resolved = await bootstrapMessageIdentity(userId, options);
         if (cancelled) {
           return;
@@ -221,7 +248,7 @@ export function MessagesIdentityProvider({
       }
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- revision starts a fresh bootstrap after an explicit identity reset
-  }, [publishReady, revision, userId]);
+  }, [publishReady, revision, userId, offline]);
 
   const keySource = useMemo(() => {
     if (data.userId !== userId || !userId || !data.privateKey) {

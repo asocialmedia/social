@@ -39,7 +39,7 @@ test("duplicate connectivity events only announce one recovery", () => {
 test("bounded viewing history respects identity, feed, age, request-time block cutoff and logout", async () => {
   const scope = "latest:alice:v8:default:all:en";
   const now = Date.now();
-  const posts = Array.from({ length: 55 }, (_, i) => external(String(i)));
+  const posts = Array.from({ length: 155 }, (_, i) => external(String(i)));
   for (const item of posts) {
     receivedAt.set(item, now);
   }
@@ -50,8 +50,8 @@ test("bounded viewing history respects identity, feed, age, request-time block c
   ]);
   await written.promise;
   const saved = await viewedTimeline(scope);
-  expect(saved).toHaveLength(48);
-  expect(saved[0]?.id).toBe(external("54").id);
+  expect(saved).toHaveLength(144);
+  expect(saved[0]?.id).toBe(external("154").id);
   expect(await viewedTimeline(scope.replace("alice", "bob"))).toEqual([]);
   expect(await viewedTimeline(scope.replace("all", "asm"))).toEqual([]);
   cutoff = String(now);

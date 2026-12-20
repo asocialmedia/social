@@ -39,8 +39,15 @@ test("a paged or stale transcript retries at the server index and the peer can d
     "sender",
     2,
     { content: "Retain this draft until acknowledged", type: "text" },
-    { apiBase: "https://messages.invalid", baseFetch }
+    { apiBase: "https://messages.invalid", baseFetch },
+    "ad15efcf-75bc-4dd7-97db-fe049ec99de9"
   );
+  for (const request of requests) {
+    expect(request).toHaveProperty(
+      "clientMessageId",
+      "ad15efcf-75bc-4dd7-97db-fe049ec99de9"
+    );
+  }
   expect(sent.id).toBe("acknowledged");
   expect(requests.map((row) => row.ratchetIndex)).toEqual([2, 73]);
   const [, retried] = requests;

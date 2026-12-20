@@ -80,6 +80,7 @@ import { useProfileMediaCropper } from "@/features/profile/components/profile-me
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { readDraft, saveDraft } from "../state/draft-storage";
 import { useMessageTextDraft } from "../state/message-text-draft";
 import { useSharedPostDraft } from "../state/shared-post-draft";
 import { MessageExpressionKeyboard } from "./message-expression-keyboard";
@@ -166,8 +167,32 @@ export const MessageComposer = memo(
     const [draft, setDraft] = useState(() =>
       incognitoSessionId
         ? ""
-        : (useMessageTextDraft.getState().drafts[draftKey] ?? "")
+        : (useMessageTextDraft.getState().drafts[draftKey] ??
+          (user?.id ? readDraft(draftKey) : ""))
     );
+    useEffect(() => {
+      if (incognitoSessionId || !user?.id || editing) {
+        return;
+      }
+      const persist = () =>
+        saveDraft(
+          draftKey,
+          useMessageTextDraft.getState().drafts[draftKey] ?? draft
+        );
+      const timer = setTimeout(persist, 400);
+      return () => clearTimeout(timer);
+    }, [draftKey, draft, editing, incognitoSessionId, user?.id]);
+    useEffect(() => {
+      if (incognitoSessionId || !user?.id) {
+        return;
+      }
+      return () => {
+        const current = useMessageTextDraft.getState().drafts[draftKey];
+        if (current !== undefined) {
+          saveDraft(draftKey, current);
+        }
+      };
+    }, [draftKey, incognitoSessionId, user?.id]);
     const sharedPostId = useSharedPostDraft((state) =>
       incognitoSessionId ? undefined : state.drafts[conversationId]
     );
@@ -305,6 +330,7 @@ export const MessageComposer = memo(
             useMessageTextDraft.getState().save(draftKey, next);
           } else {
             useMessageTextDraft.getState().clear(draftKey);
+            saveDraft(draftKey, "");
           }
         }
         if (next.trim().length > 0) {
@@ -631,6 +657,7 @@ export const MessageComposer = memo(
             setSendState(idleSendState());
             if (!incognitoSessionId) {
               useMessageTextDraft.getState().clear(draftKey);
+              saveDraft(draftKey, "");
             }
             setDraft("");
             onCancelEdit();
@@ -671,6 +698,7 @@ export const MessageComposer = memo(
           useSharedPostDraft.getState().clear(conversationId);
           if (!incognitoSessionId) {
             useMessageTextDraft.getState().clear(draftKey);
+            saveDraft(draftKey, "");
           }
           setDraft("");
           setAttachments([]);
@@ -858,6 +886,7 @@ export const MessageComposer = memo(
                   useMessageTextDraft.getState().save(draftKey, value);
                 } else {
                   useMessageTextDraft.getState().clear(draftKey);
+                  saveDraft(draftKey, "");
                 }
               }
               if (value.trim().length > 0) {

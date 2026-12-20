@@ -63,6 +63,7 @@ import {
 } from "@/features/messages/state/transcript-store";
 import type { TranscriptSnapshot } from "@/features/messages/state/transcript-store";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
 
 import { hydrateMessageCache } from "./message-cache";
 import { useMessagesIdentity } from "./message-identity";
@@ -125,6 +126,7 @@ export function useConversationList(): ConversationListSnapshot & {
   const { identity } = useMessagesIdentity();
   const identityKey = identity?.publicKey ?? null;
   const foreground = useMessagesForeground();
+  const offline = useConnectivity((s) => s.offline);
   const [nonce, setNonce] = useState(0);
   const loadedNonce = useRef(0);
   const paging = useRef(false);
@@ -155,7 +157,7 @@ export function useConversationList(): ConversationListSnapshot & {
         if (identityKey) {
           await hydrateMessageCache(apiBase, userId, identityKey);
         }
-        if (cancelled) {
+        if (cancelled || offline) {
           return;
         }
         if (
@@ -202,7 +204,16 @@ export function useConversationList(): ConversationListSnapshot & {
       clearInterval(timer);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `nonce` IS the reload channel; bumping it re-runs this poll, which is why it is a dependency
-  }, [apiBase, cookie, foreground, nonce, userId, refresh, identityKey]);
+  }, [
+    offline,
+    apiBase,
+    cookie,
+    foreground,
+    nonce,
+    userId,
+    refresh,
+    identityKey,
+  ]);
 
   useEffect(() => {
     if (!foreground) {
@@ -286,6 +297,7 @@ export function useTranscript(
   const userId = user?.id ?? null;
   const appForeground = useMessagesForeground();
   const foreground = appForeground && enabled;
+  const offline = useConnectivity((s) => s.offline);
   const [nonce, setNonce] = useState(0);
   const [detailRevision, setDetailRevision] = useState(0);
   const [reload, setReload] = useState(0);
@@ -393,6 +405,11 @@ export function useTranscript(
         if (cancelled) {
           return;
         }
+        if (offline) {
+          transcriptStore.setSnapshotLoading(conversationId, false);
+          finishNewestRequest();
+          return;
+        }
         const request = `${nonce}:${reload}`;
         const currentUpdatedAt = transcriptStore.getUpdatedAt(conversationId);
         if (
@@ -485,6 +502,7 @@ export function useTranscript(
     cookie,
     foreground,
     identityKey,
+    offline,
     nonce,
     reload,
     userId,

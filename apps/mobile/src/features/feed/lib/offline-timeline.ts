@@ -3,11 +3,11 @@ import { externalPostSchema } from "@asm/protocols/discovery";
 
 import { isFreshEntry } from "@/lib/cache/persistent-cache";
 import { readSnapshot, writeSnapshot } from "@/lib/cache/persistent-file";
+import { historyLimit } from "@/lib/offline/preferences";
 
 import { safeFeedEntries } from "../state/feed-privacy";
 import { receivedAt } from "./bluesky-feed";
 
-const limit = 48;
 const day = 86_400_000;
 interface Seen {
   post: ExternalPost;
@@ -47,7 +47,7 @@ export function rememberViewed(scope: string, posts: ExternalPost[]) {
     seen.delete(key);
     seen.set(key, { post, fetchedAt });
   }
-  while (seen.size > limit) {
+  while (seen.size > historyLimit()) {
     const oldest = seen.keys().next();
     if (oldest.done) {
       break;
@@ -82,7 +82,7 @@ export function rememberViewed(scope: string, posts: ExternalPost[]) {
             return;
           }
           return writeSnapshot(file, {
-            entries: Object.fromEntries([...entries].slice(-limit)),
+            entries: Object.fromEntries([...entries].slice(-historyLimit())),
             version: 1,
           });
         })
@@ -102,6 +102,7 @@ export async function viewedTimeline(scope: string) {
     return [];
   }
   return Object.entries(entries)
+    .slice(-historyLimit())
     .toReversed()
     .flatMap(([key, entry]) => {
       if (
