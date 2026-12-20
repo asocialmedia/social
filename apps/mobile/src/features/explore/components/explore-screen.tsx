@@ -30,6 +30,7 @@ import type { Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
   ActivityIndicator,
+  Platform,
   Animated,
   Pressable,
   ScrollView,
@@ -238,6 +239,7 @@ export function ExploreScreen() {
         <FeedPager
           activeIndex={activeIndex}
           onIndexChange={changeIndex}
+          rasterizePages={isFocused && Platform.OS === "android"}
           publishOnSettle
         >
           {tabs.map((tab, index) =>

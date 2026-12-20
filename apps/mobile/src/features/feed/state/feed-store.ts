@@ -3,11 +3,21 @@
 // (FEED_CACHE_RETENTION_MS, survives a detail detour), never go stale on
 // their own (web staleTime: Infinity - only explicit invalidation refetches),
 // and refresh-on-mount picks up invalidations. Pure and unit-testable.
+import { feedHeadFreshMs } from "@asm/protocols/discovery";
+
 import type { FeedFilter, FeedPost } from "../lib/feed-types";
 import { filterFeedPosts, normalizePostsData } from "../lib/feed-types";
 
 // Matches web FEED_CACHE_RETENTION_MS (feed gcTime).
 export const FEED_CACHE_RETENTION_MS = 30 * 60 * 1000;
+
+// Pagination never resets the age of the head. All tabs, including Following,
+// need to revalidate after a long absence or a backwards device clock change.
+export function feedHeadExpired(fetchedAt: number, now: number) {
+  return (
+    fetchedAt > 0 && (now < fetchedAt || now - fetchedAt >= feedHeadFreshMs)
+  );
+}
 
 export interface TabFeed {
   anchorId?: string;

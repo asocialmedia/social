@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { feedHeadFreshMs } from "@asm/protocols/discovery";
+
 import type { FeedPost } from "../lib/feed-types";
 import { mergeScheduledHead } from "./background-head";
 import {
   FeedCache,
+  feedHeadExpired,
   findCachedFeedPost,
   FEED_CACHE_RETENTION_MS,
   reconcileFeedHead,
@@ -633,4 +636,11 @@ test("blocking a Bluesky author removes cached ASM quotes and prevents late rest
   expect(
     cache.applyPage("latest", [quote], null, {}, false).pages.flat()
   ).toEqual([quote]);
+});
+
+test("a retained head expires at the freshness boundary even after clock rollback", () => {
+  expect(feedHeadExpired(0, feedHeadFreshMs)).toBe(false);
+  expect(feedHeadExpired(100, 99)).toBe(true);
+  expect(feedHeadExpired(100, 99 + feedHeadFreshMs)).toBe(false);
+  expect(feedHeadExpired(100, 100 + feedHeadFreshMs)).toBe(true);
 });

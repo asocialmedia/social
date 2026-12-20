@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 // Measures release Settings tab taps and swipe reversals without changing settings.
 // Usage: ASM_SETTINGS_PERF_LABEL=baseline bun apps/mobile/scripts/smoke/native-settings-performance-smoke.ts
 // oxlint-disable no-await-in-loop -- Device gestures and assertions must run in order.
-import { adb, captureScreenshot, parseUiNodes } from "./android";
+import { adb, captureScreenshot, dumpHierarchy, parseUiNodes } from "./android";
 
 const packageName = "cc.asocialmedia.mobile";
 const artifactDirectory =
@@ -22,15 +22,7 @@ const width = Number(dimensions.width);
 const height = Number(dimensions.height);
 
 async function snapshot() {
-  await adb(
-    "shell",
-    "env",
-    "CLASSPATH=/data/local/tmp/asm-fast-dump.jar:/system/framework/uiautomator.jar",
-    "app_process",
-    "/system/bin",
-    "AsmFastDump",
-    "/sdcard/asm-settings-perf.xml"
-  );
+  await dumpHierarchy("/sdcard/asm-settings-perf.xml");
   const xml = await adb("shell", "cat", "/sdcard/asm-settings-perf.xml");
   await Bun.write(`${artifactDirectory}/${label}-latest.xml`, xml);
   if (
