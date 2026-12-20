@@ -19,6 +19,14 @@ mock.module("@/lib/auth/session", () => ({
 }));
 const { GET } = await import("./route");
 
+function readInbox(share = false) {
+  const url = new URL("https://asm.test/api/communities/chat-inbox");
+  if (share) {
+    url.searchParams.set("share", "1");
+  }
+  return GET(new Request(url));
+}
+
 beforeEach(async () => {
   viewer = await users.create();
   reader = viewer;
@@ -54,11 +62,11 @@ async function community(ownerId: string) {
 
 test("requires authentication and honors the chat rollout gate", async () => {
   viewer = null;
-  const guest = await GET();
+  const guest = await readInbox();
   expect(guest.status).toBe(401);
   viewer = reader;
   process.env.COMMUNITY_CHAT_ENABLED = "false";
-  const closed = await GET();
+  const closed = await readInbox();
   expect(closed.status).toBe(404);
 });
 
@@ -98,20 +106,28 @@ test("returns only the reader's joined community and persisted unread state with
     senderId: owner,
     sequence: 1n,
   });
-  const response = await GET();
-  expect(response.headers.get("cache-control")).toBe("private, no-store");
-  expect(response.headers.get("vary")).toBe("Cookie");
-  expect(await response.json()).toEqual({
-    communities: [
-      { community: expect.objectContaining({ id: joined }), hasUnread: true },
-    ],
-  });
+  await Promise.all(
+    [false, true].map(async (share) => {
+      const response = await readInbox(share);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("vary")).toBe("Cookie");
+      expect(await response.json()).toEqual({
+        communities: [
+          {
+            community: expect.objectContaining({ id: joined }),
+            hasUnread: true,
+          },
+        ],
+      });
+    })
+  );
 });
 
 test("returns a generic retryable error when PostgreSQL cannot query the inbox", async () => {
   await rawExecute(hideRooms);
   try {
-    const response = await GET();
+    const response = await readInbox();
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({
       error: "Couldn't load community chats",
@@ -119,6 +135,6 @@ test("returns a generic retryable error when PostgreSQL cannot query the inbox",
   } finally {
     await rawExecute(restoreRooms);
   }
-  const recovered = await GET();
+  const recovered = await readInbox();
   expect(await recovered.json()).toEqual({ communities: [] });
 });
