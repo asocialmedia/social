@@ -35,7 +35,6 @@ import {
 } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { nativeNetworkPath } from "@/features/network/lib/network-paths";
 import {
   learnNetworkSearch,
@@ -477,7 +476,7 @@ export function SpotlightModal() {
       <View style={styles.header}>
         <View style={styles.titleBlock}>
           <View style={styles.titleLine}>
-            {blue ? <BlueskyIcon color="#ffffff" size={20} /> : null}
+            <Search color={palette.foreground} size={18} />
             <Text
               accessibilityRole="header"
               style={[styles.title, { color: palette.foreground }]}

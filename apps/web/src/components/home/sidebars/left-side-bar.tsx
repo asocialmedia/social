@@ -388,7 +388,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
           ? "Switch to light mode"
           : "Switch to dark mode"
       }
-      className="sidebar-icon-hover group text-muted-foreground my-auto flex size-10 shrink-0 items-center justify-center self-center rounded-full"
+      className="pill-3d-hover group text-muted-foreground my-auto flex size-10 shrink-0 items-center justify-center self-center rounded-full"
       onClick={handleToggleTheme}
       type="button"
     >

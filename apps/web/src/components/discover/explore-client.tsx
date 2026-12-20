@@ -11,7 +11,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Search, X } from "lucide-react";
+import { Compass, Search, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
@@ -681,9 +681,19 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
 
           {/* Masonry Post Stream */}
           {hasGustRail ? (
-            <h2 className="text-foreground mb-4 text-base font-semibold">
-              More to explore
-            </h2>
+            <div className="mb-4 flex min-w-0 items-center gap-2.5">
+              <span className="icon-btn-3d flex size-9 shrink-0 items-center justify-center rounded-xl">
+                <Compass aria-hidden className="text-primary size-4.5" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-foreground truncate text-sm font-semibold">
+                  More to explore
+                </h2>
+                <p className="text-muted-foreground truncate text-[11px]">
+                  Discover posts and people
+                </p>
+              </div>
+            </div>
           ) : null}
           <ExploreMasonry
             loading={
