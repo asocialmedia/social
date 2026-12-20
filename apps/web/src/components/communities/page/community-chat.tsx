@@ -2195,11 +2195,11 @@ function CommunityChatTimeline({
                                 </span>
                               ) : null}
                               {message.payload?.type === "text" ? (
-                                <p className="text-foreground/90 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+                                <div className="text-foreground/90 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
                                   <SharedPostText
                                     content={message.payload.content}
                                   />
-                                </p>
+                                </div>
                               ) : message.payload &&
                                 isStickerMessagePayload(message.payload) ? (
                                 <SavableSticker

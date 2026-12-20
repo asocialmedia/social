@@ -1,4 +1,4 @@
-import { Hash, MessageCircle } from "lucide-react";
+import { Hash, Check } from "lucide-react";
 
 import UserAvatar from "@/components/layouts/user/user-avatar";
 
@@ -8,7 +8,8 @@ export function ShareTile({
   avatarUrl,
   onSelect,
   disabled,
-  person = false,
+  selected,
+  delivered,
   channel = false,
 }: {
   title: string;
@@ -16,47 +17,27 @@ export function ShareTile({
   avatarUrl: string | null;
   onSelect: () => void;
   disabled: boolean;
-  person?: boolean;
+  selected?: boolean;
+  delivered?: boolean;
   channel?: boolean;
 }) {
-  if (person) {
-    return (
-      <button
-        type="button"
-        title={`${title} ${subtitle}`}
-        aria-label={`${title} ${subtitle}`}
-        disabled={disabled}
-        onClick={onSelect}
-        className="group hover:bg-muted/60 focus-visible:ring-ring flex min-w-0 flex-col items-center rounded-2xl py-2 focus-visible:ring-2 motion-safe:transition-colors"
-      >
-        <span className="relative mb-2 motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-95">
-          <UserAvatar size={62} avatarUrl={avatarUrl} seed={subtitle} />
-          <span className="chip-3d absolute -right-1 -bottom-1 grid size-6 place-items-center rounded-full!">
-            <MessageCircle
-              aria-hidden
-              size={15}
-              className="fill-orange-500 text-orange-500"
-            />
-          </span>
-        </span>
-        <strong className="w-full truncate text-sm font-semibold">
-          {title}
-        </strong>
-        <span className="text-muted-foreground w-full truncate text-xs">
-          {subtitle}
-        </span>
-      </button>
-    );
-  }
   return (
     <button
       type="button"
+      aria-pressed={selected}
       title={`${title} ${subtitle}`}
       aria-label={`${title} ${subtitle}`}
       disabled={disabled}
       onClick={onSelect}
-      className="surface-3d flex min-w-0 flex-col items-center gap-1 rounded-2xl! px-1 py-3 text-center motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95"
+      className="surface-3d relative flex min-w-0 flex-col items-center gap-1 rounded-2xl! px-1 py-3 text-center hover:brightness-110 disabled:opacity-60 aria-pressed:ring-2 aria-pressed:ring-orange-500 motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95"
     >
+      {selected || delivered ? (
+        <span
+          className={`motion-safe:animate-in motion-safe:zoom-in absolute top-1 right-1 z-10 rounded-full p-1 text-white shadow-sm ${delivered ? "bg-emerald-600" : "bg-orange-500"}`}
+        >
+          <Check size={14} strokeWidth={3} />
+        </span>
+      ) : null}
       {channel ? (
         <Hash size={28} className="my-1.5" />
       ) : (

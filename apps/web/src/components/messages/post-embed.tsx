@@ -7,13 +7,17 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 
+import { useSession } from "@/app/(main)/session-provider";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import ExplicitContentGate from "@/components/posts/content/explicit-content-gate";
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
+import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { useExternalPost } from "@/components/protocols/use-external-post";
 import Linkify from "@/helpers/global/linkify";
 import { isInteractiveTarget } from "@/lib/interactive-target";
 import { isPopupOpen } from "@/lib/popup-tracker";
+import { externalPostView } from "@/lib/posts/presentation";
 import { getPostPath } from "@/lib/seo/seo";
 import { cn, formatRelativeDate } from "@/lib/utils";
 import { getMediaProxyUrl, getSecureImageUrl } from "@/lib/utils/image-url";
@@ -45,6 +49,7 @@ function statusOf(error: unknown): number | undefined {
 }
 
 export function PostEmbed({ mine, postId }: PostEmbedProps) {
+  const { user } = useSession();
   const { data, error, isError, isFetching, refetch } = useQuery({
     queryFn: async () => {
       let response: Response;
@@ -65,7 +70,7 @@ export function PostEmbed({ mine, postId }: PostEmbedProps) {
       const json = (await response.json()) as { post: PostData };
       return json.post;
     },
-    queryKey: ["message-post-embed", postId],
+    queryKey: ["message-post-embed", postId, user?.id ?? "guest"],
     // Status-aware: a 404 is the server's final answer and repeating the request
     // cannot change it, so retrying it spends a request to be told the same thing.
     retry: postEmbedRetries,
@@ -146,25 +151,42 @@ export function PostEmbed({ mine, postId }: PostEmbedProps) {
     );
   }
 
-  return <PostEmbedCard data={data} mine={mine} />;
+  return <PostEmbedCard data={data} />;
+}
+
+export function BlueskyPostEmbed({ uri, path }: { uri: string; path: string }) {
+  const query = useExternalPost(uri, undefined, false);
+  if (!query.data || query.data.id !== uri) {
+    return (
+      <a
+        href={path}
+        className="surface-3d text-foreground flex items-center gap-3 rounded-2xl! p-4 text-sm"
+      >
+        <BlueskyIcon tooltip={false} className="size-5" />
+        {query.isPending ? "Loading post…" : "View Bluesky post"}
+        <ArrowUpRight size={16} />
+      </a>
+    );
+  }
+  return <PostEmbedCard data={externalPostView(query.data)} path={path} />;
 }
 
 // The loaded card, split out so hooks run unconditionally above the
 // loading/error early returns in PostEmbed.
-function PostEmbedCard({ data, mine }: { data: PostData; mine: boolean }) {
-  const href = getPostPath(data);
+function PostEmbedCard({ data, path }: { data: PostData; path?: string }) {
+  const sourceLabel = path ? "Bluesky" : "asocialmedia";
+  const avatar = data.user.avatarUrl;
+  const avatarUrl = avatar && !path ? getSecureImageUrl(avatar) : avatar;
+  const href = path ?? getPostPath(data);
   // Images render directly; videos render their extracted thumbnail frame.
   const previews = (data.attachments ?? []).filter(
     (attachment) =>
       attachment.type === "IMAGE" ||
       (attachment.type === "VIDEO" && attachment.thumbnailKey)
   );
-  // Gusts embed bigger: a wider card and a taller cover image. max-w-full
+  // Gusts use a taller cover image. max-w-full
   // lets the card shrink to fit the bubble instead of overflowing on phones.
-  const cardWidth = cn(
-    "max-w-full",
-    data.isGust ? "sm:max-w-80" : "sm:max-w-72"
-  );
+  const cardWidth = cn("max-w-full", "w-80");
   const coverHeight = data.isGust ? "h-56" : "h-40";
 
   // Content: moderated posts show the notice instead of the text. Below it the
@@ -212,9 +234,9 @@ function PostEmbedCard({ data, mine }: { data: PostData; mine: boolean }) {
   return (
     <div
       className={cn(
-        "group mt-1 block w-full cursor-pointer overflow-hidden rounded-xl border text-left transition-transform hover:scale-[1.01]",
+        "surface-3d group mt-1 block cursor-pointer overflow-hidden rounded-2xl! text-left motion-safe:transition-transform motion-safe:hover:scale-[1.01]",
         cardWidth,
-        mine ? "border-white/40 bg-black/25" : "border-border/60 bg-muted/50"
+        "text-foreground"
       )}
       onClick={handleCardClick}
       onKeyDown={handleCardKeyDown}
@@ -224,17 +246,12 @@ function PostEmbedCard({ data, mine }: { data: PostData; mine: boolean }) {
     >
       {/* Author row */}
       <div className="flex items-center gap-2 px-3 pt-2.5">
-        <UserAvatar
-          avatarUrl={
-            data.user.avatarUrl ? getSecureImageUrl(data.user.avatarUrl) : null
-          }
-          size={24}
-        />
+        <UserAvatar avatarUrl={avatarUrl} size={36} />
         <div className="min-w-0 flex-1">
           <span
             className={cn(
-              "flex items-center gap-1 text-xs font-semibold",
-              mine ? "text-white" : "text-foreground"
+              "flex items-center gap-1 text-sm font-semibold",
+              "text-foreground"
             )}
           >
             <span className="truncate">
@@ -247,28 +264,20 @@ function PostEmbedCard({ data, mine }: { data: PostData; mine: boolean }) {
             />
           </span>
           <span
-            className={cn(
-              "block truncate text-[10px]",
-              mine ? "text-white/70" : "text-muted-foreground"
-            )}
+            className={cn("block truncate text-xs", "text-muted-foreground")}
           >
             @{data.user?.username || "unknown"} ·{" "}
             {formatRelativeDate(data.createdAt)}
           </span>
         </div>
+        {path ? <BlueskyIcon tooltip={false} className="size-5" /> : null}
       </div>
-
       <div className="px-3 py-2">
         {data.moderated ? (
           <ModeratedNotice className="w-full" compact kind="post" />
         ) : (
           <Linkify>
-            <p
-              className={cn(
-                "line-clamp-3 text-xs",
-                mine ? "text-white" : "text-foreground"
-              )}
-            >
+            <p className={cn("line-clamp-4 text-sm", "text-foreground")}>
               {data.content || "…"}
             </p>
           </Linkify>
@@ -319,7 +328,7 @@ function PostEmbedCard({ data, mine }: { data: PostData; mine: boolean }) {
               </span>
             ) : null}
             {previews.length > 1 && !data.explicitContent ? (
-              <span className="absolute right-1.5 bottom-1.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              <span className="absolute right-1.5 bottom-1.5 rounded-full bg-black/60 px-1.5 py-0.5 text-xs font-semibold text-white">
                 +{previews.length - 1}
               </span>
             ) : null}
@@ -331,26 +340,21 @@ function PostEmbedCard({ data, mine }: { data: PostData; mine: boolean }) {
       <div
         className={cn(
           "flex items-center justify-between gap-2 border-t px-3 py-1.5",
-          mine ? "border-white/15" : "border-border/50"
+          "border-border/50"
         )}
       >
-        <span
-          className={cn(
-            "truncate text-[10px]",
-            mine ? "text-white/70" : "text-muted-foreground"
-          )}
-        >
+        <span className={cn("truncate text-xs", "text-muted-foreground")}>
           {data.tags.length > 0
             ? data.tags
                 .slice(0, 3)
                 .map((tag) => `#${tag.name}`)
                 .join(" ")
-            : "asocialmedia"}
+            : sourceLabel}
         </span>
         <span
           className={cn(
-            "flex shrink-0 items-center gap-0.5 text-[10px] font-semibold",
-            mine ? "text-white/90" : "text-primary"
+            "flex shrink-0 items-center gap-0.5 text-xs font-semibold",
+            "text-primary"
           )}
         >
           View {data.isGust ? "gust" : "post"}

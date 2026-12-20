@@ -1,6 +1,7 @@
 "use client";
 
 import { suggestedPeople, sharedMessage } from "@asm/messages";
+import type { ShareSelection } from "@asm/ui/lib/use-share-selection";
 import { Button } from "@asm/ui/shadui/button";
 import { useQuery } from "@tanstack/react-query";
 import { History, Lock, MessageSquareQuote, Search, Send } from "lucide-react";
@@ -27,10 +28,9 @@ import { sendPayloadWithRetry } from "./message-forward";
 import { ShareTile } from "./share-tile";
 
 interface MessageSharePickerProps {
-  // Sharing a post card. Omit for the forward flow, where the caller sends
-  // through `onShare` instead (the options menu's Forward row).
-  postId?: string;
-  url?: string;
+  // The post sheet owns the selection. Forwarding uses a single recipient.
+  selection?: ShareSelection;
+  pending?: boolean;
   onShare?: (recipientId: string, caption: string) => Promise<void>;
   onPending?: (busy: boolean) => void;
   onSent: () => void;
@@ -67,7 +67,7 @@ export function sendPayloadToConversation(
   });
 }
 
-async function sharePostToConversation(
+export async function sharePostToConversation(
   postId: string | undefined,
   url: string,
   privateKey: CryptoKey,
@@ -80,8 +80,8 @@ async function sharePostToConversation(
 }
 
 export function MessageSharePicker({
-  postId,
-  url,
+  selection,
+  pending,
   onShare,
   onPending,
   onSent,
@@ -117,26 +117,13 @@ export function MessageSharePicker({
 
   const handleShare = useCallback(
     async (recipient: ShareRecipient) => {
-      if (!user || !privateKey || sendingTo || (!onShare && !url)) {
+      if (!user || !privateKey || sendingTo || !onShare) {
         return;
       }
       setSendingTo(recipient.id);
       onPending?.(true);
       try {
-        // The forward flow sends through the caller (which owns the decrypted
-        // payload); a post card sends directly.
-        if (onShare) {
-          await onShare(recipient.id, caption);
-        } else if (url) {
-          await sharePostToConversation(
-            postId,
-            url,
-            privateKey,
-            recipient.id,
-            user.id,
-            caption
-          );
-        }
+        await onShare(recipient.id, caption);
         toast({
           description: `Sent to ${recipient.displayName}`,
           title: "Message sent",
@@ -155,17 +142,7 @@ export function MessageSharePicker({
       setSendingTo(null);
       onPending?.(false);
     },
-    [
-      caption,
-      postId,
-      privateKey,
-      user,
-      url,
-      onSent,
-      onShare,
-      onPending,
-      sendingTo,
-    ]
+    [caption, privateKey, user, onSent, onShare, onPending, sendingTo]
   );
 
   // Render helpers are declared before any early returns so their function
@@ -188,13 +165,24 @@ export function MessageSharePicker({
       <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
         {results.map((recipient) => (
           <ShareTile
-            person
             key={recipient.id}
             title={recipient.displayName || recipient.username}
             subtitle={`@${recipient.username}`}
             avatarUrl={recipient.avatarUrl}
-            disabled={Boolean(sendingTo)}
-            onSelect={() => setSelected(recipient)}
+            selected={selection?.state(recipient).selected}
+            delivered={selection?.state(recipient).delivered}
+            disabled={Boolean(
+              pending || sendingTo || selection?.state(recipient).delivered
+            )}
+            onSelect={() =>
+              selection
+                ? selection.toggle({
+                    id: recipient.id,
+                    label: recipient.displayName || recipient.username,
+                    avatarUrl: recipient.avatarUrl,
+                  })
+                : setSelected(recipient)
+            }
           />
         ))}
       </div>
@@ -222,13 +210,24 @@ export function MessageSharePicker({
         <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
           {recentRecipients.map((recipient) => (
             <ShareTile
-              person
               key={recipient.id}
               title={recipient.displayName || recipient.username}
               subtitle={`@${recipient.username}`}
               avatarUrl={recipient.avatarUrl}
-              disabled={Boolean(sendingTo)}
-              onSelect={() => setSelected(recipient)}
+              selected={selection?.state(recipient).selected}
+              delivered={selection?.state(recipient).delivered}
+              disabled={Boolean(
+                pending || sendingTo || selection?.state(recipient).delivered
+              )}
+              onSelect={() =>
+                selection
+                  ? selection.toggle({
+                      id: recipient.id,
+                      label: recipient.displayName || recipient.username,
+                      avatarUrl: recipient.avatarUrl,
+                    })
+                  : setSelected(recipient)
+              }
             />
           ))}
         </div>
@@ -286,18 +285,18 @@ export function MessageSharePicker({
         />
       </div>
 
-      {/* Optional caption sent alongside the post card. */}
-      <div className="premium-input flex h-11 items-center gap-2 px-3">
-        <MessageSquareQuote className="text-muted-foreground h-4 w-4 shrink-0" />
-        <input
-          className="placeholder:text-muted-foreground min-w-0 flex-1 border-0 bg-transparent text-sm shadow-none outline-none"
-          maxLength={500}
-          onChange={(event) => setCaption(event.target.value)}
-          placeholder="Add a caption (optional)…"
-          value={caption}
-        />
-      </div>
-
+      {selected ? (
+        <div className="premium-input flex h-11 items-center gap-2 px-3">
+          <MessageSquareQuote className="text-muted-foreground h-4 w-4 shrink-0" />
+          <input
+            className="placeholder:text-muted-foreground min-w-0 flex-1 border-0 bg-transparent text-sm shadow-none outline-none"
+            maxLength={500}
+            onChange={(event) => setCaption(event.target.value)}
+            placeholder="Add a caption (optional)…"
+            value={caption}
+          />
+        </div>
+      ) : null}
       <div className="flex max-h-64 flex-col overflow-y-auto">
         {selected ? (
           <>

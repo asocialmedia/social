@@ -4,6 +4,7 @@ import type {
   BubbleEntranceRegistry,
   MessageReactionSummary,
 } from "@asm/messages";
+import { sharedPostTarget } from "@asm/messages";
 import {
   Tooltip,
   TooltipContent,
@@ -207,6 +208,13 @@ function MessageBubbleContent({
     }
   }, [content]);
 
+  const shared =
+    content?.type === "text" ? sharedPostTarget(content.content) : null;
+  const standaloneCard =
+    !quote &&
+    !quotePending &&
+    ((shared && !shared.caption.trim()) ||
+      (content?.type === "post" && !content.content?.trim()));
   function renderContent() {
     if (isDecrypting) {
       return (
@@ -217,6 +225,9 @@ function MessageBubbleContent({
     }
     if (content === null) {
       return <span className="italic opacity-70">Unreadable message</span>;
+    }
+    if (content.type === "text" && shared) {
+      return <SharedPostText content={content.content} />;
     }
     if (content.type === "text") {
       return (
@@ -305,7 +316,7 @@ function MessageBubbleContent({
   }
 
   let bubbleClass: string;
-  if (isMedia) {
+  if (isMedia || standaloneCard) {
     // Media albums carry their own rounded frames, so they opt out of the
     // colored bubble entirely: no background, border, shadow, or padding.
     bubbleClass = "flex flex-col items-start text-sm";
@@ -323,7 +334,7 @@ function MessageBubbleContent({
   } else {
     bubbleClass = cn("px-3.5 py-2 text-sm", "bubble-received", roundingClasses);
   }
-  const onColoredBubble = mine && !isMedia;
+  const onColoredBubble = mine && !isMedia && !standaloneCard;
 
   // Both the resolved quote and its reserved placeholder share one box shape,
   // so the parent payload landing never changes this block's height.
@@ -489,7 +500,9 @@ function MessageBubbleContent({
               entrance === "outgoing" && "msg-bubble-enter-outgoing",
               entrance === "incoming" && "msg-bubble-enter-incoming"
             )}
-            data-bubble-media={content?.type === "text" ? undefined : "true"}
+            data-bubble-media={
+              content?.type === "text" && !shared ? undefined : "true"
+            }
             ref={entranceRef}
             onAnimationEnd={(event) => {
               if (
@@ -504,14 +517,14 @@ function MessageBubbleContent({
               className={cn(
                 "relative max-w-full min-w-0",
                 bubbleClass,
-                mine && content?.type === "text" && "pr-8",
+                mine && !shared && content?.type === "text" && "pr-8",
                 jumpShimmer && "msg-jump-shimmer"
               )}
               data-message-bubble=""
             >
               {quoteBlock}
 
-              {content?.type === "text" ? (
+              {content?.type === "text" && !shared ? (
                 <div className="msg-bubble-copy min-w-0">{renderContent()}</div>
               ) : (
                 <div className="contents" inert={Boolean(deliveryState)}>
@@ -522,7 +535,7 @@ function MessageBubbleContent({
                 <MessageDeliveryIndicator
                   state={deliveryState}
                   className={
-                    content?.type === "text"
+                    content?.type === "text" && !shared
                       ? "pointer-events-none absolute right-2 bottom-2"
                       : "chip-3d text-foreground pointer-events-none absolute right-1 bottom-1 rounded-full p-0.5"
                   }
@@ -532,7 +545,7 @@ function MessageBubbleContent({
               {/* Text messages place the marker inline next to the timestamp (see
                 renderContent); media albums and post cards have no timestamp
                 row, so the marker sits just below the content instead. */}
-              {content && content.type !== "text" ? (
+              {content && (shared || content.type !== "text") ? (
                 <EditedMarker
                   editedAt={message.editedAt}
                   mine={mine}

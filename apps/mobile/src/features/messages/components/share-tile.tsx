@@ -1,5 +1,6 @@
-import { Hash, MessageCircle } from "lucide-react-native";
+import { Hash, Check } from "lucide-react-native";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import Animated, { ZoomIn, ReduceMotion } from "react-native-reanimated";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { panel3d } from "@/components/surface/recipes";
@@ -11,7 +12,8 @@ export function ShareTile({
   avatarUrl,
   onSelect,
   disabled,
-  person = false,
+  selected,
+  delivered,
   channel = false,
 }: {
   title: string;
@@ -19,83 +21,28 @@ export function ShareTile({
   avatarUrl: string | null;
   onSelect: () => void;
   disabled: boolean;
-  person?: boolean;
+  selected?: boolean;
+  delivered?: boolean;
   channel?: boolean;
 }) {
   const { theme, isDark } = useAppTheme();
   const panel = panel3d(isDark);
   const { width, fontScale } = useWindowDimensions();
   const tileWidth = width / fontScale < 350 ? "48%" : "31%";
-  if (person) {
-    return (
-      <Pressable
-        accessibilityLabel={`${title} ${subtitle}`}
-        accessibilityHint="Choose this recipient and review before sending"
-        accessibilityRole="button"
-        disabled={disabled}
-        onPress={onSelect}
-        style={({ pressed }) => ({
-          width: tileWidth,
-          alignItems: "center",
-          paddingVertical: 6,
-          gap: 2,
-          transform: [{ scale: pressed ? 0.95 : 1 }],
-        })}
-      >
-        <View style={{ marginBottom: 6 }}>
-          <UserAvatar size={62} url={avatarUrl} seed={subtitle} />
-          <View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              right: -4,
-              bottom: -4,
-              backgroundColor: panel.background,
-              borderRadius: 12,
-              boxShadow: panel.shadows,
-              width: 24,
-              height: 24,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <MessageCircle size={15} fill="#f57416" color="#f57416" />
-          </View>
-        </View>
-        <Text
-          numberOfLines={1}
-          style={{
-            color: theme.inputText,
-            fontFamily: "SofiaProMed",
-            fontSize: 14,
-          }}
-        >
-          {title}
-        </Text>
-        <Text
-          numberOfLines={1}
-          style={{
-            color: theme.dividerText,
-            fontFamily: "SofiaProReg",
-            fontSize: 12,
-          }}
-        >
-          {subtitle}
-        </Text>
-      </Pressable>
-    );
-  }
+
   return (
     <Pressable
       accessibilityLabel={`${title} ${subtitle}`}
       accessibilityRole="button"
+      accessibilityState={{ selected, disabled }}
       disabled={disabled}
       onPress={onSelect}
       style={({ pressed }) => ({
         width: tileWidth,
         borderRadius: 18,
         backgroundColor: panel.background,
-        borderColor: panel.border,
+        borderColor: selected ? "#ff8411" : panel.border,
+        opacity: delivered ? 0.6 : 1,
         borderWidth: 1,
         boxShadow: panel.shadows,
         alignItems: "center",
@@ -105,12 +52,28 @@ export function ShareTile({
         transform: [{ scale: pressed ? 0.96 : 1 }],
       })}
     >
+      {selected || delivered ? (
+        <Animated.View
+          entering={ZoomIn.duration(160).reduceMotion(ReduceMotion.System)}
+          style={{
+            position: "absolute",
+            right: 4,
+            top: 4,
+            zIndex: 1,
+            backgroundColor: delivered ? "#188053" : "#ed6900",
+            borderRadius: 12,
+            padding: 4,
+          }}
+        >
+          <Check size={14} strokeWidth={3} color="white" />
+        </Animated.View>
+      ) : null}
       {channel ? (
         <View className="h-10 items-center justify-center">
           <Hash size={28} color={theme.inputText} />
         </View>
       ) : (
-        <UserAvatar size={46} url={avatarUrl} seed={subtitle} />
+        <UserAvatar size={48} url={avatarUrl} seed={subtitle} />
       )}
       <Text
         style={{

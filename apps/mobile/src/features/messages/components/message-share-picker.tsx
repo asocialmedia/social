@@ -1,12 +1,6 @@
 import { suggestedPeople, sharedMessage } from "@asm/messages";
+import type { ShareSelection } from "@asm/ui/lib/use-share-selection";
 import { useRouter } from "expo-router";
-// Shares a post into messages, ported from
-// apps/web/src/components/messages/message-share-picker.tsx. Same flow: an
-// identity gate (conversation skeleton, lock screen with an Open Messages entry),
-// a follow-only people search, recent conversation peers when idle, an
-// optional caption, and a direct encrypted send per row with its own busy
-// state. The 409 ratchet retry lives in `sendEncryptedMessage` itself; the
-// pipeline here only prepares keys and the sender's index.
 import {
   History,
   Lock,
@@ -52,7 +46,7 @@ interface ShareRecipient {
 // the sender's ratchet index, and post the encrypted post card. Module scope
 // because the compiler cannot lower promise chains with cleanup inside a
 // component; it rejects on any failure and the caller surfaces the message.
-async function sharePostToConversation(input: {
+export async function sharePostToConversation(input: {
   caption: string;
   options: ApiCallOptions;
   postId?: string;
@@ -98,19 +92,16 @@ async function sharePostToConversation(input: {
 }
 
 export function MessageSharePicker({
-  postId,
-  url,
+  selection,
+  pending,
   onShare,
   onPending,
-  onSent,
 }: {
-  // Sharing a post card. Omit for the forward flow, where the caller sends
-  // through `onShare` instead (the options sheet's Forward row).
-  postId?: string;
-  url?: string;
+  // The post sheet owns the selection. Forwarding uses a single recipient.
+  selection?: ShareSelection;
+  pending?: boolean;
   onShare?: (conversationId: string, caption: string) => Promise<void>;
   onPending?: (busy: boolean) => void;
-  onSent?: (conversationId: string) => void;
 }) {
   const { theme, isDark } = useAppTheme();
   const router = useRouter();
@@ -177,37 +168,14 @@ export function MessageSharePicker({
   }
 
   const handleShare = (recipient: ShareRecipient) => {
-    if (!user || sendingTo) {
+    if (!user || !onShare || sendingTo) {
       return;
     }
     setSendingTo(recipient.id);
     onPending?.(true);
     void (async () => {
       try {
-        const options = {
-          apiBase: getApiBaseUrl(),
-          cookie: await authClient.getCookie(),
-        };
-        // The forward flow sends through the caller (the options sheet owns
-        // the decrypted payload); a post card sends directly like web.
-        if (onShare) {
-          await onShare(recipient.id, caption);
-        } else if (url) {
-          const conversationId = await sharePostToConversation({
-            caption,
-            options,
-            postId,
-            url,
-            privateKey,
-            recipientId: recipient.id,
-            senderId: user.id,
-          });
-          onSent?.(conversationId);
-        } else {
-          setSendingTo(null);
-          onPending?.(false);
-          return;
-        }
+        await onShare(recipient.id, caption);
         toast({
           description: `Sent to ${recipient.displayName}`,
           title: "Message sent",
@@ -254,13 +222,24 @@ export function MessageSharePicker({
         >
           {search.profiles.map((recipient) => (
             <ShareTile
-              person
               key={recipient.id}
               title={recipient.displayName || recipient.username}
               subtitle={`@${recipient.username}`}
               avatarUrl={recipient.avatarUrl}
-              disabled={Boolean(sendingTo)}
-              onSelect={() => setSelected(recipient)}
+              selected={selection?.state(recipient).selected}
+              delivered={selection?.state(recipient).delivered}
+              disabled={Boolean(
+                pending || sendingTo || selection?.state(recipient).delivered
+              )}
+              onSelect={() =>
+                selection
+                  ? selection.toggle({
+                      id: recipient.id,
+                      label: recipient.displayName || recipient.username,
+                      avatarUrl: recipient.avatarUrl,
+                    })
+                  : setSelected(recipient)
+              }
             />
           ))}
         </View>
@@ -291,13 +270,24 @@ export function MessageSharePicker({
         >
           {recents.map((recipient) => (
             <ShareTile
-              person
               key={recipient.id}
               title={recipient.displayName || recipient.username}
               subtitle={`@${recipient.username}`}
               avatarUrl={recipient.avatarUrl}
-              disabled={Boolean(sendingTo)}
-              onSelect={() => setSelected(recipient)}
+              selected={selection?.state(recipient).selected}
+              delivered={selection?.state(recipient).delivered}
+              disabled={Boolean(
+                pending || sendingTo || selection?.state(recipient).delivered
+              )}
+              onSelect={() =>
+                selection
+                  ? selection.toggle({
+                      id: recipient.id,
+                      label: recipient.displayName || recipient.username,
+                      avatarUrl: recipient.avatarUrl,
+                    })
+                  : setSelected(recipient)
+              }
             />
           ))}
         </View>
@@ -324,19 +314,21 @@ export function MessageSharePicker({
           value={query}
         />
       </View>
-      <View style={[styles.input, inputStyle]}>
-        <MessageSquareQuote color={field.placeholder} size={16} />
-        <TextInput
-          underlineColorAndroid="transparent"
-          accessibilityLabel="Add a caption, optional"
-          maxLength={500}
-          onChangeText={setCaption}
-          placeholder="Add a caption (optional)…"
-          placeholderTextColor={field.placeholder}
-          style={[styles.inputText, { color: field.text }]}
-          value={caption}
-        />
-      </View>
+      {selected ? (
+        <View style={[styles.input, inputStyle]}>
+          <MessageSquareQuote color={field.placeholder} size={16} />
+          <TextInput
+            underlineColorAndroid="transparent"
+            accessibilityLabel="Add a caption, optional"
+            maxLength={500}
+            onChangeText={setCaption}
+            placeholder="Add a caption (optional)…"
+            placeholderTextColor={field.placeholder}
+            style={[styles.inputText, { color: field.text }]}
+            value={caption}
+          />
+        </View>
+      ) : null}
       {selected ? (
         <>
           <RecipientRow

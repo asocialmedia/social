@@ -11,7 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { UserBadge } from "@/features/home/components/user-badge";
-import { LinkifiedMessageText } from "@/features/messages/components/message-link-embed";
+import { ChatMessageBody } from "@/features/messages/components/message-link-embed";
 import { SavableSticker } from "@/features/messages/components/savable-sticker";
 import {
   surface3d,
@@ -65,7 +65,7 @@ function CommunityChatMessageRow({
   let body: ReactNode = null;
   if (message.payload?.type === "text") {
     body = (
-      <LinkifiedMessageText
+      <ChatMessageBody
         style={[styles.messageText, { color: inputText }]}
         content={message.payload.content}
       />
