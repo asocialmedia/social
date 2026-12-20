@@ -466,7 +466,12 @@ const MediaViewer = ({
     }
     setIsDownloading(true);
     try {
-      await downloadAttachment(currentMedia.id, post?.external);
+      if (await downloadAttachment(currentMedia.id, post?.external)) {
+        toast({
+          title: "Download started",
+          description: "Check your browser’s downloads for progress.",
+        });
+      }
     } catch (error) {
       toast({
         title: "Download failed",

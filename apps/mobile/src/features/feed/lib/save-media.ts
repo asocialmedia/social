@@ -67,9 +67,24 @@ export async function saveMedia(post: FeedPost, media: FeedMedia) {
   const { file } = await downloadMedia(post, media);
   try {
     await MediaLibrary.Asset.create(file.uri);
+    void announceSave(media.type === "VIDEO");
   } finally {
-    if (file.exists) {
-      file.delete();
+    try {
+      if (file.exists) {
+        file.delete();
+      }
+    } catch {
+      // The gallery write already succeeded. The next download prunes old files.
     }
+  }
+}
+
+async function announceSave(video: boolean) {
+  try {
+    const { notifyGallerySave } =
+      await import("@/features/notifications/lib/push");
+    await notifyGallerySave(video);
+  } catch {
+    // A disabled channel or unavailable notification service cannot undo a save.
   }
 }

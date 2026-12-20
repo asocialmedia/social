@@ -356,7 +356,15 @@ export function MediaHoldPreview({
                   onClick={() =>
                     requireUser(async () => {
                       try {
-                        await downloadAttachment(selected.id, post.external);
+                        if (
+                          await downloadAttachment(selected.id, post.external)
+                        ) {
+                          toast({
+                            title: "Download started",
+                            description:
+                              "Check your browser’s downloads for progress.",
+                          });
+                        }
                       } catch (error) {
                         toast({
                           title:

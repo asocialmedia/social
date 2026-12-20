@@ -6,7 +6,7 @@ export async function downloadAttachment(
   external?: ExternalPost | null
 ) {
   if (pending) {
-    return;
+    return false;
   }
   pending = true;
   try {
@@ -44,6 +44,7 @@ export async function downloadAttachment(
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    return true;
   } finally {
     pending = false;
   }

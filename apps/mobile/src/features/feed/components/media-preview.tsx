@@ -478,7 +478,9 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
     {
       action: () => {
         requireUser(() => {
-          void run(save);
+          close(() => {
+            void run(save);
+          });
         });
       },
       icon: Download,
