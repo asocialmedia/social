@@ -34,6 +34,7 @@ import { useFeedRecovery } from "@/hooks/feed/use-feed-recovery";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { useNewContentProbe } from "@/hooks/feed/use-new-content-probe";
 import { useSeamlessFeedHead } from "@/hooks/feed/use-seamless-feed-head";
+import { useOffline } from "@/hooks/use-offline";
 import kyInstance from "@/lib/ky";
 import {
   nextFeedSegment,
@@ -249,6 +250,7 @@ export default function HomeFeed({
         .json<PostsPage>(),
     queryKey: communityQueryKey,
     ...HOME_FEED_QUERY_BEHAVIOR,
+    refetchOnReconnect: (query) => !query.state.data,
   });
 
   const communityPosts = useMemo(
@@ -277,6 +279,7 @@ export default function HomeFeed({
   // first page cannot render under the community posts and then get shunted
   // down when a later community page loads in above it.
   const queryClient = useQueryClient();
+  const offline = useOffline();
   const globalEnabled = !communitySlug || communityExhausted;
   const {
     data,
@@ -315,6 +318,7 @@ export default function HomeFeed({
     },
     queryKey,
     ...HOME_FEED_QUERY_BEHAVIOR,
+    refetchOnReconnect: (query) => !query.state.data,
   });
   useFeedRecovery({
     enabled:
@@ -381,6 +385,7 @@ export default function HomeFeed({
       ),
     queryKey: archiveKey,
     ...HOME_FEED_QUERY_BEHAVIOR,
+    refetchOnReconnect: (query) => !query.state.data,
   });
   const archivePosts = useMemo(() => {
     if (source !== "all" || !allowExternal || excludePostId) {
@@ -505,6 +510,9 @@ export default function HomeFeed({
 
   const handleBottomReached = useCallback(
     (retry = false) => {
+      if (offline) {
+        return;
+      }
       if (
         allowExternal &&
         source !== "asm" &&
@@ -545,6 +553,7 @@ export default function HomeFeed({
       }
     },
     [
+      offline,
       allowExternal,
       archiveBackoff,
       externalBackoff,
@@ -725,6 +734,27 @@ export default function HomeFeed({
       </div>
     ) : null;
 
+  if (offline && !hasAnyPosts) {
+    return (
+      <div
+        ref={feedRootRef}
+        className="mx-auto max-w-sm px-6 py-14 text-center"
+      >
+        <Image
+          src={noFeedImage}
+          width={100}
+          height={100}
+          alt=""
+          className="mx-auto mb-4"
+        />
+        <h2 className="text-base font-semibold">No saved posts in this feed</h2>
+        <p className="text-muted-foreground mt-1 text-sm">
+          Try a tab you’ve already opened. This feed will update when you’re
+          back online.
+        </p>
+      </div>
+    );
+  }
   if (!network.ready && network.isError) {
     return (
       <FeedErrorState
@@ -930,19 +960,20 @@ export default function HomeFeed({
             trending={isTrending}
           />
         ) : null}
-        {initialSourceLoading && !hasGuestBootstrap ? (
+        {!offline && initialSourceLoading && !hasGuestBootstrap ? (
           <LoadMoreSkeleton
             count={1}
             source={externalInitialLoading ? "bluesky" : source}
           />
         ) : null}
-        {isFetchingNextPage && !initialSourceLoading ? (
+        {!offline && isFetchingNextPage && !initialSourceLoading ? (
           <LoadMoreSkeleton
             count={hasAnyPosts ? 1 : 4}
             source={nextSkeletonSource}
           />
         ) : null}
-        {sourceFailed &&
+        {!offline &&
+        sourceFailed &&
         !sourceFetching &&
         (communityFailed ||
           (useArchive && archive.isError) ||
@@ -955,7 +986,7 @@ export default function HomeFeed({
             onRetry={retryFailedSources}
           />
         ) : null}
-        {!isFetchingNextPage && !initialSourceLoading
+        {!offline && !isFetchingNextPage && !initialSourceLoading
           ? manualContinuation
           : null}
         {hasAnyPosts && feedComplete ? <FeedEnd /> : null}

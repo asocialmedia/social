@@ -166,7 +166,12 @@ export function useNewContentProbe<T extends NewContentItem>({
       );
     };
     const probe = async () => {
-      if (inFlight || !active || document.visibilityState === "hidden") {
+      if (
+        inFlight ||
+        !active ||
+        window.navigator?.onLine === false ||
+        document.visibilityState === "hidden"
+      ) {
         return;
       }
       // The infinite query owns the first read of an invalidated snapshot.
@@ -264,6 +269,7 @@ export function useNewContentProbe<T extends NewContentItem>({
       void automaticProbe();
     };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", scheduler.schedule);
     window.addEventListener("network:learned", scheduler.schedule);
     const interval = window.setInterval(() => {
       void automaticProbe();
@@ -277,6 +283,7 @@ export function useNewContentProbe<T extends NewContentItem>({
       controller.abort();
       probeRef.current = () => Promise.resolve();
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", scheduler.schedule);
       window.removeEventListener("network:learned", scheduler.schedule);
       window.clearInterval(interval);
     };
