@@ -1,0 +1,8 @@
+{
+  "title": "asocialmedia",
+  "shortDescription": "Follow people, explore communities and read ASM and Bluesky in one feed.",
+  "fullDescription": "Catch up on posts from asocialmedia and Bluesky in one place. Switch to Latest to read in time order, or explore recommendations based on your interests.\n\nJoin communities, chat in channels and share posts with friends in direct messages. Watch short videos in Gusts and join the discussion with Eddies.\n\nChoose your content languages, manage who you follow and adjust your notification preferences. You can block accounts and report content from the app.",
+  "releaseNotes": "Improved navigation while scrolling, background feed refresh and sharing. Updated community controls, message options and accessibility in settings.",
+  "privacyUrl": "https://asocialmedia.cc/privacy",
+  "accountDeletionUrl": "https://asocialmedia.cc/privacy#data-retention"
+}
