@@ -12,7 +12,14 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { ScrollViewInstance } from "react-native";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
 import { toast } from "@/components/feedback/toast";
@@ -186,6 +193,8 @@ export function SecurityTab({
   scrollRef: RefObject<ScrollViewInstance | null>;
   twoFactorEnabled: boolean;
 }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stackedMethods = width < 400 * Math.max(1, fontScale);
   const { theme } = useAppTheme();
   const { runWithInstallToken } = useInstall();
   const { refresh, sessionId, signOut, user } = useSessionContext();
@@ -602,8 +611,12 @@ export function SecurityTab({
             />
           </View>
 
-          <SettingsSubcard style={styles.methodRow}>
-            <View style={styles.methodCopy}>
+          <SettingsSubcard
+            style={[styles.methodRow, stackedMethods && styles.stackedRow]}
+          >
+            <View
+              style={[styles.methodCopy, stackedMethods && styles.stackedCopy]}
+            >
               <Mail color={theme.dividerText} size={16} />
               <View style={styles.minWidthZero}>
                 <Text style={[styles.methodName, { color: theme.inputText }]}>
@@ -631,8 +644,12 @@ export function SecurityTab({
             </View>
           </SettingsSubcard>
 
-          <SettingsSubcard style={styles.methodRow}>
-            <View style={styles.methodCopy}>
+          <SettingsSubcard
+            style={[styles.methodRow, stackedMethods && styles.stackedRow]}
+          >
+            <View
+              style={[styles.methodCopy, stackedMethods && styles.stackedCopy]}
+            >
               <Fingerprint color={theme.dividerText} size={16} />
               <View style={styles.minWidthZero}>
                 <Text style={[styles.methodName, { color: theme.inputText }]}>
@@ -1661,6 +1678,8 @@ const styles = StyleSheet.create({
   },
   methodDesc: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 16 },
   methodName: { fontFamily: "SofiaProMed", fontSize: 14 },
+  stackedRow: { flexDirection: "column", alignItems: "stretch" },
+  stackedCopy: { flexBasis: "auto", flexGrow: 0 },
   methodRow: {
     alignItems: "center",
     flexDirection: "row",

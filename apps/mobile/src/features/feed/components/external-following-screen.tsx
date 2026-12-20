@@ -8,13 +8,15 @@ import { z } from "zod";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
-import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import {
+  networkRequest,
+  NetworkRequestError,
+} from "@/features/network/lib/network-api";
 import {
   SettingsInput,
   SettingsButton,
 } from "@/features/settings/components/settings-ui";
-import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { useExternalFollowRevision } from "../state/use-external-follow";
@@ -50,9 +52,9 @@ function ExternalFollowingContent() {
     (state) => state.revisions[user?.id ?? "guest"] ?? 0
   );
   const [authors, setAuthors] = useState<Author[]>([]);
-  const [status, setStatus] = useState<"loading" | "success" | "error">(
-    "loading"
-  );
+  const [status, setStatus] = useState<
+    "loading" | "success" | "error" | "signed-out"
+  >("loading");
   const [removing, setRemoving] = useState<string | null>(null);
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -60,28 +62,20 @@ function ExternalFollowingContent() {
         return;
       }
       try {
-        const cookie = await authClient.getCookie();
-        const response = await fetch(
-          `${getApiBaseUrl()}/api/protocols/bluesky/follows`,
-          {
-            headers: {
-              "x-asm-client": "mobile",
-              ...(cookie ? { cookie } : {}),
-            },
-            signal,
-          }
+        const next = schema.parse(
+          await networkRequest("/api/protocols/bluesky/follows", { signal })
         );
-        if (!response.ok) {
-          throw new Error("Follow list unavailable");
-        }
-        const next = schema.parse(await response.json());
         if (!signal.aborted) {
           setAuthors(next.authors);
           setStatus("success");
         }
-      } catch {
+      } catch (error) {
         if (!signal.aborted) {
-          setStatus("error");
+          setStatus(
+            error instanceof NetworkRequestError && error.status === 401
+              ? "signed-out"
+              : "error"
+          );
         }
       }
     },
@@ -103,23 +97,10 @@ function ExternalFollowingContent() {
     }
     setRemoving(did);
     try {
-      const cookie = await authClient.getCookie();
-      const response = await fetch(
-        `${getApiBaseUrl()}/api/protocols/bluesky/follows`,
-        {
-          body: JSON.stringify({ active: false, actor: did }),
-          headers: {
-            "content-type": "application/json",
-            "x-asm-client": "mobile",
-            ...(cookie ? { cookie } : {}),
-          },
-          method: "POST",
-          signal: AbortSignal.timeout(20_000),
-        }
-      );
-      if (!response.ok) {
-        throw new Error("Unfollow failed");
-      }
+      await networkRequest("/api/protocols/bluesky/follows", {
+        body: JSON.stringify({ active: false, actor: did }),
+        method: "POST",
+      });
       setAuthors((current) => current.filter((author) => author.did !== did));
       useExternalFollowRevision.getState().changed(user.id);
     } catch {
@@ -182,7 +163,7 @@ function ExternalFollowingContent() {
           />
         ) : null}
       </View>
-      {user ? (
+      {user && status !== "signed-out" ? (
         <FlatList
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
