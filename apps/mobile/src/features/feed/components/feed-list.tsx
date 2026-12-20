@@ -410,6 +410,7 @@ export const FeedList = memo(
       variant === "latest" && source === "all" && atHead;
     const scrollActive = useSharedValue(false);
     const motion = useSharedValue<FeedMotion>("idle");
+    const revealedByPan = useSharedValue(false);
     const scrollVisibility = useSharedValue({ baseline: 0, hidden: false });
 
     // Latest viewable ids are retained so the tab can publish them when it
@@ -692,23 +693,20 @@ export const FeedList = memo(
     const refreshing = status === "refreshing" || external.refreshing;
     const headNoticeResetRef = useRef<(() => void) | null>(null);
     // A reverse drag can stop a running fling without moving the native offset.
-    // Use the completed single-finger pan when scroll events missed that reversal.
+    // Keep the dock visible through residual momentum and anchor corrections until the next drag.
     const revealAfterDrag = useCallback(
       (distance: number) => {
-        if (
-          distance <= SHOW_SLIP ||
-          !enabledRef.current ||
-          !scrollVisibility.get().hidden
-        ) {
+        if (distance <= SHOW_SLIP || !enabledRef.current) {
           return;
         }
+        revealedByPan.set(true);
         scrollVisibility.set({
           baseline: Math.max(0, scrollOffset.get()),
           hidden: false,
         });
         setHeaderHidden(false);
       },
-      [scrollOffset, scrollVisibility]
+      [scrollOffset, scrollVisibility, revealedByPan]
     );
     const pull = usePullToRefresh({
       onReverseDrag: revealAfterDrag,
@@ -736,11 +734,14 @@ export const FeedList = memo(
       },
       [cacheKey, memoryKey, source]
     );
-    const publishHidden = useCallback((hidden: boolean) => {
-      if (enabledRef.current) {
-        setHeaderHidden(hidden);
-      }
-    }, []);
+    const publishHidden = useCallback(
+      (hidden: boolean) => {
+        if (enabledRef.current && (!hidden || !revealedByPan.get())) {
+          setHeaderHidden(hidden);
+        }
+      },
+      [revealedByPan]
+    );
     const noticeScope = `${memoryKey}:${source}:${network.scope}`;
     const [unreadHead, setUnreadHead] = useState<{
       scope: string;
@@ -853,7 +854,7 @@ export const FeedList = memo(
         return;
       }
       // Android may coalesce the last scroll sample into the end event.
-      if (scrollActive.get()) {
+      if (scrollActive.get() && !revealedByPan.get()) {
         const state = scrollVisibility.get();
         const next = { ...state };
         advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
@@ -867,6 +868,7 @@ export const FeedList = memo(
     };
     const handleScroll = useAnimatedScrollHandler({
       onBeginDrag: (event) => {
+        revealedByPan.set(false);
         motion.set(nextFeedMotion(motion.get(), "beginDrag"));
         scrollVisibility.set({
           ...scrollVisibility.get(),
@@ -897,7 +899,7 @@ export const FeedList = memo(
           }
           const state = scrollVisibility.get();
           const next = { ...state };
-          if (motion.get() === "idle") {
+          if (motion.get() === "idle" || revealedByPan.get()) {
             next.baseline = Math.max(0, offset);
           } else {
             advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);

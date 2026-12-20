@@ -26,6 +26,7 @@ import {
   PULL_THRESHOLD,
   PullLoader,
 } from "@/features/feed/components/pull-loader";
+import { SHOW_SLIP } from "@/features/feed/lib/header-visibility";
 import { REFRESH_TIMING } from "@/lib/lifecycle/refresh-timing";
 
 import { pullDistance } from "./android-pull";
@@ -60,6 +61,7 @@ function createPullGestures(refs: {
   scrollOffset?: Pick<SharedValue<number>, "get">;
 }) {
   let baseline: number | null = null;
+  let reportedReverse = false;
   const offset = () => refs.scrollOffset?.get() ?? refs.scrollOffsetRef.current;
   const resetPull = () => {
     baseline = null;
@@ -74,8 +76,20 @@ function createPullGestures(refs: {
     .failOffsetX([-16, 16])
     .maxPointers(1)
     .simultaneousWithExternalGesture(nativeScroll)
-    .onBegin(resetPull)
+    .onBegin(() => {
+      reportedReverse = false;
+      resetPull();
+    })
     .onUpdate((event) => {
+      if (
+        !reportedReverse &&
+        refs.onReverseDrag &&
+        event.translationY > SHOW_SLIP &&
+        offset() > 0
+      ) {
+        reportedReverse = true;
+        refs.onReverseDrag(event.translationY);
+      }
       if (refs.refreshingRef.current || offset() > 0) {
         baseline = null;
         if (refs.pullRef.current > 0) {
@@ -95,7 +109,12 @@ function createPullGestures(refs: {
       }
     })
     .onFinalize((event, success) => {
-      if (success && event.translationY > 0 && offset() > 0) {
+      if (
+        !reportedReverse &&
+        success &&
+        event.translationY > 0 &&
+        offset() > 0
+      ) {
         refs.onReverseDrag?.(event.translationY);
       }
       const trigger =
