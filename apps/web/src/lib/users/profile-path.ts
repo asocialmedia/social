@@ -13,6 +13,7 @@ const appPaths = new Set([
   "gusts",
   "hackernews",
   "hashtag",
+  "history",
   "llms.txt",
   "login",
   "messages",

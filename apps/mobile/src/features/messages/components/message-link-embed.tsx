@@ -1,4 +1,3 @@
-import { sharedPostLink } from "@asm/messages";
 import { router } from "expo-router";
 import type { Href } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -14,10 +13,9 @@ import {
 import {
   hostnameOf,
   postIdFromUrl,
-  splitMessageText,
+  messageLinkSegments,
   youtubeVideoIdFromUrl,
 } from "@/features/messages/lib/message-links";
-import { nativeNetworkPath } from "@/features/network/lib/network-paths";
 // The first link in a text bubble, resolved into a preview card, plus the body
 // text with its links made tappable.
 //
@@ -184,24 +182,11 @@ export function LinkifiedMessageText({
   linkStyle?: StyleProp<TextStyle>;
   style: StyleProp<TextStyle>;
 }) {
-  const segments = useMemo(() => splitMessageText(content), [content]);
-  const shared = sharedPostLink(content);
-  const path = shared && nativeNetworkPath(shared.path);
-  if (shared && path) {
-    return (
-      <Text style={style}>
-        {shared.caption}
-        <Text
-          accessibilityRole="link"
-          style={[styles.link, linkStyle]}
-          onPress={() => router.push(path as Href)}
-        >
-          Open shared post ↗
-        </Text>
-      </Text>
-    );
-  }
-  if (!segments.some((segment) => segment.kind === "link")) {
+  const { path, segments } = useMemo(
+    () => messageLinkSegments(content),
+    [content]
+  );
+  if (!path && !segments.some((segment) => segment.kind === "link")) {
     return <Text style={style}>{content}</Text>;
   }
   return (
@@ -222,6 +207,15 @@ export function LinkifiedMessageText({
           segment.text
         )
       )}
+      {path ? (
+        <Text
+          accessibilityRole="link"
+          style={[styles.link, linkStyle]}
+          onPress={() => router.push(path as Href)}
+        >
+          Open shared post ↗
+        </Text>
+      ) : null}
     </Text>
   );
 }

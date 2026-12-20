@@ -16,6 +16,7 @@ import {
   redis,
   toPrismaDateTime,
 } from "@asm/db";
+import * as messageExports from "@asm/messages";
 
 import {
   DEN_CREATE_RATE_LIMIT,
@@ -193,6 +194,18 @@ test("lists only visible threads and hides a blocked DM", async () => {
     expect(response.status).toBe(200);
     return (await response.json()) as { items: { shareScore: number }[] };
   };
+  const scoring = spyOn(messageExports, "shareScore").mockImplementationOnce(
+    () => {
+      throw new Error("Ranking unavailable");
+    }
+  );
+  try {
+    const fallback = await ranked();
+    expect(scoring).toHaveBeenCalled();
+    expect(fallback.items).toEqual(body.items);
+  } finally {
+    scoring.mockRestore();
+  }
   const before = await ranked();
   await tables.Messages.create({
     ciphertext: "outgoing",

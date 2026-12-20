@@ -1642,8 +1642,17 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   list: { gap: 8 },
-  methodActions: { alignItems: "center", flexDirection: "row", gap: 8 },
+  methodActions: {
+    minWidth: 132,
+    justifyContent: "space-between",
+    marginLeft: "auto",
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
   methodCopy: {
+    flexBasis: 152,
+    flexGrow: 1,
     alignItems: "center",
     flexDirection: "row",
     flexShrink: 1,

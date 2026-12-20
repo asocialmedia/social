@@ -1,17 +1,25 @@
-// oxlint-disable react/todo -- Async mutations release their guard after success and failure.
 import { useRouter } from "expo-router";
+// oxlint-disable react/todo -- Async mutations release their guard after success and failure.
+import { ArrowLeft, Search } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { z } from "zod";
 
+import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import {
+  SettingsInput,
+  SettingsButton,
+} from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { useExternalFollowRevision } from "../state/use-external-follow";
+import { BlueskyIcon } from "./bluesky-icon";
+import { FeedErrorState } from "./feed-error-state";
 
 const schema = z.object({
   authors: z
@@ -37,6 +45,10 @@ function ExternalFollowingContent() {
   const router = useRouter();
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const [search, setSearch] = useState("");
+  const revision = useExternalFollowRevision(
+    (state) => state.revisions[user?.id ?? "guest"] ?? 0
+  );
   const [authors, setAuthors] = useState<Author[]>([]);
   const [status, setStatus] = useState<"loading" | "success" | "error">(
     "loading"
@@ -83,7 +95,8 @@ function ExternalFollowingContent() {
       }
     });
     return () => controller.abort();
-  }, [load]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Refresh after changing a follow from a profile.
+  }, [load, revision]);
   const remove = async (did: string) => {
     if (!user || removing) {
       return;
@@ -118,83 +131,137 @@ function ExternalFollowingContent() {
       setRemoving(null);
     }
   };
-  let emptyLabel =
-    "No Bluesky accounts followed yet. Use a post's menu to follow in ASM.";
+  const query = search.trim().toLowerCase();
+  let emptyMessage = query
+    ? "No accounts match your search."
+    : "Visit a Bluesky profile in ASM and choose Follow.";
   if (status === "loading") {
-    emptyLabel = "Loading followed accounts…";
-  } else if (status === "error") {
-    emptyLabel = "Couldn't load followed accounts.";
+    emptyMessage = "Loading followed accounts…";
   }
+  const matches = authors.filter((author) =>
+    `${author.displayName} @${author.handle}`.toLowerCase().includes(query)
+  );
   return (
     <View
       style={{ backgroundColor: theme.cardBg, flex: 1, paddingTop: insets.top }}
     >
-      <Pressable className="px-4 py-4" onPress={() => router.back()}>
-        <Text style={{ color: theme.inputText }}>Back · Bluesky follows</Text>
-      </Pressable>
-      <Text className="px-4 pb-4 text-sm" style={{ color: theme.dividerText }}>
-        Accounts you follow in ASM. No linked Bluesky account required.
-      </Text>
+      <View className="gap-3 p-4">
+        <View className="flex-row items-center gap-3">
+          <SettingsButton
+            size="sm"
+            label="Back"
+            leadingIcon={ArrowLeft}
+            tone="gray"
+            onPress={() =>
+              router.canGoBack() ? router.back() : router.replace("/settings")
+            }
+          />
+          <Text
+            className="flex-1"
+            style={{
+              fontFamily: "SofiaProBold",
+              fontSize: 20,
+              color: theme.inputText,
+            }}
+          >
+            Bluesky follows
+          </Text>
+          <BlueskyIcon size={24} />
+        </View>
+        <Text style={{ color: theme.dividerText, fontFamily: "SofiaProReg" }}>
+          These follows stay in ASM even if you disconnect Bluesky.
+        </Text>
+        {user && authors.length > 0 ? (
+          <SettingsInput
+            hideLabel
+            label="Search followed accounts"
+            leadingIcon={Search}
+            placeholder="Search by name or handle"
+            value={search}
+            onChangeText={setSearch}
+          />
+        ) : null}
+      </View>
       {user ? (
         <FlatList
-          showsVerticalScrollIndicator={false}
-          showsHorizontalScrollIndicator={false}
-          data={authors}
-          keyExtractor={(author) => author.did}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          data={matches}
+          keyExtractor={(item) => item.did}
           ListEmptyComponent={
-            <Text className="p-4 text-sm" style={{ color: theme.inputText }}>
-              {emptyLabel}
-            </Text>
-          }
-          ListHeaderComponent={
             status === "error" ? (
-              <Pressable
-                className="p-4"
-                onPress={() => {
+              <FeedErrorState
+                message="Couldn't load followed accounts."
+                onRetry={() => {
+                  setStatus("loading");
                   void load(AbortSignal.timeout(15_000));
                 }}
+              />
+            ) : (
+              <Text
+                className="p-6 text-center"
+                style={{ color: theme.dividerText }}
               >
-                <Text style={{ color: theme.inputText }}>Retry</Text>
-              </Pressable>
-            ) : undefined
+                {emptyMessage}
+              </Text>
+            )
           }
           renderItem={({ item }) => (
-            <View className="flex-row items-center justify-between gap-3 px-4 py-3">
-              <View className="flex-1">
-                <Text numberOfLines={1} style={{ color: theme.inputText }}>
-                  {item.displayName || item.handle}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  className="text-xs"
-                  style={{ color: theme.dividerText }}
-                >
-                  @{item.handle}
-                  {item.status === "active" ? "" : ` · ${item.status}`}
-                </Text>
-              </View>
+            <View className="flex-row items-center gap-3 px-4 py-3">
               <Pressable
-                accessibilityRole="button"
-                className="rounded-full px-4 py-3"
+                accessibilityRole="link"
+                className="flex-1 flex-row items-center gap-3"
+                onPress={() =>
+                  router.push({
+                    pathname: "/external-profile",
+                    params: { actor: item.did },
+                  })
+                }
+              >
+                <UserAvatar seed={item.did} size={44} url={null} />
+                <View className="flex-1">
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontFamily: "SofiaProBold",
+                      fontSize: 15,
+                      color: theme.inputText,
+                    }}
+                  >
+                    {item.displayName || item.handle}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontFamily: "SofiaProReg",
+                      fontSize: 13,
+                      color: theme.dividerText,
+                    }}
+                  >
+                    @{item.handle}
+                    {item.status === "active" ? "" : ` · ${item.status}`}
+                  </Text>
+                </View>
+              </Pressable>
+              <SettingsButton
+                label="Unfollow"
+                tone="gray"
+                size="sm"
                 disabled={Boolean(removing)}
+                loading={removing === item.did}
                 onPress={() => {
                   void remove(item.did);
                 }}
-                style={{ backgroundColor: theme.containerBg }}
-              >
-                <Text style={{ color: theme.inputText }}>
-                  {removing === item.did ? "Removing…" : "Unfollow"}
-                </Text>
-              </Pressable>
+              />
             </View>
           )}
         />
       ) : (
-        <Pressable className="p-4" onPress={() => router.push("/login")}>
-          <Text style={{ color: theme.inputText }}>
-            Sign in to manage follows
-          </Text>
-        </Pressable>
+        <SettingsButton
+          label="Sign in to manage follows"
+          onPress={() => router.push("/login")}
+        />
       )}
     </View>
   );

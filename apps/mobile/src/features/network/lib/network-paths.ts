@@ -23,6 +23,9 @@ export function nativeNetworkPath(value: string): string | null {
     return null;
   }
   const url = new URL(path, "https://asocialmedia.cc");
+  if (url.pathname === "/network/bluesky/following") {
+    return "/external-following";
+  }
   if (url.pathname === "/network/bluesky/profile") {
     const actor = url.searchParams.get("actor");
     return actor ? `/external-profile?${new URLSearchParams({ actor })}` : null;
@@ -146,6 +149,7 @@ const WEB_APP_PATHS = new Set([
   "gusts",
   "hackernews",
   "hashtag",
+  "history",
   "llms.txt",
   "login",
   "login-error",

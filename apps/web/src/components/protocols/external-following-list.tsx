@@ -1,14 +1,20 @@
 "use client";
 
 import { Button } from "@asm/ui/shadui/button";
+import { Input } from "@asm/ui/shadui/input";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { z } from "zod";
 
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
+import UserAvatar from "@/components/layouts/user/user-avatar";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useToast } from "@/lib/gooey-toast";
 import { blueskyProfilePath } from "@/lib/protocols/paths";
+
+import { BlueskyIcon } from "./bluesky-icon";
 
 const authorsSchema = z.object({
   authors: z
@@ -23,8 +29,26 @@ const authorsSchema = z.object({
     .max(100),
 });
 
+export function ExternalFollowingShortcut() {
+  return (
+    <Link
+      href="/network/bluesky/following"
+      className="surface-3d flex items-center gap-3 rounded-xl p-4"
+    >
+      <BlueskyIcon tooltip={false} className="size-6 shrink-0" />
+      <span className="flex-1 font-semibold">
+        Bluesky follows
+        <span className="text-muted-foreground block text-sm font-normal">
+          Manage accounts you follow in ASM
+        </span>
+      </span>
+      <ChevronRight className="text-muted-foreground size-5" />
+    </Link>
+  );
+}
 export function ExternalFollowingList() {
-  const { user } = useRequireAuth();
+  const { user, goToLogin } = useRequireAuth();
+  const [search, setSearch] = useState("");
   const client = useQueryClient();
   const { toast } = useToast();
   const queryKey = ["external-follows", user?.id ?? "guest"];
@@ -71,13 +95,38 @@ export function ExternalFollowingList() {
       ]);
     },
   });
+  if (!user) {
+    return (
+      <Button variant="premium" onClick={goToLogin}>
+        Sign in to manage follows
+      </Button>
+    );
+  }
+  const needle = search.trim().toLowerCase();
+  const matches = query.data?.authors.filter((author) =>
+    `${author.displayName} @${author.handle}`.toLowerCase().includes(needle)
+  );
   return (
-    <section className="surface-3d space-y-3 rounded-xl p-4">
-      <h3 className="font-semibold">Bluesky accounts followed in ASM</h3>
-      <p className="text-muted-foreground text-xs">
-        No linked Bluesky account required. These follows stay in ASM, including
-        when you disconnect Bluesky.
+    <section className="surface-3d space-y-4 rounded-xl p-4">
+      <h1 className="flex items-center gap-3 text-xl font-semibold">
+        <BlueskyIcon tooltip={false} className="size-6" />
+        Bluesky follows
+      </h1>
+      <p className="text-muted-foreground text-sm">
+        These follows stay in ASM even if you disconnect Bluesky.
       </p>
+      {query.data?.authors.length ? (
+        <Input
+          aria-label="Search followed accounts"
+          type="search"
+          placeholder="Search by name or handle"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      ) : null}
+      {needle && matches?.length === 0 ? (
+        <output>No accounts match your search.</output>
+      ) : null}
       {query.isPending ? (
         <p className="text-muted-foreground text-sm">
           Loading followed accounts…
@@ -97,24 +146,27 @@ export function ExternalFollowingList() {
           Visit a Bluesky profile in ASM and choose Follow.
         </p>
       ) : null}
-      {query.data?.authors.map((author) => (
+      {matches?.map((author) => (
         <div
           className="flex items-center justify-between gap-3"
           key={author.did}
         >
           <Link
-            className="min-w-0 truncate text-sm"
+            className="flex min-w-0 items-center gap-3 text-sm"
             href={blueskyProfilePath(author.did)}
           >
-            {author.displayName || author.handle}
-            <span className="text-muted-foreground block truncate text-xs">
-              @{author.handle}
-              {author.status === "active" ? "" : ` · ${author.status}`}
+            <UserAvatar seed={author.did} size={44} className="shrink-0" />
+            <span className="truncate font-semibold">
+              {author.displayName || author.handle}
+              <span className="text-muted-foreground block truncate text-xs">
+                @{author.handle}
+                {author.status === "active" ? "" : ` · ${author.status}`}
+              </span>
             </span>
           </Link>
           <Button
-            variant="premium"
-            className="shrink-0 rounded-full text-xs"
+            variant="ghost"
+            className="btn-3d-gray shrink-0 rounded-full text-xs"
             disabled={remove.isPending}
             onClick={() => remove.mutate(author.did)}
           >

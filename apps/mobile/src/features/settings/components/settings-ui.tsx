@@ -600,7 +600,7 @@ const styles = StyleSheet.create({
   cardHeadingTitle: { fontFamily: "SofiaProMed", fontSize: 15 },
   cardPadded: { gap: 12, padding: 20 },
   chip: {
-    alignSelf: "flex-start",
+    flexShrink: 0,
     borderRadius: 9999,
     maxWidth: "100%",
     paddingHorizontal: 10,

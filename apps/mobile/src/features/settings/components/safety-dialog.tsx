@@ -1,5 +1,6 @@
 import { safetyTargetName, SafetyWorkflow, safetyRequest } from "@asm/messages";
 import type { SafetyTarget } from "@asm/messages";
+import * as SecureStore from "expo-secure-store";
 import {
   Ban,
   Inbox,
@@ -36,6 +37,7 @@ import {
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { clearExploreCache } from "@/features/explore/lib/explore-cache-native";
+import { privacyKey } from "@/features/feed/state/feed-privacy";
 import { useFeedSourceStore } from "@/features/feed/state/feed-source-store";
 import { feedCache } from "@/features/feed/state/feed-store";
 import { chipRaised } from "@/features/search/components/spotlight-recipes";
@@ -89,8 +91,9 @@ export function SafetyDialog({
         () => setSnapshot(workflow.snapshot()),
         close,
         (id, active) => {
-          if (active) {
-            onBlocked?.();
+          if (active && user) {
+            // Persist before the dialog can acknowledge the server response.
+            SecureStore.setItem(privacyKey(user.id), String(Date.now()));
           }
           if (id.startsWith("did:") && user) {
             useFeedSourceStore
@@ -99,6 +102,9 @@ export function SafetyDialog({
           }
           feedCache.setAuthorBlocked(id, active);
           clearExploreCache();
+          if (active) {
+            onBlocked?.();
+          }
         }
       );
       return workflow;

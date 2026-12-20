@@ -1,3 +1,16 @@
+import { sharedPostLink } from "@asm/messages";
+
+import { nativeNetworkPath } from "@/features/network/lib/network-paths";
+
+export function messageLinkSegments(content: string) {
+  const shared = sharedPostLink(content);
+  const path = shared && nativeNetworkPath(shared.path);
+  return {
+    path,
+    segments: splitMessageText(shared && path ? shared.caption : content),
+  };
+}
+
 // Links inside a decrypted message body.
 //
 // Ported from web's message-link-embed.tsx, lib/posts/post-url.ts

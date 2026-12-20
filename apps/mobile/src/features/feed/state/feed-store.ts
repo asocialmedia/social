@@ -593,7 +593,8 @@ async function readFeedCacheFromDisk(): Promise<number> {
       await readSnapshot<Record<string, FeedPersistEntry>>(FEED_PERSIST_NAME);
     const wrapped = snap.entries["tabs"];
     const data = (wrapped?.data ?? {}) as Record<string, FeedPersistEntry>;
-    const count = restoreFeedCache(data);
+    const { safeFeedEntries } = await import("./feed-privacy");
+    const count = restoreFeedCache(await safeFeedEntries(data));
     markPersistHydrated();
     return count;
   } catch {

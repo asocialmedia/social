@@ -11,6 +11,7 @@ import { toast } from "@/components/feedback/toast";
 import { RAIL_BUTTON } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { FeedErrorState } from "@/features/feed/components/feed-error-state";
 import { ProfileShareSheet } from "@/features/feed/components/share-sheet";
 import {
   RailButton,
@@ -19,6 +20,7 @@ import {
 import { createConversation } from "@/features/messages/lib/client";
 import { useProfile, useProfileFeed } from "@/features/profile";
 import { useSearchStore } from "@/features/search/state/search-store";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -202,15 +204,22 @@ export function ProfileScreen() {
   if (status === "error" || !profile) {
     return (
       <View style={styles.center}>
-        <Text style={[styles.errorTitle, { color: theme.inputText }]}>
-          Couldn't load this profile
-        </Text>
-        <Pressable
-          onPress={reload}
-          style={[styles.retry, { borderColor: theme.cardBorder }]}
-        >
-          <Text style={{ color: theme.inputText }}>Try again</Text>
-        </Pressable>
+        <FeedErrorState
+          message={
+            username
+              ? `Couldn't load the profile for @${username}. Check the username or try again.`
+              : "Couldn't load this profile."
+          }
+          onRetry={reload}
+        />
+        <SettingsButton
+          label="Back"
+          tone="gray"
+          leadingIcon={ArrowLeft}
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/")
+          }
+        />
       </View>
     );
   }
@@ -444,7 +453,7 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   centerText: { fontFamily: "SofiaProReg", fontSize: 14 },
-  errorTitle: { fontFamily: "SofiaProBold", fontSize: 18 },
+
   gate: {
     alignItems: "center",
     gap: 12,
@@ -468,12 +477,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 40,
   },
-  retry: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-  },
+
   root: { flex: 1 },
   topBar: {
     alignItems: "center",

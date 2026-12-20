@@ -178,3 +178,13 @@ test("shared profile links use web paths and round trip without resolving reserv
     "/external-profile?actor=did%3Aplc%3Aalice"
   );
 });
+
+test("history profile shares and the follows settings link resolve without collisions", () => {
+  const url = profileShareUrl({ username: "history" });
+  expect(url).toBe("https://asocialmedia.cc/users/history");
+  expect(nativeNetworkPath(url)).toBe("/users/history");
+  expect(nativeNetworkPath("/history")).toBe("/history");
+  expect(nativeNetworkPath("/network/bluesky/following")).toBe(
+    "/external-following"
+  );
+});
