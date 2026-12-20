@@ -277,7 +277,7 @@ export default function CommunityWorkspaceNavigation({
         )}
         style={communityAccentStyle(accentColor)}
       >
-        <div className="relative flex h-15 shrink-0 items-center justify-end px-3">
+        <div className="bg-background border-border/60 relative mb-2 flex h-16 shrink-0 items-center justify-end border-b px-3">
           <div
             aria-hidden={expanded ? undefined : true}
             className={cn(

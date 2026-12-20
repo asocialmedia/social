@@ -65,7 +65,7 @@ export default function CommunityChatMessageActions(
             <button
               key={emoji}
               type="button"
-              className="hover:bg-muted grid size-8 place-items-center rounded-full text-base"
+              className="den-action grid size-8 place-items-center rounded-full text-base"
               aria-label={`React ${emoji}`}
               onClick={() => props.onReact(emoji)}
             >
@@ -74,7 +74,7 @@ export default function CommunityChatMessageActions(
           ))}
           <button
             type="button"
-            className="hover:bg-muted grid size-8 place-items-center rounded-full"
+            className="den-action grid size-8 place-items-center rounded-full"
             aria-label="Reply"
             title="Reply"
             onClick={props.onReply}
@@ -88,14 +88,14 @@ export default function CommunityChatMessageActions(
           <button
             type="button"
             aria-label="More message actions"
-            className="hover:bg-muted grid size-[42px] place-items-center rounded-full @min-[28rem]:pointer-fine:size-8"
+            className="den-action grid size-[42px] place-items-center rounded-full @min-[28rem]:pointer-fine:size-8"
           >
             <MoreHorizontal className="size-5" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
-          className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-52 overflow-y-auto [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:rounded-xl"
+          className="den-actions max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-52 overflow-y-auto [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:rounded-xl"
           onCloseAutoFocus={(event) => {
             if (replyAfterClose.current) {
               event.preventDefault();
@@ -108,12 +108,12 @@ export default function CommunityChatMessageActions(
             <>
               <DropdownMenuGroup
                 aria-label="React to message"
-                className="surface-3d m-0 flex min-w-0 items-center gap-0.5 rounded-2xl! p-1"
+                className="flex items-center gap-1.5 p-1.5"
               >
                 {QUICK_MESSAGE_REACTIONS.map((emoji) => (
                   <DropdownMenuItem
                     aria-label={`React ${emoji}`}
-                    className="size-11 justify-center rounded-xl p-0 text-xl"
+                    className="chip-3d-raised size-11 justify-center rounded-full! p-0 text-xl active:brightness-95"
                     key={emoji}
                     onSelect={() => props.onReact(emoji)}
                   >

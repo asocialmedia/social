@@ -40,7 +40,11 @@ export async function GET(
   const includePending = url.searchParams.get("pending") === "1";
   const badgedOnly = url.searchParams.get("badged") === "1";
   const sort = url.searchParams.get("sort") === "aura" ? "aura" : "role";
-  const limitParam = Number(url.searchParams.get("limit"));
+  const limitParam = Number(url.searchParams.get("limit") ?? DEFAULT_LIMIT);
+  const offset = Number(url.searchParams.get("offset"));
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2_147_483_647) {
+    return Response.json({ error: "Invalid offset" }, { status: 400 });
+  }
   const limit = Number.isFinite(limitParam)
     ? Math.min(Math.max(Math.trunc(limitParam), 1), MAX_LIMIT)
     : DEFAULT_LIMIT;
@@ -96,14 +100,20 @@ export async function GET(
         (member) => member.createdAt.asc(),
         (member) => member.id.asc(),
       ])
-      .limit(limit)
+      .offset(offset)
+      .limit(limit + 1)
       .all();
 
     const membership = userId
       ? await getMembership(community.id, userId)
       : null;
 
-    return Response.json({ canModerate, members, membership });
+    return Response.json({
+      canModerate,
+      members: members.slice(0, limit),
+      membership,
+      nextOffset: members.length > limit ? offset + limit : null,
+    });
   } catch (error) {
     logger.error({ error: String(error), slug }, "community members failed");
     return Response.json({ error: "Couldn't load members" }, { status: 500 });

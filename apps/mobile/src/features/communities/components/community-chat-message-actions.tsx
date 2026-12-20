@@ -200,20 +200,26 @@ function ActionRow({
   messageId?: string;
   onPress: () => void;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const dangerHighlight = isDark ? "#582c2c" : "#ffe1e1";
+  const [hovered, setHovered] = useState(false);
   return (
     <Pressable
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       accessibilityLabel={messageId ? `${label}, ${messageId}` : label}
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [
         styles.actionRow,
-        pressed && { backgroundColor: theme.cardBorder },
+        (pressed || hovered) && {
+          backgroundColor: isDark ? "#394548" : "#dce3e8",
+          boxShadow: surface3d(isDark).shadows,
+        },
         destructive && {
           marginTop: 10,
-          backgroundColor: pressed
-            ? "rgba(239,68,68,0.18)"
-            : "rgba(239,68,68,0.07)",
+          backgroundColor:
+            pressed || hovered ? dangerHighlight : "rgba(239,68,68,0.07)",
           borderColor: "rgba(239,68,68,0.21)",
           borderWidth: 1,
         },
