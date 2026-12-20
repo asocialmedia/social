@@ -175,6 +175,21 @@ export function defaultNetworkPreferences(
   };
 }
 
+// Relative to the strongest topic in this series. Never expose the full weight map.
+export function topicStrengths(
+  topics: string[],
+  weights: Record<string, number> = {}
+) {
+  const values = topics.map((topic) => {
+    const value = weights[topic];
+    return typeof value === "number" && Number.isFinite(value) && value > 0
+      ? value
+      : 0;
+  });
+  const peak = Math.max(0, ...values);
+  return values.map((value) => (peak ? Math.round((100 * value) / peak) : 0));
+}
+
 export interface NetworkSettings {
   catalog: string[];
   topicScope?: NetworkTopicScope;
@@ -182,6 +197,8 @@ export interface NetworkSettings {
     avoidedTopics: string[];
     relatedInterests: string[];
     learnedInterests: string[];
+    learnedStrengths?: number[];
+    relatedStrengths?: number[];
     signalCount: number;
   };
   preferences: NetworkPreferences;

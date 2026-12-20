@@ -2,7 +2,7 @@
 import { randomUUID } from "expo-crypto";
 import { Brain, Check, Plus, Trash2 } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { showDialog } from "@/components/feedback/dialog-queue";
 import { themeText } from "@/components/surface/recipes";
@@ -13,51 +13,9 @@ import {
   SettingsInput,
 } from "@/features/settings/components/settings-ui";
 import { SectionAnchor } from "@/features/settings/lib/settings-scroll";
-import { haptic } from "@/lib/interaction/haptics";
 import { useAppTheme } from "@/theme";
 
 import type { NetworkPanelProps } from "./panel-props";
-
-// shadcn's `outline` small button: a hairline edge on the page surface.
-function OutlineChoice({
-  disabled,
-  label,
-  onPress,
-}: {
-  disabled?: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  const { isDark, theme } = useAppTheme();
-  const pressedBackground = isDark
-    ? "rgba(255,255,255,0.08)"
-    : "rgba(0,0,0,0.04)";
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled, selected: false }}
-      disabled={disabled}
-      onPress={() => {
-        haptic();
-        onPress();
-      }}
-      style={({ pressed }) => [
-        styles.outline,
-        {
-          backgroundColor: pressed ? pressedBackground : theme.containerBg,
-          borderColor: theme.cardBorder,
-        },
-        disabled ? styles.disabled : null,
-      ]}
-    >
-      <Text
-        style={[styles.outlineText, { color: themeText(isDark).foreground }]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 export function ProfilesPanel({
   isSaving,
@@ -97,29 +55,24 @@ export function ProfilesPanel({
           title="Recommendation profiles"
         />
         <View accessibilityLabel="Recommendation profiles" style={styles.wrap}>
-          {preferences.profiles.map((entry) =>
-            entry.id === profile.id ? (
+          {preferences.profiles.map((entry) => {
+            const selected = entry.id === profile.id;
+            return (
               <SettingsButton
-                disabled={isSaving}
                 key={entry.id}
+                selected={selected}
                 label={entry.name}
-                leadingIcon={Check}
-                onPress={() => {
-                  void save({ ...preferences, activeProfileId: entry.id });
-                }}
+                leadingIcon={selected ? Check : undefined}
+                tone={selected ? "primary" : "gray"}
                 size="sm"
-              />
-            ) : (
-              <OutlineChoice
-                disabled={isSaving}
-                key={entry.id}
-                label={entry.name}
                 onPress={() => {
-                  void save({ ...preferences, activeProfileId: entry.id });
+                  if (!selected) {
+                    void save({ ...preferences, activeProfileId: entry.id });
+                  }
                 }}
               />
-            )
-          )}
+            );
+          })}
         </View>
         <View style={styles.createRow}>
           <View style={styles.createInput}>
@@ -129,7 +82,7 @@ export function ProfilesPanel({
               label="New recommendation profile name"
               maxLength={40}
               onChangeText={setProfileName}
-              placeholder="Name a profile, e.g. Studio or After hours"
+              placeholder="New profile name"
               value={profileName}
             />
           </View>
@@ -142,13 +95,13 @@ export function ProfilesPanel({
         </View>
         {preferences.profiles.length > 1 ? (
           <View style={styles.deleteRow}>
-            <Pressable
-              accessibilityLabel={`Delete ${profile.name}`}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: isSaving }}
+            <SettingsButton
+              tone="danger"
+              size="sm"
+              leadingIcon={Trash2}
+              label={`Delete ${profile.name}`}
               disabled={isSaving}
               onPress={() => {
-                haptic();
                 showDialog(
                   `Delete ${profile.name}?`,
                   "Its chosen interests and learned activity will be removed.",
@@ -171,23 +124,7 @@ export function ProfilesPanel({
                   ]
                 );
               }}
-              style={({ pressed }) => [
-                styles.ghost,
-                pressed
-                  ? {
-                      backgroundColor: isDark
-                        ? "rgba(255,255,255,0.08)"
-                        : "rgba(0,0,0,0.05)",
-                    }
-                  : null,
-                isSaving ? styles.disabled : null,
-              ]}
-            >
-              <Trash2 color={text.foreground} size={14} />
-              <Text style={[styles.outlineText, { color: text.foreground }]}>
-                Delete {profile.name}
-              </Text>
-            </Pressable>
+            />
           </View>
         ) : null}
         <Text style={[styles.note, { color: text.muted }]}>
@@ -204,26 +141,6 @@ const styles = StyleSheet.create({
   createInput: { flex: 1, minWidth: 0 },
   createRow: { alignItems: "center", flexDirection: "row", gap: 8 },
   deleteRow: { alignItems: "flex-start" },
-  disabled: { opacity: 0.5 },
-  ghost: {
-    alignItems: "center",
-    borderCurve: "continuous",
-    borderRadius: 8,
-    flexDirection: "row",
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 12,
-  },
   note: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 17 },
-  outline: {
-    alignItems: "center",
-    borderCurve: "continuous",
-    borderRadius: 9999,
-    borderWidth: 1,
-    height: 36,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-  },
-  outlineText: { fontFamily: "SofiaProMed", fontSize: 14 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

@@ -247,6 +247,7 @@ export type SettingsButtonTone = "danger" | "gray" | "primary";
 // The 3D pill button: web's `.btn-3d`, `.btn-3d-gray` and `.btn-3d-danger`.
 export function SettingsButton({
   block = false,
+  selected,
   disabled,
   label,
   loading,
@@ -258,6 +259,7 @@ export function SettingsButton({
   trailingIcon: TrailingIcon,
 }: {
   block?: boolean;
+  selected?: boolean;
   disabled?: boolean;
   label: string;
   loading?: boolean;
@@ -277,7 +279,7 @@ export function SettingsButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: gated, busy: Boolean(loading) }}
+      accessibilityState={{ selected, disabled: gated, busy: Boolean(loading) }}
       hitSlop={{
         top: compact ? 6 : 4,
         bottom: compact ? 6 : 4,

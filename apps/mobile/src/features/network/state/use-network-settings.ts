@@ -123,6 +123,10 @@ export function refreshNetworkSettings(
         return;
       }
       const settings = networkSettingsSchema.parse(response);
+      const current = useNetworkStore.getState().entries[viewer]?.settings;
+      if (current && current.revision > settings.revision) {
+        return;
+      }
       store.patch(viewer, {
         error: undefined,
         settings,
@@ -214,7 +218,11 @@ function savePreferences(
     const current = useNetworkStore.getState();
     const confirmed = current.entries[viewer]?.settings;
     try {
-      if ((saveEpoch.get(viewer) ?? 0) !== epoch || !confirmed) {
+      if (
+        (saveEpoch.get(viewer) ?? 0) !== epoch ||
+        !confirmed ||
+        saveSequence.get(viewer) !== sequence
+      ) {
         return false;
       }
       const cookie = await authClient.getCookie();
@@ -331,7 +339,15 @@ export function useNetworkSettings({
     : GUEST_NETWORK_SETTINGS;
   const settings =
     optimistic && user && entry.draft
-      ? { ...confirmed, preferences: entry.draft }
+      ? {
+          ...confirmed,
+          preferences: entry.draft,
+          persona:
+            entry.draft.activeProfileId ===
+            confirmed.preferences.activeProfileId
+              ? confirmed.persona
+              : GUEST_NETWORK_SETTINGS.persona,
+        }
       : confirmed;
   const scope = `${networkPreferenceScope(confirmed)}:${generation}`;
   const locale = discoveryLocale(confirmed.preferences);

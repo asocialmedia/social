@@ -7,6 +7,7 @@ import type { NetworkPanelProps } from "./panel-props";
 import { RecentActivityCard } from "./recent-activity-card";
 import { SettingsPanelSection } from "./settings-panel-section";
 import { SettingsPill } from "./settings-pill";
+import { TopicChart } from "./topic-chart";
 import { TopicPicker } from "./topic-picker";
 
 export default function ContentPanel({
@@ -59,7 +60,6 @@ export default function ContentPanel({
             <div aria-label="Chosen interests" className="flex flex-wrap gap-2">
               {interests.map((topic) => (
                 <SettingsPill
-                  disabled={isSaving}
                   key={topic}
                   label={topic}
                   onRemove={() => toggleInterest(topic)}
@@ -89,15 +89,12 @@ export default function ContentPanel({
         title="Topic connections"
       >
         {persona.relatedInterests.length ? (
-          <div className="flex flex-wrap gap-2 px-3">
-            {persona.relatedInterests.map((topic) => (
-              <span
-                className="chip-3d rounded-full! px-3 py-1 text-sm"
-                key={topic}
-              >
-                {topic}
-              </span>
-            ))}
+          <div className="px-3">
+            <TopicChart
+              topics={persona.relatedInterests}
+              strengths={persona.relatedStrengths}
+              related
+            />
           </div>
         ) : (
           <p className="text-muted-foreground px-3 text-sm">

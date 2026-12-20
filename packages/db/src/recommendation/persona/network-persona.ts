@@ -7,6 +7,7 @@ import {
   defaultNetworkPreferences,
   networkPreferencesSchema,
   normalizeInterest,
+  topicStrengths,
 } from "@asm/protocols/discovery";
 import type {
   NetworkPreferences,
@@ -331,6 +332,8 @@ const personaSnapshotSchema = z.object({
   persona: z.object({
     avoidedTopics: z.array(z.string()),
     learnedInterests: z.array(z.string()),
+    learnedStrengths: z.array(z.number().int().min(0).max(100)).optional(),
+    relatedStrengths: z.array(z.number().int().min(0).max(100)).optional(),
     relatedInterests: z.array(z.string()),
     signalCount: z.number(),
   }),
@@ -722,6 +725,11 @@ async function buildNetworkPersona(
     persona: {
       avoidedTopics,
       learnedInterests,
+      learnedStrengths: topicStrengths(learnedInterests, learned.tagWeights),
+      relatedStrengths: topicStrengths(
+        relatedInterests,
+        profile.expandedEntityWeights
+      ),
       relatedInterests,
       signalCount: signals.length,
     },

@@ -24,7 +24,6 @@ function describeRegion(value: string, names: Intl.DisplayNames): string {
 // as every other settings row, with no drop shadow, so the panel reads as part
 // of the app rather than a form bolted onto it.
 export default function LanguagesPanel({
-  isSaving,
   preferences,
   save,
 }: NetworkPanelProps) {
@@ -113,7 +112,6 @@ export default function LanguagesPanel({
         <div className="flex flex-col gap-1">
           <button
             className="pill-3d-hover flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left disabled:opacity-50"
-            disabled={isSaving}
             onClick={() => setDialogOpen(true)}
             type="button"
           >
@@ -157,7 +155,6 @@ export default function LanguagesPanel({
                   <button
                     aria-label={`Remove ${languageNames.of(code) ?? code}`}
                     className="focus-visible:ring-ring ml-0 flex w-0 items-center justify-center overflow-hidden rounded-md opacity-0 transition-all group-hover/pill:ml-1 group-hover/pill:w-5 group-hover/pill:opacity-100 focus-visible:ml-1 focus-visible:w-5 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-40 max-md:ml-1 max-md:w-5 max-md:opacity-100"
-                    disabled={isSaving}
                     onClick={() =>
                       updateLanguages(
                         selectedLanguages.filter((item) => item !== code)
@@ -178,7 +175,7 @@ export default function LanguagesPanel({
 
           <RegionPicker
             description="Local stories rank first when they exist."
-            disabled={isSaving}
+            disabled={false}
             icon={Globe}
             label="Regional content"
             onChange={(region) => save({ ...preferences, region })}

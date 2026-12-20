@@ -14,6 +14,8 @@ export const networkSettingsSchema = z.object({
   persona: z.object({
     avoidedTopics: z.array(z.string()),
     learnedInterests: z.array(z.string()),
+    learnedStrengths: z.array(z.number().int().min(0).max(100)).optional(),
+    relatedStrengths: z.array(z.number().int().min(0).max(100)).optional(),
     relatedInterests: z.array(z.string()),
     signalCount: z.number(),
   }),

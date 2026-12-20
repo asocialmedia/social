@@ -1,5 +1,3 @@
-// Native port of web's `network-panels/content-panel.tsx`: Interests, Recent
-// activity and Topic connections.
 import { interestSchema } from "@asm/protocols/discovery";
 import { Network, Sparkles } from "lucide-react-native";
 import { Text, View } from "react-native";
@@ -9,8 +7,11 @@ import { useAppTheme } from "@/theme";
 
 import { TopicPicker } from "../topic-picker";
 import type { NetworkPanelProps } from "./panel-props";
-import { PanelSection, SettingsPill, TopicTag, panelStyles } from "./panel-ui";
+import { PanelSection, SettingsPill, panelStyles } from "./panel-ui";
 import { RecentActivityCard } from "./recent-activity-card";
+// Native port of web's `network-panels/content-panel.tsx`: Interests, Recent
+// activity and Topic connections.
+import { TopicChart } from "./topic-chart";
 
 export function ContentPanel({
   clearActivity,
@@ -70,7 +71,6 @@ export function ContentPanel({
             >
               {interests.map((topic) => (
                 <SettingsPill
-                  disabled={isSaving}
                   key={topic}
                   label={topic}
                   onRemove={() => toggleInterest(topic)}
@@ -100,10 +100,12 @@ export function ContentPanel({
         title="Topic connections"
       >
         {persona.relatedInterests.length ? (
-          <View style={[panelStyles.wrap, { paddingHorizontal: 12 }]}>
-            {persona.relatedInterests.map((topic) => (
-              <TopicTag key={topic} label={topic} />
-            ))}
+          <View style={{ paddingHorizontal: 12 }}>
+            <TopicChart
+              topics={persona.relatedInterests}
+              strengths={persona.relatedStrengths}
+              related
+            />
           </View>
         ) : (
           <Text

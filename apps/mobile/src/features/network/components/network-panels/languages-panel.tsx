@@ -40,11 +40,7 @@ function primaryLanguage(
   return "en";
 }
 
-export function LanguagesPanel({
-  isSaving,
-  preferences,
-  save,
-}: NetworkPanelProps) {
+export function LanguagesPanel({ preferences, save }: NetworkPanelProps) {
   const { isDark } = useAppTheme();
   const text = themeText(isDark);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -96,7 +92,6 @@ export function LanguagesPanel({
           <View style={styles.rows}>
             <SettingRow
               accessibilityLabel="Select content languages"
-              disabled={isSaving}
               icon={Languages}
               label="Content languages"
               onPress={() => setDialogOpen(true)}
@@ -117,7 +112,6 @@ export function LanguagesPanel({
               <View style={styles.pills}>
                 {selectedLanguages.map((code) => (
                   <SettingsPill
-                    disabled={isSaving}
                     key={code}
                     label={languageName(code)}
                     onRemove={() =>
@@ -136,7 +130,7 @@ export function LanguagesPanel({
 
             <RegionPicker
               description="Local stories rank first when they exist."
-              disabled={isSaving}
+              disabled={false}
               icon={Globe}
               label="Regional content"
               onChange={(region) => {

@@ -90,7 +90,7 @@ afterAll(() => {
   }
 });
 
-async function render(section: "content" | "moderation" | null) {
+async function render(section: "profiles" | "content" | "moderation" | null) {
   const host = dom.document.createElement("div");
   dom.document.body.append(host);
   const opened: (string | null)[] = [];
@@ -181,5 +181,43 @@ test("the hub itself has no back control and lists every section", async () => {
     "Languages",
   ]) {
     expect(host.textContent).toContain(title);
+  }
+});
+
+test("profile switches remain actionable during a write while deletion waits", async () => {
+  const original = hookState;
+  const save = mock(() => {});
+  hookState = {
+    ...original,
+    isSaving: true,
+    save,
+    settings: {
+      ...(original.settings as object),
+      preferences: {
+        ...defaultPreferences,
+        profiles: [
+          ...defaultPreferences.profiles,
+          { id: "second", name: "Studio", interests: [] },
+        ],
+      },
+    },
+  };
+  try {
+    const { host } = await render("profiles");
+    const button = host.querySelector<HTMLButtonElement>(
+      'button[aria-pressed="false"]'
+    );
+    expect(button?.disabled).toBe(false);
+    expect(button?.classList.contains("btn-3d-gray")).toBe(true);
+    await act(() => button?.click());
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ activeProfileId: "second" })
+    );
+    const remove = [...host.querySelectorAll("button")].find((element) =>
+      element.textContent?.includes("Delete Everyday")
+    );
+    expect(remove?.disabled).toBe(true);
+  } finally {
+    hookState = original;
   }
 });

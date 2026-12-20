@@ -1,6 +1,15 @@
 "use client";
 
 import { Button } from "@asm/ui/shadui/button";
+import {
+  Dialog,
+  DialogTrigger,
+  DialogTitle,
+  DialogContent,
+  DialogDescription,
+  DialogClose,
+  DialogFooter,
+} from "@asm/ui/shadui/dialog";
 import { Input } from "@asm/ui/shadui/input";
 import { Brain, Check, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -33,11 +42,15 @@ export default function ProfilesPanel({
         {preferences.profiles.map((entry) => (
           <Button
             aria-pressed={entry.id === profile.id}
-            disabled={isSaving}
             key={entry.id}
-            onClick={() => save({ ...preferences, activeProfileId: entry.id })}
+            onClick={() => {
+              if (entry.id !== profile.id) {
+                save({ ...preferences, activeProfileId: entry.id });
+              }
+            }}
             size="sm"
-            variant={entry.id === profile.id ? "premium" : "outline"}
+            className="h-auto min-h-10 max-w-full rounded-full! px-4 text-sm! font-semibold! wrap-anywhere whitespace-normal"
+            variant={entry.id === profile.id ? "premium" : "premium-neutral"}
           >
             {entry.id === profile.id ? <Check className="size-3.5" /> : null}
             {entry.name}
@@ -48,7 +61,11 @@ export default function ProfilesPanel({
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!profileName.trim() || preferences.profiles.length >= 8) {
+          if (
+            isSaving ||
+            !profileName.trim() ||
+            preferences.profiles.length >= 8
+          ) {
             return;
           }
           const created = {
@@ -68,7 +85,7 @@ export default function ProfilesPanel({
           aria-label="New recommendation profile name"
           maxLength={40}
           onChange={(event) => setProfileName(event.target.value)}
-          placeholder="Name a profile, e.g. Studio or After hours"
+          placeholder="New profile name"
           value={profileName}
         />
         <Button
@@ -83,24 +100,51 @@ export default function ProfilesPanel({
         </Button>
       </form>
       {preferences.profiles.length > 1 ? (
-        <Button
-          disabled={isSaving}
-          onClick={() => {
-            const profiles = preferences.profiles.filter(
-              (entry) => entry.id !== profile.id
-            );
-            save({
-              ...preferences,
-              activeProfileId: profiles[0]?.id ?? "default",
-              profiles,
-            });
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          <Trash2 className="size-3.5" />
-          Delete {profile.name}
-        </Button>
+        <Dialog key={profile.id}>
+          <DialogTrigger asChild>
+            <button
+              disabled={isSaving}
+              type="button"
+              className="btn-3d-danger flex min-h-10 max-w-full items-center gap-2 rounded-full px-4 text-sm font-semibold disabled:opacity-50"
+            >
+              <Trash2 className="size-4 shrink-0" />
+              <span className="truncate">Delete {profile.name}</span>
+            </button>
+          </DialogTrigger>
+          <DialogContent className="max-w-sm">
+            <DialogTitle className="pr-10 wrap-anywhere">
+              Delete {profile.name}?
+            </DialogTitle>
+            <DialogDescription>
+              Its chosen interests and learned activity will be removed. Your
+              other profiles will stay.
+            </DialogDescription>
+            <DialogFooter className="gap-2">
+              <DialogClose asChild>
+                <Button variant="premium-neutral">Cancel</Button>
+              </DialogClose>
+              <DialogClose asChild>
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  className="btn-3d-danger min-h-10 rounded-full px-4 text-sm"
+                  onClick={() => {
+                    const profiles = preferences.profiles.filter(
+                      (entry) => entry.id !== profile.id
+                    );
+                    save({
+                      ...preferences,
+                      activeProfileId: profiles[0]?.id ?? "default",
+                      profiles,
+                    });
+                  }}
+                >
+                  Delete profile
+                </button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       ) : null}
       <p className="text-muted-foreground text-xs">
         Chosen interests stay. Recent activity fades over 30 days. Switch

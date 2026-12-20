@@ -14,7 +14,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useSyncExternalStore, useCallback } from "react";
 
 import { useSession } from "@/lib/auth/session-context";
 import { CARD_QUERY_POLICY } from "@/lib/cards/query-policy";
@@ -48,6 +48,12 @@ async function readSettings({
   return response.json();
 }
 
+interface Draft {
+  preferences: NetworkPreferences | null;
+  sequence: number;
+  epoch: number;
+}
+
 export function useNetworkSettings(options: { optimistic?: boolean } = {}) {
   const { toast } = useToast();
   const { user } = useSession();
@@ -61,29 +67,65 @@ export function useNetworkSettings(options: { optimistic?: boolean } = {}) {
     retryDelay: 500,
     ...CARD_QUERY_POLICY,
   });
-  const confirmed = user ? (query.data ?? GUEST) : GUEST;
-  const sequence = useRef(0);
-  const epoch = useRef(0);
-  const [draft, setDraft] = useState<{
-    viewer: string;
-    preferences: NetworkPreferences;
-    sequence: number;
-  } | null>(null);
-  const settings =
-    options.optimistic && draft && draft.viewer === user?.id
-      ? { ...confirmed, preferences: draft.preferences }
-      : confirmed;
+  const confirmed = user
+    ? ((options.optimistic
+        ? client.getQueryData<NetworkSettings>(queryKey)
+        : query.data) ?? GUEST)
+    : GUEST;
+  // Home and Settings can mount independently while the same viewer's writes are queued.
+  const viewer = user?.id;
+  const draftKey = ["network-draft", viewer];
+  const readDraft = () => client.getQueryData<Draft>(draftKey);
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!options.optimistic || !viewer) {
+        return () => {
+          // Confirmed feed readers ignore edits until the server accepts them.
+        };
+      }
+      return client.getQueryCache().subscribe(({ query: entry }) => {
+        if (
+          entry.queryKey[0] === "network-draft" &&
+          entry.queryKey[1] === viewer
+        ) {
+          notify();
+        }
+      });
+    },
+    [client, options.optimistic, viewer]
+  );
+  const draft = useSyncExternalStore(
+    subscribe,
+    () => (options.optimistic && viewer ? readDraft()?.preferences : undefined),
+    () => null
+  );
+  const settings = draft
+    ? {
+        ...confirmed,
+        preferences: draft,
+        persona:
+          draft.activeProfileId === confirmed.preferences.activeProfileId
+            ? confirmed.persona
+            : GUEST.persona,
+      }
+    : confirmed;
   const mutation = useMutation({
     mutationFn: async ({
       preferences,
       epoch: requestEpoch,
+      sequence,
     }: {
       preferences: NetworkPreferences;
       epoch: number;
       sequence: number;
-    }): Promise<NetworkSettings> => {
-      if (requestEpoch !== epoch.current) {
+    }): Promise<NetworkSettings | null> => {
+      const queued = readDraft();
+      if (requestEpoch !== queued?.epoch) {
         throw new Error("The previous change failed. Please try again.");
+      }
+      // Each queued snapshot includes earlier choices. Only send the newest waiting snapshot.
+      if (queued.sequence !== sequence) {
+        return null;
       }
       const revision =
         client.getQueryData<NetworkSettings>(queryKey)?.revision ??
@@ -102,14 +144,17 @@ export function useNetworkSettings(options: { optimistic?: boolean } = {}) {
     },
     mutationKey: queryKey,
     onError: async (error, variables) => {
-      if (variables.epoch === epoch.current) {
+      if (variables.epoch === readDraft()?.epoch) {
         toast({
           description: error.message,
           title: "Couldn't save Network settings",
           variant: "destructive",
         });
-        epoch.current += 1;
-        setDraft(null);
+        client.setQueryData<Draft>(draftKey, {
+          epoch: variables.epoch + 1,
+          preferences: null,
+          sequence: variables.sequence,
+        });
         await client.invalidateQueries({ queryKey });
       }
     },
@@ -117,19 +162,23 @@ export function useNetworkSettings(options: { optimistic?: boolean } = {}) {
       await client.cancelQueries({ queryKey });
     },
     onSuccess: (value, variables) => {
-      if (variables.sequence === sequence.current) {
-        toast({
-          description: "Your feeds will use these preferences.",
-          title: "Network settings saved",
-        });
+      const latest = readDraft();
+      if (!value || !latest || latest.epoch !== variables.epoch) {
+        return;
       }
       client.setQueryData(queryKey, value);
+      if (variables.sequence !== latest.sequence) {
+        return;
+      }
+      client.setQueryData<Draft>(draftKey, { ...latest, preferences: null });
+
+      toast({
+        description: "Your feeds will use these preferences.",
+        title: "Network settings saved",
+      });
       void client.resetQueries({
         queryKey: ["discovery-suggestions", user?.id ?? "guest", "active"],
       });
-      setDraft((current) =>
-        current?.sequence === variables.sequence ? null : current
-      );
       window.dispatchEvent(new Event("network:settings-changed"));
       const channel =
         typeof BroadcastChannel === "undefined"
@@ -148,18 +197,17 @@ export function useNetworkSettings(options: { optimistic?: boolean } = {}) {
     isSaving: pending > 0,
     ready: !user || Boolean(query.data),
     save: (preferences: NetworkPreferences) => {
-      sequence.current += 1;
-      const nextSequence = sequence.current;
-      setDraft({
+      if (!viewer || !query.data) {
+        return;
+      }
+      const current = readDraft();
+      const next = {
+        epoch: current?.epoch ?? 0,
         preferences,
-        sequence: nextSequence,
-        viewer: user?.id ?? "guest",
-      });
-      mutation.mutate({
-        epoch: epoch.current,
-        preferences,
-        sequence: nextSequence,
-      });
+        sequence: (current?.sequence ?? 0) + 1,
+      };
+      client.setQueryData<Draft>(draftKey, next);
+      mutation.mutate(next);
     },
     scope: networkPreferenceScope(confirmed),
     settings,

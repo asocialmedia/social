@@ -6,6 +6,7 @@ import {
   interestSchema,
   networkPreferencesSchema,
   networkPreferenceScope,
+  topicStrengths,
 } from "./network-preferences";
 
 test("an exclusion for porn also covers pornography and pornographic compound tags", () => {
@@ -164,4 +165,19 @@ test("missing adult-content preferences default off and explicit opt-ins survive
       showExplicitContent: "true",
     }).success
   ).toBe(false);
+});
+
+test("chart strengths stay in topic order and only compare displayed topics", () => {
+  expect(
+    topicStrengths(["art", "film", "books", "missing"], {
+      art: 0.2,
+      film: 0.8,
+      books: 0.1,
+      hidden: 99,
+    })
+  ).toEqual([25, 100, 13, 0]);
+  expect(topicStrengths(["x", "y", "z"], { x: -2, y: 0, z: Infinity })).toEqual(
+    [0, 0, 0]
+  );
+  expect(topicStrengths([])).toEqual([]);
 });
