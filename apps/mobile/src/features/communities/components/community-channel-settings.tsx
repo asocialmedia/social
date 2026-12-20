@@ -8,7 +8,12 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { DialogPanel } from "@/components/surface/dialog-panel";
-import { metaChip } from "@/components/surface/recipes";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import {
+  ORANGE_BUTTON_SHADOWS,
+  ORANGE_GRADIENT,
+  metaChip,
+} from "@/components/surface/recipes";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import {
   SettingsButton,
@@ -131,25 +136,42 @@ export function CommunityChannelSettingsButton({
                       accessibilityState={{ checked: selected }}
                       key={seconds}
                       onPress={() => update({ slowModeSeconds: seconds })}
-                      style={[
-                        styles.choice,
-                        {
-                          backgroundColor: selected
-                            ? "#ff9500"
-                            : chip.background,
-                          borderColor: selected ? "#e65500" : chip.border,
-                          boxShadow: chip.shadows,
-                        },
-                      ]}
                     >
-                      <Text
-                        style={[
-                          styles.choiceText,
-                          { color: selected ? "#ffffff" : theme.inputText },
-                        ]}
-                      >
-                        {slowModeLabel(seconds)}
-                      </Text>
+                      {selected ? (
+                        <Gradient3D
+                          colors={ORANGE_GRADIENT}
+                          radius={999}
+                          shadows={ORANGE_BUTTON_SHADOWS}
+                          style={styles.choice}
+                        >
+                          <Text
+                            style={[styles.choiceText, { color: "#ffffff" }]}
+                          >
+                            {slowModeLabel(seconds)}
+                          </Text>
+                        </Gradient3D>
+                      ) : (
+                        <View
+                          style={[
+                            styles.choice,
+                            {
+                              backgroundColor: chip.background,
+                              borderColor: chip.border,
+                              borderWidth: 1,
+                              boxShadow: chip.shadows,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.choiceText,
+                              { color: theme.inputText },
+                            ]}
+                          >
+                            {slowModeLabel(seconds)}
+                          </Text>
+                        </View>
+                      )}
                     </Pressable>
                   );
                 })}
@@ -218,33 +240,34 @@ export function CommunityChannelSettingsButton({
             <View
               style={[styles.archive, { borderTopColor: theme.cardBorder }]}
             >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !canArchive || saving }}
-                disabled={!canArchive || saving}
-                onPress={() => {
-                  if (confirmArchive) {
-                    void save(true);
-                  } else {
-                    setConfirmArchive(true);
+              <View style={styles.archiveActions}>
+                <SettingsButton
+                  disabled={!canArchive || saving}
+                  label={
+                    confirmArchive
+                      ? "Confirm archive channel"
+                      : "Archive channel"
                   }
-                }}
-                style={[
-                  styles.archiveButton,
-                  (!canArchive || saving) && styles.disabled,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.archiveText,
-                    { color: isDark ? "#ff6b6b" : "#dc2626" },
-                  ]}
-                >
-                  {confirmArchive
-                    ? "Confirm archive channel"
-                    : "Archive channel"}
-                </Text>
-              </Pressable>
+                  onPress={() => {
+                    if (confirmArchive) {
+                      void save(true);
+                    } else {
+                      setConfirmArchive(true);
+                    }
+                  }}
+                  size="sm"
+                  tone="danger"
+                />
+                {confirmArchive ? (
+                  <SettingsButton
+                    disabled={saving}
+                    label="Cancel"
+                    onPress={() => setConfirmArchive(false)}
+                    size="sm"
+                    tone="gray"
+                  />
+                ) : null}
+              </View>
               <Text style={[styles.hint, { color: theme.dividerText }]}>
                 {canArchive
                   ? "Archived channels keep their history and stop accepting messages."
@@ -261,25 +284,18 @@ export function CommunityChannelSettingsButton({
 const styles = StyleSheet.create({
   archive: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    gap: 4,
+    gap: 8,
     paddingTop: 12,
   },
-  archiveButton: {
-    alignSelf: "flex-start",
-    justifyContent: "center",
-    minHeight: 44,
-  },
-  archiveText: { fontFamily: "SofiaProMed", fontSize: 14 },
+  archiveActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   choice: {
     borderRadius: 999,
-    borderWidth: 1,
     justifyContent: "center",
     minHeight: 36,
     paddingHorizontal: 12,
   },
   choiceText: { fontFamily: "SofiaProMed", fontSize: 12 },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 6 },
-  disabled: { opacity: 0.5 },
   error: { fontFamily: "SofiaProReg", fontSize: 14 },
   form: { gap: 16 },
   hint: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 17 },

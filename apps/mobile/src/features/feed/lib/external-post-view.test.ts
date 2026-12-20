@@ -155,3 +155,71 @@ test("getExternalPostView reuses the view per post identity", () => {
   expect(getExternalPostView(post)).toBe(first);
   expect(getExternalPostView({ ...post })).not.toBe(first);
 });
+
+test("external link embeds sanitize tracking params, populate siteName, fall back titles, and detect YouTube links", () => {
+  const linkView = externalPostView({
+    ...post,
+    externalLink: {
+      description: "Read more",
+      title: "   ",
+      url: "http://www.example.com/articles/hello?utm_source=bsky&page=2",
+    },
+  });
+  const [linkEmbed] = JSON.parse(linkView.embeds ?? "[]") as {
+    siteName: string | null;
+    title: string;
+    type: string;
+    url: string;
+    videoId: string | null;
+  }[];
+  expect(linkEmbed).toMatchObject({
+    siteName: "example.com",
+    title: "example.com/articles/hello?utm_source=bsky&page=2",
+    type: "link",
+    url: "https://www.example.com/articles/hello?page=2",
+    videoId: null,
+  });
+
+  const ytView = externalPostView({
+    ...post,
+    externalLink: {
+      description: "",
+      title: "Demo video",
+      url: "https://youtu.be/dQw4w9WgXcQ?si=tracking123&t=42",
+    },
+  });
+  const [ytEmbed] = JSON.parse(ytView.embeds ?? "[]") as {
+    siteName: string | null;
+    title: string;
+    type: string;
+    url: string;
+    videoId: string | null;
+  }[];
+  expect(ytEmbed).toMatchObject({
+    siteName: "youtu.be",
+    title: "Demo video",
+    type: "youtube",
+    url: "https://youtu.be/dQw4w9WgXcQ?t=42",
+    videoId: "dQw4w9WgXcQ",
+  });
+});
+
+test("mirrors web presentation semanticTags and recommendationSources", () => {
+  const sources = [
+    {
+      action: "like" as const,
+      avatarUrl: null,
+      displayName: "Bob",
+      id: "did:plc:bob",
+      username: "bob.bsky.social",
+    },
+  ];
+  const view = externalPostView({
+    ...post,
+    facets: { links: [], mentions: [], tags: ["Astronomy"] },
+    recommendationSources: sources,
+    tags: ["astronomy"],
+  });
+  expect(view.recommendationSources).toEqual(sources);
+  expect(view.semanticTags).toEqual(["astronomy"]);
+});

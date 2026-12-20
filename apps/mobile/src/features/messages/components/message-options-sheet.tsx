@@ -22,6 +22,7 @@ import {
 } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { themeText } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
 
 import { formatMessageDateTime } from "../lib/message-datetime";
@@ -49,7 +50,8 @@ export interface MessageOptionsSheetProps {
 }
 
 export function MessageOptionsSheet(props: MessageOptionsSheetProps) {
-  const { theme } = useAppTheme();
+  const { isDark, theme } = useAppTheme();
+  const colors = themeText(isDark);
   const sentLabel = formatMessageDateTime(props.createdAt);
   const editedLabel = props.editedAt
     ? formatMessageDateTime(props.editedAt)
@@ -69,7 +71,7 @@ export function MessageOptionsSheet(props: MessageOptionsSheetProps) {
   return (
     <View>
       {sentLabel || editedLabel || receiptText ? (
-        <View style={styles.details}>
+        <View style={[styles.details, { borderBottomColor: theme.cardBorder }]}>
           {sentLabel ? (
             <Text style={[styles.detail, { color: muted }]}>
               Sent <Text style={{ color: ink }}>{sentLabel}</Text>
@@ -88,12 +90,13 @@ export function MessageOptionsSheet(props: MessageOptionsSheetProps) {
       <View
         accessibilityLabel="Choose a reaction"
         accessibilityRole="radiogroup"
-        style={styles.reactions}
+        style={[styles.reactions, { borderBottomColor: theme.cardBorder }]}
       >
         {QUICK_MESSAGE_REACTIONS.map((emoji) => (
           <Pressable
             accessibilityLabel={`React with ${emoji}`}
             accessibilityRole="button"
+            accessibilityState={{ disabled: props.reactionPending }}
             disabled={props.reactionPending}
             key={emoji}
             onPress={() => props.onReact(emoji)}
@@ -157,14 +160,14 @@ export function MessageOptionsSheet(props: MessageOptionsSheetProps) {
       ) : null}
       <OptionRow
         destructive
-        icon={<Trash2 color="#ff3b30" size={19} />}
+        icon={<Trash2 color={colors.destructive} size={19} />}
         label="Delete for me"
         onPress={props.onDeleteMe}
       />
       {props.canDeleteForEveryone ? (
         <OptionRow
           destructive
-          icon={<Trash color="#ff3b30" size={19} />}
+          icon={<Trash color={colors.destructive} size={19} />}
           label="Delete for everyone"
           onPress={props.onDeleteEveryone}
         />
@@ -184,6 +187,8 @@ function OptionRow({
   label: string;
   onPress: () => void;
 }) {
+  const { isDark, theme } = useAppTheme();
+  const colors = themeText(isDark);
   return (
     <Pressable
       accessibilityLabel={label}
@@ -192,7 +197,12 @@ function OptionRow({
       style={styles.row}
     >
       {icon}
-      <Text style={[styles.rowLabel, destructive && { color: "#ff3b30" }]}>
+      <Text
+        style={[
+          styles.rowLabel,
+          { color: destructive ? colors.destructive : theme.inputText },
+        ]}
+      >
         {label}
       </Text>
     </Pressable>

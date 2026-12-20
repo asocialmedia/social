@@ -209,7 +209,13 @@ export function ExternalDiscussion({
                 value={content}
               />
               <View style={styles.submit}>
-                <Text style={{ fontSize: 12, color: theme.dividerText }}>
+                <Text
+                  style={{
+                    color: theme.dividerText,
+                    fontFamily: "SofiaProReg",
+                    fontSize: 12,
+                  }}
+                >
                   {focused || content.length ? `${content.length}/1500` : ""}
                 </Text>
                 <SettingsButton
@@ -336,7 +342,7 @@ export function ExternalDiscussion({
               apiBase={apiBase}
               handlers={handlers}
               inlineReplyFor={null}
-              isLast={false}
+              isLast={index === tree.length - 1}
               node={node}
               onCloseInlineReply={noop}
               postId={uri}
@@ -348,7 +354,9 @@ export function ExternalDiscussion({
 
       {hasMore && status === "ready" ? (
         <Pressable
+          accessibilityLabel="Load more eddies"
           accessibilityRole="button"
+          accessibilityState={{ disabled: loadingMore }}
           disabled={loadingMore}
           onPress={onLoadMore}
           style={eddieThreadStyles.previousLink}

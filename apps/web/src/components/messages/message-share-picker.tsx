@@ -19,13 +19,19 @@ import {
   fetchConversationList,
   sendEncryptedMessage,
 } from "@/lib/messages/client";
+import type { MessagePayload } from "@/lib/messages/crypto";
+import type { MessageData } from "@/lib/messages/types";
 import { useMessageUserSearch } from "@/lib/messages/use-message-user-search";
 
+import { sendPayloadWithRetry } from "./message-forward";
 import { ShareTile } from "./share-tile";
 
 interface MessageSharePickerProps {
+  // Sharing a post card. Omit for the forward flow, where the caller sends
+  // through `onShare` instead (the options menu's Forward row).
   postId?: string;
-  url: string;
+  url?: string;
+  onShare?: (recipientId: string, caption: string) => Promise<void>;
   onPending?: (busy: boolean) => void;
   onSent: () => void;
 }
@@ -41,6 +47,26 @@ interface ShareRecipient {
 // component code, so the send pipeline (key preparation, ratchet-index fetch,
 // and the 409-retry) lives in this module-scoped helper. It rejects on any
 // failure; the caller surfaces the error message.
+export function sendPayloadToConversation(
+  payload: MessagePayload,
+  privateKey: CryptoKey,
+  recipientId: string,
+  senderId: string
+): Promise<{ conversationId: string; sent: MessageData }> {
+  return sendPayloadWithRetry(payload, privateKey, recipientId, senderId, {
+    createConversation,
+    ensureConversationKeys,
+    fetchConversationDetail,
+    isIndexConflict: (error) =>
+      error instanceof MessagesApiError &&
+      error.status === 409 &&
+      typeof error.expectedIndex === "number"
+        ? error.expectedIndex
+        : null,
+    sendEncryptedMessage,
+  });
+}
+
 async function sharePostToConversation(
   postId: string | undefined,
   url: string,
@@ -49,52 +75,14 @@ async function sharePostToConversation(
   senderId: string,
   caption?: string
 ): Promise<void> {
-  const { conversation } = await createConversation(recipientId);
-  const rootKey = await ensureConversationKeys(
-    conversation,
-    privateKey,
-    senderId
-  );
-  if (!rootKey) {
-    throw new Error("Couldn't prepare conversation keys");
-  }
-  // The ratchet index must equal the number of messages this sender
-  // already has in the conversation (the server rejects mismatches with
-  // 409). Fetch the current count instead of assuming a fresh thread.
-  const { mySentCount } = await fetchConversationDetail(conversation.id);
   const payload = sharedMessage(postId, url, caption ?? "");
-  try {
-    await sendEncryptedMessage(
-      conversation.id,
-      rootKey,
-      senderId,
-      mySentCount,
-      payload
-    );
-  } catch (error) {
-    // A concurrent send can still race us; retry with the server's
-    // authoritative index when it reports the mismatch.
-    if (
-      error instanceof MessagesApiError &&
-      error.status === 409 &&
-      typeof error.expectedIndex === "number"
-    ) {
-      await sendEncryptedMessage(
-        conversation.id,
-        rootKey,
-        senderId,
-        error.expectedIndex,
-        payload
-      );
-    } else {
-      throw error;
-    }
-  }
+  await sendPayloadToConversation(payload, privateKey, recipientId, senderId);
 }
 
 export function MessageSharePicker({
   postId,
   url,
+  onShare,
   onPending,
   onSent,
 }: MessageSharePickerProps) {
@@ -129,20 +117,26 @@ export function MessageSharePicker({
 
   const handleShare = useCallback(
     async (recipient: ShareRecipient) => {
-      if (!user || !privateKey || sendingTo) {
+      if (!user || !privateKey || sendingTo || (!onShare && !url)) {
         return;
       }
       setSendingTo(recipient.id);
       onPending?.(true);
       try {
-        await sharePostToConversation(
-          postId,
-          url,
-          privateKey,
-          recipient.id,
-          user.id,
-          caption
-        );
+        // The forward flow sends through the caller (which owns the decrypted
+        // payload); a post card sends directly.
+        if (onShare) {
+          await onShare(recipient.id, caption);
+        } else if (url) {
+          await sharePostToConversation(
+            postId,
+            url,
+            privateKey,
+            recipient.id,
+            user.id,
+            caption
+          );
+        }
         toast({
           description: `Sent to ${recipient.displayName}`,
           title: "Message sent",
@@ -161,7 +155,17 @@ export function MessageSharePicker({
       setSendingTo(null);
       onPending?.(false);
     },
-    [caption, postId, privateKey, user, url, onSent, onPending, sendingTo]
+    [
+      caption,
+      postId,
+      privateKey,
+      user,
+      url,
+      onSent,
+      onShare,
+      onPending,
+      sendingTo,
+    ]
   );
 
   // Render helpers are declared before any early returns so their function

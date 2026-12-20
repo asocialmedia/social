@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { z } from "zod";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
@@ -20,9 +21,23 @@ import {
 } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
+import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalFollowRevision } from "../state/use-external-follow";
 import { BlueskyIcon } from "./bluesky-icon";
 import { FeedErrorState } from "./feed-error-state";
+
+function ExternalFollowAvatar({ author }: { author: Author }) {
+  const profile = useBlueskyProfile(author.did, author.status === "active");
+  return (
+    <UserAvatar
+      seed={author.did}
+      size={44}
+      url={profile.data?.avatarUrl ?? null}
+      userId={author.did}
+      username={author.handle}
+    />
+  );
+}
 
 const schema = z.object({
   authors: z
@@ -123,6 +138,35 @@ function ExternalFollowingContent() {
   const matches = authors.filter((author) =>
     `${author.displayName} @${author.handle}`.toLowerCase().includes(query)
   );
+  let emptyState = (
+    <Text
+      className="p-6 text-center"
+      style={{
+        color: theme.dividerText,
+        fontFamily: "SofiaProReg",
+        fontSize: 14,
+      }}
+    >
+      {emptyMessage}
+    </Text>
+  );
+  if (status === "error") {
+    emptyState = (
+      <FeedErrorState
+        message="Couldn't load followed accounts."
+        onRetry={() => {
+          setStatus("loading");
+          void load(AbortSignal.timeout(15_000));
+        }}
+      />
+    );
+  } else if (status === "loading") {
+    emptyState = (
+      <View className="items-center p-8">
+        <Spinner3D accessibilityLabel={emptyMessage} size={28} />
+      </View>
+    );
+  }
   return (
     <View
       style={{ backgroundColor: theme.cardBg, flex: 1, paddingTop: insets.top }}
@@ -188,27 +232,11 @@ function ExternalFollowingContent() {
           contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
           data={matches}
           keyExtractor={(item) => item.did}
-          ListEmptyComponent={
-            status === "error" ? (
-              <FeedErrorState
-                message="Couldn't load followed accounts."
-                onRetry={() => {
-                  setStatus("loading");
-                  void load(AbortSignal.timeout(15_000));
-                }}
-              />
-            ) : (
-              <Text
-                className="p-6 text-center"
-                style={{ color: theme.dividerText }}
-              >
-                {emptyMessage}
-              </Text>
-            )
-          }
+          ListEmptyComponent={emptyState}
           renderItem={({ item }) => (
             <View className="flex-row items-center gap-3 px-4 py-3">
               <Pressable
+                accessibilityLabel={`Open @${item.handle}'s Bluesky profile`}
                 accessibilityRole="link"
                 className="flex-1 flex-row items-center gap-3"
                 onPress={() =>
@@ -218,7 +246,7 @@ function ExternalFollowingContent() {
                   })
                 }
               >
-                <UserAvatar seed={item.did} size={44} url={null} />
+                <ExternalFollowAvatar author={item} />
                 <View className="flex-1">
                   <Text
                     numberOfLines={1}

@@ -2,15 +2,10 @@ import { mergeCommunityChatMemberOptions } from "@asm/messages";
 // oxlint-disable react/todo -- Async requests retain visible failure and retry states.
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { UserAvatar } from "@/components/avatar/user-avatar";
+import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { premiumInput } from "@/components/surface/recipes";
@@ -234,7 +229,9 @@ export function CommunityPrivateThreadDialog({
               )
             }
           >
-            <Text style={{ color: theme.inputText }}>@{member.username} ×</Text>
+            <Text style={[styles.chipText, { color: theme.inputText }]}>
+              @{member.username} ×
+            </Text>
           </Pressable>
         ))}
       </View>
@@ -256,25 +253,45 @@ export function CommunityPrivateThreadDialog({
               )
             }
           >
-            <Text style={{ color: theme.inputText }}>{member.displayName}</Text>
-            <Text style={{ color: theme.dividerText }}>@{member.username}</Text>
+            <UserAvatar
+              size={32}
+              url={member.avatarUrl}
+              userId={member.id}
+              username={member.username}
+            />
+            <View style={styles.resultCopy}>
+              <Text
+                numberOfLines={1}
+                style={[styles.resultName, { color: theme.inputText }]}
+              >
+                {member.displayName}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[styles.resultHandle, { color: theme.dividerText }]}
+              >
+                @{member.username}
+              </Text>
+            </View>
           </Pressable>
         ))}
       {searching ? (
-        <ActivityIndicator accessibilityLabel="Searching members" />
+        <View style={styles.loader}>
+          <Spinner3D accessibilityLabel="Searching members" size={24} />
+        </View>
       ) : null}
       {query.trim().length >= 2 &&
       !searching &&
       !searchError &&
       !members.length ? (
-        <Text style={{ color: theme.dividerText }}>
+        <Text style={[styles.note, { color: theme.dividerText }]}>
           No matching active members.
         </Text>
       ) : null}
       {searchError ? (
         <Text
           accessibilityLiveRegion="polite"
-          style={{ color: theme.errorBannerText }}
+          style={[styles.note, { color: theme.errorBannerText }]}
         >
           {searchError}
         </Text>
@@ -291,7 +308,7 @@ export function CommunityPrivateThreadDialog({
       {formError ? (
         <Text
           accessibilityLiveRegion="polite"
-          style={{ color: theme.errorBannerText }}
+          style={[styles.note, { color: theme.errorBannerText }]}
         >
           {formError}
         </Text>
@@ -308,6 +325,7 @@ export function CommunityPrivateThreadDialog({
 }
 
 const styles = StyleSheet.create({
+  chipText: { fontFamily: "SofiaProMed", fontSize: 13 },
   input: {
     borderRadius: 12,
     fontFamily: "SofiaProReg",
@@ -317,6 +335,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   label: { fontFamily: "SofiaProBold", fontSize: 14, marginBottom: 8 },
+  loader: { alignItems: "center", paddingVertical: 8 },
   member: {
     borderRadius: 24,
     justifyContent: "center",
@@ -324,6 +343,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   members: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8 },
-  result: { justifyContent: "center", minHeight: 48, paddingVertical: 8 },
+  note: { fontFamily: "SofiaProReg", fontSize: 13, marginBottom: 8 },
+  result: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    minHeight: 48,
+    paddingVertical: 8,
+  },
+  resultCopy: { flex: 1, minWidth: 0 },
+  resultHandle: { fontFamily: "SofiaProReg", fontSize: 12 },
+  resultName: { fontFamily: "SofiaProMed", fontSize: 14 },
   starter: { minHeight: 100, paddingVertical: 12, textAlignVertical: "top" },
 });

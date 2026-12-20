@@ -74,7 +74,11 @@ export function ShareTile({
         </Text>
         <Text
           numberOfLines={1}
-          style={{ color: theme.dividerText, fontSize: 12 }}
+          style={{
+            color: theme.dividerText,
+            fontFamily: "SofiaProReg",
+            fontSize: 12,
+          }}
         >
           {subtitle}
         </Text>
@@ -109,15 +113,24 @@ export function ShareTile({
         <UserAvatar size={46} url={avatarUrl} seed={subtitle} />
       )}
       <Text
-        style={{ color: theme.inputText }}
+        style={{
+          color: theme.inputText,
+          fontFamily: "SofiaProBold",
+          fontSize: 13,
+          marginTop: 4,
+          textAlign: "center",
+        }}
         numberOfLines={channel ? 2 : 1}
-        className="mt-1 text-center text-sm font-semibold"
       >
         {title}
       </Text>
       {channel ? null : (
         <Text
-          style={{ color: theme.dividerText }}
+          style={{
+            color: theme.dividerText,
+            fontFamily: "SofiaProReg",
+            fontSize: 12,
+          }}
           numberOfLines={1}
           className="text-xs"
         >

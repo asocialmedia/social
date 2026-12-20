@@ -63,6 +63,10 @@ import {
 import { ConversationMediaViewer } from "@/components/messages/message-conversation-viewer";
 import type { MediaNavDirection } from "@/components/messages/message-conversation-viewer";
 import { MessageDeleteDialog } from "@/components/messages/message-delete-dialog";
+import {
+  buildForwardPayload,
+  canForwardMessagePayload,
+} from "@/components/messages/message-forward";
 import { useMessagesIdentity } from "@/components/messages/message-identity-provider";
 import {
   ConversationMediaViewerProvider,
@@ -77,6 +81,10 @@ import {
   DEN_UNKNOWN_SENDER_NAME,
   shouldShowSenderName,
 } from "@/components/messages/message-sender-name";
+import {
+  MessageSharePicker,
+  sendPayloadToConversation,
+} from "@/components/messages/message-share-picker";
 import { MessageThreadSkeleton } from "@/components/messages/messages-skeleton";
 import { SafetyDialog } from "@/components/safety-dialog";
 import { toast } from "@/lib/gooey-toast";
@@ -826,6 +834,8 @@ function NormalMessageThread({
   // Desktop options pane: the message it targets plus that message's bubble rect
   // in viewport coordinates. `preferEnd` puts own messages' pane on the left.
   const [reportTarget, setReportTarget] = useState<SafetyTarget | null>(null);
+  const [forwardMessageId, setForwardMessageId] = useState<string | null>(null);
+  const [forwardBusy, setForwardBusy] = useState(false);
   const [optionsTarget, setOptionsTarget] = useState<{
     messageId: string;
     preferEnd: boolean;
@@ -1436,6 +1446,44 @@ function NormalMessageThread({
   const handleOptionsCopy = useCallback((message: MessageData) => {
     void copyToClipboard(messagePlainText(messageDecryptor.get(message.id)));
   }, []);
+
+  const handleForwardToConversation = useCallback(
+    async (recipientId: string, caption: string) => {
+      const result = await forwardMessageToConversation({
+        caption,
+        message: forwardMessageId
+          ? messagesById.get(forwardMessageId)
+          : undefined,
+        privateKey,
+        recipientId,
+        userId,
+      });
+      if (result.conversationId === conversationId) {
+        messageDecryptor.rememberSent(
+          outbox.scope,
+          result.sent.id,
+          result.payload
+        );
+      }
+      await queryClient.invalidateQueries({
+        queryKey: ["messages", result.conversationId],
+      });
+      if (userId) {
+        await queryClient.invalidateQueries({
+          queryKey: ["message-conversations", userId],
+        });
+      }
+    },
+    [
+      conversationId,
+      forwardMessageId,
+      messagesById,
+      outbox.scope,
+      privateKey,
+      queryClient,
+      userId,
+    ]
+  );
 
   // "Delete for me": hide one or more rows optimistically, restoring the exact
   // prior cache if the server rejects it. The hide is actor-scoped, so no other
@@ -4927,6 +4975,11 @@ function NormalMessageThread({
     getMediaAttachments(optionsContent).some(
       (attachment) => attachment.kind === "view-once"
     );
+  const optionsCanForward = Boolean(
+    !deletedPeer &&
+    optionsMessage &&
+    canForwardMessagePayload(optionsContent, Boolean(optionsMessage.deletedAt))
+  );
   const optionsReceipt =
     optionsMessage && !optionsHasViewOnce
       ? getMessageReceipt({
@@ -5322,6 +5375,30 @@ function NormalMessageThread({
                   </button>
                 ) : null}
 
+                {forwardMessageId ? (
+                  <Dialog
+                    onOpenChange={(open) => {
+                      if (!open && !forwardBusy) {
+                        setForwardMessageId(null);
+                      }
+                    }}
+                    open
+                  >
+                    <DialogContent aria-busy={forwardBusy}>
+                      <DialogHeader>
+                        <DialogTitle>Forward message</DialogTitle>
+                        <DialogDescription>
+                          Choose someone you follow to forward this message to.
+                        </DialogDescription>
+                      </DialogHeader>
+                      <MessageSharePicker
+                        onPending={setForwardBusy}
+                        onSent={() => setForwardMessageId(null)}
+                        onShare={handleForwardToConversation}
+                      />
+                    </DialogContent>
+                  </Dialog>
+                ) : null}
                 {reportTarget ? (
                   <SafetyDialog
                     target={reportTarget}
@@ -5392,6 +5469,14 @@ function NormalMessageThread({
                         : () => requestDeleteForMe(optionsMessage)
                     }
                     onEdit={() => handleEdit(optionsMessage)}
+                    onForward={
+                      optionsCanForward
+                        ? () => {
+                            closeOptions();
+                            setForwardMessageId(optionsMessage.id);
+                          }
+                        : undefined
+                    }
                     onReact={(emoji) => {
                       closeOptions();
                       void handleMessageReaction(optionsMessage, emoji);
@@ -6607,6 +6692,43 @@ function messagePlainText(payload: DecryptEntry | undefined): string {
     return "";
   }
   return payload.content ?? "";
+}
+
+// Re-wraps a decrypted text or post payload for another conversation. Lives
+// outside the component so React Compiler never lowers its throw paths.
+async function forwardMessageToConversation(input: {
+  caption: string;
+  message: MessageData | undefined;
+  privateKey: CryptoKey | null;
+  recipientId: string;
+  userId: string | undefined;
+}): Promise<{
+  conversationId: string;
+  payload: MessagePayload;
+  sent: MessageData;
+}> {
+  if (!input.privateKey || !input.userId) {
+    throw new Error("Message keys aren't ready yet. Please retry shortly.");
+  }
+  if (!input.message || input.message.deletedAt) {
+    throw new Error("This message is no longer available.");
+  }
+  const entry = messageDecryptor.get(input.message.id);
+  const payload = buildForwardPayload(
+    entry,
+    input.caption,
+    Boolean(input.message.deletedAt)
+  );
+  if (!payload) {
+    throw new Error("This message can't be forwarded.");
+  }
+  const result = await sendPayloadToConversation(
+    payload,
+    input.privateKey,
+    input.recipientId,
+    input.userId
+  );
+  return { ...result, payload };
 }
 
 // Best-effort clipboard write. The API can be denied or unavailable (insecure

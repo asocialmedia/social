@@ -5,6 +5,7 @@ import { Pressable, Text, TextInput, View } from "react-native";
 
 import { showDialog } from "@/components/feedback/dialog-queue";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
+import { toast } from "@/components/feedback/toast";
 import { DropdownIndicator } from "@/components/surface/dropdown-indicator";
 import { premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -29,6 +30,7 @@ import {
   pickProfileImage,
   stabilizePickedImage,
 } from "@/features/profile/lib/profile-media";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -63,6 +65,7 @@ export function DenSettings({
     borderRadius: 12,
     boxShadow: field.shadows,
     color: field.text,
+    fontFamily: "SofiaProReg",
     minHeight: 40,
     paddingHorizontal: 12,
   };
@@ -277,12 +280,22 @@ export function DenSettings({
                 {value ? (
                   <Pressable
                     accessibilityLabel={`Copy join ${kind}`}
+                    accessibilityRole="button"
+                    hitSlop={6}
                     onPress={() => {
-                      void Clipboard.setStringAsync(
-                        kind === "link"
-                          ? `${getApiBaseUrl()}/messages/join/${encodeURIComponent(value)}`
-                          : value
-                      );
+                      void (async () => {
+                        await Clipboard.setStringAsync(
+                          kind === "link"
+                            ? `${getApiBaseUrl()}/messages/join/${encodeURIComponent(value)}`
+                            : value
+                        );
+                        toast({
+                          title:
+                            kind === "link"
+                              ? "Join link copied"
+                              : "Join code copied",
+                        });
+                      })();
                     }}
                   >
                     <Text style={text}>
@@ -291,7 +304,15 @@ export function DenSettings({
                     </Text>
                   </Pressable>
                 ) : null}
-                <Text style={{ color: theme.dividerText }}>{countdown}</Text>
+                <Text
+                  style={{
+                    color: theme.dividerText,
+                    fontFamily: "SofiaProReg",
+                    fontSize: 12,
+                  }}
+                >
+                  {countdown}
+                </Text>
                 <StatusActionButton
                   label={value ? `Replace join ${kind}` : `Create join ${kind}`}
                   disabled={busy}
@@ -303,7 +324,15 @@ export function DenSettings({
           <Text style={{ ...text, fontFamily: "SofiaProBold" }}>
             Banned members · {bans.length}
           </Text>
-          <Text style={{ color: theme.dividerText }}>{DEN_BANS_SUMMARY}</Text>
+          <Text
+            style={{
+              color: theme.dividerText,
+              fontFamily: "SofiaProReg",
+              fontSize: 13,
+            }}
+          >
+            {DEN_BANS_SUMMARY}
+          </Text>
           {bans.length ? (
             bans.map((ban) => {
               const bannedName = ban.displayName ?? ban.username ?? "Member";
@@ -318,7 +347,13 @@ export function DenSettings({
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={text}>{bannedName}</Text>
-                    <Text style={{ color: theme.dividerText, fontSize: 12 }}>
+                    <Text
+                      style={{
+                        color: theme.dividerText,
+                        fontFamily: "SofiaProReg",
+                        fontSize: 12,
+                      }}
+                    >
                       {denBanRowSubtitle({
                         bannedByName: null,
                         reason: ban.reason,
@@ -327,7 +362,14 @@ export function DenSettings({
                   </View>
                   <Pressable
                     accessibilityLabel={`Unban ${bannedName}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: busy }}
                     disabled={busy}
+                    style={{
+                      justifyContent: "center",
+                      minHeight: 44,
+                      paddingHorizontal: 8,
+                    }}
                     onPress={() => {
                       // Lifting a ban restores eligibility, not membership, so
                       // it wears the ordinary confirm rather than a
@@ -353,18 +395,35 @@ export function DenSettings({
                       ]);
                     }}
                   >
-                    <Text style={{ color: "#ff9500" }}>Unban</Text>
+                    <Text
+                      style={{
+                        color: "#ff9500",
+                        fontFamily: "SofiaProMed",
+                        fontSize: 14,
+                      }}
+                    >
+                      Unban
+                    </Text>
                   </Pressable>
                 </View>
               );
             })
           ) : (
-            <Text style={{ color: theme.dividerText }}>{DEN_BANS_EMPTY}</Text>
+            <Text
+              style={{
+                color: theme.dividerText,
+                fontFamily: "SofiaProReg",
+                fontSize: 13,
+              }}
+            >
+              {DEN_BANS_EMPTY}
+            </Text>
           )}
           {information.membership.role === "OWNER" ? (
-            <StatusActionButton
-              label="Dissolve den"
+            <SettingsButton
+              block
               disabled={busy}
+              label="Dissolve den"
               onPress={() =>
                 showDialog(
                   "Dissolve this den?",
@@ -384,20 +443,39 @@ export function DenSettings({
                   ]
                 )
               }
+              radius={12}
+              tone="danger"
             />
           ) : null}
         </>
       ) : (
-        <Text style={{ color: theme.dividerText }}>
+        <Text
+          style={{
+            color: theme.dividerText,
+            fontFamily: "SofiaProReg",
+            fontSize: 13,
+          }}
+        >
           {information.den.description || "No description yet"}
         </Text>
       )}
       {error ? (
         <>
-          <Text accessibilityRole="alert" style={{ color: theme.dividerText }}>
+          <Text
+            accessibilityRole="alert"
+            style={{
+              color: theme.errorBannerText,
+              fontFamily: "SofiaProReg",
+              fontSize: 13,
+            }}
+          >
             {error}
           </Text>
-          <Pressable onPress={() => setRevision((value) => value + 1)}>
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => setRevision((value) => value + 1)}
+          >
             <Text style={text}>Retry</Text>
           </Pressable>
         </>

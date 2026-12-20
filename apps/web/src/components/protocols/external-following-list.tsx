@@ -9,7 +9,7 @@ import { useState } from "react";
 import { z } from "zod";
 
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
-import UserAvatar from "@/components/layouts/user/user-avatar";
+import { ProfileListAvatar } from "@/components/profile/profile-list-avatar";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useToast } from "@/lib/gooey-toast";
 import { blueskyProfilePath } from "@/lib/protocols/paths";
@@ -148,7 +148,15 @@ export function ExternalFollowingList() {
             className="flex min-w-0 items-center gap-3 text-sm"
             href={blueskyProfilePath(author.did)}
           >
-            <UserAvatar seed={author.did} size={44} className="shrink-0" />
+            <ProfileListAvatar
+              user={{
+                avatarUrl: null,
+                id: author.did,
+                source: "bluesky",
+                status: author.status,
+                username: author.handle,
+              }}
+            />
             <span className="truncate font-semibold">
               {author.displayName || author.handle}
               <span className="text-muted-foreground block truncate text-xs">

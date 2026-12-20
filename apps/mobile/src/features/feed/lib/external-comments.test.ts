@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import type { ExternalComment } from "@asm/protocols/discovery";
 
+import { buildEddieTree } from "@/features/eddies/lib/eddie-tree";
+
 import {
   EXTERNAL_COMMENT_LIMIT,
   externalCommentsToFeed,
@@ -77,4 +79,26 @@ test("upstream comments keep their display handle and stable profile identity", 
   const [row] = externalCommentsToFeed([upstream]);
   expect(row?.user?.username).toBe("doremusjessup.bsky.social");
   expect(row?.user?.id).toBe("did:plc:author");
+});
+
+test("nests upstream Bluesky replies by real parentId while keeping ASM comments top-level", () => {
+  const direct: ExternalComment = {
+    ...comment("at://did:plc:a/app.bsky.feed.post/1", "Direct reply"),
+    parentId: null,
+    source: "bluesky",
+  };
+  const nested: ExternalComment = {
+    ...comment("at://did:plc:b/app.bsky.feed.post/2", "Nested reply"),
+    parentId: direct.id,
+    source: "bluesky",
+  };
+  const asm = comment("asm-comment-1", "Local ASM comment");
+  const tree = buildEddieTree(externalCommentsToFeed([direct, nested, asm]));
+  const bskyRoot = tree.find((node) => node.comment.id === direct.id);
+  const asmRoot = tree.find((node) => node.comment.id === asm.id);
+  expect(bskyRoot?.children.map((child) => child.comment.id)).toEqual([
+    nested.id,
+  ]);
+  expect(asmRoot?.comment.parentId).toBeNull();
+  expect(asmRoot?.children).toEqual([]);
 });

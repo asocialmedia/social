@@ -5,6 +5,7 @@ import {
   Check,
   Flag,
   Copy,
+  Forward,
   MessageSquareQuote,
   Pencil,
   Trash,
@@ -54,6 +55,7 @@ export interface MessageOptionsMenuProps {
   onDeleteForEveryone: () => void;
   onDeleteForMe?: () => void;
   onEdit: () => void;
+  onForward?: () => void;
   onReply?: () => void;
   onReact: (emoji: string) => void;
   reactionPending?: boolean;
@@ -75,6 +77,7 @@ export function MessageOptionsMenu({
   onDeleteForEveryone,
   onDeleteForMe,
   onEdit,
+  onForward,
   onReply,
   onReact,
   reactionPending = false,
@@ -358,6 +361,13 @@ export function MessageOptionsMenu({
             label="Select"
             onSelect={onSelect}
           />
+          {onForward ? (
+            <MenuRow
+              icon={<Forward className="size-4" />}
+              label="Forward"
+              onSelect={onForward}
+            />
+          ) : null}
           {onDeleteForMe ? (
             <MenuRow
               destructive

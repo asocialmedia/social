@@ -11,6 +11,7 @@ import chatDoodle from "@/assets/images/chat-doodle.webp";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { showDialog } from "@/components/feedback/dialog-queue";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
+import { themeText } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { uploadMedia } from "@/features/media-upload/lib/upload-client";
@@ -46,7 +47,10 @@ import {
 import { BlockDialog } from "@/features/settings/components/block-dialog";
 // oxlint-disable eslint/no-await-in-loop -- Reconciliation follows opaque cursors sequentially and decrypts one bounded page at a time.
 import { SafetyDialog } from "@/features/settings/components/safety-dialog";
-import { SwitchTrack } from "@/features/settings/components/settings-ui";
+import {
+  SettingsButton,
+  SwitchTrack,
+} from "@/features/settings/components/settings-ui";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -87,6 +91,7 @@ export function ConversationDetails({
   onRefresh: () => void;
 }) {
   const { theme, isDark } = useAppTheme();
+  const colors = themeText(isDark);
   const router = useRouter();
   const [blocking, setBlocking] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -644,7 +649,12 @@ export function ConversationDetails({
           {isDen ? (
             <DenAvatar conversation={conversation} size={72} />
           ) : (
-            <UserAvatar url={peer?.avatarUrl} userId={peer?.id} size={72} />
+            <UserAvatar
+              url={peer?.avatarUrl}
+              userId={peer?.id}
+              username={peer?.username}
+              size={72}
+            />
           )}
         </View>
         <Text
@@ -764,7 +774,13 @@ export function ConversationDetails({
                 onChanged={onRefresh}
               />
               {conversationLeft(conversation, userId) ? (
-                <Text style={{ color: theme.dividerText }}>
+                <Text
+                  style={{
+                    color: theme.dividerText,
+                    fontFamily: "SofiaProReg",
+                    fontSize: 13,
+                  }}
+                >
                   You left this den
                 </Text>
               ) : null}
@@ -775,6 +791,7 @@ export function ConversationDetails({
           ) : null}
           {isDen ? null : (
             <Pressable
+              accessibilityRole="link"
               onPress={() => {
                 onClose();
                 if (peer?.username) {
@@ -844,9 +861,11 @@ export function ConversationDetails({
               {CONVERSATION_THEMES.map((option) => (
                 <Pressable
                   disabled={busy || conversationLeft(conversation, userId)}
+                  accessibilityRole="radio"
                   accessibilityLabel={`${option.label} theme`}
                   accessibilityState={{
-                    selected: prefs.themeKey === option.key,
+                    checked: prefs.themeKey === option.key,
+                    disabled: busy || conversationLeft(conversation, userId),
                   }}
                   key={option.key}
                   onPress={() => {
@@ -919,13 +938,18 @@ export function ConversationDetails({
                       conversationLeft(conversation, userId) ||
                       (isDen && !den?.canManage)
                     }
+                    accessibilityRole="radio"
                     accessibilityLabel={
                       key ? "Doodle wallpaper" : "No wallpaper"
                     }
                     accessibilityState={{
-                      selected:
+                      checked:
                         !prefs.wallpaperMediaId &&
                         (prefs.wallpaperKey ?? null) === key,
+                      disabled:
+                        busy ||
+                        conversationLeft(conversation, userId) ||
+                        (isDen && !den?.canManage),
                     }}
                     key={key ?? "none"}
                     onPress={() => {
@@ -951,7 +975,13 @@ export function ConversationDetails({
                         />
                       ) : null}
                     </View>
-                    <Text style={{ color: theme.inputText }}>
+                    <Text
+                      style={{
+                        color: theme.inputText,
+                        fontFamily: "SofiaProReg",
+                        fontSize: 13,
+                      }}
+                    >
                       {key ? "Doodle" : "None"}
                     </Text>
                   </Pressable>
@@ -979,7 +1009,13 @@ export function ConversationDetails({
               ) : null}
               {prefs.wallpaperKey || prefs.wallpaperMediaId ? (
                 <>
-                  <Text style={{ color: theme.dividerText }}>
+                  <Text
+                    style={{
+                      color: theme.dividerText,
+                      fontFamily: "SofiaProMed",
+                      fontSize: 13,
+                    }}
+                  >
                     Dim · {Math.round(dim)}%
                   </Text>
                   <Host
@@ -1033,19 +1069,32 @@ export function ConversationDetails({
           {["Block", "Report"].map((label) => (
             <Pressable
               key={label}
+              accessibilityLabel={`${label} ${peer?.displayName || peer?.username || "user"}`}
               accessibilityRole="button"
+              accessibilityState={{ disabled: busy || !peer }}
               disabled={busy || !peer}
               onPress={() => handleSafetyAction(label)}
               style={{
                 alignItems: "center",
                 backgroundColor: panel.background,
+                borderColor: panel.border,
                 borderRadius: 16,
+                borderWidth: 1,
                 boxShadow: panel.shadows,
                 flex: 1,
+                minHeight: 44,
+                justifyContent: "center",
                 padding: 12,
               }}
             >
-              <Text style={{ color: "#dc2626", fontFamily: "SofiaProMed" }}>
+              <Text
+                style={{
+                  color:
+                    label === "Block" ? colors.destructive : theme.inputText,
+                  fontFamily: "SofiaProMed",
+                  fontSize: 14,
+                }}
+              >
                 {label}
               </Text>
             </Pressable>
@@ -1074,7 +1123,13 @@ export function ConversationDetails({
                   padding: 10,
                 }}
               >
-                <Text style={{ color: theme.inputText }}>
+                <Text
+                  style={{
+                    color: theme.inputText,
+                    fontFamily: "SofiaProMed",
+                    fontSize: 13,
+                  }}
+                >
                   {{ link: "Links", media: "Media", post: "Posts" }[option]}
                 </Text>
               </Pressable>
@@ -1084,7 +1139,15 @@ export function ConversationDetails({
             <ConversationListSkeleton rows={3} label="Loading shared items" />
           ) : null}
           {sharedHint ? (
-            <Text style={{ color: theme.dividerText }}>{sharedHint}</Text>
+            <Text
+              style={{
+                color: theme.dividerText,
+                fontFamily: "SofiaProReg",
+                fontSize: 13,
+              }}
+            >
+              {sharedHint}
+            </Text>
           ) : null}
           {sharedFootnote ? (
             <Text
@@ -1106,6 +1169,8 @@ export function ConversationDetails({
           >
             {references.map((reference) => (
               <Pressable
+                accessibilityLabel={reference.label}
+                accessibilityRole={kind === "link" ? "link" : "button"}
                 key={reference.key}
                 onPress={() => handleOpenReference(reference)}
                 style={{
@@ -1202,16 +1267,19 @@ export function ConversationDetails({
           <Text
             accessibilityRole="alert"
             style={{
-              color: isDark ? "#ff8a80" : "#dc2626",
+              color: colors.destructive,
               fontFamily: "SofiaProReg",
+              fontSize: 13,
             }}
           >
             {error}
           </Text>
           {tab === "shared" ? (
-            <StatusActionButton
+            <SettingsButton
               label="Retry shared items"
               onPress={() => setSharedRevision((value) => value + 1)}
+              size="sm"
+              tone="gray"
             />
           ) : null}
         </View>

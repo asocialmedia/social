@@ -1,14 +1,9 @@
-import { Ban, Ellipsis } from "lucide-react-native";
+import { Ban, Ellipsis, Flag } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
@@ -75,7 +70,10 @@ export function CommunityRosterCard({
   slug: string;
 }) {
   const { theme } = useAppTheme();
-  const [blockTarget, setBlockTarget] = useState<CommunityMember | null>(null);
+  const [safetyTarget, setSafetyTarget] = useState<{
+    kind: "block" | "report";
+    member: CommunityMember;
+  } | null>(null);
   const [target, setTarget] = useState<CommunityMember | null>(null);
   const { runWithInstallToken } = useInstall();
   const [leaders, setLeaders] = useState<CommunityMember[]>([]);
@@ -198,7 +196,7 @@ export function CommunityRosterCard({
         onPress={() => setTarget(member)}
       >
         {busyUserId === member.id ? (
-          <ActivityIndicator />
+          <Spinner3D size={20} />
         ) : (
           <Ellipsis size={20} color={theme.dividerText} />
         )}
@@ -217,6 +215,7 @@ export function CommunityRosterCard({
         <UserAvatar
           size={36}
           url={member.avatarUrl}
+          userId={member.id}
           username={member.username}
         />
         <View style={styles.memberCopy}>
@@ -240,14 +239,24 @@ export function CommunityRosterCard({
         </View>
       </Pressable>
       {viewerId && viewerId !== member.id ? (
-        <Pressable
-          accessibilityLabel={`Block @${member.username}`}
-          accessibilityRole="button"
-          className="size-11 items-center justify-center"
-          onPress={() => setBlockTarget(member)}
-        >
-          <Ban size={18} color={theme.dividerText} />
-        </Pressable>
+        <>
+          <Pressable
+            accessibilityLabel={`Report @${member.username}`}
+            accessibilityRole="button"
+            className="size-11 items-center justify-center"
+            onPress={() => setSafetyTarget({ kind: "report", member })}
+          >
+            <Flag size={17} color={theme.dividerText} />
+          </Pressable>
+          <Pressable
+            accessibilityLabel={`Block @${member.username}`}
+            accessibilityRole="button"
+            className="size-11 items-center justify-center"
+            onPress={() => setSafetyTarget({ kind: "block", member })}
+          >
+            <Ban size={18} color={theme.dividerText} />
+          </Pressable>
+        </>
       ) : null}
       {role ? memberAction(member, role) : null}
     </View>
@@ -271,7 +280,7 @@ export function CommunityRosterCard({
       );
     }
     if (members === null) {
-      return <ActivityIndicator color="#ff9500" />;
+      return <Spinner3D size={24} style={styles.loader} />;
     }
     if (members.length === 0) {
       return (
@@ -294,16 +303,16 @@ export function CommunityRosterCard({
 
   return (
     <View style={styles.roster}>
-      {blockTarget ? (
+      {safetyTarget ? (
         <SafetyDialog
-          block
-          close={() => setBlockTarget(null)}
+          block={safetyTarget.kind === "block"}
+          close={() => setSafetyTarget(null)}
           target={{
             kind: "account",
-            id: blockTarget.id,
-            authorId: blockTarget.id,
-            label: `@${blockTarget.username}`,
-            account: blockTarget,
+            id: safetyTarget.member.id,
+            authorId: safetyTarget.member.id,
+            label: `@${safetyTarget.member.username}`,
+            account: safetyTarget.member,
           }}
         />
       ) : null}
@@ -377,6 +386,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
   },
+  loader: { alignSelf: "center", marginVertical: 12 },
   manage: {
     width: 44,
     height: 44,

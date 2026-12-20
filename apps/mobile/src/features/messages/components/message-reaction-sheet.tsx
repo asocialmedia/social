@@ -78,7 +78,9 @@ export function MessageReactionSheet({
   const iconStyle = { color: theme.inputText };
 
   let empty = (
-    <Text style={[styles.empty, { color: theme.dividerText }]}>
+    <Text
+      style={[styles.empty, styles.emptyText, { color: theme.dividerText }]}
+    >
       No emojis found
     </Text>
   );
@@ -89,7 +91,9 @@ export function MessageReactionSheet({
         onPress={() => setAttempt((value) => value + 1)}
         style={styles.empty}
       >
-        <Text style={{ color: theme.inputText }}>Retry loading emojis</Text>
+        <Text style={[styles.retryText, { color: theme.inputText }]}>
+          Retry loading emojis
+        </Text>
       </Pressable>
     );
   }
@@ -210,7 +214,7 @@ export function MessageReactionSheet({
                         styles.categoryText,
                         {
                           color:
-                            group === category.id
+                            group === category.id && !query
                               ? theme.inputText
                               : theme.dividerText,
                         },
@@ -304,6 +308,7 @@ const styles = StyleSheet.create({
   },
   emoji: { fontSize: 26 },
   empty: { paddingVertical: 50, textAlign: "center" },
+  emptyText: { fontFamily: "SofiaProReg", fontSize: 13 },
   grid: { flexGrow: 0, flexShrink: 1, height: 288 },
   header: { alignItems: "center", flexDirection: "row", paddingVertical: 4 },
   icon: {
@@ -337,6 +342,11 @@ const styles = StyleSheet.create({
     width: "96%",
   },
   quick: { flexDirection: "row", paddingVertical: 8 },
+  retryText: {
+    fontFamily: "SofiaProMed",
+    fontSize: 14,
+    textAlign: "center",
+  },
   search: {
     alignItems: "center",
     borderRadius: 12,

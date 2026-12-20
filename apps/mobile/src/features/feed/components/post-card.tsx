@@ -265,6 +265,7 @@ export const PostCard = memo(
       !showComments &&
       !post.external?.quote &&
       !post.parentPostId &&
+      !post.recommendationSources?.length &&
       (post.content?.length ?? 0) < 320 &&
       !hasMeta;
     const commentCount = post._count?.comments ?? 0;
@@ -314,6 +315,49 @@ export const PostCard = memo(
           {!hasThreadParent &&
           (post.parentPostId || post.externalParent || post.external?.quote) ? (
             <ResponseParentRow post={post} />
+          ) : null}
+
+          {post.recommendationSources?.length ? (
+            <View style={styles.recommendationRow}>
+              <Text
+                style={[
+                  styles.recommendationText,
+                  { color: theme.dividerText },
+                ]}
+              >
+                {post.recommendationSources.some(
+                  (person) => person.action === "like"
+                )
+                  ? "Liked by people you follow · "
+                  : "Amplified by "}
+                {post.recommendationSources.map((person, index) => (
+                  <Text key={person.id}>
+                    {index ? ", " : ""}
+                    <Text
+                      accessibilityRole="link"
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        if (person.id.startsWith("did:")) {
+                          router.push({
+                            params: { actor: person.id },
+                            pathname: "/external-profile",
+                          });
+                          return;
+                        }
+                        router.push({
+                          params: { username: person.username },
+                          pathname: "/users/[username]",
+                        });
+                      }}
+                      style={styles.recommendationLink}
+                    >
+                      {person.displayName || person.username}
+                    </Text>
+                  </Text>
+                ))}
+                {" · Following"}
+              </Text>
+            </View>
           ) : null}
 
           {contextCommunity && showCommunity ? (
@@ -802,6 +846,17 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 18,
     width: 2,
+  },
+  recommendationLink: {
+    fontFamily: "SofiaProMed",
+  },
+  recommendationRow: {
+    marginBottom: 8,
+  },
+  recommendationText: {
+    fontFamily: "SofiaProReg",
+    fontSize: 12,
+    lineHeight: 16,
   },
 });
 

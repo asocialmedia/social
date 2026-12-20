@@ -330,4 +330,57 @@ describe("follow results", () => {
     });
     expect(result).toEqual({ kind: "install-token-required" });
   });
+
+  test("preserves bluesky source, href, and status on user list entries", async () => {
+    const list = await fetchProfileUserList("profile-1", "following", {
+      apiBase: API,
+      baseFetch: (() =>
+        Promise.resolve(
+          Response.json([
+            {
+              _count: { followers: 12 },
+              avatarUrl: null,
+              bio: "External account",
+              displayName: "Alice",
+              href: "/network/bluesky/profile?actor=did%3Aplc%3Aalice",
+              id: "did:plc:alice",
+              isFollowing: true,
+              mutualCount: 0,
+              mutualFollowers: [],
+              source: "bluesky",
+              status: "active",
+              username: "alice.bsky.social",
+            },
+            {
+              _count: { followers: 3 },
+              avatarUrl: "/api/avatar/bob",
+              bio: null,
+              displayName: "Bob",
+              id: "user-bob",
+              isFollowing: false,
+              mutualCount: 1,
+              mutualFollowers: [
+                {
+                  avatarUrl: null,
+                  displayName: "Eve",
+                  id: "user-eve",
+                  username: "eve",
+                },
+              ],
+              source: "invalid",
+              username: "bob",
+            },
+          ])
+        )) as unknown as typeof fetch,
+    });
+    expect(list).toHaveLength(2);
+    expect(list[0]).toMatchObject({
+      href: "/network/bluesky/profile?actor=did%3Aplc%3Aalice",
+      id: "did:plc:alice",
+      source: "bluesky",
+      status: "active",
+    });
+    expect(list[1]?.source).toBeUndefined();
+    expect(list[1]?.status).toBeUndefined();
+  });
 });

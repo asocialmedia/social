@@ -14,6 +14,7 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
 import { FeedTabs } from "@/features/feed/components/feed-tabs";
+import { useBlueskyProfile } from "@/features/feed/state/use-bluesky-profile";
 import { MobileHeader } from "@/features/home/components/mobile-header";
 import { fetchProfileUserList, useProfile } from "@/features/profile";
 import type { ProfileListKind, ProfileUserListItem } from "@/features/profile";
@@ -31,7 +32,35 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { mutateFollow } from "../lib/profile-api";
+import { ProfileMutualAvatars } from "./profile-mutual-avatars";
 import { UserListSkeleton } from "./user-list-skeleton";
+
+function BlueskyUserListAvatar({ user }: { user: ProfileUserListItem }) {
+  const available = !user.status || user.status === "active";
+  const profile = useBlueskyProfile(user.id, available);
+  const avatarUrl = profile.data?.avatarUrl ?? user.avatarUrl;
+  return (
+    <UserAvatar
+      size={44}
+      url={avatarUrl}
+      username={user.username}
+      userId={user.id}
+    />
+  );
+}
+
+function ProfileListAvatar({ user }: { user: ProfileUserListItem }) {
+  return user.source === "bluesky" ? (
+    <BlueskyUserListAvatar user={user} />
+  ) : (
+    <UserAvatar
+      size={44}
+      url={user.avatarUrl}
+      username={user.username}
+      userId={user.id}
+    />
+  );
+}
 
 const LIST_TABS = [
   { label: "Followers", value: "followers" },
@@ -299,95 +328,82 @@ export function ProfileUserListScreen({
             ListEmptyComponent={empty ?? undefined}
             contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
             showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-            renderItem={({ item }) => (
-              <Pressable
-                accessibilityLabel={`Open @${item.username}'s profile`}
-                accessibilityRole="link"
-                onPress={() =>
-                  router.push({
-                    params: { username: item.username },
-                    pathname: "/users/[username]",
-                  })
-                }
-                style={({ pressed }) => [
-                  styles.row,
-                  {
-                    backgroundColor: pressed
-                      ? theme.passkeyBg
-                      : theme.containerBg,
-                    borderBottomColor: theme.cardBorder,
-                  },
-                ]}
-              >
-                <UserAvatar
-                  size={44}
-                  url={item.avatarUrl}
-                  username={item.username}
-                  userId={item.id}
-                />
-                <View style={styles.rowCopy}>
-                  <Text
-                    style={[styles.name, { color: theme.inputText }]}
-                    numberOfLines={1}
-                  >
-                    {item.displayName || item.username}
-                  </Text>
-                  <Text
-                    style={[styles.handle, { color: theme.dividerText }]}
-                    numberOfLines={1}
-                  >
-                    @{item.username}
-                  </Text>
-                  {item.mutualCount > 0 ? (
-                    <View style={styles.mutuals}>
-                      <View style={styles.avatars}>
-                        {item.mutualFollowers.map((mutual, index) => (
-                          <View
-                            key={mutual.id}
-                            style={{
-                              borderColor: theme.containerBg,
-                              borderRadius: 20,
-                              borderWidth: 2,
-                              marginLeft: index ? -6 : 0,
-                            }}
-                          >
-                            <UserAvatar
-                              size={18}
-                              radius={9}
-                              url={mutual.avatarUrl}
-                              username={mutual.username}
-                              userId={mutual.id}
-                            />
-                          </View>
-                        ))}
+            renderItem={({ item }) => {
+              const isBluesky = item.source === "bluesky";
+              return (
+                <Pressable
+                  accessibilityLabel={`Open @${item.username}'s profile`}
+                  accessibilityRole="link"
+                  onPress={() =>
+                    isBluesky
+                      ? router.push({
+                          params: { actor: item.id },
+                          pathname: "/external-profile",
+                        })
+                      : router.push({
+                          params: { username: item.username },
+                          pathname: "/users/[username]",
+                        })
+                  }
+                  style={({ pressed }) => [
+                    styles.row,
+                    {
+                      backgroundColor: pressed
+                        ? theme.passkeyBg
+                        : theme.containerBg,
+                      borderBottomColor: theme.cardBorder,
+                    },
+                  ]}
+                >
+                  <ProfileListAvatar user={item} />
+                  <View style={styles.rowCopy}>
+                    <Text
+                      style={[styles.name, { color: theme.inputText }]}
+                      numberOfLines={1}
+                    >
+                      {item.displayName || item.username}
+                    </Text>
+                    <Text
+                      style={[styles.handle, { color: theme.dividerText }]}
+                      numberOfLines={1}
+                    >
+                      @{item.username}
+                    </Text>
+                    {item.mutualCount > 0 ? (
+                      <View style={styles.mutuals}>
+                        <ProfileMutualAvatars
+                          kind={kind}
+                          total={item.mutualCount}
+                          users={item.mutualFollowers}
+                        />
+                        <Text
+                          style={[
+                            styles.mutualText,
+                            { color: theme.dividerText },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.mutualCount}{" "}
+                          {item.mutualCount === 1 ? "mutual" : "mutuals"}
+                        </Text>
                       </View>
-                      <Text
-                        style={[
-                          styles.mutualText,
-                          { color: theme.dividerText },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {item.mutualCount}{" "}
-                        {item.mutualCount === 1 ? "mutual" : "mutuals"}
-                      </Text>
-                    </View>
+                    ) : null}
+                  </View>
+                  {viewer && item.id !== viewer.id && !isBluesky ? (
+                    <SettingsButton
+                      disabled={pendingIds.has(item.id)}
+                      loading={pendingIds.has(item.id)}
+                      size="sm"
+                      tone={item.isFollowing ? "gray" : "primary"}
+                      label={item.isFollowing ? "Following" : "Follow"}
+                      onPress={(event) => {
+                        void toggleFollow(item, event);
+                      }}
+                    />
                   ) : null}
-                </View>
-                {viewer && item.id !== viewer.id ? (
-                  <SettingsButton
-                    disabled={pendingIds.has(item.id)}
-                    loading={pendingIds.has(item.id)}
-                    size="sm"
-                    tone={item.isFollowing ? "gray" : "primary"}
-                    label={item.isFollowing ? "Following" : "Follow"}
-                    onPress={(event) => {
-                      void toggleFollow(item, event);
-                    }}
-                  />
-                ) : null}
-              </Pressable>
-            )}
+                </Pressable>
+              );
+            }}
           />
         </View>
       </GestureDetector>
@@ -395,7 +411,6 @@ export function ProfileUserListScreen({
   );
 }
 const styles = StyleSheet.create({
-  avatars: { flexDirection: "row" },
   copy: { fontFamily: "SofiaProReg", fontSize: 13, textAlign: "center" },
   empty: { alignItems: "center", gap: 12, padding: 32, paddingVertical: 48 },
   handle: { fontFamily: "SofiaProReg", fontSize: 13 },

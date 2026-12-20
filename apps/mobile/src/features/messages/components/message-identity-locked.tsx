@@ -13,14 +13,13 @@
 
 import { ShieldAlert } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { panel3d } from "@/features/messages/lib/message-recipes";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
-
-import { MessagesGrayButton } from "./messages-gray-button";
 
 export function MessageIdentityLocked({
   message,
@@ -72,15 +71,15 @@ export function MessageIdentityLocked({
           {message ??
             "Your message key can't be read on this device. Start over to create a new one."}
         </Text>
-        <Pressable
-          accessibilityLabel="Start over with a new messages key"
-          accessibilityRole="button"
-          disabled={working}
-          onPress={() => setConfirmOpen(true)}
-          style={styles.action}
-        >
-          <Text style={styles.actionText}>Start over</Text>
-        </Pressable>
+        <View style={styles.actionWrap}>
+          <SettingsButton
+            disabled={working}
+            label="Start over"
+            onPress={() => setConfirmOpen(true)}
+            radius={12}
+            tone="primary"
+          />
+        </View>
       </View>
       {confirmOpen ? (
         <DialogPanel
@@ -94,26 +93,25 @@ export function MessageIdentityLocked({
           title="Start messages over?"
         >
           <View style={styles.confirmFooter}>
-            <MessagesGrayButton
-              accessibilityLabel="Cancel reset"
+            <SettingsButton
               disabled={working}
               label="Cancel"
               onPress={() => setConfirmOpen(false)}
+              radius={12}
+              size="sm"
+              tone="gray"
             />
-            <Pressable
-              accessibilityLabel={
-                working ? "Resetting messages" : "Reset messages"
-              }
-              accessibilityRole="button"
-              accessibilityState={{ disabled: working }}
+            <SettingsButton
               disabled={working}
-              onPress={handleReset}
-              style={[styles.confirm, working && styles.confirmBusy]}
-            >
-              <Text style={styles.confirmText}>
-                {working ? "Resetting…" : "Reset messages"}
-              </Text>
-            </Pressable>
+              label={working ? "Resetting…" : "Reset messages"}
+              loading={working}
+              onPress={() => {
+                void handleReset();
+              }}
+              radius={12}
+              size="sm"
+              tone="danger"
+            />
           </View>
         </DialogPanel>
       ) : null}
@@ -122,18 +120,8 @@ export function MessageIdentityLocked({
 }
 
 const styles = StyleSheet.create({
-  action: {
-    alignItems: "center",
-    backgroundColor: "#ff9500",
-    borderRadius: 12,
+  actionWrap: {
     marginTop: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 11,
-  },
-  actionText: {
-    color: "#ffffff",
-    fontFamily: "SofiaProMed",
-    fontSize: 14,
   },
   body: {
     fontFamily: "SofiaProReg",
@@ -149,26 +137,10 @@ const styles = StyleSheet.create({
     marginHorizontal: 28,
     padding: 22,
   },
-  confirm: {
-    alignItems: "center",
-    backgroundColor: "#ff3b30",
-    borderRadius: 12,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: 12,
-  },
-  confirmBusy: {
-    opacity: 0.6,
-  },
   confirmFooter: {
     flexDirection: "row",
     gap: 12,
     justifyContent: "flex-end",
-  },
-  confirmText: {
-    color: "#ffffff",
-    fontFamily: "SofiaProMed",
-    fontSize: 12,
   },
   root: {
     alignItems: "center",

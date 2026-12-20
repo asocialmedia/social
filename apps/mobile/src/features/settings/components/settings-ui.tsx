@@ -17,6 +17,11 @@ import {
   TextInput,
   View,
 } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  withTiming,
+  ReduceMotion,
+} from "react-native-reanimated";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
@@ -524,6 +529,19 @@ export function SwitchTrack({
   disabled?: boolean;
 }) {
   const { isDark } = useAppTheme();
+  const thumbMotion = useAnimatedStyle(
+    () => ({
+      transform: [
+        {
+          translateX: withTiming(value ? 22 : 2, {
+            duration: 160,
+            reduceMotion: ReduceMotion.System,
+          }),
+        },
+      ],
+    }),
+    [value]
+  );
   return (
     <View
       style={[
@@ -535,13 +553,11 @@ export function SwitchTrack({
         disabled ? styles.buttonGated : null,
       ]}
     >
-      <View
+      <Animated.View
         style={[
           styles.switchThumb,
-          {
-            backgroundColor: "#ffffff",
-            transform: [{ translateX: value ? 22 : 2 }],
-          },
+          { backgroundColor: "#ffffff" },
+          thumbMotion,
         ]}
       />
     </View>
