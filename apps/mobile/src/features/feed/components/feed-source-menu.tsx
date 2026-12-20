@@ -32,6 +32,7 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
   RAIL_BUTTON,
   iconButton,
+  btnGray,
   ORANGE_GRADIENT,
   orangeSurfaceShadows,
   panel3d,
@@ -210,7 +211,7 @@ export function FeedSourceMenu({
 }) {
   const { isDark, theme } = useAppTheme();
   const { user } = useSessionContext();
-  const network = useNetworkSettings();
+  const network = useNetworkSettings({ optimistic: true });
   const router = useRouter();
   const window = useWindowDimensions();
   const reduceMotion = useReducedMotion();
@@ -247,6 +248,7 @@ export function FeedSourceMenu({
   const resting = rail ? RAIL_BUTTON : iconButton(isDark);
   const panel = panel3d(isDark);
   const chip = chip3d(isDark);
+  const neutral = btnGray(isDark).resting;
   const { preferences } = network.settings;
   const activeProfile = preferences.profiles.find(
     (profile) => profile.id === preferences.activeProfileId
@@ -416,7 +418,7 @@ export function FeedSourceMenu({
                   <View style={styles.pills}>
                     {preferences.profiles.map((profile) => {
                       const active = profile.id === preferences.activeProfileId;
-                      const disabled = network.isSaving || !network.ready;
+                      const disabled = !network.ready;
                       const label = (
                         <>
                           {active ? (
@@ -425,7 +427,7 @@ export function FeedSourceMenu({
                           <Text
                             style={[
                               styles.pillText,
-                              { color: active ? "#ffffff" : theme.dividerText },
+                              { color: active ? "#ffffff" : neutral.text },
                             ]}
                           >
                             {profile.name}
@@ -439,6 +441,9 @@ export function FeedSourceMenu({
                           disabled={disabled}
                           key={profile.id}
                           onPress={() => {
+                            if (active) {
+                              return;
+                            }
                             void network.save({
                               ...preferences,
                               activeProfileId: profile.id,
@@ -446,31 +451,18 @@ export function FeedSourceMenu({
                           }}
                           style={disabled ? styles.disabled : undefined}
                         >
-                          {active ? (
-                            <Gradient3D
-                              colors={ORANGE_GRADIENT}
-                              radius={8}
-                              shadows={orangeSurfaceShadows(isDark)}
-                              style={styles.pill}
-                            >
-                              {label}
-                            </Gradient3D>
-                          ) : (
-                            <View
-                              style={[
-                                styles.pill,
-                                {
-                                  backgroundColor: chip.background,
-                                  borderColor: chip.border,
-                                  borderRadius: 8,
-                                  borderWidth: 1,
-                                  boxShadow: chip.shadows,
-                                },
-                              ]}
-                            >
-                              {label}
-                            </View>
-                          )}
+                          <Gradient3D
+                            colors={active ? ORANGE_GRADIENT : neutral.colors}
+                            radius={16}
+                            shadows={
+                              active
+                                ? orangeSurfaceShadows(isDark)
+                                : neutral.shadows
+                            }
+                            style={styles.pill}
+                          >
+                            {label}
+                          </Gradient3D>
                         </Pressable>
                       );
                     })}

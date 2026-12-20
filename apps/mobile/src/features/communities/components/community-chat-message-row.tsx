@@ -5,13 +5,13 @@ import type { CommunityChatMessage } from "@asm/messages";
 import { isStickerMessagePayload } from "@asm/messages/payload";
 import { Image } from "expo-image";
 import { MoreHorizontal } from "lucide-react-native";
-import { memo } from "react";
+import { memo, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { UserBadge } from "@/features/home/components/user-badge";
-import { LinkifiedMessageText } from "@/features/messages/components/message-link-embed";
+import { ChatMessageBody } from "@/features/messages/components/message-link-embed";
 import { SavableSticker } from "@/features/messages/components/savable-sticker";
 import {
   surface3d,
@@ -29,8 +29,7 @@ function CommunityChatMessageRow({
   accent,
   apiBase,
   canReact,
-  cardBg,
-  cardBorder,
+  active,
   community,
   dividerText,
   grouped,
@@ -45,8 +44,7 @@ function CommunityChatMessageRow({
   accent: string;
   apiBase: string;
   canReact: boolean;
-  cardBg: string;
-  cardBorder: string;
+  active: boolean;
   community: CommunityDetail["community"] | null;
   dividerText: string;
   grouped: boolean;
@@ -59,12 +57,15 @@ function CommunityChatMessageRow({
   showThreadLink: boolean;
 }) {
   const { isDark } = useAppTheme();
+  const [hovered, setHovered] = useState(false);
+  const restingColor = isDark ? "#343434" : "#f4f6f8";
+  const pressedColor = isDark ? "#536164" : "#dce3e8";
   const surface = surface3d(isDark);
   const icon = iconButton3d(isDark);
   let body: ReactNode = null;
   if (message.payload?.type === "text") {
     body = (
-      <LinkifiedMessageText
+      <ChatMessageBody
         style={[styles.messageText, { color: inputText }]}
         content={message.payload.content}
       />
@@ -96,6 +97,8 @@ function CommunityChatMessageRow({
   return (
     <Pressable
       accessible={false}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       onLongPress={() => {
         if (!message.deletedAt) {
           onOpenActions(message);
@@ -103,9 +106,9 @@ function CommunityChatMessageRow({
       }}
       style={({ pressed }) => [
         styles.messageRow,
-        pressed &&
+        (active || pressed || hovered) &&
           !message.deletedAt && {
-            backgroundColor: surface.background,
+            backgroundColor: isDark ? "#394548" : "#dce3e8",
             borderColor: surface.border,
             boxShadow: surface.shadows,
           },
@@ -178,18 +181,28 @@ function CommunityChatMessageRow({
                 disabled={!canReact}
                 key={reaction.emoji}
                 onPress={() => onReact(message, reaction.emoji)}
-                style={{
-                  backgroundColor: reaction.reacted ? `${accent}20` : cardBg,
-                  borderColor: reaction.reacted ? accent : cardBorder,
+                hitSlop={4}
+                style={({ pressed }) => ({
+                  backgroundColor: pressed ? pressedColor : restingColor,
+                  boxShadow: surface.shadows,
+                  borderColor: reaction.reacted ? accent : surface.border,
                   borderRadius: 18,
-                  borderWidth: StyleSheet.hairlineWidth,
-                  minHeight: 34,
+                  borderWidth: 1,
+                  minHeight: 36,
                   paddingHorizontal: 10,
                   paddingVertical: 5,
-                }}
+                  justifyContent: "center",
+                })}
               >
-                <Text style={{ color: inputText }}>
-                  {reaction.emoji} {reaction.count}
+                <Text
+                  style={{
+                    color: inputText,
+                    fontFamily: "SofiaProBold",
+                    fontSize: 13,
+                  }}
+                >
+                  <Text style={{ fontSize: 16 }}>{reaction.emoji}</Text>{" "}
+                  {reaction.count}
                 </Text>
               </Pressable>
             ))}

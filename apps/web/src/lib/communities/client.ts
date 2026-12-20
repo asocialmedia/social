@@ -177,6 +177,32 @@ export interface CommunityMembersQueryOptions {
 // The members list behind the community sidebar. The options map straight onto
 // the route's query params, so a caller asks for exactly the slice it renders
 // rather than fetching the whole roster and slicing on the client.
+export function useCommunityRoster(slug: string) {
+  return useInfiniteQuery({
+    enabled: Boolean(slug),
+    initialPageParam: 0,
+    queryKey: ["community-members", slug, "roster"],
+    queryFn: ({ pageParam, signal }) =>
+      kyInstance
+        .get(`/api/communities/${slug}/members`, {
+          searchParams: { limit: 50, offset: pageParam },
+          signal,
+        })
+        .json<CommunityMembersResponse & { nextOffset: number | null }>(),
+    getNextPageParam: (page) => page.nextOffset,
+    select: ({ pages }) => ({
+      ...pages[0],
+      members: [
+        ...new Map(
+          pages.flatMap((page) =>
+            page.members.map((member) => [member.user.id, member] as const)
+          )
+        ).values(),
+      ],
+    }),
+  });
+}
+
 export function useCommunityMembersQuery(
   slug: string,
   options: CommunityMembersQueryOptions = {}

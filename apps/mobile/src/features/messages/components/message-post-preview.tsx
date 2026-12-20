@@ -1,17 +1,22 @@
 import { useRouter } from "expo-router";
+import type { Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
+import { readExternalParent } from "@/features/feed/lib/external-interactions";
+import { getExternalPostView } from "@/features/feed/lib/external-post-view";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import {
   mediaGridImageUrl,
   mediaPosterUrl,
 } from "@/features/feed/lib/media-url";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { nativeNetworkPath } from "@/features/network/lib/network-paths";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -20,9 +25,27 @@ import { surface3d } from "../lib/message-recipes";
 import { MessageImage } from "./messages-primitives";
 
 const cache = new Map<string, Promise<FeedPost>>();
-export function MessagePostPreview({ postId }: { postId: string }) {
-  const router = useRouter();
+interface PreviewProps {
+  postId: string;
+  path?: string;
+}
+export function MessagePostPreview(props: PreviewProps) {
   const { user } = useSessionContext();
+  const viewer = user?.id ?? "guest";
+  return (
+    <PostPreview
+      key={JSON.stringify([viewer, props.postId])}
+      {...props}
+      viewer={viewer}
+    />
+  );
+}
+function PostPreview({
+  postId,
+  path,
+  viewer,
+}: PreviewProps & { viewer: string }) {
+  const router = useRouter();
   const { theme, isDark } = useAppTheme();
   const panel = surface3d(isDark);
   const [post, setPost] = useState<FeedPost | null>(null);
@@ -30,7 +53,31 @@ export function MessagePostPreview({ postId }: { postId: string }) {
   const apiBase = getApiBaseUrl();
   useEffect(() => {
     let active = true;
-    const key = `${apiBase}:${user?.id ?? "guest"}:${postId}`;
+    if (postId.startsWith("at://")) {
+      const controller = new AbortController();
+      void (async () => {
+        try {
+          const result = await readExternalParent(postId, controller.signal);
+          if (!active) {
+            return;
+          }
+          if (result?.id === postId) {
+            setPost(getExternalPostView(result));
+          } else {
+            setFailed(true);
+          }
+        } catch {
+          if (active) {
+            setFailed(true);
+          }
+        }
+      })();
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+    const key = `${apiBase}:${viewer}:${postId}`;
     const load = async () => {
       let request = cache.get(key);
       if (!request) {
@@ -66,16 +113,23 @@ export function MessagePostPreview({ postId }: { postId: string }) {
     return () => {
       active = false;
     };
-  }, [apiBase, postId, user?.id]);
+  }, [apiBase, postId, viewer]);
   const media = post?.attachments?.[0];
   let preview: string | null = null;
   if (media) {
-    preview = media.mimeType?.startsWith("video/")
-      ? mediaPosterUrl(apiBase, media.id)
-      : mediaGridImageUrl(apiBase, media);
+    if (media.type === "VIDEO" || media.mimeType?.startsWith("video/")) {
+      preview = post?.external
+        ? (media.thumbnailKey ?? null)
+        : mediaPosterUrl(apiBase, media.id, media.thumbnailKey);
+    } else {
+      preview = mediaGridImageUrl(apiBase, media);
+    }
   }
+  const destination = path && nativeNetworkPath(path);
   const handleOpen = () =>
-    router.push({ params: { postId }, pathname: "/posts/[postId]" });
+    destination
+      ? router.push(destination as Href)
+      : router.push({ params: { postId }, pathname: "/posts/[postId]" });
   return (
     <Pressable
       accessibilityRole="link"
@@ -86,7 +140,7 @@ export function MessagePostPreview({ postId }: { postId: string }) {
         borderRadius: 14,
         boxShadow: panel.shadows,
         maxWidth: 320,
-        minWidth: 220,
+        width: "100%",
         overflow: "hidden",
       }}
     >
@@ -95,10 +149,10 @@ export function MessagePostPreview({ postId }: { postId: string }) {
           <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
             <UserAvatar
               url={post.user.avatarUrl}
-              userId={post.user.id}
-              size={28}
+              userId={post.external ? undefined : post.user.id}
+              size={36}
             />
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <View
                 style={{ alignItems: "center", flexDirection: "row", gap: 4 }}
               >
@@ -120,6 +174,7 @@ export function MessagePostPreview({ postId }: { postId: string }) {
                 />
               </View>
               <Text
+                numberOfLines={1}
                 style={{
                   color: theme.dividerText,
                   fontFamily: "SofiaProReg",
@@ -139,8 +194,10 @@ export function MessagePostPreview({ postId }: { postId: string }) {
             fontSize: 14,
           }}
         >
-          {post?.content ??
-            (failed ? "This post is unavailable" : "Loading post…")}
+          {post?.moderated
+            ? "Restricted post"
+            : (post?.content ??
+              (failed ? "This post is unavailable" : "Loading post…"))}
         </Text>
       </View>
       {preview && (post?.explicitContent || post?.moderated) ? (
@@ -172,15 +229,19 @@ export function MessagePostPreview({ postId }: { postId: string }) {
           padding: 10,
         }}
       >
-        <Text
-          style={{
-            color: theme.dividerText,
-            fontFamily: "SofiaProReg",
-            fontSize: 12,
-          }}
-        >
-          asocialmedia
-        </Text>
+        {postId.startsWith("at://") ? (
+          <BlueskyIcon size={16} />
+        ) : (
+          <Text
+            style={{
+              color: theme.dividerText,
+              fontFamily: "SofiaProReg",
+              fontSize: 12,
+            }}
+          >
+            asocialmedia
+          </Text>
+        )}
         <Text
           style={{
             color: theme.dividerText,

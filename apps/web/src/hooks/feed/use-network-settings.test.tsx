@@ -52,16 +52,20 @@ const seed: NetworkSettings = {
 };
 function Probe() {
   const ui = useNetworkSettings({ optimistic: true });
+  const peer = useNetworkSettings({ optimistic: true });
   const feed = useNetworkSettings();
   return (
     <>
       <span data-ui>
         {ui.settings.preferences.profiles[0]?.interests.join(",")}
       </span>
+      <span data-peer>
+        {peer.settings.preferences.profiles[0]?.interests.join(",")}
+      </span>
       <span data-confirmed>
         {feed.settings.preferences.profiles[0]?.interests.join(",")}
       </span>
-      {["software", "art"].map((interest) => (
+      {["software", "art", "music"].map((interest) => (
         <button
           key={interest}
           onClick={() =>
@@ -123,6 +127,10 @@ test("rapid selections update immediately while serialized writes use each commi
       host.querySelectorAll("button")[1]?.click();
     });
     expect(host.querySelector("[data-ui]")?.textContent).toBe("software,art");
+    await act(() => host.querySelectorAll("button")[2]?.click());
+    expect(host.querySelector("[data-peer]")?.textContent).toBe(
+      "software,art,music"
+    );
     expect(writes).toHaveLength(1);
     expect(writes[0]?.revision).toBe(0);
     await act(async () => {
@@ -140,6 +148,7 @@ test("rapid selections update immediately while serialized writes use each commi
     expect(writes[1]?.preferences.profiles[0]?.interests).toEqual([
       "software",
       "art",
+      "music",
     ]);
     await act(async () => {
       writes[1]?.resolve(
@@ -152,7 +161,7 @@ test("rapid selections update immediately while serialized writes use each commi
       await Bun.sleep(10);
     });
     expect(host.querySelector("[data-confirmed]")?.textContent).toBe(
-      "software,art"
+      "software,art,music"
     );
     expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Network settings saved" })

@@ -361,6 +361,7 @@ export function nearbyMessageText(
   return choices;
 }
 export interface SafetyTarget {
+  platformBan?: boolean;
   membership?: { slug: string; onLeave: () => void };
   onProfileBlockChange?: (id: string, active: boolean) => void;
   nearby?: NearbyText[];
@@ -488,15 +489,21 @@ export class SafetyWorkflow {
   ) => Promise<Result>;
   private readonly render: () => void;
   private readonly close: () => void;
+  private readonly onVisibilityChange?: (
+    id: string,
+    suspended: boolean
+  ) => void;
   private readonly onBlockChange?: (id: string, active: boolean) => void;
   constructor(
     request: (path: string, body?: object, method?: string) => Promise<Result>,
     render: () => void,
     close: () => void,
-    onBlockChange?: (id: string, active: boolean) => void
+    onBlockChange?: (id: string, active: boolean) => void,
+    onVisibilityChange?: (id: string, suspended: boolean) => void
   ) {
     this.request = request;
     this.onBlockChange = onBlockChange;
+    this.onVisibilityChange = onVisibilityChange;
     this.render = render;
     this.close = close;
   }
@@ -558,6 +565,9 @@ export class SafetyWorkflow {
     }
     this.note = "";
     this.move("managed");
+    if (this.action === "suspend" || this.action === "reinstate") {
+      this.onVisibilityChange?.(account.id, this.action === "suspend");
+    }
   }
   openBlocks() {
     return this.run(async () => {
@@ -645,6 +655,7 @@ export class SafetyWorkflow {
     if (
       this.target?.id === target.id &&
       this.target.kind === target.kind &&
+      this.target.platformBan === target.platformBan &&
       this.target.authorId === target.authorId &&
       this.target.evidence === target.evidence &&
       JSON.stringify(this.target.nearby) === JSON.stringify(target.nearby) &&
@@ -661,6 +672,10 @@ export class SafetyWorkflow {
     this.contextIds.clear();
     this.consent = false;
     this.target = target;
+    if (target.platformBan && target.kind === "account") {
+      void this.checkPlatformAccount(target.id);
+      return;
+    }
     if (block && target.onProfileBlockChange && target.authorId) {
       this.stage = "checkingBlock";
       void this.checkBlock(target, target.authorId);
@@ -668,6 +683,32 @@ export class SafetyWorkflow {
     }
     this.stage = block ? "block" : "reason";
     this.render();
+  }
+  private checkPlatformAccount(id: string) {
+    this.stage = "checkingAccount";
+    return this.run(async () => {
+      const result = await this.request(
+        `/api/safety?view=management&subject=${encodeURIComponent(id)}`
+      );
+      if (!this.target?.platformBan || this.target.id !== id) {
+        return;
+      }
+      const account = result.accounts?.find((entry) => entry.id === id);
+      if (
+        !account ||
+        account.banned ||
+        account.role === "admin" ||
+        id.startsWith("sys-")
+      ) {
+        throw new SafetyFailureError(
+          "Account unavailable or already suspended."
+        );
+      }
+      this.managed = account;
+      this.action = "suspend";
+      this.note = "";
+      this.move("confirmManagement");
+    });
   }
   private checkBlock(target: SafetyTarget, id: string) {
     return this.run(async () => {
@@ -698,6 +739,10 @@ export class SafetyWorkflow {
   }
   back() {
     if (this.busy) {
+      return;
+    }
+    if (this.target?.platformBan) {
+      this.close();
       return;
     }
     const destination: Record<string, string> = {
@@ -856,7 +901,23 @@ export class SafetyWorkflow {
     const text: string[] = [];
     const { target } = this;
     const base = { controls, text };
+    if (this.stage === "checkingAccount" && target) {
+      if (!this.busy) {
+        add("Retry", () => this.checkPlatformAccount(target.id));
+      }
+      return {
+        ...base,
+        title: "Checking platform access",
+      };
+    }
     if (this.stage === "managed") {
+      if (target?.platformBan) {
+        text.push(
+          `@${this.managed?.username} can no longer sign in. Their posts are hidden. Restore access from Administration.`
+        );
+        add("Done", this.close, true);
+        return { ...base, title: "Account banned" };
+      }
       text.push(
         `${managementLabels[this.action]} · @${this.managed?.username}`
       );
@@ -950,7 +1011,7 @@ export class SafetyWorkflow {
     if (managed && this.stage === "confirmManagement") {
       const warnings: Record<string, string> = {
         suspend:
-          "This revokes all sessions and platform staff access. Sign-in stays disabled until reinstatement. The reason is shown at sign-in. Do not identify the reporter.",
+          "This hides their posts from discovery without deleting them and revokes all sessions and platform staff access. Sign-in stays disabled until reinstatement. The reason is shown at sign-in. Do not identify the reporter.",
         reinstate:
           "This lifts the platform suspension. Other restrictions and personal blocks stay in place. Staff roles require a separate appointment.",
         user: "This removes platform review access and returns assigned cases to the queue.",
@@ -969,15 +1030,21 @@ export class SafetyWorkflow {
         );
       }
       add("Cancel", () => this.back());
-      add("Refresh account", () =>
-        this.run(() =>
-          this.loadDirectory(`subject=${encodeURIComponent(managed.id)}`)
-        )
-      );
+      if (target?.platformBan) {
+        add("Refresh account", () => this.checkPlatformAccount(target.id));
+      } else {
+        add("Refresh account", () =>
+          this.run(() =>
+            this.loadDirectory(`subject=${encodeURIComponent(managed.id)}`)
+          )
+        );
+      }
       return {
         ...base,
         identity: { ...managed, badge: roleName(managed) },
-        title: managementLabels[this.action],
+        title: target?.platformBan
+          ? "Ban from platform?"
+          : managementLabels[this.action],
         input: "Policy or reason (3–500 characters)",
         maxLength: 500,
       };

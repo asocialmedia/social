@@ -2,6 +2,7 @@ import { afterAll, expect, mock, test } from "bun:test";
 
 import { closePrisma, prisma, redis } from "@asm/db";
 
+import { getTrendingTopics } from "@/components/home/sidebars/right/topic-actions";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Explore search tests");
@@ -114,6 +115,13 @@ test("matches all six search sources and applies Gust, moderation and visibility
   const matched = await postIds(await search(keyword.toUpperCase(), "gusts"));
   expect(matched.toSorted()).toEqual(groups.toSorted());
   expect(await postIds(await search(keyword, "gusts", "2"))).toHaveLength(2);
+  const before = await getTrendingTopics(true);
+  expect(before.some((topic) => topic.hashtag === `#${  keyword}`)).toBe(true);
+  await tables.Users.where({ id: userId }).update({ banned: true });
+  const after = await getTrendingTopics(true);
+  expect(after.some((topic) => topic.hashtag === `#${  keyword}`)).toBe(false);
+  expect(await postIds(await search(keyword, "gusts"))).toEqual([]);
+  expect(await postIds(await search(keyword, "trending"))).toEqual([]);
 });
 
 test("orders returned posts by persisted aura when tab=trending", async () => {

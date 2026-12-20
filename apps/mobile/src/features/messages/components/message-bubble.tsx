@@ -15,7 +15,11 @@ import type {
 // before it renders it, and a bubble containing a photo has no predictable height
 // until the photo reports its intrinsic size, so the row reports it through
 // onLayout. Without that a long album scrolls to the wrong place.
-import { formatViewOnceSeenAt, isViewOnceUnavailable } from "@asm/messages";
+import {
+  sharedPostTarget,
+  formatViewOnceSeenAt,
+  isViewOnceUnavailable,
+} from "@asm/messages";
 import { isStickerMessagePayload } from "@asm/messages/payload";
 import { randomUUID } from "expo-crypto";
 import { File, Directory, Paths } from "expo-file-system";
@@ -90,7 +94,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { MessageBubbleEntrance } from "./message-bubble-entrance";
-import { LinkifiedMessageText, MessageLinkEmbed } from "./message-link-embed";
+import { ChatMessageBody } from "./message-link-embed";
 import { MessagePostPreview } from "./message-post-preview";
 import { MessageSearchHighlight } from "./message-search-highlight";
 import {
@@ -749,6 +753,7 @@ function MessageBubbleInner({
       >
         <View style={{ maxWidth: bubbleWidth }}>
           <SentOrReceived
+            standalone={!payload.content?.trim()}
             searchJump={searchJump}
             corners={corners}
             maxWidth={bubbleWidth}
@@ -756,9 +761,21 @@ function MessageBubbleInner({
             theme={theme}
           >
             {payload.content?.trim() ? (
-              <Text style={styles.sharedLabel}>{payload.content.trim()}</Text>
+              <Text
+                style={[
+                  styles.sharedLabel,
+                  { color: mine || isDark ? "#ffffff" : "#202020" },
+                ]}
+              >
+                {payload.content.trim()}
+              </Text>
             ) : null}
-            <MessagePostPreview key={payload.postId} postId={payload.postId} />
+            <View style={{ width: bubbleWidth - 28 }}>
+              <MessagePostPreview
+                key={payload.postId}
+                postId={payload.postId}
+              />
+            </View>
           </SentOrReceived>
           <ReactionPills
             disabled={reactionPending}
@@ -777,6 +794,7 @@ function MessageBubbleInner({
     );
   }
 
+  const target = sharedPostTarget(payload.content);
   return (
     <View
       style={[
@@ -794,6 +812,9 @@ function MessageBubbleInner({
       ) : null}
       <View style={{ maxWidth: bubbleWidth }}>
         <SentOrReceived
+          standalone={Boolean(
+            target && !target.caption.trim() && !replyPreview && !edited
+          )}
           searchJump={searchJump}
           corners={corners}
           maxWidth={bubbleWidth}
@@ -821,17 +842,14 @@ function MessageBubbleInner({
               </Text>
             </View>
           ) : null}
-          <LinkifiedMessageText
+          <ChatMessageBody
+            mine={mine}
+            width={bubbleWidth - 28}
             content={payload.content}
             style={[
               mine ? styles.textMine : styles.textTheirs,
               !mine && { color: isDark ? "#eeeeee" : "#202020" },
             ]}
-          />
-          <MessageLinkEmbed
-            content={payload.content}
-            mine={mine}
-            width={bubbleWidth - 28}
           />
           {edited ? (
             <Text style={[styles.edited, mine && styles.editedMine]}>
@@ -1087,6 +1105,7 @@ MessageBubble.displayName = "MessageBubble";
  * element's own background and a gradient child would erase the lip.
  */
 function SentOrReceived({
+  standalone,
   searchJump,
   children,
   corners,
@@ -1094,6 +1113,7 @@ function SentOrReceived({
   mine,
   theme,
 }: {
+  standalone: boolean;
   searchJump: number;
   children: React.ReactNode;
   corners: BubbleCorners;
@@ -1101,6 +1121,14 @@ function SentOrReceived({
   mine: boolean;
   theme: ConversationTheme;
 }) {
+  if (standalone) {
+    return (
+      <View style={{ maxWidth }}>
+        {children}
+        <MessageSearchHighlight jump={searchJump} />
+      </View>
+    );
+  }
   if (!mine) {
     return (
       <ReceivedBubbleSurface
@@ -1371,7 +1399,7 @@ const styles = StyleSheet.create({
     paddingLeft: 52,
   },
   sharedLabel: {
-    color: "#646464",
+    marginBottom: 6,
     fontFamily: "SofiaProReg",
     fontSize: 14,
   },

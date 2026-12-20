@@ -7,16 +7,22 @@ import { toPrismaDateTime } from "../prisma";
 
 export function visibleAccount(viewer: string) {
   return (user: ModelAccessor<Contract, "Users", "public">) =>
-    and(
-      user.blocks.none((edge) => edge.blockerId.eq(viewer)),
-      user.blocksBlocks.none((edge) => edge.blockedId.eq(viewer))
-    );
+    viewer
+      ? and(
+          user.banned.eq(false),
+          user.blocks.none((edge) => edge.blockerId.eq(viewer)),
+          user.blocksBlocks.none((edge) => edge.blockedId.eq(viewer))
+        )
+      : user.banned.eq(false);
 }
 export function visibleAuthor(viewer: string) {
+  // Deleted-account placeholders preserve redacted threads. They are not sign-in accounts.
+  const author = (user: ModelAccessor<Contract, "Users", "public">) =>
+    or(user.id.eq("sys-deleted"), visibleAccount(viewer)(user));
   return (post: ModelAccessor<Contract, "Posts", "public">) =>
     and(
-      post.user.some(visibleAccount(viewer)),
-      post.parentPost.none((parent) => parent.user.none(visibleAccount(viewer)))
+      post.user.some(author),
+      post.parentPost.none((parent) => parent.user.none(author))
     );
 }
 
@@ -33,7 +39,7 @@ export function communityVisibilityWhere(
         share.community.some(readableCommunity)
       )
     );
-    return userId ? and(allowed, visibleAuthor(userId)(post)) : allowed;
+    return and(allowed, visibleAuthor(userId)(post));
   };
 }
 

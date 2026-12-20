@@ -18,7 +18,6 @@ import type { NetworkPanelProps } from "./panel-props";
 import { PanelSection, SettingsPill, panelStyles } from "./panel-ui";
 
 export function ModerationPanel({
-  isSaving,
   persona,
   preferences,
   profile,
@@ -69,7 +68,7 @@ export function ModerationPanel({
           </View>
           <SettingsSwitch
             accessibilityLabel="Show explicit content (18+)"
-            disabled={isSaving || websiteOnly || confirming}
+            disabled={websiteOnly || confirming}
             onValueChange={(checked) => changeExplicit(checked)}
             value={preferences.showExplicitContent}
           />
@@ -91,7 +90,6 @@ export function ModerationPanel({
                 onPress={() => setConfirming(false)}
               />
               <SettingsButton
-                disabled={isSaving}
                 size="sm"
                 label="I’m 18 or older · Show content"
                 onPress={() => changeExplicit(true, true)}
@@ -110,7 +108,7 @@ export function ModerationPanel({
       >
         <View style={panelStyles.body}>
           <TopicPicker
-            disabled={isSaving}
+            disabled={false}
             label="Topic to avoid"
             limit={64}
             onToggle={(topic) => {
@@ -127,7 +125,6 @@ export function ModerationPanel({
             <View accessibilityLabel="Avoided topics" style={panelStyles.wrap}>
               {avoided.map((topic) => (
                 <SettingsPill
-                  disabled={isSaving}
                   key={topic}
                   label={topic}
                   onRemove={() => {

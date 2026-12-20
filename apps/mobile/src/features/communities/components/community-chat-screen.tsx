@@ -38,6 +38,8 @@ import {
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
+  ScrollView,
+  useWindowDimensions,
   Platform,
   Pressable,
   StyleSheet,
@@ -94,7 +96,7 @@ import {
 import { chatRosterAccess } from "../lib/roster-policy";
 import { CommunityAboutCard } from "./community-about-card";
 import { CommunityAvatar } from "./community-avatar";
-import { CommunityChannelSettingsButton } from "./community-channel-settings";
+import { CommunityChannelSettings } from "./community-channel-settings";
 import CommunityChatLoading from "./community-chat-loading";
 import CommunityChatMessageActions from "./community-chat-message-actions";
 import CommunityChatMessageRow from "./community-chat-message-row";
@@ -507,6 +509,23 @@ function CommunityChatTimelineScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const { width } = useWindowDimensions();
+  const showDetails = detailsOpen && !loadError;
+  useFocusEffect(
+    useCallback(() => {
+      if (!showDetails) {
+        return;
+      }
+      const subscription = BackHandler.addEventListener(
+        "hardwareBackPress",
+        () => {
+          setDetailsOpen(false);
+          return true;
+        }
+      );
+      return () => subscription.remove();
+    }, [showDetails])
+  );
   const [privateThreadOpen, setPrivateThreadOpen] = useState(false);
   const [atLatest, setAtLatest] = useState(true);
   const atLatestRef = useRef(true);
@@ -1354,8 +1373,7 @@ function CommunityChatTimelineScreen() {
           accent={communityAccent}
           apiBase={apiBase}
           canReact={permissions?.canSend ?? false}
-          cardBg={theme.cardBg}
-          cardBorder={theme.cardBorder}
+          active={actionMessage?.id === item.id}
           community={detail?.community ?? null}
           dividerText={theme.dividerText}
           grouped={grouped}
@@ -1378,8 +1396,7 @@ function CommunityChatTimelineScreen() {
       openMessageThread,
       permissions?.canSend,
       reactToMessage,
-      theme.cardBg,
-      theme.cardBorder,
+      actionMessage?.id,
       theme.dividerText,
       theme.inputText,
       threadId,
@@ -1502,330 +1519,395 @@ function CommunityChatTimelineScreen() {
         { backgroundColor: theme.containerBg, paddingTop: insets.top },
       ]}
     >
-      <View
-        style={[styles.compactHeader, { borderBottomColor: theme.cardBorder }]}
-      >
-        <Pressable
-          accessibilityLabel={
-            threadId ? "Back to channel" : "Open community sidebar"
-          }
-          accessibilityRole="button"
-          onPress={() => {
-            if (threadId) {
-              router.replace(chatUrl(slug, channelId));
-            } else {
-              setChannelsOpen(true);
-            }
-          }}
-          style={styles.roomIconButton}
-        >
-          {threadId ? (
-            <ArrowLeft color={theme.inputText} size={20} />
-          ) : (
-            <PanelLeft color={theme.inputText} size={20} />
-          )}
-        </Pressable>
-        <Pressable
-          accessibilityLabel={`Open community sidebar, currently ${channelName}`}
-          accessibilityState={{ expanded: channelsOpen }}
-          accessibilityRole="button"
-          onPress={() => setChannelsOpen(true)}
-          style={[
-            styles.flex,
-            {
-              alignItems: "center",
-              flexDirection: "row",
-              gap: 10,
-              minHeight: 48,
-            },
-          ]}
-        >
-          {detail ? (
-            <CommunityAvatar community={detail.community} size={34} />
-          ) : null}
-          <View style={styles.flex}>
-            <Text
-              numberOfLines={1}
-              style={[styles.communityName, { color: theme.inputText }]}
-            >
-              {detail?.community.name ?? "Community"}
-            </Text>
-            <View
-              style={{ alignItems: "center", flexDirection: "row", gap: 4 }}
-            >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.channelTopic,
-                  { color: theme.dividerText, flexShrink: 1 },
-                ]}
-              >
-                {threadId ? "Thread" : "Chat"} · {channelName}
-              </Text>
-              <ChevronDown color={theme.dividerText} size={12} />
-            </View>
-          </View>
-        </Pressable>
-        <Pressable
-          accessibilityLabel="Conversation details and tools"
-          accessibilityRole="button"
-          onPress={() => setDetailsOpen(true)}
-          style={styles.roomIconButton}
-        >
-          <MoreHorizontal color={theme.dividerText} size={21} />
-        </Pressable>
-      </View>
-      {actionError ? (
+      <View style={{ flex: 1, flexDirection: "row" }}>
         <View
-          style={[
-            styles.retryRow,
-            { paddingHorizontal: 16, paddingVertical: 8 },
-          ]}
-          accessibilityLiveRegion="polite"
+          style={{
+            flex: 1,
+            display: showDetails && width < 800 ? "none" : "flex",
+          }}
         >
-          <Text style={[styles.retryText, { color: theme.errorBannerText }]}>
-            {actionError}
-          </Text>
-          <Pressable
-            accessibilityLabel="Dismiss error"
-            onPress={() => setActionError(null)}
+          <View
+            style={[
+              styles.compactHeader,
+              { borderBottomColor: theme.cardBorder },
+            ]}
           >
-            <X color={theme.dividerText} size={18} />
-          </Pressable>
-        </View>
-      ) : null}
-      {loading ? (
-        <CommunityChatLoading />
-      ) : loadError ? (
-        <View style={styles.state}>
-          <Text style={[styles.stateTitle, { color: theme.inputText }]}>
-            {loadError}
-          </Text>
-          <StatusActionButton
-            label="Try again"
-            onPress={() => void loadPage()}
-          />
-        </View>
-      ) : (
-        <>
-          <FlatList
-            showsHorizontalScrollIndicator={false}
-            {...LIST_VIRTUALIZATION_PROPS}
-            inverted
-            contentContainerStyle={styles.messageList}
-            data={messages}
-            keyExtractor={messageKeyExtractor}
-            ListEmptyComponent={listEmpty}
-            ListFooterComponent={loadingOlder ? listFooter : undefined}
-            onViewableItemsChanged={onViewableMessagesChanged}
-            viewabilityConfig={CHAT_VIEWABILITY_CONFIG}
-            onContentSizeChange={handleContentSizeChange}
-            onScroll={handleTimelineScroll}
-            onScrollBeginDrag={handleBeginDrag}
-            onScrollEndDrag={handleEndDrag}
-            scrollEventThrottle={100}
-            onScrollToIndexFailed={handleScrollToIndexFailed}
-            onEndReached={handleEndReached}
-            onEndReachedThreshold={0.3}
-            ref={listRef}
-            renderItem={renderMessage}
-            showsVerticalScrollIndicator={false}
-          />
-          {!atLatest ? (
             <Pressable
+              accessibilityLabel={
+                threadId ? "Back to channel" : "Open community sidebar"
+              }
               accessibilityRole="button"
-              onPress={() => void jumpToLatest()}
-              style={{
-                alignItems: "center",
-                alignSelf: "center",
-                backgroundColor: theme.cardBg,
-                borderColor: theme.cardBorder,
-                borderRadius: 22,
-                borderWidth: StyleSheet.hairlineWidth,
-                flexDirection: "row",
-                gap: 6,
-                marginVertical: 6,
-                minHeight: 40,
-                paddingHorizontal: 16,
+              onPress={() => {
+                if (threadId) {
+                  router.replace(chatUrl(slug, channelId));
+                } else {
+                  setChannelsOpen(true);
+                }
               }}
+              style={styles.roomIconButton}
             >
-              <ArrowDown color={communityAccent} size={15} />
-              <Text style={[styles.retryAction, { color: communityAccent }]}>
-                {newActivity
-                  ? "New messages · Jump to latest"
-                  : "Jump to latest"}
-              </Text>
+              {threadId ? (
+                <ArrowLeft color={theme.inputText} size={20} />
+              ) : (
+                <PanelLeft color={theme.inputText} size={20} />
+              )}
             </Pressable>
-          ) : null}
-          {!permissions?.canSend ? (
-            <View
+            <Pressable
+              accessibilityLabel={`Open community sidebar, currently ${channelName}`}
+              accessibilityState={{ expanded: channelsOpen }}
+              accessibilityRole="button"
+              onPress={() => setChannelsOpen(true)}
               style={[
-                styles.readOnly,
+                styles.flex,
                 {
-                  backgroundColor: theme.cardBg,
-                  borderColor: theme.cardBorder,
-                  marginBottom: Math.max(insets.bottom, 8),
+                  alignItems: "center",
+                  flexDirection: "row",
+                  gap: 10,
+                  minHeight: 48,
                 },
               ]}
             >
-              {replyTarget ? (
-                <View style={[styles.retryRow, { width: "100%" }]}>
-                  <Reply color={communityAccent} size={14} />
+              {detail ? (
+                <CommunityAvatar community={detail.community} size={34} />
+              ) : null}
+              <View style={styles.flex}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.communityName, { color: theme.inputText }]}
+                >
+                  {detail?.community.name ?? "Community"}
+                </Text>
+                <View
+                  style={{ alignItems: "center", flexDirection: "row", gap: 4 }}
+                >
                   <Text
                     numberOfLines={1}
-                    style={[styles.retryText, { color: theme.dividerText }]}
+                    style={[
+                      styles.channelTopic,
+                      { color: theme.dividerText, flexShrink: 1 },
+                    ]}
                   >
-                    Replying to {userLabel(replyTarget)}
+                    {threadId ? "Thread" : "Chat"} · {channelName}
                   </Text>
-                  <Pressable
-                    accessibilityLabel="Cancel reply"
-                    onPress={handleClearReply}
-                  >
-                    <X color={theme.dividerText} size={18} />
-                  </Pressable>
+                  <ChevronDown color={theme.dividerText} size={12} />
                 </View>
-              ) : null}
-              <Text style={[styles.readOnlyText, { color: theme.dividerText }]}>
-                {permissions?.writeRestriction === "TIMEOUT"
-                  ? "You’re timed out. You can read along until your timeout ends."
-                  : permissions?.writeRestriction === "BANNED"
-                    ? "You can read public conversations, but can’t contribute to this community."
-                    : permissions?.writeRestriction === "PENDING"
-                      ? "Your membership is pending approval. You can read along for now."
-                      : permissions?.writeRestriction === "ARCHIVED"
-                        ? "This conversation is archived. Its history is still available."
-                        : permissions?.writeRestriction === "LOCKED"
-                          ? "This conversation is locked. New messages are paused."
-                          : !permissions?.isMember
-                            ? "Join this community to add to the conversation."
-                            : room?.channelType === "ANNOUNCEMENT"
-                              ? "Only community staff can post updates here."
-                              : "You can read this conversation, but can’t send messages right now."}
+              </View>
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Conversation details and tools"
+              accessibilityRole="button"
+              onPress={() => setDetailsOpen(true)}
+              style={styles.roomIconButton}
+            >
+              <MoreHorizontal color={theme.dividerText} size={21} />
+            </Pressable>
+          </View>
+          {actionError ? (
+            <View
+              style={[
+                styles.retryRow,
+                { paddingHorizontal: 16, paddingVertical: 8 },
+              ]}
+              accessibilityLiveRegion="polite"
+            >
+              <Text
+                style={[styles.retryText, { color: theme.errorBannerText }]}
+              >
+                {actionError}
               </Text>
+              <Pressable
+                accessibilityLabel="Dismiss error"
+                onPress={() => setActionError(null)}
+              >
+                <X color={theme.dividerText} size={18} />
+              </Pressable>
+            </View>
+          ) : null}
+          {loading ? (
+            <CommunityChatLoading />
+          ) : loadError ? (
+            <View style={styles.state}>
+              <Text style={[styles.stateTitle, { color: theme.inputText }]}>
+                {loadError}
+              </Text>
+              <StatusActionButton
+                label="Try again"
+                onPress={() => void loadPage()}
+              />
             </View>
           ) : (
-            <CommunityChatComposer
-              accent={communityAccent}
-              channelName={channelName}
-              inputRef={composerRef}
-              onClearReply={handleClearReply}
-              key={roomId}
-              onSticker={(id) => submit("", id)}
-              onRetry={() => {
-                if (pending) {
-                  void submit(pending.content ?? "", pending.stickerId);
-                }
-              }}
-              onSubmit={(text) => void submit(text)}
-              replyingToName={replyTarget ? userLabel(replyTarget) : null}
-              resetKey={composerResetKey}
-              sendError={sendError}
-              sending={sending}
-            />
+            <>
+              <FlatList
+                showsHorizontalScrollIndicator={false}
+                {...LIST_VIRTUALIZATION_PROPS}
+                inverted
+                contentContainerStyle={styles.messageList}
+                data={messages}
+                keyExtractor={messageKeyExtractor}
+                ListEmptyComponent={listEmpty}
+                ListFooterComponent={loadingOlder ? listFooter : undefined}
+                onViewableItemsChanged={onViewableMessagesChanged}
+                viewabilityConfig={CHAT_VIEWABILITY_CONFIG}
+                onContentSizeChange={handleContentSizeChange}
+                onScroll={handleTimelineScroll}
+                onScrollBeginDrag={handleBeginDrag}
+                onScrollEndDrag={handleEndDrag}
+                scrollEventThrottle={100}
+                onScrollToIndexFailed={handleScrollToIndexFailed}
+                onEndReached={handleEndReached}
+                onEndReachedThreshold={0.3}
+                ref={listRef}
+                renderItem={renderMessage}
+                showsVerticalScrollIndicator={false}
+              />
+              {!atLatest ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void jumpToLatest()}
+                  style={{
+                    alignItems: "center",
+                    alignSelf: "center",
+                    backgroundColor: theme.cardBg,
+                    borderColor: theme.cardBorder,
+                    borderRadius: 22,
+                    borderWidth: StyleSheet.hairlineWidth,
+                    flexDirection: "row",
+                    gap: 6,
+                    marginVertical: 6,
+                    minHeight: 40,
+                    paddingHorizontal: 16,
+                  }}
+                >
+                  <ArrowDown color={communityAccent} size={15} />
+                  <Text
+                    style={[styles.retryAction, { color: communityAccent }]}
+                  >
+                    {newActivity
+                      ? "New messages · Jump to latest"
+                      : "Jump to latest"}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {!permissions?.canSend ? (
+                <View
+                  style={[
+                    styles.readOnly,
+                    {
+                      backgroundColor: theme.cardBg,
+                      borderColor: theme.cardBorder,
+                      marginBottom: Math.max(insets.bottom, 8),
+                    },
+                  ]}
+                >
+                  {replyTarget ? (
+                    <View style={[styles.retryRow, { width: "100%" }]}>
+                      <Reply color={communityAccent} size={14} />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.retryText, { color: theme.dividerText }]}
+                      >
+                        Replying to {userLabel(replyTarget)}
+                      </Text>
+                      <Pressable
+                        accessibilityLabel="Cancel reply"
+                        onPress={handleClearReply}
+                      >
+                        <X color={theme.dividerText} size={18} />
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  <Text
+                    style={[styles.readOnlyText, { color: theme.dividerText }]}
+                  >
+                    {permissions?.writeRestriction === "TIMEOUT"
+                      ? "You’re timed out. You can read along until your timeout ends."
+                      : permissions?.writeRestriction === "BANNED"
+                        ? "You can read public conversations, but can’t contribute to this community."
+                        : permissions?.writeRestriction === "PENDING"
+                          ? "Your membership is pending approval. You can read along for now."
+                          : permissions?.writeRestriction === "ARCHIVED"
+                            ? "This conversation is archived. Its history is still available."
+                            : permissions?.writeRestriction === "LOCKED"
+                              ? "This conversation is locked. New messages are paused."
+                              : !permissions?.isMember
+                                ? "Join this community to add to the conversation."
+                                : room?.channelType === "ANNOUNCEMENT"
+                                  ? "Only community staff can post updates here."
+                                  : "You can read this conversation, but can’t send messages right now."}
+                  </Text>
+                </View>
+              ) : (
+                <CommunityChatComposer
+                  accent={communityAccent}
+                  channelName={channelName}
+                  inputRef={composerRef}
+                  onClearReply={handleClearReply}
+                  key={roomId}
+                  onSticker={(id) => submit("", id)}
+                  onRetry={() => {
+                    if (pending) {
+                      void submit(pending.content ?? "", pending.stickerId);
+                    }
+                  }}
+                  onSubmit={(text) => void submit(text)}
+                  replyingToName={replyTarget ? userLabel(replyTarget) : null}
+                  resetKey={composerResetKey}
+                  sendError={sendError}
+                  sending={sending}
+                />
+              )}
+            </>
           )}
-        </>
-      )}
-
-      {detailsOpen && !loadError ? (
-        <DialogPanel
-          description={
-            room?.topic ||
-            `A conversation in ${detail?.community.name ?? "your community"}.`
-          }
-          onClose={() => setDetailsOpen(false)}
-          title={channelName}
-        >
-          {!threadId && permissions?.canSend ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setDetailsOpen(false);
-                setPrivateThreadOpen(true);
-              }}
-              style={styles.actionRow}
-            >
-              <LockKeyhole color={communityAccent} size={18} />
-              <Text style={[styles.channelName, { color: theme.inputText }]}>
-                Start a private thread
-              </Text>
-            </Pressable>
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            disabled={loadingPins}
-            onPress={() => {
-              setDetailsOpen(false);
-              void openPins();
+        </View>
+        {showDetails ? (
+          <View
+            style={{
+              width: width < 800 ? "100%" : 340,
+              borderLeftWidth: StyleSheet.hairlineWidth,
+              borderLeftColor: theme.cardBorder,
             }}
-            style={styles.actionRow}
           >
-            <Pin color={communityAccent} size={18} />
-            <Text style={[styles.channelName, { color: theme.inputText }]}>
-              Pinned messages
-            </Text>
-          </Pressable>
-          {permissions?.canManage && room?.kind === "CHANNEL" ? (
-            <CommunityChannelSettingsButton
-              canArchive={channels.length > 1}
-              onUpdated={(updated) => {
-                setChannels((current) =>
-                  current
-                    .map((channel) =>
-                      channel.id === updated.id ? updated : channel
-                    )
-                    .filter((channel) => !channel.archived)
-                    .slice()
-                    .sort((left, right) => left.sortOrder - right.sortOrder)
-                );
-                setRoom(updated);
-                if (updated.archived) {
-                  setDetailsOpen(false);
-                  router.replace({
-                    params: { slug },
-                    pathname: "/a/[slug]/chat",
-                  });
-                }
-              }}
-              options={options}
-              room={room}
-              slug={slug}
-            />
-          ) : null}
-          {threadId && permissions?.isMember ? (
-            <CommunityThreadFollowButton
-              key={
-                messages.find((message) => message.senderId === user?.id)?.id ??
-                "new"
-              }
-              options={options}
-              slug={slug}
-              threadId={threadId}
-            />
-          ) : null}
-          {threadRoot ? (
             <View
-              style={{
-                borderBottomColor: theme.cardBorder,
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                paddingHorizontal: 18,
-                paddingVertical: 10,
+              style={[
+                styles.compactHeader,
+                { borderBottomColor: theme.cardBorder },
+              ]}
+            >
+              <Text
+                accessibilityRole="header"
+                numberOfLines={1}
+                style={[
+                  styles.channelName,
+                  { color: theme.inputText, flex: 1 },
+                ]}
+              >
+                {channelName} ·{" "}
+                {permissions?.canManage && room?.kind === "CHANNEL"
+                  ? "Channel settings"
+                  : "Details"}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close details"
+                onPress={() => setDetailsOpen(false)}
+                style={{
+                  width: 44,
+                  height: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <X color={theme.inputText} size={20} />
+              </Pressable>
+            </View>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                padding: 16,
+                paddingBottom: insets.bottom + 24,
+                gap: 8,
               }}
             >
               <Text style={[styles.channelTopic, { color: theme.dividerText }]}>
-                Thread started by {userLabel(threadRoot)}
+                {room?.topic || detail?.community.name}
               </Text>
-              <Text
-                numberOfLines={2}
-                style={[styles.messageText, { color: theme.inputText }]}
+              {!threadId && permissions?.canSend ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setDetailsOpen(false);
+                    setPrivateThreadOpen(true);
+                  }}
+                  style={styles.actionRow}
+                >
+                  <LockKeyhole color={communityAccent} size={18} />
+                  <Text
+                    style={[styles.channelName, { color: theme.inputText }]}
+                  >
+                    Start a private thread
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                disabled={loadingPins}
+                onPress={() => {
+                  setDetailsOpen(false);
+                  void openPins();
+                }}
+                style={styles.actionRow}
               >
-                {threadRoot.payload?.type === "text"
-                  ? threadRoot.payload.content
-                  : "Original message deleted. Replies remain in this thread."}
-              </Text>
-            </View>
-          ) : null}
-        </DialogPanel>
-      ) : null}
+                <Pin color={communityAccent} size={18} />
+                <Text style={[styles.channelName, { color: theme.inputText }]}>
+                  Pinned messages
+                </Text>
+              </Pressable>
+              {permissions?.canManage && room?.kind === "CHANNEL" ? (
+                <CommunityChannelSettings
+                  canArchive={channels.length > 1}
+                  onUpdated={(updated) => {
+                    setChannels((current) =>
+                      current
+                        .map((channel) =>
+                          channel.id === updated.id ? updated : channel
+                        )
+                        .filter((channel) => !channel.archived)
+                        .slice()
+                        .sort((left, right) => left.sortOrder - right.sortOrder)
+                    );
+                    setRoom(updated);
+                    setDetailsOpen(false);
+                    if (updated.archived) {
+                      router.replace({
+                        params: { slug },
+                        pathname: "/a/[slug]/chat",
+                      });
+                    }
+                  }}
+                  options={options}
+                  room={room}
+                  slug={slug}
+                />
+              ) : null}
+              {threadId && permissions?.isMember ? (
+                <CommunityThreadFollowButton
+                  key={
+                    messages.find((message) => message.senderId === user?.id)
+                      ?.id ?? "new"
+                  }
+                  options={options}
+                  slug={slug}
+                  threadId={threadId}
+                />
+              ) : null}
+              {threadRoot ? (
+                <View
+                  style={{
+                    borderBottomColor: theme.cardBorder,
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    paddingHorizontal: 18,
+                    paddingVertical: 10,
+                  }}
+                >
+                  <Text
+                    style={[styles.channelTopic, { color: theme.dividerText }]}
+                  >
+                    Thread started by {userLabel(threadRoot)}
+                  </Text>
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.messageText, { color: theme.inputText }]}
+                  >
+                    {threadRoot.payload?.type === "text"
+                      ? threadRoot.payload.content
+                      : "Original message deleted. Replies remain in this thread."}
+                  </Text>
+                </View>
+              ) : null}
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
       {!loadError && pins ? (
         <DialogPanel
           description="Messages community staff saved in this conversation."

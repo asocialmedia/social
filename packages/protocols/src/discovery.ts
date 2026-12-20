@@ -61,6 +61,7 @@ export {
   networkPreferencesSchema,
   networkPreferencesUpdateSchema,
   networkPreferenceScope,
+  topicStrengths,
   normalizeInterest,
   interestSchema,
   NETWORK_LANGUAGES,

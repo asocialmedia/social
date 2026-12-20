@@ -145,15 +145,11 @@ export class ChannelShare {
   private readonly api: {
     inbox: () => Promise<{ communities: { community: Community }[] }>;
     channels: (slug: string) => Promise<Parameters<typeof writableChannels>[0]>;
-    send: (
-      slug: string,
-      room: string,
-      input: { clientId: string; content: string }
-    ) => Promise<unknown>;
+    send?: ChannelSend;
     attempts?: Map<string, string>;
-    uuid: () => string;
+    uuid?: () => string;
     update: (view: ChannelShareView) => void;
-    done: () => void;
+    done?: () => void;
   };
   constructor(api: ChannelShare["api"]) {
     this.api = api;
@@ -242,18 +238,24 @@ export class ChannelShare {
   }
   send(url: string, caption: string) {
     return this.run(async () => {
-      if (!this.room || !this.community) {
+      if (
+        !this.room ||
+        !this.community ||
+        !this.api.send ||
+        !this.api.uuid ||
+        !this.api.done
+      ) {
         return;
       }
-      const content = sharedLink(url, caption);
-      const key = JSON.stringify([this.community.slug, this.room.id, content]);
-      const clientId = this.attempts.get(key) ?? this.api.uuid();
-      this.attempts.set(key, clientId);
-      await this.api.send(this.community.slug, this.room.id, {
-        clientId,
-        content,
-      });
-      this.attempts.delete(key);
+      await sendChannelShare(
+        this.attempts,
+        this.api.uuid,
+        this.api.send,
+        this.community.slug,
+        this.room.id,
+        url,
+        caption
+      );
       this.sent = true;
       this.api.done();
     });
@@ -286,3 +288,49 @@ export function sharedPostLink(content: string) {
     path: url.pathname + url.search,
   };
 }
+
+export async function sendChannelShare(
+  attempts: Map<string, string>,
+  uuid: () => string,
+  send: ChannelSend,
+  slug: string,
+  id: string,
+  url: string,
+  caption: string
+) {
+  const content = sharedLink(url, caption);
+  const key = JSON.stringify([slug, id, content]);
+  const clientId = attempts.get(key) ?? uuid();
+  attempts.set(key, clientId);
+  await send(slug, id, { clientId, content });
+  attempts.delete(key);
+}
+
+export function sharedPostTarget(content: string) {
+  const link = sharedPostLink(content);
+  if (!link) {
+    return null;
+  }
+  const url = new URL(link.href);
+  if (url.pathname === "/network/bluesky") {
+    const uri = url.searchParams.get("uri");
+    return uri &&
+      /^at:\/\/did:[\w.:%-]+\/app\.bsky\.feed\.post\/[\w.~-]+$/u.test(uri)
+      ? { ...link, uri, postId: null }
+      : null;
+  }
+  const postId =
+    url.pathname === "/gusts"
+      ? url.searchParams.get("id")
+      : url.pathname.match(
+          /^\/(?:a\/[\w-]+\/)?posts\/(?<id>[\w-]+)(?:\/[^/]+)?\/?$/u
+        )?.groups?.id;
+  return postId && /^[\w-]+$/u.test(postId)
+    ? { ...link, postId, uri: null }
+    : null;
+}
+type ChannelSend = (
+  slug: string,
+  room: string,
+  input: { clientId: string; content: string }
+) => Promise<unknown>;

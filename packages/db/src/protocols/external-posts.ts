@@ -367,9 +367,9 @@ export async function externalComments(
       (comment) => comment.id.asc(),
     ])
     .limit(31);
-  if (viewer) {
-    query = query.where((comment) => comment.user.some(visibleAccount(viewer)));
-  }
+  query = query.where((comment) =>
+    comment.user.some(visibleAccount(viewer ?? ""))
+  );
   if (after) {
     query = query.cursor({
       createdAt: toPrismaDateTime(new Date(after.createdAt)),

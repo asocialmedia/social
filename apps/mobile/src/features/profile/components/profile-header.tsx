@@ -11,6 +11,9 @@ import {
   Globe,
   Info,
   Link2,
+  Ban,
+  Flag,
+  MoreHorizontal,
   MessageCircle,
   Pencil,
 } from "lucide-react-native";
@@ -24,8 +27,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import asmLogo from "@/assets/images/asm.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { DialogPanel } from "@/components/surface/dialog-panel";
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { useSessionContext } from "@/features/auth/state/session";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { BioContent } from "@/features/home/components/bio-content";
@@ -197,6 +203,7 @@ export function ProfileHeader({
 }) {
   const { theme, isDark } = useAppTheme();
   const [blockedProfile, setBlockedProfile] = useState<string | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [safety, setSafety] = useState<string | null>(null);
   const { user: viewer } = useSessionContext();
   const insets = useSafeAreaInsets();
@@ -215,7 +222,84 @@ export function ProfileHeader({
   }, []);
 
   const { width, fontScale } = useWindowDimensions();
-  const layout = externalProfileLayout(width, fontScale, canFollow);
+  const hasOptions = Boolean(viewer && !isOwnProfile);
+  const layout = externalProfileLayout(width, fontScale, canFollow, hasOptions);
+  const followAction = canFollow ? (
+    <Pressable
+      accessibilityLabel={isFollowing ? "Unfollow" : "Follow"}
+      accessibilityRole="button"
+      accessibilityState={{
+        busy: followPending,
+        disabled: followPending,
+      }}
+      disabled={followPending}
+      hitSlop={4}
+      onPress={onFollow}
+      style={({ pressed }) => [
+        styles.buttonPressable,
+        followPending && styles.disabled,
+        { transform: [{ translateY: pressed ? 1 : 0 }] },
+      ]}
+    >
+      <Gradient3D
+        colors={followStyles.colors}
+        shadows={followStyles.shadows}
+        style={[styles.followButton, external && styles.externalButton]}
+      >
+        <Text style={[styles.followText, { color: followStyles.textColor }]}>
+          {followLabel(followPending, isFollowing)}
+        </Text>
+      </Gradient3D>
+    </Pressable>
+  ) : null;
+  const contactAction = (
+    <Pressable
+      accessibilityLabel={
+        external
+          ? "Visit on Bluesky"
+          : `Message ${profile.displayName || profile.username}`
+      }
+      accessibilityRole={external ? "link" : "button"}
+      disabled={!external && !canMessage}
+      hitSlop={4}
+      onPress={() => {
+        setOptionsOpen(false);
+        onMessage();
+      }}
+      style={({ pressed }) => [
+        styles.buttonPressable,
+        !external && !canMessage && styles.disabled,
+        { transform: [{ translateY: pressed ? 1 : 0 }] },
+      ]}
+    >
+      {external ? (
+        // Web's `.btn-3d-bluesky` "Visit on Bluesky" link.
+        <Gradient3D
+          colors={BLUESKY_BUTTON.colors}
+          shadows={BLUESKY_BUTTON.shadows}
+          style={[styles.messageButton, styles.externalButton]}
+        >
+          <BlueskyIcon color="#ffffff" />
+          <Text
+            style={[styles.messageText, { color: "#ffffff", flexShrink: 1 }]}
+          >
+            Visit on Bluesky
+          </Text>
+        </Gradient3D>
+      ) : (
+        <Gradient3D
+          colors={grayStyles.colors}
+          shadows={grayStyles.shadow}
+          style={styles.messageButton}
+        >
+          <MessageCircle color={grayStyles.textColor} size={16} />
+          <Text style={[styles.messageText, { color: grayStyles.textColor }]}>
+            Message
+          </Text>
+        </Gradient3D>
+      )}
+    </Pressable>
+  );
   const actions = (
     <View
       style={[
@@ -248,84 +332,19 @@ export function ProfileHeader({
         </Pressable>
       ) : (
         <>
-          {canFollow ? (
-            <Pressable
-              accessibilityLabel={isFollowing ? "Unfollow" : "Follow"}
-              accessibilityRole="button"
-              accessibilityState={{
-                busy: followPending,
-                disabled: followPending,
-              }}
-              disabled={followPending}
-              hitSlop={4}
-              onPress={onFollow}
-              style={({ pressed }) => [
-                styles.buttonPressable,
-                followPending && styles.disabled,
-                { transform: [{ translateY: pressed ? 1 : 0 }] },
-              ]}
-            >
-              <Gradient3D
-                colors={followStyles.colors}
-                shadows={followStyles.shadows}
-                style={[styles.followButton, external && styles.externalButton]}
-              >
-                <Text
-                  style={[styles.followText, { color: followStyles.textColor }]}
-                >
-                  {followLabel(followPending, isFollowing)}
-                </Text>
-              </Gradient3D>
-            </Pressable>
-          ) : null}
-          <Pressable
-            accessibilityLabel={
-              external
-                ? "Visit on Bluesky"
-                : `Message ${profile.displayName || profile.username}`
-            }
-            accessibilityRole={external ? "link" : "button"}
-            disabled={!external && !canMessage}
-            hitSlop={4}
-            onPress={onMessage}
-            style={({ pressed }) => [
-              styles.buttonPressable,
-              !external && !canMessage && styles.disabled,
-              { transform: [{ translateY: pressed ? 1 : 0 }] },
-            ]}
-          >
-            {external ? (
-              // Web's `.btn-3d-bluesky` "Visit on Bluesky" link.
-              <Gradient3D
-                colors={BLUESKY_BUTTON.colors}
-                shadows={BLUESKY_BUTTON.shadows}
-                style={[styles.messageButton, styles.externalButton]}
-              >
-                <BlueskyIcon color="#ffffff" />
-                <Text
-                  style={[
-                    styles.messageText,
-                    { color: "#ffffff", flexShrink: 1 },
-                  ]}
-                >
-                  Visit on Bluesky
-                </Text>
-              </Gradient3D>
-            ) : (
-              <Gradient3D
-                colors={grayStyles.colors}
-                shadows={grayStyles.shadow}
-                style={styles.messageButton}
-              >
-                <MessageCircle color={grayStyles.textColor} size={16} />
-                <Text
-                  style={[styles.messageText, { color: grayStyles.textColor }]}
-                >
-                  Message
-                </Text>
-              </Gradient3D>
-            )}
-          </Pressable>
+          {followAction}
+          <View style={styles.accountRow}>
+            {hasOptions ? (
+              <IconButton3D
+                accessibilityLabel={`More options for @${profile.username}`}
+                icon={MoreHorizontal}
+                size={40}
+                iconSize={20}
+                onPress={() => setOptionsOpen(true)}
+              />
+            ) : null}
+            {contactAction}
+          </View>
         </>
       )}
     </View>
@@ -431,43 +450,148 @@ export function ProfileHeader({
           {external ? null : actions}
         </View>
         {external && !layout.besideAvatar ? actions : null}
-        {viewer && !isOwnProfile ? (
-          <View style={styles.safetyActions}>
-            <SettingsButton
-              size="sm"
-              tone="gray"
-              label="Report"
-              onPress={() => setSafety("report")}
-            />
-
-            <SettingsButton
-              size="sm"
-              tone="danger"
-              label={
-                blockedProfile === (external?.id ?? profile.id)
-                  ? "Unblock"
-                  : "Block"
-              }
-              onPress={() => setSafety("block")}
-            />
-
-            {safety ? (
-              <SafetyDialog
-                block={safety === "block"}
-                close={() => setSafety(null)}
-                target={{
-                  onProfileBlockChange: (id, active) =>
-                    setBlockedProfile(active ? id : null),
-                  kind: external ? "did" : "account",
-                  id: external?.id ?? profile.id,
-                  label: `@${profile.username}`,
-                  account: profile,
-                  authorId: external?.id ?? profile.id,
+        {hasOptions && optionsOpen ? (
+          <DialogPanel
+            title={profile.displayName || profile.username}
+            description={`@${profile.username}`}
+            onClose={() => setOptionsOpen(false)}
+            cover={
+              <View style={{ marginBottom: 12 }}>
+                <View
+                  style={{
+                    height: 110,
+                    borderTopLeftRadius: 19,
+                    borderTopRightRadius: 19,
+                    marginHorizontal: -20,
+                    marginTop: -20,
+                    overflow: "hidden",
+                  }}
+                >
+                  <BannerContent avatar={avatar} banner={banner} />
+                </View>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "flex-end",
+                    marginTop: -36,
+                  }}
+                >
+                  <View
+                    style={{
+                      borderWidth: 3,
+                      borderRadius: 19,
+                      borderColor: theme.cardBg,
+                      backgroundColor: theme.cardBg,
+                    }}
+                  >
+                    <UserAvatar
+                      radius={16}
+                      seed={profile.username || profile.id}
+                      size={76}
+                      url={profile.avatarUrl}
+                      userId={profile.id}
+                      username={profile.username}
+                    />
+                  </View>
+                  <View style={styles.accountRow}>
+                    {external ? (
+                      <BlueskyIcon color="#1185fe" />
+                    ) : (
+                      <Image
+                        source={asmLogo}
+                        style={{ width: 20, height: 20 }}
+                      />
+                    )}
+                    <Text
+                      style={{
+                        fontFamily: "SofiaProMed",
+                        fontSize: 13,
+                        color: theme.inputText,
+                      }}
+                    >
+                      {external ? "Bluesky" : "Asocialmedia"}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            }
+          >
+            <View
+              style={[
+                styles.accountRow,
+                { flexWrap: "wrap", marginBottom: 16 },
+              ]}
+            >
+              {followAction}
+              {contactAction}
+            </View>
+            <View
+              style={{
+                gap: 10,
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: theme.cardBorder,
+                paddingTop: 16,
+              }}
+            >
+              <SettingsButton
+                block
+                tone="gray"
+                leadingIcon={Flag}
+                label="Report account"
+                onPress={() => {
+                  setOptionsOpen(false);
+                  setSafety("report");
                 }}
               />
-            ) : null}
-          </View>
+              <SettingsButton
+                block
+                tone="danger"
+                leadingIcon={Ban}
+                label={
+                  blockedProfile === (external?.id ?? profile.id)
+                    ? "Unblock account"
+                    : "Block account"
+                }
+                onPress={() => {
+                  setOptionsOpen(false);
+                  setSafety("block");
+                }}
+              />
+              {viewer?.role === "admin" &&
+              !external &&
+              !profile.id.startsWith("sys-") ? (
+                <SettingsButton
+                  block
+                  tone="danger"
+                  leadingIcon={Ban}
+                  label="Ban from platform"
+                  onPress={() => {
+                    setOptionsOpen(false);
+                    setSafety("ban");
+                  }}
+                />
+              ) : null}
+            </View>
+          </DialogPanel>
         ) : null}
+        {hasOptions && safety ? (
+          <SafetyDialog
+            block={safety === "block"}
+            close={() => setSafety(null)}
+            target={{
+              platformBan: safety === "ban",
+              onProfileBlockChange: (id, active) =>
+                setBlockedProfile(active ? id : null),
+              kind: external ? "did" : "account",
+              id: external?.id ?? profile.id,
+              label: `@${profile.username}`,
+              account: profile,
+              authorId: external?.id ?? profile.id,
+            }}
+          />
+        ) : null}
+
         <ProfileCommunityRoles roles={profile.communityMemberships} />
         {profile.bio ? (
           <View style={styles.bio}>
@@ -618,12 +742,7 @@ function InlineStat({
 }
 
 const styles = StyleSheet.create({
-  safetyActions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginTop: 8,
-  },
+  accountRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   actions: {
     alignItems: "flex-end",
     flexDirection: "column",

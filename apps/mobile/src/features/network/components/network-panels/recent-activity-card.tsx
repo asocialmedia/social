@@ -1,5 +1,3 @@
-// Native port of web's `network-panels/recent-activity-card.tsx`. Clearing has
-// no confirmation on web; the hook shows the same toasts.
 import type { NetworkSettings } from "@asm/protocols/discovery";
 import { History } from "lucide-react-native";
 import { useState } from "react";
@@ -10,7 +8,10 @@ import { useSessionContext } from "@/features/auth/state/session";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
-import { PanelSection, TopicTag, panelStyles } from "./panel-ui";
+import { PanelSection, panelStyles } from "./panel-ui";
+// Native port of web's `network-panels/recent-activity-card.tsx`. Clearing has
+// no confirmation on web; the hook shows the same toasts.
+import { TopicChart } from "./topic-chart";
 
 export function RecentActivityCard({
   clearActivity,
@@ -40,11 +41,10 @@ export function RecentActivityCard({
     >
       <View style={panelStyles.body}>
         {persona.learnedInterests.length ? (
-          <View style={panelStyles.wrap}>
-            {persona.learnedInterests.map((topic) => (
-              <TopicTag key={topic} label={topic} />
-            ))}
-          </View>
+          <TopicChart
+            topics={persona.learnedInterests}
+            strengths={persona.learnedStrengths}
+          />
         ) : (
           <Text style={[panelStyles.mutedSm, { color: muted }]}>
             No recent activity for this profile.

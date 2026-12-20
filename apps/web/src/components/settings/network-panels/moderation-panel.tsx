@@ -18,7 +18,6 @@ import { SettingsPill } from "./settings-pill";
 import { TopicPicker } from "./topic-picker";
 
 export default function ModerationPanel({
-  isSaving,
   persona,
   preferences,
   profile,
@@ -47,7 +46,6 @@ export default function ModerationPanel({
           </Label>
           <Switch
             checked={preferences.showExplicitContent}
-            disabled={isSaving}
             id="network-show-explicit"
             onCheckedChange={(checked) => {
               if (checked) {
@@ -74,7 +72,6 @@ export default function ModerationPanel({
               </Button>
               <Button
                 variant="premium"
-                disabled={isSaving}
                 onClick={() => {
                   setConfirming(false);
                   save({ ...preferences, showExplicitContent: true });
@@ -96,7 +93,7 @@ export default function ModerationPanel({
       >
         <div className="space-y-4 px-3">
           <TopicPicker
-            disabled={isSaving}
+            disabled={false}
             label="Topic to avoid"
             limit={64}
             onToggle={(topic) =>
@@ -114,7 +111,6 @@ export default function ModerationPanel({
             <div aria-label="Avoided topics" className="flex flex-wrap gap-2">
               {avoided.map((topic) => (
                 <SettingsPill
-                  disabled={isSaving}
                   key={topic}
                   label={topic}
                   onRemove={() =>

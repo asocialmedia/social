@@ -24,20 +24,6 @@ interface BookmarksSidebarProps {
   postBookmarkCount: number;
 }
 
-const StatTile: React.FC<{
-  icon: React.ReactNode;
-  label: string;
-  value: number;
-}> = ({ icon, label, value }) => (
-  <div className="bg-background/60 flex flex-col items-center rounded-xl px-1 py-2.5 shadow-[inset_0_1px_2px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.04)]">
-    {icon}
-    <span className="mt-1 bg-linear-to-b from-[#ff9500] to-[#e65500] bg-clip-text text-lg font-bold text-transparent tabular-nums">
-      {formatNumber(value)}
-    </span>
-    <span className="text-muted-foreground mt-0.5 text-[11px]">{label}</span>
-  </div>
-);
-
 const BookmarksSidebar: React.FC<BookmarksSidebarProps> = ({
   gustBookmarkCount,
   hnBookmarkCount,
@@ -46,40 +32,85 @@ const BookmarksSidebar: React.FC<BookmarksSidebarProps> = ({
   const totalBookmarks =
     postBookmarkCount + gustBookmarkCount + hnBookmarkCount;
 
+  const categories = [
+    {
+      label: "Fleets",
+      value: postBookmarkCount,
+      icon: Newspaper,
+      color: "text-orange-500",
+      bar: "segment-3d-orange",
+    },
+    {
+      label: "Gusts",
+      value: gustBookmarkCount,
+      icon: Clapperboard,
+      color: "text-sky-500",
+      bar: "segment-3d-bluesky",
+    },
+    {
+      label: "Hacker News",
+      value: hnBookmarkCount,
+      icon: Terminal,
+      color: "text-muted-foreground",
+      bar: "segment-3d",
+    },
+  ];
   return (
     <aside className="bg-background border-border/60 sticky top-0 z-30 hidden h-screen w-72 shrink-0 flex-col overflow-visible border-l px-2.5 pt-2.5 pb-6 xl:flex">
       <div className="shrink-0 pb-4">
         <SearchField />
       </div>
       <div className="hide-native-scrollbar flex flex-1 flex-col gap-4 overflow-y-auto">
-        <div className="sidebar-subcard rounded-2xl p-2">
-          <div className="flex items-center gap-2 px-2 pt-0.5 pb-1">
-            <Bookmark className="text-muted-foreground h-4 w-4 shrink-0" />
-            <h2 className="text-sm font-semibold">Your Bookmarks</h2>
+        <section className="surface-3d space-y-4 rounded-2xl! p-4">
+          <div className="flex items-center gap-2.5">
+            <span className="orange-3d-surface grid size-9 place-items-center rounded-xl bg-linear-to-b from-[#ff9500] to-[#e65500] text-white">
+              <Bookmark aria-hidden className="size-4" fill="currentColor" />
+            </span>
+            <h2 className="flex-1 text-sm font-semibold">Your Bookmarks</h2>
+            <span
+              className="chip-3d-raised rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
+              title={String(totalBookmarks)}
+            >
+              <span className="sr-only">Total </span>
+              {formatNumber(totalBookmarks)}
+            </span>
           </div>
-          <div className="grid grid-cols-2 gap-2 px-1 pt-1">
-            <StatTile
-              icon={<Newspaper className="text-muted-foreground h-4 w-4" />}
-              label="Fleets"
-              value={postBookmarkCount}
-            />
-            <StatTile
-              icon={<Clapperboard className="text-muted-foreground h-4 w-4" />}
-              label="Gusts"
-              value={gustBookmarkCount}
-            />
-            <StatTile
-              icon={<Terminal className="text-muted-foreground h-4 w-4" />}
-              label="HackerNews"
-              value={hnBookmarkCount}
-            />
-            <StatTile
-              icon={<Bookmark className="text-muted-foreground h-4 w-4" />}
-              label="Total"
-              value={totalBookmarks}
-            />
-          </div>
-        </div>
+          {totalBookmarks > 0 ? (
+            <div
+              className="segmented-3d flex h-3.5 gap-0.5 rounded-full! p-[3px]"
+              aria-hidden
+            >
+              {categories
+                .filter((item) => item.value > 0)
+                .map((item) => (
+                  <span
+                    key={item.label}
+                    style={{ flex: item.value }}
+                    className={`${item.bar} rounded-full`}
+                  />
+                ))}
+            </div>
+          ) : null}
+          <dl className="divide-border/60 divide-y">
+            {categories.map(({ label, value, icon: Icon, color }) => (
+              <div
+                key={label}
+                className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+              >
+                <dt className="flex items-center gap-2.5 text-sm">
+                  <Icon aria-hidden className={`size-4 ${color}`} />
+                  {label}
+                </dt>
+                <dd
+                  title={String(value)}
+                  className="text-sm font-semibold tabular-nums"
+                >
+                  {formatNumber(value)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
 
         <PostHistoryCard mediaQuery="(min-width: 80rem)" />
 

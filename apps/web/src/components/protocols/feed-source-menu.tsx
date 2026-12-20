@@ -92,7 +92,7 @@ function useMounted(): boolean {
 
 export function FeedSourceMenu({ following }: { following: boolean }) {
   const { user } = useSession();
-  const network = useNetworkSettings();
+  const network = useNetworkSettings({ optimistic: true });
   const mounted = useMounted();
   const source = useFeedSourceStore((state) => state.source);
   const setSource = useFeedSourceStore((state) => state.setSource);
@@ -188,11 +188,12 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
                       "focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-50",
                       active
                         ? ORANGE_FILL
-                        : "chip-3d text-muted-foreground hover:text-foreground"
+                        : "chip-3d-raised text-foreground hover:brightness-110"
                     )}
-                    disabled={network.isSaving || !network.ready}
+                    disabled={!network.ready}
                     key={profile.id}
                     onClick={() =>
+                      !active &&
                       network.save({
                         ...network.settings.preferences,
                         activeProfileId: profile.id,

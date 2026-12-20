@@ -136,8 +136,16 @@ export function BookmarksScreen() {
   const loadingMore = key !== null && loadingMoreKeys.has(key);
   const loader = useCallback(() => loadPage(tab), [tab]);
   const resource = useCachedResource(cache, key, loader);
-  const [counts, setCounts] = useState<BookmarkCounts | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    viewer: string;
+    counts: BookmarkCounts;
+  } | null>(null);
   const userId = user?.id;
+  const counts =
+    snapshot && snapshot.viewer === userId ? snapshot.counts : null;
+  const total = counts
+    ? counts.postCount + counts.gustCount + counts.hnCount
+    : null;
   // Live tab badges (web useBookmarkCount): re-read on entry, on every tab
   // switch, and whenever a row leaves a list, so an unbookmark is reflected.
   const [countsRevision, setCountsRevision] = useState(0);
@@ -167,7 +175,7 @@ export function BookmarksScreen() {
           cookie: await authClient.getCookie(),
         });
         if (active) {
-          setCounts(next);
+          setSnapshot({ viewer: userId, counts: next });
         }
       } catch {
         // Badges are decoration; the lists still load without them.
@@ -409,6 +417,23 @@ export function BookmarksScreen() {
             >
               Bookmarks
             </Text>
+            {total === null ? null : (
+              <View
+                accessibilityLabel={`${total} bookmarks in total`}
+                style={[
+                  styles.badge,
+                  {
+                    backgroundColor: chip.background,
+                    borderColor: chip.border,
+                    boxShadow: chip.shadows,
+                  },
+                ]}
+              >
+                <Text style={[styles.badgeText, { color: theme.inputText }]}>
+                  {total.toLocaleString()}
+                </Text>
+              </View>
+            )}
           </View>
           <IconButton3D
             accessibilityLabel="Search asocialmedia"

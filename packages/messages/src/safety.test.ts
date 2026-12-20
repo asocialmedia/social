@@ -554,3 +554,51 @@ test("dialog snapshots distinguish loading, empty views and an external report",
   expect(frames.at(-1)?.screen.empty).toBeUndefined();
   expect(reports?.screen.empty?.title).toBe("No reports yet");
 });
+
+test("profile ban reads a fresh account version and requires an explicit reason and confirmation", async () => {
+  const writes: unknown[] = [];
+  const flow = new SafetyWorkflow(
+    (path, body) => {
+      if (body) {
+        writes.push(body);
+        return { ok: true };
+      }
+      expect(path).toBe("/api/safety?view=management&subject=river-id");
+      return {
+        accounts: [
+          {
+            id: "river-id",
+            username: "river",
+            displayName: "River",
+            role: "user",
+            banned: false,
+            safetyVersion: 8,
+          },
+        ],
+      };
+    },
+    () => {},
+    () => {}
+  );
+  flow.start({
+    id: "river-id",
+    kind: "account",
+    label: "@river",
+    platformBan: true,
+  });
+  await Bun.sleep(0);
+  expect(flow.screen().title).toBe("Ban from platform?");
+  expect(flow.screen().controls.some((c) => c.label === "Confirm change")).toBe(
+    false
+  );
+  expect(writes).toHaveLength(0);
+  flow.setNote("Repeated spam");
+  await flow
+    .screen()
+    .controls.find((c) => c.label === "Confirm change")
+    ?.press();
+  expect(writes).toEqual([
+    { id: "river-id", reason: "Repeated spam", version: 8, manage: "suspend" },
+  ]);
+  expect(flow.screen().title).toBe("Account banned");
+});

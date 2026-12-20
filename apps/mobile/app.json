@@ -2,7 +2,7 @@
   "expo": {
     "name": "asocialmedia",
     "slug": "asocialmedia",
-    "version": "0.4.56",
+    "version": "0.4.63",
     "description": "The social network that knows you back. A feed that learns your taste, Aura that remembers what you contribute, and communities you have to earn.",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -35,222 +35,222 @@
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "pathPrefix": "/posts/"
+              "pathPrefix": "/open-app/posts/"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "pathPrefix": "/users/"
+              "pathPrefix": "/open-app/users/"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "pathPrefix": "/a/"
+              "pathPrefix": "/open-app/a/"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "pathPrefix": "/messages/"
+              "pathPrefix": "/open-app/messages/"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "pathPrefix": "/hashtag/"
+              "pathPrefix": "/open-app/hashtag/"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "pathPrefix": "/watch/"
+              "pathPrefix": "/open-app/watch/"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "pathPrefix": "/network/bluesky"
+              "pathPrefix": "/open-app/network/bluesky"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/"
+              "path": "/open-app/"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/messages"
+              "path": "/open-app/messages"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/settings"
+              "path": "/open-app/settings"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/gusts"
+              "path": "/open-app/gusts"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/discover"
+              "path": "/open-app/discover"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/bookmarks"
+              "path": "/open-app/bookmarks"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/history"
+              "path": "/open-app/history"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/notifications"
+              "path": "/open-app/notifications"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/communities"
+              "path": "/open-app/communities"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/login"
+              "path": "/open-app/login"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/external-post"
+              "path": "/open-app/external-post"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/external-profile"
+              "path": "/open-app/external-profile"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/external-media"
+              "path": "/open-app/external-media"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/external-library"
+              "path": "/open-app/external-library"
             },
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
-              "path": "/external-following"
+              "path": "/open-app/external-following"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "pathPrefix": "/posts/"
+              "pathPrefix": "/open-app/posts/"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "pathPrefix": "/users/"
+              "pathPrefix": "/open-app/users/"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "pathPrefix": "/a/"
+              "pathPrefix": "/open-app/a/"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "pathPrefix": "/messages/"
+              "pathPrefix": "/open-app/messages/"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "pathPrefix": "/hashtag/"
+              "pathPrefix": "/open-app/hashtag/"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "pathPrefix": "/watch/"
+              "pathPrefix": "/open-app/watch/"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "pathPrefix": "/network/bluesky"
+              "pathPrefix": "/open-app/network/bluesky"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/"
+              "path": "/open-app/"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/messages"
+              "path": "/open-app/messages"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/settings"
+              "path": "/open-app/settings"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/gusts"
+              "path": "/open-app/gusts"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/discover"
+              "path": "/open-app/discover"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/bookmarks"
+              "path": "/open-app/bookmarks"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/history"
+              "path": "/open-app/history"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/notifications"
+              "path": "/open-app/notifications"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/communities"
+              "path": "/open-app/communities"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/login"
+              "path": "/open-app/login"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/external-post"
+              "path": "/open-app/external-post"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/external-profile"
+              "path": "/open-app/external-profile"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/external-media"
+              "path": "/open-app/external-media"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/external-library"
+              "path": "/open-app/external-library"
             },
             {
               "scheme": "https",
               "host": "www.asocialmedia.cc",
-              "path": "/external-following"
+              "path": "/open-app/external-following"
             }
           ],
           "category": ["BROWSABLE", "DEFAULT"]
@@ -282,6 +282,7 @@
           }
         }
       ],
+      "./plugins/with-app-choice",
       "./plugins/with-android-abi-splits",
       [
         "expo-image-picker",

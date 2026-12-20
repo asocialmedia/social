@@ -70,6 +70,15 @@ test("rank the entire active roster before limiting without disclosing pending o
   const body = await response.json();
   expect(body.members).toHaveLength(1);
   expect(body.members[0].user.id).toBe(leader);
+  expect(body.nextOffset).toBe(1);
+  const next = await read("sort=aura&limit=1&offset=1");
+  const second = await next.json();
+  expect(
+    second.members.map((member: { user: { id: string } }) => member.user.id)
+  ).toEqual([staff]);
+  expect(second.nextOffset).toBeNull();
+  const invalid = await read("offset=-1");
+  expect(invalid.status).toBe(400);
   const badgeResponse = await read("sort=aura&limit=1&badged=1");
   const badged = await badgeResponse.json();
   expect(badged.members[0].user.id).toBe(staff);

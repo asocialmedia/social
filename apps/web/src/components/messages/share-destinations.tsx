@@ -1,27 +1,28 @@
 "use client";
-
-import { ChannelShare, shareExcerpt } from "@asm/messages";
+import { sendChannelShare, ChannelShare, shareExcerpt } from "@asm/messages";
 import type { ShareAuthor } from "@asm/messages";
+import { useShareSelection, targetKey } from "@asm/ui/lib/use-share-selection";
+import type { ShareSelection } from "@asm/ui/lib/use-share-selection";
 import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
-import {
-  ArrowLeft,
-  Eye,
-  Hash,
-  Send,
-  Users,
-  MessagesSquare,
-} from "lucide-react";
+import { ArrowLeft, X, Hash, Send, Users, MessagesSquare } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useReducer, useState } from "react";
 
+import { useSession } from "@/app/(main)/session-provider";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { communityChatUiEnabled } from "@/lib/communities/chat-features";
 import { toast } from "@/lib/gooey-toast";
 
-import { MessageIdentityProvider } from "./message-identity-provider";
-import { MessageSharePicker } from "./message-share-picker";
+import {
+  useMessagesIdentity,
+  MessageIdentityProvider,
+} from "./message-identity-provider";
+import {
+  sharePostToConversation,
+  MessageSharePicker,
+} from "./message-share-picker";
 import { ShareTile } from "./share-tile";
 
 async function request<T>(path: string, body?: object): Promise<T> {
@@ -40,17 +41,13 @@ async function request<T>(path: string, body?: object): Promise<T> {
   }
   return response.json();
 }
-export function ShareDestinations({
-  postId,
-  author,
-  preview,
-  thumbnail,
-  url,
-  close,
-  attempts,
-  pending,
-  setPending,
-}: {
+const uuid = () => crypto.randomUUID();
+const sendChannel: Parameters<typeof sendChannelShare>[2] = (slug, id, input) =>
+  request(
+    `/api/communities/${encodeURIComponent(slug)}/chat/rooms/${encodeURIComponent(id)}/messages`,
+    input
+  );
+interface Props {
   attempts: Map<string, string>;
   pending: boolean;
   setPending: (pending: boolean) => void;
@@ -60,9 +57,72 @@ export function ShareDestinations({
   thumbnail?: string | null;
   url: string;
   close: () => void;
-}) {
+}
+export function ShareDestinations(props: Props) {
+  return (
+    <MessageIdentityProvider>
+      <Destinations {...props} />
+    </MessageIdentityProvider>
+  );
+}
+function Destinations({
+  postId,
+  author,
+  preview,
+  thumbnail,
+  url,
+  close,
+  attempts,
+  pending,
+  setPending,
+}: Props) {
+  const { user } = useSession();
+  const { privateKey } = useMessagesIdentity();
+  const [groups, setGroups] = useState(false);
+  const selection = useShareSelection(
+    (target, caption) => {
+      if (target.slug) {
+        return sendChannelShare(
+          attempts,
+          uuid,
+          sendChannel,
+          target.slug,
+          target.id,
+          url,
+          caption
+        );
+      }
+      if (!privateKey || !user) {
+        return Promise.reject(new Error("Messages locked"));
+      }
+      return sharePostToConversation(
+        postId,
+        url,
+        privateKey,
+        target.id,
+        user.id,
+        caption
+      );
+    },
+    setPending,
+    (count) => {
+      toast({
+        title: count === 1 ? "Post shared" : `Shared to ${count} chats`,
+      });
+      close();
+    }
+  );
+  const { targets, failed, progress } = selection;
+  let action =
+    targets.length === 1 ? "Send post" : `Send to ${targets.length} chats`;
+  if (failed) {
+    action = `Retry · ${targets.length}`;
+  }
+  if (pending) {
+    action = `Sending ${progress} of ${targets.length}`;
+  }
   const card = (
-    <article className="grid min-w-0 gap-2 text-sm">
+    <article className="surface-3d text-foreground grid min-w-0 gap-2 rounded-2xl! p-3 text-sm">
       {author ? (
         <div className="flex min-w-0 items-center gap-2">
           <UserAvatar
@@ -90,15 +150,15 @@ export function ShareDestinations({
           )}
         </div>
       ) : null}
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="grid min-w-0 gap-2">
         <p className="line-clamp-3 flex-1 wrap-anywhere">
           {shareExcerpt(preview)}
         </p>
         {thumbnail ? (
           <Image
-            width={68}
-            height={68}
-            className="size-17 rounded-xl object-cover"
+            width={480}
+            height={200}
+            className="h-40 w-full rounded-xl object-cover"
             alt=""
             src={thumbnail}
             unoptimized
@@ -107,91 +167,123 @@ export function ShareDestinations({
       </div>
     </article>
   );
-  const [groups, setGroups] = useState(false);
   return (
-    <div className="grid gap-3">
-      {communityChatUiEnabled ? (
-        <div className="grid grid-cols-2 gap-2">
-          {["People", "Communities"].map((label, i) => (
-            <button
-              type="button"
-              aria-pressed={groups === Boolean(i)}
-              key={label}
-              className={`${groups === Boolean(i) ? "btn-3d" : "btn-3d-gray"} flex min-h-11 items-center justify-center gap-2 rounded-xl! text-sm font-medium motion-safe:transition-transform motion-safe:active:scale-95`}
-              disabled={pending}
-              onClick={() => setGroups(Boolean(i))}
-            >
-              {i === 0 ? <MessagesSquare size={17} /> : <Users size={17} />}{" "}
-              {label}
-            </button>
-          ))}
-        </div>
-      ) : null}
+    <div className="grid min-w-0 gap-3">
       <div
-        key={groups ? "channels" : "people"}
-        className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
+        className={`grid min-w-0 gap-3 overflow-y-auto overscroll-contain p-1 ${targets.length ? "max-h-[clamp(12rem,calc(92dvh-24rem),32rem)]" : "max-h-[clamp(14rem,calc(92dvh-13rem),36rem)]"}`}
       >
-        {groups ? (
-          <Channels
-            attempts={attempts}
-            setPending={setPending}
-            card={card}
-            url={url}
-            close={close}
-          />
-        ) : (
-          <MessageIdentityProvider>
-            <div className="surface-3d mb-3 min-w-0 p-3">{card}</div>
+        {card}
+        {communityChatUiEnabled ? (
+          <div className="segmented-3d grid grid-cols-2 gap-1 rounded-2xl! p-1">
+            {["People", "Communities"].map((label, index) => (
+              <button
+                key={label}
+                type="button"
+                disabled={pending}
+                aria-pressed={groups === Boolean(index)}
+                onClick={() => setGroups(Boolean(index))}
+                className={`${groups === Boolean(index) ? "segment-3d-orange text-white" : "text-muted-foreground hover:bg-muted"} flex min-h-10 items-center justify-center gap-2 rounded-xl! text-sm! font-semibold! motion-safe:transition-transform motion-safe:active:scale-95`}
+              >
+                {index ? <Users size={16} /> : <MessagesSquare size={16} />}
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div
+          key={String(groups)}
+          className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 min-w-0"
+        >
+          {groups ? (
+            <Channels selection={selection} pending={pending} />
+          ) : (
             <MessageSharePicker
-              onPending={setPending}
-              postId={postId}
-              url={url}
+              selection={selection}
+              pending={pending}
               onSent={close}
             />
-          </MessageIdentityProvider>
-        )}
+          )}
+        </div>
       </div>
+      {targets.length ? (
+        <div className="border-border motion-safe:animate-in motion-safe:slide-in-from-bottom-2 grid min-w-0 gap-2 border-t pt-3">
+          <div
+            className="flex gap-2 overflow-x-auto p-1"
+            aria-label="Selected chats"
+          >
+            {targets.map((t) => (
+              <button
+                type="button"
+                disabled={pending}
+                aria-label={`Remove ${t.label}`}
+                key={targetKey(t)}
+                onClick={() => selection.toggle(t)}
+                className="chip-3d-raised flex max-w-64 shrink-0 items-center gap-2 rounded-full! py-1 pr-3 pl-1 text-xs font-semibold"
+              >
+                <UserAvatar size={26} avatarUrl={t.avatarUrl} seed={t.label} />
+                <span className="truncate">{t.label}</span>
+                <X size={14} className="shrink-0" />
+              </button>
+            ))}
+          </div>
+          {selection.hasChannels ? (
+            <p className="text-muted-foreground text-xs">
+              Everyone with channel access can see the post and caption.
+            </p>
+          ) : null}
+          {failed ? (
+            <p role="alert" className="text-destructive text-xs">
+              Couldn’t send to {failed}. Only unsent chats remain selected.
+            </p>
+          ) : null}
+          <Input
+            aria-label="Optional caption"
+            placeholder="Add a caption…"
+            disabled={pending}
+            maxLength={500}
+            value={selection.caption}
+            onChange={(e) => selection.setCaption(e.target.value)}
+          />
+          <Button
+            type="button"
+            variant="premium"
+            className="h-12 w-full gap-2 rounded-full! text-sm! motion-safe:transition-transform motion-safe:active:scale-[0.98]"
+            disabled={pending}
+            onClick={() => {
+              void selection.submit();
+            }}
+          >
+            <Send
+              className={pending ? "motion-safe:animate-pulse" : ""}
+              size={18}
+            />
+            <span aria-live="polite">{action}</span>
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
 function Channels({
-  attempts,
-  setPending,
-  url,
-  close,
-  card,
+  selection,
+  pending,
 }: {
-  url: string;
-  close: () => void;
-  attempts: Map<string, string>;
-  setPending: (pending: boolean) => void;
-  card: React.ReactNode;
+  selection: ShareSelection;
+  pending: boolean;
 }) {
-  const [caption, setCaption] = useState("");
   const [view, setView] = useState<ReturnType<ChannelShare["snapshot"]>>();
   const [flow] = useReducer(
     (value: ChannelShare) => value,
     undefined,
     () =>
       new ChannelShare({
-        attempts,
         inbox: () => request("/api/communities/chat-inbox?share=1"),
         channels: (slug) =>
           request(
             `/api/communities/${encodeURIComponent(slug)}/chat/channels?share=1`
           ),
-        send: (slug, id, input) =>
-          request(
-            `/api/communities/${encodeURIComponent(slug)}/chat/rooms/${encodeURIComponent(id)}/messages`,
-            input
-          ),
         update: setView,
-        uuid: () => crypto.randomUUID(),
-        done: () => {
-          toast({ title: "Shared in channel" });
-          close();
-        },
       })
   );
   useEffect(() => {
@@ -207,7 +299,7 @@ function Channels({
           <button
             type="button"
             aria-label="Back"
-            disabled={view.busy}
+            disabled={pending || view.busy}
             className="icon-btn-3d grid size-11 place-items-center"
             onClick={() => flow.back()}
           >
@@ -231,34 +323,6 @@ function Channels({
       </div>
       {view.busy ? <output>Working…</output> : null}
       {view.error ? <p role="alert">{view.error}</p> : null}
-      {view.confirm ? (
-        <div className="surface-3d grid min-w-0 gap-3 p-3">
-          {card}
-          <p className="text-muted-foreground flex items-center gap-2 text-xs">
-            <Eye size={15} />
-            Visible to everyone with channel access
-          </p>
-          <Input
-            aria-label="Optional caption"
-            placeholder="Optional caption"
-            maxLength={500}
-            value={caption}
-            onChange={(e) => setCaption(e.target.value)}
-            disabled={view.busy}
-          />
-          <Button
-            type="button"
-            variant="premium"
-            disabled={view.busy}
-            onClick={() => {
-              setPending(true);
-              void flow.send(url, caption).finally(() => setPending(false));
-            }}
-          >
-            <Send size={16} /> Send to channel
-          </Button>
-        </div>
-      ) : null}
       {view.rows.length ? (
         <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
           {view.rows.map((row) => (
@@ -268,9 +332,36 @@ function Channels({
               subtitle={row.subtitle}
               avatarUrl={row.avatarUrl}
               channel={view.back}
-              disabled={view.busy}
+              selected={
+                view.community &&
+                selection.state({ slug: view.community.slug, id: row.id })
+                  .selected
+              }
+              delivered={
+                view.community &&
+                selection.state({ slug: view.community.slug, id: row.id })
+                  .delivered
+              }
+              disabled={
+                pending ||
+                view.busy ||
+                Boolean(
+                  view.community &&
+                  selection.state({ slug: view.community.slug, id: row.id })
+                    .delivered
+                )
+              }
               onSelect={() => {
-                void flow.choose(row.id);
+                if (view.community) {
+                  selection.toggle({
+                    slug: view.community.slug,
+                    id: row.id,
+                    label: `a/${view.community.slug} · ${row.title}`,
+                    avatarUrl: row.avatarUrl,
+                  });
+                } else {
+                  void flow.choose(row.id);
+                }
               }}
             />
           ))}

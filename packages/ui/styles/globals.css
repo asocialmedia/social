@@ -851,7 +851,27 @@
      bright inner lip along the top (light catching the bevel), a soft fill that is
      lighter than the page, and one small directional shadow. The label stays
      foreground ink, so selection is carried by depth rather than by a hue. */
-  .post-menu-3d [role="menuitem"],
+  .den-highlight,
+  .den-action:is(:hover, :focus-visible, [data-state="open"]),
+  .den-actions [role="menuitem"][data-highlighted] {
+    background: linear-gradient(#f7fafc, #dce3e8);
+    box-shadow:
+      inset 0 0 0 1px #0002,
+      inset 0 0 0 2px #fffd,
+      0 1px 3px #0001;
+  }
+
+  .dark .den-highlight,
+  .dark .den-action:is(:hover, :focus-visible, [data-state="open"]),
+  .dark .den-actions [role="menuitem"][data-highlighted] {
+    background: linear-gradient(#536164, #394548);
+    box-shadow:
+      inset 0 0 0 1px #0005,
+      inset 0 0 0 2px #fff4,
+      inset 0 3px 4px #fff2,
+      0 1px 3px #0003;
+  }
+
   .chip-3d-raised {
     color: hsl(var(--foreground));
     background: linear-gradient(
@@ -867,7 +887,6 @@
       0 1px 2px rgba(0, 0, 0, 0.08);
   }
 
-  .dark .post-menu-3d [role="menuitem"],
   .dark .chip-3d-raised {
     color: hsl(var(--foreground));
     background: linear-gradient(to bottom, #3a3a3a, #2a2a2a);

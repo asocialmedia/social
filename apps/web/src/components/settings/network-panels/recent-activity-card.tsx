@@ -9,6 +9,7 @@ import { useSession } from "@/app/(main)/session-provider";
 import { useToast } from "@/lib/gooey-toast";
 
 import { SettingsPanelSection } from "./settings-panel-section";
+import { TopicChart } from "./topic-chart";
 
 export function RecentActivityCard({
   persona,
@@ -72,16 +73,10 @@ export function RecentActivityCard({
     >
       <div className="space-y-4 px-3">
         {persona.learnedInterests.length ? (
-          <div className="flex flex-wrap gap-2">
-            {persona.learnedInterests.map((topic) => (
-              <span
-                className="chip-3d rounded-full! px-3 py-1 text-sm"
-                key={topic}
-              >
-                {topic}
-              </span>
-            ))}
-          </div>
+          <TopicChart
+            topics={persona.learnedInterests}
+            strengths={persona.learnedStrengths}
+          />
         ) : (
           <p className="text-muted-foreground text-sm">
             No recent activity for this profile.

@@ -65,9 +65,19 @@ mock.module("@/components/layouts/user/user-avatar", () => ({
 mock.module("@/components/communities/card/community-avatar", () => ({
   default: () => <span />,
 }));
+mock.module("@asm/ui/shadui/popover", () => ({
+  Popover: ({ children }: { children: ReactNode }) => children,
+  PopoverTrigger: ({ children }: { children: ReactNode }) => children,
+  PopoverContent: ({ children }: { children: ReactNode }) => (
+    <div data-filter-options>{children}</div>
+  ),
+}));
 mock.module("@asm/ui/shadui/dialog", () => ({
   Dialog: ({ children, open }: { children: ReactNode; open: boolean }) =>
     open ? children : null,
+  DialogClose: (props: React.ComponentProps<"button">) => (
+    <button type="button" {...props} />
+  ),
   DialogContent: ({
     children,
     className,
@@ -207,6 +217,28 @@ test("clicking a profile shows its avatar in Recent after reopening and suggests
       host.querySelector('button[aria-label="Search filters"]')
     ).not.toBeNull();
 
+    expect(host.querySelector("h2 svg.lucide-search")).not.toBeNull();
+    expect(
+      controls?.parentElement?.querySelector(
+        'button[aria-label="Close search"]'
+      )
+    ).not.toBeNull();
+    expect(
+      controls
+        ?.querySelector('button[aria-label="Search filters"]')
+        ?.classList.contains("pill-3d-hover")
+    ).toBe(true);
+    expect(
+      controls
+        ?.querySelector('button[aria-pressed="false"]')
+        ?.classList.contains("pill-3d-hover")
+    ).toBe(true);
+    const filters = host.querySelector("[data-filter-options]");
+    expect(
+      filters
+        ?.querySelector('button[aria-pressed="false"]')
+        ?.classList.contains("pill-3d-hover")
+    ).toBe(true);
     const recent = host.querySelector("section[aria-label='Recent']");
     expect(recent?.textContent).toContain("Vercel");
     expect(recent?.textContent).toContain("@vercel.com");

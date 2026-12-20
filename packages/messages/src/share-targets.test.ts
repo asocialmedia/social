@@ -4,6 +4,8 @@ import type { CommunityChatRoom } from "./community-chat";
 import {
   ChannelShare,
   sharedPostLink,
+  sharedPostTarget,
+  sharedLink,
   sharedMessage,
   shareScore,
   shareExcerpt,
@@ -184,4 +186,32 @@ test("Hermes suggestions keep the inbox order for equal scores", () => {
     "two",
   ]);
   expect(inbox[0]?.shareScore).toBe(2);
+});
+
+test("a canonical shared post wins over links in its caption without sending arbitrary URLs to the post reader", () => {
+  const uri = "at://did:plc:abc/app.bsky.feed.post/3abc";
+  const caption = "See https://example.org/also";
+  const link = `https://asocialmedia.cc/network/bluesky?uri=${encodeURIComponent(uri)}`;
+  expect(sharedPostTarget(sharedLink(link, caption))).toMatchObject({
+    uri,
+    caption: `${caption}\n`,
+  });
+  for (const path of [
+    "/posts/abcd1234/hello",
+    "/a/art/posts/abcd1234",
+    "/gusts?id=abcd1234",
+  ]) {
+    expect(sharedPostTarget(`https://asocialmedia.cc${path}`)?.postId).toBe(
+      "abcd1234"
+    );
+  }
+  expect(
+    sharedPostTarget(link.replace("asocialmedia.cc", "asocialmedia.cc.example"))
+  ).toBeNull();
+  expect(
+    sharedPostTarget(
+      link.replace("app.bsky.feed.post", "app.bsky.actor.profile")
+    )
+  ).toBeNull();
+  expect(sharedPostTarget(`${link}\nmore`)).toBeNull();
 });

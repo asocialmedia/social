@@ -542,7 +542,14 @@ const ShareButton = ({
   };
 
   return (
-    <Dialog onOpenChange={handleOpenChange} open={isOpen}>
+    <Dialog
+      onOpenChange={(next) => {
+        if (!pending) {
+          handleOpenChange(next);
+        }
+      }}
+      open={isOpen}
+    >
       <button
         aria-label="Share"
         className={cn(
@@ -558,7 +565,7 @@ const ShareButton = ({
         <Share2 className={cn("size-4 sm:size-4.5", iconClassName)} />
       </button>
       <DialogContent
-        className="w-[calc(100%-2rem)] max-w-120 gap-4 overflow-hidden rounded-2xl! p-0"
+        className="max-h-[92dvh] w-[calc(100%-2rem)] max-w-120 gap-4 overflow-y-auto rounded-2xl! p-0"
         onClick={handleContentClick}
       >
         <div className="border-border/60 border-b px-4 pt-4 pb-3">

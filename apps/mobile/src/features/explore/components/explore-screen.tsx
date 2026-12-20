@@ -12,6 +12,7 @@ import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
   ChevronRight,
   Clapperboard,
+  Compass,
   Eye,
   Flame,
   Plus,
@@ -1143,12 +1144,33 @@ const ExploreTabContent = memo(
           <ExploreCommunities communities={communities} />
         ) : null}
         {hasGustRail && items.length > 0 ? (
-          <Text
-            accessibilityRole="header"
-            style={[styles.moreHeading, { color: theme.inputText }]}
-          >
-            More to explore
-          </Text>
+          <View style={[styles.railTitleRow, styles.moreHeading]}>
+            <View
+              style={[
+                styles.railIconWell,
+                {
+                  backgroundColor: railIcon.background,
+                  boxShadow: railIcon.shadows,
+                },
+              ]}
+            >
+              <Compass color="#f97316" size={18} />
+            </View>
+            <View style={styles.railTitleGroup}>
+              <Text
+                accessibilityRole="header"
+                style={[styles.sectionTitle, { color: theme.inputText }]}
+              >
+                More to explore
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[styles.railSubtitle, { color: theme.dividerText }]}
+              >
+                Discover posts and people
+              </Text>
+            </View>
+          </View>
         ) : null}
       </View>
     );
@@ -1728,12 +1750,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     position: "relative",
   },
-  moreHeading: {
-    fontFamily: "SofiaProBold",
-    fontSize: 16,
-    marginBottom: 16,
-    paddingHorizontal: 16,
-  },
+  moreHeading: { flex: 0, marginBottom: 16, paddingHorizontal: 16 },
   peopleHeader: { gap: 12, paddingHorizontal: 16, paddingTop: 16 },
   peopleHeading: {
     alignItems: "center",

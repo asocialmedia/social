@@ -23,6 +23,12 @@ export function nativeNetworkPath(value: string): string | null {
     return null;
   }
   const url = new URL(path, "https://asocialmedia.cc");
+  if (url.pathname.startsWith("/open-app/")) {
+    url.pathname = url.pathname.slice("/open-app".length);
+    if (url.pathname.startsWith("//")) {
+      return null;
+    }
+  }
   if (url.pathname === "/network/bluesky/following") {
     return "/external-following";
   }

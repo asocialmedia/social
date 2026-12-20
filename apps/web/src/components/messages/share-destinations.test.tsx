@@ -15,16 +15,24 @@ mock.module("@/app/(main)/session-provider", () => ({
 mock.module("@/lib/messages/use-message-user-search", () => ({
   useMessageUserSearch: () => ({ results: [], searching: false }),
 }));
-const createConversation = mock(() => {
-  throw new Error("unexpected send");
+const createConversation = mock((id: string) =>
+  Promise.resolve({ conversation: { id } })
+);
+let failAda = true;
+const sendEncryptedMessage = mock((id: string) => {
+  if (id === "Ada" && failAda) {
+    failAda = false;
+    return Promise.reject(new Error("offline"));
+  }
+  return Promise.resolve({ id: "sent" });
 });
 mock.module("@/lib/messages/client", () => ({
   createConversation,
   MessagesApiError: Error,
-  ensureConversationKeys: mock(),
-  fetchConversationDetail: mock(),
+  ensureConversationKeys: () => new Uint8Array(32),
+  fetchConversationDetail: () => ({ mySentCount: 1 }),
   fetchConversationList: mock(),
-  sendEncryptedMessage: mock(),
+  sendEncryptedMessage,
 }));
 mock.module("@tanstack/react-query", () => ({
   useQuery: () => ({
@@ -61,7 +69,7 @@ mock.module("@/components/layouts/user/user-avatar", () => ({
 mock.module("@/lib/gooey-toast", () => ({ toast: () => {} }));
 const { ShareDestinations } = await import("./share-destinations");
 
-test("community sharing shows the destination logo and post before sending", async () => {
+test("mixed chat sharing retains selections, waits for Send and retries only failed destinations", async () => {
   const dom = new Window();
   const community = {
     slug: "studio",
@@ -149,9 +157,15 @@ test("community sharing shows the destination logo and post before sending", asy
         (b) => b.textContent
       )
     ).toEqual(["Kim@kim", "Ada@ada"]);
+    expect(host.querySelector('[aria-label="Optional caption"]')).toBeNull();
     await click("Kim");
-    expect(host.textContent).toContain("Send to Kim");
-    await click("Change recipient");
+    expect(
+      host.querySelector('[aria-label="Optional caption"]')
+    ).not.toBeNull();
+    await click("Kim");
+    expect(host.querySelector('[aria-label="Optional caption"]')).toBeNull();
+    await click("Kim");
+    await click("Ada");
     expect(createConversation).not.toHaveBeenCalled();
     await click("Communities");
     expect(
@@ -161,9 +175,9 @@ test("community sharing shows the destination logo and post before sending", asy
     ).toBe(true);
     await click("Studio");
     await click("general");
-    expect(host.querySelector("[data-avatar]")?.dataset.avatar).toBe(
-      "/studio.png"
-    );
+    expect(
+      host.querySelector('[data-avatar="/studio.png"]')?.dataset.avatar
+    ).toBe("/studio.png");
     expect(host.textContent).toContain("a/studio");
     expect(host.textContent).toContain("Morning light");
     expect(host.querySelector("article svg")).not.toBeNull();
@@ -175,7 +189,15 @@ test("community sharing shows the destination logo and post before sending", asy
     );
     expect(host.textContent).not.toContain(url);
     expect(writes).toEqual([]);
-    await click("Send to channel");
+    expect(host.querySelector('[aria-label="Remove Kim"]')).not.toBeNull();
+    expect(
+      host.querySelector('[aria-label="Remove a/studio · #general"]')
+    ).not.toBeNull();
+    await click("Send to 3 chats");
+    expect(sendEncryptedMessage.mock.calls.map(([id]) => id)).toEqual([
+      "Kim",
+      "Ada",
+    ]);
     expect(
       [...host.querySelectorAll("button")].find((button) =>
         button.textContent.includes("People")
@@ -189,6 +211,22 @@ test("community sharing shows the destination logo and post before sending", asy
     expect(writes).toEqual([
       "/api/communities/studio/chat/rooms/room/messages",
     ]);
+    expect(close).not.toHaveBeenCalled();
+    expect(host.querySelector('[aria-label="Remove Kim"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Remove Ada"]')).not.toBeNull();
+    await click("People");
+    expect(
+      host
+        .querySelector('button[aria-label="Kim @kim"]')
+        ?.hasAttribute("disabled")
+    ).toBe(true);
+    await click("Retry");
+    expect(sendEncryptedMessage.mock.calls.map(([id]) => id)).toEqual([
+      "Kim",
+      "Ada",
+      "Ada",
+    ]);
+    expect(writes).toHaveLength(1);
     expect(close).toHaveBeenCalledTimes(1);
   } finally {
     await act(() => root.unmount());

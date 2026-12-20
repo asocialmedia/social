@@ -314,28 +314,6 @@ export const ExploreGustsRail: React.FC<ExploreGustsRailProps> = ({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {edges.left ? (
-            <Button
-              aria-label="Previous trending Gusts"
-              className="icon-btn-3d size-8 rounded-full"
-              size="icon"
-              variant="ghost"
-              onClick={() => slide(-1)}
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-          ) : null}
-          {edges.right ? (
-            <Button
-              aria-label="Next trending Gusts"
-              className="icon-btn-3d size-8 rounded-full"
-              size="icon"
-              variant="ghost"
-              onClick={() => slide(1)}
-            >
-              <ChevronRight className="size-4" />
-            </Button>
-          ) : null}
           {onViewAll ? (
             <Button
               className="text-primary h-8 gap-1 px-2 text-xs font-semibold"
@@ -359,27 +337,51 @@ export const ExploreGustsRail: React.FC<ExploreGustsRailProps> = ({
           )}
         </div>
       </div>
-      <div
-        className="hide-native-scrollbar flex gap-3 overflow-x-auto overscroll-x-contain pt-0.5 pb-1"
-        onScroll={measure}
-        ref={scroller}
-      >
-        {entries.map((entry, index) => (
-          <RecommendationTracker
-            className="w-36 shrink-0 sm:w-44"
-            exposureFeed="trending"
-            key={`${entry.source}:${entry.post.id}`}
-            networkSource={entry.source}
-            networkToken={entry.post.networkRecommendationToken}
-            postId={entry.post.id}
+      <div className="relative">
+        {edges.left ? (
+          <Button
+            aria-label="Previous trending Gusts"
+            className="panel-3d absolute top-1/2 left-2 z-10 size-10 -translate-y-1/2 rounded-full! hover:brightness-110"
+            size="icon"
+            variant="ghost"
+            onClick={() => slide(-1)}
           >
-            {entry.source === "asm" ? (
-              <GustRailCard gust={entry.post} priority={index === 0} />
-            ) : (
-              <ExternalGustRailCard post={entry.post} />
-            )}
-          </RecommendationTracker>
-        ))}
+            <ChevronLeft className="size-4" />
+          </Button>
+        ) : null}
+        {edges.right ? (
+          <Button
+            aria-label="Next trending Gusts"
+            className="panel-3d absolute top-1/2 right-2 z-10 size-10 -translate-y-1/2 rounded-full! hover:brightness-110"
+            size="icon"
+            variant="ghost"
+            onClick={() => slide(1)}
+          >
+            <ChevronRight className="size-4" />
+          </Button>
+        ) : null}
+        <div
+          className="hide-native-scrollbar flex gap-3 overflow-x-auto overscroll-x-contain pt-0.5 pb-1"
+          onScroll={measure}
+          ref={scroller}
+        >
+          {entries.map((entry, index) => (
+            <RecommendationTracker
+              className="w-36 shrink-0 sm:w-44"
+              exposureFeed="trending"
+              key={`${entry.source}:${entry.post.id}`}
+              networkSource={entry.source}
+              networkToken={entry.post.networkRecommendationToken}
+              postId={entry.post.id}
+            >
+              {entry.source === "asm" ? (
+                <GustRailCard gust={entry.post} priority={index === 0} />
+              ) : (
+                <ExternalGustRailCard post={entry.post} />
+              )}
+            </RecommendationTracker>
+          ))}
+        </div>
       </div>
     </section>
   );

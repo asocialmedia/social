@@ -1,8 +1,7 @@
 "use client";
 
 import { Button } from "@asm/ui/shadui/button";
-import { DialogTrigger } from "@asm/ui/shadui/dialog";
-import { ArrowLeft, MoreHorizontal, PanelLeft } from "lucide-react";
+import { ArrowLeft, Hash, MoreHorizontal, PanelLeft } from "lucide-react";
 import Link from "next/link";
 import type { Ref } from "react";
 
@@ -19,6 +18,8 @@ interface Props {
   channelName: string;
   channelsOpen: boolean;
   communityName: string;
+  onTools: () => void;
+  toolsOpen: boolean;
   onBrowse: () => void;
   reconnecting: boolean;
   slug: string;
@@ -31,7 +32,7 @@ export default function CommunityConversationHeader({
 }: Props) {
   return (
     <header
-      className="border-border/50 flex h-16 shrink-0 items-center gap-1 border-b px-2 sm:gap-2 sm:px-4"
+      className="bg-background border-border/60 flex h-16 shrink-0 items-center gap-1 border-b px-2 sm:gap-2 sm:px-4"
       data-community-chat-header
     >
       {props.thread ? (
@@ -75,16 +76,20 @@ export default function CommunityConversationHeader({
         <CommunityAvatar
           accentColor={props.accentColor}
           avatarUrl={props.avatarUrl}
-          className="hidden size-7 shrink-0 lg:block"
+          className="hidden size-7 shrink-0 lg:block xl:hidden"
           name={props.communityName}
           slug={props.slug}
         />
+        <Hash
+          aria-hidden
+          className="text-muted-foreground hidden size-5 xl:block"
+        />
         <span className="min-w-0 flex-1">
-          <span className="text-foreground block truncate text-[15px] font-bold">
+          <span className="text-foreground block truncate text-[15px] font-bold xl:hidden">
             {props.communityName}
           </span>
           <span
-            className="text-muted-foreground flex items-center gap-1 text-xs"
+            className="text-muted-foreground xl:text-foreground flex items-center gap-1 text-xs xl:text-base xl:font-semibold"
             title={props.channelName}
           >
             <span className="truncate">
@@ -93,17 +98,19 @@ export default function CommunityConversationHeader({
           </span>
         </span>
       </div>
-      <DialogTrigger asChild>
-        <Button
-          aria-label="Conversation details and tools"
-          className="size-11 shrink-0 rounded-full"
-          size="icon"
-          type="button"
-          variant="ghost"
-        >
-          <MoreHorizontal className="size-5" />
-        </Button>
-      </DialogTrigger>
+
+      <Button
+        aria-label="Conversation details and tools"
+        aria-expanded={props.toolsOpen}
+        aria-controls="community-chat-details"
+        onClick={props.onTools}
+        className="size-11 shrink-0 rounded-full"
+        size="icon"
+        type="button"
+        variant="ghost"
+      >
+        <MoreHorizontal className="size-5" />
+      </Button>
     </header>
   );
 }

@@ -85,6 +85,7 @@ import { CommunityChatTranscriptSkeleton } from "./community-chat-loading";
 import CommunityChatMessageActions from "./community-chat-message-actions";
 import CommunityConversationHeader from "./community-conversation-header";
 import CommunityJoinRequests from "./community-join-requests";
+import { CommunityPeople } from "./community-people";
 import { useCommunityWorkspace } from "./community-workspace-context";
 import {
   communityNavigationChatIconClassName,
@@ -271,6 +272,7 @@ function CommunityChatTimeline({
   updateChannel: (channel: CommunityChatRoom) => Promise<void>;
 }) {
   const {
+    community,
     navigation: {
       desktop: desktopNavigation,
       open: communityNavigationOpen,
@@ -331,6 +333,31 @@ function CommunityChatTimeline({
   const [hasNewActivity, setHasNewActivity] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const closeDetailsRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!toolsOpen) {
+      return;
+    }
+    const trigger = document.activeElement;
+    const close = closeDetailsRef.current;
+    close?.focus();
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        close?.closest("aside")?.contains(document.activeElement)
+      ) {
+        setToolsOpen(false);
+      }
+    };
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
+        trigger.focus();
+      }
+    };
+  }, [toolsOpen]);
   const [privateThreadOpen, setPrivateThreadOpen] = useState(false);
   const [privateThreadName, setPrivateThreadName] = useState("");
   const [privateThreadStarter, setPrivateThreadStarter] = useState("");
@@ -1750,93 +1777,26 @@ function CommunityChatTimeline({
         </DialogContent>
       </Dialog>
       <div className="border-border/60 flex min-h-0 flex-1 overflow-hidden border-b">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <Dialog onOpenChange={setToolsOpen} open={toolsOpen}>
-            <CommunityConversationHeader
-              accentColor={accentColor}
-              avatarUrl={avatarUrl}
-              browseButtonRef={channelSelectorRef}
-              channelId={channelId}
-              channelName={channelName}
-              channelsOpen={communityNavigationOpen}
-              communityName={communityName}
-              onBrowse={() =>
-                setCommunityNavigationOpen(!communityNavigationOpen)
-              }
-              reconnecting={reconnecting}
-              slug={slug}
-              thread={Boolean(threadId)}
-            />
-            <DialogContent
-              className="community-accent-scope max-h-[85dvh] max-w-md overflow-y-auto overscroll-contain"
-              style={communityAccentStyle(accentColor)}
-            >
-              <DialogHeader>
-                <DialogTitle>{channelName}</DialogTitle>
-                <DialogDescription>
-                  {room?.topic || `A conversation in ${communityName}.`}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="grid gap-2">
-                <Button
-                  className="min-h-12 justify-start rounded-xl px-3"
-                  onClick={() => {
-                    setToolsOpen(false);
-                    setPinsOpen(true);
-                    void loadPins();
-                  }}
-                  variant="ghost"
-                >
-                  <Pin className="mr-3 size-4" />
-                  Pinned messages
-                </Button>
-                {canManage && room?.kind === "CHANNEL" ? (
-                  <CommunityChannelSettings
-                    canArchive={channels.length > 1}
-                    onUpdated={async (updated) => {
-                      await updateChannel(updated);
-                      setRoom(updated);
-                      if (updated.archived) {
-                        router.push(`/a/${slug}/chat`);
-                      }
-                    }}
-                    room={room}
-                    slug={slug}
-                  />
-                ) : null}
-                {threadId && permissions?.isMember ? (
-                  <Button
-                    className="min-h-12 justify-start rounded-xl px-3 text-sm"
-                    disabled={savingThreadPreference}
-                    onClick={updateThreadFollowing}
-                    variant={followingThread ? "ghost" : "premium"}
-                  >
-                    {followingThread ? "Following" : "Follow thread"}
-                  </Button>
-                ) : null}
-
-                {!threadId && canSend ? (
-                  <Button
-                    className="min-h-12 justify-start rounded-xl px-3"
-                    onClick={() => {
-                      setToolsOpen(false);
-                      setPrivateThreadOpen(true);
-                      setActionError(null);
-                    }}
-                    variant="ghost"
-                  >
-                    <LockKeyhole className="mr-3 size-4" />
-                    Start a private thread
-                  </Button>
-                ) : null}
-                {room?.channelType === "ANNOUNCEMENT" ? (
-                  <p className="text-muted-foreground px-3 text-sm">
-                    Only community staff can post announcements here.
-                  </p>
-                ) : null}
-              </div>
-            </DialogContent>
-          </Dialog>
+        <div
+          className={`min-h-0 min-w-0 flex-1 flex-col ${toolsOpen ? "hidden xl:flex" : "flex"}`}
+        >
+          <CommunityConversationHeader
+            toolsOpen={toolsOpen}
+            onTools={() => setToolsOpen(!toolsOpen)}
+            accentColor={accentColor}
+            avatarUrl={avatarUrl}
+            browseButtonRef={channelSelectorRef}
+            channelId={channelId}
+            channelName={channelName}
+            channelsOpen={communityNavigationOpen}
+            communityName={communityName}
+            onBrowse={() =>
+              setCommunityNavigationOpen(!communityNavigationOpen)
+            }
+            reconnecting={reconnecting}
+            slug={slug}
+            thread={Boolean(threadId)}
+          />
           {actionError || statusMessage ? (
             <div
               className="border-border/60 flex items-center justify-between gap-3 border-b px-4 py-2 text-xs"
@@ -2103,7 +2063,7 @@ function CommunityChatTimeline({
                           >
                             <span
                               aria-hidden
-                              className="surface-3d pointer-events-none absolute inset-0 -z-10 rounded-2xl! opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 group-has-[[data-state=open]]/message:opacity-100 motion-safe:transition-opacity"
+                              className="den-highlight pointer-events-none absolute inset-0 -z-10 rounded-2xl! opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 group-has-[[data-state=open]]/message:opacity-100 motion-safe:transition-opacity"
                             />
                             {!message.deletedAt ? (
                               <CommunityChatMessageActions
@@ -2235,11 +2195,11 @@ function CommunityChatTimeline({
                                 </span>
                               ) : null}
                               {message.payload?.type === "text" ? (
-                                <p className="text-foreground/90 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+                                <div className="text-foreground/90 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
                                   <SharedPostText
                                     content={message.payload.content}
                                   />
-                                </p>
+                                </div>
                               ) : message.payload &&
                                 isStickerMessagePayload(message.payload) ? (
                                 <SavableSticker
@@ -2262,7 +2222,7 @@ function CommunityChatTimeline({
                                     <button
                                       aria-label={`${reaction.emoji}, ${reaction.count} ${reaction.count === 1 ? "reaction" : "reactions"}`}
                                       aria-pressed={reaction.reacted}
-                                      className={`chip-3d inline-flex min-h-8 items-center gap-1.5 rounded-full! px-2.5 text-xs ${reaction.reacted ? "text-[var(--community-accent-resolved)] ring-1 ring-[var(--community-accent-resolved)]" : "text-muted-foreground"}`}
+                                      className={`chip-3d-raised inline-flex min-h-9 items-center gap-1.5 rounded-full! px-2.5 text-xs font-semibold hover:brightness-105 active:brightness-95 ${reaction.reacted ? "outline-2 outline-[var(--community-accent-resolved)]" : "text-muted-foreground"}`}
                                       disabled={!canSend}
                                       key={reaction.emoji}
                                       onClick={() =>
@@ -2386,7 +2346,7 @@ function CommunityChatTimeline({
               {callToChat}
               {canSend ? (
                 <form
-                  className="surface-3d mx-3 mb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0 rounded-3xl! p-2 sm:mx-5"
+                  className="surface-3d has-[textarea:focus-visible]:ring-primary/30 mx-3 mb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0 rounded-3xl! p-2 has-[textarea:focus-visible]:ring-2 sm:mx-5"
                   onSubmit={(event) => {
                     event.preventDefault();
                     void send();
@@ -2449,7 +2409,7 @@ function CommunityChatTimeline({
                     <Textarea
                       rows={1}
                       aria-label={`Message ${channelName}`}
-                      className="max-h-36 min-h-11 resize-none border-0 bg-transparent! px-0 py-2.5 text-base leading-6 shadow-none! focus-visible:ring-0"
+                      className="max-h-36 min-h-11 resize-none border-0 bg-transparent! px-0 py-2.5 text-base leading-6 shadow-none! outline-none! focus-visible:ring-0!"
                       maxLength={4000}
                       disabled={sending}
                       ref={composerRef}
@@ -2513,6 +2473,109 @@ function CommunityChatTimeline({
             </>
           )}
         </div>
+        <aside
+          id="community-chat-details"
+          aria-label={toolsOpen ? "Conversation details" : "Community members"}
+          className={`bg-background border-border/60 min-h-0 shrink-0 flex-col border-l ${toolsOpen ? "flex w-full xl:w-84" : "hidden w-64 xl:flex"}`}
+        >
+          {toolsOpen ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="border-border/60 flex h-16 shrink-0 items-center justify-between gap-2 border-b px-4">
+                <h2 className="truncate font-semibold">
+                  {canManage && room?.kind === "CHANNEL"
+                    ? "Channel settings"
+                    : "Conversation details"}
+                </h2>
+                <Button
+                  ref={closeDetailsRef}
+                  aria-label="Close details"
+                  variant="ghost"
+                  size="icon"
+                  className="rounded-full"
+                  onClick={() => setToolsOpen(false)}
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+              <div className="min-h-0 overflow-y-auto overscroll-contain p-4">
+                <h3 className="font-semibold break-words"># {channelName}</h3>
+                <p className="text-muted-foreground mb-3 text-sm break-words">
+                  {room?.topic || communityName}
+                </p>
+                <div className="grid gap-2">
+                  <Button
+                    className="min-h-12 justify-start rounded-xl px-3"
+                    onClick={() => {
+                      setToolsOpen(false);
+                      setPinsOpen(true);
+                      void loadPins();
+                    }}
+                    variant="ghost"
+                  >
+                    <Pin className="mr-3 size-4" />
+                    Pinned messages
+                  </Button>
+                  {canManage && room?.kind === "CHANNEL" ? (
+                    <CommunityChannelSettings
+                      key={room.id}
+                      onClose={() => setToolsOpen(false)}
+                      canArchive={channels.length > 1}
+                      onUpdated={async (updated) => {
+                        await updateChannel(updated);
+                        setRoom(updated);
+                        if (updated.archived) {
+                          router.push(`/a/${slug}/chat`);
+                        }
+                      }}
+                      room={room}
+                      slug={slug}
+                    />
+                  ) : null}
+                  {threadId && permissions?.isMember ? (
+                    <Button
+                      className="min-h-12 justify-start rounded-xl px-3 text-sm"
+                      disabled={savingThreadPreference}
+                      onClick={updateThreadFollowing}
+                      variant={followingThread ? "ghost" : "premium"}
+                    >
+                      {followingThread ? "Following" : "Follow thread"}
+                    </Button>
+                  ) : null}
+
+                  {!threadId && canSend ? (
+                    <Button
+                      className="min-h-12 justify-start rounded-xl px-3"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setPrivateThreadOpen(true);
+                        setActionError(null);
+                      }}
+                      variant="ghost"
+                    >
+                      <LockKeyhole className="mr-3 size-4" />
+                      Start a private thread
+                    </Button>
+                  ) : null}
+                  {room?.channelType === "ANNOUNCEMENT" ? (
+                    <p className="text-muted-foreground px-3 text-sm">
+                      Only community staff can post announcements here.
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="min-h-0 overflow-y-auto overscroll-contain">
+              <CommunityPeople
+                rail
+                canModerate={canManage}
+                communityId={communityId}
+                communityType={community.type}
+                slug={slug}
+              />
+            </div>
+          )}
+        </aside>
       </div>
     </section>
   );

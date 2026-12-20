@@ -18,6 +18,7 @@ import { panel3d } from "./recipes";
 
 export function DialogPanel({
   children,
+  cover,
   leading,
   description,
   onClose,
@@ -25,6 +26,7 @@ export function DialogPanel({
   busy = false,
 }: {
   children: ReactNode;
+  cover?: ReactNode;
   leading?: ReactNode;
   description: string;
   onClose: () => void;
@@ -73,6 +75,7 @@ export function DialogPanel({
               },
             ]}
           >
+            {cover}
             <View
               style={[
                 styles.heading,

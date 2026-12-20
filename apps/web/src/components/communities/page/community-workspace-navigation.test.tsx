@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 
-import { Dialog } from "@asm/ui/shadui/dialog";
 import { createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -80,20 +79,20 @@ test("expanded navigation presents channels and a collapse action in the desktop
   }
 });
 
-test("chat header keeps thread back navigation, the sidebar toggle and the More dialog trigger", () => {
+test("chat header keeps thread back navigation, the sidebar toggle and the details sidebar toggle", () => {
   const html = renderToStaticMarkup(
-    <Dialog>
-      <CommunityConversationHeader
-        {...common}
-        browseButtonRef={createRef()}
-        channelId="general"
-        channelName="Studio"
-        channelsOpen={false}
-        onBrowse={() => {}}
-        reconnecting={false}
-        thread
-      />
-    </Dialog>
+    <CommunityConversationHeader
+      {...common}
+      onTools={() => {}}
+      toolsOpen={false}
+      browseButtonRef={createRef()}
+      channelId="general"
+      channelName="Studio"
+      channelsOpen={false}
+      onBrowse={() => {}}
+      reconnecting={false}
+      thread
+    />
   );
   expect(html).toContain('aria-label="Back to channel"');
   expect(html).toContain('href="/a/table/chat/general"');
@@ -101,7 +100,7 @@ test("chat header keeps thread back navigation, the sidebar toggle and the More 
   expect(html).toContain('aria-controls="community-workspace-navigation"');
   expect(html).toContain('aria-expanded="false"');
   expect(html).toContain('aria-label="Conversation details and tools"');
-  expect(html).toContain('aria-haspopup="dialog"');
+  expect(html).toContain('aria-controls="community-chat-details"');
   expect(html).not.toContain('aria-label="table community sections"');
 });
 

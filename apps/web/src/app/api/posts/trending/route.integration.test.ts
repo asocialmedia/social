@@ -111,6 +111,14 @@ test("published ranking pins a Redis generation and filters missing and moderate
     expect(decodeTrendingCursor(nextCursor)?.generation).toBe(
       await redis.get(TRENDING_SNAPSHOT_GEN_KEY)
     );
+    await tables.Users.where({ id: author }).update({ banned: true });
+    const hidden = await GET(
+      new Request("http://localhost/api/posts/trending?excludeModerated=1")
+    );
+    expect(hidden.status).toBe(200);
+    const hiddenPage = await hidden.json();
+    expect(hiddenPage.posts).toEqual([]);
+    await tables.Users.where({ id: author }).update({ banned: false });
     await publishTrendingSnapshot([{ id: postId, score: 900 }]);
     const next = await GET(
       new Request(
@@ -176,7 +184,7 @@ test("a Redis snapshot command error falls back to live ranking and resumes afte
     );
     const first = await GET(new Request("http://localhost/api/posts/trending"));
     expect(first.status).toBe(200);
-    expect(first.headers.get("cache-control")).toContain("public");
+    expect(first.headers.get("cache-control")).toContain("no-store");
     const firstPage = await first.json();
     expect(firstPage.posts.map(({ id }: { id: string }) => id)).toEqual(
       candidates.slice(0, 20).map(({ id }) => id)

@@ -68,7 +68,7 @@ export function mapUserData(user: UserQueryData): UserData {
 
 export function getPublicUserQuery(orm: PrismaOrm, loggedInUserId: string) {
   const query = projectPublicUserQuery(orm.public.Users, loggedInUserId);
-  return loggedInUserId ? query.where(visibleAccount(loggedInUserId)) : query;
+  return query.where(visibleAccount(loggedInUserId));
 }
 
 function projectPublicUserQuery(
@@ -418,7 +418,7 @@ export function getPostDataQuery(
   loggedInUserId: string
 ): PostDataQuery {
   const query = buildPostDataQuery(orm, loggedInUserId);
-  return loggedInUserId ? query.where(visibleAuthor(loggedInUserId)) : query;
+  return query.where(visibleAuthor(loggedInUserId));
 }
 
 export interface PostParentData {
@@ -644,9 +644,13 @@ export interface PostsPage {
 }
 
 export function getCommentDataQuery(orm: PrismaOrm, loggedInUserId: string) {
-  const query = orm.public.Comments.include("commentVotes", (commentVotes) =>
-    commentVotes.where({ userId: loggedInUserId }).select("userId", "value")
-  ).include("user", (user) => projectPublicUserQuery(user, loggedInUserId));
+  const query = orm.public.Comments.where((comment) =>
+    comment.user.none((author) => author.banned.eq(true))
+  )
+    .include("commentVotes", (commentVotes) =>
+      commentVotes.where({ userId: loggedInUserId }).select("userId", "value")
+    )
+    .include("user", (user) => projectPublicUserQuery(user, loggedInUserId));
   return loggedInUserId
     ? query
         .where((comment) =>

@@ -14,7 +14,10 @@ import { useSetMemberRoleMutation } from "@/communities/mutations";
 import RowBannerWash from "@/components/layouts/shell/row-banner-wash";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import { SafetyDialog } from "@/components/safety-dialog";
-import { useCommunityMembersQuery } from "@/lib/communities/client";
+import {
+  useCommunityMembersQuery,
+  useCommunityRoster,
+} from "@/lib/communities/client";
 import type {
   AssignableCommunityRole,
   CommunityMemberRow,
@@ -206,10 +209,12 @@ export function CommunityPeople({
   canModerate,
   communityId,
   communityType,
+  rail = false,
   slug,
 }: {
   canModerate: boolean;
   communityId: string;
+  rail?: boolean;
   communityType: CommunityData["type"];
   slug: string;
 }) {
@@ -221,7 +226,8 @@ export function CommunityPeople({
   // offered only where approval actually gates entry.
   const supportsJoinRequests = communityType !== "PUBLIC";
 
-  const membersQuery = useCommunityMembersQuery(slug, {
+  const roster = useCommunityRoster(rail ? slug : "");
+  const card = useCommunityMembersQuery(rail ? "" : slug, {
     // Moderators see the FULL roster, including plain participants, so a new
     // joiner is visible to the owner the moment they join. Everyone else gets
     // only badged roles: participants are the default state, so listing every
@@ -233,6 +239,8 @@ export function CommunityPeople({
     // the caller can moderate.
     pending: false,
   });
+  const loadLabel = roster.isError ? "Retry" : "Load more members";
+  const membersQuery = rail ? roster : card;
   const roleMutation = useSetMemberRoleMutation(slug);
 
   const handleRoleChange = useCallback(
@@ -254,7 +262,7 @@ export function CommunityPeople({
   const canManageRoles = canModerate;
 
   const ordered = [...members].toSorted(byRoleThenAge);
-  const visible = showAll ? ordered : ordered.slice(0, VISIBLE_LIMIT);
+  const visible = rail || showAll ? ordered : ordered.slice(0, VISIBLE_LIMIT);
   const hiddenCount = ordered.length - visible.length;
 
   let body: React.ReactNode;
@@ -309,8 +317,14 @@ export function CommunityPeople({
   }
 
   return (
-    <section className="sidebar-subcard rounded-2xl p-2">
-      <div className="flex items-center gap-2 px-1.5 pt-1.5 pb-1">
+    <section className={rail ? "px-3 pb-4" : "sidebar-subcard rounded-2xl p-2"}>
+      <div
+        className={
+          rail
+            ? "bg-background border-border/60 sticky top-0 z-10 mb-2 flex h-16 items-center gap-2 border-b px-1.5"
+            : "flex items-center gap-2 px-1.5 pt-1.5 pb-1"
+        }
+      >
         <h2 className="text-foreground flex-1 text-sm font-semibold">People</h2>
         {canModerate && supportsJoinRequests ? (
           <CommunityJoinRequests slug={slug} openOnLink={false} />
@@ -319,6 +333,18 @@ export function CommunityPeople({
 
       {body}
 
+      {rail && (roster.hasNextPage || roster.isError) ? (
+        <button
+          className="btn-3d-gray mt-2 min-h-11 w-full rounded-full text-sm"
+          type="button"
+          disabled={roster.isFetching}
+          onClick={() =>
+            roster.hasNextPage ? roster.fetchNextPage() : roster.refetch()
+          }
+        >
+          {roster.isFetching ? "Loading…" : loadLabel}
+        </button>
+      ) : null}
       {hiddenCount > 0 ? (
         <button
           className="text-muted-foreground hover:text-foreground mt-0.5 w-full px-1.5 py-1.5 text-left text-[11px] font-medium transition-colors hover:underline"

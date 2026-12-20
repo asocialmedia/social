@@ -1,3 +1,4 @@
+import { sharedPostTarget } from "@asm/messages";
 import { router } from "expo-router";
 import type { Href } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -240,3 +241,41 @@ const styles = StyleSheet.create({
   thumb: { borderRadius: 8, height: 80, opacity: 0.15, width: 80 },
   wrap: { marginTop: 6, maxWidth: "100%", minWidth: 0 },
 });
+
+export function ChatMessageBody({
+  content,
+  style,
+  width,
+  mine = false,
+}: {
+  content: string;
+  style: StyleProp<TextStyle>;
+  width?: number;
+  mine?: boolean;
+}) {
+  const target = sharedPostTarget(content);
+  if (!target) {
+    return (
+      <>
+        <LinkifiedMessageText content={content} style={style} />
+        {width ? (
+          <MessageLinkEmbed content={content} mine={mine} width={width} />
+        ) : null}
+      </>
+    );
+  }
+  const id = target.uri ?? target.postId;
+  return (
+    <View style={{ width: width ?? "100%", maxWidth: 340, gap: 6 }}>
+      {target.caption.trimEnd() ? (
+        <LinkifiedMessageText
+          content={target.caption.trimEnd()}
+          style={style}
+        />
+      ) : null}
+      {id ? (
+        <MessagePostPreview key={id} postId={id} path={target.path} />
+      ) : null}
+    </View>
+  );
+}

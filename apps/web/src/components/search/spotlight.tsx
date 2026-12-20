@@ -10,6 +10,7 @@ import { Button } from "@asm/ui/shadui/button";
 import { Card } from "@asm/ui/shadui/card";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -149,9 +150,7 @@ function kindOptionSkin(active: boolean, blue: boolean) {
   if (active) {
     return blue ? "segment-3d-on-brand" : "chip-3d-raised";
   }
-  return blue
-    ? "text-white/85 hover:bg-white/15"
-    : "text-foreground hover:bg-accent";
+  return blue ? "pill-3d-hover text-white/85" : "pill-3d-hover text-foreground";
 }
 
 // A key in the action track. Neutral by default; when the action is carrying a
@@ -161,8 +160,8 @@ function actionSegmentSkin(active: boolean, blue: boolean) {
     return blue ? "segment-3d-on-brand" : "segment-3d";
   }
   return blue
-    ? "text-white/85 hover:text-white"
-    : "text-muted-foreground hover:text-foreground";
+    ? "pill-3d-hover text-white/85"
+    : "pill-3d-hover text-muted-foreground";
 }
 
 function sourceSegmentSkin(
@@ -172,8 +171,8 @@ function sourceSegmentSkin(
 ) {
   if (!active) {
     return blue
-      ? "text-white/80 hover:text-white"
-      : "text-muted-foreground hover:text-foreground";
+      ? "pill-3d-hover text-white/80"
+      : "pill-3d-hover text-muted-foreground";
   }
   if (source === "asm") {
     return "segment-3d-orange";
@@ -694,11 +693,10 @@ export default function Spotlight({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        showCloseButton={false}
         className={cn(
           "top-[min(6vh,3.5rem)] flex max-h-[88dvh] max-w-4xl translate-y-0 flex-col gap-0 overflow-hidden p-0 lg:max-w-5xl",
-          "[&>button:last-child]:top-4",
-          blue &&
-            "bluesky-3d-surface border-white/60 [&>button:last-child]:border [&>button:last-child]:border-white/50 [&>button:last-child]:bg-[#0763d6]! [&>button:last-child]:text-white"
+          blue && "bluesky-3d-surface border-white/60"
         )}
         data-search-source={source}
         style={blue ? blueskyTheme : undefined}
@@ -712,12 +710,10 @@ export default function Spotlight({
           Your recent searches and interests shape your suggestions.
         </DialogDescription>
         <div className="shrink-0 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
-          <div className="mb-3 flex min-w-0 flex-col gap-3 lg:min-h-9 lg:flex-row lg:items-center lg:justify-between lg:pr-11">
-            <div className="flex min-w-0 flex-col justify-center pr-11 lg:pr-0">
+          <div className="mb-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <div className="flex min-w-0 flex-col justify-center">
               <DialogTitle className="flex items-center gap-2 text-[15px] leading-tight font-semibold tracking-tight">
-                {blue ? (
-                  <BlueskyIcon className="size-5 text-white" tooltip={false} />
-                ) : null}
+                <Search aria-hidden className="size-4 shrink-0" />
                 {getDialogTitle(source, blue)}
               </DialogTitle>
               <p
@@ -730,7 +726,7 @@ export default function Spotlight({
               </p>
             </div>
 
-            <div className="flex w-full min-w-0 flex-nowrap items-center gap-1.5 lg:w-auto lg:justify-end">
+            <div className="col-span-2 row-start-2 flex w-full min-w-0 flex-nowrap items-center gap-1.5 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:w-auto lg:justify-end">
               <fieldset
                 className={cn(
                   "segmented-3d m-0 flex h-9 min-w-0 flex-1 items-center gap-0.5 rounded-xl border-0 p-1 lg:flex-none lg:shrink-0",
@@ -890,6 +886,15 @@ export default function Spotlight({
                 ) : null}
               </fieldset>
             </div>
+            <DialogClose
+              aria-label="Close search"
+              className={cn(
+                "icon-btn-3d col-start-2 row-start-1 grid size-11 place-items-center rounded-full lg:col-start-3 lg:size-9",
+                blue && "bg-[#0763d6]! text-white"
+              )}
+            >
+              <X aria-hidden className="size-4" />
+            </DialogClose>
           </div>
           <div className="relative">
             <Search

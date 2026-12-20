@@ -334,7 +334,12 @@ function ShareDialog({
   };
   const totalShares = stats.reduce((sum, row) => sum + row.shares, 0);
   return (
-    <DialogPanel title={title} description={description} onClose={onClose}>
+    <DialogPanel
+      busy={pending}
+      title={title}
+      description={description}
+      onClose={onClose}
+    >
       {profile ? (
         <View className="mb-4 flex-row items-center gap-3">
           <UserAvatar

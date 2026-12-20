@@ -280,6 +280,13 @@ test("learning deduplicates, expands observed relationships and stays isolated b
     graphNamespace: namespace,
   });
   expect(anime.persona.learnedInterests).toContain("figurines");
+  expect(anime.persona.learnedStrengths).toHaveLength(
+    anime.persona.learnedInterests.length
+  );
+  expect(anime.persona.learnedStrengths?.[0]).toBe(100);
+  expect(anime.persona.relatedStrengths).toHaveLength(
+    anime.persona.relatedInterests.length
+  );
   expect(anime.profile.expandedEntityWeights?.["3d-art"]).toBeUndefined();
   expect(anime.profile.tagWeights["3d art"]).toBeGreaterThan(0);
   const otherProfile = await getNetworkPersona(animeId, softwareProfile, {

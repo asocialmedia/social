@@ -4,6 +4,10 @@
   "description": "A social network where the feed learns your taste, Aura records your reputation, and communities are earned rather than spammed. No ads, no accounts required to browse.",
   "start_url": "/",
   "id": "/",
+  "prefer_related_applications": false,
+  "related_applications": [
+    { "platform": "play", "id": "cc.asocialmedia.mobile" }
+  ],
   "display": "standalone",
   "orientation": "portrait",
   "theme_color": "#F85522",
