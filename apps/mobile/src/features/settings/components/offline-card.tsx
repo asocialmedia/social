@@ -27,7 +27,7 @@ function snapshots() {
     .filter(
       (entry): entry is File =>
         entry instanceof File &&
-        /^asm-(?:feed-cache-v1|viewed-home-v1-[\w-]+|messages-ciphertext-v1-[\w-]+)\.json$/.test(
+        /^asm-(?:scheduled-feed-head-v1|feed-cache-v1|viewed-home-v1-[\w-]+|messages-ciphertext-v1-[\w-]+)\.json$/.test(
           entry.name
         )
     );

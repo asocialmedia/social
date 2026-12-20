@@ -73,11 +73,19 @@ async function save(
   version: number
 ) {
   try {
+    const name = await id;
     const text = await response.text();
     if (!cacheableBody(text)) {
+      const old = new File(folder(), name);
+      if (
+        version === generation &&
+        old.exists &&
+        (old.modificationTime ?? 0) <= start
+      ) {
+        old.delete();
+      }
       return;
     }
-    const name = await id;
     const additionalData = new TextEncoder().encode(name);
     const sealed = await aesEncryptAsync(
       new TextEncoder().encode(JSON.stringify({ text, start })),

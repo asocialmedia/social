@@ -35,3 +35,48 @@ export function outboxOwner(base: string, user: string) {
     (n) => n.toString(16).padStart(2, "0")
   ).join("")}`;
 }
+
+// Only acknowledge the exact item that was attempted. A newer toggle may
+// have replaced it while the network request was outstanding.
+export async function replayPending(
+  items: Pending[],
+  ops: {
+    active: (id: string) => boolean;
+    deliver: (item: Pending, active: () => boolean) => Promise<boolean>;
+    finish: (item: Pending, result: "sent" | "expired" | "rejected") => void;
+  }
+) {
+  for (const item of items) {
+    const active = () => ops.active(item.id);
+    if (!active()) {
+      continue;
+    }
+    if (Date.now() - item.created >= 86_400_000) {
+      ops.finish(item, "expired");
+      continue;
+    }
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- retain send order across ratchet versions
+      const sent = await ops.deliver(item, active);
+      if (!sent) {
+        break;
+      }
+    } catch (error) {
+      const status = Number(
+        error && typeof error === "object" && "status" in error
+          ? error.status
+          : 0
+      );
+      if (![400, 403, 404, 410, 422].includes(status)) {
+        break;
+      }
+      if (active()) {
+        ops.finish(item, "rejected");
+      }
+      continue;
+    }
+    if (active()) {
+      ops.finish(item, "sent");
+    }
+  }
+}

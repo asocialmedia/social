@@ -1,5 +1,7 @@
 import { expect, mock, test } from "bun:test";
 
+const syncPending = mock(async (_user: string) => {});
+mock.module("@/lib/offline/replay", () => ({ syncPending }));
 const target = {
   cacheKey: "latest:alice:home",
   userId: "alice",
@@ -61,10 +63,12 @@ test("cold entry registers without mounting the router and reads without a mutat
   expect(await execute?.()).toBe(1);
   expect(fetchPage).toHaveBeenCalledTimes(1);
   expect(write).toHaveBeenCalledTimes(1);
+  expect(syncPending).toHaveBeenCalledWith("alice", expect.any(Function));
   current = { ...target, userId: "bob" };
   expect(await execute?.()).toBe(1);
   expect(fetchPage).toHaveBeenCalledTimes(1);
   expect(write).toHaveBeenCalledTimes(1);
+  expect(syncPending).toHaveBeenCalledTimes(1);
 });
 
 test("background refresh fails when no new snapshot can be read back", async () => {

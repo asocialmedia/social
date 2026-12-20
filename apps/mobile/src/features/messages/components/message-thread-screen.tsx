@@ -1750,7 +1750,7 @@ function NormalMessageThreadScreen({
           >
             {pendingCount === 1
               ? "1 message queued"
-              : `${pendingCount  } messages queued`}{" "}
+              : `${pendingCount} messages queued`}{" "}
             · Waiting to sync
           </Text>
         ) : null}
@@ -1780,7 +1780,9 @@ function NormalMessageThreadScreen({
             onSend={handleSend}
             onSaveEdit={handleSaveEdit}
             onTyping={() => {
-              if (useConnectivity.getState().offline) {return;}
+              if (useConnectivity.getState().offline) {
+                return;
+              }
               void (async () => {
                 const options = await apiOptions();
                 await sendTypingIndicator(conversationId, options);

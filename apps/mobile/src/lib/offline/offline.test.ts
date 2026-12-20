@@ -84,3 +84,39 @@ test("queue scope separates users and environments, preserves text order and red
     )
   ).toThrow();
 });
+
+test("replay preserves unsent work and ignores replaced or revoked actions", async () => {
+  const { replayPending } = await import("./outbox");
+  const actions: Pending[] = [
+    "old",
+    "blocked",
+    "replaced",
+    "sent",
+    "timeout",
+    "later",
+  ].map((id) => ({
+    id,
+    created: id === "old" ? 0 : Date.now(),
+    kind: "bookmark",
+    postId: id,
+    save: true,
+  }));
+  const results: string[] = [];
+  const attempts: string[] = [];
+  await replayPending(actions, {
+    active: (id) => id !== "replaced",
+    deliver: (item) => {
+      attempts.push(item.id);
+      if (item.id === "blocked") {
+        throw Object.assign(new Error("Forbidden"), { status: 403 });
+      }
+      if (item.id === "timeout") {
+        throw new Error("Network");
+      }
+      return Promise.resolve(true);
+    },
+    finish: (item, result) => results.push(`${item.id}-${result}`),
+  });
+  expect(attempts).toEqual(["blocked", "sent", "timeout"]);
+  expect(results).toEqual(["old-expired", "blocked-rejected", "sent-sent"]);
+});

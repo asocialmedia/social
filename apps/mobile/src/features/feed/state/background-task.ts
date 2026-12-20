@@ -51,6 +51,12 @@ async function refresh() {
   ) {
     return;
   }
+  try {
+    const { syncPending } = await import("@/lib/offline/replay");
+    await syncPending(target.userId, () => AppState.currentState !== "active");
+  } catch {
+    // An unavailable outbox must not suppress head refresh.
+  }
   const fetchedAt = Date.now();
   const page = await fetchFeedPage(target.variant, null, {
     apiBase,

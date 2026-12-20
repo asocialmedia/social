@@ -14,8 +14,9 @@ export const usePending = create<{
 export function publishPending(owner: string, items: Pending[]) {
   const threads: Record<string, number> = {};
   for (const item of items) {
-    if (item.kind === "message")
-      {threads[item.conversationId] = (threads[item.conversationId] ?? 0) + 1;}
+    if (item.kind === "message") {
+      threads[item.conversationId] = (threads[item.conversationId] ?? 0) + 1;
+    }
   }
   usePending.setState({ owner, count: items.length, threads });
 }

@@ -633,7 +633,10 @@ export function findCachedFeedPost(
     if (key.split(":")[1] !== account) {
       continue;
     }
-    for (const page of feedCache.get(key).pages) {
+    const entry = feedCache.get(key);
+    for (const page of entry.offlineTail
+      ? [...entry.pages, entry.offlineTail]
+      : entry.pages) {
       const post = page.find((candidate) => candidate.id === postId);
       if (post) {
         return post;
