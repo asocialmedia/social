@@ -52,6 +52,7 @@ import { runSignOutFlow } from "@/features/auth/lib/sign-out-flow";
 import { useInstall } from "@/features/auth/state/install";
 import { clearExploreCache } from "@/features/explore/lib/explore-cache-native";
 import { engagementStore } from "@/features/feed/lib/engagement-store";
+import { clearViewedTimelines } from "@/features/feed/lib/offline-timeline";
 import { viewBatcher } from "@/features/feed/lib/view-batcher";
 import { selectBackgroundFeed } from "@/features/feed/state/background-head";
 import { feedCache } from "@/features/feed/state/feed-store";
@@ -496,6 +497,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           useFollowStateStore.getState().clear();
           viewBatcher.reset();
           feedCache.clear();
+          clearViewedTimelines();
           selectBackgroundFeed(null);
           void saveOfflinePolicy();
           clearExploreCache();

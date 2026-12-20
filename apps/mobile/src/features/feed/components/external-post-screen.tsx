@@ -24,6 +24,7 @@ import {
   externalUriActor,
 } from "@/features/post/lib/post-header";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
 import { useAppTheme } from "@/theme";
 
 import { cachedExternalPost } from "../lib/external-cache";
@@ -49,6 +50,7 @@ export function ExternalPostScreen() {
 function ExternalPostContent({ uri }: { uri: string }) {
   const { user } = useSessionContext();
   const { theme } = useAppTheme();
+  const offline = useConnectivity((state) => state.offline);
   const composerOpen = useComposerStore((state) => state.isOpen);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const inputRef = useRef<TextInputInstance>(null);
@@ -92,7 +94,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    if (composerOpen) {
+    if (composerOpen || offline) {
       return () => controller.abort();
     }
     queueMicrotask(() => {
@@ -102,7 +104,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
     });
     return () => controller.abort();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Session changes refresh viewer-specific engagement state.
-  }, [load, composerOpen, user?.id]);
+  }, [load, composerOpen, user?.id, offline]);
 
   // Web client-post records one history visit per open for signed-in
   // viewers. The ref keeps refetches (composer close, session refresh) from
@@ -169,7 +171,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
       >
-        {error ? (
+        {error && !offline ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => {

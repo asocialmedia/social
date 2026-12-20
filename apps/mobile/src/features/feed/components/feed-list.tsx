@@ -57,6 +57,7 @@ import { haptic } from "@/lib/interaction/haptics";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
+import { useConnectivity } from "@/lib/network/connectivity";
 import { useAppTheme } from "@/theme";
 
 import { getExternalPostView } from "../lib/external-post-view";
@@ -91,6 +92,7 @@ import {
   stableTimelineRows,
 } from "../lib/mixed-feed-rows";
 import type { TimelineRow } from "../lib/mixed-feed-rows";
+import { rememberViewed, viewedTimeline } from "../lib/offline-timeline";
 import { pillAuthors } from "../lib/pill-authors";
 import { mergeUnreadFeedHead } from "../lib/unread-feed-head";
 import { viewBatcher } from "../lib/view-batcher";
@@ -356,10 +358,79 @@ export const FeedList = memo(
       variant === "following",
       { mixed: source === "all" }
     );
+    const rowScope = `${variant}:${userId ?? "guest"}:${network.scope}:${source}:${network.locale}`;
+    const { offline, restores } = useConnectivity();
+    const [saved, setSaved] = useState<{
+      scope: string;
+      posts: typeof external.posts;
+    }>();
+    const historyScope = useRef<string | null>(null);
+    useEffect(() => {
+      historyScope.current =
+        network.ready &&
+        !offline &&
+        isActive &&
+        enabled &&
+        includeBluesky &&
+        userId === user?.id
+          ? rowScope
+          : null;
+      return () => {
+        historyScope.current = null;
+      };
+    }, [
+      network.ready,
+      offline,
+      isActive,
+      enabled,
+      includeBluesky,
+      rowScope,
+      userId,
+      user?.id,
+    ]);
+    useEffect(() => {
+      if (
+        !offline ||
+        !network.ready ||
+        !isActive ||
+        !includeBluesky ||
+        userId !== user?.id
+      ) {
+        return;
+      }
+      let cancelled = false;
+      void viewedTimeline(rowScope).then(
+        (items) => !cancelled && setSaved({ scope: rowScope, posts: items })
+      );
+      return () => {
+        cancelled = true;
+      };
+    }, [
+      offline,
+      network.ready,
+      isActive,
+      includeBluesky,
+      rowScope,
+      userId,
+      user?.id,
+    ]);
+    const visibleExternal = useMemo(() => {
+      if (
+        saved?.scope !== rowScope ||
+        (!offline && external.status === "success")
+      ) {
+        return external.posts;
+      }
+      const ids = new Set(external.posts.map((item) => item.id));
+      return [
+        ...external.posts,
+        ...saved.posts.filter((item) => !ids.has(item.id)),
+      ];
+    }, [external.posts, external.status, offline, rowScope, saved]);
     const externalPosts = useMemo(
       () =>
         filterExternalRecommendations(
-          external.posts.filter(
+          visibleExternal.filter(
             (post) =>
               network.ready &&
               (variant === "following"
@@ -378,7 +449,7 @@ export const FeedList = memo(
           excluded
         ),
       [
-        external.posts,
+        visibleExternal,
         excluded,
         network.ready,
         network.settings.preferences,
@@ -441,7 +512,6 @@ export const FeedList = memo(
       incomingIds,
       dismissPost,
       fetchNext,
-      openArchive,
       hasMore,
       sparseTail,
       newItems,
@@ -459,6 +529,36 @@ export const FeedList = memo(
       variant,
     });
 
+    const lastRestore = useRef(restores);
+    const refreshExternal = external.refresh;
+    useEffect(() => {
+      if (
+        offline ||
+        !network.ready ||
+        !isActive ||
+        !enabled ||
+        lastRestore.current === restores
+      ) {
+        return;
+      }
+      lastRestore.current = restores;
+      if (source !== "bluesky") {
+        void refresh();
+      }
+      if (includeBluesky) {
+        void refreshExternal();
+      }
+    }, [
+      restores,
+      offline,
+      network.ready,
+      isActive,
+      enabled,
+      source,
+      includeBluesky,
+      refresh,
+      refreshExternal,
+    ]);
     const impressionPosts = useMemo(
       () => [...posts, ...externalPosts.map(getExternalPostView)],
       [posts, externalPosts]
@@ -664,6 +764,14 @@ export const FeedList = memo(
         const ids = new Set<string>();
         let autoplayPostId: string | null = null;
         const ordered = orderByIndex(viewableItems);
+        if (historyScope.current && enabledRef.current) {
+          rememberViewed(
+            historyScope.current,
+            ordered.flatMap(({ item }) =>
+              item.kind === "bluesky" ? [item.value] : []
+            )
+          );
+        }
         const lastIndex = ordered.at(-1)?.index;
         if (typeof lastIndex === "number" && enabledRef.current) {
           const start = feedPrefetchStart(lastIndex);
@@ -972,8 +1080,9 @@ export const FeedList = memo(
     );
     const mixedLatest = variant === "latest" && source === "all";
     const nativeContinues =
-      mixedLatest && hasMore && !sparseTail && status !== "error";
+      !offline && mixedLatest && hasMore && !sparseTail && status !== "error";
     const externalContinues =
+      !offline &&
       mixedLatest &&
       external.hasMore &&
       external.status !== "error" &&
@@ -988,7 +1097,7 @@ export const FeedList = memo(
     );
     // Keep the inputs with the committed order. A render-phase state update
     // must not rebuild the maps, sort or compare every row a second time.
-    const rowScope = `${variant}:${userId ?? "guest"}:${network.scope}:${source}:${network.locale}`;
+
     const [rowState, setRowState] = useState({
       scope: rowScope,
       input: freshRows,
@@ -1235,6 +1344,7 @@ export const FeedList = memo(
       return () => clearTimeout(timer);
     }, [opening.scope, rowScope]);
     const awaitingHead =
+      !offline &&
       chronologicalHead &&
       admittedScope !== rowScope &&
       (externalPending || nativePending) &&
@@ -1340,28 +1450,6 @@ export const FeedList = memo(
     const nativeFailed = source !== "bluesky" && status === "error";
     const externalFailed = source !== "asm" && external.status === "error";
     const sourceDeferred = source === "all" && Boolean(external.sourceStatus);
-    const archiveButton = useMemo(
-      () =>
-        variant === "latest" &&
-        source === "all" &&
-        (sourceDeferred || externalFailed) &&
-        !hasMore &&
-        openArchive &&
-        network.ready &&
-        (status === "success" || status === "error") ? (
-          <LoadMoreButton label="Show older ASM posts" onPress={openArchive} />
-        ) : null,
-      [
-        variant,
-        source,
-        sourceDeferred,
-        externalFailed,
-        hasMore,
-        openArchive,
-        network.ready,
-        status,
-      ]
-    );
     const sourceFailed = nativeFailed || externalFailed;
     const sourceFetching =
       (source !== "bluesky" &&
@@ -1487,6 +1575,13 @@ export const FeedList = memo(
       [listHeader, partialErrors]
     );
     const footer = useMemo<ReactElement | null>(() => {
+      if (offline) {
+        return (
+          <Text style={[styles.endText, { color: theme.dividerText }]}>
+            You’re viewing saved posts
+          </Text>
+        );
+      }
       if (showLoader && !isActive) {
         return null;
       }
@@ -1505,7 +1600,6 @@ export const FeedList = memo(
               message="Some posts couldn’t load. Your loaded posts are still here—please try again."
               onRetry={retryFailedSources}
             />
-            {archiveButton}
             {manualContinuation ? (
               <LoadMoreButton onPress={continueAvailable} />
             ) : null}
@@ -1527,7 +1621,6 @@ export const FeedList = memo(
             >
               Bluesky is temporarily unavailable. ASM posts are still available.
             </Text>
-            {archiveButton}
           </View>
         );
       }
@@ -1547,7 +1640,7 @@ export const FeedList = memo(
       }
       return null;
     }, [
-      archiveButton,
+      offline,
       feedComplete,
       isActive,
       fetchNext,
@@ -1597,6 +1690,17 @@ export const FeedList = memo(
     if (availability === "loading" && !isActive) {
       return null;
     }
+    if (offline && !hasRows) {
+      return (
+        <FeedState>
+          {listHeader}
+          <Text style={[styles.endText, { color: theme.dividerText }]}>
+            No saved posts here yet. This feed will update when you’re back
+            online.
+          </Text>
+        </FeedState>
+      );
+    }
     if (availability === "loading" || awaitingHead) {
       return (
         <FeedState>
@@ -1634,7 +1738,6 @@ export const FeedList = memo(
                 }
               }}
             />
-            {archiveButton}
           </View>
         </FeedState>
       );
@@ -1675,7 +1778,6 @@ export const FeedList = memo(
                 {description}
               </Text>
             ) : null}
-            {archiveButton}
           </View>
         </FeedState>
       );
