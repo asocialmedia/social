@@ -598,6 +598,14 @@ test("a deleted peer remains readable without private credentials until the DM d
       throw new Error("Missing retained chat");
     }
     expect(hasLeftConversation(detail, account)).toBeTrue();
+    expect(
+      detail.members.find((member) => member.userId === peer)?.user
+    ).toMatchObject({
+      displayName: "Deleted account",
+      username: "~deleted",
+      messageIdentity: { publicKey: `public-key:${peer}` },
+    });
+    expect(JSON.stringify(detail)).not.toContain("encryptedPrivateKey");
     expect(JSON.stringify(detail)).not.toContain("~deleted-");
     await tables.MessageConversations.where({ id: conversationId }).update({
       deletedPeerUntil: toPrismaDateTime(new Date(0)),
