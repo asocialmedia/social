@@ -1,3 +1,4 @@
+import { suggestedPeople, sharedMessage } from "@asm/messages";
 import { useRouter } from "expo-router";
 // Shares a post into messages, ported from
 // apps/web/src/components/messages/message-share-picker.tsx. Same flow: an
@@ -19,7 +20,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
 import { ZephLoader } from "@/components/feedback/zeph-loader";
-import { premiumInput } from "@/components/surface/recipes";
+import { panel3d, premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
@@ -52,7 +53,8 @@ interface ShareRecipient {
 async function sharePostToConversation(input: {
   caption: string;
   options: ApiCallOptions;
-  postId: string;
+  postId?: string;
+  url: string;
   privateKey: Parameters<typeof ensureConversationKeys>[1];
   recipientId: string;
   senderId: string;
@@ -81,17 +83,13 @@ async function sharePostToConversation(input: {
     throw new Error("Couldn't prepare conversation keys");
   }
   const detail = await fetchConversationDetail(conversation.id, input.options);
-  const trimmed = input.caption.trim();
+
   await sendEncryptedMessage(
     conversation.id,
     rootKey,
     input.senderId,
     detail.mySentCount,
-    {
-      ...(trimmed ? { content: trimmed } : {}),
-      postId: input.postId,
-      type: "post",
-    },
+    sharedMessage(input.postId, input.url, input.caption),
     input.options
   );
   return conversation.id;
@@ -99,12 +97,14 @@ async function sharePostToConversation(input: {
 
 export function MessageSharePicker({
   postId,
+  url,
   onShare,
   onSent,
 }: {
   // Sharing a post card. Omit for the forward flow, where the caller sends
   // through `onShare` instead (the options sheet's Forward row).
   postId?: string;
+  url?: string;
   onShare?: (conversationId: string, caption: string) => Promise<void>;
   onSent?: (conversationId: string) => void;
 }) {
@@ -130,30 +130,11 @@ export function MessageSharePicker({
           apiBase: getApiBaseUrl(),
           cookie: await authClient.getCookie(),
         };
-        const list = await fetchConversationList(options);
+        const list = await fetchConversationList(options, undefined, true);
         if (!active) {
           return;
         }
-        // People you already chat with, so sharing again needs no search.
-        // First DM peer per conversation, capped at five like web.
-        const peers: ShareRecipient[] = [];
-        for (const item of list.items) {
-          const peer = item.conversation.members.find(
-            (member) => member.userId !== user.id
-          )?.user;
-          if (peer) {
-            peers.push({
-              avatarUrl: peer.avatarUrl,
-              displayName: peer.displayName,
-              id: peer.id,
-              username: peer.username,
-            });
-          }
-          if (peers.length >= 5) {
-            break;
-          }
-        }
-        setRecents(peers);
+        setRecents(suggestedPeople(list.items, user.id));
       } catch {
         if (active) {
           setRecents([]);
@@ -208,11 +189,12 @@ export function MessageSharePicker({
         // the decrypted payload); a post card sends directly like web.
         if (onShare) {
           await onShare(recipient.id, caption);
-        } else if (postId) {
+        } else if (url) {
           const conversationId = await sharePostToConversation({
             caption,
             options,
             postId,
+            url,
             privateKey,
             recipientId: recipient.id,
             senderId: user.id,
@@ -282,8 +264,7 @@ export function MessageSharePicker({
         <View style={styles.empty}>
           <History color={theme.dividerText} size={24} />
           <Text style={[styles.hint, { color: theme.dividerText }]}>
-            No conversations yet. Search for someone you follow to send your
-            first message.
+            Search for someone you follow to share a post.
           </Text>
         </View>
       );
@@ -291,7 +272,7 @@ export function MessageSharePicker({
     return (
       <>
         <Text style={[styles.section, { color: theme.dividerText }]}>
-          Recent
+          Suggested
         </Text>
         {recents.map((recipient) => (
           <RecipientRow
@@ -346,7 +327,8 @@ function RecipientRow({
   recipient: ShareRecipient;
   sending: boolean;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const panel = panel3d(isDark);
   return (
     <Pressable
       accessibilityLabel={`Send to ${recipient.displayName}`}
@@ -354,7 +336,19 @@ function RecipientRow({
       accessibilityState={{ disabled: sending }}
       disabled={sending}
       onPress={onSelect}
-      style={styles.row}
+      style={({ pressed }) => [
+        styles.row,
+        {
+          borderRadius: 16,
+          backgroundColor: panel.background,
+          borderColor: panel.border,
+          borderWidth: 1,
+          boxShadow: panel.shadows,
+          marginVertical: 4,
+          paddingHorizontal: 12,
+          transform: [{ scale: pressed ? 0.98 : 1 }],
+        },
+      ]}
     >
       <UserAvatar size={34} url={recipient.avatarUrl} userId={recipient.id} />
       <View style={styles.rowText}>

@@ -131,6 +131,7 @@ export function ExternalShareButton({
 }) {
   return (
     <ShareButton
+      externalPost
       className={className}
       defaultTab="link"
       description={post.text}

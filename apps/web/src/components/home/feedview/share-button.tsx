@@ -40,8 +40,7 @@ import {
 } from "react-icons/fa";
 
 import { useSession } from "@/app/(main)/session-provider";
-import { MessageIdentityProvider } from "@/components/messages/message-identity-provider";
-import { MessageSharePicker } from "@/components/messages/message-share-picker";
+import { ShareDestinations } from "@/components/messages/share-destinations";
 import { toast } from "@/lib/gooey-toast";
 import { setPopupOpen } from "@/lib/popup-tracker";
 import { getShortPostPath } from "@/lib/seo/seo";
@@ -70,6 +69,7 @@ interface ShareButtonProps {
   // component sets a `sm:` size, an override needs the `!` modifier to win.
   iconClassName?: string;
   postId?: string;
+  externalPost?: boolean;
   shareUrl?: string;
   thumbnail?: string;
   triggerVariant?: "standalone" | "embedded";
@@ -88,6 +88,7 @@ const ShareButton = ({
   triggerVariant = "standalone",
   iconClassName,
   postId,
+  externalPost,
   shareUrl,
   title,
   thumbnail,
@@ -112,7 +113,7 @@ const ShareButton = ({
   const { user } = useSession();
   const isLoggedIn = Boolean(user);
   // Sharing to DMs needs a post id; without one the Messages tab is hidden.
-  const messagesAvailable = Boolean(postId);
+  const messagesAvailable = Boolean(postId || (externalPost && shareUrl));
 
   // If Messages becomes unavailable (post id absent) or the selected tab is no
   // longer rendered, fall back to a tab that is. Deferred so the effect body
@@ -696,9 +697,12 @@ const ShareButton = ({
                   initial={{ opacity: 0, y: 6 }}
                   transition={{ duration: 0.18, ease: "easeOut" }}
                 >
-                  <MessageIdentityProvider>
-                    <MessageSharePicker postId={postId} />
-                  </MessageIdentityProvider>
+                  <ShareDestinations
+                    key={user?.id}
+                    postId={postId}
+                    url={postUrl}
+                    close={() => handleOpenChange(false)}
+                  />
                 </motion.div>
               </TabsContent>
             ) : null}

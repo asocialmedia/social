@@ -10,18 +10,10 @@ import {
 } from "expo-media-library";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, Share, StyleSheet, Text, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { Gradient3D } from "@/components/surface/gradient-3d";
@@ -32,11 +24,7 @@ import {
 } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
-import { MessageSharePicker } from "@/features/messages/components/message-share-picker";
-import { fetchConversationList } from "@/features/messages/lib/client";
-import type { ConversationListItem } from "@/features/messages/lib/client";
-import { MessagesIdentityProvider } from "@/features/messages/state/message-identity";
-import { useSharedPostDraft } from "@/features/messages/state/shared-post-draft";
+import { ShareDestinations } from "@/features/messages/components/share-destinations";
 import {
   externalShareUrl,
   profileShareUrl,
@@ -142,13 +130,6 @@ function ShareDialog({
   const [stats, setStats] = useState<ShareStats[]>([]);
   const [copied, setCopied] = useState(false);
   const [qrSaved, setQrSaved] = useState(false);
-  const [conversations, setConversations] = useState<ConversationListItem[]>(
-    []
-  );
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const apiBase = getApiBaseUrl();
   const url = post
     ? shareUrl(post)
@@ -194,25 +175,6 @@ function ShareDialog({
       active = false;
     };
   }, [statsId]);
-  const loadMessages = async (cursor?: string) => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const result = await fetchConversationList(
-        { apiBase: getApiBaseUrl(), cookie: await authClient.getCookie() },
-        cursor
-      );
-      setConversations((current) =>
-        cursor ? [...current, ...result.items] : result.items
-      );
-      setNextCursor(result.nextCursor);
-    } catch (error) {
-      setLoadError(
-        error instanceof Error ? error.message : "Couldn't load conversations"
-      );
-    }
-    setLoading(false);
-  };
   const recordShare = async (platform: string) => {
     if (!post || post.external) {
       return;
@@ -381,9 +343,6 @@ function ShareDialog({
               key={value}
               onPress={() => {
                 setTab(value);
-                if (value === "messages" && user) {
-                  void loadMessages();
-                }
               }}
               style={{ flex: 1 }}
             >
@@ -527,92 +486,13 @@ function ShareDialog({
       ) : null}
       {post && tab === "messages" ? (
         <View style={styles.body}>
-          {user && !post.external ? (
-            // Web's messages tab is the share picker itself: search, recents,
-            // caption and a direct encrypted send.
-            <MessagesIdentityProvider>
-              <MessageSharePicker postId={post.id} onSent={() => onClose()} />
-            </MessagesIdentityProvider>
-          ) : null}
-          {user && post.external ? (
-            <>
-              <SettingsInput
-                label="Find a conversation"
-                value={query}
-                onChangeText={setQuery}
-                placeholder="Search conversations…"
-              />
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                showsHorizontalScrollIndicator={false}
-                style={{ maxHeight: 240 }}
-                keyboardShouldPersistTaps="handled"
-              >
-                {conversations
-                  .filter((item) =>
-                    conversationName(item, user.id)
-                      .toLowerCase()
-                      .includes(query.toLowerCase())
-                  )
-                  .map((item) => (
-                    <Pressable
-                      key={item.conversation.id}
-                      accessibilityLabel={`Share to ${conversationName(item, user.id)}`}
-                      onPress={() => {
-                        useSharedPostDraft
-                          .getState()
-                          .attach(item.conversation.id, post.id);
-                        onClose();
-                        router.push(`/messages/${item.conversation.id}`);
-                      }}
-                      style={styles.conversation}
-                    >
-                      <UserAvatar
-                        size={36}
-                        url={
-                          item.conversation.members.find(
-                            (member) => member.userId !== user.id
-                          )?.user.avatarUrl
-                        }
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          color: theme.inputText,
-                          flex: 1,
-                          fontFamily: "SofiaProMed",
-                        }}
-                      >
-                        {conversationName(item, user.id)}
-                      </Text>
-                      <Text style={{ color: "#f97316" }}>Attach</Text>
-                    </Pressable>
-                  ))}
-              </ScrollView>
-              {loading ? <Spinner3D size={24} /> : null}
-              {loadError ? (
-                <Text style={{ color: theme.dividerText }}>{loadError}</Text>
-              ) : null}
-              {!loading && !loadError && !conversations.length ? (
-                <Text style={{ color: theme.dividerText }}>
-                  No conversations yet. Start one in Messages.
-                </Text>
-              ) : null}
-              {nextCursor ? (
-                <SettingsButton
-                  label="Load more"
-                  tone="gray"
-                  disabled={loading}
-                  onPress={() => {
-                    void loadMessages(nextCursor);
-                  }}
-                />
-              ) : null}
-              <Text style={[styles.hint, { color: theme.dividerText }]}>
-                Choose a conversation to attach this post. You can add a message
-                before sending.
-              </Text>
-            </>
+          {user ? (
+            <ShareDestinations
+              key={user.id}
+              postId={post.external ? undefined : post.id}
+              url={url}
+              close={onClose}
+            />
           ) : null}
           {user ? null : (
             <>
@@ -641,28 +521,9 @@ function ShareDialog({
   );
 }
 
-function conversationName(
-  item: ConversationListItem,
-  viewerId: string
-): string {
-  if (item.conversation.type === "DEN") {
-    return item.conversation.name || "Den";
-  }
-  const peer = item.conversation.members.find(
-    (member) => member.userId !== viewerId
-  )?.user;
-  return peer?.displayName || peer?.username || "Conversation";
-}
-
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 8, justifyContent: "flex-end" },
   body: { gap: 12 },
-  conversation: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 10,
-    paddingVertical: 10,
-  },
   hint: { fontFamily: "SofiaProReg", fontSize: 12, textAlign: "center" },
   qr: { alignItems: "center", gap: 14 },
   qrCode: { backgroundColor: "white", borderRadius: 16, padding: 16 },

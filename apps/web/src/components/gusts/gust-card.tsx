@@ -975,6 +975,7 @@ export const GustCard: React.FC<GustCardProps> = ({
               plain h-11 override loses the cascade from sm upward. The `!` is
               what keeps every button in this rail the same 44px/20px. */}
           <ShareButton
+            externalPost={Boolean(external)}
             className="rail-3d-btn flex h-11! w-11! items-center justify-center rounded-full p-0 transition-transform hover:scale-105 active:scale-95"
             defaultTab="link"
             description={

@@ -23,6 +23,7 @@ import { useCallback, useState } from "react";
 import type { RefObject } from "react";
 
 import UserAvatar from "@/components/layouts/user/user-avatar";
+import { SharedPostText } from "@/components/messages/shared-post-text";
 import type { MessagePayload } from "@/lib/messages/crypto";
 import { isStickerMessagePayload } from "@/lib/messages/crypto";
 import { isWithinEditWindow } from "@/lib/messages/edit-window";
@@ -221,7 +222,7 @@ function MessageBubbleContent({
       return (
         <>
           <p className="min-w-0 break-words whitespace-pre-wrap">
-            {content.content}
+            <SharedPostText content={content.content} />
             <EditedMarker
               editedAt={message.editedAt}
               mine={mine}
