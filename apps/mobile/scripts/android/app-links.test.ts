@@ -57,9 +57,10 @@ describe("Android browser-only About page", () => {
       "/settings",
       "/a/community",
     ]) {
-      test(`${host}${path} retains app linking`, () => {
+      test(`${host}${path} requires explicit app handoff`, () => {
         const url = `https://${host}${path}`;
-        expect(manifestHandles(url)).toBe(true);
+        expect(manifestHandles(url)).toBe(false);
+        expect(manifestHandles(`https://${host}/open-app${path}`)).toBe(true);
         expect(dynamicRulesAllow(url)).toBe(true);
       });
     }

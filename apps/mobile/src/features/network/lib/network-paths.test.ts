@@ -37,7 +37,8 @@ test("Android keeps email actions and unsupported paths in the browser", () => {
     "/messages/join/invite",
     "/",
   ]) {
-    expect(claimed(path)).toBe(true);
+    expect(claimed(path)).toBe(false);
+    expect(claimed(`/open-app${path}`)).toBe(true);
     expect(
       nativeNetworkPath(
         path === "/network/bluesky"
@@ -141,7 +142,7 @@ test("Android claims video share links", () => {
         (entry) =>
           entry.host === host &&
           "pathPrefix" in entry &&
-          entry.pathPrefix === "/watch/"
+          entry.pathPrefix === "/open-app/watch/"
       )
     ).toBe(true);
   }
@@ -187,4 +188,18 @@ test("history profile shares and the follows settings link resolve without colli
   expect(nativeNetworkPath("/network/bluesky/following")).toBe(
     "/external-following"
   );
+});
+
+test("explicit browser handoffs preserve the intended post, tab and media", () => {
+  for (const path of [
+    "/?tab=latest",
+    "/posts/123/media/1",
+    "/messages?c=123",
+    `/network/bluesky?uri=${encodeURIComponent(uri)}&media=2`,
+  ]) {
+    expect(nativeNetworkPath(`https://asocialmedia.cc/open-app${path}`)).toBe(
+      nativeNetworkPath(path)
+    );
+  }
+  expect(nativeNetworkPath("/open-app//evil.test")).toBeNull();
 });
