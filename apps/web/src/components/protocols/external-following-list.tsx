@@ -108,13 +108,6 @@ export function ExternalFollowingList() {
   );
   return (
     <section className="surface-3d space-y-4 rounded-xl p-4">
-      <h1 className="flex items-center gap-3 text-xl font-semibold">
-        <BlueskyIcon tooltip={false} className="size-6" />
-        Bluesky follows
-      </h1>
-      <p className="text-muted-foreground text-sm">
-        These follows stay in ASM even if you disconnect Bluesky.
-      </p>
       {query.data?.authors.length ? (
         <Input
           aria-label="Search followed accounts"
@@ -174,6 +167,11 @@ export function ExternalFollowingList() {
           </Button>
         </div>
       ))}
+      {query.isSuccess && !needle ? (
+        <p className="text-muted-foreground text-center text-sm">
+          These follows stay in ASM even if you disconnect Bluesky.
+        </p>
+      ) : null}
     </section>
   );
 }

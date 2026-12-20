@@ -20,7 +20,7 @@ import {
 import { createConversation } from "@/features/messages/lib/client";
 import { useProfile, useProfileFeed } from "@/features/profile";
 import { useSearchStore } from "@/features/search/state/search-store";
-import { SettingsButton } from "@/features/settings/components/settings-ui";
+import { SettingsIconButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -203,7 +203,18 @@ export function ProfileScreen() {
   }
   if (status === "error" || !profile) {
     return (
-      <View style={styles.center}>
+      <View
+        style={{ flex: 1, paddingTop: insets.top + 12, paddingHorizontal: 16 }}
+      >
+        <SettingsIconButton
+          accessibilityLabel="Back"
+          icon={ArrowLeft}
+          size={40}
+          iconSize={20}
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/")
+          }
+        />
         <FeedErrorState
           message={
             username
@@ -211,14 +222,6 @@ export function ProfileScreen() {
               : "Couldn't load this profile."
           }
           onRetry={reload}
-        />
-        <SettingsButton
-          label="Back"
-          tone="gray"
-          leadingIcon={ArrowLeft}
-          onPress={() =>
-            router.canGoBack() ? router.back() : router.replace("/")
-          }
         />
       </View>
     );

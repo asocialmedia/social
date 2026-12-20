@@ -15,6 +15,7 @@ import {
 } from "@/features/network/lib/network-api";
 import {
   SettingsInput,
+  SettingsIconButton,
   SettingsButton,
 } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
@@ -128,30 +129,33 @@ function ExternalFollowingContent() {
     >
       <View className="gap-3 p-4">
         <View className="flex-row items-center gap-3">
-          <SettingsButton
-            size="sm"
-            label="Back"
-            leadingIcon={ArrowLeft}
-            tone="gray"
+          <SettingsIconButton
+            accessibilityLabel="Back"
+            icon={ArrowLeft}
+            size={40}
+            iconSize={20}
             onPress={() =>
-              router.canGoBack() ? router.back() : router.replace("/settings")
+              router.canGoBack()
+                ? router.back()
+                : router.replace("/settings?tab=account")
             }
           />
-          <Text
-            className="flex-1"
-            style={{
-              fontFamily: "SofiaProBold",
-              fontSize: 20,
-              color: theme.inputText,
-            }}
-          >
-            Bluesky follows
-          </Text>
-          <BlueskyIcon size={24} />
+          <View className="flex-1 flex-row items-center justify-center gap-2">
+            <BlueskyIcon size={22} />
+            <Text
+              accessibilityRole="header"
+              style={{
+                flexShrink: 1,
+                fontFamily: "SofiaProBold",
+                fontSize: 20,
+                color: theme.inputText,
+              }}
+            >
+              Bluesky follows
+            </Text>
+          </View>
+          <View style={{ width: 40 }} />
         </View>
-        <Text style={{ color: theme.dividerText, fontFamily: "SofiaProReg" }}>
-          These follows stay in ASM even if you disconnect Bluesky.
-        </Text>
         {user && authors.length > 0 ? (
           <SettingsInput
             hideLabel
@@ -165,6 +169,20 @@ function ExternalFollowingContent() {
       </View>
       {user && status !== "signed-out" ? (
         <FlatList
+          ListFooterComponent={
+            status === "success" && !query ? (
+              <Text
+                className="px-6 py-5 text-center"
+                style={{
+                  color: theme.dividerText,
+                  fontFamily: "SofiaProReg",
+                  fontSize: 13,
+                }}
+              >
+                These follows stay in ASM even if you disconnect Bluesky.
+              </Text>
+            ) : undefined
+          }
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
