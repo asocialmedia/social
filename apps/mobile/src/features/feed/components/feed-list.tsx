@@ -174,6 +174,9 @@ const HOME_FEED_DRAW_DISTANCE = 500;
 // onEndReached fires this many visible heights before the end of the list.
 const FEED_PREFETCH_SCREENS = 2;
 
+// Toggling disabled during a gesture removes FlashList's native scroll anchor.
+// Keep it mounted and follow new rows only within the head admission threshold.
+const feedAnchor = { autoscrollToTopThreshold: 16 };
 const AnimatedFeedList = createAnimatedComponent(FlashList<TimelineRow>);
 
 // Guest prompt copy (web client-home AuthPromptCard) and empty-feed copy
@@ -1705,9 +1708,7 @@ export const FeedList = memo(
                 paddingBottom: HEADER_BAR_HEIGHT + bottomInset,
               }}
               data={rows}
-              // Anchor the reader below the head. At the top a late source
-              // must be able to take the first slot without scrolling past it.
-              maintainVisibleContentPosition={{ disabled: chronologicalHead }}
+              maintainVisibleContentPosition={feedAnchor}
               drawDistance={HOME_FEED_DRAW_DISTANCE}
               keyExtractor={feedRowKey}
               getItemType={feedRowType}
