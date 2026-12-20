@@ -929,10 +929,11 @@ const MediaViewer = ({
           !post?.moderated &&
           !(post?.explicitContent && !explicitRevealed) ? (
             <div className="absolute inset-0 z-20 flex flex-col items-center gap-4 overflow-y-auto bg-black/60 px-6 text-center">
-              <div className="my-auto shrink-0 [&_p]:text-white/90">
+              <div className="panel-3d my-auto w-full max-w-xs shrink-0 rounded-3xl p-2">
                 <FeedErrorState
                   compact
-                  message="Couldn't load this media."
+                  title="Media didn’t load"
+                  message="Check your connection and try again."
                   onRetry={handleRetry}
                 />
               </div>

@@ -34,7 +34,7 @@ export function cachedExternalAuthor(
       return parsed.data;
     }
   }
-  for (const key of ["pages", "items", "post", "external", "author"]) {
+  for (const key of ["pages", "items", "posts", "post", "external", "author"]) {
     const found = cachedExternalAuthor(record[key], actor);
     if (found) {
       return found;
@@ -64,6 +64,7 @@ export function optimisticExternalState(
 
 export function isExternalViewerQuery(key: readonly unknown[], viewer: string) {
   if (
+    (key[0] === "post-feed" && key[1] === "bookmarks") ||
     key[0] === "bluesky-discovery" ||
     key[0] === "bluesky-following" ||
     key[0] === "external-post"
@@ -99,7 +100,7 @@ export function cachedExternalPost(
       return parsed.data;
     }
   }
-  for (const key of ["pages", "items", "post", "external"]) {
+  for (const key of ["pages", "items", "posts", "post", "external"]) {
     const found = cachedExternalPost(record[key], uri);
     if (found) {
       return found;
@@ -125,7 +126,7 @@ export function patchExternalState(
     return { ...record, asm: state };
   }
   let result = record;
-  for (const key of ["pages", "items", "post", "external"]) {
+  for (const key of ["pages", "items", "posts", "post", "external"]) {
     const next = patchExternalState(record[key], uri, state);
     if (next !== record[key]) {
       if (result === record) {

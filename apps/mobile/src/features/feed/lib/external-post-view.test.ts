@@ -2,6 +2,13 @@ import { expect, test } from "bun:test";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
 
+import { resetViewerCaches } from "@/lib/offline/logout";
+
+import {
+  cachedExternalMedia,
+  forgetExternalPost,
+  rememberExternalPost,
+} from "./external-cache";
 import {
   externalCommentCount,
   externalPostView,
@@ -222,4 +229,27 @@ test("mirrors web presentation semanticTags and recommendationSources", () => {
   });
   expect(view.recommendationSources).toEqual(sources);
   expect(view.semanticTags).toEqual(["astronomy"]);
+});
+
+test("a saved gallery opens for its viewer until removal or logout", () => {
+  const source = {
+    ...post,
+    media: [
+      {
+        alt: "Portrait",
+        type: "image" as const,
+        url: "https://cdn.bsky.app/photo.jpg",
+      },
+    ],
+  };
+  rememberExternalPost(post, "me");
+  expect(cachedExternalMedia(post.id, "me")).toBeUndefined();
+  rememberExternalPost(source, "me");
+  expect(cachedExternalMedia(post.id, "me")?.attachments).toHaveLength(1);
+  expect(cachedExternalMedia(post.id, "guest")).toBeUndefined();
+  forgetExternalPost(post.id, "me");
+  expect(cachedExternalMedia(post.id, "me")).toBeUndefined();
+  rememberExternalPost(source, "me");
+  resetViewerCaches();
+  expect(cachedExternalMedia(post.id, "me")).toBeUndefined();
 });

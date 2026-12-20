@@ -1,15 +1,19 @@
+import { Image } from "expo-image";
 import { MessageCircle, RefreshCw, WifiOff } from "lucide-react-native";
 import { Text, View } from "react-native";
 
+import errorImage from "@/assets/images/error.png";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { panel3d } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
 
 export function PostReadNotice({
+  original = false,
   title,
   description,
   onRetry,
 }: {
+  original?: boolean;
   title: string;
   description: string;
   onRetry?: () => void;
@@ -27,7 +31,15 @@ export function PostReadNotice({
         boxShadow: panel.shadows,
       }}
     >
-      <Icon size={21} color={theme.inputText} />
+      {original ? (
+        <Image
+          source={errorImage}
+          style={{ width: 52, height: 52 }}
+          contentFit="contain"
+        />
+      ) : (
+        <Icon size={21} color={theme.inputText} />
+      )}
       <View className="flex-1 gap-1" accessible>
         <Text
           style={{
@@ -54,7 +66,11 @@ export function PostReadNotice({
           icon={RefreshCw}
           size={38}
           iconSize={18}
-          accessibilityLabel={`Retry loading ${title.toLowerCase()}`}
+          accessibilityLabel={
+            original
+              ? "Retry loading post"
+              : `Retry loading ${title.toLowerCase()}`
+          }
           onPress={onRetry}
         />
       ) : null}

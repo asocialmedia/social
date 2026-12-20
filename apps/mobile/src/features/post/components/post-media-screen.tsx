@@ -113,10 +113,12 @@ import { BioContent } from "@/features/home/components/bio-content";
 import { resolveProfileImageUrl } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { externalShareUrl } from "@/features/network/lib/network-paths";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useConnectivity } from "@/lib/network/connectivity";
 import { useAppTheme } from "@/theme";
 
 import { fetchPostDetail } from "../lib/post-api";
@@ -1025,15 +1027,11 @@ export function PostMediaScreen({
         );
       }
       return (
-        <Image
-          accessibilityLabel={item.altText ?? `Media item ${index + 1}`}
-          cachePolicy={imageCachePolicy(
-            mediaImageUrl(apiBase, item),
-            isGifMedia(item)
-          )}
-          contentFit="contain"
-          source={{ uri: mediaImageUrl(apiBase, item) }}
-          style={styles.media}
+        <GalleryImage
+          key={item.id}
+          item={item}
+          index={index}
+          apiBase={apiBase}
         />
       );
     })();
@@ -1399,6 +1397,57 @@ export function PostMediaScreen({
         }
       />
     </View>
+  );
+}
+
+function GalleryImage({
+  item,
+  index,
+  apiBase,
+}: {
+  item: FeedMedia;
+  index: number;
+  apiBase: string;
+}) {
+  const full = mediaImageUrl(apiBase, item);
+  const preview = mediaGridImageUrl(apiBase, item);
+  const [failure, setFailure] = useState<{ url: string; restores: number }>();
+  const { offline, restores } = useConnectivity();
+  const failedUrl = failure?.restores === restores ? failure.url : undefined;
+  const url = failedUrl ? preview : full;
+  if (failedUrl === preview) {
+    return (
+      <View className="flex-1 items-center justify-center gap-3 px-6">
+        <Image
+          source={errorImage}
+          style={{ width: 96, height: 96 }}
+          contentFit="contain"
+        />
+        <Text
+          className="text-base text-white"
+          style={{ fontFamily: "SofiaProBold" }}
+        >
+          {offline ? "Photo unavailable offline" : "Photo didn’t load"}
+        </Text>
+        {offline ? null : (
+          <SettingsButton
+            label="Try again"
+            onPress={() => setFailure(undefined)}
+          />
+        )}
+      </View>
+    );
+  }
+  return (
+    <Image
+      key={url}
+      accessibilityLabel={item.altText ?? `Media item ${index + 1}`}
+      cachePolicy={imageCachePolicy(url, isGifMedia(item))}
+      contentFit="contain"
+      source={{ uri: url }}
+      style={styles.media}
+      onError={() => setFailure({ url, restores })}
+    />
   );
 }
 

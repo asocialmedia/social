@@ -5,6 +5,8 @@ import { QueryClient } from "@tanstack/react-query";
 import {
   applyExternalStateToCaches,
   cachedExternalAuthor,
+  cachedExternalPost,
+  isExternalViewerQuery,
   patchExternalState,
   optimisticExternalState,
 } from "./external-cache";
@@ -129,4 +131,42 @@ test("profile navigation can reuse the author already loaded in a feed or hover 
       "did:plc:other"
     )
   ).toBeUndefined();
+});
+
+test("unified bookmarks supply the external post only to their viewer", () => {
+  const source = {
+    author: {
+      displayName: "Alice",
+      handle: "alice.bsky.social",
+      id: "did:plc:alice",
+      labels: [],
+      source: "bluesky",
+      upstreamCounts: {},
+      url: "https://bsky.app/profile/did:plc:alice",
+    },
+    createdAt: "2026-10-16T10:00:00.000Z",
+    id: "at://did:plc:alice/app.bsky.feed.post/example",
+    indexedAt: "2026-10-16T10:00:01.000Z",
+    labels: [],
+    languages: [],
+    media: [],
+    revision: "revision",
+    segments: [{ text: "Hello" }],
+    source: "bluesky",
+    text: "Hello",
+    upstreamCounts: { likes: 2, quotes: 0, replies: 1, reposts: 0 },
+    url: "https://bsky.app/profile/did:plc:alice/post/example",
+  };
+  const data = { pages: [{ posts: [{ external: source }] }] };
+  expect(
+    isExternalViewerQuery(["post-feed", "bookmarks", "alice"], "alice")
+  ).toBe(true);
+  expect(
+    isExternalViewerQuery(["post-feed", "bookmarks", "alice"], "bob")
+  ).toBe(false);
+  expect(cachedExternalPost(data, source.id)?.id).toBe(source.id);
+  expect(
+    cachedExternalPost(patchExternalState(data, source.id, next), source.id)
+      ?.asm
+  ).toEqual(next);
 });

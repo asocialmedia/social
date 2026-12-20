@@ -1,14 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance, TextInputInstance } from "react-native";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -27,7 +20,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useConnectivity } from "@/lib/network/connectivity";
 import { useAppTheme } from "@/theme";
 
-import { cachedExternalPost } from "../lib/external-cache";
+import { cachedExternalPost, forgetExternalPost } from "../lib/external-cache";
 import { readExternalDetail } from "../lib/external-interactions";
 import { externalPostView } from "../lib/external-post-view";
 import type { FeedPost } from "../lib/feed-types";
@@ -76,11 +69,15 @@ function ExternalPostContent({ uri }: { uri: string }) {
   );
   const header = externalPostHeader(data?.post?.author ?? null, profile.data);
 
+  const viewer = user?.id ?? "guest";
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
         const next = await readExternalDetail(uri, signal);
         if (!signal?.aborted) {
+          if (!next.post) {
+            forgetExternalPost(uri, viewer);
+          }
           setData(next);
 
           setError(false);
@@ -91,7 +88,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
         }
       }
     },
-    [uri]
+    [uri, viewer]
   );
 
   useEffect(() => {
@@ -173,20 +170,15 @@ function ExternalPostContent({ uri }: { uri: string }) {
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
       >
-        {error &&
-        !offline &&
-        (!showDiscussion || discussion.status !== "error") ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
+        {error && !data && !offline ? (
+          <PostReadNotice
+            original
+            title="Post didn’t load"
+            description="We couldn’t reach Bluesky. Try again in a moment."
+            onRetry={() => {
               void load();
             }}
-            className="p-4"
-          >
-            <Text style={{ color: theme.dividerText }}>
-              Couldn't load the original post. Try again.
-            </Text>
-          </Pressable>
+          />
         ) : null}
         {data?.post ? (
           <BlueskyPostCard
@@ -198,11 +190,13 @@ function ExternalPostContent({ uri }: { uri: string }) {
           />
         ) : null}
         {data && !data.post ? (
-          <Text className="p-4" style={{ color: theme.dividerText }}>
-            Source post unavailable. asocialmedia discussion is preserved.
-          </Text>
+          <PostReadNotice
+            original
+            title="Original post unavailable"
+            description="You can still read the discussion on ASM."
+          />
         ) : null}
-        {offline ? (
+        {offline && (!data || data.post) ? (
           <PostReadNotice
             title={data?.post ? "Saved post" : "Post unavailable offline"}
             description={

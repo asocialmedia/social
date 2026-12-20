@@ -43,7 +43,10 @@ export function useExternalPost(
         params.set("kind", "post");
       }
       const data = z
-        .object({ comments: z.unknown(), post: externalPostSchema.nullable() })
+        .object({
+          comments: z.unknown().optional(),
+          post: externalPostSchema.nullable(),
+        })
         .parse(
           await readProtocolResource(
             `/api/protocols/bluesky/interactions?${params}`,
