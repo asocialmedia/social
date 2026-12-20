@@ -13,7 +13,10 @@ import {
 import type { NetworkTopicScope } from "@asm/protocols/discovery";
 
 import { externalNetworkInterestScore } from "@/lib/posts/network-content-policy";
-import { uniqueFeedContent } from "@/lib/posts/unique-feed-content";
+import {
+  uniqueFeedContent,
+  externalCopyContext,
+} from "@/lib/posts/unique-feed-content";
 
 export function normalizeDiscoveryTopics(topics: readonly string[]): string[] {
   return [
@@ -236,7 +239,7 @@ export function rankExternalForViewer(
       }))
       .toSorted((first, second) => second.score - first.score),
     (item) => item.post.text,
-    (item) => item.post.quote?.id ?? item.post.replyTo ?? ""
+    (item) => externalCopyContext(item.post)
   );
   const result: ExternalPost[] = [];
   const authors = new Map<string, number>();

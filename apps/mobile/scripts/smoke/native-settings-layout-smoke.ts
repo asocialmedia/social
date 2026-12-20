@@ -119,7 +119,7 @@ for (const label of [
   "System",
   "Light",
   "Dark",
-  "Legal",
+  "About and legal",
 ]) {
   if (!checkedLabels.has(label)) {
     throw new Error(`Expected Settings content was not checked: ${label}`);
