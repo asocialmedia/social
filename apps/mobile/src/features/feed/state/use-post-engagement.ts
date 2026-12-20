@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { authClient } from "@/features/auth/lib/auth-client";
+import { bookmarkChanged } from "@/features/bookmarks/lib/bookmark-changes";
 import { haptic } from "@/lib/interaction/haptics";
 // React binding for the engagement store. One hook backs every surface that
 // shows a post's own vote and bookmark, so a feed card, the detail screen, the
@@ -240,6 +241,9 @@ export function usePostEngagement({
         return;
       }
       await submitBookmark(postId, next, await requestContext());
+      if (viewerId && generations.isCurrent("bookmark", generation)) {
+        bookmarkChanged(viewerId, postId, next);
+      }
     } catch (error) {
       if (!generations.isCurrent("bookmark", generation)) {
         return;

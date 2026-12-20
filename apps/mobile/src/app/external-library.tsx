@@ -1,5 +1,6 @@
-import { ExternalLibraryScreen } from "@/features/feed/components/external-library-screen";
+import { Redirect } from "expo-router";
 
+// Old deep links open the shared library. Amplifications live on profiles.
 export default function ExternalLibraryRoute() {
-  return <ExternalLibraryScreen />;
+  return <Redirect href="/bookmarks" />;
 }

@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Clapperboard, Heart } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, StyleSheet, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -11,6 +11,7 @@ import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { useComposerStore } from "@/features/composer/state/composer-store";
+import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import {
   FeedSkeleton,
   FeedSkeletonCard,
@@ -29,6 +30,7 @@ import { setHnBookmark } from "@/features/hackernews/lib/hackernews-api";
 import type { HnStory } from "@/features/hackernews/lib/hackernews-api";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { MobileHeader } from "@/features/home/components/mobile-header";
+import { chip3d } from "@/features/network/components/network-panels/panel-ui";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { ResourceCache } from "@/lib/cache/resource-cache";
 import { useCachedResource } from "@/lib/cache/use-cached-resource";
@@ -40,6 +42,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { registerViewerCache } from "@/lib/offline/logout";
 import { useAppTheme } from "@/theme";
 
+import { onBookmarkChange } from "../lib/bookmark-changes";
 import {
   BOOKMARK_TAB_COPY,
   bookmarkTabCount,
@@ -104,7 +107,8 @@ const reshareHn = (story: HnStory) =>
 
 export function BookmarksScreen() {
   const router = useRouter();
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const chip = chip3d(isDark);
   const { user, isPending } = useSessionContext();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<BookmarkTab>("posts");
@@ -130,6 +134,20 @@ export function BookmarksScreen() {
   // Live tab badges (web useBookmarkCount): re-read on entry, on every tab
   // switch, and whenever a row leaves a list, so an unbookmark is reflected.
   const [countsRevision, setCountsRevision] = useState(0);
+  const { reload } = resource;
+  useEffect(
+    () =>
+      onBookmarkChange(({ viewer }) => {
+        if (userId !== viewer) {
+          return;
+        }
+        setCountsRevision((value) => value + 1);
+        if (tab === "posts" || tab === "gusts") {
+          void reload();
+        }
+      }),
+    [userId, reload, tab]
+  );
   useEffect(() => {
     if (!userId) {
       return;
@@ -325,6 +343,8 @@ export function BookmarksScreen() {
           onVisit={() => setNow(Date.now())}
         />
       );
+    } else if (item.external) {
+      content = <BlueskyPostCard post={item.external} onShare={setSharePost} />;
     } else if (item.isGust) {
       content = <GustRowCard post={item} />;
     } else {
@@ -356,15 +376,6 @@ export function BookmarksScreen() {
         hideOnScroll={false}
         user={user ? { ...user, username: user.username ?? user.name } : null}
       />
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => router.push("/external-library")}
-        className="px-4 py-3"
-      >
-        <Text style={{ color: theme.inputText }}>
-          Bluesky · saved &amp; amplified
-        </Text>
-      </Pressable>
       <FeedTabs
         active={tab}
         tabs={TABS}
@@ -389,15 +400,16 @@ export function BookmarksScreen() {
                   style={[
                     styles.badge,
                     {
-                      backgroundColor: theme.dividerLine,
-                      borderColor: theme.cardBorder,
+                      backgroundColor: chip.background,
+                      borderColor: chip.border,
+                      boxShadow: chip.shadows,
                     },
                   ]}
                 >
                   <Text
                     style={[styles.badgeText, { color: theme.dividerText }]}
                   >
-                    {count}
+                    {count > 99 ? "99+" : count}
                   </Text>
                 </View>
               ) : null}
@@ -488,6 +500,22 @@ const styles = StyleSheet.create({
   tabText: { fontFamily: "SofiaProMed", fontSize: 14 },
 });
 
+onBookmarkChange(({ viewer, postId, saved }) => {
+  for (const type of ["posts", "gusts"]) {
+    const key = `${getApiBaseUrl()}:${viewer}:${type}`;
+    const page = cache.read(key).data;
+    if (!page) {
+      continue;
+    }
+    if (!saved) {
+      cache.setData(key, {
+        ...page,
+        items: page.items.filter((item) => item.id !== postId),
+      });
+    }
+    cache.markStale(key);
+  }
+});
 registerViewerCache(() => {
   cache.clear();
 });

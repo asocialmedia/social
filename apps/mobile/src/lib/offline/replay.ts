@@ -1,4 +1,5 @@
 import { authClient } from "@/features/auth/lib/auth-client";
+import { bookmarkChanged } from "@/features/bookmarks/lib/bookmark-changes";
 import { submitBookmark, submitVote } from "@/features/feed/lib/feed-api";
 
 import { getApiBaseUrl } from "../network/api-env";
@@ -18,6 +19,9 @@ async function deliver(user: string, item: Pending, active: () => boolean) {
   const options = { apiBase: getApiBaseUrl(), cookie };
   if (item.kind === "bookmark") {
     await submitBookmark(item.postId, item.save, options);
+    if (active()) {
+      bookmarkChanged(user, item.postId, item.save);
+    }
   } else if (item.kind === "vote") {
     await submitVote(
       item.postId,
