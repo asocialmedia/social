@@ -126,7 +126,7 @@ test("community sharing shows the destination logo and post before sending", asy
           author={{
             name: "Nova",
             handle: "nova",
-            network: "ASM",
+            network: "Bluesky",
             avatarUrl: "/nova.png",
           }}
           preview={"Morning\n\nlight"}
@@ -157,8 +157,9 @@ test("community sharing shows the destination logo and post before sending", asy
     );
     expect(host.textContent).toContain("a/studio");
     expect(host.textContent).toContain("Morning light");
+    expect(host.querySelector("article svg")).not.toBeNull();
     expect(host.querySelector("article")?.textContent).toContain(
-      "Nova@novaASM"
+      "Nova@novaBluesky"
     );
     expect(host.querySelector("article [data-avatar]")?.dataset.avatar).toBe(
       "/nova.png"

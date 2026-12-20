@@ -252,6 +252,7 @@ export function MessageSharePicker({
         >
           {search.profiles.map((recipient) => (
             <ShareTile
+              person
               key={recipient.id}
               title={recipient.displayName || recipient.username}
               subtitle={`@${recipient.username}`}
@@ -276,7 +277,7 @@ export function MessageSharePicker({
     return (
       <>
         <Text style={[styles.section, { color: theme.dividerText }]}>
-          Suggested
+          Recent chats
         </Text>
         <View
           style={{
@@ -288,6 +289,7 @@ export function MessageSharePicker({
         >
           {recents.map((recipient) => (
             <ShareTile
+              person
               key={recipient.id}
               title={recipient.displayName || recipient.username}
               subtitle={`@${recipient.username}`}
@@ -306,6 +308,7 @@ export function MessageSharePicker({
       <View style={[styles.input, inputStyle]}>
         <Search color={field.placeholder} size={16} />
         <TextInput
+          underlineColorAndroid="transparent"
           accessibilityLabel="Search people you follow"
           autoCapitalize="none"
           autoCorrect={false}
@@ -322,6 +325,7 @@ export function MessageSharePicker({
       <View style={[styles.input, inputStyle]}>
         <MessageSquareQuote color={field.placeholder} size={16} />
         <TextInput
+          underlineColorAndroid="transparent"
           accessibilityLabel="Add a caption, optional"
           maxLength={500}
           onChangeText={setCaption}
@@ -427,8 +431,7 @@ const styles = StyleSheet.create({
   },
   input: {
     alignItems: "center",
-    borderRadius: 12,
-    borderWidth: 1,
+    borderRadius: 14,
     flexDirection: "row",
     gap: 8,
     minHeight: 40,
@@ -483,10 +486,7 @@ const styles = StyleSheet.create({
   },
   section: {
     fontFamily: "SofiaProMed",
-    fontSize: 12,
-    letterSpacing: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    textTransform: "uppercase",
+    fontSize: 14,
+    paddingTop: 4,
   },
 });

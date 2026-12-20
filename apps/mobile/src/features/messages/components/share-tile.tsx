@@ -1,4 +1,4 @@
-import { Hash } from "lucide-react-native";
+import { Hash, MessageCircle } from "lucide-react-native";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
@@ -11,6 +11,7 @@ export function ShareTile({
   avatarUrl,
   onSelect,
   disabled,
+  person = false,
   channel = false,
 }: {
   title: string;
@@ -18,11 +19,68 @@ export function ShareTile({
   avatarUrl: string | null;
   onSelect: () => void;
   disabled: boolean;
+  person?: boolean;
   channel?: boolean;
 }) {
   const { theme, isDark } = useAppTheme();
   const panel = panel3d(isDark);
   const { width, fontScale } = useWindowDimensions();
+  const tileWidth = width / fontScale < 350 ? "48%" : "31%";
+  if (person) {
+    return (
+      <Pressable
+        accessibilityLabel={`${title} ${subtitle}`}
+        accessibilityHint="Choose this recipient and review before sending"
+        accessibilityRole="button"
+        disabled={disabled}
+        onPress={onSelect}
+        style={({ pressed }) => ({
+          width: tileWidth,
+          alignItems: "center",
+          paddingVertical: 6,
+          gap: 2,
+          transform: [{ scale: pressed ? 0.95 : 1 }],
+        })}
+      >
+        <View style={{ marginBottom: 6 }}>
+          <UserAvatar size={62} url={avatarUrl} seed={subtitle} />
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              right: -4,
+              bottom: -4,
+              backgroundColor: panel.background,
+              borderRadius: 12,
+              boxShadow: panel.shadows,
+              width: 24,
+              height: 24,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <MessageCircle size={15} fill="#f57416" color="#f57416" />
+          </View>
+        </View>
+        <Text
+          numberOfLines={1}
+          style={{
+            color: theme.inputText,
+            fontFamily: "SofiaProMed",
+            fontSize: 14,
+          }}
+        >
+          {title}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={{ color: theme.dividerText, fontSize: 12 }}
+        >
+          {subtitle}
+        </Text>
+      </Pressable>
+    );
+  }
   return (
     <Pressable
       accessibilityLabel={`${title} ${subtitle}`}
@@ -30,7 +88,7 @@ export function ShareTile({
       disabled={disabled}
       onPress={onSelect}
       style={({ pressed }) => ({
-        width: width / fontScale < 350 ? "48%" : "31%",
+        width: tileWidth,
         borderRadius: 18,
         backgroundColor: panel.background,
         borderColor: panel.border,

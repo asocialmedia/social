@@ -150,9 +150,9 @@ function ShareDialog({
   const gray = btnGray(isDark).resting;
   const { user } = useSessionContext();
   const router = useRouter();
-  // Web's defaultTab is "social": the platform grid opens first.
+  const postTab = user ? "messages" : "social";
   const [tab, setTab] = useState<"social" | "link" | "qr" | "messages">(
-    profile ? "link" : "social"
+    profile ? "link" : postTab
   );
   const [stats, setStats] = useState<ShareStats[]>([]);
   const [copied, setCopied] = useState(false);

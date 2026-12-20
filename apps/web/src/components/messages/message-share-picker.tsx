@@ -180,6 +180,7 @@ export function MessageSharePicker({
       <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
         {results.map((recipient) => (
           <ShareTile
+            person
             key={recipient.id}
             title={recipient.displayName || recipient.username}
             subtitle={`@${recipient.username}`}
@@ -206,13 +207,14 @@ export function MessageSharePicker({
     }
     return (
       <>
-        <p className="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold tracking-wide uppercase">
+        <p className="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-sm font-medium">
           <History className="h-3 w-3" />
-          Suggested
+          Recent chats
         </p>
         <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
           {recentRecipients.map((recipient) => (
             <ShareTile
+              person
               key={recipient.id}
               title={recipient.displayName || recipient.username}
               subtitle={`@${recipient.username}`}
@@ -266,7 +268,7 @@ export function MessageSharePicker({
       <div className="premium-input flex h-11 items-center gap-2 px-3">
         <Search className="text-muted-foreground h-4 w-4 shrink-0" />
         <input
-          className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
+          className="placeholder:text-muted-foreground min-w-0 flex-1 border-0 bg-transparent text-sm shadow-none outline-none"
           onChange={(event) => {
             setSelected(null);
             setQuery(event.target.value);
@@ -280,7 +282,7 @@ export function MessageSharePicker({
       <div className="premium-input flex h-11 items-center gap-2 px-3">
         <MessageSquareQuote className="text-muted-foreground h-4 w-4 shrink-0" />
         <input
-          className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
+          className="placeholder:text-muted-foreground min-w-0 flex-1 border-0 bg-transparent text-sm shadow-none outline-none"
           maxLength={500}
           onChange={(event) => setCaption(event.target.value)}
           placeholder="Add a caption (optional)…"

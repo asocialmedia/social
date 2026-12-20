@@ -438,11 +438,15 @@ const ShareButton = ({
     }
   };
 
-  const handleOpen = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    setIsOpen(true);
-    setPopupOpen(true);
-  }, []);
+  const handleOpen = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      setActiveTab(isLoggedIn && messagesAvailable ? "messages" : defaultTab);
+      setIsOpen(true);
+      setPopupOpen(true);
+    },
+    [isLoggedIn, messagesAvailable, defaultTab]
+  );
 
   const handleOpenChange = useCallback((open: boolean) => {
     setIsOpen(open);

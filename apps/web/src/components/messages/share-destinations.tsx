@@ -16,6 +16,7 @@ import Image from "next/image";
 import { useEffect, useReducer, useState } from "react";
 
 import UserAvatar from "@/components/layouts/user/user-avatar";
+import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { communityChatUiEnabled } from "@/lib/communities/chat-features";
 import { toast } from "@/lib/gooey-toast";
 
@@ -71,9 +72,16 @@ export function ShareDestinations({
               </p>
             ) : null}
           </div>
-          <span className="chip-3d px-2 py-1 text-xs font-semibold">
-            {author.network}
-          </span>
+          {author.network === "Bluesky" ? (
+            <span className="inline-flex">
+              <BlueskyIcon tooltip={false} className="size-5" />
+              <span className="sr-only">Bluesky</span>
+            </span>
+          ) : (
+            <span className="chip-3d px-2 py-1 text-xs font-semibold">
+              {author.network}
+            </span>
+          )}
         </div>
       ) : null}
       <div className="flex min-w-0 items-center gap-3">

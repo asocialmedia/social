@@ -23,6 +23,7 @@ import {
   sendCommunityChatMessage,
 } from "@/features/communities/lib/community-chat-api";
 import { communityChatUiEnabled } from "@/features/communities/lib/community-chat-features";
+import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import {
   SettingsButton,
@@ -80,19 +81,23 @@ export function ShareDestinations({
               </Text>
             ) : null}
           </View>
-          <Gradient3D
-            radius={10}
-            colors={tile.colors}
-            shadows={tile.shadows}
-            style={{ paddingHorizontal: 9, paddingVertical: 4 }}
-          >
-            <Text
-              className="text-xs font-semibold"
-              style={{ color: theme.inputText }}
+          {author.network === "Bluesky" ? (
+            <BlueskyIcon size={21} />
+          ) : (
+            <Gradient3D
+              radius={10}
+              colors={tile.colors}
+              shadows={tile.shadows}
+              style={{ paddingHorizontal: 9, paddingVertical: 4 }}
             >
-              {author.network}
-            </Text>
-          </Gradient3D>
+              <Text
+                className="text-xs font-semibold"
+                style={{ color: theme.inputText }}
+              >
+                {author.network}
+              </Text>
+            </Gradient3D>
+          )}
         </View>
       ) : null}
       <View className="flex-row items-center gap-3">
