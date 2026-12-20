@@ -1,7 +1,7 @@
 import type { NetworkSettings } from "@asm/protocols/discovery";
 import { z } from "zod";
 
-import { networkSettingsSchema } from "./network-api";
+import { NetworkRequestError, networkSettingsSchema } from "./network-api";
 
 const key = "asm.feed.policy.v1";
 const maxAge = 24 * 60 * 60 * 1000;
@@ -31,6 +31,25 @@ export function restoreOfflinePolicy(
     }
   } catch {
     // Malformed policies cannot enable cached feed rows.
+  }
+}
+
+// Expo wraps fetch failures in FetchError, whereas React Native can throw
+// TypeError. Connectivity and the request stage determine eligibility.
+export async function offlineRequestPolicy(
+  viewer: string,
+  error: unknown,
+  getState: () => Promise<{
+    isConnected?: boolean;
+    isInternetReachable?: boolean;
+  }>
+) {
+  if (error instanceof NetworkRequestError) {
+    return;
+  }
+  const state = await getState().catch(() => null);
+  if (state?.isConnected === false || state?.isInternetReachable === false) {
+    return readOfflinePolicy(viewer);
   }
 }
 

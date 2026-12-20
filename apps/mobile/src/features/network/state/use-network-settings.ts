@@ -28,7 +28,7 @@ import {
   flushNetworkObservations,
 } from "../lib/network-learning";
 import {
-  readOfflinePolicy,
+  offlineRequestPolicy,
   saveOfflinePolicy,
 } from "../lib/offline-preferences";
 import { recoverPreferences } from "../lib/preference-recovery";
@@ -101,34 +101,34 @@ export function refreshNetworkSettings(
   const request = (async () => {
     try {
       const cookie = await authClient.getCookie();
-      const settings = networkSettingsSchema.parse(
-        await networkRequest("/api/network/preferences", {}, cookie)
-      );
+      let response: unknown;
+      try {
+        response = await networkRequest("/api/network/preferences", {}, cookie);
+      } catch (error) {
+        const policy = previous?.settings
+          ? undefined
+          : await offlineRequestPolicy(
+              viewer,
+              error,
+              Network.getNetworkStateAsync
+            );
+        if (!policy || useNetworkStore.getState().entries[viewer]?.settings) {
+          throw error;
+        }
+        store.patch(viewer, {
+          error: undefined,
+          settings: { ...GUEST_NETWORK_SETTINGS, ...policy },
+          updatedAt: 0,
+        });
+        return;
+      }
+      const settings = networkSettingsSchema.parse(response);
       store.patch(viewer, {
         error: undefined,
         settings,
         updatedAt: Date.now(),
       });
     } catch (error) {
-      // Only a transport failure with confirmed loss of connectivity may
-      // restore policy. Never substitute local data for a server rejection.
-      if (!previous?.settings && error instanceof TypeError) {
-        const state = await Network.getNetworkStateAsync().catch(() => null);
-        if (
-          state?.isConnected === false ||
-          state?.isInternetReachable === false
-        ) {
-          const policy = await readOfflinePolicy(viewer);
-          if (policy && !useNetworkStore.getState().entries[viewer]?.settings) {
-            store.patch(viewer, {
-              error: undefined,
-              settings: { ...GUEST_NETWORK_SETTINGS, ...policy },
-              updatedAt: 0,
-            });
-            return;
-          }
-        }
-      }
       store.patch(viewer, {
         error:
           error instanceof Error
