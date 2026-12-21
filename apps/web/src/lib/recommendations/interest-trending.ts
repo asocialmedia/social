@@ -2,10 +2,13 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import { externalPostTopics } from "@asm/protocols/contracts";
 import {
   isExternalTrendingPost,
+  blueskyMediaIsExplicit,
+  matchesAvoidedTopic,
   networkInterestScore,
 } from "@asm/protocols/discovery";
 
 import type { TrendingBlueskyTopic } from "@/components/home/sidebars/right/trending-actions";
+import { safeTrendLabel } from "@/components/home/sidebars/right/trending-utils";
 import { externalNetworkPostAllowed } from "@/lib/posts/network-content-policy";
 
 import type { NetworkFeedContext } from "./network-context";
@@ -34,7 +37,8 @@ export function interestTrendingTopics(
       visited.has(post.id) ||
       !Number.isFinite(age) ||
       age < -60_000 ||
-      age > 7 * 86_400_000 ||
+      age > 48 * 3_600_000 ||
+      blueskyMediaIsExplicit(post) ||
       !isExternalTrendingPost(post) ||
       !externalNetworkPostAllowed(post, context.preferences, context.topicScope)
     ) {
@@ -42,6 +46,9 @@ export function interestTrendingTopics(
     }
     visited.add(post.id);
     const tags = externalPostTopics(post);
+    if (tags.some((tag) => !safeTrendLabel(tag))) {
+      continue;
+    }
     const matched = context.selected.interests.filter(
       (interest) =>
         networkInterestScore(post.text, tags, [interest], context.topicScope) >
@@ -51,7 +58,18 @@ export function interestTrendingTopics(
       continue;
     }
     for (const topic of new Set([...matched, ...tags])) {
-      const normalized = topic.toLowerCase();
+      const normalized = topic.trim().toLowerCase().replace(/^#+/u, "");
+      if (
+        !normalized ||
+        !safeTrendLabel(normalized) ||
+        matchesAvoidedTopic(
+          normalized,
+          [normalized],
+          context.preferences.avoidedTopics
+        )
+      ) {
+        continue;
+      }
       const entry = topics.get(normalized) ?? {
         authors: new Set<string>(),
         interests: new Set<string>(),
@@ -69,9 +87,26 @@ export function interestTrendingTopics(
       topics.set(normalized, entry);
     }
   }
+  const evidence = new Set<string>();
   return [...topics]
     .filter(([, entry]) => entry.root || entry.authors.size >= 2)
-    .toSorted(([, a], [, b]) => b.posts.size - a.posts.size)
+    .toSorted(
+      ([, a], [, b]) =>
+        Number(b.root) - Number(a.root) ||
+        b.authors.size - a.authors.size ||
+        b.posts.size - a.posts.size
+    )
+    .filter(([, entry]) => {
+      if (entry.root) {
+        return true;
+      }
+      const key = JSON.stringify([...entry.posts].toSorted());
+      if (evidence.has(key)) {
+        return false;
+      }
+      evidence.add(key);
+      return true;
+    })
     .slice(0, 20)
     .map(([topic, entry]) => ({
       description: `${entry.posts.size} popular ${entry.posts.size === 1 ? "post" : "posts"} in recent recommendations`,

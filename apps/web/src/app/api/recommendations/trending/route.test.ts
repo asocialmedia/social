@@ -77,7 +77,7 @@ test("stale, low-engagement, restricted and default-safe adult posts cannot crea
     interestTrendingTopics([adult, hidden], explicit).map(
       (topic) => topic.topic
     )
-  ).toEqual(["anime"]);
+  ).toEqual([]);
 });
 
 test("a later contextual interest match promotes a topic regardless of post order", () => {
@@ -107,4 +107,21 @@ test("a later contextual interest match promotes a topic regardless of post orde
   expect(topics.map((topic) => topic.topic).toSorted()).toEqual(
     reversed.map((topic) => topic.topic).toSorted()
   );
+});
+
+test("a cluster of co-tags cannot take over the sidebar, even with mature posts enabled", () => {
+  const settings = {
+    ...context(),
+    preferences: { ...preferences, showExplicitContent: true },
+  };
+  const tags = ["anime", "nsfw", "porn", "pussy", "goon", "slut", "nudes"];
+  const unsafe = [post("a", "Anime", tags), post("b", "Anime", tags)];
+  const clean = ["c", "d"].map((id) =>
+    post(id, "Anime festival", ["anime", "festival", "cosplay", "convention"])
+  );
+  expect(
+    interestTrendingTopics([...unsafe, ...clean], settings).map(
+      (row) => row.topic
+    )
+  ).toEqual(["anime", "festival"]);
 });

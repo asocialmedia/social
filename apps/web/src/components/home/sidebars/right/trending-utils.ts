@@ -1,4 +1,5 @@
 import {
+  isExplicitTagOrTopic,
   matchesAvoidedTopic,
   networkInterestScore,
 } from "@asm/protocols/discovery";
@@ -21,6 +22,30 @@ export type {
   TrendingMention,
 } from "./trending-actions";
 
+export function safeTrendLabel(value: string) {
+  const tokens = value
+    .normalize("NFKC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u);
+  return !tokens.some(
+    (token) =>
+      isExplicitTagOrTopic(token) ||
+      /^(?:pussy|goon(?:ing|er|ers)?|sluts?|nudes?|onlyfans|fetish|sex(?:ual)?|xxx|hentai|lewd|fansly|r18)$/u.test(
+        token
+      )
+  );
+}
+
+function safeTrend(item: TrendingItem) {
+  if (item.type === "mention") {
+    return true;
+  }
+  if (item.type === "hashtag") {
+    return safeTrendLabel(item.hashtag);
+  }
+  return safeTrendLabel(item.topic) && safeTrendLabel(item.displayName);
+}
+
 export function filterTrendingForInterests(
   items: TrendingItem[],
   interests: readonly string[],
@@ -28,6 +53,9 @@ export function filterTrendingForInterests(
   scope?: NetworkTopicScope
 ): TrendingItem[] {
   return items.filter((item) => {
+    if (!safeTrend(item)) {
+      return false;
+    }
     let text: string;
     if (item.type === "hashtag") {
       text = item.hashtag;
@@ -136,13 +164,16 @@ export function mergeTrendingFeed(
   fresh: TrendingFeed
 ): TrendingFeed {
   if (!previous || !fresh.unavailable.length) {
-    return fresh;
+    return { ...fresh, items: fresh.items.filter(safeTrend) };
   }
   const retained = previous.items.filter((item) =>
     fresh.unavailable.includes(sourceOf(item))
   );
   const seen = new Set<string>();
   const items = [...fresh.items, ...retained].filter((item) => {
+    if (!safeTrend(item)) {
+      return false;
+    }
     let id: string;
     if (item.type === "hashtag") {
       id = item.hashtag;
