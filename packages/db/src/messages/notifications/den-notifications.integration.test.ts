@@ -482,6 +482,8 @@ describe("the notification a den message produces", () => {
     // The whole column list, so a new column carrying message content would
     // fail here rather than pass unnoticed.
     expect(Object.keys(row).toSorted()).toEqual([
+      "channelId",
+      "chatMessageId",
       "commentId",
       "communityId",
       "conversationId",
@@ -493,10 +495,16 @@ describe("the notification a den message produces", () => {
       "postId",
       "read",
       "recipientId",
+      "safetyCaseId",
+      "threadId",
       "type",
     ]);
     expect(row.type).toBe("DEN_MESSAGE");
     expect(row.membershipRequestId).toBeNull();
+    expect(row.channelId).toBeNull();
+    expect(row.chatMessageId).toBeNull();
+    expect(row.safetyCaseId).toBeNull();
+    expect(row.threadId).toBeNull();
 
     // No plaintext, because the server never had any to put here.
     expect(serialized).not.toContain(CIPHERTEXT);
@@ -506,8 +514,7 @@ describe("the notification a den message produces", () => {
     expect(serialized.toLowerCase()).not.toContain("ciphertext");
     expect(serialized.toLowerCase()).not.toContain("encrypted");
     expect(serialized.toLowerCase()).not.toContain("privatekey");
-    // No message to follow: there is no message id on the row at all, so
-    // nothing here can be joined back to a message.
+    // The community chat destination must stay empty for encrypted Den messages.
     expect(Object.keys(row)).not.toContain("messageId");
 
     // No roster. The row names exactly two people: the member it is for, and
