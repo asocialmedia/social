@@ -88,3 +88,27 @@ test("failed Trending sources preserve only their loaded sections; successful em
       .items
   ).toEqual([]);
 });
+
+test("global and retained topics exclude adult labels without hiding unrelated trends", () => {
+  const items: TrendingItem[] = [
+    "anime",
+    "ＮＳＦＷ",
+    "porn",
+    "pussy",
+    "goon",
+    "slut",
+    "nudes",
+  ].map((topic) => ({
+    type: "bluesky_topic",
+    topic,
+    source: "bluesky",
+    displayName: topic,
+  }));
+  expect(filterTrendingForInterests(items, [], [])).toEqual(items.slice(0, 1));
+  expect(
+    mergeTrendingFeed(
+      { items, topAura: [], unavailable: [] },
+      { items: [], topAura: [], unavailable: ["bluesky"] }
+    ).items
+  ).toEqual(items.slice(0, 1));
+});

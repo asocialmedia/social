@@ -172,6 +172,7 @@ function MenuItem<Action>({
   isDark: boolean;
   onSelect: () => void;
 }) {
+  const [hovered, setHovered] = useState(false);
   if (entry.followPost) {
     return (
       <PostAuthorFollow post={entry.followPost} menu onSelected={onSelect} />
@@ -187,16 +188,20 @@ function MenuItem<Action>({
     <Pressable
       accessibilityLabel={entry.label}
       accessibilityRole="menuitem"
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       onPress={onSelect}
     >
-      {({ pressed }) => (
-        <View style={[styles.item, pressed && { opacity: 0.72 }]}>
-          <Icon color={restingText} size={16} />
-          <Text style={[styles.itemLabel, { color: restingText }]}>
-            {entry.label}
-          </Text>
-        </View>
-      )}
+      {({ pressed }) => {
+        const highlighted = pressed || hovered;
+        const color = highlighted ? "#ffffff" : restingText;
+        return (
+          <View style={[styles.item, highlighted && styles.highlighted]}>
+            <Icon color={color} size={16} />
+            <Text style={[styles.itemLabel, { color }]}>{entry.label}</Text>
+          </View>
+        );
+      }}
     </Pressable>
   );
 }
@@ -402,9 +407,10 @@ export function MoreMenu<Action extends { type: string } = MoreAction>({
 }
 
 const styles = StyleSheet.create({
+  highlighted: { backgroundColor: "#525252" },
   item: {
     alignItems: "center",
-    borderRadius: 6,
+    borderRadius: 11,
     flexDirection: "row",
     gap: 12,
     height: ITEM_HEIGHT,

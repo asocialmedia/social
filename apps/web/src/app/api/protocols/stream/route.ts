@@ -13,6 +13,7 @@ import {
 } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import { ProtocolGatewayError, protocolRoute } from "@/lib/protocols/gateway";
 import { discoveryTopics } from "@/lib/protocols/recommendations";
 
@@ -55,7 +56,9 @@ export function GET(request: Request) {
         DISCOVERY_WATCH_CHANNEL,
         JSON.stringify({
           explicit: Boolean(
-            session?.user.id && network?.preferences.showExplicitContent
+            session?.user.id &&
+            network?.preferences.showExplicitContent &&
+            (await explicitContentEnabled(session.user.id))
           ),
           locale: locale.data,
           renew: true,
@@ -113,7 +116,7 @@ export function GET(request: Request) {
           }
         };
         const heartbeat = setInterval(() => {
-          send(": keep-alive\n\n");
+          send("event: heartbeat\ndata: {}\n\n");
           void watch().catch(close);
         }, 20_000);
         // Reconnect refreshes session interests and repairs missed pub/sub notifications.

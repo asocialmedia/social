@@ -1,12 +1,13 @@
+import { feedHeadFreshMs } from "@asm/protocols/discovery";
+
+import { pageLimit } from "@/lib/offline/preferences";
+
 // Per-tab feed page cache, mirroring web's React Query feed behavior
 // (feed-cache.ts) without the dependency: entries live 30 minutes
 // (FEED_CACHE_RETENTION_MS, survives a detail detour), never go stale on
 // their own (web staleTime: Infinity - only explicit invalidation refetches),
 // and refresh-on-mount picks up invalidations. Pure and unit-testable.
-import { feedHeadFreshMs } from "@asm/protocols/discovery";
-
-import { pageLimit } from "@/lib/offline/preferences";
-
+import { cacheablePost } from "../lib/cacheable-post";
 import type { FeedFilter, FeedPost } from "../lib/feed-types";
 import { filterFeedPosts, normalizePostsData } from "../lib/feed-types";
 
@@ -478,7 +479,9 @@ export function persistFeedEntry(
   // Legacy entries have no page boundaries. Keep their complete pages rather
   // than pairing a truncated head with a later cursor and skipping content.
   // Archive access is opt-in and its cursor belongs to a separate endpoint.
-  const primary = entry.pages.slice(0, entry.archiveStart);
+  const primary = entry.pages
+    .slice(0, entry.archiveStart)
+    .map((page) => page.filter(cacheablePost));
   const pages = entry.pageCursors ? primary.slice(0, limit) : primary;
   const pageCursors = entry.pageCursors?.slice(0, pages.length);
   const cursor = pageCursors
@@ -494,7 +497,7 @@ export function persistFeedEntry(
   const tail = truncated
     ? primary.slice(Math.max(pages.length, primary.length - 2)).flat()
     : entry.offlineTail;
-  const offlineTail = tail?.slice(-limit * 12);
+  const offlineTail = tail?.filter(cacheablePost).slice(-limit * 12);
   return {
     ...(anchorId ? { anchorId } : {}),
     ...(offlineTail?.length ? { offlineTail } : {}),
@@ -560,7 +563,7 @@ export function restoreFeedCache(
       now - entry.fetchedAt > HYDRATED_STALE_AFTER_MS;
     feedCache.set(key, {
       offlineTail: Array.isArray(entry.offlineTail)
-        ? entry.offlineTail
+        ? entry.offlineTail.filter(cacheablePost)
         : undefined,
       anchorId: typeof entry.anchorId === "string" ? entry.anchorId : undefined,
       cursor: typeof entry.cursor === "string" ? entry.cursor : null,
@@ -568,7 +571,7 @@ export function restoreFeedCache(
       fetchedAt: entry.fetchedAt,
       hasMore: entry.hasMore !== false,
       pageCursors: entry.pageCursors,
-      pages: entry.pages,
+      pages: entry.pages.map((page) => page.filter(cacheablePost)),
       stale: backgroundRefresh,
       status: "success",
     });

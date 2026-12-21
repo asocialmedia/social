@@ -4,7 +4,6 @@ import {
   BoundedReadQueue,
   SharedReadCache,
   createRedisReadStore,
-  defaultNetworkPreferences,
   networkPreferencesSchema,
   normalizeInterest,
   topicStrengths,
@@ -30,6 +29,8 @@ import {
   loadSharedTopicGraph,
   recordSharedTopicRelations,
 } from "../topics/shared-topic-graph";
+import { readAccountPolicy, readNetworkPreferences } from "./account-policy";
+import { adult, correctBirthday } from "./age";
 import { buildUserProfile } from "./profile";
 import type { ProfileSignal, UserProfile } from "./profile";
 
@@ -91,33 +92,39 @@ function signalPrefix(
   return `rec:network:v1:{${userId}:${profileId}}${resetAt ? `:reset:${resetAt}` : ""}`;
 }
 
-export async function readNetworkPreferences(
-  userId: string
-): Promise<{ preferences: NetworkPreferences; revision: number }> {
-  const row = await prisma.orm.public.Users.select(
-    "networkPreferences",
-    "networkPreferencesRevision"
-  )
-    .where({ id: userId })
-    .first();
-  if (!row) {
-    throw new Error("Account not found");
-  }
-  const parsed = networkPreferencesSchema.safeParse(row.networkPreferences);
-  return {
-    preferences: parsed.success ? parsed.data : defaultNetworkPreferences(),
-    revision: row.networkPreferencesRevision,
-  };
-}
-
 export async function saveNetworkPreferences(
   userId: string,
   preferences: NetworkPreferences,
   revision: number,
   resetProfileId?: string
 ) {
-  const previous = await readNetworkPreferences(userId);
+  const previous = await readAccountPolicy(userId);
+  if (previous.revision !== revision) {
+    throw new NetworkPreferenceConflictError(
+      "Settings changed. Refresh and try again."
+    );
+  }
   const value = networkPreferencesSchema.parse(preferences);
+  const age =
+    value.birthdayInput === undefined
+      ? previous.age
+      : correctBirthday(previous.age, value.birthdayInput);
+  if (age === null) {
+    throw new NetworkPreferenceConflictError(
+      "Check the date. Birthday corrections are limited and cannot bypass age restrictions."
+    );
+  }
+  if (
+    value.showExplicitContent &&
+    (!adult(previous.age) || !adult(age) || value.birthdayInput !== undefined)
+  ) {
+    throw new NetworkPreferenceConflictError(
+      "Explicit content is unavailable for this account."
+    );
+  }
+  delete value.birthdayInput;
+  delete value.adultEligible;
+  delete value.birthdayChangesLeft;
   value.profiles = value.profiles.map((profile) => {
     const previousProfile = previous.preferences.profiles.find(
       (entry) => entry.id === profile.id
@@ -135,7 +142,7 @@ export async function saveNetworkPreferences(
       : null;
   const { rows } = await rawQuery<{ revision: number }>(
     networkSql.save,
-    [JSON.stringify(value), userId, revision],
+    [JSON.stringify({ ...value, privateBirthday: age }), userId, revision],
     { revision: "pg/int4@1" }
   );
   if (!rows[0]) {
@@ -769,4 +776,10 @@ export async function getNetworkSettings(
     revision,
     topicScope,
   };
+}
+export { readNetworkPreferences } from "./account-policy";
+
+export async function readPrivateBirthday(userId: string) {
+  const { age } = await readAccountPolicy(userId);
+  return age?.date ?? null;
 }

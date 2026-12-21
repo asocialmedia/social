@@ -1,6 +1,8 @@
 import {
   createFeedReadScheduler,
+  createFeedWatchdog,
   feedChangeSchema,
+  shouldReadFeed,
 } from "@asm/protocols/discovery";
 import type { FeedChange } from "@asm/protocols/discovery";
 import * as Network from "expo-network";
@@ -40,12 +42,20 @@ export function subscribeFeedEvents(
     let controller: AbortController | undefined;
     let online = true;
     let closed = false;
+    const watchdog = createFeedWatchdog(() => {
+      controller?.abort();
+      controller = undefined;
+      sync();
+    });
     const sync = () => {
       if (closed || !online || AppState.currentState !== "active") {
+        watchdog.clear();
         controller?.abort();
         controller = undefined;
       } else if (!controller) {
-        controller = new AbortController();
+        const current = new AbortController();
+        controller = current;
+        watchdog.reset();
         void readSseStream({
           baseFetch: (url, init) =>
             expoFetch(url, {
@@ -55,9 +65,16 @@ export function subscribeFeedEvents(
                 init.headers.cookie
               ),
             }),
-          eventName: "feed",
+          eventName: ["feed", "heartbeat"],
           getCookie: () => authClient.getCookie(),
-          onEvent: (_event, raw) => {
+          onEvent: (event, raw) => {
+            if (current.signal.aborted) {
+              return;
+            }
+            watchdog.reset();
+            if (event === "heartbeat") {
+              return;
+            }
             const parsed = feedChangeSchema.safeParse(raw);
             if (parsed.success) {
               for (const notify of listeners) {
@@ -86,6 +103,7 @@ export function subscribeFeedEvents(
     connection = {
       close: () => {
         controller?.abort();
+        watchdog.clear();
         closed = true;
         reachability.remove();
         appState.remove();
@@ -118,12 +136,7 @@ export function subscribeFeedReads(
     }
   });
   const unsubscribe = subscribeFeedEvents(viewer, locale, (change) => {
-    if (
-      change.source === "connected" ||
-      ((change.source === source ||
-        (source === "bluesky" && change.source === "bluesky-following")) &&
-        (!mode || !change.mode || change.mode === mode))
-    ) {
+    if (shouldReadFeed(change, source, mode)) {
       scheduler.schedule();
     }
   });

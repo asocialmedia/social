@@ -84,3 +84,20 @@ test("Expo transport errors require a disconnected network and never override HT
     )
   ).toBeUndefined();
 });
+
+test("offline snapshots never restore permission for mature media", async () => {
+  await saveOfflinePolicy(
+    "viewer",
+    {
+      ...settings,
+      preferences: {
+        ...settings.preferences,
+        adultEligible: true,
+        showExplicitContent: true,
+      },
+    },
+    Date.now()
+  );
+  const restored = await readOfflinePolicy("viewer");
+  expect(restored?.preferences.showExplicitContent).toBe(false);
+});

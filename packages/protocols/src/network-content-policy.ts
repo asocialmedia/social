@@ -212,7 +212,7 @@ export function networkPostAllowed(
     (parent.moderated ||
       (!policy.showExplicitContent &&
         (postHasExplicitMedia({
-          content: parent.content,
+          ...parent,
           explicitContent: parent.explicitContent ?? false,
         }) ||
           parseStoredEmbeds(parent.embeds).some((embed) =>

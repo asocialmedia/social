@@ -67,7 +67,8 @@ export async function GET(request: Request) {
   );
   const focused = interests.length > 0;
   const locale = networkRegionalLocale(context, "en");
-  const explicit = Boolean(session && context.preferences.showExplicitContent);
+  // Sidebar labels are public discovery surfaces even for opted-in adults.
+  const explicit = false;
   const [[globalResult], [personalized]] = await Promise.all([
     global,
     Promise.allSettled([

@@ -10,6 +10,8 @@ import {
 import type { PostsPage } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
+import { postsForReader } from "@/lib/posts/reader-content-policy";
 
 export async function GET(
   req: Request,
@@ -89,7 +91,7 @@ export async function GET(
       nextCursor && lastVote
         ? fromPrismaDateTime(lastVote.createdAt).toISOString()
         : null,
-    posts: hydrated,
+    posts: postsForReader(hydrated, await explicitContentEnabled(user.id)),
   };
   return Response.json(data);
 }

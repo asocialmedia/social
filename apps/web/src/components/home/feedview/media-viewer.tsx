@@ -916,41 +916,39 @@ const MediaViewer = ({
             <X className="h-5 w-5" />
           </button>
 
-          {sessionUser &&
-          currentMedia &&
-          !post?.moderated &&
-          !(post?.explicitContent && !explicitRevealed) &&
-          currentMedia.type !== "AUDIO" ? (
-            <button
-              type="button"
-              aria-label="Download media"
-              title="Download media"
-              disabled={isDownloading}
-              onClick={handleDownload}
-              className={cn(
-                "absolute top-3 right-16 z-50 flex size-10 items-center justify-center rounded-full transition-opacity disabled:opacity-50 lg:right-3",
-                MOBILE_CHIP_3D,
-                !uiVisible && "pointer-events-none invisible opacity-0"
-              )}
-            >
-              <Download className="size-5" />
-            </button>
-          ) : null}
-          {/* Compact mobile top bar: close (above) + post options (right). */}
-          {post ? (
-            <div
-              className={cn(
-                "absolute top-3 right-3 z-50 transition-[opacity,visibility] duration-300 lg:hidden",
-                !uiVisible && "pointer-events-none invisible opacity-0"
-              )}
-            >
+          <div
+            className={cn(
+              "absolute top-3 right-3 z-50 flex items-center gap-3 transition-[opacity,visibility] duration-300",
+              !uiVisible && "pointer-events-none invisible opacity-0"
+            )}
+          >
+            {sessionUser &&
+            currentMedia &&
+            !post?.moderated &&
+            !(post?.explicitContent && !explicitRevealed) &&
+            currentMedia.type !== "AUDIO" ? (
+              <button
+                type="button"
+                aria-label="Download media"
+                title="Download media"
+                disabled={isDownloading}
+                onClick={handleDownload}
+                className={cn(
+                  "flex size-10 items-center justify-center rounded-full transition-opacity disabled:opacity-50",
+                  MOBILE_CHIP_3D
+                )}
+              >
+                <Download className="size-5" />
+              </button>
+            ) : null}
+            {post ? (
               <PostMoreButton
-                className="shrink-0"
+                className="shrink-0 lg:hidden"
                 post={post}
                 variant="media-page"
               />
-            </div>
-          ) : null}
+            ) : null}
+          </div>
 
           {media.length > 1 && (
             <>

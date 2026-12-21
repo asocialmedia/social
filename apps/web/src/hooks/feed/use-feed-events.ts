@@ -1,6 +1,6 @@
 "use client";
 
-import { feedChangeSchema } from "@asm/protocols/discovery";
+import { createFeedWatchdog, feedChangeSchema } from "@asm/protocols/discovery";
 import type { FeedChange } from "@asm/protocols/discovery";
 import { useEffect, useRef } from "react";
 
@@ -23,15 +23,49 @@ function subscribeFeedEvents(
   if (!connection) {
     const listeners = new Set<(change: FeedChange) => void>();
     let stream: EventSource | undefined;
+    let reconnect: ReturnType<typeof setTimeout> | undefined;
+    let backoff = 1000;
+    const watchdog = createFeedWatchdog(() => {
+      stream?.close();
+      stream = undefined;
+      sync();
+    });
     const sync = () => {
-      if (document.visibilityState === "hidden") {
+      if (document.visibilityState === "hidden" || !window.navigator.onLine) {
+        clearTimeout(reconnect);
+        watchdog.clear();
         stream?.close();
         stream = undefined;
       } else if (!stream) {
-        stream = new EventSource(
+        clearTimeout(reconnect);
+        const current = new EventSource(
           `/api/protocols/stream?${new URLSearchParams({ locale })}`
         );
-        stream.addEventListener("feed", (event: MessageEvent<string>) => {
+        stream = current;
+        watchdog.reset();
+        current.addEventListener("heartbeat", () => {
+          if (stream === current) {
+            watchdog.reset();
+          }
+        });
+        current.addEventListener("open", () => {
+          backoff = 1000;
+        });
+        current.addEventListener("error", () => {
+          // EventSource retries broken connections itself, but stops on a terminal HTTP error.
+          if (stream !== current || current.readyState !== EventSource.CLOSED) {
+            return;
+          }
+          watchdog.clear();
+          stream = undefined;
+          reconnect = setTimeout(sync, backoff);
+          backoff = Math.min(60_000, backoff * 2);
+        });
+        current.addEventListener("feed", (event: MessageEvent<string>) => {
+          if (stream !== current) {
+            return;
+          }
+          watchdog.reset();
           try {
             const change = feedChangeSchema.safeParse(JSON.parse(event.data));
             if (change.success) {
@@ -46,10 +80,17 @@ function subscribeFeedEvents(
       }
     };
     document.addEventListener("visibilitychange", sync);
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
     sync();
     connection = {
       close: () => {
+        watchdog.clear();
+        clearTimeout(reconnect);
+        window.removeEventListener("online", sync);
+        window.removeEventListener("offline", sync);
         stream?.close();
+        stream = undefined;
         document.removeEventListener("visibilitychange", sync);
       },
       listeners,

@@ -1,10 +1,10 @@
-// oxlint-disable react/todo -- Polling releases its overlap guard after successful and failed reads.
+// oxlint-disable react/todo -- The probe releases its overlap guard after successful and failed reads.
 "use client";
 
 import {
   createFeedReadScheduler,
   feedHeadFreshMs,
-  waitForReadRetry,
+  shouldReadFeed,
 } from "@asm/protocols/discovery";
 import type { DiscoveryMode } from "@asm/protocols/discovery";
 import { useQueryClient } from "@tanstack/react-query";
@@ -62,7 +62,6 @@ interface UseNewContentProbeOptions<T extends NewContentItem> {
   readHeadUpdatedAt?: () => number | undefined;
   // Drops items that should never be surfaced as new (gusts only render video).
   filter?: (item: T) => boolean;
-  intervalMs?: number;
   probeOnMount?: boolean;
   // How the feed orders its rows, and the whole reason the cheap "did anything
   // arrive?" shortcut is conditional. "newest-first" (the default) can answer
@@ -95,7 +94,6 @@ export function useNewContentProbe<T extends NewContentItem>({
   fetchHead,
   readHeadUpdatedAt,
   filter,
-  intervalMs = 90_000,
   probeOnMount = true,
   order = "newest-first",
   resetKey,
@@ -115,7 +113,7 @@ export function useNewContentProbe<T extends NewContentItem>({
         )
       : [];
 
-  // Latest values live in refs so the polling interval keeps one stable
+  // Latest values live in refs so the subscription keeps one stable
   // identity and is not torn down/recreated on every render.
   const client = useQueryClient();
   const queryKeyRef = useRef(feedQueryKey);
@@ -129,12 +127,7 @@ export function useNewContentProbe<T extends NewContentItem>({
     // Wait until the enabled probe installs its scheduler.
   });
   useFeedEvents(enabled && Boolean(eventSource), (change) => {
-    if (
-      change.source === "connected" ||
-      ((change.source === eventSource ||
-        (eventSource === "bluesky" && change.source === "bluesky-following")) &&
-        (!eventMode || !change.mode || change.mode === eventMode))
-    ) {
+    if (eventSource && shouldReadFeed(change, eventSource, eventMode)) {
       scheduleRef.current();
     }
   });
@@ -156,8 +149,7 @@ export function useNewContentProbe<T extends NewContentItem>({
     }
     let active = true;
     let inFlight = false;
-    let lastAutomaticProbeAt = Date.now();
-    let lastEventProbeAt = 0;
+    let deferredInvalidation = false;
     const controller = new AbortController();
     const headExpired = () => {
       const updatedAt = readHeadUpdatedAtRef.current?.();
@@ -179,7 +171,17 @@ export function useNewContentProbe<T extends NewContentItem>({
       const key = queryKeyRef.current;
       const state = key && client.getQueryState(key);
       if (state?.isInvalidated && state.status === "success") {
-        return;
+        if (state.fetchStatus !== "idle") {
+          return;
+        }
+        // Allow the owning query a turn, then recover once if its refetch was cancelled.
+        if (!deferredInvalidation) {
+          deferredInvalidation = true;
+          scheduleRef.current();
+          return;
+        }
+      } else {
+        deferredInvalidation = false;
       }
       let fresh: T[];
       inFlight = true;
@@ -228,52 +230,35 @@ export function useNewContentProbe<T extends NewContentItem>({
       }
     };
 
-    // Probe immediately so returning to a cached tab surfaces an existing
-    // backlog right away instead of waiting a full interval.
-    if (probeOnMount) {
-      void probe();
-    }
-    probeRef.current = probe;
-    const automaticProbe = () => {
-      if (
-        document.visibilityState === "hidden" ||
-        (!headExpired() && Date.now() - lastAutomaticProbeAt < intervalMs)
-      ) {
-        return Promise.resolve();
-      }
-      lastAutomaticProbeAt = Date.now();
-      return probe();
-    };
     const eventProbe = async () => {
-      const eventInterval =
-        ranked && eventSource === "bluesky" ? 45_000 : 10_000;
-      const remaining = eventInterval - (Date.now() - lastEventProbeAt);
-      if (remaining > 0) {
-        await waitForReadRetry(remaining, controller.signal);
-      }
       if (controller.signal.aborted) {
         return;
       }
       const key = queryKeyRef.current;
-      if (key && client.getQueryState(key)?.fetchStatus === "fetching") {
+      if (
+        inFlight ||
+        (key && client.getQueryState(key)?.fetchStatus === "fetching")
+      ) {
         // Keep one coalesced arrival pending while a continuation owns the query.
         scheduler.schedule();
         return;
       }
-      lastEventProbeAt = Date.now();
       await probe();
     };
     const scheduler = createFeedReadScheduler(eventProbe);
     scheduleRef.current = scheduler.schedule;
     const onVisible = () => {
-      void automaticProbe();
+      if (!eventSource && headExpired()) {
+        void probe();
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", scheduler.schedule);
     window.addEventListener("network:learned", scheduler.schedule);
-    const interval = window.setInterval(() => {
-      void automaticProbe();
-    }, intervalMs);
+    probeRef.current = probe;
+    if (probeOnMount) {
+      void probe();
+    }
     return () => {
       active = false;
       scheduler.stop();
@@ -285,17 +270,8 @@ export function useNewContentProbe<T extends NewContentItem>({
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", scheduler.schedule);
       window.removeEventListener("network:learned", scheduler.schedule);
-      window.clearInterval(interval);
     };
-  }, [
-    client,
-    enabled,
-    eventSource,
-    intervalMs,
-    probeOnMount,
-    ranked,
-    resetKey,
-  ]);
+  }, [client, enabled, eventSource, probeOnMount, ranked, resetKey]);
 
   const clearNewItems = useCallback(() => {
     setBadge((previous) => ({ ...previous, items: [] }));

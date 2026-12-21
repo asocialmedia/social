@@ -128,6 +128,9 @@ export const networkPreferencesSchema = z
     language: z.enum(["auto", "all", ...NETWORK_LANGUAGES]).default("auto"),
     profiles: z.array(networkProfileSchema).min(1).max(8),
     region: z.string().regex(/^(?:auto|all|[A-Z]{2})$/),
+    birthdayInput: z.string().max(10).optional(),
+    adultEligible: z.boolean().optional(),
+    birthdayChangesLeft: z.number().int().optional(),
     showExplicitContent: z.boolean().default(false),
   })
   .superRefine((value, context) => {
@@ -213,7 +216,7 @@ export const networkPreferencesUpdateSchema = z.object({
 export function networkPreferenceScope(
   settings: Pick<NetworkSettings, "preferences" | "revision" | "topicScope">
 ): string {
-  return `v8:${settings.preferences.activeProfileId}:${settings.revision}:${settings.topicScope?.version ?? "exact"}`;
+  return `v9:${settings.preferences.showExplicitContent ? "explicit" : "safe"}:${settings.preferences.activeProfileId}:${settings.revision}:${settings.topicScope?.version ?? "exact"}`;
 }
 
 // Unicode word boundaries handle prose. Compound metadata can surround a longer

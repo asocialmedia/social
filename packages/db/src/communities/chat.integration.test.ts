@@ -15,6 +15,7 @@ import {
   prisma,
   searchCommunityChatMembers,
   sendCommunityChatMessage,
+  setCommunityChatMuted,
   setCommunityChatPin,
   setCommunityChatReaction,
   updateCommunityChatChannel,
@@ -279,6 +280,17 @@ describe("community channel messaging", () => {
         userId: member,
       })
     ).message;
+    const notices = await prisma.orm.public.Notifications.where({
+      chatMessageId: reply.id,
+    }).all();
+    expect(notices).toMatchObject([
+      {
+        recipientId: owner,
+        channelId,
+        threadId: null,
+        _type: "COMMUNITY_CHAT",
+      },
+    ]);
     await setCommunityChatReaction({
       actorId: member,
       emoji: "👍",
@@ -367,6 +379,34 @@ describe("community channel messaging", () => {
       (await getCommunityChatRoomAccess(thread.id, slowSender)).permissions
         .canRead
     ).toBe(true);
+    const clientId = randomUUID();
+    const sent = await send(slowSender, "Thread response", thread.id, clientId);
+    await send(slowSender, "Thread response", thread.id, clientId);
+    const notices = await prisma.orm.public.Notifications.where({
+      chatMessageId: sent.message.id,
+    }).all();
+    expect(notices).toMatchObject([
+      { recipientId: member, channelId, threadId: thread.id },
+    ]);
+    await setCommunityChatMuted({
+      communityId: publicCommunityId,
+      userId: member,
+      muted: true,
+    });
+    try {
+      const quiet = await send(slowSender, "Silent update", thread.id);
+      expect(
+        await prisma.orm.public.Notifications.where({
+          chatMessageId: quiet.message.id,
+        }).all()
+      ).toHaveLength(0);
+    } finally {
+      await setCommunityChatMuted({
+        communityId: publicCommunityId,
+        userId: member,
+        muted: false,
+      });
+    }
     const changes = await getCommunityChatRoomChanges({
       afterChangeSequence: "0",
       roomId: channelId,
@@ -513,4 +553,23 @@ describe("community channel messaging", () => {
       })
     ).rejects.toMatchObject({ code: "INVALID" });
   });
+});
+
+test("mature rooms reject guests and active members without eligibility", async () => {
+  const community = prisma.orm.public.Communities.where({
+    id: publicCommunityId,
+  });
+  await community.update({ mature: true });
+  try {
+    for (const viewer of ["", member, owner]) {
+      await expect(
+        getCommunityChatRoomAccess(channelId, viewer)
+      ).rejects.toThrow("Community not found");
+    }
+    await expect(joinCommunity(publicCommunityId, outsider)).rejects.toThrow(
+      "Community not found"
+    );
+  } finally {
+    await community.update({ mature: false });
+  }
 });

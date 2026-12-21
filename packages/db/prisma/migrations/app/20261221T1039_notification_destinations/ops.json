@@ -1,0 +1,190 @@
+[
+  {
+    "id": "column.public.notifications.channelId",
+    "label": "Add column \"channelId\" to \"notifications\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "channelId",
+        "table": "notifications"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"channelId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "notifications", "channelId"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"channelId\" on \"notifications\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"channelId\"",
+        "sql": "ALTER TABLE \"public\".\"notifications\" ADD COLUMN \"channelId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"channelId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "notifications", "channelId"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"channelId\" on \"notifications\""
+        }
+      },
+      {
+        "description": "verify column \"channelId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "notifications", "channelId", "text"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.notifications.chatMessageId",
+    "label": "Add column \"chatMessageId\" to \"notifications\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "chatMessageId",
+        "table": "notifications"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"chatMessageId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "notifications", "chatMessageId"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"chatMessageId\" on \"notifications\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"chatMessageId\"",
+        "sql": "ALTER TABLE \"public\".\"notifications\" ADD COLUMN \"chatMessageId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"chatMessageId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "notifications", "chatMessageId"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"chatMessageId\" on \"notifications\""
+        }
+      },
+      {
+        "description": "verify column \"chatMessageId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "notifications", "chatMessageId", "text"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.notifications.safetyCaseId",
+    "label": "Add column \"safetyCaseId\" to \"notifications\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "safetyCaseId",
+        "table": "notifications"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"safetyCaseId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "notifications", "safetyCaseId"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"safetyCaseId\" on \"notifications\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"safetyCaseId\"",
+        "sql": "ALTER TABLE \"public\".\"notifications\" ADD COLUMN \"safetyCaseId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"safetyCaseId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "notifications", "safetyCaseId"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"safetyCaseId\" on \"notifications\""
+        }
+      },
+      {
+        "description": "verify column \"safetyCaseId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "notifications", "safetyCaseId", "text"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.notifications.threadId",
+    "label": "Add column \"threadId\" to \"notifications\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "threadId",
+        "table": "notifications"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"threadId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "notifications", "threadId"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"threadId\" on \"notifications\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"threadId\"",
+        "sql": "ALTER TABLE \"public\".\"notifications\" ADD COLUMN \"threadId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"threadId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "notifications", "threadId"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"threadId\" on \"notifications\""
+        }
+      },
+      {
+        "description": "verify column \"threadId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "notifications", "threadId", "text"]
+      }
+    ]
+  }
+]

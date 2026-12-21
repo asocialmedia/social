@@ -36,6 +36,7 @@ import {
   recordServedIds,
   servedSetKey,
 } from "@/lib/recommendations/served-set";
+import { setAdultBirthday } from "@/lib/test-support/adult-viewer";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Bluesky discovery policy");
@@ -71,6 +72,7 @@ const { GET } = await import("./route");
 const { ProtocolGatewayError } = await import("@/lib/protocols/gateway");
 
 async function syncPreferences() {
+  await setAdultBirthday(viewerId);
   const current = await readNetworkPreferences(viewerId);
   await saveNetworkPreferences(viewerId, preferences, current.revision);
 }

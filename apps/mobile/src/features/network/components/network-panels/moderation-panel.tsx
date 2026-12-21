@@ -44,7 +44,11 @@ export function ModerationPanel({
   return (
     <>
       <PanelSection
-        description="Media warnings still appear before content is revealed."
+        description={
+          preferences.adultEligible
+            ? "Media warnings still appear before content is revealed."
+            : "Manage your private birthday in Settings → Account. Explicit content stays off unless you’re 18 or older."
+        }
         icon={Shield}
         id="settings-network-explicit"
         title="Explicit content"
@@ -68,7 +72,7 @@ export function ModerationPanel({
           </View>
           <SettingsSwitch
             accessibilityLabel="Show explicit content (18+)"
-            disabled={websiteOnly || confirming}
+            disabled={!preferences.adultEligible || websiteOnly || confirming}
             onValueChange={(checked) => changeExplicit(checked)}
             value={preferences.showExplicitContent}
           />

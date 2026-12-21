@@ -12,6 +12,7 @@ import { NextResponse } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
+import { postsForReader } from "@/lib/posts/reader-content-policy";
 
 import { cosineSimilarity } from "./cosine-similarity";
 
@@ -185,6 +186,6 @@ export async function GET(
   );
 
   return NextResponse.json({
-    posts: hydratedPosts,
+    posts: postsForReader(hydratedPosts, showExplicitContent),
   });
 }

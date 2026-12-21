@@ -14,6 +14,7 @@ import {
   FEED_EVENTS_CHANNEL,
 } from "@asm/protocols/discovery";
 
+import { setAdultBirthday } from "@/lib/test-support/adult-viewer";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Protocols stream tests");
@@ -117,6 +118,7 @@ test("aborting a stream immediately releases its subscription", async () => {
 
 test("only authenticated opt-in sessions renew explicit discovery pools", async () => {
   const account = await users.create();
+  await setAdultBirthday(account);
   const { preferences, revision } = await readNetworkPreferences(account);
   await saveNetworkPreferences(
     account,

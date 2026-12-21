@@ -10,6 +10,7 @@ import { loadInstallToken } from "@/lib/installation/install-credentials";
 import { installFetchInterceptor } from "@/lib/installation/install-fetch";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 
+import { cacheablePost } from "../lib/cacheable-post";
 import { fetchFeedPage } from "../lib/feed-api";
 import { HEAD_CACHE, installBackgroundScheduler } from "./background-head";
 import type { BackgroundTarget, ScheduledHead } from "./background-head";
@@ -65,6 +66,7 @@ async function refresh() {
     refreshHead: true,
     timeoutMs: 6000,
   });
+  page.posts = page.posts.filter(cacheablePost);
   const current = await readTarget();
   if (
     !page.posts.length ||

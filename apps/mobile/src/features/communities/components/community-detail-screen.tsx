@@ -7,12 +7,7 @@ import type { CommunityPostFilters as PostFilters } from "@asm/db/communities";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import {
-  PanelLeft,
-  MessageCircle,
-  Clock,
-  TrendingUp,
-} from "lucide-react-native";
+import { PanelLeft, Clock, TrendingUp } from "lucide-react-native";
 import {
   useCallback,
   useDeferredValue,
@@ -91,7 +86,6 @@ import {
 } from "../lib/communities-api";
 import type { CommunityDetail, CommunityPreview } from "../lib/communities-api";
 import { resolveCommunityAccentColor } from "../lib/community-accents";
-import { communityChatUiEnabled } from "../lib/community-chat-features";
 import {
   COMMUNITY_HIDE_AFTER,
   communityHeaderFrame,
@@ -104,10 +98,7 @@ import {
   communityPageCache,
 } from "../lib/community-page-cache";
 import { canReviewCommunityRequests } from "../lib/community-requests-api";
-import {
-  communityChatHref,
-  rememberCommunityPostsHref,
-} from "../lib/community-section-links";
+import { rememberCommunityPostsHref } from "../lib/community-section-links";
 import { activeCommunityStore } from "../state/active-community";
 import { useCommunityMembership } from "../state/use-community-membership";
 import { CommunityAboutCard } from "./community-about-card";
@@ -965,17 +956,6 @@ export function CommunityDetailScreen() {
                     filters={filters}
                     onChange={setFilters}
                   />
-                  {communityChatUiEnabled ? (
-                    <IconButton3D
-                      accessibilityLabel="Open community Dens"
-                      icon={MessageCircle}
-                      size={36}
-                      iconSize={19}
-                      onPress={() =>
-                        router.push(communityChatHref(user?.id, slug))
-                      }
-                    />
-                  ) : null}
                 </View>
               </Reanimated.View>
             </GestureDetector>

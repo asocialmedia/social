@@ -1,6 +1,8 @@
 import { and, communityVisibilityWhere, prisma } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { mediaContentIsExplicit } from "@/lib/media/media-content-policy";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 
 export async function GET(
   req: Request,
@@ -11,6 +13,7 @@ export async function GET(
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const allowExplicit = await explicitContentEnabled(session.user.id);
   const url = new URL(req.url);
   const cursor = url.searchParams.get("cursor") || undefined;
   const pageSize = 24;
@@ -18,8 +21,15 @@ export async function GET(
 
   let query = prisma.orm.public.PostMedia.include("post", (post) =>
     post
-      .select("explicitContent", "id", "isGust", "moderated")
-      .include("community", (community) => community.select("slug"))
+      .select(
+        "content",
+        "semanticTags",
+        "explicitContent",
+        "id",
+        "isGust",
+        "moderated"
+      )
+      .include("community", (community) => community.select("slug", "mature"))
   )
     .where((media) =>
       and(
@@ -54,10 +64,17 @@ export async function GET(
     media.length > pageSize ? (media[pageSize - 1]?.id ?? null) : null;
 
   return Response.json({
-    media: media.slice(0, pageSize).map((item) => ({
-      ...item,
-      type: item._type,
-    })),
+    media: media
+      .slice(0, pageSize)
+      .filter(
+        (item) =>
+          !item.post?.moderated &&
+          (allowExplicit || !mediaContentIsExplicit(item))
+      )
+      .map((item) => ({
+        ...item,
+        type: item._type,
+      })),
     nextCursor,
   });
 }

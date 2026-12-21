@@ -169,7 +169,6 @@ test("returning after the head expires reads once and queues arrivals above the 
   try {
     await probe.render({
       fetchHead,
-      intervalMs: feedHeadFreshMs,
       order: "ranked",
       probeOnMount: false,
       readHeadUpdatedAt: () => updatedAt,
@@ -243,7 +242,7 @@ test("switching feeds discards a late response from the previous feed", async ()
   expect(probe.items()).toBe("");
 });
 
-test("event-backed feeds still poll when their live event stream stays quiet", async () => {
+test("a quiet event stream causes no background reads", async () => {
   const fetchHead = mock(() =>
     Promise.resolve([{ id: "arrived" }, { id: "known" }])
   );
@@ -251,16 +250,15 @@ test("event-backed feeds still poll when their live event stream stays quiet", a
   await probe.render({
     eventSource: "asm",
     fetchHead,
-    intervalMs: 10,
     probeOnMount: false,
     visible: [{ id: "known" }],
   });
   expect(fetchHead).toHaveBeenCalledTimes(0);
   await act(async () => {
-    await Bun.sleep(35);
+    await Bun.sleep(1600);
   });
-  expect(fetchHead.mock.calls.length).toBeGreaterThan(0);
-  expect(probe.items()).toBe("arrived");
+  expect(fetchHead).not.toHaveBeenCalled();
+  expect(probe.items()).toBe("");
 });
 
 test("visibility and learning bursts cannot bypass the automatic probe cooldown", async () => {
@@ -268,7 +266,6 @@ test("visibility and learning bursts cannot bypass the automatic probe cooldown"
   const probe = createProbe();
   await probe.render({
     fetchHead,
-    intervalMs: 60_000,
     probeOnMount: false,
     visible: [{ id: "known" }],
   });
@@ -305,7 +302,7 @@ test("ranked-head churn cannot accumulate hundreds of pending posts", async () =
   expect(probe.items()?.split(",")).toHaveLength(20);
 });
 
-test("mode-specific live arrivals wake the Home badge before the long polling interval", async () => {
+test("mode-specific live arrivals wake the Home badge", async () => {
   const fetchHead = mock(() =>
     Promise.resolve([{ id: "arrived" }, { id: "known" }])
   );
@@ -313,7 +310,6 @@ test("mode-specific live arrivals wake the Home badge before the long polling in
   await probe.render({
     eventSource: "asm",
     fetchHead,
-    intervalMs: 180_000,
     probeOnMount: false,
     visible: [{ id: "known" }],
   });
@@ -394,4 +390,44 @@ test("a repeated badge item takes its newest receipt without losing other arriva
   head = [{ id: "one", receipt: "fresh" }];
   await probe.probe();
   expect(probe.items()).toBe("fresh,two");
+});
+
+test("Latest arrivals wake the personalized Bluesky probe", async () => {
+  const probe = createProbe();
+  const fetchHead = mock(() => Promise.resolve([{ id: "arrived" }]));
+  await probe.render({
+    eventMode: "personalized",
+    eventSource: "bluesky",
+    fetchHead,
+    order: "ranked",
+    probeOnMount: false,
+    visible: [{ id: "known" }],
+  });
+  await act(async () => {
+    feedEvent({ mode: "latest", source: "bluesky" });
+    await Bun.sleep(1600);
+  });
+  expect(probe.items()).toBe("arrived");
+});
+
+test("idle invalidation cannot suppress live reads indefinitely", async () => {
+  const probe = createProbe();
+  const feedQueryKey = ["bluesky-discovery", "latest"];
+  const visible = [{ id: "known" }];
+  probe.client.setQueryData(feedQueryKey, visible);
+  await probe.client.invalidateQueries({ queryKey: feedQueryKey });
+  const fetchHead = mock(() =>
+    Promise.resolve([{ id: "arrived" }, ...visible])
+  );
+  await probe.render({
+    feedQueryKey,
+    fetchHead,
+    visible,
+    eventSource: "bluesky",
+  });
+  expect(fetchHead).not.toHaveBeenCalled();
+  await act(async () => {
+    await Bun.sleep(1650);
+  });
+  expect(probe.items()).toBe("arrived");
 });

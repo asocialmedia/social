@@ -157,6 +157,7 @@ describe("fetchNotificationsPage", () => {
       }) as unknown as typeof fetch,
     });
     expect(url).toContain("type=mentions");
+    expect(url).toContain("membership=1");
     expect(url).toContain("cursor=cursor-9");
   });
 

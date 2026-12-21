@@ -105,9 +105,12 @@ export {
 
 export {
   FEED_EVENTS_CHANNEL,
+  INVENTORY_EVENTS_CHANNEL,
   DISCOVERY_WATCH_CHANNEL,
   PROTOCOL_INVALIDATIONS_CHANNEL,
   feedChangeSchema,
+  shouldReadFeed,
+  createFeedWatchdog,
   createFeedReadScheduler,
 } from "./feed-events";
 export type { FeedChange } from "./feed-events";

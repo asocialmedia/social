@@ -1,6 +1,9 @@
 import { hackerNewsAPI } from "@asm/aggregator/hackernews";
 import {
   communityNotificationVisibilityWhere,
+  readNetworkPreferences,
+  getCommunityChatRoomAccess,
+  getCommunityChatMuted,
   and,
   cleanupExpiredPublishedNotifications,
   cleanupSinglePublishedNotification,
@@ -162,8 +165,8 @@ async function deliverNotificationPush(
     )
     .include("post", (post) =>
       post
-        .select("content", "id", "isGust", "parentPostId")
-        .include("community", (community) => community.select("slug"))
+        .select("content", "id", "isGust", "parentPostId", "explicitContent")
+        .include("community", (community) => community.select("slug", "mature"))
     )
     .include("comment", (comment) =>
       comment
@@ -171,7 +174,7 @@ async function deliverNotificationPush(
         .include("parent", (parent) => parent.select("userId"))
     )
     .include("community", (community) =>
-      community.select("accentColor", "id", "name", "slug", "_type")
+      community.select("accentColor", "id", "name", "slug", "_type", "mature")
     )
     // The den a den row names, and nothing else about it: the push body says
     // which room a message landed in, and never quotes the message (this server
@@ -184,6 +187,36 @@ async function deliverNotificationPush(
   if (!selectedNotification) {
     // Deleted (or already cleaned up) between creation and delivery.
     return;
+  }
+  if (
+    selectedNotification.community?.mature ||
+    selectedNotification.post?.community?.mature ||
+    selectedNotification.post?.explicitContent
+  ) {
+    const policy = await readNetworkPreferences(recipientId);
+    if (!policy.preferences.showExplicitContent) {
+      return;
+    }
+  }
+  const roomId =
+    selectedNotification.threadId ?? selectedNotification.channelId;
+  if (selectedNotification._type === "COMMUNITY_CHAT" && roomId) {
+    const access = await getCommunityChatRoomAccess(roomId, recipientId).catch(
+      () => null
+    );
+    if (
+      !access?.permissions.isMember ||
+      access.communityId !== selectedNotification.communityId
+    ) {
+      return;
+    }
+    const preference = await getCommunityChatMuted({
+      communityId: access.communityId,
+      userId: recipientId,
+    });
+    if (preference.muted) {
+      return;
+    }
   }
   await unreadNotificationCache.incrementOnce(recipientId, notificationId);
   if (
@@ -229,17 +262,14 @@ async function deliverNotificationPush(
   const result = await dispatchNotificationPush(
     { ...notification, issuer },
     {
-      // Membership request review is currently available on the website only.
       listDeviceTokens: (userId) =>
-        isJoinRequest
-          ? Promise.resolve([])
-          : listDevicePushTokens(userId).then((rows) =>
-              rows.map((row) => ({
-                platform: row.platform,
-                provider: row.provider,
-                token: row.token,
-              }))
-            ),
+        listDevicePushTokens(userId).then((rows) =>
+          rows.map((row) => ({
+            platform: row.platform,
+            provider: row.provider,
+            token: row.token,
+          }))
+        ),
       listSubscriptions: (userId) => listPushSubscriptions(userId),
       logger: {
         error: (message, meta) => log.error(meta ?? {}, message),

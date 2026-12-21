@@ -9,6 +9,7 @@ import {
   toPrismaDateTime,
 } from "@asm/db";
 
+import { setAdultBirthday } from "@/lib/test-support/adult-viewer";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Following feed tests");
@@ -78,6 +79,7 @@ test("default preferences hide adult content and the query only returns eligible
 });
 
 test("stored topic exclusions and explicit-content opt-in affect the same feed independently", async () => {
+  await setAdultBirthday(user);
   const baseline = await readNetworkPreferences(user);
   await saveNetworkPreferences(
     user,

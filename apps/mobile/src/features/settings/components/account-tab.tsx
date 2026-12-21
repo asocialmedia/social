@@ -45,6 +45,7 @@ import type { SettingsMutationResult } from "../lib/settings-api";
 import { SectionAnchor } from "../lib/settings-scroll";
 import type { AccountFacts } from "../lib/settings-view-model";
 import { AccountResolutionDialog } from "./account-resolution-dialog";
+import { BirthdayCard } from "./birthday-card";
 import { SettingsBrandLogo } from "./settings-brand-logo";
 import { SettingsFooterArt } from "./settings-footer-art";
 import {
@@ -773,6 +774,7 @@ export function AccountTab({
 
       {/* Web order: identity, Bluesky connection, the Bluesky follows card,
           then sign-in methods. */}
+      {user ? <BirthdayCard key={user.id} /> : null}
       <BlueskyConnectCard
         emailVerified={facts.emailVerified}
         onChanged={onChanged}

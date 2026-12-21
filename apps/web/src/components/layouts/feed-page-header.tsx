@@ -1,0 +1,41 @@
+"use client";
+import { ArrowLeft, Search } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+
+import { useSpotlight } from "@/components/search/spotlight-provider";
+import { useGoBack } from "@/hooks/use-go-back";
+
+export function FeedPageHeader({
+  icon: Icon,
+  title,
+}: {
+  icon: LucideIcon;
+  title: string;
+}) {
+  const goBack = useGoBack();
+  const { openSpotlight } = useSpotlight();
+  return (
+    <header className="grid grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2 px-4 pb-2">
+      <button
+        type="button"
+        aria-label="Back"
+        onClick={goBack}
+        className="icon-btn-3d inline-flex size-10 items-center justify-center rounded-full active:scale-95 motion-safe:transition-transform"
+      >
+        <ArrowLeft className="size-5" aria-hidden />
+      </button>
+      <h1 className="flex items-center justify-center gap-2 text-xl font-semibold">
+        <Icon aria-hidden className="size-5 fill-current text-orange-500" />
+        {title}
+      </h1>
+      <button
+        type="button"
+        aria-label="Search asocialmedia"
+        onClick={() => openSpotlight()}
+        className="icon-btn-3d inline-flex size-10 items-center justify-center rounded-full active:scale-95 motion-safe:transition-transform md:hidden"
+      >
+        <Search className="size-5" aria-hidden />
+      </button>
+    </header>
+  );
+}

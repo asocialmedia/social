@@ -29,6 +29,7 @@ import CommunityRoleBadge, {
   isCommunityBadgedRole,
 } from "../card/community-role-badge";
 import CommunityJoinRequests from "./community-join-requests";
+import { CommunityTopMembers } from "./community-top-members";
 
 // How many names the card shows before "Show more". The rest are already in
 // the response (the query asks for the roster page size), so expanding is a
@@ -220,6 +221,7 @@ export function CommunityPeople({
 }) {
   const { user } = useSession();
   const { toast } = useToast();
+  const [ranked, setRanked] = useState(false);
   const [showAll, setShowAll] = useState(false);
 
   // Public communities never hold pending members, so the requests view is
@@ -331,7 +333,22 @@ export function CommunityPeople({
         ) : null}
       </div>
 
-      {body}
+      {!rail && (
+        <div className="segmented-3d mb-1 grid grid-cols-2 gap-1 rounded-xl! p-1">
+          {[false, true].map((top) => (
+            <button
+              key={String(top)}
+              type="button"
+              aria-pressed={ranked === top}
+              className={`rounded-lg! py-2 text-xs font-medium ${ranked === top ? "btn-3d-gray" : "text-muted-foreground hover:text-foreground"}`}
+              onClick={() => setRanked(top)}
+            >
+              {top ? "Top by aura" : "By role"}
+            </button>
+          ))}
+        </div>
+      )}
+      {ranked && !rail ? <CommunityTopMembers slug={slug} /> : body}
 
       {rail && (roster.hasNextPage || roster.isError) ? (
         <button
@@ -345,7 +362,7 @@ export function CommunityPeople({
           {roster.isFetching ? "Loading…" : loadLabel}
         </button>
       ) : null}
-      {hiddenCount > 0 ? (
+      {!ranked && hiddenCount > 0 ? (
         <button
           className="text-muted-foreground hover:text-foreground mt-0.5 w-full px-1.5 py-1.5 text-left text-[11px] font-medium transition-colors hover:underline"
           onClick={() => setShowAll(true)}

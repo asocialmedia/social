@@ -119,7 +119,10 @@ function parseNotification(raw: unknown): NotificationItem | null {
       username: stringOrNull(issuerRow.username),
     },
     issuerId: typeof row.issuerId === "string" ? row.issuerId : issuerRow.id,
-    // Ties a COMMUNITY_JOIN_REQUEST row to the request it can accept or decline.
+    channelId: stringOrNull(row.channelId),
+    threadId: stringOrNull(row.threadId),
+    chatMessageId: stringOrNull(row.chatMessageId),
+    safetyCaseId: stringOrNull(row.safetyCaseId),
     membershipRequestId: stringOrNull(row.membershipRequestId),
     post: parsePost(row.post),
     postId: typeof row.postId === "string" ? row.postId : null,
@@ -228,7 +231,7 @@ export async function fetchNotificationsPage(
   cursor: string | null,
   options: ApiCallOptions
 ): Promise<NotificationsPage> {
-  const params = new URLSearchParams({ type: tab });
+  const params = new URLSearchParams({ membership: "1", type: tab });
   if (cursor) {
     params.set("cursor", cursor);
   }

@@ -186,7 +186,7 @@ describe("buildFcmMessage", () => {
     expect(message.token).toBe("token-1");
     expect(message.notification.title).toBe("Alice");
     expect(message.notification.body).toBe("amplified your post");
-    expect(message.data.path).toBe("/posts/post-123");
+    expect(message.data.path).toBe("/posts/post-1234567890");
     expect(message.data.notificationId).toBe("notif-1");
     expect(message.android.collapseKey).toBe("amplify:post-1234567890");
     expect(message.android.notification.tag).toBe("amplify:post-1234567890");

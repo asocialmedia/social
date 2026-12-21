@@ -444,7 +444,7 @@ export default function HomeFeed({
       // viewer-resolved posts, their vote and bookmark joins, and a view count
       // read for all twenty - is only worth fetching once that row says
       // something new, which on an idle screen is almost never. Same badge,
-      // same merge, a fraction of the work per poll. A ranked feed skips the
+      // same merge, a fraction of the work per event. A ranked feed skips the
       // shortcut and pays for the page, because its new post is not obliged to
       // be sitting at the top.
       if (!expired && probeSupportsSingleRow && globalPosts.length > 0) {
@@ -481,7 +481,6 @@ export default function HomeFeed({
         network.settings.preferences,
         network.settings.topicScope
       ),
-    intervalMs: isRankedFeed ? 180_000 : 20_000,
     order: isRankedFeed ? "ranked" : "newest-first",
     probeOnMount: !isFetchedAfterMount,
     readHeadUpdatedAt: () => readFeedHeadUpdatedAt(queryClient, queryKey),

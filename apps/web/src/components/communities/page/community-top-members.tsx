@@ -18,17 +18,7 @@ import CommunityRoleBadge, {
 // fetched that will not be shown.
 const TOP_MEMBERS = 12;
 
-// The community's most valuable members, ranked by the aura they have earned.
-// Read-only: the roster card earlier in the rail carries the role controls, so
-// this one stays a plain leaderboard rather than a second management surface.
-//
-// The owner is excluded: they already headline the roster's Owner group, so
-// ranking them here just repeats the founder above the people who earned their
-// place. One extra row is fetched so filtering the owner still fills the list.
-//
-// Built on the same row construction as the home rail's leaderboards (avatar,
-// name over handle, metric on the second line), so the two rails read as one
-// system rather than two different card designs.
+// The role view includes the owner. Keep the ranking focused on other members.
 export function CommunityTopMembers({ slug }: { slug: string }) {
   const membersQuery = useCommunityMembersQuery(slug, {
     // +1 headroom for the owner, who is dropped below.
@@ -41,11 +31,7 @@ export function CommunityTopMembers({ slug }: { slug: string }) {
 
   if (membersQuery.isLoading) {
     return (
-      <div className="sidebar-subcard rounded-2xl p-2">
-        <div className="flex items-center gap-2 px-2 pt-0.5 pb-1">
-          <Flame className="size-4 shrink-0 text-orange-500" />
-          <h2 className="text-sm font-semibold">Top members</h2>
-        </div>
+      <div className="pt-1">
         <div className="flex flex-col gap-0.5">
           {Array.from({ length: 5 }).map((_, index) => (
             <div
@@ -65,19 +51,15 @@ export function CommunityTopMembers({ slug }: { slug: string }) {
   }
 
   if (members.length === 0) {
-    return null;
+    return (
+      <p className="text-muted-foreground p-3 text-xs">
+        No ranked members yet.
+      </p>
+    );
   }
 
   return (
-    <div className="sidebar-subcard rounded-2xl p-2">
-      <div className="flex items-center gap-2 px-2 pt-0.5 pb-1">
-        <Flame className="size-4 shrink-0 text-orange-500" />
-        <h2 className="flex-1 text-sm font-semibold">Top members</h2>
-        <span className="text-muted-foreground text-[10px] font-medium">
-          by aura
-        </span>
-      </div>
-
+    <div className="pt-1">
       <div className="flex flex-col gap-0.5">
         {members.map((member) => (
           <Link

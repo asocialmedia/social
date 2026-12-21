@@ -8,6 +8,8 @@ import {
 import type { PostsPage } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
+import { postsForReader } from "@/lib/posts/reader-content-policy";
 
 export async function GET() {
   const session = await getSessionFromApi();
@@ -41,7 +43,7 @@ export async function GET() {
   const hydrated = await hydrateViewCounts(orderedPosts);
   const data: PostsPage = {
     nextCursor: null,
-    posts: hydrated,
+    posts: postsForReader(hydrated, await explicitContentEnabled(user.id)),
   };
   return Response.json(data);
 }

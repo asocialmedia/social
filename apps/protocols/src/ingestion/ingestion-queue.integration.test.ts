@@ -4,11 +4,17 @@ import { expect, test } from "bun:test";
 
 import { BlueskyClient } from "@asm/protocols/bluesky";
 import { ProtocolError } from "@asm/protocols/contracts";
+import {
+  FEED_EVENTS_CHANNEL,
+  INVENTORY_EVENTS_CHANNEL,
+} from "@asm/protocols/discovery";
 import Redis from "ioredis";
 
 import { inventoryPost } from "../discovery/discovery-fixtures";
 import { hydrateDiscoveryBatch } from "../discovery/discovery-ingestion";
 import { RedisInventoryStore } from "../discovery/discovery-inventory-store";
+import { createDiscoveryLive } from "../discovery/discovery-live";
+import { MemoryDiscoveryStore } from "../discovery/discovery-store";
 import { createIngestionQueue } from "./ingestion-queue";
 
 const redisUrl = process.env.PROTOCOLS_TEST_REDIS_URL;
@@ -319,3 +325,57 @@ test("a disappeared remote consumer has its unfinished batch reclaimed locally",
     redis.disconnect();
   }
 }, 15_000);
+
+test("hydration wakes the coordinator through Redis and emits a scoped feed hint", async () => {
+  const redis = new Redis(redisUrl);
+  const subscriber = redis.duplicate();
+  const scope = `arrival-${crypto.randomUUID()}`;
+  const store = new RedisInventoryStore(redis, scope);
+  const post = inventoryPost(1);
+  const hints: string[] = [];
+  const live = createDiscoveryLive({
+    inventory: store,
+    store: new MemoryDiscoveryStore(),
+    publish: (channel, message) => redis.publish(scope + channel, message),
+    read: () => Promise.reject(new Error("Unexpected remote request")),
+  });
+  try {
+    live.watch({ mode: "trending", locale: "en", topics: ["TypeScript"] });
+    subscriber.on("message", (channel, message) => {
+      if (channel === scope + INVENTORY_EVENTS_CHANNEL) {
+        live.inventoryChanged(JSON.parse(message));
+      } else {
+        hints.push(message);
+      }
+    });
+    await subscriber.subscribe(
+      scope + INVENTORY_EVENTS_CHANNEL,
+      scope + FEED_EVENTS_CHANNEL
+    );
+    await hydrateDiscoveryBatch(
+      {
+        client: {
+          allowsRecommendations: () => Promise.resolve(true),
+          getPosts: () => Promise.resolve([post]),
+        },
+        store,
+        publish: (ids) =>
+          redis.publish(scope + INVENTORY_EVENTS_CHANNEL, JSON.stringify(ids)),
+      },
+      [post.id],
+      Date.now()
+    );
+    await until(() => hints.length > 0);
+    expect(hints.map((message) => JSON.parse(message))).toEqual([
+      { source: "bluesky", locale: "en", mode: "trending" },
+    ]);
+  } finally {
+    live.stop();
+    subscriber.disconnect();
+    const keys = await redis.keys(`${scope}:*`);
+    if (keys.length) {
+      await redis.del(...keys);
+    }
+    redis.disconnect();
+  }
+}, 10_000);

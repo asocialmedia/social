@@ -48,6 +48,13 @@ import { setPopupOpen } from "@/lib/popup-tracker";
 import { getShortPostPath } from "@/lib/seo/seo";
 import { cn } from "@/lib/utils";
 
+const SHARE_TABS = [
+  { value: "social", label: "Social", icon: Share2 },
+  { value: "link", label: "Link", icon: Link2 },
+  { value: "qr", label: "QR Code", icon: QrCode },
+  { value: "messages", label: "Messages", icon: MessagesSquare },
+] as const;
+
 const FALLBACK_THUMBNAIL = "/fallback.png";
 
 // React Compiler cannot lower `throw` statements inside component try blocks,
@@ -565,7 +572,7 @@ const ShareButton = ({
         <Share2 className={cn("size-4 sm:size-4.5", iconClassName)} />
       </button>
       <DialogContent
-        className="max-h-[92dvh] w-[calc(100%-2rem)] max-w-120 gap-4 overflow-y-auto rounded-2xl! p-0"
+        className="hide-native-scrollbar max-h-[calc(100dvh-1.5rem)] w-[calc(100%-2rem)] max-w-120 gap-4 overflow-y-auto overscroll-contain rounded-2xl! p-0"
         onClick={handleContentClick}
       >
         <div className="border-border/60 border-b px-4 pt-4 pb-3">
@@ -580,7 +587,7 @@ const ShareButton = ({
           </DialogDescription>
         </div>
 
-        <div className="px-4 pb-4">
+        <div className="min-w-0 px-4 pb-4">
           <Tabs
             className="w-full"
             onValueChange={(value) =>
@@ -589,49 +596,33 @@ const ShareButton = ({
             value={activeTab}
           >
             <TabsList
+              appearance="raised"
               className={cn(
-                "border-border/60 mb-4 grid h-auto w-full items-stretch gap-1 rounded-xl border bg-[hsl(var(--background-alt))] p-1 shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)]",
+                "mb-3 grid h-auto w-full items-stretch gap-1.5 rounded-2xl! p-1.5",
                 messagesAvailable ? "grid-cols-4" : "grid-cols-3"
               )}
             >
-              <TabsTrigger
-                disabled={pending}
-                appearance="raised"
-                className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
-                value="social"
-              >
-                <Share2 size={18} />
-                Social
-              </TabsTrigger>
-              <TabsTrigger
-                disabled={pending}
-                appearance="raised"
-                className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
-                value="link"
-              >
-                <Link2 size={18} />
-                Link
-              </TabsTrigger>
-              <TabsTrigger
-                disabled={pending}
-                appearance="raised"
-                className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
-                value="qr"
-              >
-                <QrCode size={18} />
-                QR Code
-              </TabsTrigger>
-              {messagesAvailable ? (
+              {SHARE_TABS.filter(
+                ({ value }) => messagesAvailable || value !== "messages"
+              ).map(({ value, label, icon: Icon }) => (
                 <TabsTrigger
+                  key={value}
                   disabled={pending}
                   appearance="raised"
-                  className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl! px-1 text-xs font-medium active:scale-95 data-[state=active]:bg-linear-to-b data-[state=active]:from-[#ff9500] data-[state=active]:to-[#e65500] data-[state=active]:text-white motion-safe:transition-transform"
-                  value="messages"
+                  className="min-w-0 rounded-xl! p-0 active:scale-95 data-[state=inactive]:hover:bg-neutral-600 data-[state=inactive]:hover:text-white"
+                  value={value}
                 >
-                  <MessagesSquare size={18} />
-                  Messages
+                  <span
+                    className={cn(
+                      "flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-xl! text-[11px] font-medium sm:text-xs",
+                      activeTab === value && "btn-3d"
+                    )}
+                  >
+                    <Icon size={18} />
+                    {label}
+                  </span>
                 </TabsTrigger>
-              ) : null}
+              ))}
             </TabsList>
 
             <TabsContent className="mt-0" value="social">

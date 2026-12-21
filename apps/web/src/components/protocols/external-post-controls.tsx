@@ -165,6 +165,7 @@ export function ExternalShareButton({
   );
 }
 export function ExternalPostMenu({
+  triggerClassName,
   post,
   className,
   iconClassName,
@@ -172,6 +173,7 @@ export function ExternalPostMenu({
   post: ExternalPost;
   className?: string;
   iconClassName?: string;
+  triggerClassName?: string;
 }) {
   const feedback = useExternalFeedback(post);
   const { user } = useSession();
@@ -182,7 +184,7 @@ export function ExternalPostMenu({
         <DropdownMenuTrigger asChild>
           <button
             aria-label="Post options"
-            className={`${FEED_POST_ACTION} ${className ?? ""}`}
+            className={`${triggerClassName ?? FEED_POST_ACTION} ${className ?? ""}`}
             type="button"
           >
             <MoreHorizontal className={iconClassName ?? "size-4 sm:size-4.5"} />
@@ -192,11 +194,17 @@ export function ExternalPostMenu({
           <PostAuthorFollow post={externalPostView(post)} menu />
           {user ? (
             <>
-              <DropdownMenuItem onSelect={() => setReporting("block")}>
+              <DropdownMenuItem
+                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                onSelect={() => setReporting("block")}
+              >
                 <Ban className="text-destructive size-4" />
                 Block author on Asocialmedia
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setReporting("report")}>
+              <DropdownMenuItem
+                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                onSelect={() => setReporting("report")}
+              >
                 <Flag className="size-4" />
                 Report to Asocialmedia
               </DropdownMenuItem>

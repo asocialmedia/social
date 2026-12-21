@@ -16,9 +16,11 @@ import {
 } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import { networkPostAllowed } from "@/lib/posts/network-content-policy";
 import { externalPostView } from "@/lib/posts/presentation";
 import type { PresentedPost } from "@/lib/posts/presentation";
+import { postsForReader } from "@/lib/posts/reader-content-policy";
 
 export async function GET(request: Request) {
   const session = await getSessionFromApi();
@@ -73,7 +75,7 @@ export async function GET(request: Request) {
     const hydrated = orderedGusts;
     const data: PostsPage = {
       nextCursor: null,
-      posts: hydrated,
+      posts: postsForReader(hydrated, await explicitContentEnabled(user.id)),
     };
     return Response.json(data);
   }

@@ -35,7 +35,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   // A PRIVATE community's name, description and avatar are members-only, but
   // metadata is shared by every viewer and crawler. Emit nothing identifying
   // and mark the page noindex; the page body enforces membership access.
-  if (community.type === "PRIVATE") {
+  if (community.mature || community.type === "PRIVATE") {
     return {
       description: "A private community on Asocial.",
       robots: { follow: false, index: false },

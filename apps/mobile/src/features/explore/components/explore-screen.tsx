@@ -137,7 +137,7 @@ import { ExploreGuestSearch } from "./explore-guest-search";
 import { ExploreNetworkAccount } from "./explore-network-account";
 import { ExplorePostCard } from "./explore-post-card";
 import { ExploreCommunities, ExploreSearchField } from "./explore-search-parts";
-import { ExploreLoadingSkeleton } from "./explore-skeleton";
+import { LoadingGustTile, ExploreLoadingSkeleton } from "./explore-skeleton";
 import { ExploreTrends } from "./explore-trends";
 import { ExploreUserCard } from "./explore-user-card";
 
@@ -523,8 +523,11 @@ const ExploreTabContent = memo(
     )
       .filter((post) => eligible(post) && !post.moderated)
       .slice(0, 32);
+    const loadingGusts =
+      remoteClips.status === "loading" ||
+      (!resource.data && !!resource.pending);
     const hasGustRail =
-      gusts.length > 0 &&
+      (gusts.length > 0 || (loadingGusts && posts.length > 0)) &&
       activeTab !== "gusts" &&
       activeTab !== "people" &&
       !deferredSearch;
@@ -1137,6 +1140,10 @@ const ExploreTabContent = memo(
                   post={post}
                 />
               ))}
+              {loadingGusts &&
+                ["a", "b", "c", "d"]
+                  .slice(gusts.length)
+                  .map((key) => <LoadingGustTile key={key} />)}
             </ScrollView>
           </View>
         ) : null}
@@ -1337,6 +1344,7 @@ function ExploreGustTile({
   post: FeedPost;
 }) {
   const { isDark, theme } = useAppTheme();
+  const [posterReady, setPosterReady] = useState(false);
   const media = post.attachments?.find(
     (attachment) => attachment.type === "VIDEO"
   );
@@ -1370,12 +1378,16 @@ function ExploreGustTile({
           media={media}
         />
       ) : (
-        <Image
-          cachePolicy="memory-disk"
-          contentFit="cover"
-          source={{ uri: imageUrl }}
-          style={styles.gustImage}
-        />
+        <>
+          {!posterReady && <LoadingGustTile overlay />}
+          <Image
+            cachePolicy="memory-disk"
+            contentFit="cover"
+            source={{ uri: imageUrl }}
+            style={styles.gustImage}
+            onLoadEnd={() => setPosterReady(true)}
+          />
+        </>
       )}
       <ExploreBadge kind="gust" style={styles.gustBadge} />
       <LinearGradient

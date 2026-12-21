@@ -142,7 +142,7 @@ async function render(canReadContent = false) {
 test("fresh private pages reserve the measured header before any animation frame or scroll", async () => {
   const { viewport, spacer } = await render();
   expect(viewport.scrollTop).toBe(0);
-  expect(spacer.getAttribute("style")).toContain("height: 296px");
+  expect(spacer.getAttribute("style")).toContain(`height: ${headerHeight}px`);
 });
 
 test("server markup keeps the unmeasured header in normal flow without duplicate clearance", async () => {
@@ -187,13 +187,13 @@ test("resizing or font reflow updates header clearance without user interaction"
     }
   });
   expect(viewport.scrollTop).toBe(0);
-  expect(spacer.getAttribute("style")).toContain("height: 252px");
+  expect(spacer.getAttribute("style")).toContain(`height: ${headerHeight}px`);
 });
 
 test("member pages also initialize their header clearance before animation frames", async () => {
   headerHeight = 312;
   const { spacer } = await render(true);
-  expect(spacer.getAttribute("style")).toContain("height: 360px");
+  expect(spacer.getAttribute("style")).toContain(`height: ${headerHeight}px`);
 });
 
 test("collapse and expansion keep layout clearance in sync while animation frames are paused", async () => {
@@ -212,5 +212,5 @@ test("collapse and expansion keep layout clearance in sync while animation frame
   await act(() => {
     viewport.dispatchEvent(new dom.WheelEvent("wheel", { deltaY: -20 }));
   });
-  expect(spacer.getAttribute("style")).toContain("height: 348px");
+  expect(spacer.getAttribute("style")).toContain(`height: ${headerHeight}px`);
 });

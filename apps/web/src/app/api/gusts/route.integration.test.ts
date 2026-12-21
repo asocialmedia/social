@@ -222,7 +222,11 @@ test("stored exclusions preserve a filtered page's cursor, and explicit opt-in a
   await tables.Posts.where({ id: postId }).update({ explicitContent: true });
   await saveNetworkPreferences(
     fixtureViewer,
-    { ...defaultNetworkPreferences(), avoidedTopics: ["furry"] },
+    {
+      ...defaultNetworkPreferences(),
+      birthdayInput: "1990-01-01",
+      avoidedTopics: ["furry"],
+    },
     0
   );
   const response = await GET(new Request("http://localhost/api/gusts"));

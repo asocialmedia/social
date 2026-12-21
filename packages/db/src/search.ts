@@ -230,6 +230,7 @@ export async function searchCommunitiesForSearch(
     .where((community) =>
       and(
         community._type.neq("PRIVATE"),
+        ...(excludeExplicit ? [community.mature.eq(false)] : []),
         or(
           community.name.ilike(pattern),
           community.slug.ilike(pattern),

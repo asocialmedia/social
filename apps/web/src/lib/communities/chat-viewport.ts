@@ -41,6 +41,13 @@ export function centerCommunityChatMessage(
     ...container.querySelectorAll<HTMLElement>("[data-chat-message-id]"),
   ].find((element) => element.dataset.chatMessageId === messageId);
   if (row) {
+    row.animate?.(
+      [
+        { backgroundColor: "hsl(var(--primary) / 0.24)" },
+        { backgroundColor: "transparent" },
+      ],
+      { duration: 3000 }
+    );
     const bounds = row.getBoundingClientRect();
     container.scrollTop +=
       bounds.top -

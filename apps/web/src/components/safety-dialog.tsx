@@ -37,6 +37,7 @@ import {
   UsersRound,
   UserRoundMinus,
 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useReducer, useState, useEffect } from "react";
 
 import { DropdownIndicator } from "@/components/dropdown-indicator";
@@ -49,12 +50,14 @@ const managementIcons: Record<string, typeof ShieldCheck> = {
   reinstate: UserRoundCheck,
 };
 export function SafetyDialog({
+  caseId,
   showBlocks,
   target,
   block,
   close,
   onBlocked,
 }: {
+  caseId?: string;
   showBlocks?: boolean;
   target?: SafetyTarget;
   block?: boolean;
@@ -87,10 +90,12 @@ export function SafetyDialog({
       flow.start(target, block);
     } else if (showBlocks) {
       void flow.openBlocks();
+    } else if (caseId) {
+      void flow.openCase(caseId);
     } else {
       void flow.history();
     }
-  }, [flow, target, block, showBlocks]);
+  }, [flow, target, block, showBlocks, caseId]);
   const { screen, busy, note, error } = snapshot ?? flow.snapshot();
   const { identity, activity } = screen;
   const managementActions = screen.controls.filter((c) => c.managementAction);
@@ -628,6 +633,9 @@ export function SafetyDialog({
   );
 }
 export function SafetyCenter() {
+  const caseId = useSearchParams().get("caseId") ?? undefined;
+  const [dismissed, setDismissed] = useState<string>();
+  const request = caseId && dismissed !== caseId ? caseId : undefined;
   const [page, setPage] = useState<"blocks" | "reports" | null>(null);
   return (
     <>
@@ -639,10 +647,15 @@ export function SafetyCenter() {
           Reports and account status
         </Button>
       </div>
-      {page ? (
+      {page || request ? (
         <SafetyDialog
+          key={request}
+          caseId={request}
           showBlocks={page === "blocks"}
-          close={() => setPage(null)}
+          close={() => {
+            setDismissed(caseId);
+            setPage(null);
+          }}
         />
       ) : null}
     </>

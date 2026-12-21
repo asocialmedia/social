@@ -128,8 +128,13 @@ describe("trending users with Redis and PostgreSQL", () => {
     viewer = signedIn;
     await saveNetworkPreferences(
       signedIn,
-      { ...defaultNetworkPreferences(), showExplicitContent: true },
+      { ...defaultNetworkPreferences(), birthdayInput: "1990-01-01" },
       0
+    );
+    await saveNetworkPreferences(
+      signedIn,
+      { ...defaultNetworkPreferences(), showExplicitContent: true },
+      1
     );
     const optedSuggestions = await readSuggestions();
     const optedIn = optedSuggestions.map(({ id }) => id);

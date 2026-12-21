@@ -1,7 +1,7 @@
 import { Separator } from "@asm/ui/shadui/separator";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
 
-// Mirrors the notifications page's main column: mobile top bar + the
+// Mirrors the notifications page's main column: page header + the
 // All / Mentions tab row, then the notification feed rows below it.
 const NotificationSkeletonRow: React.FC = () => (
   <div className="flex items-start gap-3 px-4 py-3">
@@ -27,10 +27,14 @@ const NotificationsSkeleton: React.FC = () => (
   <div className="border-border/60 mx-auto flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]/90 pt-2 backdrop-blur-md">
-        <Skeleton className="h-12 w-full rounded-none" />
-        <div className="border-border/60 flex items-center border-b">
-          <Skeleton className="h-9 flex-1 rounded-none" />
-          <Skeleton className="h-9 flex-1 rounded-none" />
+        <div className="grid grid-cols-[2.5rem_1fr_2.5rem] items-center px-4 pb-2">
+          <Skeleton className="size-10 rounded-full" />
+          <Skeleton className="mx-auto h-6 w-36 rounded-md" />
+          <Skeleton className="size-10 rounded-full md:hidden" />
+        </div>
+        <div className="border-border/60 flex h-12 items-center justify-center gap-8 border-b px-6 md:justify-start">
+          <Skeleton className="h-4 w-8 rounded-md" />
+          <Skeleton className="h-4 w-20 rounded-md" />
         </div>
       </div>
 

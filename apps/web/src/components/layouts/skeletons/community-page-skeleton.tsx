@@ -7,13 +7,13 @@ import FeedViewSkeleton from "./feed-view-skeleton";
 
 // Route/Suspense fallback for /a/[slug]. Mirrors CommunityPage's real output -
 // center column (mobile bar, banner header, sort tabs, feed) beside the right
-// rail (search, About, People, Top members) - so the page streams into place
+// rail (search, About, People) - so the page streams into place
 // without a blank frame or a layout shift. The feed body reuses the shared
 // FeedViewSkeleton, so a community feed and the global feeds show the same card
 // shape while loading.
 
 // One placeholder identity row for a rail card (avatar + name over handle),
-// matching the People and Top members cards' rows.
+// matching the People card rows.
 const RailRowSkeleton: React.FC = () => (
   <div className="flex animate-pulse items-center gap-2.5 rounded-xl px-2.5 py-2">
     <Skeleton className="size-8 shrink-0 rounded-full" />
@@ -24,7 +24,7 @@ const RailRowSkeleton: React.FC = () => (
   </div>
 );
 
-// The right rail: the search field, then the About / People / Top members cards
+// The right rail: the search field, then the About / People cards
 // at the same widths and paddings the live rail uses.
 const CommunitySidebarSkeleton: React.FC = () => (
   <aside className="bg-background border-border/60 sticky top-0 z-30 hidden h-screen w-72 shrink-0 flex-col overflow-visible border-l px-2.5 pt-2.5 pb-6 xl:flex">
@@ -65,21 +65,10 @@ const CommunitySidebarSkeleton: React.FC = () => (
         <div className="flex items-center gap-2 px-1.5 pt-1.5 pb-1">
           <Skeleton className="h-4 w-16 rounded-md" />
         </div>
+        <Skeleton className="my-1 h-10 w-full rounded-xl" />
         <div className="flex flex-col gap-0.5">
           {[0, 1, 2, 3].map((index) => (
             <RailRowSkeleton key={`people-sk-${index}`} />
-          ))}
-        </div>
-      </div>
-
-      {/* Top members card */}
-      <div className="sidebar-subcard rounded-2xl p-2">
-        <div className="flex items-center gap-2 px-1.5 pt-1.5 pb-1">
-          <Skeleton className="h-4 w-24 rounded-md" />
-        </div>
-        <div className="flex flex-col gap-0.5">
-          {[0, 1, 2, 3, 4].map((index) => (
-            <RailRowSkeleton key={`top-sk-${index}`} />
           ))}
         </div>
       </div>

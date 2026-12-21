@@ -23,10 +23,16 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@asm/ui/shadui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@asm/ui/shadui/select";
 import { SlidersHorizontal, X } from "lucide-react";
 import { useId, useState } from "react";
 
-import { MenuSelect } from "@/components/dropdown-indicator";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 export default function CommunityPostFilters({
@@ -125,47 +131,53 @@ export default function CommunityPostFilters({
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-2">
           <Label htmlFor={`${id}-range`}>Posted</Label>
-          <MenuSelect
-            className="text-base"
-            id={`${id}-range`}
+          <Select
             value={draft.range}
-            onChange={(event) =>
+            onValueChange={(value) =>
               setDraft({
                 ...draft,
                 range: readCommunityFeedSelection(
-                  new URLSearchParams({ range: event.target.value })
+                  new URLSearchParams({ range: value })
                 ).range,
               })
             }
           >
-            {COMMUNITY_POST_RANGES.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </MenuSelect>
+            <SelectTrigger className="min-h-11 px-3" id={`${id}-range`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="z-[80]">
+              {COMMUNITY_POST_RANGES.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${id}-rating`}>Content rating</Label>
-          <MenuSelect
-            className="text-base"
-            id={`${id}-rating`}
+          <Select
             value={draft.rating}
-            onChange={(event) =>
+            onValueChange={(value) =>
               setDraft({
                 ...draft,
                 rating: readCommunityFeedSelection(
-                  new URLSearchParams({ rating: event.target.value })
+                  new URLSearchParams({ rating: value })
                 ).rating,
               })
             }
           >
-            {COMMUNITY_POST_RATINGS.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </MenuSelect>
+            <SelectTrigger className="min-h-11 px-3" id={`${id}-rating`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="z-[80]">
+              {COMMUNITY_POST_RATINGS.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
       <div className="space-y-2">

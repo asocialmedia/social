@@ -9,18 +9,18 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Bell } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AnimatedTabButton } from "@/components/home/feedview/animated-tab-trigger";
+import { FeedPageHeader } from "@/components/layouts/feed-page-header";
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
-import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
 import NotificationsSkeleton from "@/components/layouts/skeletons/notifications-skeleton";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
-import { useGoBack } from "@/hooks/use-go-back";
 import kyInstance from "@/lib/ky";
 import { groupNotifications } from "@/lib/notifications/grouping";
 
@@ -33,7 +33,7 @@ const TAB_ORDER: NotificationTab[] = ["all", "mentions"];
 
 export default function Notifications() {
   const feedScrollRef = useRef<HTMLDivElement>(null);
-  const goBack = useGoBack();
+
   const [activeTab, setActiveTab] = useState<NotificationTab>("all");
   const [slideDirection, setSlideDirection] = useState<-1 | 1 | 0>(0);
 
@@ -182,8 +182,8 @@ export default function Notifications() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]/90 pt-2 backdrop-blur-md">
-        <MobileTopBar onBack={goBack} />
-        <div className="border-border/60 flex items-center justify-center border-b">
+        <FeedPageHeader icon={Bell} title="Notifications" />
+        <div className="border-border/60 flex items-center justify-center border-b md:justify-start">
           <AnimatedTabButton
             active={activeTab === "all"}
             className="px-6 py-3 text-base data-[state=active]:px-6"

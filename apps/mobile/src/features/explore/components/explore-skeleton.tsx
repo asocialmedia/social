@@ -30,6 +30,21 @@ function useBlock() {
 }
 
 // The "Trending Gusts" rail: a header row then a horizontal row of 9:16 tiles.
+export function LoadingGustTile({ overlay = false }: { overlay?: boolean }) {
+  const pulse = useSkeletonPulse();
+  const block = useBlock();
+  return (
+    <Animated.View
+      accessible
+      accessibilityLabel="Loading Gust"
+      style={[
+        block,
+        overlay ? StyleSheet.absoluteFill : styles.railTile,
+        { opacity: pulse },
+      ]}
+    />
+  );
+}
 function GustRailSkeleton() {
   const pulse = useSkeletonPulse();
   const block = useBlock();

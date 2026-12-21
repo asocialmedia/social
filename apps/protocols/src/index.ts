@@ -197,7 +197,7 @@ export async function startProtocols() {
   const { createBlueskySearch } = await import("./http/search");
   const {
     createRedisReadStore,
-    FEED_EVENTS_CHANNEL,
+    INVENTORY_EVENTS_CHANNEL,
     PROTOCOL_INVALIDATIONS_CHANNEL,
   } = await import("@asm/protocols/discovery");
   const search = createBlueskySearch({
@@ -247,10 +247,10 @@ export async function startProtocols() {
         hydrateDiscoveryBatch(
           {
             client: hydrationReads.client,
-            publish: () =>
+            publish: (committedIds) =>
               connection.publish(
-                FEED_EVENTS_CHANNEL,
-                JSON.stringify({ source: "bluesky" })
+                INVENTORY_EVENTS_CHANNEL,
+                JSON.stringify(committedIds)
               ),
             store: inventoryStore,
           },
@@ -290,10 +290,10 @@ export async function startProtocols() {
           },
           dispatch: ingestionQueue?.enqueue,
           logger,
-          publish: () =>
+          publish: (committedIds) =>
             redis?.publish(
-              FEED_EVENTS_CHANNEL,
-              JSON.stringify({ source: "bluesky" })
+              INVENTORY_EVENTS_CHANNEL,
+              JSON.stringify(committedIds)
             ),
           publishInvalidation: (event) =>
             state.publish(
@@ -464,6 +464,7 @@ export async function startProtocols() {
       // Existing health and storage logging owns Redis availability reporting.
     });
     const live = createDiscoveryLive({
+      inventory: inventoryStore,
       publish: (channel, message) => publisher.publish(channel, message),
       read: async ({ mode, locale, topics, content, explicit }, refresh) => {
         ingestion?.watch(topics);
@@ -517,6 +518,14 @@ export async function startProtocols() {
       store: new RedisDiscoveryStore(redis, discoveryStoreCapacity),
     });
     const onMessage = (channel: string, raw: string) => {
+      if (channel === INVENTORY_EVENTS_CHANNEL) {
+        try {
+          live.inventoryChanged(JSON.parse(raw));
+        } catch {
+          // Invalid internal frames cannot trigger a feed read.
+        }
+        return;
+      }
       if (channel === PROTOCOL_INVALIDATIONS_CHANNEL) {
         try {
           const event = JSON.parse(raw) as {
@@ -559,7 +568,9 @@ export async function startProtocols() {
     // Checkpoints publish on the same Redis connection as their lease and cursor.
     const invalidations =
       state === redis ? subscriber : state.duplicate({ lazyConnect: true });
-    const subscriptions = new Map([[subscriber, [DISCOVERY_WATCH_CHANNEL]]]);
+    const subscriptions = new Map([
+      [subscriber, [DISCOVERY_WATCH_CHANNEL, INVENTORY_EVENTS_CHANNEL]],
+    ]);
     subscriptions.set(invalidations, [
       ...(subscriptions.get(invalidations) ?? []),
       PROTOCOL_INVALIDATIONS_CHANNEL,

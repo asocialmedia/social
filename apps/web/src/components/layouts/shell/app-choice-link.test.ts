@@ -29,3 +29,18 @@ test("no app prompt on auth links, unsupported origins or injected intents", () 
     expect(appChoiceLink(new URL(path, "https://asocialmedia.cc"))).toBeNull();
   }
 });
+
+test("Android handoff preserves notification targets without copying session tokens", () => {
+  for (const path of [
+    "/settings?tab=privacy&caseId=case1",
+    "/a/garden?requests=1",
+    "/posts/full-id?comment=reply",
+    "/a/garden/chat/ch/threads/t?message=m",
+  ]) {
+    const link = appChoiceLink(
+      new URL(`https://asocialmedia.cc${path}&token=secret`)
+    );
+    expect(link).toContain(`/open-app${path}#Intent`);
+    expect(link).not.toContain("secret");
+  }
+});

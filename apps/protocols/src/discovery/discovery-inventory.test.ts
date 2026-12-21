@@ -498,3 +498,37 @@ test("a failed lease release cannot pin the in-flight refill after storage recov
   await Bun.sleep(0);
   expect(attempts).toBe(2);
 });
+
+test.each(["personalized", "trending"] as const)(
+  "%s makes space for new qualifying authors",
+  async (mode) => {
+    const old = Array.from({ length: 25 }, (_, index) => ({
+      ...inventoryPost(index, "TypeScript", 5000),
+      createdAt: new Date(Date.now() - 8 * 3_600_000).toISOString(),
+    }));
+    const fresh = Array.from({ length: 6 }, (_, i) =>
+      inventoryPost(i + 50, "TypeScript", 12)
+    );
+    const quiet = inventoryPost(90, "TypeScript", 0);
+    const inventory = new DiscoveryInventory(
+      {
+        read: () => Promise.resolve([...old, ...fresh, quiet]),
+        put: async () => {},
+        invalidate: async () => {},
+      },
+      new MemoryDiscoveryStore()
+    );
+    const page = await inventory.read(
+      mode,
+      undefined,
+      "en",
+      ["TypeScript"],
+      "all"
+    );
+    expect(page?.items).toHaveLength(20);
+    expect(page?.items.filter((post) => fresh.includes(post))).toHaveLength(5);
+    if (mode === "trending") {
+      expect(page?.items).not.toContain(quiet);
+    }
+  }
+);

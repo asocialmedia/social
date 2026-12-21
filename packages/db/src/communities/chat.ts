@@ -22,7 +22,7 @@ import {
 import type { ResultType } from "@prisma/orm-postgres/components/runtime";
 import { and, or } from "@prisma/orm-postgres/orm-client";
 
-import { scheduleMediaCleanup } from "../../queue";
+import { enqueueNotificationCreated, scheduleMediaCleanup } from "../../queue";
 // oxlint-disable-next-line typescript/triple-slash-reference -- Workspace consumers also need the SQL text module declaration.
 /// <reference path="../../sql.d.ts" />
 import extractedSqlSource from "../../sql/communities/chat-lifecycle.sql" with { type: "text" };
@@ -30,6 +30,7 @@ import { rawQuery } from "../messages/infrastructure/raw-sql";
 import { isMessageReactionEmoji } from "../messages/reactions";
 import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../prisma";
 import type { PrismaOrm, PrismaTransaction } from "../prisma";
+import { canReadMature } from "../recommendation/persona/account-policy";
 import { redis } from "../redis";
 import { hasSafetyRestriction } from "../safety";
 import { visibleAccount } from "./visibility";
@@ -139,7 +140,9 @@ async function chatViewerContext(
 ) {
   const now = toPrismaDateTime(new Date());
   const [community, membership, sanction] = await Promise.all([
-    orm.public.Communities.select("_type").where({ id: communityId }).first(),
+    orm.public.Communities.select("_type", "mature")
+      .where({ id: communityId })
+      .first(),
     userId ? findMembership(orm, communityId, userId) : null,
     userId
       ? orm.public.CommunityChatSanctions.select("kind")
@@ -155,6 +158,9 @@ async function chatViewerContext(
           .first()
       : null,
   ]);
+  if (community?.mature && (!userId || !(await canReadMature(userId)))) {
+    throw new CommunityChatError("NOT_FOUND", "Community not found");
+  }
   return { community, membership, sanction };
 }
 
@@ -1492,10 +1498,12 @@ export async function sendCommunityChatMessage(input: {
     return { message: previous, replayed: true };
   }
 
+  let replyAuthor: string | undefined;
   const { replyToId } = input;
   if (replyToId) {
     const replyTarget = await prisma.orm.public.CommunityChatMessages.select(
-      "id"
+      "id",
+      "senderId"
     )
       .where((message) =>
         and(
@@ -1506,12 +1514,14 @@ export async function sendCommunityChatMessage(input: {
         )
       )
       .first();
+    replyAuthor = replyTarget?.senderId;
     if (!replyTarget) {
       throw new CommunityChatError("INVALID", "Reply target was not found");
     }
   }
 
   let replayed = false;
+  let notices: { recipientId: string; id: string }[] = [];
   let messageSequence = 0n;
   let changeSequence = 0n;
   try {
@@ -1669,6 +1679,67 @@ export async function sendCommunityChatMessage(input: {
           update: { following: true },
         });
       }
+      if (replyAuthor || room.kind === "THREAD") {
+        const recipients = await transaction.orm.public.Users.select("id")
+          .where((user) =>
+            and(
+              visibleAccount(input.userId)(user),
+              user.id.neq(input.userId),
+              user.communityMembers.some((member) =>
+                and(
+                  member.communityId.eq(room.communityId),
+                  member.status.eq("ACTIVE"),
+                  ...(room.visibility === "PRIVATE"
+                    ? [
+                        or(
+                          member.role.in(["OWNER", "MODERATOR"]),
+                          member.chatRoomMemberships.some((entry) =>
+                            entry.roomId.eq(room.id)
+                          )
+                        ),
+                      ]
+                    : [])
+                )
+              ),
+              user.communityChatPreferences.none((pref) =>
+                and(
+                  pref.communityId.eq(room.communityId),
+                  pref.mutedAt.isNotNull()
+                )
+              ),
+              user.communityChatSanctions.none((ban) =>
+                and(
+                  ban.communityId.eq(room.communityId),
+                  ban.kind.eq("BAN"),
+                  or(
+                    ban.expiresAt.isNull(),
+                    ban.expiresAt.gt(toPrismaDateTime(new Date()))
+                  )
+                )
+              ),
+              or(
+                user.communityChatSubscriptions.some((sub) =>
+                  and(sub.roomId.eq(room.id), sub.following.eq(true))
+                ),
+                ...(replyAuthor ? [user.id.eq(replyAuthor)] : [])
+              )
+            )
+          )
+          .all();
+        notices = recipients.length
+          ? await transaction.orm.public.Notifications.createAll(
+              recipients.map(({ id }) => ({
+                _type: "COMMUNITY_CHAT" as const,
+                communityId: room.communityId,
+                issuerId: input.userId,
+                recipientId: id,
+                channelId: room.parentRoomId ?? room.id,
+                threadId: room.kind === "THREAD" ? room.id : null,
+                chatMessageId: messageId,
+              }))
+            )
+          : [];
+      }
       await transaction.orm.public.CommunityChatOutbox.create({
         id: randomUUID(),
         kind: "message.created",
@@ -1718,6 +1789,16 @@ export async function sendCommunityChatMessage(input: {
   if (replayed) {
     return { message, replayed: true };
   }
+  await Promise.all(
+    notices.map((notice) =>
+      enqueueNotificationCreated(notice.recipientId, notice.id).catch(() =>
+        logger.warn(
+          { notificationId: notice.id },
+          "Chat notification enqueue failed"
+        )
+      )
+    )
+  );
   const event = {
     changeSequence: changeSequence.toString(),
     kind: "message.created",

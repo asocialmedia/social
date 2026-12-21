@@ -37,7 +37,6 @@ type CommunityPostsWorkspaceProps = Omit<
   | "detailsStyle"
 > & {
   children?: ReactNode;
-  globalChatHref?: string;
   navigationOpen?: boolean;
   navigationModalOpen?: boolean;
   onOpenNavigation?: () => void;
@@ -47,7 +46,6 @@ type CommunityPostsWorkspaceProps = Omit<
 export default function CommunityPostsWorkspace({
   community,
   children,
-  globalChatHref,
   canReadContent = true,
   navigationOpen,
   navigationModalOpen,
@@ -154,7 +152,8 @@ export default function CommunityPostsWorkspace({
       return;
     }
     const measure = () => {
-      const height = header.offsetHeight;
+      // The compact identity occupies the last 48px of the expanded header.
+      const height = Math.max(0, header.offsetHeight - 48);
       headerHeight.set(height);
       setHeaderLayout((current) =>
         current.height === height ? current : { ...current, height }
@@ -208,11 +207,10 @@ export default function CommunityPostsWorkspace({
               detailsStyle={{ opacity: detailsOpacity }}
             />
           </div>
-          <div className="relative z-20 bg-[hsl(var(--background-alt))]">
+          <div className="absolute inset-0 z-20">
             <CommunitySectionNav
-              showSections={canReadContent}
+              compact={headerLayout.compact}
               accentColor={community.accentColor}
-              globalChatHref={globalChatHref}
               slug={community.slug}
               navigationOpen={navigationOpen}
               onOpenNavigation={onOpenNavigation}
@@ -220,7 +218,7 @@ export default function CommunityPostsWorkspace({
               identity={
                 <div
                   aria-hidden="true"
-                  className="invisible flex min-w-0 flex-1 items-center gap-2 overflow-hidden"
+                  className="invisible ml-12 flex h-12 min-w-0 flex-1 items-center gap-2 overflow-hidden xl:ml-0"
                   ref={destinationRef}
                 >
                   <div className="size-7 shrink-0" ref={avatarTargetRef} />

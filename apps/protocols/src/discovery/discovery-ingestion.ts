@@ -15,7 +15,7 @@ import type { InventoryStore } from "./discovery-inventory";
 export interface DiscoveryHydrationOptions {
   client: Pick<BlueskyClient, "getPosts" | "allowsRecommendations">;
   store: InventoryStore;
-  publish: () => Promise<unknown>;
+  publish: (ids: string[]) => Promise<unknown>;
 }
 
 export function createHydrationReader(
@@ -82,7 +82,7 @@ export async function hydrateDiscoveryBatch(
     await options.store.put(permitted, startedAt);
   }
   if (permitted.length > 0) {
-    await options.publish();
+    await options.publish(permitted.map((post) => post.id));
   }
   if (failure) {
     // Keep verified arrivals and the original fence while the queue retries unresolved author checks.
@@ -97,7 +97,7 @@ export function createDiscoveryIngestion(options: {
     "getPosts" | "allowsRecommendations" | "invalidate"
   >;
   store: InventoryStore;
-  publish: () => Promise<unknown>;
+  publish: (ids: string[]) => Promise<unknown>;
   publishInvalidation?: (event: JetstreamEvent) => Promise<unknown>;
   dispatch?: (ids: string[], startedAt: number) => Promise<boolean>;
   now?: () => number;
@@ -117,6 +117,11 @@ export function createDiscoveryIngestion(options: {
     attempts: number;
     nextAt: number;
   }[] = [];
+  // Posts usually have no engagement on creation. Revisit a bounded sample
+  // once after the upstream cache expires, using spare batch capacity only.
+  const revisit = new Map<string, number>();
+  let nextSampleAt = 0;
+  let nextRevisitAt = 0;
   let running = false;
   let nextGeneralAt = 0;
   let pausedUntil = 0;
@@ -124,6 +129,11 @@ export function createDiscoveryIngestion(options: {
     async event(event: JetstreamEvent) {
       if (event.kind !== "commit") {
         if (event.kind !== "sync") {
+          for (const id of revisit.keys()) {
+            if (id.startsWith(`at://${event.did}/`)) {
+              revisit.delete(id);
+            }
+          }
           options.client.invalidate(event.did);
           await options.store.invalidate(event.did);
           await options.publishInvalidation?.(event);
@@ -138,6 +148,7 @@ export function createDiscoveryIngestion(options: {
         return;
       }
       if (event.commit.operation !== "create") {
+        revisit.delete(uri);
         pending.delete(uri);
         for (const retry of retries) {
           retry.ids = retry.ids.filter((id) => id !== uri);
@@ -214,6 +225,16 @@ export function createDiscoveryIngestion(options: {
       }
       if (pending.size < 100) {
         pending.set(uri, priority);
+        const at = now();
+        if (
+          matching &&
+          !("reply" in record) &&
+          at >= nextSampleAt &&
+          revisit.size < 120
+        ) {
+          revisit.set(uri, at + 5 * 60_000);
+          nextSampleAt = at + 5000;
+        }
       }
     },
     get pendingCount() {
@@ -241,6 +262,31 @@ export function createDiscoveryIngestion(options: {
       const retry = retries.find((candidate) => candidate.nextAt <= timestamp);
       if (retry) {
         retries.splice(retries.indexOf(retry), 1);
+      }
+      if (
+        !retry &&
+        timestamp >= nextRevisitAt &&
+        retries.length < 4 &&
+        pending.size < 20
+      ) {
+        let count = 0;
+        for (const [uri, due] of revisit) {
+          if (due > timestamp) {
+            break;
+          }
+          revisit.delete(uri);
+          if (timestamp - due > 300_000 || pending.has(uri)) {
+            continue;
+          }
+          pending.set(uri, 1);
+          count += 1;
+          if (count === 5) {
+            break;
+          }
+        }
+        if (count) {
+          nextRevisitAt = timestamp + 25_000;
+        }
       }
       if (!retry && (!pending.size || retries.length >= 4)) {
         return;
