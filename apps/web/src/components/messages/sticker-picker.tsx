@@ -11,6 +11,8 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
+import KlipyGifPicker from "@/components/comments/composer/klipy-gif-picker";
+import type { KlipyGif } from "@/components/comments/composer/klipy-gif-picker";
 import { ZephLoader } from "@/components/layouts/feedback/zeph-loader";
 import { toast } from "@/lib/gooey-toast";
 import { uploadMediaFile } from "@/lib/media/media-upload-client";
@@ -39,7 +41,32 @@ const deliverySchema = z.object({
   width: z.number().int().positive().max(512),
 });
 
+async function saveSource(mediaId: string, name: string) {
+  const response = await fetch("/api/stickers", {
+    body: JSON.stringify({
+      mediaId,
+      name,
+    }),
+    headers: { "Content-Type": "application/json" },
+    method: "POST",
+  });
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(errorMessage(body, "Sticker could not be saved"));
+  }
+  const result = z.object({ item: stickerItemSchema }).safeParse(body);
+  if (!result.success) {
+    throw new Error("Sticker could not be saved");
+  }
+  return result.data.item;
+}
 type StickerItem = z.infer<typeof stickerItemSchema>;
+const collectionLabels = {
+  mine: "My stickers",
+  recent: "Recent",
+  favorites: "Favorites",
+  gifs: "GIFs",
+};
 type StickerCollection = "mine" | "recent" | "favorites";
 
 function errorMessage(value: unknown, fallback: string): string {
@@ -74,6 +101,7 @@ export function StickerPicker({
   ) => Promise<boolean>;
   replyTarget: { id: string; senderId: string } | null;
 }) {
+  const [showGifs, setShowGifs] = useState(false);
   const [collection, setCollection] = useState<StickerCollection>("mine");
   const [items, setItems] = useState<StickerItem[]>([]);
   const [loadedCollection, setLoadedCollection] =
@@ -165,7 +193,7 @@ export function StickerPicker({
   useEffect(() => {
     const root = scrollRef.current;
     const sentinel = sentinelRef.current;
-    if (!active || loading || !nextCursor || !root || !sentinel) {
+    if (!active || showGifs || loading || !nextCursor || !root || !sentinel) {
       return;
     }
     const controller = new AbortController();
@@ -233,7 +261,7 @@ export function StickerPicker({
       controller.abort();
       observer.disconnect();
     };
-  }, [active, collection, loading, nextCursor]);
+  }, [active, collection, loading, nextCursor, showGifs]);
 
   useEffect(() => {
     if (!loading) {
@@ -306,25 +334,10 @@ export function StickerPicker({
     setCreating(true);
     setCreateStage("Saving to My stickers");
     try {
-      const response = await fetch("/api/stickers", {
-        body: JSON.stringify({
-          mediaId: pendingSource.mediaId,
-          name: stickerName,
-        }),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-      });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        throw new Error(errorMessage(body, "Sticker could not be saved"));
-      }
-      const result = z.object({ item: stickerItemSchema }).safeParse(body);
-      if (!result.success) {
-        throw new Error("Sticker could not be saved");
-      }
+      const item = await saveSource(pendingSource.mediaId, stickerName);
       setItems((current) => [
-        result.data.item,
-        ...current.filter((item) => item.id !== result.data.item.id),
+        item,
+        ...current.filter((existing) => existing.id !== item.id),
       ]);
       pageCache.current.clear();
       setCollection("mine");
@@ -411,6 +424,53 @@ export function StickerPicker({
     }
   };
 
+  const sendGif = async (gif: KlipyGif) => {
+    if (creating || disabled || sendingStickerId || !onSelectSticker) {
+      return;
+    }
+    setCreating(true);
+    setCreateStage("Preparing GIF…");
+    try {
+      const response = await fetch(gif.url);
+      if (!response.ok) {
+        throw new Error("Choose another GIF and try again.");
+      }
+      const blob = await response.blob();
+      if (blob.size > maxStickerInputBytes("image/gif")) {
+        throw new Error("GIFs can be up to 10 MiB.");
+      }
+      const name = (gif.slug || "GIF").slice(0, 64);
+      const file = new File([blob], `${name}.gif`, { type: "image/gif" });
+      const upload = await uploadMediaFile(file, {
+        purpose: "sticker",
+        waitForProcessing: true,
+        onProgress: setCreateProgress,
+      });
+      if (upload.status !== "READY") {
+        throw new Error("GIF processing did not finish");
+      }
+      const saved = await saveSource(upload.mediaId, name);
+      pageCache.current.clear();
+      if (collection === "mine") {
+        setItems((current) => [
+          saved,
+          ...current.filter((item) => item.id !== saved.id),
+        ]);
+      }
+      await sendSticker(saved);
+    } catch (error) {
+      toast({
+        title: "Couldn't send GIF",
+        description:
+          error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setCreating(false);
+      setCreateProgress(0);
+      setCreateStage(null);
+    }
+  };
   const addStickerTile = canCreate ? (
     <button
       aria-label="Add sticker"
@@ -461,12 +521,21 @@ export function StickerPicker({
       </div>
     ) : (
       <div
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        className={cn(
+          "hide-native-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain",
+          (loading || items.length === 0) &&
+            "flex flex-col items-center justify-center-safe text-center"
+        )}
         ref={scrollRef}
         aria-label="Sticker collection"
       >
-        <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
-          {addStickerTile}
+        <div
+          className={cn(
+            "grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(6rem,1fr))]",
+            items.length === 0 && "w-24 shrink-0"
+          )}
+        >
+          {loading ? null : addStickerTile}
           {(loading ? [] : items).map((sticker) => (
             <div className="group relative min-w-0" key={sticker.id}>
               <button
@@ -474,7 +543,7 @@ export function StickerPicker({
                   sticker.name ? `Send sticker ${sticker.name}` : "Send sticker"
                 }
                 className="hover:bg-muted/60 focus-visible:ring-primary flex aspect-square w-full items-center justify-center rounded-xl p-2 transition-colors focus-visible:ring-2 disabled:opacity-50"
-                disabled={disabled || sendingStickerId !== null}
+                disabled={disabled || creating || sendingStickerId !== null}
                 onClick={() => sendSticker(sticker)}
                 type="button"
               >
@@ -525,23 +594,34 @@ export function StickerPicker({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {(["mine", "recent", "favorites"] as const).map((value) => (
-          <button
-            aria-pressed={collection === value}
-            className={cn(
-              "chip-3d rounded-full px-3 py-1.5 text-xs font-medium capitalize transition-colors",
-              collection === value
-                ? "bg-primary/10 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            key={value}
-            onClick={() => setCollection(value)}
-            type="button"
-          >
-            {value === "mine" ? "My stickers" : value}
-          </button>
-        ))}
+      <div className="segmented-3d mx-auto flex w-full max-w-lg shrink-0 gap-1 rounded-2xl! p-1">
+        {(["mine", "recent", "favorites", "gifs"] as const).map((value) => {
+          if (value === "gifs" && !(onSelectSticker && canCreate)) {
+            return null;
+          }
+          const selected = showGifs ? value === "gifs" : collection === value;
+          return (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={selected}
+              className={cn(
+                "min-h-10 min-w-0 flex-1 rounded-xl! text-[11px] font-medium transition-colors sm:text-sm",
+                selected
+                  ? "btn-3d-gray"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+              )}
+              onClick={() => {
+                setShowGifs(value === "gifs");
+                if (value !== "gifs") {
+                  setCollection(value);
+                }
+              }}
+            >
+              {collectionLabels[value]}
+            </button>
+          );
+        })}
         <input
           accept="image/jpeg,image/png,image/webp,image/gif"
           className="hidden"
@@ -575,7 +655,12 @@ export function StickerPicker({
                 placeholder="Sticker name"
                 value={stickerName}
               />
-              <Button disabled={creating} onClick={saveSticker} size="sm">
+              <Button
+                type="button"
+                disabled={creating}
+                onClick={saveSticker}
+                size="sm"
+              >
                 Save sticker
               </Button>
             </>
@@ -583,7 +668,19 @@ export function StickerPicker({
         </div>
       ) : null}
 
-      {stickerContent}
+      {showGifs ? (
+        <div className="hide-native-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <p className="text-muted-foreground mb-2 text-center text-xs">
+            Select a GIF to send it and save it to My stickers.
+          </p>
+          <KlipyGifPicker
+            disabled={disabled || creating || !!pendingSource}
+            onSelect={sendGif}
+          />
+        </div>
+      ) : (
+        stickerContent
+      )}
       {incognitoSessionId && canCreate ? (
         <p className="text-muted-foreground text-xs">
           Sticker creation is unavailable in incognito chats.

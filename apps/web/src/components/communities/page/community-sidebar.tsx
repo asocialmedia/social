@@ -8,7 +8,6 @@ import type { CommunityRoleValue } from "@/lib/communities/client";
 
 import CommunityAboutCard from "./community-about-card";
 import { CommunityPeople } from "./community-people";
-import { CommunityTopMembers } from "./community-top-members";
 
 // The community page's right rail. Same column metrics and surface language as
 // the home rail, so the two read as one system: search, then the cards that
@@ -50,8 +49,6 @@ export default function CommunitySidebar({
           communityType={community.type}
           slug={community.slug}
         />
-
-        <CommunityTopMembers slug={community.slug} />
 
         <SidebarFooterLinks />
       </div>

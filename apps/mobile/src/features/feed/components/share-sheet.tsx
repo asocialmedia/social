@@ -371,7 +371,17 @@ function ShareDialog({
           </View>
         </View>
       ) : null}
-      <View style={styles.tabs}>
+      <View
+        accessibilityRole="tablist"
+        style={[
+          styles.tabs,
+          {
+            backgroundColor: theme.cardBg,
+            borderColor: theme.cardBorder,
+            boxShadow: gray.shadows,
+          },
+        ]}
+      >
         {(["social", "link", "qr", "messages"] as const)
           .filter((value) => post || value !== "messages")
           .map((value) => {
@@ -663,7 +673,14 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingVertical: 8,
   },
-  tabs: { flexDirection: "row", gap: 8, marginBottom: 18 },
+  tabs: {
+    flexDirection: "row",
+    gap: 6,
+    marginBottom: 18,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 5,
+  },
   targetCell: { alignItems: "center", width: "31%" },
   targets: {
     flexDirection: "row",

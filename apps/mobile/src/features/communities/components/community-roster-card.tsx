@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
+import { metaChip } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
@@ -69,7 +70,9 @@ export function CommunityRosterCard({
   viewerId?: string;
   slug: string;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const chip = metaChip(isDark);
+  const [ranked, setRanked] = useState(false);
   const [safetyTarget, setSafetyTarget] = useState<{
     kind: "block" | "report";
     member: CommunityMember;
@@ -333,8 +336,54 @@ export function CommunityRosterCard({
           }}
         />
       ) : null}
-      {renderMembers()}
-      {!failed && members && members.length > VISIBLE_LIMIT ? (
+      {!failed && members && leaders.length > 0 && (
+        <View
+          accessibilityRole="tablist"
+          style={{ flexDirection: "row", gap: 6 }}
+        >
+          {[false, true].map((top) => (
+            <Pressable
+              key={String(top)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: ranked === top }}
+              onPress={() => setRanked(top)}
+              style={[
+                {
+                  flex: 1,
+                  minHeight: 40,
+                  borderRadius: 12,
+                  alignItems: "center",
+                  justifyContent: "center",
+                },
+                ranked === top && {
+                  backgroundColor: chip.background,
+                  borderColor: chip.border,
+                  borderWidth: 1,
+                  boxShadow: chip.shadows,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.tab,
+                  {
+                    color: ranked === top ? theme.inputText : theme.dividerText,
+                  },
+                ]}
+              >
+                {top ? "Top by aura" : "By role"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {ranked && !failed && members && leaders.length
+        ? leaders.map((member) => renderMember(member))
+        : renderMembers()}
+      {(!ranked || !leaders.length) &&
+      !failed &&
+      members &&
+      members.length > VISIBLE_LIMIT ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => setExpanded((value) => !value)}
@@ -345,28 +394,6 @@ export function CommunityRosterCard({
               : `Show ${members.length - VISIBLE_LIMIT} more`}
           </Text>
         </Pressable>
-      ) : null}
-      {!failed && members && leaders.length > 0 ? (
-        <View
-          style={[
-            styles.group,
-            {
-              borderTopColor: theme.cardBorder,
-              borderTopWidth: 1,
-              paddingTop: 16,
-            },
-          ]}
-        >
-          <View style={styles.head}>
-            <Text style={[styles.title, { color: theme.inputText }]}>
-              Top members
-            </Text>
-            <Text style={[styles.note, { color: theme.dividerText }]}>
-              by aura
-            </Text>
-          </View>
-          {leaders.map((member) => renderMember(member))}
-        </View>
       ) : null}
     </View>
   );

@@ -5384,7 +5384,10 @@ function NormalMessageThread({
                     }}
                     open
                   >
-                    <DialogContent aria-busy={forwardBusy}>
+                    <DialogContent
+                      aria-busy={forwardBusy}
+                      className="hide-native-scrollbar max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain"
+                    >
                       <DialogHeader>
                         <DialogTitle>Forward message</DialogTitle>
                         <DialogDescription>

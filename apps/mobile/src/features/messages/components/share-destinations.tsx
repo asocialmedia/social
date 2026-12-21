@@ -13,13 +13,7 @@ import {
   MessagesSquare,
 } from "lucide-react-native";
 import { useEffect, useReducer, useState } from "react";
-import {
-  ScrollView,
-  Pressable,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { ScrollView, Pressable, Text, View } from "react-native";
 import Animated, { FadeInDown, ReduceMotion } from "react-native-reanimated";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
@@ -93,7 +87,6 @@ function Destinations({
 }: Props) {
   const { theme, isDark } = useAppTheme();
   const chip = chipRaised(isDark);
-  const { height } = useWindowDimensions();
   const { user } = useSessionContext();
   const { privateKey } = useMessagesIdentity();
   const [groups, setGroups] = useState(false);
@@ -202,14 +195,7 @@ function Destinations({
   );
   return (
     <View className="gap-3">
-      <ScrollView
-        nestedScrollEnabled
-        keyboardShouldPersistTaps="handled"
-        style={{
-          maxHeight: Math.max(200, height - (targets.length ? 485 : 310)),
-        }}
-        contentContainerStyle={{ gap: 12, padding: 3 }}
-      >
+      <View style={{ gap: 12, padding: 3 }}>
         {card}
         {communityChatUiEnabled ? (
           <View className="flex-row gap-2">
@@ -239,7 +225,7 @@ function Destinations({
             <MessageSharePicker selection={selection} pending={pending} />
           )}
         </Animated.View>
-      </ScrollView>
+      </View>
       {targets.length ? (
         <Animated.View
           entering={FadeInDown.duration(190).reduceMotion(ReduceMotion.System)}

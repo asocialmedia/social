@@ -2383,7 +2383,7 @@ function CommunityChatTimeline({
                   {stickerPickerOpen ? (
                     <div
                       aria-label="Community sticker keyboard"
-                      className="panel-3d mb-2 h-[min(52dvh,420px)] overflow-hidden rounded-2xl p-3"
+                      className="border-border/60 mb-2 h-[min(48dvh,380px)] overflow-hidden border-b p-1 pb-3"
                     >
                       <StickerPicker
                         key={`${user?.id}:${room?.id}`}
@@ -2399,7 +2399,7 @@ function CommunityChatTimeline({
                   <div className="flex items-end gap-2">
                     <button
                       className="icon-btn-3d focus-visible:ring-ring aria-expanded:text-primary inline-grid size-11 shrink-0 place-items-center rounded-full focus-visible:ring-2"
-                      aria-label="Open stickers"
+                      aria-label="Open stickers and GIFs"
                       aria-expanded={stickerPickerOpen}
                       type="button"
                       onClick={() => setStickerPickerOpen((value) => !value)}
@@ -2497,24 +2497,42 @@ function CommunityChatTimeline({
                   <X className="size-4" />
                 </Button>
               </div>
-              <div className="min-h-0 overflow-y-auto overscroll-contain p-4">
-                <h3 className="font-semibold break-words"># {channelName}</h3>
-                <p className="text-muted-foreground mb-3 text-sm break-words">
-                  {room?.topic || communityName}
-                </p>
-                <div className="grid gap-2">
-                  <Button
-                    className="min-h-12 justify-start rounded-xl px-3"
-                    onClick={() => {
-                      setToolsOpen(false);
-                      setPinsOpen(true);
-                      void loadPins();
-                    }}
-                    variant="ghost"
-                  >
-                    <Pin className="mr-3 size-4" />
-                    Pinned messages
-                  </Button>
+              <div className="hide-native-scrollbar min-h-0 overflow-y-auto overscroll-contain p-3">
+                <div className="surface-3d mb-4 grid gap-1 rounded-2xl! p-3">
+                  <h3 className="font-semibold break-words"># {channelName}</h3>
+                  <p className="text-muted-foreground mb-3 text-sm break-words">
+                    {room?.topic || communityName}
+                  </p>
+                  <div className="grid gap-2">
+                    <Button
+                      className="min-h-12 justify-start rounded-xl px-3"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setPinsOpen(true);
+                        void loadPins();
+                      }}
+                      variant="ghost"
+                    >
+                      <Pin className="mr-3 size-4" />
+                      Pinned messages
+                    </Button>
+                    {!threadId && canSend ? (
+                      <Button
+                        className="min-h-12 justify-start rounded-xl px-3"
+                        onClick={() => {
+                          setToolsOpen(false);
+                          setPrivateThreadOpen(true);
+                          setActionError(null);
+                        }}
+                        variant="ghost"
+                      >
+                        <LockKeyhole className="mr-3 size-4" />
+                        Start a private thread
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="grid gap-3">
                   {canManage && room?.kind === "CHANNEL" ? (
                     <CommunityChannelSettings
                       key={room.id}
@@ -2539,21 +2557,6 @@ function CommunityChatTimeline({
                       variant={followingThread ? "ghost" : "premium"}
                     >
                       {followingThread ? "Following" : "Follow thread"}
-                    </Button>
-                  ) : null}
-
-                  {!threadId && canSend ? (
-                    <Button
-                      className="min-h-12 justify-start rounded-xl px-3"
-                      onClick={() => {
-                        setToolsOpen(false);
-                        setPrivateThreadOpen(true);
-                        setActionError(null);
-                      }}
-                      variant="ghost"
-                    >
-                      <LockKeyhole className="mr-3 size-4" />
-                      Start a private thread
                     </Button>
                   ) : null}
                   {room?.channelType === "ANNOUNCEMENT" ? (

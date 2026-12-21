@@ -162,7 +162,7 @@ export function MessageSharePicker({
       );
     }
     return (
-      <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 p-1">
         {results.map((recipient) => (
           <ShareTile
             key={recipient.id}
@@ -207,7 +207,7 @@ export function MessageSharePicker({
           <History className="h-3 w-3" />
           Recent chats
         </p>
-        <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 p-1">
           {recentRecipients.map((recipient) => (
             <ShareTile
               key={recipient.id}
@@ -297,7 +297,7 @@ export function MessageSharePicker({
           />
         </div>
       ) : null}
-      <div className="flex max-h-64 flex-col overflow-y-auto">
+      <div className="flex flex-col">
         {selected ? (
           <>
             <RecipientRow

@@ -130,7 +130,7 @@ test("Posts separates sort links from channels and points Dens directly at the d
   expect(sorting).not.toContain("Channels");
 });
 
-test("Posts exposes its drawer and a single labelled chat icon", () => {
+test("Posts exposes its drawer without duplicating Dens", () => {
   const html = renderToStaticMarkup(
     <CommunitySectionNav
       accentColor="forest"
@@ -141,13 +141,13 @@ test("Posts exposes its drawer and a single labelled chat icon", () => {
     />
   );
   expect(html).toContain('aria-label="Open community sidebar"');
-  expect(html).toContain('href="/a/table/chat"');
+  expect(html).not.toContain('href="/a/table/chat"');
   expect(html).not.toContain('href="/a/table"');
-  expect(html).toContain('aria-label="Open community Dens"');
+  expect(html).not.toContain('aria-label="Open community Dens"');
   expect(html).not.toContain(">Chat<");
 });
 
-test("compact Posts identity shares its section bar with the sidebar and direct Chat link", () => {
+test("compact Posts identity shares its section bar with the sidebar trigger", () => {
   const html = renderToStaticMarkup(
     <CommunitySectionNav
       accentColor="forest"
@@ -162,6 +162,6 @@ test("compact Posts identity shares its section bar with the sidebar and direct 
   expect(html).toContain('aria-expanded="true"');
   expect(html).toContain('aria-controls="community-workspace-navigation"');
   expect(html).not.toContain('href="/a/table"');
-  expect(html).toContain('href="/a/table/chat"');
+  expect(html).not.toContain('href="/a/table/chat"');
   expect(html.match(/<nav\b/g)).toHaveLength(1);
 });

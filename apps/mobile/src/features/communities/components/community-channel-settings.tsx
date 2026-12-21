@@ -78,111 +78,133 @@ export function CommunityChannelSettings({
 
   return (
     <View style={styles.form}>
-      <SettingsInput
-        autoCapitalize="none"
-        label="Channel name"
-        maxLength={64}
-        onChangeText={(name) => update({ name })}
-        value={draft.name}
-      />
-      <SettingsInput
-        autoCapitalize="sentences"
-        label="Topic"
-        maxLength={500}
-        multiline
-        onChangeText={(topic) => update({ topic })}
-        placeholder="What happens in this channel?"
-        value={draft.topic}
-      />
-      <View>
-        <Text style={[styles.label, { color: theme.dividerText }]}>
-          Slow mode
+      <SettingsSubcard style={{ gap: 12, padding: 12 }}>
+        <Text style={[styles.toggleTitle, { color: theme.inputText }]}>
+          Channel details
         </Text>
-        <View accessibilityRole="radiogroup" style={styles.choices}>
-          {COMMUNITY_SLOW_MODE_OPTIONS.map((seconds) => {
-            const selected = draft.slowModeSeconds === seconds;
-            return (
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                key={seconds}
-                onPress={() => update({ slowModeSeconds: seconds })}
-              >
-                {selected ? (
-                  <Gradient3D
-                    colors={ORANGE_GRADIENT}
-                    radius={999}
-                    shadows={ORANGE_BUTTON_SHADOWS}
-                    style={styles.choice}
-                  >
-                    <Text style={[styles.choiceText, { color: "#ffffff" }]}>
-                      {slowModeLabel(seconds)}
-                    </Text>
-                  </Gradient3D>
-                ) : (
-                  <View
-                    style={[
-                      styles.choice,
-                      {
-                        backgroundColor: chip.background,
-                        borderColor: chip.border,
-                        borderWidth: 1,
-                        boxShadow: chip.shadows,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[styles.choiceText, { color: theme.inputText }]}
+        <SettingsInput
+          autoCapitalize="none"
+          label="Channel name"
+          maxLength={64}
+          onChangeText={(name) => update({ name })}
+          value={draft.name}
+        />
+        <SettingsInput
+          autoCapitalize="sentences"
+          label="Topic"
+          maxLength={500}
+          multiline
+          onChangeText={(topic) => update({ topic })}
+          placeholder="What happens in this channel?"
+          value={draft.topic}
+        />
+        <View>
+          <Text style={[styles.label, { color: theme.dividerText }]}>
+            Slow mode
+          </Text>
+          <View accessibilityRole="radiogroup" style={styles.choices}>
+            {COMMUNITY_SLOW_MODE_OPTIONS.map((seconds) => {
+              const selected = draft.slowModeSeconds === seconds;
+              return (
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  key={seconds}
+                  onPress={() => update({ slowModeSeconds: seconds })}
+                >
+                  {selected ? (
+                    <Gradient3D
+                      colors={ORANGE_GRADIENT}
+                      radius={999}
+                      shadows={ORANGE_BUTTON_SHADOWS}
+                      style={styles.choice}
                     >
-                      {slowModeLabel(seconds)}
-                    </Text>
-                  </View>
-                )}
-              </Pressable>
-            );
-          })}
+                      <Text style={[styles.choiceText, { color: "#ffffff" }]}>
+                        {slowModeLabel(seconds)}
+                      </Text>
+                    </Gradient3D>
+                  ) : (
+                    <View
+                      style={[
+                        styles.choice,
+                        {
+                          backgroundColor: chip.background,
+                          borderColor: chip.border,
+                          borderWidth: 1,
+                          boxShadow: chip.shadows,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.choiceText, { color: theme.inputText }]}
+                      >
+                        {slowModeLabel(seconds)}
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-      </View>
-      <SettingsInput
-        keyboardType="numeric"
-        label="Channel position"
-        maxLength={4}
-        onChangeText={(text) => {
-          const digits = text.replaceAll(/\D/g, "");
-          setPositionText(digits);
-          update({ position: digits ? Number(digits) : 0 });
-        }}
-        value={positionText}
-      />
-      <SettingsSubcard style={styles.toggleRow}>
-        <View style={styles.toggleCopy}>
-          <Text style={[styles.toggleTitle, { color: theme.inputText }]}>
-            Announcement channel
-          </Text>
-          <Text style={[styles.hint, { color: theme.dividerText }]}>
-            Only owners and moderators can post.
-          </Text>
-        </View>
-        <SettingsSwitch
-          accessibilityLabel="Announcement channel"
-          onValueChange={(announcement) => update({ announcement })}
-          value={draft.announcement}
+        <SettingsInput
+          keyboardType="numeric"
+          label="Channel position"
+          maxLength={4}
+          onChangeText={(text) => {
+            const digits = text.replaceAll(/\D/g, "");
+            setPositionText(digits);
+            update({ position: digits ? Number(digits) : 0 });
+          }}
+          value={positionText}
         />
       </SettingsSubcard>
-      <SettingsSubcard style={styles.toggleRow}>
-        <View style={styles.toggleCopy}>
-          <Text style={[styles.toggleTitle, { color: theme.inputText }]}>
-            Lock channel
-          </Text>
-          <Text style={[styles.hint, { color: theme.dividerText }]}>
-            Keep history available and pause new messages.
-          </Text>
+      <SettingsSubcard>
+        <Text
+          style={[styles.toggleTitle, { color: theme.inputText, padding: 12 }]}
+        >
+          Posting permissions
+        </Text>
+        <View
+          style={[
+            styles.toggleRow,
+            { borderTopWidth: 1, borderTopColor: theme.cardBorder },
+          ]}
+        >
+          <View style={styles.toggleCopy}>
+            <Text style={[styles.toggleTitle, { color: theme.inputText }]}>
+              Announcement channel
+            </Text>
+            <Text style={[styles.hint, { color: theme.dividerText }]}>
+              Only owners and moderators can post.
+            </Text>
+          </View>
+          <SettingsSwitch
+            accessibilityLabel="Announcement channel"
+            onValueChange={(announcement) => update({ announcement })}
+            value={draft.announcement}
+          />
         </View>
-        <SettingsSwitch
-          accessibilityLabel="Lock channel"
-          onValueChange={(locked) => update({ locked })}
-          value={draft.locked}
-        />
+        <View
+          style={[
+            styles.toggleRow,
+            { borderTopWidth: 1, borderTopColor: theme.cardBorder },
+          ]}
+        >
+          <View style={styles.toggleCopy}>
+            <Text style={[styles.toggleTitle, { color: theme.inputText }]}>
+              Lock channel
+            </Text>
+            <Text style={[styles.hint, { color: theme.dividerText }]}>
+              Keep history available and pause new messages.
+            </Text>
+          </View>
+          <SettingsSwitch
+            accessibilityLabel="Lock channel"
+            onValueChange={(locked) => update({ locked })}
+            value={draft.locked}
+          />
+        </View>
       </SettingsSubcard>
       {requestError ? (
         <Text

@@ -9,6 +9,7 @@ import type { NotificationTarget } from "@asm/notifications/shared";
 // so the header and the bottom dock update in the same tick.
 import { Image } from "expo-image";
 import { Redirect, useRouter, useFocusEffect } from "expo-router";
+import { ArrowLeft, Bell, Search } from "lucide-react-native";
 import {
   useCallback,
   useEffect,
@@ -22,7 +23,6 @@ import type {
   PanResponderGestureState,
 } from "react-native";
 import {
-  Animated,
   FlatList,
   Linking,
   AppState,
@@ -42,23 +42,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import errorImage from "@/assets/images/error.png";
 import noNotificationsImage from "@/assets/images/noNotifications.png";
 import { toast } from "@/components/feedback/toast";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
 import { communityChatUiEnabled } from "@/features/communities/lib/community-chat-features";
 import { FeedTabs } from "@/features/feed/components/feed-tabs";
-import {
-  HEADER_BAR_HEIGHT,
-  reportFeedScroll,
-} from "@/features/feed/lib/header-visibility";
+import { reportFeedScroll } from "@/features/feed/lib/header-visibility";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
-import {
-  MobileHeader,
-  headerSlide,
-} from "@/features/home/components/mobile-header";
 import { nativeNotificationAction } from "@/features/notifications/lib/notification-target";
 import { unreadCountStore } from "@/features/notifications/state/unread-store";
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
+import { useSearchStore } from "@/features/search/state/search-store";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { logWarn } from "@/lib/lifecycle/telemetry";
@@ -159,7 +154,7 @@ export function NotificationsScreen() {
   });
   const inflight = useRef<NotificationTab | null>(null);
   const seenThrough = useRef(0);
-  const unread = useUnreadNotificationCount(viewerId, showUser);
+  useUnreadNotificationCount(viewerId, showUser);
   const insets = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(56);
   const { runWithInstallToken } = useInstall();
@@ -419,49 +414,42 @@ export function NotificationsScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-      <MobileHeader
-        // Web's notifications page uses MobileTopBar with onBack.
-        onBack={() => {
-          if (router.canGoBack()) {
-            router.back();
-          } else {
-            router.replace("/");
-          }
-        }}
-        unreadCount={unread}
-        user={
-          user
-            ? {
-                avatarUrl: user.image ?? null,
-                id: user.id,
-                image: user.image ?? null,
-                username: user.username ?? user.name,
-              }
-            : null
-        }
-      />
-      <Animated.View
-        style={[
-          styles.content,
-          {
-            // The header slides up and away on scroll; the tab strip and the list
-            // below it travel the same distance, so the strip takes the header's
-            // place instead of leaving a gap above it. This is the same shared
-            // value HomeScreen follows, so the two screens stay in step.
-            // marginBottom extends the content below the fold so translating up
-            // does not expose a blank strip at the bottom.
-            marginBottom: -HEADER_BAR_HEIGHT,
-            transform: [
-              {
-                translateY: headerSlide.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, -HEADER_BAR_HEIGHT],
-                }),
-              },
-            ],
-          },
-        ]}
-      >
+      <View style={{ paddingTop: insets.top }}>
+        <View className="flex-row items-center justify-between gap-2 px-4 py-2">
+          <IconButton3D
+            accessibilityLabel="Back"
+            size={40}
+            iconSize={20}
+            icon={ArrowLeft}
+            onPress={() =>
+              router.canGoBack() ? router.back() : router.replace("/")
+            }
+          />
+          <View className="flex-1 flex-row items-center justify-center gap-2">
+            <Bell color="#f97316" fill="#f97316" size={20} accessible={false} />
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={{
+                fontFamily: "SofiaProBold",
+                fontSize: 20,
+                flexShrink: 1,
+                color: theme.inputText,
+              }}
+            >
+              Notifications
+            </Text>
+          </View>
+          <IconButton3D
+            accessibilityLabel="Search asocialmedia"
+            size={40}
+            iconSize={20}
+            icon={Search}
+            onPress={() => useSearchStore.getState().open()}
+          />
+        </View>
+      </View>
+      <View style={styles.content}>
         <View style={styles.tabs}>
           {/* Web: centered All / Mentions at `px-6 py-3 text-base`. */}
           <FeedTabs
@@ -530,8 +518,7 @@ export function NotificationsScreen() {
             // of collapsing to the top; harmless once rows exist.
             contentContainerStyle={{
               flexGrow: 1,
-              paddingBottom:
-                HEADER_BAR_HEIGHT + dockHeight + insets.bottom + 12,
+              paddingBottom: dockHeight + insets.bottom + 12,
             }}
             data={active.items}
             keyExtractor={(item) => item.id}
@@ -561,7 +548,7 @@ export function NotificationsScreen() {
             showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
           />
         </Reanimated.View>
-      </Animated.View>
+      </View>
       <MobileBottomNav onHeightChange={setDockHeight} />
     </View>
   );

@@ -382,7 +382,6 @@ export default function ClientCommunity({
 export function CommunityPostsView() {
   const {
     community,
-    globalChatHref,
     membership,
     navigation,
     navigationTriggerRef,
@@ -392,7 +391,6 @@ export function CommunityPostsView() {
   return (
     <CommunityPostsWorkspace
       community={community}
-      globalChatHref={globalChatHref}
       members={stats.members}
       membership={membership}
       subscribed={subscribed}

@@ -3,6 +3,7 @@
 import type { PostData } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { Button } from "@asm/ui/shadui/button";
+import { Skeleton } from "@asm/ui/shadui/skeleton";
 import noMediaImage from "@assets/general/nomedia.png";
 import {
   ChevronLeft,
@@ -29,6 +30,7 @@ import { cn, formatNumber } from "@/lib/utils";
 import { getMediaProxyUrl } from "@/lib/utils/image-url";
 
 interface ExploreGustsRailProps {
+  loading?: boolean;
   gusts: PostData[];
   external?: ExternalPost[];
   onViewAll?: () => void;
@@ -44,6 +46,7 @@ const GustRailCard = ({
   gust: PostData;
   priority?: boolean;
 }) => {
+  const [posterReady, setPosterReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasStartedPlaying, setHasStartedPlaying] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -113,7 +116,12 @@ const GustRailCard = ({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
+      {!posterReady && (
+        <Skeleton aria-hidden className="bg-muted absolute inset-0" />
+      )}
       <Image
+        onLoad={() => setPosterReady(true)}
+        onError={() => setPosterReady(true)}
         alt={gust.content || "Gust video"}
         className={cn(
           "h-full w-full object-cover transition-opacity duration-300",
@@ -197,13 +205,19 @@ const GustRailCard = ({
 };
 
 function ExternalGustRailCard({ post }: { post: ExternalPost }) {
+  const [posterReady, setPosterReady] = useState(false);
   const media = post.media.find((item) => item.type === "video");
   return (
     <Link
       className="group relative block aspect-9/16 w-full overflow-hidden rounded-2xl bg-neutral-900"
       href={`/gusts?id=${encodeURIComponent(post.id)}`}
     >
+      {!posterReady && (
+        <Skeleton aria-hidden className="bg-muted absolute inset-0" />
+      )}
       <Image
+        onLoad={() => setPosterReady(true)}
+        onError={() => setPosterReady(true)}
         alt={media?.alt || post.text || "Bluesky Gust"}
         src={media?.thumbnailUrl ?? noMediaImage}
         fill
@@ -249,6 +263,7 @@ function ExternalGustRailCard({ post }: { post: ExternalPost }) {
 
 export const ExploreGustsRail: React.FC<ExploreGustsRailProps> = ({
   gusts,
+  loading = false,
   external = EMPTY_EXTERNAL,
   onViewAll,
 }) => {
@@ -281,24 +296,28 @@ export const ExploreGustsRail: React.FC<ExploreGustsRailProps> = ({
   }, []);
   useEffect(() => {
     const element = scroller.current;
-    if (!element || !entries.length) {
+    if (!element || (!entries.length && !loading)) {
       return;
     }
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [measure, entries.length]);
+  }, [measure, entries.length, loading]);
   const slide = (direction: number) =>
     scroller.current?.scrollBy({
       behavior: reducedMotion ? "auto" : "smooth",
       left: direction * scroller.current.clientWidth * 0.8,
     });
-  if (!entries.length) {
+  if (!entries.length && !loading) {
     return null;
   }
   return (
-    <section aria-label="Trending Gusts" className="mb-6 space-y-3">
+    <section
+      aria-busy={loading}
+      aria-label="Trending Gusts"
+      className="mb-6 space-y-3"
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="icon-btn-3d flex size-9 shrink-0 items-center justify-center rounded-xl">
@@ -381,6 +400,16 @@ export const ExploreGustsRail: React.FC<ExploreGustsRailProps> = ({
               )}
             </RecommendationTracker>
           ))}
+          {loading &&
+            ["a", "b", "c", "d", "e", "f"]
+              .slice(entries.length)
+              .map((key) => (
+                <Skeleton
+                  aria-hidden
+                  key={key}
+                  className="aspect-[9/16] w-36 shrink-0 rounded-2xl sm:w-44"
+                />
+              ))}
         </div>
       </div>
     </section>

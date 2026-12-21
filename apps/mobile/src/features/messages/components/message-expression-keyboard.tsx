@@ -31,7 +31,10 @@ import addStickerArtwork from "@/assets/images/zeph-add-sticker.webp";
 import { toast } from "@/components/feedback/toast";
 import { GifPicker } from "@/components/media/gif-picker";
 import type { KlipyGif } from "@/features/composer/lib/pick-media";
-import { pickStickerSource } from "@/features/composer/lib/pick-media";
+import {
+  downloadGif,
+  pickStickerSource,
+} from "@/features/composer/lib/pick-media";
 import { apiJson } from "@/features/media-upload/lib/upload-api";
 import { uploadMedia } from "@/features/media-upload/lib/upload-client";
 import type { PickedMedia } from "@/features/media-upload/state/attachment-store";
@@ -283,20 +286,29 @@ export function MessageExpressionKeyboard({
     }
   };
 
-  const createSticker = async () => {
+  const createSticker = async (gif?: KlipyGif) => {
     if (creating || disabled || !canCreate) {
       return;
     }
     let source: PickedMedia | null;
     try {
-      source = await pickStickerSource();
+      if (gif) {
+        setCreating(true);
+        setCreateStage("Preparing GIF…");
+      }
+      source = gif ? await downloadGif(gif) : await pickStickerSource();
     } catch (error) {
       toast({
         description: errorText(error, "Please try again."),
-        title: "Couldn't open files",
+        title: gif ? "Couldn't download GIF" : "Couldn't open files",
         variant: "destructive",
       });
       return;
+    } finally {
+      if (gif) {
+        setCreating(false);
+        setCreateStage(null);
+      }
     }
     if (!source) {
       return;
@@ -332,6 +344,24 @@ export function MessageExpressionKeyboard({
       });
       if (upload.status !== "READY") {
         throw new Error("Sticker processing did not finish");
+      }
+      if (gif && onCommunitySticker) {
+        const saved = await apiJson<{ item: StickerItem }>("/api/stickers", {
+          body: { mediaId: upload.mediaId, name: fileStem(source.name) },
+          method: "POST",
+        });
+        setCreateStage(null);
+        if (stickerCollection === "mine") {
+          setStickerPage((current) => ({
+            ...current,
+            items: [
+              saved.item,
+              ...current.items.filter((item) => item.id !== saved.item.id),
+            ],
+          }));
+        }
+        await sendSticker(saved.item);
+        return;
       }
       setPendingSticker({
         mediaId: upload.mediaId,
@@ -440,7 +470,7 @@ export function MessageExpressionKeyboard({
   const textColor = isDark ? "#f1f1f1" : "#202020";
   const mutedColor = theme.dividerText;
   const tabs: ExpressionTab[] = ["emoji"];
-  if (!onCommunitySticker) {
+  if (onGifSelect || (canCreate && stickersEnabled)) {
     tabs.push("gifs");
   }
   if (stickersEnabled) {
@@ -538,7 +568,7 @@ export function MessageExpressionKeyboard({
               accessibilityLabel="Add sticker"
               accessibilityRole="button"
               disabled={disabled || creating}
-              onPress={createSticker}
+              onPress={() => createSticker()}
               style={({ pressed }) => [
                 styles.stickerTile,
                 styles.addStickerTile,
@@ -611,17 +641,22 @@ export function MessageExpressionKeyboard({
       style={[
         styles.panel,
         { height: Math.min(420, viewportHeight * 0.52), overflow: "hidden" },
-        {
-          backgroundColor: panel.background,
-          borderColor: panel.border,
-          boxShadow: panel.shadows,
-        },
+        onCommunitySticker
+          ? { borderWidth: 0, padding: 0 }
+          : {
+              backgroundColor: panel.background,
+              borderColor: panel.border,
+              boxShadow: panel.shadows,
+            },
       ]}
     >
       <View
         accessibilityLabel="Message expressions"
         accessibilityRole="tablist"
-        style={[styles.tabs, { backgroundColor: input.background }]}
+        style={[
+          styles.tabs,
+          { backgroundColor: input.background, boxShadow: input.shadows },
+        ]}
       >
         {tabs.map((value) => (
           <Pressable
@@ -700,8 +735,26 @@ export function MessageExpressionKeyboard({
           {emojiResults}
         </View>
       )}
-      {visibleTab === "gifs" && onGifSelect && (
-        <GifPicker disabled={disabled} onSelect={onGifSelect} />
+      {visibleTab === "gifs" && (
+        <View style={{ flex: 1, minHeight: 0 }}>
+          {onCommunitySticker && (
+            <Text
+              style={{
+                color: mutedColor,
+                textAlign: "center",
+                fontSize: 12,
+                marginBottom: 6,
+              }}
+            >
+              {createStage ??
+                "Select a GIF to send it and save it to My stickers."}
+            </Text>
+          )}
+          <GifPicker
+            disabled={disabled || creating || !!pendingSticker}
+            onSelect={onGifSelect ?? ((gif) => createSticker(gif))}
+          />
+        </View>
       )}
       {visibleTab === "stickers" && stickersEnabled && (
         <View style={{ flex: 1, minHeight: 0 }}>

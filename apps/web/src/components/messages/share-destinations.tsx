@@ -169,9 +169,7 @@ function Destinations({
   );
   return (
     <div className="grid min-w-0 gap-3">
-      <div
-        className={`grid min-w-0 gap-3 overflow-y-auto overscroll-contain p-1 ${targets.length ? "max-h-[clamp(12rem,calc(92dvh-24rem),32rem)]" : "max-h-[clamp(14rem,calc(92dvh-13rem),36rem)]"}`}
-      >
+      <div className="grid min-w-0 gap-3 p-1">
         {card}
         {communityChatUiEnabled ? (
           <div className="segmented-3d grid grid-cols-2 gap-1 rounded-2xl! p-1">
@@ -208,7 +206,7 @@ function Destinations({
       {targets.length ? (
         <div className="border-border motion-safe:animate-in motion-safe:slide-in-from-bottom-2 grid min-w-0 gap-2 border-t pt-3">
           <div
-            className="flex gap-2 overflow-x-auto p-1"
+            className="hide-native-scrollbar flex gap-2 overflow-x-auto p-1"
             aria-label="Selected chats"
           >
             {targets.map((t) => (
@@ -324,7 +322,7 @@ function Channels({
       {view.busy ? <output>Working…</output> : null}
       {view.error ? <p role="alert">{view.error}</p> : null}
       {view.rows.length ? (
-        <div className="grid max-h-72 grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 overflow-auto p-1">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 p-1">
           {view.rows.map((row) => (
             <ShareTile
               key={row.id}

@@ -192,7 +192,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
   useFeedSwipeNavigation(feedScrollRef, handleSwipeNavigate);
 
   // Fetch top Gusts for the trending rail (moderated gusts excluded)
-  const { data: gustsData } = useQuery({
+  const { data: gustsData, isLoading: loadingLocalGusts } = useQuery({
     enabled: network.ready && activeTab !== "gusts",
     queryFn: async ({ signal }) => {
       const res = await kyInstance
@@ -561,9 +561,13 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     activeTab,
   ]);
 
+  const loadingGusts =
+    loadingLocalGusts ||
+    (trendingRemoteGusts.length < 12 &&
+      (fetchingTrendingGusts || (hasMoreTrendingGusts && !trendingGustsError)));
   const hasGustRail =
     !debouncedSearch.trim() &&
-    (gusts.length > 0 || trendingRemoteGusts.length > 0);
+    (loadingGusts || gusts.length > 0 || trendingRemoteGusts.length > 0);
   let body: React.ReactNode;
   if (!network.ready && network.isError) {
     body = (
@@ -640,6 +644,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
           {hasGustRail ? (
             <ExploreGustsRail
               gusts={gusts}
+              loading={loadingGusts}
               external={trendingRemoteGusts}
               onViewAll={() => handleTabChange("gusts")}
             />

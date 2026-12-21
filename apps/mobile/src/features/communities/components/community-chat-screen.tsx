@@ -269,9 +269,9 @@ const CommunityChatComposer = memo(
     const surface = surface3d(isDark);
     const insets = useSafeAreaInsets();
     const [content, setContent] = useState("");
-    const [expressions, setExpressions] = useState<"emoji" | "stickers" | null>(
-      null
-    );
+    const [expressions, setExpressions] = useState<
+      "emoji" | "gifs" | "stickers" | null
+    >(null);
     useEffect(() => {
       if (!expressions) {
         return;
@@ -334,7 +334,7 @@ const CommunityChatComposer = memo(
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Community stickers and emoji"
+          accessibilityLabel="Community stickers, GIFs and emoji"
           accessibilityState={{ expanded: !!expressions }}
           disabled={sending}
           onPress={() => {
@@ -409,11 +409,7 @@ const CommunityChatComposer = memo(
               disabled={sending}
               stickersEnabled
               tab={expressions}
-              onTabChange={(tab) => {
-                if (tab !== "gifs") {
-                  setExpressions(tab);
-                }
-              }}
+              onTabChange={setExpressions}
               onEmoji={(emoji) =>
                 setContent((value) =>
                   value.length + emoji.length <= 4000 ? value + emoji : value
