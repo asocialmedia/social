@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  feedHeadFreshMs,
   readDiscoveryPage,
   readDiscoveryWindow,
   isExternalTrendingPost,
@@ -214,19 +213,14 @@ export function useBlueskyFeed(
     recovery?.scope === recoveryScope && recovery.pageStatus === failedPage
       ? recovery.retryAt
       : failedPage?.retryAt;
-  const homeVideo = !following && content === "video" && surface === "home";
   const eventSource = following ? "bluesky-following" : "bluesky";
-  const intervalMs = mode === "latest" || following ? 20_000 : 180_000;
   const probe = useNewContentProbe({
     feedQueryKey: queryKey,
     enabled: enabled && network.ready && Boolean(query.data),
     eventMode: following ? undefined : mode,
-    eventSource: homeVideo ? undefined : eventSource,
+    eventSource,
     fetchHead: async (signal, expired) => {
-      if (
-        (homeVideo && !expired) ||
-        (mixed && retryAt && retryAt > Date.now())
-      ) {
+      if (mixed && retryAt && retryAt > Date.now()) {
         return [];
       }
       const head = await readDiscoveryPage({
@@ -238,7 +232,7 @@ export function useBlueskyFeed(
         mode:
           !expired && !following && mode === "personalized" ? "latest" : mode,
         profile,
-        refresh: expired || following || mode !== "personalized",
+        refresh: true,
         signal: AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
         surface,
       });
@@ -289,7 +283,6 @@ export function useBlueskyFeed(
             undefined,
             network.settings.topicScope
           )),
-    intervalMs: homeVideo ? feedHeadFreshMs : intervalMs,
     order: mode === "latest" ? "newest-first" : "ranked",
     probeOnMount: !query.isFetchedAfterMount,
     readHeadUpdatedAt:

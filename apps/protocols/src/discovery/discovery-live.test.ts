@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { ProtocolError } from "@asm/protocols/contracts";
 
+import { inventoryPost } from "./discovery-fixtures";
 import { createDiscoveryLive } from "./discovery-live";
 import { MemoryDiscoveryStore } from "./discovery-store";
 
@@ -202,4 +203,39 @@ test("shared interest cohorts stay warm without viewers and survive a coordinato
   await replacement.tick();
   expect(reads).toBe(3);
   replacement.stop();
+});
+
+test("committed arrivals wake matching watches once without upstream reads or leaking identifiers", async () => {
+  const messages: string[] = [];
+  const reads: string[][] = [];
+  const post = inventoryPost(1, "TypeScript", 0);
+  const live = createDiscoveryLive({
+    store: new MemoryDiscoveryStore(),
+    inventory: {
+      read: (ids = []) => {
+        reads.push(ids);
+        return Promise.resolve([post]);
+      },
+    },
+    publish: (_channel, message) => {
+      messages.push(message);
+      return Promise.resolve();
+    },
+    read: () => Promise.reject(new Error("unexpected upstream read")),
+  });
+  live.watch({ ...watch, topics: ["TypeScript"] });
+  live.watch({ ...watch, topics: ["TypeScript", "art"] });
+  live.watch({ ...watch, topics: ["TypeScript"], locale: "fr" });
+  live.watch({ ...watch, topics: ["TypeScript"], mode: "trending" });
+  live.watch({ ...watch, topics: ["gardening"], mode: "personalized" });
+  live.inventoryChanged([]);
+  live.inventoryChanged(["invalid"]);
+  live.inventoryChanged([post.id]);
+  live.inventoryChanged([post.id]);
+  await Bun.sleep(1650);
+  live.stop();
+  expect(reads).toEqual([[post.id]]);
+  expect(messages.map((message) => JSON.parse(message))).toEqual([
+    { source: "bluesky", locale: "en", mode: "latest" },
+  ]);
 });

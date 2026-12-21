@@ -3,7 +3,12 @@ import { expect, test } from "bun:test";
 import { normalizePost } from "./bluesky/normalize";
 import { postViewSchema } from "./bluesky/schemas";
 import { readDiscoveryWindow } from "./discovery";
-import { createFeedReadScheduler, feedChangeSchema } from "./feed-events";
+import {
+  createFeedWatchdog,
+  createFeedReadScheduler,
+  feedChangeSchema,
+  shouldReadFeed,
+} from "./feed-events";
 import { postFixture } from "./testing/fixtures";
 
 test("a burst coalesces and an event during a read schedules exactly one follow-up", async () => {
@@ -79,3 +84,30 @@ test.each(["all", "video"] as const)(
     expect(result.cursor).toBe("fourth");
   }
 );
+
+test("web and native route change signals to the relevant active feeds", () => {
+  const latest = { source: "bluesky", mode: "latest" } as const;
+  expect(shouldReadFeed(latest, "bluesky", "personalized")).toBe(true);
+  expect(shouldReadFeed(latest, "bluesky", "latest")).toBe(true);
+  expect(shouldReadFeed(latest, "bluesky", "trending")).toBe(false);
+  expect(shouldReadFeed(latest, "asm")).toBe(false);
+  expect(shouldReadFeed(latest, "bluesky-following")).toBe(false);
+  expect(shouldReadFeed({ source: "connected" }, "bluesky", "trending")).toBe(
+    true
+  );
+});
+
+test("the feed watchdog reconnects once on silence and cancels on teardown", async () => {
+  let reconnects = 0;
+  const watchdog = createFeedWatchdog(() => {
+    reconnects += 1;
+  }, 30);
+  watchdog.reset();
+  watchdog.reset();
+  await Bun.sleep(75);
+  expect(reconnects).toBe(1);
+  watchdog.reset();
+  watchdog.clear();
+  await Bun.sleep(45);
+  expect(reconnects).toBe(1);
+});

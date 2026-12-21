@@ -139,7 +139,8 @@ export async function startReadWorker(
       await import("../ingestion/ingestion-queue");
     const { createHydrationReader, hydrateDiscoveryBatch } =
       await import("../discovery/discovery-ingestion");
-    const { FEED_EVENTS_CHANNEL } = await import("@asm/protocols/discovery");
+    const { INVENTORY_EVENTS_CHANNEL } =
+      await import("@asm/protocols/discovery");
     storage = new Redis(config.redisUrl, {
       commandTimeout: 2000,
       connectTimeout: 3000,
@@ -190,10 +191,10 @@ export async function startReadWorker(
         hydrateDiscoveryBatch(
           {
             client: hydrationReads.client,
-            publish: () =>
+            publish: (committedIds) =>
               connection.publish(
-                FEED_EVENTS_CHANNEL,
-                JSON.stringify({ source: "bluesky" })
+                INVENTORY_EVENTS_CHANNEL,
+                JSON.stringify(committedIds)
               ),
             store,
           },

@@ -42,6 +42,51 @@ type ReadSource = (
   content: DiscoveryContent
 ) => Promise<DiscoveryPage>;
 
+export function matchesInventoryWatch(
+  post: ExternalPost,
+  {
+    mode,
+    locale,
+    topics,
+    content,
+    explicit,
+  }: {
+    mode: DiscoveryMode;
+    locale: string;
+    topics: string[];
+    content: DiscoveryContent;
+    explicit: boolean;
+  },
+  now: number
+) {
+  if (
+    (!explicit && blueskyMediaIsExplicit(post)) ||
+    hasRestrictedDiscoveryLabels(post)
+  ) {
+    return false;
+  }
+  if (!isFreshDiscoveryPost(post, mode, now)) {
+    return false;
+  }
+  if (
+    content === "video" &&
+    !post.media.some((media) => media.type === "video")
+  ) {
+    return false;
+  }
+  if (
+    (mode === "trending" || !topics.length) &&
+    !isExternalTrendingPost(post)
+  ) {
+    return false;
+  }
+  if (!matchesDiscoveryLanguage(post, locale)) {
+    return false;
+  }
+  const match = createExternalTopicMatcher(post);
+  return !topics.length || topics.some((topic) => match(topic) > 0);
+}
+
 export class DiscoveryInventory {
   private readonly store: InventoryStore;
   private readonly continuations: DiscoveryStore;
@@ -109,35 +154,15 @@ export class DiscoveryInventory {
     const now = Date.now();
     const known = new Set(seen);
     const posts = await this.store.read();
-    const eligible = (post: ExternalPost) => {
-      if (
-        known.has(post.id) ||
-        (!this.allowExplicit && blueskyMediaIsExplicit(post)) ||
-        hasRestrictedDiscoveryLabels(post)
-      ) {
-        return false;
-      }
-      if (!isFreshDiscoveryPost(post, mode, now)) {
-        return false;
-      }
-      if (
-        content === "video" &&
-        !post.media.some((media) => media.type === "video")
-      ) {
-        return false;
-      }
-      if (
-        (mode === "trending" || !topics.length) &&
-        !isExternalTrendingPost(post)
-      ) {
-        return false;
-      }
-      if (!matchesDiscoveryLanguage(post, locale)) {
-        return false;
-      }
-      const match = createExternalTopicMatcher(post);
-      return !topics.length || topics.some((topic) => match(topic) > 0);
+    const watch = {
+      mode,
+      locale,
+      topics,
+      content,
+      explicit: this.allowExplicit,
     };
+    const eligible = (post: ExternalPost) =>
+      !known.has(post.id) && matchesInventoryWatch(post, watch, now);
     let candidates = posts.filter(eligible);
     let partial = false;
     const refill = () => {
@@ -333,6 +358,31 @@ export class DiscoveryInventory {
             : discoveryRelevance(post, topics, locale, mode),
       }))
       .toSorted((a, b) => b.score - a.score);
+    // Reserve a quarter of a ranked head for recent eligible arrivals. Keep
+    // pagination score-ordered and apply the same author cap in both groups.
+    if (!cursor && mode !== "latest" && ranked.length > 20) {
+      const recent = ranked
+        .filter(({ post }) => Date.parse(post.createdAt) >= now - 30 * 60_000)
+        .toSorted(
+          (a, b) => Date.parse(b.post.createdAt) - Date.parse(a.post.createdAt)
+        );
+      const reserved = new Set<string>();
+      const authors = new Set<string>();
+      for (const { post } of recent) {
+        if (authors.has(post.author.id)) {
+          continue;
+        }
+        authors.add(post.author.id);
+        reserved.add(post.id);
+        if (reserved.size === 5) {
+          break;
+        }
+      }
+      ranked.sort(
+        (a, b) =>
+          Number(reserved.has(b.post.id)) - Number(reserved.has(a.post.id))
+      );
+    }
     const selected: ExternalPost[] = [];
     const authors = new Map<string, number>();
     while (ranked.length && selected.length < 20) {

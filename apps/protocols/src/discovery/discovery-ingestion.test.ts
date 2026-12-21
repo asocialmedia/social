@@ -525,3 +525,41 @@ test.each([true, false, "unavailable"])(
     expect(saved).toHaveLength(dispatchResult === true ? 0 : 1);
   }
 );
+
+test("watched roots get one delayed engagement check and deletes cancel it", async () => {
+  let now = Date.now();
+  const batches: string[][] = [];
+  const ingestion = createDiscoveryIngestion({
+    client: {
+      allowsRecommendations: () => Promise.resolve(true),
+      getPosts: () => Promise.resolve([]),
+      invalidate() {},
+    },
+    dispatch: (ids) => {
+      batches.push(ids);
+      return Promise.resolve(true);
+    },
+    now: () => now,
+    publish: async () => {},
+    store: {
+      read: () => Promise.resolve([]),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+  });
+  ingestion.watch(["TypeScript"]);
+  await ingestion.event(event(1));
+  now += 5000;
+  await ingestion.event(event(2));
+  await ingestion.tick();
+  await ingestion.event(event(2, "delete"));
+  now += 290_000;
+  await ingestion.tick();
+  expect(batches).toHaveLength(1);
+  now += 15_000;
+  await ingestion.tick();
+  expect(batches[1]).toEqual([inventoryPost(1).id]);
+  now += 300_000;
+  await ingestion.tick();
+  expect(batches).toHaveLength(2);
+});

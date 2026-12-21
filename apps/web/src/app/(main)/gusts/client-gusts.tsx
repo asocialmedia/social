@@ -713,6 +713,7 @@ const GustStream = ({
   // badge without replacing the reel or moving the viewer. Only the badge tap
   // merges them in. The video filter matches what the reel actually renders.
   const { clearNewItems, newItems: newGusts } = useNewContentProbe({
+    eventSource: "asm",
     feedQueryKey: queryKey,
     enabled:
       gustTab === "following" &&

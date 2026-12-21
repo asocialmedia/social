@@ -116,7 +116,7 @@ export function GET(request: Request) {
           }
         };
         const heartbeat = setInterval(() => {
-          send(": keep-alive\n\n");
+          send("event: heartbeat\ndata: {}\n\n");
           void watch().catch(close);
         }, 20_000);
         // Reconnect refreshes session interests and repairs missed pub/sub notifications.

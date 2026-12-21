@@ -33,7 +33,8 @@ const arrivals: (typeof arrival)[] = [];
 let probe:
   | {
       fetchHead: (signal: AbortSignal, expired: boolean) => Promise<unknown>;
-      intervalMs: number;
+      eventSource: string;
+      eventMode?: DiscoveryMode;
     }
   | undefined;
 const actual = await import("@asm/protocols/discovery");
@@ -134,15 +135,17 @@ test.each([
       if (!probe) {
         throw new Error("Expected a head probe");
       }
-      expect(probe.intervalMs).toBe(
-        following || mode === "latest" ? 20_000 : 180_000
+      expect(probe.eventSource).toBe(
+        following ? "bluesky-following" : "bluesky"
       );
+      expect(probe.eventMode).toBe(following ? undefined : mode);
+      expect(probe).not.toHaveProperty("intervalMs");
       const { signal } = new AbortController();
       await probe.fetchHead(signal, false);
       expect(headReads.at(-1)).toMatchObject({
         mode: expected,
         profile: "default",
-        refresh: following || mode !== "personalized",
+        refresh: true,
       });
       await probe.fetchHead(signal, true);
       expect(headReads.at(-1)).toMatchObject({ mode, refresh: true });

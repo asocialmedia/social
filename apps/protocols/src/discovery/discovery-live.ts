@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { ProtocolError } from "@asm/protocols/contracts";
 import {
+  createFeedReadScheduler,
   discoveryContentSchema,
   discoveryLocaleSchema,
   discoveryModeSchema,
@@ -11,6 +12,8 @@ import {
 import type { DiscoveryPage } from "@asm/protocols/discovery";
 import { z } from "zod";
 
+import { matchesInventoryWatch } from "./discovery-inventory";
+import type { InventoryStore } from "./discovery-inventory-store";
 import type { DiscoveryStore } from "./discovery-store";
 
 export const discoveryWatchSchema = z.object({
@@ -44,6 +47,7 @@ const savedWatchSchema = z
 // Reconcile each active candidate pool once on the server, rather than per viewer.
 export function createDiscoveryLive(options: {
   store: DiscoveryStore;
+  inventory?: Pick<InventoryStore, "read">;
   read: (watch: Watch, refresh: boolean) => Promise<DiscoveryPage>;
   publish: (channel: string, message: string) => Promise<unknown>;
   now?: () => number;
@@ -59,7 +63,65 @@ export function createDiscoveryLive(options: {
   let nextRegistrySave = 0;
   const hasRecentViewer = (expires: number) =>
     expires > now() + watchRetentionMs - activeWatchMs;
+  // Hydration workers announce committed IDs. Read only those rows, once for
+  // all active viewers, so stale writes and deletes cannot generate arrivals.
+  const pending = new Set<string>();
+  const arrivals = createFeedReadScheduler(async () => {
+    const ids = [...pending];
+    pending.clear();
+    if (stopped || !ids.length || !options.inventory) {
+      return;
+    }
+    const active = [...watches.values()].filter((entry) =>
+      hasRecentViewer(entry.expires)
+    );
+    if (!active.length) {
+      return;
+    }
+    const posts = await options.inventory.read(ids);
+    if (stopped) {
+      return;
+    }
+    const changes = new Set<string>();
+    const timestamp = now();
+    for (const { watch } of active) {
+      if (posts.some((post) => matchesInventoryWatch(post, watch, timestamp))) {
+        changes.add(
+          JSON.stringify({
+            source: "bluesky",
+            locale: watch.locale,
+            mode: watch.mode,
+          })
+        );
+      }
+    }
+    await Promise.all(
+      [...changes].map((message) =>
+        options.publish(FEED_EVENTS_CHANNEL, message)
+      )
+    );
+  });
+  const batchSchema = z
+    .array(z.string().startsWith("at://").max(2048))
+    .min(1)
+    .max(25);
   return {
+    inventoryChanged: (raw: unknown) => {
+      if (stopped) {
+        return;
+      }
+      const batch = batchSchema.safeParse(raw);
+      if (!batch.success) {
+        return;
+      }
+      for (const id of batch.data) {
+        if (pending.size >= 250) {
+          break;
+        }
+        pending.add(id);
+      }
+      arrivals.schedule();
+    },
     invalidate: () => {
       for (const entry of watches.values()) {
         if (
@@ -73,6 +135,8 @@ export function createDiscoveryLive(options: {
     },
     stop: () => {
       stopped = true;
+      arrivals.stop();
+      pending.clear();
       watches.clear();
     },
     tick: async () => {
@@ -163,9 +227,8 @@ export function createDiscoveryLive(options: {
                 await options.publish(
                   FEED_EVENTS_CHANNEL,
                   JSON.stringify({
-                    ...(shared
-                      ? {}
-                      : { locale: entry.watch.locale, mode: entry.watch.mode }),
+                    locale: entry.watch.locale,
+                    mode: entry.watch.mode,
                     source: "bluesky",
                   })
                 );
