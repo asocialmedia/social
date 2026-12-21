@@ -683,7 +683,7 @@ export default function AccountSettings({
         </div>
       </SettingsCard>
 
-      <BirthdayCard />
+      <BirthdayCard key={user.id} />
       <BlueskyConnectCard
         blueskyHandle={user.blueskyHandle}
         oauthConnected={user.blueskyOAuthConnected}

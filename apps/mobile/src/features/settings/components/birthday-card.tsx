@@ -2,10 +2,24 @@ import { useState } from "react";
 import { Text } from "react-native";
 
 import { themeText } from "@/components/surface/recipes";
+import { networkRequest } from "@/features/network/lib/network-api";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useAppTheme } from "@/theme";
 
 import { SettingsInput, SettingsButton, SettingsCard } from "./settings-ui";
+
+async function fetchBirthday() {
+  const data = await networkRequest("/api/users/me/birthday");
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("birthday" in data) ||
+    typeof data.birthday !== "string"
+  ) {
+    throw new Error("Birthday unavailable");
+  }
+  return data.birthday;
+}
 
 export function BirthdayCard() {
   const {
@@ -17,6 +31,24 @@ export function BirthdayCard() {
   const { isDark } = useAppTheme();
   const text = themeText(isDark);
   const [birthday, setBirthday] = useState("");
+  const [saved, setSaved] = useState("");
+  const [issue, setIssue] = useState(false);
+  const [loading, setLoading] = useState(false);
+  async function reveal() {
+    setIssue(false);
+    if (saved) {
+      setSaved("");
+      return;
+    }
+    setLoading(true);
+    const date = await fetchBirthday().catch(() => null);
+    setLoading(false);
+    if (date) {
+      setSaved(date);
+    } else {
+      setIssue(true);
+    }
+  }
   const locked = preferences.birthdayChangesLeft === 0;
   const birthdayHelp = `Enter the birthday of the person using this account. Only you can see it. ${
     preferences.birthdayChangesLeft === undefined
@@ -30,6 +62,8 @@ export function BirthdayCard() {
       showExplicitContent: false,
     });
     setBirthday("");
+    setSaved("");
+    setIssue(false);
   }
 
   if (!ready) {
@@ -48,6 +82,20 @@ export function BirthdayCard() {
       <Text style={[{ fontSize: 14, lineHeight: 20 }, { color: text.muted }]}>
         {birthdayHelp}
       </Text>
+      {preferences.birthdayChangesLeft === undefined ? null : (
+        <SettingsButton
+          size="sm"
+          tone="gray"
+          disabled={loading || isSaving}
+          label={saved ? "Hide birthday" : "View birthday"}
+          onPress={reveal}
+        />
+      )}
+      {issue || saved ? (
+        <Text style={{ color: text.foreground }}>
+          {issue ? "Couldn’t load your birthday. Try again." : saved}
+        </Text>
+      ) : null}
       {locked ? null : (
         <>
           <SettingsInput
@@ -59,7 +107,7 @@ export function BirthdayCard() {
           />
           <SettingsButton
             label="Save birthday"
-            disabled={isSaving || birthday.length !== 10}
+            disabled={loading || isSaving || birthday.length !== 10}
             onPress={saveBirthday}
           />
         </>

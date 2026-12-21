@@ -778,3 +778,8 @@ export async function getNetworkSettings(
   };
 }
 export { readNetworkPreferences } from "./account-policy";
+
+export async function readPrivateBirthday(userId: string) {
+  const { age } = await readAccountPolicy(userId);
+  return age?.date ?? null;
+}

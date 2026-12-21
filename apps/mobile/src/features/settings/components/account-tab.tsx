@@ -774,7 +774,7 @@ export function AccountTab({
 
       {/* Web order: identity, Bluesky connection, the Bluesky follows card,
           then sign-in methods. */}
-      <BirthdayCard />
+      {user ? <BirthdayCard key={user.id} /> : null}
       <BlueskyConnectCard
         emailVerified={facts.emailVerified}
         onChanged={onChanged}

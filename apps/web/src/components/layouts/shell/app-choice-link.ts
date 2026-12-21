@@ -33,6 +33,9 @@ export function appChoiceLink(url: URL) {
     "c",
     "id",
     "message",
+    "caseId",
+    "requests",
+    "comment",
     "commentId",
   ]) {
     const value = url.searchParams.get(key);
