@@ -242,6 +242,14 @@ describe("community channel settings", () => {
       { apiBase: "https://example.test", baseFetch, cookie: "session=test" }
     );
     expect(channel.name).toBe("renamed");
+    await updateCommunityChatChannel(
+      "a/b",
+      room.id,
+      communityChannelSettingsDraft(room),
+      true,
+      { apiBase: "https://example.test", baseFetch, cookie: "session=test" }
+    );
+    expect(requests[1]?.body).toEqual({ archived: true });
     expect(requests[0]?.method).toBe("PATCH");
     expect(requests[0]?.url).toBe(
       "https://example.test/api/communities/a%2Fb/chat/channels/room%2F1"

@@ -42,6 +42,9 @@ import DeletePostDialog from "./delete-post-dialog";
 import { PostAuthorFollow } from "./post-author-follow";
 import PostModerationDialog from "./post-moderation-dialog";
 
+const mediaButtonClass =
+  "group inline-flex h-10 w-10 items-center justify-center rounded-full border-0 bg-linear-to-b from-[#3a3f4a] to-[#23262e] p-0 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15),inset_0_1px_2px_rgba(255,255,255,0.18),0_2px_6px_rgba(0,0,0,0.35)] transition-all duration-200 hover:brightness-110 active:translate-y-px";
+
 interface PostMoreButtonProps {
   className?: string;
   // Extra entries rendered at the top of the dropdown (e.g. the gust player's
@@ -204,7 +207,7 @@ function NativePostMoreButton({
             aria-label="Post options"
             className={cn(
               variant === "media-page"
-                ? "group inline-flex h-10 w-10 items-center justify-center rounded-full border-0 bg-linear-to-b from-[#3a3f4a] to-[#23262e] p-0 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15),inset_0_1px_2px_rgba(255,255,255,0.18),0_2px_6px_rgba(0,0,0,0.35)] transition-all duration-200 hover:brightness-110 active:translate-y-px"
+                ? mediaButtonClass
                 : "pill-3d-hover group text-muted-foreground inline-flex h-7 w-7 items-center justify-center rounded-full border-0 p-0 active:translate-y-px sm:h-7.5 sm:w-7.5",
               className,
               isOpen ? "opacity-100" : undefined
@@ -225,13 +228,22 @@ function NativePostMoreButton({
           {extraItems}
           {user && !isOwner ? (
             <>
-              <DropdownMenuItem onSelect={() => setSafety("report")}>
+              <DropdownMenuItem
+                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                onSelect={() => setSafety("report")}
+              >
                 <Flag className="size-4" /> Report content
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setSafety("account")}>
+              <DropdownMenuItem
+                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                onSelect={() => setSafety("account")}
+              >
                 <UserRoundX className="size-4" /> Report account
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setSafety("block")}>
+              <DropdownMenuItem
+                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                onSelect={() => setSafety("block")}
+              >
                 <Ban className="text-destructive size-4" /> Block account
               </DropdownMenuItem>
             </>
@@ -373,6 +385,9 @@ export default function PostMoreButton(props: PostMoreButtonProps) {
   return props.post.external ? (
     <ExternalPostMenu
       post={props.post.external}
+      triggerClassName={
+        props.variant === "media-page" ? mediaButtonClass : undefined
+      }
       className={props.className}
       iconClassName={props.iconClassName}
     />

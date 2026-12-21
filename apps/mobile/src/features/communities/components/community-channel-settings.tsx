@@ -225,6 +225,7 @@ export function CommunityChannelSettings({
       <View style={[styles.archive, { borderTopColor: theme.cardBorder }]}>
         <View style={styles.archiveActions}>
           <SettingsButton
+            block
             disabled={!canArchive || saving}
             label={
               confirmArchive ? "Confirm archive channel" : "Archive channel"
@@ -236,8 +237,7 @@ export function CommunityChannelSettings({
                 setConfirmArchive(true);
               }
             }}
-            size="sm"
-            tone="danger"
+            tone={confirmArchive ? "danger" : "gray"}
           />
           {confirmArchive ? (
             <SettingsButton
@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingTop: 12,
   },
-  archiveActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  archiveActions: { gap: 8 },
   choice: {
     borderRadius: 999,
     justifyContent: "center",

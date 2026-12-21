@@ -26,7 +26,7 @@ function slowModeLabel(seconds: number) {
 interface ChannelSettingsProps {
   onClose: () => void;
   canArchive: boolean;
-  onUpdated: (channel: CommunityChatRoom) => void;
+  onUpdated: (channel: CommunityChatRoom) => void | Promise<void>;
   room: CommunityChatRoom;
   slug: string;
 }
@@ -51,21 +51,27 @@ export default function CommunityChannelSettings({
   const [confirmArchive, setConfirmArchive] = useState(false);
 
   const save = async (archived = false) => {
+    if (saving || (archived && !canArchive)) {
+      return;
+    }
     setSaving(true);
     setRequestError(null);
     try {
       const response = await fetch(
         `/api/communities/${slug}/chat/channels/${room.id}`,
         {
-          body: JSON.stringify({
-            archived,
-            channelType: announcement ? "ANNOUNCEMENT" : "TEXT",
-            locked,
-            name,
-            slowModeSeconds: slowMode,
-            sortOrder: position,
-            topic: topic || null,
-          }),
+          body: JSON.stringify(
+            archived
+              ? { archived: true }
+              : {
+                  channelType: announcement ? "ANNOUNCEMENT" : "TEXT",
+                  locked,
+                  name,
+                  slowModeSeconds: slowMode,
+                  sortOrder: position,
+                  topic: topic || null,
+                }
+          ),
           headers: { "content-type": "application/json" },
           method: "PATCH",
         }
@@ -77,7 +83,7 @@ export default function CommunityChannelSettings({
       if (!response.ok || !result.channel) {
         throw new Error(result.error ?? "Couldn't save this channel");
       }
-      onUpdated(result.channel);
+      await onUpdated(result.channel);
       onClose();
     } catch (error) {
       setRequestError(
@@ -233,7 +239,8 @@ export default function CommunityChannelSettings({
       </div>
       <div className="surface-3d rounded-2xl! p-3">
         <Button
-          className="text-destructive h-8 px-0"
+          className="min-h-11 w-full gap-2 rounded-xl! text-sm"
+          aria-describedby={`${room.id}-archive-hint`}
           disabled={!canArchive || saving}
           onClick={async () => {
             if (confirmArchive) {
@@ -243,12 +250,26 @@ export default function CommunityChannelSettings({
             }
           }}
           type="button"
-          variant="ghost"
+          variant={confirmArchive ? "destructive" : "premium-neutral"}
         >
-          <Archive className="mr-2 size-4" />
+          <Archive className="size-4" />
           {confirmArchive ? "Confirm archive channel" : "Archive channel"}
         </Button>
-        <p className="text-muted-foreground mt-1 text-xs">
+        {confirmArchive && (
+          <Button
+            type="button"
+            className="mt-2 w-full"
+            variant="ghost"
+            disabled={saving}
+            onClick={() => setConfirmArchive(false)}
+          >
+            Cancel
+          </Button>
+        )}
+        <p
+          id={`${room.id}-archive-hint`}
+          className="text-muted-foreground mt-3 text-xs leading-relaxed"
+        >
           {canArchive
             ? "Archived channels keep their history and stop accepting messages."
             : "Keep at least one channel available for the community."}

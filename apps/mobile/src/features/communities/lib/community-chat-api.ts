@@ -337,7 +337,9 @@ export async function updateCommunityChatChannel(
     `/api/communities/${encodeURIComponent(slug)}/chat/channels/${encodeURIComponent(channelId)}`,
     {
       ...options,
-      body: communityChannelSettingsBody(draft, archived),
+      body: archived
+        ? { archived: true }
+        : communityChannelSettingsBody(draft, false),
       method: "PATCH",
     }
   );

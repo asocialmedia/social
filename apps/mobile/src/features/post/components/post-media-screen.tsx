@@ -1117,34 +1117,56 @@ export function PostMediaScreen({
               <X color="#ffffff" size={20} />
             </Gradient3D>
           </Pressable>
-          {user &&
-          !post.moderated &&
-          (currentMedia.type === "IMAGE" || currentMedia.type === "VIDEO") ? (
+          <View style={[styles.mediaActions, { top: insets.top + 12 }]}>
+            {user &&
+            !post.moderated &&
+            (currentMedia.type === "IMAGE" || currentMedia.type === "VIDEO") ? (
+              <Pressable
+                accessibilityLabel="Save media"
+                accessibilityRole="button"
+                disabled={saving}
+                accessibilityState={{ busy: saving }}
+                style={{ opacity: saving ? 0.55 : 1 }}
+                onPress={async () => {
+                  setSaving(true);
+                  try {
+                    await saveMedia(post, currentMedia);
+                    toast({ title: "Saved to your gallery" });
+                  } catch (error) {
+                    toast({
+                      title:
+                        error instanceof Error
+                          ? error.message
+                          : "Couldn’t save media",
+                      variant: "destructive",
+                    });
+                  }
+                  setSaving(false);
+                }}
+              >
+                <Gradient3D
+                  colors={DARK_CHIP_GRADIENT}
+                  radius={9999}
+                  shadows={VIEWER_CHIP_SHADOWS}
+                  style={styles.chromeBtn}
+                >
+                  <Download color="#fff" size={18} />
+                </Gradient3D>
+              </Pressable>
+            ) : null}
             <Pressable
-              accessibilityLabel="Save media"
+              accessibilityLabel="Share this media"
               accessibilityRole="button"
-              disabled={saving}
-              accessibilityState={{ busy: saving }}
-              style={[
-                styles.moreBtn,
-                { top: insets.top + 12, right: 62, opacity: saving ? 0.55 : 1 },
-              ]}
-              onPress={async () => {
-                setSaving(true);
-                try {
-                  await saveMedia(post, currentMedia);
-                  toast({ title: "Saved to your gallery" });
-                } catch (error) {
-                  toast({
-                    title:
-                      error instanceof Error
-                        ? error.message
-                        : "Couldn’t save media",
-                    variant: "destructive",
+              onPress={() => {
+                if (post.external) {
+                  void Share.share({
+                    message: `${post.content}\n${externalShareUrl(post.external.id)}`,
                   });
+                } else {
+                  setShareOpen(true);
                 }
-                setSaving(false);
               }}
+              style={({ pressed }) => [pressed && styles.circleBtnPressed]}
             >
               <Gradient3D
                 colors={DARK_CHIP_GRADIENT}
@@ -1152,37 +1174,10 @@ export function PostMediaScreen({
                 shadows={VIEWER_CHIP_SHADOWS}
                 style={styles.chromeBtn}
               >
-                <Download color="#fff" size={18} />
+                <Share2 color="#ffffff" size={18} />
               </Gradient3D>
             </Pressable>
-          ) : null}
-          <Pressable
-            accessibilityLabel="Share this media"
-            accessibilityRole="button"
-            onPress={() => {
-              if (post.external) {
-                void Share.share({
-                  message: `${post.content}\n${externalShareUrl(post.external.id)}`,
-                });
-              } else {
-                setShareOpen(true);
-              }
-            }}
-            style={({ pressed }) => [
-              styles.moreBtn,
-              { top: insets.top + 12 },
-              pressed && styles.circleBtnPressed,
-            ]}
-          >
-            <Gradient3D
-              colors={DARK_CHIP_GRADIENT}
-              radius={9999}
-              shadows={VIEWER_CHIP_SHADOWS}
-              style={styles.chromeBtn}
-            >
-              <Share2 color="#ffffff" size={18} />
-            </Gradient3D>
-          </Pressable>
+          </View>
           {media.length > 1 ? (
             <>
               <Pressable
@@ -1724,11 +1719,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     width: "100%",
   },
-  moreBtn: {
-    borderRadius: 9999,
+  mediaActions: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
     position: "absolute",
     right: 12,
-    top: 12,
     zIndex: 30,
   },
   name: {
