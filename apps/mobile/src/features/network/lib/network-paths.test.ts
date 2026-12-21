@@ -9,7 +9,7 @@ import {
 
 const uri = "at://did:plc:alice/app.bsky.feed.post/123";
 
-test("Android keeps email actions and unsupported paths in the browser", () => {
+test("Android claims exact email actions and leaves provider callbacks in the browser", () => {
   const claims = config.expo.android.intentFilters.flatMap(
     (filter) => filter.data
   );
@@ -25,6 +25,12 @@ test("Android keeps email actions and unsupported paths in the browser", () => {
     "/verify-email",
     "/reset-password/confirm",
     "/reset-password",
+  ]) {
+    expect(claimed(path)).toBe(true);
+  }
+  for (const path of [
+    "/api/auth/callback/google",
+    "/verify-email/other",
     "/unsupported",
   ]) {
     expect(claimed(path)).toBe(false);
@@ -202,4 +208,17 @@ test("explicit browser handoffs preserve the intended post, tab and media", () =
     );
   }
   expect(nativeNetworkPath("/open-app//evil.test")).toBeNull();
+});
+
+test("Den invites preserve the server code for the native join dialog", () => {
+  for (const link of [
+    "https://asocialmedia.cc/open-app/messages/join/Az73",
+    "asocialmedia:///messages/join/Az73",
+    "/messages/join/Az73",
+  ]) {
+    expect(nativeNetworkPath(link)).toBe("/messages/join/Az73");
+  }
+  expect(
+    nativeNetworkPath("https://evil.example/messages/join/Az73")
+  ).toBeNull();
 });
