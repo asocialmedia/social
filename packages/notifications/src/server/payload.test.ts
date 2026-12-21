@@ -63,8 +63,10 @@ describe("push payload", () => {
     expect(payload.title).toBe("asocialmedia");
   });
 
-  test("uses the short post id in the path", () => {
-    expect(notificationPath(base({ type: "MENTION" }))).toBe("/posts/post-123");
+  test("uses the full post id in the path", () => {
+    expect(notificationPath(base({ type: "MENTION" }))).toBe(
+      "/posts/post-1234567890"
+    );
   });
 
   test("nests a community post's path under the community", () => {
@@ -78,7 +80,7 @@ describe("push payload", () => {
       },
       type: "MENTION",
     });
-    expect(notificationPath(record)).toBe("/a/anime/posts/post-123");
+    expect(notificationPath(record)).toBe("/a/anime/posts/post-1234567890");
   });
 
   test("appends the comment id so an eddie notification opens its thread", () => {
@@ -87,7 +89,7 @@ describe("push payload", () => {
       commentId: "c1",
       type: "COMMENT",
     });
-    expect(notificationPath(record)).toBe("/posts/post-123?comment=c1");
+    expect(notificationPath(record)).toBe("/posts/post-1234567890?comment=c1");
   });
 
   test("does not double the community suffix for a community post", () => {
@@ -99,7 +101,8 @@ describe("push payload", () => {
     });
     const payload = buildPushPayload(record);
     expect(payload.body).toBe("posted a new fleet in a/anime");
-    expect(payload.path).toBe("/a/anime");
+    expect(payload.path).toBe("/a/anime/posts/post-1234567890");
+    expect(notificationPath({ ...record, count: 2 })).toBe("/a/anime");
   });
 
   test("appends the community suffix for engagement in a community", () => {
@@ -301,4 +304,27 @@ describe("private community join request push", () => {
       "community_join_request:notif-1"
     );
   });
+});
+
+test("push preserves room, thread, message and safety case", () => {
+  const row = base({
+    type: "COMMUNITY_CHAT",
+    community: { id: "c", name: "Anime", slug: "anime" },
+    channelId: "ch",
+    chatMessageId: "m",
+  });
+  expect(notificationPath(row)).toBe("/a/anime/chat/ch?message=m");
+  expect(notificationPath({ ...row, threadId: "t" })).toBe(
+    "/a/anime/chat/ch/threads/t?message=m"
+  );
+  expect(
+    notificationPath(
+      base({
+        type: "MODERATION",
+        post: null,
+        postId: null,
+        safetyCaseId: "abc",
+      })
+    )
+  ).toBe("/settings?tab=privacy&caseId=abc");
 });

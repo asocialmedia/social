@@ -6,6 +6,9 @@
 import { pushChannelForType } from "../shared/channels";
 import type { PushChannelId } from "../shared/channels";
 import {
+  chatNotificationPath,
+  postNotificationPath,
+  safetyNotificationPath,
   notificationCommunitySlug,
   presentNotification,
 } from "../shared/presenter";
@@ -26,43 +29,22 @@ export type PushDelivery =
   | NotificationRecord
   | { id: string; recipientId: string; payload: PushPayload };
 
-// The post's path. Mirrors web getPostPath's community nesting and short-id
-// convention; duplicated here (rather than imported from apps/web, which the
-// worker cannot reach) because the worker needs the same address the feed link
-// uses.
-function postPath(notification: NotificationRecord): string | null {
-  const { post } = notification;
-  if (!post?.id) {
-    return notification.postId ? `/posts/${notification.postId}` : null;
-  }
-  const shortId = post.id.length > 8 ? post.id.slice(0, 8) : post.id;
-  const prefix = post.community?.slug
-    ? `/a/${post.community.slug}/posts`
-    : "/posts";
-  const comment = notification.comment?.id
-    ? `?comment=${notification.comment.id}`
-    : "";
-  return `${prefix}/${shortId}${comment}`;
-}
-
 export function notificationPath(notification: NotificationRecord): string {
   if (
     notification.type === "MODERATION" &&
     !notification.postId &&
     !notification.post
   ) {
-    return "/settings?tab=privacy";
+    return safetyNotificationPath(notification.safetyCaseId);
   }
   switch (notification.type) {
+    case "COMMUNITY_CHAT": {
+      return chatNotificationPath(notification);
+    }
     case "FOLLOW": {
       return notification.issuer.username
         ? `/users/${notification.issuer.username}`
         : "/notifications";
-    }
-    case "COMMUNITY_POST": {
-      return notification.community
-        ? `/a/${notification.community.slug}`
-        : (postPath(notification) ?? "/notifications");
     }
     case "COMMUNITY_JOIN_REQUEST": {
       return notification.community
@@ -87,7 +69,7 @@ export function notificationPath(notification: NotificationRecord): string {
       return "/notifications";
     }
     default: {
-      return postPath(notification) ?? "/notifications";
+      return postNotificationPath(notification);
     }
   }
 }

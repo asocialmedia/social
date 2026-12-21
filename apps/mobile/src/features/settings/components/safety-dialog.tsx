@@ -1,5 +1,6 @@
 import { safetyTargetName, SafetyWorkflow, safetyRequest } from "@asm/messages";
 import type { SafetyTarget } from "@asm/messages";
+import { useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import {
   Ban,
@@ -58,12 +59,14 @@ const managementIcons: Record<string, typeof ShieldCheck> = {
   reinstate: UserRoundCheck,
 };
 export function SafetyDialog({
+  caseId,
   showBlocks,
   target,
   block,
   close,
   onBlocked,
 }: {
+  caseId?: string;
   showBlocks?: boolean;
   target?: SafetyTarget;
   block?: boolean;
@@ -126,10 +129,12 @@ export function SafetyDialog({
       flow.start(target, block);
     } else if (showBlocks) {
       void flow.openBlocks();
+    } else if (caseId) {
+      void flow.openCase(caseId);
     } else {
       void flow.history();
     }
-  }, [flow, target, block, showBlocks]);
+  }, [flow, target, block, showBlocks, caseId]);
   const { screen, busy, note, error } = snapshot ?? flow.snapshot();
   const { identity, activity } = screen;
   const managementActions = screen.controls.filter((c) => c.managementAction);
@@ -688,6 +693,9 @@ export function SafetyDialog({
   );
 }
 export function SafetyCenter() {
+  const { caseId } = useLocalSearchParams<{ caseId?: string }>();
+  const [dismissed, setDismissed] = useState<string>();
+  const request = caseId && dismissed !== caseId ? caseId : undefined;
   const [page, setPage] = useState<"blocks" | "reports" | null>(null);
   return (
     <>
@@ -702,10 +710,15 @@ export function SafetyCenter() {
           onPress={() => setPage("reports")}
         />
       </View>
-      {page ? (
+      {page || request ? (
         <SafetyDialog
+          key={request}
+          caseId={request}
           showBlocks={page === "blocks"}
-          close={() => setPage(null)}
+          close={() => {
+            setDismissed(caseId);
+            setPage(null);
+          }}
         />
       ) : null}
     </>

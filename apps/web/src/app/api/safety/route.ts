@@ -431,20 +431,20 @@ async function resolveTarget(
 async function withSafetyUpdates(
   work: (
     tx: PrismaTransaction,
-    notify: (recipientId: string | null) => Promise<void>
+    notify: (recipientId: string | null, safetyCaseId: string) => Promise<void>
   ) => Promise<Response>
 ) {
   const events = newNotificationEvents();
   const issuerId = await getModerationSystemUserId();
   const response = await prisma.transaction((tx) => {
     resetNotificationEvents(events);
-    return work(tx, async (recipientId) => {
+    return work(tx, async (recipientId, safetyCaseId) => {
       if (!recipientId) {
         return;
       }
       const notification = await tx.orm.public.Notifications.select(
         "id"
-      ).create({ _type: "MODERATION", issuerId, recipientId });
+      ).create({ _type: "MODERATION", issuerId, recipientId, safetyCaseId });
       events.created.push({ notificationId: notification.id, recipientId });
     });
   });
@@ -553,14 +553,17 @@ async function submit(input: z.infer<typeof report>, reporterId: string) {
       version: 0,
       reason: selectedText ? sealEvidence(created.id, selectedText) : "",
     });
-    await notify(reporterId);
+    await notify(reporterId, created.id);
     if (
       (/^(?:post|gust):/u.test(resolved.target) &&
         !("communityId" in resolved && resolved.communityId)) ||
       urgentCategories.includes(input.category) ||
       input.detail === "Non-consensual intimate content"
     ) {
-      await alertReviewer(tx, notify, [reporterId, resolved.subjectId]);
+      await alertReviewer(tx, (recipient) => notify(recipient, created.id), [
+        reporterId,
+        resolved.subjectId,
+      ]);
     }
     return respond(created, 201);
   });
@@ -873,7 +876,7 @@ function transition(
       action === "dismiss" ||
       action === "warn"
     ) {
-      await notify(row.reporterId);
+      await notify(row.reporterId, key);
     }
     if (
       isRestriction(action) ||
@@ -889,7 +892,7 @@ function transition(
         "requestContext",
       ].includes(action)
     ) {
-      await notify(row.subjectId);
+      await notify(row.subjectId, key);
     }
     if (
       row.status === "appealed" &&
@@ -922,16 +925,16 @@ function transition(
     ) {
       await alertReviewer(
         tx,
-        notify,
+        (recipient) => notify(recipient, key),
         [row.reporterId, row.subjectId, row.decidedBy, user.id],
         action === "appeal" && !specialist
       );
     }
     if (action === "provideContext" && question?.actorId) {
-      await notify(question.actorId);
+      await notify(question.actorId, key);
     }
     if (action === "claim" || action === "assign") {
-      await notify(assignee);
+      await notify(assignee, key);
     }
     return respond({ status });
   });
@@ -1097,8 +1100,10 @@ export async function GET(request: Request) {
   if (cursor && !boundary) {
     return fail(400);
   }
+  const requestedCase = params.get("caseId");
   const rows = await db.SafetyCases.where((row) =>
     and(
+      ...(requestedCase ? [row.id.eq(requestedCase)] : []),
       ...(queue
         ? [
             and(

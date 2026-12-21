@@ -1,5 +1,7 @@
 import {
   and,
+  readNetworkPreferences,
+  or,
   communityNotificationVisibilityWhere,
   getNotificationDataQuery,
   mapNotificationData,
@@ -22,11 +24,27 @@ export async function GET(req: NextRequest) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
     const userId = session.user.id;
+    const policy = await readNetworkPreferences(userId);
     let notificationQuery = getNotificationDataQuery(prisma.orm)
       .where(communityNotificationVisibilityWhere(userId))
       .where((notification) =>
         and(
           notification.recipientId.eq(userId),
+          ...(policy.preferences.showExplicitContent
+            ? []
+            : [
+                notification.community.none((community) =>
+                  community.mature.eq(true)
+                ),
+                notification.post.none((post) =>
+                  or(
+                    post.explicitContent.eq(true),
+                    post.community.some((community) =>
+                      community.mature.eq(true)
+                    )
+                  )
+                ),
+              ]),
           ...(includeMembership
             ? []
             : [

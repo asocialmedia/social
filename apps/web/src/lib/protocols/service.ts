@@ -171,8 +171,9 @@ export async function readBlueskyProfileResource(
     if (
       url.searchParams.get("explicit") !== "1" &&
       blueskyMediaIsExplicit({ author })
-    )
-      {throw new ProtocolGatewayError(404, "unavailable");}
+    ) {
+      throw new ProtocolGatewayError(404, "unavailable");
+    }
     return author;
   }
   const page = z

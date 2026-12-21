@@ -173,7 +173,7 @@ test("a real application produces push deliveries for its owner and moderator on
   );
   expect(deliveryTargets).toContainEqual({
     browser: [browserEndpoint],
-    native: [],
+    native: [nativeToken],
     userId: owner,
   });
   for (const row of delivered) {

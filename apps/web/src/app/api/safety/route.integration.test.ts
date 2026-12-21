@@ -194,6 +194,7 @@ test("reports deduplicate, protect reporter identity, serialize decisions and re
   ).toEqual({ moderated: false });
   const notices = await db.Notifications.where({ recipientId: subject }).all();
   expect(notices.length).toBeGreaterThan(0);
+  expect(notices.some((row) => row.safetyCaseId === removal.id)).toBe(true);
   expect(
     notices.every(
       (row) =>

@@ -17,13 +17,19 @@ export type NotificationTarget =
       isGust: boolean;
     }
   | { kind: "community"; slug: string }
-  | { kind: "communityChat"; slug: string }
+  | {
+      kind: "communityChat";
+      slug: string;
+      channelId?: string;
+      threadId?: string;
+      messageId?: string;
+    }
   | { kind: "user"; username: string }
   // A den (group conversation) thread, opened by id. Carries no name and no
   // roster: the surface that renders it already knows who the reader is, and a
   // notification must not describe the den's membership to anyone.
   | { kind: "conversation"; conversationId: string }
-  | { kind: "safety" }
+  | { kind: "safety"; caseId?: string }
   | { kind: "none" };
 
 // One run of the headline. `emphasis: "name"` renders bold ink; `"action"`
@@ -286,7 +292,9 @@ export function getNotificationTarget(
     !notification.postId &&
     !notification.post
   ) {
-    return { kind: "safety" };
+    return notification.safetyCaseId
+      ? { kind: "safety", caseId: notification.safetyCaseId }
+      : { kind: "safety" };
   }
   if (
     [
@@ -299,9 +307,23 @@ export function getNotificationTarget(
     return { kind: "community", slug: notification.community.slug };
   }
   if (notification.type === "COMMUNITY_CHAT" && notification.community) {
-    return { kind: "communityChat", slug: notification.community.slug };
+    return {
+      kind: "communityChat",
+      slug: notification.community.slug,
+      ...(notification.channelId
+        ? {
+            channelId: notification.channelId,
+            threadId: notification.threadId ?? undefined,
+            messageId: notification.chatMessageId ?? undefined,
+          }
+        : {}),
+    };
   }
-  if (notification.type === "COMMUNITY_POST" && notification.community) {
+  if (
+    notification.type === "COMMUNITY_POST" &&
+    notification.community &&
+    (notification.count > 1 || !(notification.post?.id || notification.postId))
+  ) {
     return { kind: "community", slug: notification.community.slug };
   }
   if (notification.type === "FOLLOW") {
@@ -323,7 +345,7 @@ export function getNotificationTarget(
   }
   if (notification.post?.id) {
     return {
-      commentId: notification.comment?.id ?? null,
+      commentId: notification.comment?.id ?? notification.commentId ?? null,
       communitySlug: notification.post.community?.slug ?? null,
       isGust: Boolean(notification.post.isGust),
       kind: "post",
@@ -332,7 +354,7 @@ export function getNotificationTarget(
   }
   if (notification.postId) {
     return {
-      commentId: notification.comment?.id ?? null,
+      commentId: notification.comment?.id ?? notification.commentId ?? null,
       communitySlug: null,
       isGust: false,
       kind: "post",
@@ -469,4 +491,51 @@ export function notificationHeadlineText(
     .headline.map((segment) => segment.text)
     .join("")
     .trim();
+}
+
+export function chatNotificationPath(
+  row: Pick<
+    NotificationRecord,
+    "channelId" | "threadId" | "chatMessageId" | "community"
+  >
+) {
+  if (!row.community) {
+    return "/notifications";
+  }
+  const base = `/a/${encodeURIComponent(row.community.slug)}/chat`;
+  if (!row.channelId) {
+    return base;
+  }
+  const thread = row.threadId
+    ? `/threads/${encodeURIComponent(row.threadId)}`
+    : "";
+  const message = row.chatMessageId
+    ? `?message=${encodeURIComponent(row.chatMessageId)}`
+    : "";
+  return `${base}/${encodeURIComponent(row.channelId)}${thread}${message}`;
+}
+
+export function safetyNotificationPath(caseId?: string | null) {
+  return caseId
+    ? `/settings?tab=privacy&caseId=${encodeURIComponent(caseId)}`
+    : "/settings?tab=privacy";
+}
+
+// Push and inbox links must stay unambiguous even when post ID prefixes collide.
+export function postNotificationPath(row: NotificationRecord) {
+  const slug = row.post?.community?.slug ?? row.community?.slug;
+  const id = row.post?.id ?? row.postId;
+  if (
+    row.type === "COMMUNITY_POST" &&
+    row.community &&
+    (row.count > 1 || !id)
+  ) {
+    return `/a/${encodeURIComponent(row.community.slug)}`;
+  }
+  if (!id) {
+    return "/notifications";
+  }
+  const comment = row.comment?.id ?? row.commentId;
+  const prefix = slug ? `/a/${encodeURIComponent(slug)}` : "";
+  return `${prefix}/posts/${encodeURIComponent(id)}${comment ? `?comment=${encodeURIComponent(comment)}` : ""}`;
 }

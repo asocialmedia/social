@@ -73,6 +73,11 @@ export interface NotificationConversation {
 }
 
 export interface NotificationRecord {
+  channelId?: string | null;
+  threadId?: string | null;
+  chatMessageId?: string | null;
+  safetyCaseId?: string | null;
+
   membershipRequestId?: string | null;
   comment: NotificationComment | null;
   commentId: string | null;

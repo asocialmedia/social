@@ -602,3 +602,34 @@ test("profile ban reads a fresh account version and requires an explicit reason 
   ]);
   expect(flow.screen().title).toBe("Account banned");
 });
+
+test("a notification opens the authorized case directly even outside the first page", async () => {
+  const requests: string[] = [];
+  const workflow = new SafetyWorkflow(
+    (path) => {
+      requests.push(path);
+      return {
+        rows: path.includes("view=account")
+          ? [
+              {
+                id: "case1",
+                version: 1,
+                category: "Spam",
+                target: "post:fixture",
+                status: "hidden",
+                createdAt: "2026-01-01T00:00:00Z",
+              },
+            ]
+          : [],
+      };
+    },
+    () => {},
+    () => {}
+  );
+  await workflow.openCase("case1");
+  expect(workflow.screen().summary?.target).toBe("post:fixture");
+  expect(requests).toEqual([
+    "/api/safety?view=reports&caseId=case1",
+    "/api/safety?view=account&caseId=case1",
+  ]);
+});

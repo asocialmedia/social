@@ -124,6 +124,7 @@ export function recordExpiredRestrictions(now = new Date()) {
       // oxlint-disable-next-line no-await-in-loop -- Commit the notification with the event before enqueueing.
       const notice = await db.Notifications.select("id", "recipientId").create({
         _type: "MODERATION",
+        safetyCaseId: row.id,
         issuerId: SYSTEM_MODERATION_USER_ID,
         recipientId: row.subjectId,
       });

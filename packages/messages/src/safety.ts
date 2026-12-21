@@ -831,6 +831,32 @@ export class SafetyWorkflow {
     this.note = "";
     this.move("history");
   }
+  openCase(caseId: string) {
+    return this.run(async () => {
+      const find = async (view: string) => {
+        const result = await this.request(
+          `/api/safety?view=${view}&caseId=${encodeURIComponent(caseId)}`
+        );
+        const row = result.rows?.find((entry) => entry.id === caseId);
+        if (!row) {
+          return false;
+        }
+        this.view = view;
+        this.list = result;
+        this.selected = row;
+        this.move("case");
+        return true;
+      };
+      if (
+        (await find("reports")) ||
+        (await find("account")) ||
+        (await find("queue"))
+      ) {
+        return;
+      }
+      throw new Error("This case is no longer available.");
+    });
+  }
   history(view = "reports", cursor = "") {
     return this.run(() => this.load(view, cursor));
   }

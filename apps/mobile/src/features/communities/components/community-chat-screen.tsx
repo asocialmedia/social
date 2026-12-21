@@ -1373,7 +1373,7 @@ function CommunityChatTimelineScreen() {
           accent={communityAccent}
           apiBase={apiBase}
           canReact={permissions?.canSend ?? false}
-          active={actionMessage?.id === item.id}
+          active={actionMessage?.id === item.id || anchorId === item.id}
           community={detail?.community ?? null}
           dividerText={theme.dividerText}
           grouped={grouped}
@@ -1396,6 +1396,7 @@ function CommunityChatTimelineScreen() {
       openMessageThread,
       permissions?.canSend,
       reactToMessage,
+      anchorId,
       actionMessage?.id,
       theme.dividerText,
       theme.inputText,

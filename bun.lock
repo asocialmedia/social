@@ -37,7 +37,7 @@
     },
     "apps/auth": {
       "name": "@asm/auth-app",
-      "version": "1.2.55",
+      "version": "1.2.56",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -115,7 +115,7 @@
     },
     "apps/mobile": {
       "name": "@asocialmedia/mobile",
-      "version": "0.4.66",
+      "version": "0.4.67",
       "dependencies": {
         "@asm/auth": "workspace:*",
         "@asm/db": "workspace:*",
@@ -233,7 +233,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.11.20",
+      "version": "1.11.21",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -342,7 +342,7 @@
     },
     "packages/auth": {
       "name": "@asm/auth",
-      "version": "1.2.54",
+      "version": "1.2.55",
       "dependencies": {
         "@asm/db": "workspace:*",
         "@asm/logger": "workspace:*",
@@ -379,7 +379,7 @@
     },
     "packages/db": {
       "name": "@asm/db",
-      "version": "1.3.64",
+      "version": "1.3.65",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/logger": "workspace:*",
@@ -458,7 +458,7 @@
     },
     "packages/messages": {
       "name": "@asm/messages",
-      "version": "1.0.37",
+      "version": "1.0.38",
       "dependencies": {
         "@asm/media": "workspace:*",
         "emojibase-data": "^18.0.0",
@@ -481,7 +481,7 @@
     },
     "packages/notifications": {
       "name": "@asm/notifications",
-      "version": "1.0.16",
+      "version": "1.0.17",
       "dependencies": {
         "jose": "^6.3.1",
         "web-push": "^4.0.0",

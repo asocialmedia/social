@@ -5,6 +5,11 @@ import type {
   NotificationData,
   NotificationType,
 } from "@asm/db";
+import {
+  chatNotificationPath,
+  postNotificationPath,
+  safetyNotificationPath,
+} from "@asm/notifications/shared";
 import type { NotificationIssuer } from "@asm/notifications/shared";
 import {
   AtSign,
@@ -23,7 +28,6 @@ import type React from "react";
 
 import { CommunityRequestNotificationActions } from "@/components/communities/page/community-join-requests";
 import UserAvatar from "@/components/layouts/user/user-avatar";
-import { getPostPath } from "@/lib/seo/seo";
 import { profilePath } from "@/lib/users/profile-path";
 import { cn, formatRelativeDate } from "@/lib/utils";
 
@@ -78,29 +82,6 @@ function getCommentAction(
   return `replied on your post${suffix}`;
 }
 
-// A notification's post link resolves to the canonical address: a community
-// post goes to its /a/<slug>/posts/... home, everything else to /posts/....
-function getNotificationPostHref(
-  notification: NotificationProps["notification"]
-): string {
-  const { post } = notification;
-  if (post?.id) {
-    return getPostPath(post);
-  }
-  return notification.postId
-    ? `/posts/${notification.postId}`
-    : "/notifications";
-}
-
-function getCommentHref(
-  notification: NotificationProps["notification"]
-): string {
-  const base = getNotificationPostHref(notification);
-  return notification.comment
-    ? `${base}?comment=${notification.comment.id}`
-    : base;
-}
-
 // A den's name, for the row that names both the sender and the room. Falls back
 // to an unnamed den so a missing conversation cannot read as "Alice in :".
 function denLabel(notification: NotificationProps["notification"]): string {
@@ -123,25 +104,19 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
         ? `amplified your eddie${communitySuffix(notification)}`
         : `amplified your post${communitySuffix(notification)}`,
     badgeClass: "bg-gradient-to-b from-[#fb7185] to-[#e11d48]",
-    href: (notification) =>
-      notification.comment
-        ? getCommentHref(notification)
-        : getNotificationPostHref(notification),
+    href: postNotificationPath,
     icon: Heart,
   },
   COMMENT: {
     action: getCommentAction,
     badgeClass: "bg-gradient-to-b from-[#38bdf8] to-[#0284c7]",
-    href: getCommentHref,
+    href: postNotificationPath,
     icon: MessageCircle,
   },
   COMMUNITY_CHAT: {
     action: () => "sent you a community chat update",
     badgeClass: "bg-gradient-to-b from-orange-400 to-rose-600",
-    href: (notification) =>
-      notification.community
-        ? `/a/${notification.community.slug}/chat`
-        : "/communities",
+    href: chatNotificationPath,
     icon: MessageCircle,
   },
   // Batched community activity: one rolling row per community, naming it and
@@ -175,10 +150,7 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
         ? `${notification.count} new fleets posted in a/${notification.community?.slug ?? ""}`
         : `posted a new fleet in a/${notification.community?.slug ?? ""}`,
     badgeClass: "bg-gradient-to-b from-violet-400 to-indigo-600",
-    href: (notification) =>
-      notification.community
-        ? `/a/${notification.community.slug}`
-        : getNotificationPostHref(notification),
+    href: postNotificationPath,
     icon: LayoutGrid,
   },
   // A den membership that ended without the recipient's consent. Links to the
@@ -215,7 +187,7 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
   MENTION: {
     action: (notification) => `mentioned you${communitySuffix(notification)}`,
     badgeClass: "bg-gradient-to-b from-[#a78bfa] to-[#7c3aed]",
-    href: getNotificationPostHref,
+    href: postNotificationPath,
     icon: AtSign,
   },
   MODERATION: {
@@ -230,8 +202,8 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
     badgeClass: "bg-gradient-to-b from-amber-400 to-orange-500",
     href: (notification) =>
       notification.postId || notification.post
-        ? getNotificationPostHref(notification)
-        : "/settings?tab=privacy",
+        ? postNotificationPath(notification)
+        : safetyNotificationPath(notification.safetyCaseId),
     icon: ShieldAlert,
   },
   // Platform-persona notice: the pipeline finished publishing the upload.
@@ -241,7 +213,7 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
         ? `your gust is live${communitySuffix(notification)}`
         : `your fleet is live${communitySuffix(notification)}`,
     badgeClass: "bg-gradient-to-b from-emerald-400 to-teal-600",
-    href: getNotificationPostHref,
+    href: postNotificationPath,
     icon: Sparkles,
   },
   // A post-to-post reply: the postId points at the response itself, so the
@@ -250,7 +222,7 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
     action: (notification) =>
       `responded to your post${communitySuffix(notification)}`,
     badgeClass: "bg-gradient-to-b from-sky-400 to-blue-600",
-    href: getNotificationPostHref,
+    href: postNotificationPath,
     icon: CornerDownRight,
   },
   // Platform-persona notice: closed captions and transcript were generated.
@@ -260,7 +232,7 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
         ? `captions & transcript ready for your gust${communitySuffix(notification)}`
         : `captions & transcript ready for your post${communitySuffix(notification)}`,
     badgeClass: "bg-gradient-to-b from-amber-400 to-orange-600",
-    href: getNotificationPostHref,
+    href: postNotificationPath,
     icon: Captions,
   },
 };

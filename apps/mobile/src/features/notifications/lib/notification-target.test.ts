@@ -197,8 +197,8 @@ describe("web notification types", () => {
       )
     );
     expect(single.path).toEqual({
-      params: { slug: "anime" },
-      pathname: "/a/[slug]",
+      params: { postId: "post-12345678" },
+      pathname: "/posts/[postId]",
     });
     const folded = nativeNotificationAction(
       getNotificationTarget(
@@ -292,5 +292,31 @@ describe("web notification types", () => {
       expect(action.path).toBeUndefined();
       expect(action.notice?.title).toBe("Nothing left to open");
     }
+  });
+});
+
+test("native chat and safety alerts keep exact destinations", () => {
+  expect(
+    nativeNotificationAction({
+      kind: "communityChat",
+      slug: "anime",
+      channelId: "ch",
+      threadId: "t",
+      messageId: "m",
+    }).path
+  ).toEqual({
+    pathname: "/a/[slug]/chat/[channel-id]/threads/[thread-id]",
+    params: {
+      slug: "anime",
+      "channel-id": "ch",
+      "thread-id": "t",
+      message: "m",
+    },
+  });
+  expect(
+    nativeNotificationAction({ kind: "safety", caseId: "case1" }).path
+  ).toEqual({
+    pathname: "/settings",
+    params: { tab: "privacy", caseId: "case1" },
   });
 });

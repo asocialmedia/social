@@ -65,6 +65,21 @@ export function nativeNotificationAction(
       };
     }
     case "communityChat": {
+      if (communityChatEnabled && target.channelId) {
+        const params = {
+          "channel-id": target.channelId,
+          slug: target.slug,
+          ...(target.messageId ? { message: target.messageId } : {}),
+        };
+        return {
+          path: target.threadId
+            ? {
+                params: { ...params, "thread-id": target.threadId },
+                pathname: "/a/[slug]/chat/[channel-id]/threads/[thread-id]",
+              }
+            : { params, pathname: "/a/[slug]/chat/[channel-id]" },
+        };
+      }
       if (!communityChatEnabled) {
         return {
           path: { params: { slug: target.slug }, pathname: "/a/[slug]" },
@@ -86,7 +101,14 @@ export function nativeNotificationAction(
       };
     }
     case "safety": {
-      return { path: "/settings?tab=privacy" };
+      return {
+        path: target.caseId
+          ? {
+              pathname: "/settings",
+              params: { tab: "privacy", caseId: target.caseId },
+            }
+          : "/settings?tab=privacy",
+      };
     }
     case "none": {
       // The membership that ended, or a row whose subject is gone. There is
