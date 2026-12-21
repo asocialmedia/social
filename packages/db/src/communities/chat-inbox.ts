@@ -4,6 +4,7 @@ import { readSqlBundle as readExtractedSqlBundle } from "@asm/db/sql-template";
 /// <reference path="../../sql.d.ts" />
 import extractedSqlSource from "../../sql/communities/chat-inbox-lifecycle.sql" with { type: "text" };
 import { rawQuery } from "../messages/infrastructure/raw-sql";
+import { canReadMature } from "../recommendation/persona/account-policy";
 import { getJoinedCommunities } from "./service";
 
 const { extracted: extractedSql } = readExtractedSqlBundle(extractedSqlSource, {
@@ -16,7 +17,8 @@ export async function getCommunityChatInbox(userId: string) {
   if (!userId) {
     return [];
   }
-  const [communities, activity] = await Promise.all([
+  const [allowMature, communities, activity] = await Promise.all([
+    canReadMature(userId),
     getJoinedCommunities(userId),
     rawQuery<{ communityId: string; hasUnread: boolean }>(
       extractedSql.statement1,
@@ -28,7 +30,7 @@ export async function getCommunityChatInbox(userId: string) {
     activity.rows.map((row) => [row.communityId, row.hasUnread])
   );
   return communities.flatMap((community) =>
-    unreadByCommunity.has(community.id)
+    (!community.mature || allowMature) && unreadByCommunity.has(community.id)
       ? [{ community, hasUnread: unreadByCommunity.get(community.id) ?? false }]
       : []
   );

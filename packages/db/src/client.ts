@@ -347,12 +347,12 @@ function buildPostDataQuery(orm: PrismaOrm, loggedInUserId: string) {
   const context = normalizeQuery(
     mediaAndVotes
       .include("community", (community) =>
-        community.select("accentColor", "id", "name", "slug")
+        community.select("accentColor", "id", "name", "slug","mature")
       )
       .include("communityPostShares", (share) =>
         share
           .select("sourcePostId")
-          .include("community", (community) => community.select("slug"))
+          .include("community", (community) => community.select("slug","mature"))
       )
       .include("hnStoryShares")
       .include("externalParent", (parent) => parent.select("uri"))
@@ -379,7 +379,7 @@ function buildPostDataQuery(orm: PrismaOrm, loggedInUserId: string) {
             .limit(1)
         )
         .include("community", (community) =>
-          community.select("slug", "accentColor", "id", "name")
+          community.select("slug", "accentColor", "id", "name","mature")
         )
         .include("user", (user) =>
           user
@@ -734,7 +734,7 @@ export function getNotificationDataQuery(orm: PrismaOrm) {
         .include("parent", (parent) => parent.select("userId"))
     )
       .include("community", (community) =>
-        community.select("accentColor", "id", "name", "slug")
+        community.select("accentColor", "id", "name", "slug","mature")
       )
       // The den a den row names, and nothing else about it. `name` is the second
       // half of the copy for a message ("Alice in Study group: sent a message")
@@ -751,7 +751,7 @@ export function getNotificationDataQuery(orm: PrismaOrm) {
       .include("post", (post) =>
         post
           .select("content", "id", "isGust", "parentPostId")
-          .include("community", (community) => community.select("slug"))
+          .include("community", (community) => community.select("slug","mature"))
       )
   );
 }

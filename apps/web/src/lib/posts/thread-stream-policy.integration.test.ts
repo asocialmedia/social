@@ -6,6 +6,7 @@ import {
   saveNetworkPreferences,
 } from "@asm/db";
 
+import { setAdultBirthday } from "@/lib/test-support/adult-viewer";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 import { threadStreamContent } from "./thread-stream-policy";
@@ -19,6 +20,7 @@ afterEach(users.clean);
 afterAll(closePrisma);
 
 async function setOptIn(showExplicitContent: boolean) {
+  await setAdultBirthday(viewer);
   const current = await readNetworkPreferences(viewer);
   await saveNetworkPreferences(
     viewer,
@@ -58,3 +60,15 @@ test("malformed parent previews cannot bypass stream policy", async () => {
     )
   ).toBeNull();
 });
+
+test("legacy opt-ins and forged adult flags require an eligible birthday",async()=>{
+ const {preferences,revision}=await readNetworkPreferences(viewer);
+ const optIn={...preferences,adultEligible:true,showExplicitContent:true};
+ await expect(saveNetworkPreferences(viewer,optIn,revision)).rejects.toThrow();
+ const saved=await saveNetworkPreferences(viewer,{...preferences,birthdayInput:new Date().toISOString().slice(0,10)},revision);
+ await expect(saveNetworkPreferences(viewer,optIn,saved.revision)).rejects.toThrow();
+ await expect(saveNetworkPreferences(viewer,{...preferences,birthdayInput:"1990-01-01"},saved.revision)).rejects.toThrow();
+ const current=await readNetworkPreferences(viewer);
+ expect(current.preferences.showExplicitContent).toBe(false);
+ expect(JSON.stringify(current)).not.toContain("privateBirthday")
+})

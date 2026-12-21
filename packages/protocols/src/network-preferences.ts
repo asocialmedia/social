@@ -128,6 +128,9 @@ export const networkPreferencesSchema = z
     language: z.enum(["auto", "all", ...NETWORK_LANGUAGES]).default("auto"),
     profiles: z.array(networkProfileSchema).min(1).max(8),
     region: z.string().regex(/^(?:auto|all|[A-Z]{2})$/),
+    birthdayInput: z.string().max(10).optional(),
+    adultEligible: z.boolean().optional(),
+    birthdayChangesLeft: z.number().int().optional(),
     showExplicitContent: z.boolean().default(false),
   })
   .superRefine((value, context) => {

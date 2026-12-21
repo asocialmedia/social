@@ -27,6 +27,8 @@ export function restoreOfflinePolicy(
     const saved = policy.parse(JSON.parse(raw));
     const age = now - saved.fetchedAt;
     if (saved.viewer === viewer && age >= 0 && age < maxAge) {
+      saved.settings.preferences.showExplicitContent = false;
+      delete saved.settings.preferences.adultEligible;
       return saved.settings;
     }
   } catch {

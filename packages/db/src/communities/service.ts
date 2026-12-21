@@ -19,6 +19,7 @@ import { getPostDataQuery, mapPostData } from "../client";
 import { planFoldedNotification } from "../notifications/plan";
 import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../prisma";
 import type { PrismaOrm, PrismaTransaction } from "../prisma";
+import { canReadMature } from "../recommendation/persona/account-policy";
 import { lockActiveAccount } from "../users/account-deletion";
 import {
   COMMUNITY_ACTIVITY_WINDOW_DAYS,
@@ -323,6 +324,7 @@ export async function getCommunityCreationQuota(
 export async function createCommunity(
   input: CreateCommunityInput
 ): Promise<CommunityData> {
+  if(input.mature && !(await canReadMature(input.ownerId))) throw new CommunityError("FORBIDDEN","Mature communities are unavailable for this account");
   const slug = normalizeCommunitySlug(input.slug);
   if (!isValidCommunitySlug(slug)) {
     throw new CommunityError(
@@ -486,9 +488,12 @@ export async function isCommunityModerator(
 }
 
 export async function canViewCommunity(
-  community: { id: string; type: CommunityData["type"] },
+  community: { id: string; mature?: boolean; type: CommunityData["type"] },
   userId: string
 ): Promise<boolean> {
+  if (community.mature && (!userId || !(await canReadMature(userId)))) {
+    return false;
+  }
   if (community.type !== "PRIVATE") {
     return true;
   }
@@ -506,13 +511,20 @@ export async function canViewCommunityById(
   communityId: string,
   userId: string
 ): Promise<boolean> {
-  const community = await prisma.orm.public.Communities.select("id", "_type")
+  const community = await prisma.orm.public.Communities.select(
+    "id",
+    "_type",
+    "mature"
+  )
     .where({ id: communityId })
     .first();
   if (!community) {
     return false;
   }
-  return canViewCommunity({ id: community.id, type: community._type }, userId);
+  return canViewCommunity(
+    { id: community.id, mature: community.mature, type: community._type },
+    userId
+  );
 }
 
 export { communityVisibilityWhere } from "./visibility";
@@ -523,12 +535,13 @@ export async function joinCommunity(
 ): Promise<{ status: "ACTIVE" | "PENDING" }> {
   const community = await prisma.orm.public.Communities.select(
     "id",
+    "mature",
     "ownerId",
     "_type"
   )
     .where({ id: communityId })
     .first();
-  if (!community) {
+  if (!community || (community.mature && !(await canReadMature(userId)))) {
     throw new CommunityError("NOT_FOUND", "Community not found");
   }
 

@@ -8,6 +8,8 @@ import {
   saveNetworkPreferences,
 } from "@asm/db";
 
+import { setAdultBirthday } from "@/lib/test-support/adult-viewer";
+
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
     "Run post comments integration tests with bun run test --integration."
@@ -123,6 +125,7 @@ test("an unlabeled explicit anchor stays hidden until the reader opts in", async
   const hidden = await listComments();
   expect(hidden.status).toBe(404);
 
+  await setAdultBirthday(fixtureViewer);
   const { preferences, revision } = await readNetworkPreferences(fixtureViewer);
   await saveNetworkPreferences(
     fixtureViewer,

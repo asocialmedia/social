@@ -167,6 +167,7 @@ export function hasRestrictedDiscoveryLabels(
 
 // Re-evaluate labels on older cached presentation rows before their media renders.
 export function postHasExplicitMedia(post: {
+ community?:object|null;
   content?: string | null;
   explicitContent?: boolean;
   attachments?: readonly { altText?: string | null }[];
@@ -174,7 +175,7 @@ export function postHasExplicitMedia(post: {
   semanticTags?: readonly string[] | null;
   tags?: readonly { name: string }[];
 }): boolean {
-  if (post.explicitContent === true) {
+  if (post.explicitContent === true || (post.community && "mature" in post.community && post.community.mature===true)) {
     return true;
   }
   if (post.external && blueskyMediaIsExplicit(post.external)) {

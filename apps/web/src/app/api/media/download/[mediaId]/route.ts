@@ -82,7 +82,7 @@ export async function GET(
     .include("post", (post) =>
       post
         .select("content", "semanticTags", "explicitContent")
-        .include("community", (community) => community.select("id", "_type"))
+        .include("community", (community) => community.select("id", "_type","mature"))
     )
     .include("comment", (comment) =>
       comment
@@ -91,7 +91,7 @@ export async function GET(
           post
             .select("content", "semanticTags", "explicitContent")
             .include("community", (community) =>
-              community.select("id", "_type")
+              community.select("id", "_type","mature")
             )
         )
     )

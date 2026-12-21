@@ -23,6 +23,7 @@ import {
 } from "@aws-sdk/client-s3";
 
 import { ASMOB_BUCKET, asmobClient } from "@/lib/media/object-storage";
+import { setAdultBirthday } from "@/lib/test-support/adult-viewer";
 
 const owner = crypto.randomUUID();
 const stranger = crypto.randomUUID();
@@ -67,6 +68,7 @@ function media() {
 }
 
 async function explicitBrowsing(enabled: boolean) {
+  await setAdultBirthday(owner);
   const { preferences, revision } = await readNetworkPreferences(owner);
   await saveNetworkPreferences(
     owner,

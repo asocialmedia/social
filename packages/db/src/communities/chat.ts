@@ -30,6 +30,7 @@ import { rawQuery } from "../messages/infrastructure/raw-sql";
 import { isMessageReactionEmoji } from "../messages/reactions";
 import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../prisma";
 import type { PrismaOrm, PrismaTransaction } from "../prisma";
+import { canReadMature } from "../recommendation/persona/account-policy";
 import { redis } from "../redis";
 import { hasSafetyRestriction } from "../safety";
 import { visibleAccount } from "./visibility";
@@ -139,7 +140,9 @@ async function chatViewerContext(
 ) {
   const now = toPrismaDateTime(new Date());
   const [community, membership, sanction] = await Promise.all([
-    orm.public.Communities.select("_type").where({ id: communityId }).first(),
+    orm.public.Communities.select("_type", "mature")
+      .where({ id: communityId })
+      .first(),
     userId ? findMembership(orm, communityId, userId) : null,
     userId
       ? orm.public.CommunityChatSanctions.select("kind")
@@ -155,6 +158,9 @@ async function chatViewerContext(
           .first()
       : null,
   ]);
+  if (community?.mature && (!userId || !(await canReadMature(userId)))) {
+    throw new CommunityChatError("NOT_FOUND", "Community not found");
+  }
   return { community, membership, sanction };
 }
 

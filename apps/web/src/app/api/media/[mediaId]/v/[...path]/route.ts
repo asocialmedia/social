@@ -115,14 +115,14 @@ export async function GET(
           post
             .select("communityId", "content", "semanticTags", "explicitContent")
             .include("community", (community) =>
-              community.select("id", "_type")
+              community.select("id", "_type","mature")
             )
         )
     )
     .include("post", (post) =>
       post
         .select("communityId", "content", "semanticTags", "explicitContent")
-        .include("community", (community) => community.select("id", "_type"))
+        .include("community", (community) => community.select("id", "_type","mature"))
     )
     .where({ id: mediaId })
     .first();
