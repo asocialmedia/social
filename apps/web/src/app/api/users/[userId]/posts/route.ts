@@ -10,6 +10,7 @@ import type { PostsPage } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
+import { postsForReader } from "@/lib/posts/reader-content-policy";
 
 export async function GET(
   req: Request,
@@ -81,7 +82,9 @@ export async function GET(
   const hydrated = await hydrateViewCounts(posts.slice(0, pageSize));
   const data: PostsPage = {
     nextCursor,
-    posts: hydrated,
+    posts: postsForReader(hydrated, showExplicitContent, {
+      includeModerationNotices: !excludeModerated,
+    }),
   };
   return Response.json(data);
 }

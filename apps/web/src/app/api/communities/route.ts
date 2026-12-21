@@ -18,8 +18,8 @@ import {
 import { createLogger } from "@asm/logger";
 
 import { createCommunity } from "@/communities/actions";
-import {explicitContentEnabled} from "@/lib/posts/explicit-content-enabled";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 
 const logger = createLogger({ serviceName: "community-api" });
 
@@ -35,7 +35,7 @@ const GUEST_CACHE_HEADER = "public, s-maxage=30, stale-while-revalidate=120";
 const SEARCH_RATE_LIMIT = 60;
 
 async function json(payload: unknown, userId: string) {
-  const allowMature=await explicitContentEnabled(userId);
+  const allowMature = await explicitContentEnabled(userId);
   const headers = new Headers({
     "cache-control": "private, no-store",
     vary: "Cookie",
@@ -43,15 +43,34 @@ async function json(payload: unknown, userId: string) {
   if (!userId) {
     headers.set("cache-control", GUEST_CACHE_HEADER);
   }
-  if(allowMature)return Response.json(payload,{headers});
-  return new Response(JSON.stringify(payload,(_key,value:unknown)=>{
-    if(!Array.isArray(value))return value;
-    return value.filter((entry:unknown)=>{
-      if(!entry || typeof entry!=="object")return true;
-      const item="community" in entry ? entry.community : entry;
-      return !(item && typeof item==="object" && "mature" in item && item.mature===true);
-    })
-  }),{headers:new Headers({...Object.fromEntries(headers),"content-type":"application/json"})});
+  if (allowMature) {
+    return Response.json(payload, { headers });
+  }
+  return new Response(
+    JSON.stringify(payload, (_key, value: unknown) => {
+      if (!Array.isArray(value)) {
+        return value;
+      }
+      return value.filter((entry: unknown) => {
+        if (!entry || typeof entry !== "object") {
+          return true;
+        }
+        const item = "community" in entry ? entry.community : entry;
+        return !(
+          item &&
+          typeof item === "object" &&
+          "mature" in item &&
+          item.mature === true
+        );
+      });
+    }),
+    {
+      headers: new Headers({
+        ...Object.fromEntries(headers),
+        "content-type": "application/json",
+      }),
+    }
+  );
 }
 
 // Discovery listing + search. Public for everyone; when a session exists the

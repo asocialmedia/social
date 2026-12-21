@@ -9,6 +9,8 @@ import {
 } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
+import { postsForReader } from "@/lib/posts/reader-content-policy";
 import type { Media } from "@/lib/types";
 
 export type UserReplyData = ReturnType<typeof mapCommentData> & {
@@ -108,10 +110,14 @@ export async function GET(
     replies.map((reply) => reply.post)
   );
 
-  const repliesWithHydratedPosts = replies.map((reply, index) => ({
-    ...reply,
-    post: hydratedPosts[index] ?? reply.post,
-  }));
+  const allowExplicit = await explicitContentEnabled(user.id);
+  const repliesWithHydratedPosts = replies.flatMap((reply, index) => {
+    const [post] = postsForReader(
+      [hydratedPosts[index] ?? reply.post],
+      allowExplicit
+    );
+    return post ? [{ ...reply, post }] : [];
+  });
 
   // The cursor must be the last SERVED row: anchoring on the look-ahead row
   // would skip a reply on every page.

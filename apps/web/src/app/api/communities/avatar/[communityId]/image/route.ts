@@ -1,7 +1,8 @@
-import { prisma } from "@asm/db";
+import { canViewCommunity, prisma } from "@asm/db";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
 
+import { getSessionFromApi } from "@/lib/auth/session";
 import { ASMOB_BUCKET, asmobClient } from "@/lib/media/object-storage";
 
 const IMAGE_CONTENT_TYPES = new Set([
@@ -52,6 +53,7 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ communityId: string }> }
 ) {
+  let restricted = false;
   const { communityId } = await context.params;
 
   let avatarKey: string | null = null;
@@ -59,10 +61,23 @@ export async function GET(
     const community = await prisma.orm.public.Communities.select(
       "avatarKey",
       "id",
+      "mature",
       "_type"
     )
       .where({ id: communityId })
       .first();
+    if (community && (community.mature || community._type === "PRIVATE")) {
+      restricted = true;
+      const session = await getSessionFromApi();
+      if (
+        !(await canViewCommunity(
+          { ...community, type: community._type },
+          session?.user.id ?? ""
+        ))
+      ) {
+        return new NextResponse("Not found", { status: 404 });
+      }
+    }
     avatarKey = community?.avatarKey ?? null;
   } catch {
     // DB outage: 404 keeps crawlers from retry-storming; never 500.
@@ -95,7 +110,10 @@ export async function GET(
     headers.set("X-Content-Type-Options", "nosniff");
     // A members-only image must never enter a shared cache, or a cached copy
     // could be served to a viewer the gate just denied.
-    headers.set("Cache-Control", "public, max-age=60, must-revalidate");
+    headers.set(
+      "Cache-Control",
+      restricted ? "private, no-store" : "public, max-age=60, must-revalidate"
+    );
     headers.set("Accept-Ranges", "bytes");
     if (response.ContentLength) {
       headers.set("Content-Length", response.ContentLength.toString());

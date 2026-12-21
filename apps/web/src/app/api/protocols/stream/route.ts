@@ -13,6 +13,7 @@ import {
 } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import { ProtocolGatewayError, protocolRoute } from "@/lib/protocols/gateway";
 import { discoveryTopics } from "@/lib/protocols/recommendations";
 
@@ -55,7 +56,9 @@ export function GET(request: Request) {
         DISCOVERY_WATCH_CHANNEL,
         JSON.stringify({
           explicit: Boolean(
-            session?.user.id && network?.preferences.showExplicitContent
+            session?.user.id &&
+            network?.preferences.showExplicitContent &&
+            (await explicitContentEnabled(session.user.id))
           ),
           locale: locale.data,
           renew: true,

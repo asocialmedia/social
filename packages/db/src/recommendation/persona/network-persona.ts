@@ -99,6 +99,11 @@ export async function saveNetworkPreferences(
   resetProfileId?: string
 ) {
   const previous = await readAccountPolicy(userId);
+  if (previous.revision !== revision) {
+    throw new NetworkPreferenceConflictError(
+      "Settings changed. Refresh and try again."
+    );
+  }
   const value = networkPreferencesSchema.parse(preferences);
   const age =
     value.birthdayInput === undefined

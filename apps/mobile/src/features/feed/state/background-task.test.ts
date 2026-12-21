@@ -79,3 +79,15 @@ test("background refresh fails when no new snapshot can be read back", async () 
   expect(await execute?.()).toBe(2);
   expect(await execute?.()).toBe(1);
 });
+
+test("background refresh never persists an explicit item", async () => {
+  await import("../../../../index");
+  current = target;
+  const restricted = { id: "restricted", explicitContent: true };
+  fetchPage.mockImplementationOnce(() => ({
+    posts: [restricted, { id: "visible" }],
+  }));
+  expect(await execute?.()).toBe(1);
+  expect(JSON.stringify(saved)).not.toContain("restricted");
+  expect(JSON.stringify(saved)).toContain("visible");
+});

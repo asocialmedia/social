@@ -3,6 +3,7 @@ import { readNetworkPreferences, filterExternalMediaSafety } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   abortable,
+  blueskyMediaIsExplicit,
   discoveryPageSchema,
   externalPostSchema,
   externalAuthorSchema,
@@ -37,7 +38,9 @@ async function applyViewerMediaPolicy(url: URL, includeExplicit?: boolean) {
 function applyExternalMediaSafety(url: URL, posts: ExternalPost[]) {
   return url.searchParams.get("explicit") === "1"
     ? posts
-    : filterExternalMediaSafety(posts);
+    : filterExternalMediaSafety(
+        posts.filter((post) => !blueskyMediaIsExplicit(post))
+      );
 }
 
 export async function readBlueskySearch(
@@ -164,7 +167,13 @@ export async function readBlueskyProfileResource(
   }
   const data = await readJsonBounded(response, 2 * 1024 * 1024, boundedSignal);
   if (kind === "profile") {
-    return externalAuthorSchema.parse(data);
+    const author = externalAuthorSchema.parse(data);
+    if (
+      url.searchParams.get("explicit") !== "1" &&
+      blueskyMediaIsExplicit({ author })
+    )
+      {throw new ProtocolGatewayError(404, "unavailable");}
+    return author;
   }
   const page = z
     .object({
@@ -381,7 +390,7 @@ export async function readBlueskyThread(
   if (url.searchParams.get("explicit") === "1") {
     return parsed.data;
   }
-  const safe = await filterExternalMediaSafety([
+  const safe = await applyExternalMediaSafety(url, [
     ...(parsed.data.post ? [parsed.data.post] : []),
     ...parsed.data.replies,
   ]);

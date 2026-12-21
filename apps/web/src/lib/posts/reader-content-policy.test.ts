@@ -19,3 +19,15 @@ test("post details and response branches recheck text and inherited previews, pr
     postContentReadable({ content: "ordinary", moderated: true }, true)
   ).toBe(false);
 });
+
+test("mature communities cannot leak through a preview or reshare", () => {
+  const community = { mature: true };
+  const parentPost = { content: "photo", community };
+  const share = { content: "link", communityShare: { community } };
+  expect(postContentReadable(parentPost, false)).toBe(false);
+  expect(postContentReadable(share, false)).toBe(false);
+  expect(
+    postsForReader([{ content: "reply", parentPost }], false)[0]?.parentPost
+  ).toBeNull();
+  expect(postContentReadable(parentPost, true)).toBe(true);
+});

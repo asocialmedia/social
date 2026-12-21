@@ -7,7 +7,6 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@asm/ui/shadui/dialog";
-import { Input } from "@asm/ui/shadui/input";
 import { Label } from "@asm/ui/shadui/label";
 import { Switch } from "@asm/ui/shadui/switch";
 import { Shield, Sparkles } from "lucide-react";
@@ -19,55 +18,21 @@ import { SettingsPill } from "./settings-pill";
 import { TopicPicker } from "./topic-picker";
 
 export default function ModerationPanel({
-  isSaving,
   persona,
   preferences,
   profile,
   save,
 }: NetworkPanelProps) {
-  const [birthday, setBirthday] = useState("");
-  const locked = preferences.birthdayChangesLeft === 0;
-  const birthdayHelp = `Enter the birthday of the person using this account. Only you can see it. ${
-    preferences.birthdayChangesLeft === undefined
-      ? "You can correct it twice after saving."
-      : `Birthday saved. Corrections left: ${preferences.birthdayChangesLeft}.`
-  }`;
-  function saveBirthday() {
-    void save({
-      ...preferences,
-      birthdayInput: birthday,
-      showExplicitContent: false,
-    });
-    setBirthday("");
-  }
   const [confirming, setConfirming] = useState(false);
   const avoided = preferences.avoidedTopics;
   return (
     <>
-      <section className="surface-3d space-y-3 p-4">
-        <Label htmlFor="account-birthday">Account birthday</Label>
-        <p className="text-muted-foreground text-sm">{birthdayHelp}</p>
-        {locked ? null : (
-          <div className="flex flex-wrap items-center gap-3">
-            <Input
-              className="w-auto grow"
-              type="date"
-              id="account-birthday"
-              value={birthday}
-              onChange={(event) => setBirthday(event.target.value)}
-            />
-            <Button
-              variant="premium"
-              disabled={isSaving || !birthday}
-              onClick={saveBirthday}
-            >
-              Save birthday
-            </Button>
-          </div>
-        )}
-      </section>
       <SettingsPanelSection
-        description="Media warnings still appear before content is revealed."
+        description={
+          preferences.adultEligible
+            ? "Media warnings still appear before content is revealed."
+            : "Manage your private birthday in Settings → Account. Explicit content stays off unless you’re 18 or older."
+        }
         icon={Shield}
         id="settings-network-explicit"
         title="Explicit content"

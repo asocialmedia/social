@@ -18,10 +18,11 @@ interface ReadableContent {
 
 export function postContentReadable(
   post: ReadableContent,
-  includeExplicit: boolean
+  includeExplicit: boolean,
+  includeModerationNotices = false
 ) {
   return (
-    !post.moderated &&
+    (!post.moderated || includeModerationNotices) &&
     (includeExplicit ||
       (!postHasExplicitMedia(post) &&
         !parseStoredEmbeds(post.embeds).some((embed) =>
@@ -34,9 +35,19 @@ export function postContentReadable(
 
 export function postsForReader<
   T extends ReadableContent & { parentPost?: ReadableContent | null },
->(posts: T[], includeExplicit: boolean): T[] {
+>(
+  posts: T[],
+  includeExplicit: boolean,
+  options?: { includeModerationNotices: boolean }
+): T[] {
   return posts
-    .filter((post) => postContentReadable(post, includeExplicit))
+    .filter((post) =>
+      postContentReadable(
+        post,
+        includeExplicit,
+        options?.includeModerationNotices
+      )
+    )
     .map((post) =>
       post.parentPost && !postContentReadable(post.parentPost, includeExplicit)
         ? { ...post, parentPost: null }
@@ -54,6 +65,7 @@ export async function findReadableThreadAnchor(
   }
   const post = await prisma.orm.public.Posts.where({ id: anchor.id })
     .select("content", "semanticTags", "explicitContent", "moderated")
+    .include("community", (community) => community.select("mature"))
     .include("user", (user) => user.select("banned", "id"))
     .first();
   return post &&

@@ -49,6 +49,7 @@ import {
   useUpdateUsername,
   useVerifyEmailChange,
 } from "../mutations";
+import { BirthdayCard } from "./birthday-card";
 
 const usernameSchema = z.object({
   username: z
@@ -682,6 +683,7 @@ export default function AccountSettings({
         </div>
       </SettingsCard>
 
+      <BirthdayCard />
       <BlueskyConnectCard
         blueskyHandle={user.blueskyHandle}
         oauthConnected={user.blueskyOAuthConnected}

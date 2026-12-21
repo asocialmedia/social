@@ -13,9 +13,9 @@ export const getCommunityWorkspaceAccess = cache(async (slug: string) => {
     notFound();
   }
   const userId = session?.user?.id ?? "";
-  return {
-    canRead: await canViewCommunity(community, userId),
-    community,
-    userId,
-  };
+  const canRead = await canViewCommunity(community, userId);
+  if (community.mature && !canRead) {
+    notFound();
+  }
+  return { canRead, community, userId };
 });

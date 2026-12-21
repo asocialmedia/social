@@ -156,7 +156,7 @@ export async function GET(request: Request) {
       .orderBy((user) => user.aura.desc())
       .limit(pageSize)
       .all(),
-    searchCommunitiesForSearch(q, pageSize),
+    searchCommunitiesForSearch(q, pageSize, !showExplicitContent),
   ]);
 
   const uniquePosts = new Map(

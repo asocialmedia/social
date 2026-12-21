@@ -324,7 +324,12 @@ export async function getCommunityCreationQuota(
 export async function createCommunity(
   input: CreateCommunityInput
 ): Promise<CommunityData> {
-  if(input.mature && !(await canReadMature(input.ownerId))) throw new CommunityError("FORBIDDEN","Mature communities are unavailable for this account");
+  if (input.mature && !(await canReadMature(input.ownerId))) {
+    throw new CommunityError(
+      "FORBIDDEN",
+      "Mature communities are unavailable for this account"
+    );
+  }
   const slug = normalizeCommunitySlug(input.slug);
   if (!isValidCommunitySlug(slug)) {
     throw new CommunityError(

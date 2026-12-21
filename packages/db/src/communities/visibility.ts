@@ -68,7 +68,7 @@ export function communityContentVisibilityWhere(
             )
           )
         )
-      : community._type.neq("PRIVATE");
+      : and(community._type.neq("PRIVATE"), community.mature.eq(false));
 }
 
 export function communityNotificationVisibilityWhere(

@@ -6,7 +6,6 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { themeText } from "@/components/surface/recipes";
 import {
-  SettingsInput,
   SettingsCard,
   SettingsButton,
   SettingsSwitch,
@@ -19,7 +18,6 @@ import type { NetworkPanelProps } from "./panel-props";
 import { PanelSection, SettingsPill, panelStyles } from "./panel-ui";
 
 export function ModerationPanel({
-  isSaving,
   persona,
   preferences,
   profile,
@@ -27,21 +25,6 @@ export function ModerationPanel({
 }: NetworkPanelProps) {
   const { isDark, theme } = useAppTheme();
   const text = themeText(isDark);
-  const [birthday, setBirthday] = useState("");
-  const locked = preferences.birthdayChangesLeft === 0;
-  const birthdayHelp = `Enter the birthday of the person using this account. Only you can see it. ${
-    preferences.birthdayChangesLeft === undefined
-      ? "You can correct it twice after saving."
-      : `Birthday saved. Corrections left: ${preferences.birthdayChangesLeft}.`
-  }`;
-  function saveBirthday() {
-    void save({
-      ...preferences,
-      birthdayInput: birthday,
-      showExplicitContent: false,
-    });
-    setBirthday("");
-  }
   const [confirming, setConfirming] = useState(false);
   const websiteOnly = Platform.OS === "ios" && !preferences.showExplicitContent;
   function changeExplicit(requested: boolean, confirmed = false) {
@@ -60,32 +43,12 @@ export function ModerationPanel({
 
   return (
     <>
-      <SettingsCard style={{ gap: 12 }}>
-        <Text style={[styles.switchLabel, { color: text.foreground }]}>
-          Account birthday
-        </Text>
-        <Text style={[panelStyles.muted, { color: text.muted }]}>
-          {birthdayHelp}
-        </Text>
-        {locked ? null : (
-          <>
-            <SettingsInput
-              label="Birthday (YYYY-MM-DD)"
-              placeholder="YYYY-MM-DD"
-              maxLength={10}
-              value={birthday}
-              onChangeText={setBirthday}
-            />
-            <SettingsButton
-              label="Save birthday"
-              disabled={isSaving || birthday.length !== 10}
-              onPress={saveBirthday}
-            />
-          </>
-        )}
-      </SettingsCard>
       <PanelSection
-        description="Media warnings still appear before content is revealed."
+        description={
+          preferences.adultEligible
+            ? "Media warnings still appear before content is revealed."
+            : "Manage your private birthday in Settings → Account. Explicit content stays off unless you’re 18 or older."
+        }
         icon={Shield}
         id="settings-network-explicit"
         title="Explicit content"

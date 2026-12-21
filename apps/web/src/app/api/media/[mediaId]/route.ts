@@ -107,14 +107,16 @@ async function getMediaOwnership(mediaId: string) {
           post
             .select("communityId", "content", "semanticTags", "explicitContent")
             .include("community", (community) =>
-              community.select("id", "_type","mature")
+              community.select("id", "_type", "mature")
             )
         )
     )
     .include("post", (post) =>
       post
         .select("communityId", "content", "semanticTags", "explicitContent")
-        .include("community", (community) => community.select("id", "_type","mature"))
+        .include("community", (community) =>
+          community.select("id", "_type", "mature")
+        )
     )
     .include("postMediaDerivatives", (derivative) =>
       derivative.select("durationMs")

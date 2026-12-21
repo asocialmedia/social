@@ -11,6 +11,8 @@ import { createLogger } from "@asm/logger";
 import { isFeedPromotion } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
+import { postsForReader } from "@/lib/posts/reader-content-policy";
 
 const logger = createLogger({ serviceName: "community-feed-api" });
 
@@ -51,7 +53,7 @@ export async function GET(
     const data: PostsPage = {
       nextCursor: page.nextCursor,
       posts: await hydrateViewCounts(
-        page.posts.filter(
+        postsForReader(page.posts, await explicitContentEnabled(userId)).filter(
           (post) => !policy.suppressed.has(post.id) && !isFeedPromotion(post)
         )
       ),

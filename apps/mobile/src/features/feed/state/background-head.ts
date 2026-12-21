@@ -1,6 +1,7 @@
 import type { NetworkRequestContext } from "@/features/network/lib/network-query";
 import { readSnapshot } from "@/lib/cache/persistent-file";
 
+import { cacheablePost } from "../lib/cacheable-post";
 import type { FeedVariant } from "../lib/feed-api";
 import type { PostsPage } from "../lib/feed-types";
 import { normalizePostsData } from "../lib/feed-types";
@@ -50,7 +51,10 @@ export function mergeScheduledHead(
   ) {
     return current;
   }
-  const posts = normalizePostsData(head.page.posts);
+  const posts = normalizePostsData(head.page.posts.filter(cacheablePost));
+  if (!posts.length) {
+    return current;
+  }
   const retain = current.pages.some((page) => page.length > 0);
   const cursor = head.page.nextCursor;
   return {
