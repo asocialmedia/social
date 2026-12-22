@@ -1,6 +1,12 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { closePrisma, findExternalPost, prisma, redis } from "@asm/db";
+import {
+  retainExternalResponse,
+  closePrisma,
+  findExternalPost,
+  prisma,
+  redis,
+} from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 
 import { post as externalFixture } from "@/lib/protocols/following-feed-fixtures";
@@ -199,6 +205,74 @@ function detail(kind?: string) {
   }
   return call(params.toString());
 }
+
+test("local eddie votes on Bluesky can be switched and removed", async () => {
+  const created = await mutate({
+    action: "comment",
+    content: "Local Eddie",
+    requestId: crypto.randomUUID(),
+    uri: external.id,
+  });
+  expect(created.status).toBe(200);
+  const comment = await tables.ExternalComments.where({
+    userId: account,
+  }).first();
+  if (!comment) {
+    throw new Error("Missing local Eddie");
+  }
+  const vote = await import("@/app/api/comments/[commentId]/vote/route");
+  const params = { params: Promise.resolve({ commentId: comment.id }) };
+  const url = `http://localhost/api/comments/${comment.id}/vote?external=1`;
+  const amplify = await vote.POST(
+    new Request(url, { method: "POST", body: JSON.stringify({ value: 1 }) }),
+    params
+  );
+  expect(await amplify.json()).toEqual({ aura: 1, userVote: 1 });
+  const mute = await vote.POST(
+    new Request(url, { method: "POST", body: JSON.stringify({ value: -1 }) }),
+    params
+  );
+  expect(await mute.json()).toEqual({ aura: -1, userVote: -1 });
+  const discussion = await detail("comments");
+  expect(await discussion.json()).toMatchObject({
+    comments: { items: [{ aura: -1, userVote: -1, source: "asm" }] },
+  });
+  const undo = await vote.DELETE(
+    new Request(url, { method: "DELETE" }),
+    params
+  );
+  expect(await undo.json()).toEqual({ aura: 0, userVote: 0 });
+});
+
+test("responses count separately and never appear in either discussion payload", async () => {
+  await prisma.transaction(async (tx) => {
+    const externalParentId = await retainExternalResponse(
+      tx,
+      external,
+      account
+    );
+    await tx.orm.public.Posts.create({
+      content: "A standalone response",
+      externalParentId,
+      embedding: [],
+      semanticTags: [],
+      userId: account,
+    });
+  });
+  const comments = await detail("comments");
+  expect(await comments.json()).toMatchObject({
+    comments: { items: [] },
+  });
+  const full = await detail();
+  expect(await full.json()).toMatchObject({
+    comments: { items: [] },
+    post: { asm: { comments: 0, responses: 1 } },
+  });
+  const responses = await detail("responses");
+  expect(await responses.json()).toMatchObject({
+    items: [{ content: "A standalone response" }],
+  });
+});
 
 test("verified thread fallback serves a preview, but verified absence cannot resurrect a retained source", async () => {
   const created = await mutate({

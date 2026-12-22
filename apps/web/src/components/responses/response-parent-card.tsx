@@ -5,9 +5,10 @@ import { ImageOff } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 
 import { CommunityAttribution } from "@/components/communities/card/community-attribution";
+import { MediaPreviews } from "@/components/home/feedview/media-previews";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
@@ -41,10 +42,6 @@ export function ResponseParentRow({
   external,
 }: ResponseParentCardProps) {
   const router = useRouter();
-  const [natural, setNatural] = useState<{
-    width: number;
-    height: number;
-  } | null>(null);
   let href = parent
     ? getPostPath({
         community: parent.community,
@@ -114,12 +111,8 @@ export function ResponseParentRow({
     ? blueskyProfilePath(external.author.id)
     : profilePath(username);
   const displayName = parent.user?.displayName || username;
-  const media = parent.attachments?.[0];
-  const embeds = parseStoredEmbeds(parent.embeds);
-  const width = natural?.width ?? media?.width ?? 0;
-  const height = natural?.height ?? media?.height ?? 0;
-  const portrait = width > 0 && height >= width;
 
+  const embeds = parseStoredEmbeds(parent.embeds);
   return (
     <div className="relative" data-response-source={parentPostId}>
       {parent.community ? (
@@ -211,38 +204,36 @@ export function ResponseParentRow({
               />
             </div>
           ) : null}
-          {media ? (
-            <div className="border-border/60 relative mt-2.5 block w-fit max-w-full overflow-hidden rounded-xl border">
-              <Image
-                alt=""
-                className={cn(
-                  "object-contain",
-                  parent.explicitContent && "opacity-60 blur-lg saturate-50",
-                  portrait
-                    ? "h-72 w-auto max-w-full sm:h-80"
-                    : "h-auto max-h-80 w-auto max-w-full"
-                )}
-                width={width || 512}
-                height={height || 512}
-                onLoad={(event) => {
-                  const image = event.currentTarget;
-                  if (image.naturalWidth > 0) {
-                    setNatural({
-                      height: image.naturalHeight,
-                      width: image.naturalWidth,
-                    });
-                  }
-                }}
-                sizes="(max-width: 640px) 100vw, 512px"
-                src={
-                  external?.media[0]?.thumbnailUrl ??
-                  getMediaProxyUrl({
-                    id: media.id,
-                    type: media.type as string,
-                  })
-                }
-                unoptimized
-              />
+          {parent.attachments?.length ? (
+            <div className="surface-3d mt-2.5 overflow-hidden rounded-xl! p-1">
+              {parent.explicitContent ? (
+                <div className="grid h-36 grid-flow-col gap-1 overflow-hidden rounded-lg">
+                  {parent.attachments.map((media) => (
+                    <div key={media.id} className="relative overflow-hidden">
+                      {media.type === "IMAGE" || media.type === "VIDEO" ? (
+                        <Image
+                          alt=""
+                          className="object-cover opacity-60 blur-lg saturate-50"
+                          fill
+                          sizes="320px"
+                          src={getMediaProxyUrl(media)}
+                          unoptimized
+                        />
+                      ) : (
+                        <span className="text-muted-foreground text-xs">
+                          Sensitive attachment
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <MediaPreviews
+                  attachments={parent.attachments}
+                  autoPlayVideos={false}
+                  interactive={false}
+                />
+              )}
             </div>
           ) : null}
           {embeds.length > 0 ? (
@@ -256,7 +247,9 @@ export function ResponseParentRow({
               <PostLinkEmbeds embeds={embeds} />
             </div>
           ) : null}
-          {!parent.content && !media && embeds.length === 0 ? (
+          {!parent.content &&
+          !parent.attachments?.length &&
+          embeds.length === 0 ? (
             <p className="text-muted-foreground mt-1 min-w-0 text-xs italic sm:text-sm">
               Post
             </p>
@@ -305,12 +298,14 @@ export default function ResponseParentCard({
 
   const username = parent.user?.username ?? "unknown";
   const displayName = parent.user?.displayName || username;
-  const media = parent.attachments?.[0];
+  const thumbnails = parent.attachments.filter(
+    (media) => media.type === "IMAGE" || media.type === "VIDEO"
+  );
 
   return (
     <Link
       className={cn(
-        "group/parent border-border/60 bg-muted/30 hover:bg-muted/50 block rounded-xl border px-3 py-2.5 transition-colors",
+        "group/parent surface-3d block rounded-xl! px-3 py-2.5 transition-colors",
         className
       )}
       href={getPostPath({
@@ -340,27 +335,32 @@ export default function ResponseParentCard({
       </div>
 
       <div className="mt-1.5 flex items-start gap-2">
-        {media ? (
-          <span className="border-border/60 relative block h-12 w-12 shrink-0 overflow-hidden rounded-lg border">
-            <Image
-              alt=""
-              className={cn(
-                "object-cover",
-                parent.explicitContent && "opacity-60 blur-lg saturate-50"
-              )}
-              fill
-              sizes="48px"
-              src={getMediaProxyUrl({
-                id: media.id,
-                type: media.type as string,
-              })}
-              unoptimized
-            />
-            {parent.isGust ? (
-              <span className="absolute inset-x-0 bottom-0 bg-black/55 text-center text-[9px] font-semibold text-white">
-                Gust
+        {parent.isGust ? <span className="chip-3d text-xs">Gust</span> : null}
+        {thumbnails.length ? (
+          <span className="surface-3d flex shrink-0 gap-1 rounded-lg! p-1">
+            {thumbnails.slice(0, 4).map((media, index) => (
+              <span
+                key={media.id}
+                className="relative block size-9 overflow-hidden rounded-md"
+              >
+                <Image
+                  alt={media.altText ?? ""}
+                  className={cn(
+                    "object-cover",
+                    parent.explicitContent && "opacity-60 blur-lg saturate-50"
+                  )}
+                  fill
+                  sizes="36px"
+                  src={getMediaProxyUrl(media)}
+                  unoptimized
+                />
+                {index === 3 && thumbnails.length > 4 ? (
+                  <span className="absolute inset-0 grid place-items-center bg-black/55 text-xs text-white">
+                    +{thumbnails.length - 4}
+                  </span>
+                ) : null}
               </span>
-            ) : null}
+            ))}
           </span>
         ) : null}
         {parent.content ? (
@@ -368,7 +368,7 @@ export default function ResponseParentCard({
             {parent.content}
           </p>
         ) : null}
-        {!parent.content && !media ? (
+        {!parent.content && !thumbnails.length ? (
           <p className="text-muted-foreground min-w-0 text-xs italic">
             Media post
           </p>

@@ -27,6 +27,11 @@ function comment(id: string, content = id): ExternalComment {
 }
 
 describe("externalCommentsToFeed", () => {
+  test("preserves local eddie aura and the viewer position", () => {
+    expect(
+      externalCommentsToFeed([{ ...comment("c"), aura: 3, userVote: -1 }])[0]
+    ).toMatchObject({ aura: 3, userVote: -1 });
+  });
   test("maps comments onto eddie rows with null defaults", () => {
     const [row] = externalCommentsToFeed([comment("c1")]);
     // EddieRow reads the untyped source field to label Bluesky comments.

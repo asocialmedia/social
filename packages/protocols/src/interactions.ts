@@ -41,6 +41,8 @@ export type ExternalMutation = z.infer<typeof externalMutationSchema>;
 
 export const externalCommentSchema = z.object({
   accountDeleted: z.boolean().optional(),
+  aura: z.number().int().optional(),
+  userVote: z.number().int().min(-1).max(1).optional(),
   content: z.string(),
   createdAt: z.string(),
   deleted: z.boolean(),

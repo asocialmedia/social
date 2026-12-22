@@ -52,6 +52,7 @@ const MediaViewer = dynamic(() => import("./media-viewer"), { ssr: false });
 interface MediaPreviewsProps {
   attachments?: Media[];
   autoPlayVideos?: boolean;
+  compact?: boolean;
   detail?: boolean;
   forceMobile?: boolean;
   initialMediaIndex?: number;
@@ -970,6 +971,7 @@ const SingleVideoPreview = ({
 
 export const MediaPreviews = ({
   attachments: rawAttachments,
+  compact = false,
   autoPlayVideos = false,
   detail = false,
   forceMobile = false,
@@ -1090,6 +1092,10 @@ export const MediaPreviews = ({
   const isDetailBento = (detail || autoPlayVideos) && attachments.length >= 5;
   // Feed cards with 2-5 attachments show a composed bento (no "Show all"
   // collapse); 6+ keeps the collapsible uniform grid.
+  const pairRows = compact ? "auto-rows-40" : "auto-rows-42 sm:auto-rows-64";
+  const galleryRows = compact
+    ? "auto-rows-24"
+    : cn("auto-rows-32.5", !isMobile && "sm:auto-rows-45");
   const isFeedBento =
     !isDetailBento && attachments.length >= 2 && attachments.length <= 5;
   const visibleAttachments =
@@ -1550,9 +1556,7 @@ export const MediaPreviews = ({
           <motion.div
             className={cn(
               "grid gap-2",
-              attachments.length === 2
-                ? "auto-rows-42 sm:auto-rows-64"
-                : cn("auto-rows-32.5", !isMobile && "sm:auto-rows-45"),
+              attachments.length === 2 ? pairRows : galleryRows,
               FEED_BENTO_LAYOUTS[attachments.length]?.cols
             )}
           >

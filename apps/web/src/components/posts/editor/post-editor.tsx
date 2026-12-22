@@ -66,6 +66,7 @@ import {
 } from "@/lib/media/media-upload-client";
 import { showPublishedPostInFeedCache } from "@/lib/posts/feed-cache";
 import { requestFeedTop } from "@/lib/posts/feed-top-request";
+import { externalPostView } from "@/lib/posts/presentation";
 
 import "./styles.css";
 import type { Media } from "@/lib/types";
@@ -237,11 +238,13 @@ const PostEditorResponsePreview: React.FC<PostEditorResponsePreviewProps> = ({
         .json<{ post: PostData } | PostData>();
       return "post" in json && json.post ? json.post : (json as PostData);
     },
-    queryKey: ["post", replyTo.id],
+    queryKey: ["composer-parent", replyTo.id],
     staleTime: 60_000,
   });
 
-  const parent = parentPostQuery;
+  const parent = replyTo.externalSource
+    ? externalPostView(replyTo.externalSource)
+    : parentPostQuery;
   const username = parent?.user?.username ?? replyTo.username;
   const displayName =
     parent?.user?.displayName || replyTo.displayName || username;
@@ -259,7 +262,7 @@ const PostEditorResponsePreview: React.FC<PostEditorResponsePreviewProps> = ({
   const embeds = parseStoredEmbeds(parent?.embeds ?? replyTo.embeds);
 
   return (
-    <div className="border-border/60 bg-muted/20 relative rounded-2xl border p-3.5 transition-colors sm:p-4">
+    <div className="surface-3d relative max-h-[45dvh] overflow-y-auto rounded-2xl! p-3.5 transition-colors sm:p-4">
       <div className="flex items-start gap-3">
         <UserAvatar
           avatarUrl={avatarUrl}
@@ -317,10 +320,11 @@ const PostEditorResponsePreview: React.FC<PostEditorResponsePreviewProps> = ({
             </div>
           ) : null}
 
-          {attachments.length > 0 ? (
-            <div className="mt-2.5 max-w-full overflow-hidden rounded-xl">
+          {attachments.length > 0 && !parent?.explicitContent ? (
+            <div className="surface-3d mt-2.5 w-full max-w-xs overflow-hidden rounded-xl! p-1 [--preview-max-height:200px] **:[--preview-max-height:200px]!">
               <MediaPreviews
                 attachments={attachments}
+                compact
                 autoPlayVideos={false}
                 interactive={false}
                 post={parent ?? undefined}
@@ -328,8 +332,8 @@ const PostEditorResponsePreview: React.FC<PostEditorResponsePreviewProps> = ({
             </div>
           ) : null}
 
-          {embeds.length > 0 ? (
-            <div className="mt-2.5 max-w-full overflow-hidden rounded-xl">
+          {embeds.length > 0 && !parent?.explicitContent ? (
+            <div className="surface-3d mt-2.5 max-w-full overflow-hidden rounded-xl! p-1">
               <PostLinkEmbeds embeds={embeds} />
             </div>
           ) : null}

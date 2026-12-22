@@ -31,6 +31,7 @@ export interface ComposerCommunityShareTarget {
 // composer renders a full preview of the parent post and publishes with parentPostId.
 export interface ComposerReplyTarget {
   externalParentUri?: string;
+  externalSource?: import("@asm/protocols/contracts").ExternalPost;
   attachments?: Media[] | { id: string; type: string; url?: string }[];
   avatarUrl?: string | null;
   badge?: string | null;

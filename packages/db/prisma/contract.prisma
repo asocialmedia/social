@@ -121,10 +121,22 @@ namespace public {
     @@map("external_engagements")
   }
 
+  model ExternalCommentVotes {
+    commentId String
+    userId String
+    value Int
+    comment ExternalComments @relation(fields: [commentId], references: [id], onDelete: Cascade)
+    user Users @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@id([commentId, userId])
+    @@map("external_comment_votes")
+  }
+
   model ExternalComments {
     id String @id @onCreate(uuid())
     userId String?
     externalPostId String
+    votes ExternalCommentVotes[]
     requestId String
     content String
     deleted Boolean @default(false)
@@ -519,6 +531,7 @@ namespace public {
     bookmarks                         Bookmarks[]
     externalEngagements               ExternalEngagements[]
     externalComments                  ExternalComments[]
+    externalCommentVotes ExternalCommentVotes[]
     externalFollows                   ExternalFollows[]
     externalBlocks                    ExternalBlocks[]
     commentVotes                      CommentVotes[]

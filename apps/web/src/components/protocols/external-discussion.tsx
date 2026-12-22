@@ -7,6 +7,7 @@ import { Button } from "@asm/ui/shadui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 
+import { useSession } from "@/app/(main)/session-provider";
 import CommentInput from "@/components/comments/composer/comment-input";
 import CommentItem from "@/components/comments/item/comment";
 import { buildCommentTree } from "@/components/comments/thread/comment-tree";
@@ -20,6 +21,7 @@ export function ExternalDiscussion({
 }: {
   post: Pick<ExternalPost, "id" | "asm">;
 }) {
+  const { user } = useSession();
   const requestId = useRef(crypto.randomUUID());
   const interaction = useExternalInteractions(post);
   const comments = useInfiniteQuery({
@@ -43,7 +45,7 @@ export function ExternalDiscussion({
         (data as { comments: unknown }).comments
       );
     },
-    queryKey: ["external-discussion", post.id],
+    queryKey: ["external-discussion", post.id, user?.id ?? "guest"],
     retry: false,
     staleTime: 30_000,
   });

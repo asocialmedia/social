@@ -1,6 +1,8 @@
 import {
   and,
   findVisibleCommentPost,
+  externalTargetHidden,
+  visibleAccount,
   fromPrismaDateTime,
   invalidateAuraSignals,
   prisma,
@@ -47,6 +49,57 @@ async function updateCommentAuraWithCas(
   return updateCommentAuraWithCas(tx, commentId, delta, attemptsRemaining - 1);
 }
 
+// ASM eddies on an external post have no native post or comment foreign key.
+// Keep their score scoped to the eddie, with one position per viewer.
+async function externalVote(commentId: string, userId: string, value?: number) {
+  const result = await runSerializableTransaction(async (tx) => {
+    const comment = await tx.orm.public.ExternalComments.where((c) =>
+      c.user.some(visibleAccount(userId))
+    )
+      .where({
+        id: commentId,
+        deleted: false,
+      })
+      .select("userId")
+      .include("externalPost", (post) =>
+        post.select("uri", "authorId", "available")
+      )
+      .first();
+    const source = comment?.externalPost;
+
+    if (
+      !comment?.userId ||
+      !source?.available ||
+      (await externalTargetHidden(source.uri)) ||
+      (await tx.orm.public.ExternalBlocks.where({
+        userId,
+        authorDid: source.authorId,
+      }).first())
+    ) {
+      return null;
+    }
+    const votes = tx.orm.public.ExternalCommentVotes;
+    if (value === 0) {
+      await votes.where({ commentId, userId }).deleteAndCount();
+    } else if (value !== undefined) {
+      await votes.upsert({
+        conflictOn: { commentId, userId },
+        create: { commentId, userId, value },
+        update: { value },
+      });
+    }
+    const positions = votes.where({ commentId });
+    const [score, mine] = await Promise.all([
+      positions.aggregate((aggregate) => ({ aura: aggregate.sum("value") })),
+      positions.where({ userId }).select("value").first(),
+    ]);
+    return { aura: score.aura ?? 0, userVote: mine?.value ?? 0 };
+  });
+  return result
+    ? Response.json(result)
+    : Response.json({ error: "Comment not found" }, { status: 404 });
+}
+
 export async function GET(
   _req: Request,
   props: { params: Promise<{ commentId: string }> }
@@ -58,6 +111,9 @@ export async function GET(
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (new URL(_req.url).searchParams.get("external") === "1") {
+    return externalVote(commentId, user.id);
+  }
   // The comment's post must be readable first: this endpoint exposes aura and
   // the viewer's own vote state, which belong to a thread they cannot see.
   const visible = await findVisibleCommentPost(commentId, user.id);
@@ -103,6 +159,9 @@ export async function POST(
     return Response.json({ error: "Invalid vote value" }, { status: 400 });
   }
 
+  if (new URL(request.url).searchParams.get("external") === "1") {
+    return externalVote(commentId, user.id, value);
+  }
   // Voting is a state change on the comment's post (aura plus a notification to
   // its author), so the post must be readable before anything is written. A
   // stranger could otherwise move aura inside a community they cannot see.
@@ -286,7 +345,7 @@ export async function POST(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   props: { params: Promise<{ commentId: string }> }
 ) {
   const { commentId } = await props.params;
@@ -296,6 +355,9 @@ export async function DELETE(
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (new URL(request.url).searchParams.get("external") === "1") {
+    return externalVote(commentId, user.id, 0);
+  }
   try {
     const notificationEvents = newNotificationEvents();
     const result = await runSerializableTransaction(async (tx) => {

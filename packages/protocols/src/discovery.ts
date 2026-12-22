@@ -162,6 +162,7 @@ export function externalReplyTarget(post: ExternalPost) {
     createdAt: post.createdAt,
     displayName: post.author.displayName,
     externalParentUri: post.id,
+    externalSource: post,
     id: post.id,
     username: post.author.handle,
   };

@@ -161,7 +161,9 @@ const ClientPost: React.FC<ClientPostProps> = ({
     staleTime: 30_000,
   });
 
-  const post = normalizePostData(postResult?.post ?? initialPost);
+  const post = normalizePostData(
+    initialPost.external ? initialPost : (postResult?.post ?? initialPost)
+  );
   const ancestors = (postResult?.ancestors ?? initialAncestors).map(
     normalizePostData
   );
@@ -419,8 +421,9 @@ const ClientPost: React.FC<ClientPostProps> = ({
               <HomeFeed
                 communitySlug={post.community?.slug}
                 excludePostId={post.id}
-                relatedExternal={Boolean(post.external)}
-                variant="global"
+                excludeExternalUri={post.externalParent?.uri}
+                relatedExternal={Boolean(post.external || post.externalParent)}
+                variant={post.externalParent ? "latest" : "global"}
               />
               <div className="border-border/60 mt-4 border-t" />
             </div>

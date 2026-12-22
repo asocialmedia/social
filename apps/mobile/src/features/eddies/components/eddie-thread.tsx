@@ -438,19 +438,18 @@ export function EddieRow({
           {isDeleted ? null : (
             <EddieLinkEmbeds apiBase={apiBase} content={comment.content} />
           )}
-          {!isDeleted && (!isExternal || isOwn) ? (
+          {!isDeleted && !isBluesky ? (
             <View style={styles.commentActions}>
-              {isExternal ? null : (
-                <VoteCluster
-                  aura={comment.aura ?? 0}
-                  authorName={name}
-                  commentId={comment.id}
-                  onRequireLogin={() => handlers.onRequireLogin()}
-                  postId={postId}
-                  userVote={comment.votes?.[0]?.value ?? 0}
-                  viewerId={viewerId ?? null}
-                />
-              )}
+              <VoteCluster
+                aura={comment.aura ?? 0}
+                authorName={name}
+                commentId={comment.id}
+                onRequireLogin={() => handlers.onRequireLogin()}
+                postId={postId}
+                userVote={comment.userVote ?? comment.votes?.[0]?.value ?? 0}
+                viewerId={viewerId ?? null}
+              />
+
               {isExternal ? null : (
                 <Pressable
                   accessibilityLabel="Reply to eddie"

@@ -1,0 +1,243 @@
+[
+  {
+    "id": "table.external_comment_votes",
+    "label": "Create table \"external_comment_votes\"",
+    "summary": "Creates table \"external_comment_votes\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "external_comment_votes"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"external_comment_votes\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"external_comment_votes\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"external_comment_votes\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"external_comment_votes\"",
+        "sql": "CREATE TABLE \"public\".\"external_comment_votes\" (\n  \"commentId\" text NOT NULL,\n  \"userId\" text NOT NULL,\n  \"value\" int4 NOT NULL,\n  PRIMARY KEY (\"commentId\", \"userId\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"external_comment_votes\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": ["\"public\".\"external_comment_votes\"", "r", "p"],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"external_comment_votes\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "index.external_comment_votes.external_comment_votes_commentId_idx_b5a4f615",
+    "label": "Create index \"external_comment_votes_commentId_idx_b5a4f615\" on \"external_comment_votes\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "external_comment_votes_commentId_idx_b5a4f615",
+        "table": "external_comment_votes"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"external_comment_votes_commentId_idx_b5a4f615\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"external_comment_votes_commentId_idx_b5a4f615\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"external_comment_votes_commentId_idx_b5a4f615\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"external_comment_votes_commentId_idx_b5a4f615\"",
+        "sql": "CREATE INDEX \"external_comment_votes_commentId_idx_b5a4f615\" ON \"public\".\"external_comment_votes\" (\"commentId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"external_comment_votes_commentId_idx_b5a4f615\" exists on \"external_comment_votes\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"external_comment_votes_commentId_idx_b5a4f615\"",
+          "i",
+          "I",
+          "\"public\".\"external_comment_votes\"",
+          "btree",
+          "[\"commentId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.external_comment_votes.external_comment_votes_userId_idx_a489d58a",
+    "label": "Create index \"external_comment_votes_userId_idx_a489d58a\" on \"external_comment_votes\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "external_comment_votes_userId_idx_a489d58a",
+        "table": "external_comment_votes"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"external_comment_votes_userId_idx_a489d58a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"external_comment_votes_userId_idx_a489d58a\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"external_comment_votes_userId_idx_a489d58a\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"external_comment_votes_userId_idx_a489d58a\"",
+        "sql": "CREATE INDEX \"external_comment_votes_userId_idx_a489d58a\" ON \"public\".\"external_comment_votes\" (\"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"external_comment_votes_userId_idx_a489d58a\" exists on \"external_comment_votes\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"external_comment_votes_userId_idx_a489d58a\"",
+          "i",
+          "I",
+          "\"public\".\"external_comment_votes\"",
+          "btree",
+          "[\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.external_comment_votes.external_comment_votes_commentId_fkey",
+    "label": "Add foreign key \"external_comment_votes_commentId_fkey\" on \"external_comment_votes\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "external_comment_votes_commentId_fkey",
+        "table": "external_comment_votes"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"external_comment_votes_commentId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "external_comment_votes_commentId_fkey",
+          "public",
+          "\"public\".\"external_comment_votes\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"external_comment_votes_commentId_fkey\" on \"external_comment_votes\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"external_comment_votes_commentId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"external_comment_votes\"\nADD CONSTRAINT \"external_comment_votes_commentId_fkey\"\nFOREIGN KEY (\"commentId\")\nREFERENCES \"public\".\"external_comments\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"external_comment_votes_commentId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "external_comment_votes_commentId_fkey",
+          "public",
+          "\"public\".\"external_comment_votes\"",
+          "f",
+          "[\"commentId\"]",
+          "\"public\".\"external_comments\"",
+          "[\"id\"]",
+          "c",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.external_comment_votes.external_comment_votes_userId_fkey",
+    "label": "Add foreign key \"external_comment_votes_userId_fkey\" on \"external_comment_votes\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "external_comment_votes_userId_fkey",
+        "table": "external_comment_votes"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"external_comment_votes_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "external_comment_votes_userId_fkey",
+          "public",
+          "\"public\".\"external_comment_votes\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"external_comment_votes_userId_fkey\" on \"external_comment_votes\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"external_comment_votes_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"external_comment_votes\"\nADD CONSTRAINT \"external_comment_votes_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"external_comment_votes_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "external_comment_votes_userId_fkey",
+          "public",
+          "\"public\".\"external_comment_votes\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"users\"",
+          "[\"id\"]",
+          "c",
+          "a"
+        ]
+      }
+    ]
+  }
+]

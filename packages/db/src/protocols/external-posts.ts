@@ -359,6 +359,16 @@ export async function externalComments(
     externalPostId: externalPostId(uri),
   })
     .select("id", "content", "userId", "createdAt", "deleted")
+    .include("votes", (votes) =>
+      votes.combine({
+        up: votes.where({ value: 1 }).count(),
+        down: votes.where({ value: -1 }).count(),
+        viewer: votes
+          .where({ userId: viewer ?? "" })
+          .select("value")
+          .limit(1),
+      })
+    )
     .include("user", (user) =>
       user.select("id", "username", "displayName", "avatarUrl")
     )
@@ -377,8 +387,10 @@ export async function externalComments(
     });
   }
   const rows = await query.all();
-  const items = rows.slice(0, 30).map((row) => ({
+  const items = rows.slice(0, 30).map(({ votes, ...row }) => ({
     ...row,
+    aura: votes.up - votes.down,
+    userVote: votes.viewer[0]?.value ?? 0,
     ...(row.userId === null
       ? { accountDeleted: true, content: "", deleted: true, user: null }
       : {}),

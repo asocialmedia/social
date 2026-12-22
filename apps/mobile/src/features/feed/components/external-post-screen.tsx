@@ -29,6 +29,7 @@ import { useExternalDiscussion } from "../state/use-external-discussion";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { ExternalDiscussion } from "./external-discussion";
 import { ExternalRelatedFeed } from "./external-related-feed";
+import { ExternalResponses } from "./external-responses";
 import { PostReadNotice } from "./post-read-notice";
 import { ShareSheet } from "./share-sheet";
 
@@ -233,6 +234,9 @@ function ExternalPostContent({ uri }: { uri: string }) {
               uri={uri}
             />
           </View>
+        ) : null}
+        {!offline && (data?.post?.asm?.responses ?? 0) > 0 ? (
+          <ExternalResponses uri={uri} />
         ) : null}
         {data && !offline ? (
           <ExternalRelatedFeed

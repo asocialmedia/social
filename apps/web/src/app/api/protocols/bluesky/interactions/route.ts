@@ -16,7 +16,6 @@ import {
   networkContentTopics,
   recordNetworkSignal,
 } from "@asm/db";
-import type { PostData } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { externalPostTopics } from "@asm/protocols/contracts";
 import {
@@ -69,6 +68,8 @@ function mapBlueskyReplies(
 function mapLocalComments(
   items: {
     accountDeleted?: boolean;
+    aura: number;
+    userVote: number;
     content: string;
     createdAt: string;
     deleted: boolean;
@@ -84,6 +85,8 @@ function mapLocalComments(
 ): ExternalComment[] {
   return items.map((comment) => ({
     accountDeleted: comment.accountDeleted,
+    aura: comment.aura,
+    userVote: comment.userVote,
     content: comment.content,
     createdAt: comment.createdAt,
     deleted: comment.deleted,
@@ -99,25 +102,6 @@ function mapLocalComments(
       username: comment.user?.username || "deleted",
     },
     userId: comment.userId ?? "",
-  }));
-}
-
-function mapResponsePosts(posts: PostData[]): ExternalComment[] {
-  return posts.map((post) => ({
-    content: post.content,
-    createdAt: post.createdAt.toISOString(),
-    deleted: false,
-    id: post.id,
-    parentId: null,
-    rootId: null,
-    source: "asm",
-    user: {
-      avatarUrl: post.user?.avatarUrl ?? null,
-      displayName: post.user?.displayName || post.user?.username || "Unknown",
-      id: post.user?.id ?? post.userId,
-      username: post.user?.username || "unknown",
-    },
-    userId: post.userId,
   }));
 }
 
@@ -278,22 +262,20 @@ export function GET(request: Request) {
       const local = await externalComments(uri.data, parsed?.data, viewer);
       let partial = false;
       let bskyReplies: ExternalPost[] = [];
-      let asmResponses: PostData[] = [];
       if (!parsed?.data) {
-        const [threadResult, responsesResult] = await Promise.allSettled([
-          readBlueskyThread(uri.data, 3, request.signal, requestId),
-          externalResponses(uri.data, viewer),
-        ]);
-        partial =
-          threadResult.status === "rejected" ||
-          responsesResult.status === "rejected";
-        if (threadResult.status === "fulfilled") {
-          bskyReplies = threadResult.value.replies;
-        } else if (request.signal.aborted) {
-          throw threadResult.reason;
-        }
-        if (responsesResult.status === "fulfilled") {
-          asmResponses = responsesResult.value.items;
+        try {
+          const thread = await readBlueskyThread(
+            uri.data,
+            3,
+            request.signal,
+            requestId
+          );
+          bskyReplies = thread.replies;
+        } catch (error) {
+          if (request.signal.aborted) {
+            throw error;
+          }
+          partial = true;
         }
       }
       const hidden = await hiddenExternalTargets(
@@ -312,31 +294,23 @@ export function GET(request: Request) {
               uri.data
             ),
             ...mapLocalComments(local.items),
-            ...mapResponsePosts(asmResponses),
           ],
         },
       });
     }
-    const [posts, local, retained, thread, responsesResult] = await Promise.all(
-      [
-        readCurrent([uri.data], request, requestId),
-        externalComments(uri.data, parsed?.data, viewer),
-        findExternalPost(uri.data),
-        readBlueskyThread(uri.data, 3, request.signal, requestId).catch(
-          (error) => {
-            if (request.signal.aborted) {
-              throw error;
-            }
-            return null;
+    const [posts, local, retained, thread] = await Promise.all([
+      readCurrent([uri.data], request, requestId),
+      externalComments(uri.data, parsed?.data, viewer),
+      findExternalPost(uri.data),
+      readBlueskyThread(uri.data, 3, request.signal, requestId).catch(
+        (error) => {
+          if (request.signal.aborted) {
+            throw error;
           }
-        ),
-        parsed?.data
-          ? Promise.resolve({ items: [] as PostData[] })
-          : externalResponses(uri.data, viewer).catch(() => ({
-              items: [] as PostData[],
-            })),
-      ]
-    );
+          return null;
+        }
+      ),
+    ]);
     const verifiedThreadPost =
       !posts.readSucceeded && thread?.post?.id === uri.data
         ? thread.post
@@ -372,11 +346,7 @@ export function GET(request: Request) {
     return Response.json({
       comments: {
         cursor: local.cursor,
-        items: [
-          ...bskyComments,
-          ...localComments,
-          ...mapResponsePosts(responsesResult.items),
-        ],
+        items: [...bskyComments, ...localComments],
       },
       post: post ? { ...post, asm: states.get(uri.data) } : null,
     });

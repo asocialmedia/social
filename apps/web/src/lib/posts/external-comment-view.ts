@@ -12,7 +12,7 @@ export function externalCommentView(
   const handle = comment.user.handle ?? comment.user.username;
   return {
     ...comment,
-    aura: 0,
+    aura: comment.aura ?? 0,
     createdAt: new Date(comment.createdAt),
     creationAura: 0,
     parentId: comment.parentId ?? null,

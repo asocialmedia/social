@@ -63,14 +63,19 @@ export default function AuraVoteButton({
 }: AuraVoteButtonProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { isLoggedIn, goToLogin } = useRequireAuth();
+  const { isLoggedIn, goToLogin, user } = useRequireAuth();
   const isComment = commentId !== undefined;
   const noun = isComment ? "eddie" : "post";
+  const externalComment = isComment && postId.startsWith("at://");
   const queryKey: QueryKey = isComment
-    ? ["comment-vote", commentId]
+    ? [
+        "comment-vote",
+        commentId,
+        ...(externalComment ? [user?.id ?? "guest"] : []),
+      ]
     : ["vote-info", postId];
   const voteEndpoint = isComment
-    ? `/api/comments/${commentId}/vote`
+    ? `/api/comments/${commentId}/vote${externalComment ? "?external=1" : ""}`
     : `/api/posts/${postId}/votes`;
 
   const { data: nativeData } = useQuery({

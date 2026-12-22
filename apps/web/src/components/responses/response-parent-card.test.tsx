@@ -120,6 +120,23 @@ describe("response source community rail", () => {
     );
   });
 
+  test("renders every image in a response source", () => {
+    const attachments = ["one", "two", "three", "four"].map((id) => ({
+      id,
+      type: "IMAGE" as const,
+      width: 640,
+      height: 480,
+    }));
+    const html = renderSource(
+      <ResponseParentRow
+        parent={{ ...parent, content: "", attachments }}
+        parentPostId={parent.id}
+      />
+    );
+    for (const { id } of attachments) {
+      expect(html).toContain(`/api/media/${id}`);
+    }
+  });
   test("blurs explicit source media while keeping an ordinary source clear", () => {
     const source = {
       ...parent,

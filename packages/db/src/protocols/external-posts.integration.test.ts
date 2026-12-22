@@ -159,6 +159,15 @@ test("comments are idempotent and another account cannot delete them", async () 
   if (!comment) {
     throw new Error("Missing test comment");
   }
+  await prisma.orm.public.ExternalCommentVotes.create({
+    commentId: comment.id,
+    userId: otherId,
+    value: -1,
+  });
+  const voted = await externalComments(original.id, undefined, otherId);
+  expect(voted.items[0]).toMatchObject({ aura: -1, userVote: -1 });
+  const anonymous = await externalComments(original.id);
+  expect(anonymous.items[0]).toMatchObject({ aura: -1, userVote: 0 });
   await mutateExternalPost({
     action: "delete_comment",
     commentId: comment.id,

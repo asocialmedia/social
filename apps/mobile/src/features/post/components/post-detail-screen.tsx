@@ -43,6 +43,7 @@ import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { FloatingEddieBar } from "@/features/eddies/components/floating-eddie-bar";
+import { ExternalRelatedFeed } from "@/features/feed/components/external-related-feed";
 import {
   buildMoreEntries,
   MoreMenu,
@@ -113,7 +114,13 @@ export function PostDetailScreen({
   const [ancestors, setAncestors] = useState<FeedPost[]>(
     () => postDetailCache.read(cacheKey)?.ancestors ?? []
   );
-  const related = useRelatedPages(post?.id, post?.community?.slug, viewerId);
+  const loadExternal = useRef<(() => void) | null>(null);
+  const retryExternal = useRef<(() => void) | null>(null);
+  const related = useRelatedPages(
+    post?.externalParent ? undefined : post?.id,
+    post?.community?.slug,
+    viewerId
+  );
   const [ancestorsExpanded, setAncestorsExpanded] = useState(false);
   const [showEddies, setShowEddies] = useState(true);
   // Cold-start route compiles and flaky links fail the first load; the error
@@ -554,12 +561,16 @@ export function PostDetailScreen({
         keyboardDismissMode="on-drag"
         onScroll={({ nativeEvent }) => {
           if (
-            related.status === "ready" &&
+            (post.externalParent || related.status === "ready") &&
             nativeEvent.contentOffset.y +
               nativeEvent.layoutMeasurement.height >=
               nativeEvent.contentSize.height - 600
           ) {
-            void related.load();
+            if (post.externalParent) {
+              loadExternal.current?.();
+            } else {
+              void related.load();
+            }
           }
         }}
         onScrollEndDrag={(event) =>
@@ -591,51 +602,64 @@ export function PostDetailScreen({
             />
           </View>
         ) : null}
-        <View style={styles.moreRow}>
-          <Text style={[styles.moreTitle, { color: theme.inputText }]}>
-            View more content
-          </Text>
-          <Pressable
-            accessibilityLabel="View all posts on the global feed"
-            accessibilityRole="link"
-            onPress={() => router.replace("/")}
-          >
-            <Text style={styles.moreLink}>View all posts</Text>
-          </Pressable>
-        </View>
-        {related.pages.posts.map((entry) => (
-          <View
-            key={entry.id}
-            style={[styles.related, { borderTopColor: theme.cardBorder }]}
-          >
-            <PostCard
-              hasThreadChild={false}
-              hasThreadParent={false}
-              onMore={handleMore}
-              onShare={handleShare}
-              post={entry}
-              showAlt={altVisibleIds.has(entry.id)}
-              showCommunityReason
-              viewerId={viewerId}
-            />
-          </View>
-        ))}
-        {related.pages.done ? null : (
-          <View className="items-center p-3">
-            <SettingsButton
-              label={
-                related.status === "error"
-                  ? "Retry related posts"
-                  : "Load more posts"
-              }
-              size="sm"
-              tone="gray"
-              loading={related.status === "loading"}
-              onPress={() => {
-                void related.load();
-              }}
-            />
-          </View>
+        {post.externalParent ? (
+          <ExternalRelatedFeed
+            excludePostId={post.id}
+            excludeUri={post.externalParent.uri}
+            combinedRetry={false}
+            retryRef={retryExternal}
+            loadMoreRef={loadExternal}
+            onViewAll={() => router.replace("/")}
+          />
+        ) : (
+          <>
+            <View style={styles.moreRow}>
+              <Text style={[styles.moreTitle, { color: theme.inputText }]}>
+                View more content
+              </Text>
+              <Pressable
+                accessibilityLabel="View all posts on the global feed"
+                accessibilityRole="link"
+                onPress={() => router.replace("/")}
+              >
+                <Text style={styles.moreLink}>View all posts</Text>
+              </Pressable>
+            </View>
+            {related.pages.posts.map((entry) => (
+              <View
+                key={entry.id}
+                style={[styles.related, { borderTopColor: theme.cardBorder }]}
+              >
+                <PostCard
+                  hasThreadChild={false}
+                  hasThreadParent={false}
+                  onMore={handleMore}
+                  onShare={handleShare}
+                  post={entry}
+                  showAlt={altVisibleIds.has(entry.id)}
+                  showCommunityReason
+                  viewerId={viewerId}
+                />
+              </View>
+            ))}
+            {related.pages.done ? null : (
+              <View className="items-center p-3">
+                <SettingsButton
+                  label={
+                    related.status === "error"
+                      ? "Retry related posts"
+                      : "Load more posts"
+                  }
+                  size="sm"
+                  tone="gray"
+                  loading={related.status === "loading"}
+                  onPress={() => {
+                    void related.load();
+                  }}
+                />
+              </View>
+            )}
+          </>
         )}
         <View style={styles.endPad} />
       </ScrollView>

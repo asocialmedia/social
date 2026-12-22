@@ -15,6 +15,7 @@ import {
 } from "@/features/feed/components/post-embeds";
 import { PostLinkEmbeds } from "@/features/feed/components/post-link-embeds";
 import { MediaGallery } from "@/features/feed/components/post-media";
+import { externalPostView } from "@/features/feed/lib/external-post-view";
 import { formatRelativeDate } from "@/features/feed/lib/feed-types";
 import { parseStoredEmbeds } from "@/features/feed/lib/link-embeds";
 import { BioContent } from "@/features/home/components/bio-content";
@@ -35,8 +36,15 @@ export function ResponsePreview({
   const { isDark } = useAppTheme();
   const text = themeText(isDark);
   const panel = panel3d(isDark);
-  const attachments = replyTo.attachments ?? [];
-  const embeds = parseStoredEmbeds(replyTo.embeds);
+  const source = replyTo.externalSource
+    ? externalPostView(replyTo.externalSource)
+    : undefined;
+  const attachments = source?.explicitContent
+    ? []
+    : (source?.attachments ?? replyTo.attachments ?? []);
+  const embeds = parseStoredEmbeds(
+    source?.explicitContent ? null : (source?.embeds ?? replyTo.embeds)
+  );
   const apiBase = getApiBaseUrl();
   return (
     <View
