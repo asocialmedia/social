@@ -27,6 +27,7 @@ import type { FeedPost } from "../lib/feed-types";
 import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalDiscussion } from "../state/use-external-discussion";
 import { BlueskyPostCard } from "./bluesky-post-card";
+import { BlueskyUnavailable } from "./bluesky-unavailable";
 import { ExternalDiscussion } from "./external-discussion";
 import { ExternalRelatedFeed } from "./external-related-feed";
 import { ExternalResponses } from "./external-responses";
@@ -171,15 +172,18 @@ function ExternalPostContent({ uri }: { uri: string }) {
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
       >
-        {error && !data && !offline ? (
-          <PostReadNotice
-            original
-            title="Post didn’t load"
-            description="We couldn’t reach Bluesky. Try again in a moment."
-            onRetry={() => {
-              void load();
-            }}
-          />
+        {!offline && !data?.post && (error || data) ? (
+          <View style={{ margin: 16 }}>
+            <BlueskyUnavailable
+              onRetry={
+                error
+                  ? () => {
+                      void load();
+                    }
+                  : undefined
+              }
+            />
+          </View>
         ) : null}
         {data?.post ? (
           <BlueskyPostCard
@@ -188,13 +192,6 @@ function ExternalPostContent({ uri }: { uri: string }) {
             onDiscussion={openDiscussion}
             onShare={setSharePost}
             post={data.post}
-          />
-        ) : null}
-        {data && !data.post ? (
-          <PostReadNotice
-            original
-            title="Original post unavailable"
-            description="You can still read the discussion on ASM."
           />
         ) : null}
         {offline && (!data || data.post) ? (

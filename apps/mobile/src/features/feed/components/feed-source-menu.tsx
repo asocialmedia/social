@@ -31,6 +31,7 @@ import asmLogo from "@/assets/images/asm.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
   RAIL_BUTTON,
+  blueskySurfaceShadows,
   iconButton,
   btnGray,
   ORANGE_GRADIENT,
@@ -57,13 +58,6 @@ const PANEL_WIDTH = 304;
 const SIDE_OFFSET = 8;
 const EDGE_MARGIN = 12;
 const ANIM_MS = 150;
-
-// `.bluesky-3d-surface`, light + dark.
-function blueskySurfaceShadows(isDark: boolean): string {
-  return isDark
-    ? "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px #0758bf, 0 1px 1px rgba(255, 255, 255, 0.4), 0 3px 5px rgba(0, 70, 180, 0.2)"
-    : "inset 0 0 0 1px rgba(255, 255, 255, 0.5), inset 0 1.5px 2px rgba(255, 255, 255, 0.65), 0 0 0 1px rgba(8, 102, 223, 0.4), 0 1px 2px rgba(0, 70, 180, 0.25), 0 3px 7px -2px rgba(0, 70, 180, 0.3)";
-}
 
 // Two interlocking rings: "both networks in one stream".
 function AllNetworksMark({ color }: { color: string }) {

@@ -82,7 +82,7 @@
   outline-offset: 2px;
 }
 
-.pill-3d-hover:hover {
+.pill-3d-hover:is(:hover, :where([role="menuitem"])[data-highlighted]) {
   color: #1c1f26;
   background: linear-gradient(to bottom, #e4e7ec, #c6ccd5);
   box-shadow:
@@ -93,7 +93,7 @@
     0 2px 4px rgba(0, 0, 0, 0.06);
 }
 
-.dark .pill-3d-hover:hover {
+.dark .pill-3d-hover:is(:hover, :where([role="menuitem"])[data-highlighted]) {
   color: #ffffff;
   background: linear-gradient(to bottom, #8f96a3, #5c6370);
   box-shadow:

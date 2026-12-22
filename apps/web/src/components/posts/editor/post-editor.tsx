@@ -30,7 +30,6 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import {
   Clapperboard,
-  CornerDownRight,
   FileAudioIcon,
   GripVertical,
   Hash,
@@ -54,6 +53,7 @@ import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import PostLinkEmbeds from "@/components/posts/embeds/link-embeds";
+import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { toast as showToast, useToast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
@@ -226,10 +226,9 @@ interface PostEditorResponsePreviewProps {
   replyTo: ComposerReplyTarget;
 }
 
-const PostEditorResponsePreview: React.FC<PostEditorResponsePreviewProps> = ({
-  onClear,
-  replyTo,
-}) => {
+export const PostEditorResponsePreview: React.FC<
+  PostEditorResponsePreviewProps
+> = ({ onClear, replyTo }) => {
   const { data: parentPostQuery } = useQuery<PostData>({
     enabled: Boolean(replyTo?.id) && !replyTo.externalParentUri,
     queryFn: async () => {
@@ -247,7 +246,10 @@ const PostEditorResponsePreview: React.FC<PostEditorResponsePreviewProps> = ({
     : parentPostQuery;
   const username = parent?.user?.username ?? replyTo.username;
   const displayName =
-    parent?.user?.displayName || replyTo.displayName || username;
+    parent?.user?.displayName?.trim() ||
+    replyTo.displayName?.trim() ||
+    username ||
+    "Unknown author";
   const avatarUrl = parent?.user?.avatarUrl ?? replyTo.avatarUrl;
   const badge = parent?.user?.badge ?? replyTo.badge;
   const badges = parent?.user?.badges ?? replyTo.badges;
@@ -262,88 +264,82 @@ const PostEditorResponsePreview: React.FC<PostEditorResponsePreviewProps> = ({
   const embeds = parseStoredEmbeds(parent?.embeds ?? replyTo.embeds);
 
   return (
-    <div className="surface-3d relative max-h-[45dvh] overflow-y-auto rounded-2xl! p-3.5 transition-colors sm:p-4">
-      <div className="flex items-start gap-3">
+    <div className="surface-3d relative flex max-h-[50dvh] flex-col rounded-2xl! p-3.5 transition-colors sm:p-4">
+      <div className="flex shrink-0 items-center gap-3">
         <UserAvatar
+          key={avatarUrl ?? username}
           avatarUrl={avatarUrl}
-          className="size-9 shrink-0 rounded-xl sm:size-10 sm:rounded-2xl"
+          className="size-10 shrink-0 rounded-xl!"
+          seed={username}
           size={40}
           user={parent?.user}
         />
-
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs sm:gap-2 sm:text-sm">
-              <span className="text-foreground truncate font-semibold">
-                {displayName}
-              </span>
+          <span className="text-primary block text-xs font-medium">
+            Responding to
+          </span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="text-foreground truncate text-sm font-semibold">
+              {displayName}
+            </span>
+            {replyTo.externalParentUri ? (
+              <BlueskyIcon className="size-3.5" />
+            ) : (
               <UserBadge
                 badge={badge}
                 badges={badges}
                 communityRoles={communityRoles}
               />
-              <span className="text-muted-foreground truncate">
-                @{username}
+            )}
+            {isGust ? (
+              <span className="chip-3d shrink-0 px-1.5 py-0.5 text-[10px]">
+                Gust
               </span>
-              {isGust ? (
-                <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-1.5 text-[10px] font-semibold">
-                  Gust
-                </span>
-              ) : null}
-              {createdAt ? (
-                <>
-                  <span className="text-muted-foreground shrink-0">·</span>
-                  <span
-                    className="text-muted-foreground shrink-0"
-                    suppressHydrationWarning
-                  >
-                    {formatRelativeDate(createdAt)}
-                  </span>
-                </>
-              ) : null}
-            </div>
-
-            <button
-              aria-label="Cancel response"
-              className="text-muted-foreground hover:text-foreground hover:bg-muted/60 -mt-1 -mr-1 flex size-7 shrink-0 items-center justify-center rounded-full transition-colors"
-              onClick={onClear}
-              title="Cancel response"
-              type="button"
-            >
-              <X className="size-4" />
-            </button>
+            ) : null}
+            {createdAt ? (
+              <span
+                className="text-muted-foreground shrink-0 text-xs"
+                suppressHydrationWarning
+              >
+                · {formatRelativeDate(createdAt)}
+              </span>
+            ) : null}
           </div>
-
-          {content ? (
-            <div className="text-foreground mt-1.5 max-h-52 overflow-y-auto text-sm leading-relaxed break-words whitespace-pre-wrap sm:text-[15px]">
-              <PostLinkedContent content={content} embeds={embeds} />
-            </div>
-          ) : null}
-
-          {attachments.length > 0 && !parent?.explicitContent ? (
-            <div className="surface-3d mt-2.5 w-full max-w-xs overflow-hidden rounded-xl! p-1 [--preview-max-height:200px] **:[--preview-max-height:200px]!">
-              <MediaPreviews
-                attachments={attachments}
-                compact
-                autoPlayVideos={false}
-                interactive={false}
-                post={parent ?? undefined}
-              />
-            </div>
-          ) : null}
-
-          {embeds.length > 0 && !parent?.explicitContent ? (
-            <div className="surface-3d mt-2.5 max-w-full overflow-hidden rounded-xl! p-1">
-              <PostLinkEmbeds embeds={embeds} />
-            </div>
-          ) : null}
         </div>
+        <button
+          aria-label="Cancel response"
+          className="icon-btn-3d relative flex size-8 shrink-0 items-center justify-center rounded-full transition-transform after:pointer-events-none after:absolute after:inset-px after:rounded-full after:border after:border-white/15 after:border-t-white/35 active:scale-95"
+          onClick={onClear}
+          title="Cancel response"
+          type="button"
+        >
+          <X className="size-4" />
+        </button>
       </div>
+      <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain">
+        {content ? (
+          <div className="text-foreground mt-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap sm:text-[15px]">
+            <PostLinkedContent content={content} embeds={embeds} />
+          </div>
+        ) : null}
 
-      <div className="text-muted-foreground border-border/40 mt-2.5 flex items-center gap-1.5 border-t pt-2 text-xs">
-        <CornerDownRight className="text-primary size-3.5 shrink-0" />
-        <span>Replying to</span>
-        <span className="text-primary truncate font-medium">@{username}</span>
+        {attachments.length > 0 && !parent?.explicitContent ? (
+          <div className="surface-3d mt-2.5 w-full max-w-full overflow-hidden rounded-xl! p-1 **:[--preview-max-height:200px]!">
+            <MediaPreviews
+              attachments={attachments}
+              compact
+              autoPlayVideos={false}
+              interactive={false}
+              post={parent ?? undefined}
+            />
+          </div>
+        ) : null}
+
+        {embeds.length > 0 && !parent?.explicitContent ? (
+          <div className="surface-3d mt-2.5 max-w-full overflow-hidden rounded-xl! p-1">
+            <PostLinkEmbeds embeds={embeds} />
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -1153,7 +1149,7 @@ export default function PostEditor({
       className={cn(
         "flex flex-col gap-5 p-5 shadow-none transition-shadow duration-300",
         variant === "feed"
-          ? "border-border rounded-none border-t border-b bg-[hsl(var(--background-alt))]"
+          ? "border-border rounded-none border-b bg-[hsl(var(--background-alt))]"
           : "rounded-none border-0 bg-transparent"
       )}
     >

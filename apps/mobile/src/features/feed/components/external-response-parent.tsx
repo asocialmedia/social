@@ -1,15 +1,9 @@
-// Native port of web's ExternalResponseParent
-// (components/protocols/external-response-parent.tsx): the Bluesky post an ASM
-// response replies to. While it loads, a 36px avatar plus two lines of
-// skeleton while loading and an inline retry when the source is unavailable.
-// otherwise the same ResponseParentRow a native parent uses, so a Bluesky
-// source reads like any other parent (avatar on the rail, name, handle, time).
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 
-import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { useSkeletonPulse } from "@/components/feedback/use-skeleton-pulse";
 import { useSessionContext } from "@/features/auth/state/session";
 import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
@@ -18,6 +12,7 @@ import { useAppTheme } from "@/theme";
 import { cachedExternalPost } from "../lib/external-cache";
 import { readExternalParent } from "../lib/external-interactions";
 import type { FeedPost } from "../lib/feed-types";
+import { BlueskyUnavailable } from "./bluesky-unavailable";
 
 function ParentSkeleton() {
   const { theme } = useAppTheme();
@@ -46,7 +41,7 @@ export function ExternalResponseParent({
   renderParent: (source: ExternalPost | null, post: FeedPost) => ReactNode;
 }) {
   const { user } = useSessionContext();
-  const { theme } = useAppTheme();
+  const router = useRouter();
   const uri = post.externalParent?.uri ?? "";
   const viewer = user?.id ?? "guest";
   const query = useProtocolResource(
@@ -59,40 +54,29 @@ export function ExternalResponseParent({
   if (source === undefined && query.loading) {
     return <ParentSkeleton />;
   }
-  if (query.error && !source) {
+  if (!source) {
     return (
-      <View style={styles.error}>
-        <Text
-          accessibilityRole="alert"
-          style={[styles.message, { color: theme.dividerText }]}
-        >
-          Original Bluesky post temporarily unavailable.
-        </Text>
-        <StatusActionButton
-          disabled={query.loading}
-          label={query.loading ? "Trying again…" : "Try again"}
-          onPress={() => {
-            void query.refetch();
-          }}
+      <View style={{ marginBottom: 12 }}>
+        <BlueskyUnavailable
+          retrying={query.loading}
+          onRetry={
+            query.error
+              ? () => {
+                  void query.refetch();
+                }
+              : undefined
+          }
+          onOpen={() =>
+            router.push({ params: { uri }, pathname: "/external-post" })
+          }
         />
       </View>
     );
   }
-  return renderParent(source ?? null, post);
+  return renderParent(source, post);
 }
 
 const styles = StyleSheet.create({
-  error: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    paddingBottom: 8,
-  },
-  message: {
-    flex: 1,
-    fontFamily: "SofiaProReg",
-    fontSize: 14,
-  },
   // `flex gap-3 pb-3`.
   skeleton: {
     flexDirection: "row",

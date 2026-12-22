@@ -862,7 +862,6 @@ export function PostEditor({
               backgroundColor: theme.containerBg,
               borderBottomWidth: StyleSheet.hairlineWidth,
               borderColor: theme.dividerLine,
-              borderTopWidth: StyleSheet.hairlineWidth,
             }
           : null,
       ]}

@@ -279,3 +279,10 @@ export function themeText(isDark: boolean) {
     ? { destructive: "#ff6b6b", foreground: "#eeeeee", muted: "#b4b4b4" }
     : { destructive: "#dc2626", foreground: "#202020", muted: "#646464" };
 }
+
+// `.bluesky-3d-surface`, light + dark.
+export function blueskySurfaceShadows(isDark: boolean): string {
+  return isDark
+    ? "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px #0758bf, 0 1px 1px rgba(255, 255, 255, 0.4), 0 3px 5px rgba(0, 70, 180, 0.2)"
+    : "inset 0 0 0 1px rgba(255, 255, 255, 0.5), inset 0 1.5px 2px rgba(255, 255, 255, 0.65), 0 0 0 1px rgba(8, 102, 223, 0.4), 0 1px 2px rgba(0, 70, 180, 0.25), 0 3px 7px -2px rgba(0, 70, 180, 0.3)";
+}
