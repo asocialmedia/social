@@ -242,7 +242,7 @@ export default function AuraVoteButton({
   }, [controller, goToLogin, isLoggedIn, mutate]);
 
   const baseButtonClasses =
-    "group inline-flex h-7 sm:h-7.5 items-center justify-center rounded-full border-0 px-1.5 sm:px-2 font-medium text-xs sm:text-[13px] text-muted-foreground outline-none transition-all duration-200 ease-out active:translate-y-px";
+    "group inline-flex h-7 sm:h-7.5 items-center justify-center rounded-full border-0 px-1.5 sm:px-2 font-medium text-xs sm:text-[13px] text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground transition-all duration-200 ease-out active:translate-y-px";
 
   const upGradientClasses = cn(
     "vote-btn-up",

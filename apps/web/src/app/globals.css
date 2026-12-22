@@ -95,7 +95,7 @@
 
 .dark .pill-3d-hover:is(:hover, :where([role="menuitem"])[data-highlighted]) {
   color: #ffffff;
-  background: linear-gradient(to bottom, #8f96a3, #5c6370);
+  background: linear-gradient(to bottom, #696f7b, #4c5360);
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.25),
     inset 0 1.5px 2px rgba(255, 255, 255, 0.5),

@@ -21,6 +21,7 @@ import { withViewTransition } from "@/lib/view-transition";
 
 import { BlueskyUnavailable } from "./bluesky-unavailable";
 import { ExternalDiscussion } from "./external-discussion";
+import { ExternalResponses } from "./external-responses";
 import { useBlueskyProfile } from "./use-bluesky-profile";
 import { useExternalPost } from "./use-external-post";
 
@@ -162,6 +163,7 @@ export function ExternalPostPage({
         />
       </div>
       {query.isSuccess ? <ExternalDiscussion post={{ id: uri }} /> : null}
+      {uri ? <ExternalResponses uri={uri} hideWhenEmpty /> : null}
     </main>
   );
 }

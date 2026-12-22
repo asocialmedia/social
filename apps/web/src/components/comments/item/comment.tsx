@@ -301,9 +301,9 @@ export default function CommentItem({
               >
                 {formatRelativeDate(comment.createdAt)}
               </span>
-              {!isDeleted && !isBluesky && (
+              {!isDeleted && (
                 <div className="ml-auto flex shrink-0 items-center opacity-0 transition-opacity group-hover/eddie:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
-                  {!externalThread && (
+                  {!externalThread && !isBluesky && (
                     <button
                       aria-label="Reply to eddie"
                       className="pill-3d-hover text-muted-foreground inline-flex size-7 items-center justify-center rounded-full"

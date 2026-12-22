@@ -94,7 +94,7 @@ export function ExternalRelatedFeed({
                   ))
           ),
         "all",
-        false
+        mode === "latest"
       ),
     [
       mode,

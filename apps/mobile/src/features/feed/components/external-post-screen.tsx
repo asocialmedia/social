@@ -194,7 +194,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
             post={data.post}
           />
         ) : null}
-        {offline && (!data || data.post) ? (
+        {offline ? (
           <PostReadNotice
             title={data?.post ? "Saved post" : "Post unavailable offline"}
             description={
@@ -209,6 +209,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
             <ExternalDiscussion
               asm={data?.post?.asm}
               comments={discussion.comments}
+              onVoteConfirmed={discussion.handleVoteConfirmed}
               partial={discussion.partial}
               hasMore={discussion.hasMore}
               inputRef={inputRef}
@@ -232,9 +233,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
             />
           </View>
         ) : null}
-        {!offline && (data?.post?.asm?.responses ?? 0) > 0 ? (
-          <ExternalResponses uri={uri} />
-        ) : null}
+        {!offline && uri ? <ExternalResponses uri={uri} hideWhenEmpty /> : null}
         {data && !offline ? (
           <ExternalRelatedFeed
             excludeUri={uri}

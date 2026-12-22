@@ -1210,7 +1210,7 @@ function DeleteAccount({ username }: { username: string }) {
       colors={["#c72734", "#8e1124"]}
       radius={16}
       shadows="inset 0 0 0 1px rgba(255,255,255,0.33), inset 0 2px 2px rgba(255,255,255,0.35), 0 0 0 1px #680916, 0 3px 6px rgba(66,6,20,0.2)"
-      style={{ padding: 20, gap: 14 }}
+      style={{ alignItems: "stretch", padding: 20, gap: 14 }}
     >
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
         <View

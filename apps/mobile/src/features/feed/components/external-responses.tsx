@@ -24,7 +24,13 @@ const responseSchema = z.object({
     )
   ),
 });
-export function ExternalResponses({ uri }: { uri: string }) {
+export function ExternalResponses({
+  uri,
+  hideWhenEmpty = false,
+}: {
+  uri: string;
+  hideWhenEmpty?: boolean;
+}) {
   const network = useNetworkSettings();
 
   const { theme } = useAppTheme();
@@ -45,6 +51,9 @@ export function ExternalResponses({ uri }: { uri: string }) {
   const items = normalizePostsData([
     ...new Map(query.items.map((post) => [post.id, post])).values(),
   ]);
+  if (hideWhenEmpty && !query.loading && !query.error && !items.length) {
+    return null;
+  }
   return (
     <View className="gap-3 pt-4">
       <Text

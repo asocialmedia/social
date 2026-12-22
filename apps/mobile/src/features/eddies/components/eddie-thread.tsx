@@ -32,7 +32,7 @@ import {
   MoreButton,
   VoteCluster,
 } from "@/features/feed/components/post-actions";
-import type { FeedComment } from "@/features/feed/lib/feed-api";
+import type { FeedComment, VoteInfo } from "@/features/feed/lib/feed-api";
 import { fetchCommentsPage } from "@/features/feed/lib/feed-api";
 import { formatRelativeDate } from "@/features/feed/lib/feed-types";
 import { BioContent } from "@/features/home/components/bio-content";
@@ -210,6 +210,7 @@ function EddieImage({
 }
 
 export interface RowHandlers {
+  onVoteConfirmed?: (commentId: string, vote: VoteInfo) => void;
   onDelete: (commentId: string) => void;
   onLayoutRow: (commentId: string, yWithinParent: number) => void;
   onMore: (commentId: string, anchor: MenuAnchor) => void;
@@ -264,7 +265,11 @@ export function EddieRow({
   viewerId: string | undefined;
 }) {
   const { theme } = useAppTheme();
-  const { onLayoutRow, onOpenAuthor } = handlers;
+  const {
+    onLayoutRow,
+    onOpenAuthor,
+    onVoteConfirmed: handleVoteConfirmed,
+  } = handlers;
   const { comment, depth } = node;
   const commentUser = comment.user ?? null;
   const username = commentUser?.username || "unknown";
@@ -441,6 +446,7 @@ export function EddieRow({
           {!isDeleted && !isBluesky ? (
             <View style={styles.commentActions}>
               <VoteCluster
+                onVoteConfirmed={handleVoteConfirmed}
                 aura={comment.aura ?? 0}
                 authorName={name}
                 commentId={comment.id}
