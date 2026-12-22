@@ -599,3 +599,15 @@ export {
   isPromotionCommentary,
 } from "./promotion-intent";
 export type { PromotionModel, PromotionHistory } from "./promotion-intent";
+
+export {
+  birthdayFields,
+  birthdayHint,
+  birthdayLabel,
+  birthdayParts,
+  birthdayPicker,
+  changeBirthday,
+  emptyBirthday,
+  formatBirthday,
+} from "./birthday-picker";
+export type { BirthdayField } from "./birthday-picker";

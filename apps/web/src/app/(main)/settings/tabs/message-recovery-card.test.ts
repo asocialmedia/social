@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { resolveRecoveryState } from "./message-recovery-state";
+import { resolveRecoveryState } from "@asm/messages";
 
 describe("resolveRecoveryState", () => {
   test("reports not-set-up when no server identity exists", () => {
@@ -12,4 +12,8 @@ describe("resolveRecoveryState", () => {
     // the whole state: there is no device-local secret to check.
     expect(resolveRecoveryState({ identityExists: true })).toBe("enabled");
   });
+});
+
+test("a failed identity check cannot be mistaken for a missing key", () => {
+  expect(resolveRecoveryState({ identityExists: null })).toBe("unavailable");
 });

@@ -61,9 +61,15 @@ export function ResetIdentityDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel
+            className="btn-3d-gray rounded-full"
+            disabled={busy}
+          >
+            Cancel
+          </AlertDialogCancel>
           <AlertDialogAction
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            variant="ghost"
+            className="btn-3d-danger rounded-full"
             disabled={busy}
             onClick={(event) => {
               // Keep the dialog mounted until the async reset resolves so the

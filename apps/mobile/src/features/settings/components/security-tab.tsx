@@ -1,10 +1,13 @@
 import { USERNAME_REGEX } from "@asm/auth/validation";
+import { recoveryLabels, resolveRecoveryState } from "@asm/messages";
+import type { RecoveryState } from "@asm/messages";
 import {
   BellRing,
   Fingerprint,
   KeyRound,
   Mail,
   MonitorSmartphone,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -1145,20 +1148,22 @@ function MessageRecoveryCard({
   const { theme } = useAppTheme();
   const { user } = useSessionContext();
   const userId = user?.id ?? null;
-  const [state, setState] = useState<"loading" | "not-set-up" | "enabled">(
-    "loading"
-  );
+  const [state, setState] = useState<RecoveryState>("loading");
   const [resetOpen, setResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
 
   const load = useCallback(async () => {
-    const result = await fetchMessageIdentity({
-      apiBase: getApiBaseUrl(),
-      cookie: (await authClient.getCookie()) ?? "",
-    });
-    // An unreachable identity endpoint reads as "not set up", like web: the
-    // card never claims a state it could not verify.
-    setState(result?.identityExists ? "enabled" : "not-set-up");
+    try {
+      const result = await fetchMessageIdentity({
+        apiBase: getApiBaseUrl(),
+        cookie: (await authClient.getCookie()) ?? "",
+      });
+      setState(
+        resolveRecoveryState({ identityExists: result?.identityExists ?? null })
+      );
+    } catch {
+      setState("unavailable");
+    }
   }, []);
 
   useEffect(() => {
@@ -1202,54 +1207,73 @@ function MessageRecoveryCard({
     });
   };
 
+  const enabled = state === "enabled";
+  const heading = {
+    color: theme.inputText,
+    fontFamily: "SofiaProMed",
+    fontSize: 14,
+  };
+  const detail = {
+    color: theme.dividerText,
+    fontFamily: "SofiaProReg",
+    fontSize: 13,
+    lineHeight: 18,
+  };
   return (
     <SettingsCard>
-      <View style={styles.headRow}>
-        <SettingsCardHeading
-          description="Encrypted and restored automatically on new devices"
-          icon={KeyRound}
-          title="Messages recovery"
-        />
-        {state === "loading" ? null : (
-          <SettingsStatusChip
-            label={state === "enabled" ? "Automatic" : "Not set up"}
-            on={state === "enabled"}
-          />
-        )}
-      </View>
-      {state === "loading" ? (
-        <Text style={[styles.note, { color: theme.dividerText }]}>
-          Checking…
-        </Text>
-      ) : null}
-      {state === "not-set-up" ? (
-        <Text style={[styles.note, { color: theme.dividerText }]}>
-          Messages haven&apos;t been set up on this account yet. Open Messages
-          once and encryption is enabled for you.
-        </Text>
-      ) : null}
-      {state === "enabled" ? (
-        <>
-          <View style={styles.recoveryRow}>
-            <ShieldCheck color="#10b981" size={16} />
-            <Text
-              style={[
-                styles.note,
-                styles.recoveryCopy,
-                { color: theme.dividerText },
-              ]}
-            >
-              Your messages are encrypted, and a new device restores access
-              automatically — there is nothing to save or remember.
-            </Text>
-          </View>
+      <SettingsCardHeading
+        description="Access your encrypted messages on a new device."
+        icon={KeyRound}
+        title="Message recovery"
+      />
+      <SettingsSubcard style={{ gap: 8, padding: 14 }}>
+        <View style={styles.recoveryRow}>
+          {enabled ? <ShieldCheck color="#e65500" size={18} /> : null}
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[heading, styles.recoveryCopy]}
+          >
+            {recoveryLabels[state]}
+          </Text>
+        </View>
+        {enabled ? (
+          <Text style={detail}>
+            Open Messages on your new device to restore access. You don’t need a
+            recovery code.
+          </Text>
+        ) : null}
+        {state === "not-set-up" ? (
+          <Text style={detail}>
+            Open Messages once to set up encryption and automatic recovery.
+          </Text>
+        ) : null}
+        {state === "unavailable" ? (
           <SettingsButton
-            label="Start over with a new key"
-            onPress={() => setResetOpen(true)}
+            label="Retry"
+            leadingIcon={RefreshCw}
             size="sm"
             tone="gray"
+            onPress={() => {
+              setState("loading");
+              void load();
+            }}
           />
-        </>
+        ) : null}
+      </SettingsSubcard>
+      {enabled ? (
+        <View style={{ alignItems: "flex-start", gap: 8 }}>
+          <Text style={heading}>Reset message key</Text>
+          <Text style={detail}>
+            You’ll permanently lose access to earlier messages.
+          </Text>
+          <SettingsButton
+            label="Reset key"
+            leadingIcon={ShieldAlert}
+            size="sm"
+            tone="danger"
+            onPress={() => setResetOpen(true)}
+          />
+        </View>
       ) : null}
 
       {/* Web's ResetIdentityDialog copy, shared with the messages screen. */}

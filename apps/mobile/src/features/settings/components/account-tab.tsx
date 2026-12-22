@@ -10,13 +10,20 @@ import { useLocalSearchParams } from "expo-router";
 // can be set, and the new address is then confirmed separately. An account with
 // no address at all (a Reddit-only signup) skips straight to confirm-new. The
 // username, linked sign-in methods and the add-a-password card match web.
-import { AtSign, KeyRound, Mail, Trash2 } from "lucide-react-native";
+import {
+  AtSign,
+  KeyRound,
+  Mail,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { ScrollViewInstance } from "react-native";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
+import { Gradient3D } from "@/components/surface/gradient-3d";
 import { MotionModal } from "@/components/surface/motion-modal";
 import { panel3d } from "@/components/surface/recipes";
 import { OtpInput } from "@/features/auth/components/otp-input";
@@ -1199,14 +1206,54 @@ function DeleteAccount({ username }: { username: string }) {
     }
   }
   return (
-    <SettingsCard style={styles.cardSection}>
-      <SettingsCardHeading
-        title="Delete account"
-        icon={Trash2}
-        description="Permanent and irreversible. Requires a sign-in within the last five minutes."
-      />
+    <Gradient3D
+      colors={["#c72734", "#8e1124"]}
+      radius={16}
+      shadows="inset 0 0 0 1px rgba(255,255,255,0.33), inset 0 2px 2px rgba(255,255,255,0.35), 0 0 0 1px #680916, 0 3px 6px rgba(66,6,20,0.2)"
+      style={{ padding: 20, gap: 14 }}
+    >
+      <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+        <View
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 12,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: "rgba(0,0,0,0.2)",
+            boxShadow:
+              "inset 0 0 0 1px rgba(255,255,255,0.3), 0 0 0 1px #650819",
+          }}
+        >
+          <TriangleAlert color="white" size={24} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text
+            accessibilityRole="header"
+            style={{ color: "white", fontFamily: "SofiaProBold", fontSize: 18 }}
+          >
+            Delete account
+          </Text>
+          <Text
+            style={{ color: "white", fontFamily: "SofiaProMed", fontSize: 14 }}
+          >
+            This can’t be undone.
+          </Text>
+        </View>
+      </View>
+      <Text
+        style={{
+          color: "white",
+          fontFamily: "SofiaProReg",
+          fontSize: 14,
+          lineHeight: 20,
+        }}
+      >
+        You’ll lose your profile, posts and messages. To continue, you must have
+        signed in within the last five minutes.
+      </Text>
       {proof ? (
-        <View style={{ gap: 12 }}>
+        <SettingsCard style={{ padding: 14 }}>
           <Text style={[styles.note, { color: theme.dividerText }]}>
             You’ll be signed out everywhere. Your posts and profile disappear.
             Anonymous placeholders keep replies intact. Your messages are erased
@@ -1264,10 +1311,11 @@ function DeleteAccount({ username }: { username: string }) {
             }
             onPress={confirm}
           />
-        </View>
+        </SettingsCard>
       ) : (
         <SettingsButton
-          tone="danger"
+          tone="gray"
+          leadingIcon={Trash2}
           label="Review account deletion"
           loading={busy}
           onPress={confirm}
@@ -1276,11 +1324,19 @@ function DeleteAccount({ username }: { username: string }) {
       {error ? (
         <Text
           accessibilityRole="alert"
-          style={[styles.note, { color: theme.dividerText }]}
+          style={[
+            styles.note,
+            {
+              color: "white",
+              backgroundColor: "rgba(0,0,0,0.2)",
+              padding: 12,
+              borderRadius: 12,
+            },
+          ]}
         >
           {error}
         </Text>
       ) : null}
-    </SettingsCard>
+    </Gradient3D>
   );
 }

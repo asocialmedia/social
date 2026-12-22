@@ -1,9 +1,38 @@
 "use client";
+import {
+  birthdayFields,
+  birthdayHint,
+  birthdayLabel,
+  birthdayParts,
+  birthdayPicker,
+  changeBirthday,
+  emptyBirthday,
+  formatBirthday,
+} from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
-import { Input } from "@asm/ui/shadui/input";
 import { Label } from "@asm/ui/shadui/label";
+import {
+  Select,
+  SelectContent,
+  SelectTrigger,
+  SelectItem,
+  SelectValue,
+} from "@asm/ui/shadui/select";
+import {
+  Cake,
+  Eye,
+  EyeOff,
+  Pencil,
+  LockKeyhole,
+  CalendarCheck,
+} from "lucide-react";
 import { useState } from "react";
 
+import {
+  SettingsCard,
+  SettingsCardHeading,
+  SETTINGS_SUBCARD_CLASS,
+} from "@/components/settings/settings-section-card";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 
 async function fetchBirthday() {
@@ -32,81 +61,176 @@ export function BirthdayCard() {
     isSaving,
     save,
   } = useNetworkSettings();
-  const [birthday, setBirthday] = useState("");
+  const [parts, setParts] = useState(emptyBirthday);
+  const [editing, setEditing] = useState(false);
+  const { date, options } = birthdayPicker(parts);
   const [saved, setSaved] = useState("");
   const [issue, setIssue] = useState(false);
   const [loading, setLoading] = useState(false);
-  async function reveal() {
+  async function reveal(edit = false) {
     setIssue(false);
-    if (saved) {
+    if (saved && !edit) {
       setSaved("");
       return;
     }
     setLoading(true);
-    const date = await fetchBirthday().catch(() => null);
+    const stored = saved || (await fetchBirthday().catch(() => null));
     setLoading(false);
-    if (date) {
-      setSaved(date);
-    } else {
+    if (!stored) {
       setIssue(true);
+      return;
+    }
+    setSaved(stored);
+    if (edit) {
+      setParts(birthdayParts(stored));
+      setEditing(true);
     }
   }
-  const locked = preferences.birthdayChangesLeft === 0;
-  const birthdayHelp = `Enter the birthday of the person using this account. Only you can see it. ${
-    preferences.birthdayChangesLeft === undefined
-      ? "You can correct it twice after saving."
-      : `Birthday saved. Corrections left: ${preferences.birthdayChangesLeft}.`
-  }`;
-  function saveBirthday() {
-    void save({
-      ...preferences,
-      birthdayInput: birthday,
-      showExplicitContent: false,
-    });
-    setBirthday("");
+  const left = preferences.birthdayChangesLeft;
+  const hasBirthday = left !== undefined;
+  const revealLabel = saved ? "Hide birthday" : "View birthday";
+  const busy = loading || isSaving;
+  function closeEditor() {
+    setParts(emptyBirthday);
+    setEditing(false);
     setSaved("");
     setIssue(false);
   }
-
+  function saveBirthday() {
+    if (date) {
+      save(
+        { ...preferences, birthdayInput: date, showExplicitContent: false },
+        closeEditor
+      );
+    }
+  }
   if (!ready) {
     return null;
   }
   return (
-    <section className="surface-3d space-y-3 p-4">
-      <Label htmlFor="account-birthday">Account birthday</Label>
-      <p className="text-muted-foreground text-sm">{birthdayHelp}</p>
-      {preferences.birthdayChangesLeft === undefined ? null : (
-        <Button
-          variant="premium-neutral"
-          disabled={loading || isSaving}
-          onClick={reveal}
+    <SettingsCard className="space-y-4">
+      <SettingsCardHeading
+        title="Account birthday"
+        description="Only you can see your birthday."
+        icon={Cake}
+      />
+      {hasBirthday && !editing ? (
+        <div
+          className={`${SETTINGS_SUBCARD_CLASS} flex flex-wrap items-center gap-3 p-3`}
         >
-          {saved ? "Hide birthday" : "View birthday"}
-        </Button>
-      )}
-      {issue || saved ? (
-        <p aria-live="polite">
-          {issue ? "Couldn’t load your birthday. Try again." : saved}
+          <div
+            className="flex grow items-center gap-2 text-sm font-medium"
+            aria-live="polite"
+          >
+            <LockKeyhole className="text-muted-foreground size-4" />
+            {saved ? formatBirthday(saved) : "Birthday hidden"}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="premium-neutral"
+              size="sm"
+              disabled={busy}
+              onClick={() => reveal()}
+              aria-label={revealLabel}
+            >
+              {saved ? <EyeOff /> : <Eye />}
+              {loading ? "Loading…" : revealLabel}
+            </Button>
+            {left === 0 ? null : (
+              <Button
+                type="button"
+                variant="premium-neutral"
+                size="sm"
+                disabled={busy}
+                onClick={() => reveal(true)}
+              >
+                <Pencil />
+                Edit
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : null}
+      {issue ? (
+        <p role="alert" className="text-destructive text-sm">
+          Couldn’t load your birthday. Try again.
         </p>
       ) : null}
-      {locked ? null : (
-        <div className="flex flex-wrap items-center gap-3">
-          <Input
-            className="w-auto grow"
-            type="date"
-            id="account-birthday"
-            value={birthday}
-            onChange={(event) => setBirthday(event.target.value)}
-          />
-          <Button
-            variant="premium"
-            disabled={loading || isSaving || !birthday}
-            onClick={saveBirthday}
-          >
-            Save birthday
-          </Button>
+      {left !== 0 && (!hasBirthday || editing) ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-[1.45fr_0.85fr_1fr] gap-2">
+            {birthdayFields.map((field) => (
+              <div key={field} className="min-w-0 space-y-1.5">
+                <Label htmlFor={`birthday-${field}`} className="capitalize">
+                  {field}
+                </Label>
+                <Select
+                  disabled={busy}
+                  value={parts[field]}
+                  onValueChange={(value) =>
+                    setParts((current) => changeBirthday(current, field, value))
+                  }
+                >
+                  <SelectTrigger
+                    id={`birthday-${field}`}
+                    className="min-h-11 gap-1 px-2 sm:px-3"
+                  >
+                    <SelectValue placeholder="—">
+                      {field === "month" && parts.month ? (
+                        <>
+                          <span className="sm:hidden">
+                            {birthdayLabel(field, parts.month).slice(0, 3)}
+                          </span>
+                          <span className="hidden sm:inline">
+                            {birthdayLabel(field, parts.month)}
+                          </span>
+                        </>
+                      ) : undefined}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent className="max-h-64">
+                    {options[field].map((value) => (
+                      <SelectItem
+                        key={value}
+                        value={value}
+                        className="pill-3d-hover"
+                      >
+                        {birthdayLabel(field, value)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span className="mr-auto text-sm font-medium" aria-live="polite">
+              {date ? formatBirthday(date) : ""}
+            </span>
+            {hasBirthday ? (
+              <Button
+                variant="premium-neutral"
+                type="button"
+                disabled={busy}
+                onClick={closeEditor}
+              >
+                Cancel
+              </Button>
+            ) : null}
+            <Button
+              variant="premium"
+              type="button"
+              disabled={busy || !date || date === saved}
+              onClick={saveBirthday}
+            >
+              <CalendarCheck />
+              Save birthday
+            </Button>
+          </div>
         </div>
-      )}
-    </section>
+      ) : null}
+      <p className="text-muted-foreground text-xs">{birthdayHint(left)}</p>
+    </SettingsCard>
   );
 }

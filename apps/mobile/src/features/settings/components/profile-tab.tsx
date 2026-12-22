@@ -16,7 +16,7 @@ import { Globe, Link2, Plus, UserRound, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { ScrollViewInstance } from "react-native";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -45,6 +45,7 @@ import {
   SettingsButton,
   SettingsCard,
   SettingsIconButton,
+  SettingsSubcard,
   SettingsInput,
   SettingsSectionHeader,
 } from "./settings-ui";
@@ -185,15 +186,37 @@ function CustomUrlsField({
         </View>
       ))}
       {links.length < MAX_CUSTOM_URLS ? (
-        <View style={styles.customUrlAdd}>
-          <SettingsButton
-            label="Add custom link"
-            leadingIcon={Plus}
-            onPress={() => onChange([...links, ""])}
-            size="sm"
-            tone="gray"
-          />
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={5}
+          style={({ pressed }) => [
+            styles.customUrlAdd,
+            { opacity: pressed ? 0.7 : 1 },
+          ]}
+          onPress={() => onChange([...links, ""])}
+        >
+          <SettingsSubcard
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              borderRadius: 9999,
+              paddingHorizontal: 12,
+              minHeight: 36,
+            }}
+          >
+            <Plus size={16} color={theme.inputText} />
+            <Text
+              style={{
+                fontFamily: "SofiaProReg",
+                fontSize: 14,
+                color: theme.inputText,
+              }}
+            >
+              Add custom link
+            </Text>
+          </SettingsSubcard>
+        </Pressable>
       ) : null}
       <Text style={[styles.customUrlsHint, { color: theme.dividerText }]}>
         Add up to {MAX_CUSTOM_URLS} links, like a portfolio, shop or blog.
@@ -556,7 +579,7 @@ const styles = StyleSheet.create({
   bioBlock: { gap: 6 },
   content: { flexGrow: 1, gap: 18, padding: 16, paddingBottom: 0 },
   counterRow: { alignItems: "flex-end" },
-  customUrlAdd: { alignItems: "flex-start" },
+  customUrlAdd: { alignSelf: "flex-start" },
   customUrlInput: { flex: 1, minWidth: 0 },
   customUrlRow: { alignItems: "center", flexDirection: "row", gap: 8 },
   customUrls: { gap: 8 },

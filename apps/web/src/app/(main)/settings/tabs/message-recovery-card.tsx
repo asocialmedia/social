@@ -1,7 +1,9 @@
 "use client";
 
+import { resolveRecoveryState, recoveryLabels } from "@asm/messages";
+import type { RecoveryState } from "@asm/messages";
 import { Button } from "@asm/ui/shadui/button";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import { KeyRound, RefreshCw, ShieldCheck, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
@@ -9,14 +11,11 @@ import { ResetIdentityDialog } from "@/components/messages/message-identity-reco
 import {
   SettingsCard,
   SettingsCardHeading,
-  SettingsStatusChip,
+  SETTINGS_SUBCARD_CLASS,
 } from "@/components/settings/settings-section-card";
 import { toast } from "@/lib/gooey-toast";
 import { fetchIdentity, resetMessageIdentity } from "@/lib/messages/client";
 import { clearStoredPrivateKey } from "@/lib/messages/crypto";
-
-import { resolveRecoveryState } from "./message-recovery-state";
-import type { RecoveryState } from "./message-recovery-state";
 
 // Settings entry for message encryption.
 //
@@ -38,16 +37,12 @@ export default function MessageRecoveryCard() {
     if (!userId) {
       return;
     }
-    let identityExists = false;
     try {
       const { identity } = await fetchIdentity();
-      identityExists = identity !== null;
+      setState(resolveRecoveryState({ identityExists: identity !== null }));
     } catch {
-      // Treat an unreachable identity endpoint as "no identity": the card then
-      // says nothing is set up rather than claiming a state we cannot verify.
-      identityExists = false;
+      setState(resolveRecoveryState({ identityExists: null }));
     }
-    setState(resolveRecoveryState({ identityExists }));
   }, [userId]);
 
   useEffect(() => {
@@ -76,54 +71,68 @@ export default function MessageRecoveryCard() {
     });
   }, [load, userId]);
 
+  const enabled = state === "enabled";
   return (
-    <SettingsCard className="flex min-w-0 flex-col md:col-span-2 lg:col-span-4">
-      <div className="flex items-start justify-between gap-4">
-        <SettingsCardHeading
-          description="Encrypted and restored automatically on new devices"
-          icon={KeyRound}
-          title="Messages recovery"
-        />
-        {state === "loading" ? null : (
-          <SettingsStatusChip on={state === "enabled"}>
-            {state === "enabled" ? "Automatic" : "Not set up"}
-          </SettingsStatusChip>
-        )}
-      </div>
-
-      <div className="mt-4 flex flex-1 flex-col gap-3">
-        {state === "loading" ? (
-          <p className="text-muted-foreground text-xs">Checking…</p>
-        ) : null}
-
-        {state === "not-set-up" ? (
-          <p className="text-muted-foreground text-xs">
-            Messages haven&apos;t been set up on this account yet. Open Messages
-            once and encryption is enabled for you.
-          </p>
-        ) : null}
-
-        {state === "enabled" ? (
-          <>
-            <div className="flex items-start gap-2">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-              <p className="text-muted-foreground text-xs">
-                Your messages are encrypted, and a new device restores access
-                automatically — there is nothing to save or remember.
-              </p>
-            </div>
-            <Button
-              className="mt-auto w-full sm:w-fit"
-              onClick={() => setResetOpen(true)}
-              type="button"
-              variant="outline"
-            >
-              Start over with a new key
-            </Button>
-          </>
+    <SettingsCard className="min-w-0 space-y-4 md:col-span-2 lg:col-span-4">
+      <SettingsCardHeading
+        description="Access your encrypted messages on a new device."
+        icon={KeyRound}
+        title="Message recovery"
+      />
+      <div
+        className={`${SETTINGS_SUBCARD_CLASS} flex flex-wrap items-center gap-3 p-4`}
+        aria-live="polite"
+      >
+        {enabled ? <ShieldCheck className="text-primary size-5" /> : null}
+        <div className="min-w-0 flex-1 basis-44 space-y-1">
+          <p className="text-sm font-medium">{recoveryLabels[state]}</p>
+          {enabled ? (
+            <p className="text-muted-foreground text-sm">
+              Open Messages on your new device to restore access. You don’t need
+              a recovery code.
+            </p>
+          ) : null}
+          {state === "not-set-up" ? (
+            <p className="text-muted-foreground text-sm">
+              Open Messages once to set up encryption and automatic recovery.
+            </p>
+          ) : null}
+        </div>
+        {state === "unavailable" ? (
+          <Button
+            type="button"
+            variant="premium-neutral"
+            size="sm"
+            onClick={() => {
+              setState("loading");
+              void load();
+            }}
+          >
+            <RefreshCw />
+            Retry
+          </Button>
         ) : null}
       </div>
-
+      {enabled ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1 basis-52 space-y-1">
+            <p className="text-sm font-medium">Reset message key</p>
+            <p className="text-muted-foreground text-sm">
+              You’ll permanently lose access to earlier messages.
+            </p>
+          </div>
+          <Button
+            className="btn-3d-danger rounded-full"
+            size="sm"
+            onClick={() => setResetOpen(true)}
+            type="button"
+            variant="ghost"
+          >
+            <ShieldAlert />
+            Reset key
+          </Button>
+        </div>
+      ) : null}
       <ResetIdentityDialog
         onConfirm={confirmReset}
         onOpenChange={setResetOpen}
