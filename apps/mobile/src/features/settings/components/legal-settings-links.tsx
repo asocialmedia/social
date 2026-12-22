@@ -1,19 +1,10 @@
 import { useRouter } from "expo-router";
-import {
-  ChevronRight,
-  FileText,
-  Info,
-  Scale,
-  Shield,
-} from "lucide-react-native";
-import { Pressable, Text, View } from "react-native";
-
-import { useAppTheme } from "@/theme";
+import { FileText, Info, Scale, Shield } from "lucide-react-native";
 
 import {
   SettingsCard,
   SettingsCardHeading,
-  SettingsSubcard,
+  SettingsActionRow,
 } from "./settings-ui";
 
 const DOCUMENTS = [
@@ -39,7 +30,7 @@ const DOCUMENTS = [
 
 export function LegalSettingsLinks() {
   const router = useRouter();
-  const { theme } = useAppTheme();
+
   return (
     <SettingsCard>
       <SettingsCardHeading
@@ -48,46 +39,15 @@ export function LegalSettingsLinks() {
         description="About asocialmedia, the Terms and the Privacy Policy."
       />
       {DOCUMENTS.map(({ document, title, description, icon: Icon }) => (
-        <Pressable
+        <SettingsActionRow
           key={document}
-          accessibilityRole="button"
-          accessibilityLabel={title}
+          title={title}
+          description={description}
+          icon={Icon}
           onPress={() =>
             router.push({ params: { document }, pathname: "/legal/[document]" })
           }
-        >
-          <SettingsSubcard
-            style={{
-              alignItems: "center",
-              flexDirection: "row",
-              gap: 12,
-              padding: 14,
-            }}
-          >
-            <Icon color={theme.auxLink} size={22} />
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text
-                style={{
-                  color: theme.inputText,
-                  fontFamily: "SofiaProMed",
-                  fontSize: 14,
-                }}
-              >
-                {title}
-              </Text>
-              <Text
-                style={{
-                  color: theme.dividerText,
-                  fontFamily: "SofiaProReg",
-                  fontSize: 12,
-                }}
-              >
-                {description}
-              </Text>
-            </View>
-            <ChevronRight color={theme.dividerText} size={16} />
-          </SettingsSubcard>
-        </Pressable>
+        />
       ))}
     </SettingsCard>
   );
