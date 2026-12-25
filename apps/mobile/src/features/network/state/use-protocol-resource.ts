@@ -88,6 +88,7 @@ export function useProtocolResource<T>(
       ) {
         return Promise.resolve();
       }
+      const revision = current?.revision ?? 0;
       update(key, { error: null, loading: true });
       const readResource = loader.current;
       const request = Promise.resolve()
@@ -98,7 +99,11 @@ export function useProtocolResource<T>(
             current?.data as T | undefined
           )
         )
-        .then((data) => update(key, { data, updatedAt: Date.now() }))
+        .then((data) =>
+          entries.get(key)?.revision === revision
+            ? update(key, { data, updatedAt: Date.now() })
+            : undefined
+        )
         .catch((error: unknown) =>
           update(key, {
             error:
@@ -109,7 +114,12 @@ export function useProtocolResource<T>(
         )
         .finally(() => {
           requests.delete(key);
-          update(key, { loading: false });
+          const latest = entries.get(key)?.revision ?? 0;
+          // Wake enabled subscribers again if their invalidation joined this request.
+          update(key, {
+            loading: false,
+            revision: latest === revision ? latest : latest + 1,
+          });
         });
       requests.set(key, request);
       return request;

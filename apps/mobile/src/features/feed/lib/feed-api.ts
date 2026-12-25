@@ -259,7 +259,7 @@ function parseVoteInfo(payload: unknown): VoteInfo | null {
 // /api/comments/:id/vote, exactly like web's AuraVoteButton with commentId.
 function voteEndpoint(postId: string, commentId?: string): string {
   if (commentId) {
-    return `/api/comments/${encodeURIComponent(commentId)}/vote`;
+    return `/api/comments/${encodeURIComponent(commentId)}/vote${postId.startsWith("at://") ? "?external=1" : ""}`;
   }
   return `/api/posts/${encodeURIComponent(postId)}/votes`;
 }
@@ -364,6 +364,7 @@ export interface FeedComment {
     id: string;
     username?: string | null;
   } | null;
+  userVote?: number;
   votes?: { userId: string; value: number }[];
 }
 

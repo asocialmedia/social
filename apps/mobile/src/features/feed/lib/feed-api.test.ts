@@ -7,6 +7,7 @@ import {
   fetchFeedPage,
   isRankedFeed,
   submitShareClick,
+  submitVote,
 } from "./feed-api";
 
 // The new-content probe runs every 45 seconds per open client, so what it costs
@@ -29,6 +30,31 @@ function recordingFetch(body: unknown) {
 }
 
 const OPTIONS = { apiBase: "https://api.test" };
+
+test("ASM eddies on Bluesky use the external vote store for votes and undo", async () => {
+  const { baseFetch, calls } = recordingFetch({ aura: 2, userVote: 1 });
+  const options = { ...OPTIONS, baseFetch };
+  await submitVote(
+    "at://did:plc:author/app.bsky.feed.post/key",
+    1,
+    false,
+    options,
+    "eddie"
+  );
+  await submitVote(
+    "at://did:plc:author/app.bsky.feed.post/key",
+    0,
+    true,
+    options,
+    "eddie"
+  );
+  await submitVote("native", 1, false, options, "eddie");
+  expect(calls).toEqual([
+    "https://api.test/api/comments/eddie/vote?external=1",
+    "https://api.test/api/comments/eddie/vote?external=1",
+    "https://api.test/api/comments/eddie/vote",
+  ]);
+});
 
 test("a stalled response body cannot leave native feed pagination loading forever", async () => {
   let aborted = false;

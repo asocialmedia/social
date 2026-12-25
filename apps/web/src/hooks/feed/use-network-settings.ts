@@ -196,7 +196,7 @@ export function useNetworkSettings(options: { optimistic?: boolean } = {}) {
     error: mutation.error ?? query.error,
     isSaving: pending > 0,
     ready: !user || Boolean(query.data),
-    save: (preferences: NetworkPreferences) => {
+    save: (preferences: NetworkPreferences, onSaved?: () => void) => {
       if (!viewer || !query.data) {
         return;
       }
@@ -207,7 +207,13 @@ export function useNetworkSettings(options: { optimistic?: boolean } = {}) {
         sequence: (current?.sequence ?? 0) + 1,
       };
       client.setQueryData<Draft>(draftKey, next);
-      mutation.mutate(next);
+      mutation.mutate(next, {
+        onSuccess: (value) => {
+          if (value) {
+            onSaved?.();
+          }
+        },
+      });
     },
     scope: networkPreferenceScope(confirmed),
     settings,

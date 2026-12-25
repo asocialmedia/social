@@ -129,6 +129,7 @@ export type ComposerStatus =
 
 export interface ReplyTarget {
   externalParentUri?: string;
+  externalSource?: import("@asm/protocols/contracts").ExternalPost;
   attachments?: FeedMedia[];
   avatarUrl: string | null;
   badge?: string | null;

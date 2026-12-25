@@ -32,6 +32,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { externalCommentsToFeed } from "../lib/external-comments";
+import type { VoteInfo } from "../lib/feed-api";
 import { useExternalInteractions } from "../state/use-external-interactions";
 import { MoreMenu } from "./more-menu";
 import type { MenuAnchor } from "./more-menu";
@@ -42,6 +43,7 @@ const noop = () => {
 };
 
 export interface ExternalDiscussionProps {
+  onVoteConfirmed?: (commentId: string, vote: VoteInfo) => void;
   asm: ExternalPost["asm"] | undefined;
   comments: readonly ExternalComment[];
   partial?: boolean;
@@ -60,6 +62,7 @@ export interface ExternalDiscussionProps {
 }
 
 export function ExternalDiscussion({
+  onVoteConfirmed,
   asm,
   comments,
   partial,
@@ -135,6 +138,7 @@ export function ExternalDiscussion({
   };
 
   const handlers: RowHandlers = {
+    onVoteConfirmed,
     onDelete: (commentId) => setDeleteTarget(commentId),
     onLayoutRow: noop,
     onMore: (commentId, anchor) => setMenu({ anchor, commentId }),

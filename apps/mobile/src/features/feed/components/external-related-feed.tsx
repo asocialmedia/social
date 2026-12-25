@@ -1,5 +1,6 @@
 import {
   isFeedPromotion,
+  externalNetworkPostAllowed,
   externalNetworkPostRecommended,
 } from "@asm/protocols/discovery";
 import { ChevronRight } from "lucide-react-native";
@@ -23,12 +24,14 @@ import { ManagedPostCard } from "./managed-post-card";
 import { PostReadNotice } from "./post-read-notice";
 
 export function ExternalRelatedFeed({
+  excludePostId,
   excludeUri,
   loadMoreRef,
   onViewAll,
   combinedRetry,
   retryRef,
 }: {
+  excludePostId?: string;
   excludeUri: string;
   combinedRetry: boolean;
   retryRef: MutableRefObject<(() => void) | null>;
@@ -37,8 +40,9 @@ export function ExternalRelatedFeed({
 }) {
   const network = useNetworkSettings();
   const { theme } = useAppTheme();
+  const mode = excludePostId ? "latest" : "personalized";
   const native = useProtocolPages(
-    `external-related:${network.viewer}:${network.scope}:${network.locale}`,
+    `external-related:${mode}:${network.viewer}:${network.scope}:${network.locale}`,
     async (cursor: string | null, signal) => {
       const params = new URLSearchParams({
         locale: network.locale,
@@ -48,14 +52,14 @@ export function ExternalRelatedFeed({
         params.set("cursor", cursor);
       }
       const payload: unknown = await networkRequest(
-        `/api/posts/for-you?${params}`,
+        `/api/posts/${mode === "latest" ? "latest" : "for-you"}?${params}`,
         { signal }
       );
       return parseRelatedFeedPage(payload);
     },
     network.ready
   );
-  const external = useBlueskyFeed("personalized", true, network.viewer);
+  const external = useBlueskyFeed(mode, true, network.viewer);
   const rows = useMemo(
     () =>
       mixedFeedRows(
@@ -63,7 +67,9 @@ export function ExternalRelatedFeed({
           [
             ...new Map(
               native.items
-                .filter((post) => !isFeedPromotion(post))
+                .filter(
+                  (post) => post.id !== excludePostId && !isFeedPromotion(post)
+                )
                 .map((post) => [post.id, post])
             ).values(),
           ],
@@ -74,19 +80,27 @@ export function ExternalRelatedFeed({
           .filter(
             (post) =>
               post.id !== excludeUri &&
-              externalNetworkPostRecommended(
-                post,
-                network.settings.preferences,
-                undefined,
-                network.settings.topicScope
-              )
+              (mode === "latest"
+                ? externalNetworkPostAllowed(
+                    post,
+                    network.settings.preferences,
+                    network.settings.topicScope
+                  )
+                : externalNetworkPostRecommended(
+                    post,
+                    network.settings.preferences,
+                    undefined,
+                    network.settings.topicScope
+                  ))
           ),
         "all",
-        false
+        mode === "latest"
       ),
     [
+      mode,
       native.items,
       external.pages,
+      excludePostId,
       excludeUri,
       network.settings.preferences,
       network.settings.topicScope,

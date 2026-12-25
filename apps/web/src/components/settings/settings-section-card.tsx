@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type React from "react";
 
@@ -112,3 +113,30 @@ export const SettingsStatusChip = ({
     {children}
   </span>
 );
+
+export function SettingsActionRow({
+  title,
+  description,
+  icon: Icon,
+  onClick,
+}: SettingsCardHeadingProps & { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="surface-3d group focus-visible:ring-ring flex w-full items-center gap-3 rounded-xl! p-4 text-left focus-visible:ring-2 active:translate-y-px"
+    >
+      <Icon aria-hidden className="text-primary size-5 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{title}</span>
+        <span className="text-muted-foreground mt-1 block text-xs leading-relaxed">
+          {description}
+        </span>
+      </span>
+      <ChevronRight
+        aria-hidden
+        className="text-muted-foreground group-hover:text-primary size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+      />
+    </button>
+  );
+}

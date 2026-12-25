@@ -22,7 +22,13 @@ interface ResponsePage {
   items: PostData[];
 }
 
-export function ExternalResponses({ uri }: { uri: string }) {
+export function ExternalResponses({
+  uri,
+  hideWhenEmpty = false,
+}: {
+  uri: string;
+  hideWhenEmpty?: boolean;
+}) {
   const { user } = useSession();
   const auth = useRequireAuth();
   const openComposer = useComposerStore((state) => state.openComposer);
@@ -78,6 +84,9 @@ export function ExternalResponses({ uri }: { uri: string }) {
   const tree = useMemo(() => buildResponseTree(items), [items]);
   const rows = useMemo(() => flattenResponseTree(tree), [tree]);
 
+  if (hideWhenEmpty && query.isSuccess && items.length === 0) {
+    return null;
+  }
   return (
     <section
       aria-label="Responses on asocialmedia"

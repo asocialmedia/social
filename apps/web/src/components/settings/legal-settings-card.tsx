@@ -7,11 +7,15 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@asm/ui/shadui/dialog";
-import { ChevronRight, FileText, ShieldCheck, Scale } from "lucide-react";
+import { FileText, ShieldCheck, Scale } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 
-import { SettingsCard, SettingsCardHeading } from "./settings-section-card";
+import {
+  SettingsActionRow,
+  SettingsCard,
+  SettingsCardHeading,
+} from "./settings-section-card";
 
 const TermsDocument = dynamic(() => import("@/app/(docs)/toc/client-toc"));
 const PrivacyDocument = dynamic(
@@ -46,21 +50,13 @@ export function LegalSettingsCard() {
           description="The Terms and Privacy Policy you accepted when you signed up."
         />
         {DOCUMENTS.map((entry) => (
-          <button
+          <SettingsActionRow
             key={entry.path}
-            type="button"
+            title={entry.title}
+            description={entry.description}
+            icon={entry.icon}
             onClick={() => setDocument(entry)}
-            className="surface-3d focus-visible:ring-ring flex w-full items-center gap-3 rounded-xl! p-4 text-left focus-visible:ring-2"
-          >
-            <entry.icon className="text-primary size-5 shrink-0" />
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">{entry.title}</span>
-              <span className="text-muted-foreground mt-1 block text-xs">
-                {entry.description}
-              </span>
-            </span>
-            <ChevronRight className="text-muted-foreground size-4 shrink-0" />
-          </button>
+          />
         ))}
       </SettingsCard>
       <Dialog

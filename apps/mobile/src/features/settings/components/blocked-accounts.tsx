@@ -1,4 +1,4 @@
-import { Shield } from "lucide-react-native";
+import { ShieldCheck } from "lucide-react-native";
 
 import { useSessionContext } from "@/features/auth/state/session";
 
@@ -13,9 +13,9 @@ export function BlockedAccounts() {
   return (
     <SettingsCard>
       <SettingsCardHeading
-        icon={Shield}
+        icon={ShieldCheck}
         title="Safety center"
-        description="Manage blocked ASM and Bluesky accounts, check reports and review your account status."
+        description="Manage who can reach you and review account activity."
       />
       <SafetyCenter key={user.id} />
     </SettingsCard>

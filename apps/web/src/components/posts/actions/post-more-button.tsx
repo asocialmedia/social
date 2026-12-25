@@ -229,19 +229,19 @@ function NativePostMoreButton({
           {user && !isOwner ? (
             <>
               <DropdownMenuItem
-                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
                 onSelect={() => setSafety("report")}
               >
                 <Flag className="size-4" /> Report content
               </DropdownMenuItem>
               <DropdownMenuItem
-                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
                 onSelect={() => setSafety("account")}
               >
                 <UserRoundX className="size-4" /> Report account
               </DropdownMenuItem>
               <DropdownMenuItem
-                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
                 onSelect={() => setSafety("block")}
               >
                 <Ban className="text-destructive size-4" /> Block account

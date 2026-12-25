@@ -109,7 +109,10 @@ test("ExternalResponses renders responses using unified thread rows rather than 
     })) as unknown as typeof fetch;
 
   const testHarness = renderWithClient(
-    <ExternalResponses uri="at://did:plc:test/app.bsky.feed.post/123" />
+    <ExternalResponses
+      hideWhenEmpty
+      uri="at://did:plc:test/app.bsky.feed.post/123"
+    />
   );
   await testHarness.render();
 
@@ -148,4 +151,28 @@ test("ExternalResponses shows helpful copy when no responses exist", async () =>
 
   await testHarness.unmount();
   globalThis.fetch = originalFetch;
+});
+
+test("unavailable sources with no responses omit the composer prompt", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    () => Promise.resolve(Response.json({ cursor: null, items: [] })),
+    { preconnect: originalFetch.preconnect }
+  );
+  const harness = renderWithClient(
+    <ExternalResponses
+      hideWhenEmpty
+      uri="at://did:plc:gone/app.bsky.feed.post/789"
+    />
+  );
+  try {
+    await harness.render();
+    await act(async () => {
+      await Bun.sleep(50);
+    });
+    expect(harness.host.textContent).toBe("");
+  } finally {
+    await harness.unmount();
+    globalThis.fetch = originalFetch;
+  }
 });

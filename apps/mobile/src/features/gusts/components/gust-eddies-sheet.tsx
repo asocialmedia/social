@@ -60,6 +60,7 @@ function ExternalGustDiscussion({
       asm={post.asm}
       partial={discussion.partial}
       comments={discussion.comments}
+      onVoteConfirmed={discussion.handleVoteConfirmed}
       hasMore={discussion.hasMore}
       loadingMore={discussion.loadingMore}
       onChanged={() => discussion.reload()}

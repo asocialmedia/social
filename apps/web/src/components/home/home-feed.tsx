@@ -76,6 +76,7 @@ interface HomeFeedProps {
   communitySlug?: string;
   excludePostId?: string;
   relatedExternal?: boolean;
+  excludeExternalUri?: string;
   variant?: "latest" | "personalized" | "trending" | "global";
 }
 
@@ -131,6 +132,7 @@ export default function HomeFeed({
   excludePostId,
   communitySlug,
   relatedExternal = false,
+  excludeExternalUri,
 }: HomeFeedProps) {
   const { user } = useSession();
   const deliveryStartedAt = useRef<number | null>(null);
@@ -168,6 +170,7 @@ export default function HomeFeed({
         excluded
       ).filter(
         (post) =>
+          post.id !== excludeExternalUri &&
           post.id !== excludePostId &&
           (variant !== "trending" || isExternalTrendingPost(post))
       ),
@@ -175,6 +178,7 @@ export default function HomeFeed({
       external.data,
       excluded,
       excludePostId,
+      excludeExternalUri,
       variant,
       canUseGuestBootstrap,
       initialGuestExternalPosts,

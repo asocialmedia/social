@@ -11,7 +11,6 @@ import ClientPost, {
   HeaderBannerWash,
 } from "@/app/(main)/posts/[postId]/client-post";
 import { useSession } from "@/app/(main)/session-provider";
-import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import MediaRouteSkeleton from "@/components/layouts/skeletons/media-route-skeleton";
 import PostDetailSkeleton from "@/components/layouts/skeletons/post-detail-skeleton";
 import kyInstance from "@/lib/ky";
@@ -20,7 +19,9 @@ import { getPostMediaPath, getPostPath } from "@/lib/posts/post-url";
 import { externalPostView } from "@/lib/posts/presentation";
 import { withViewTransition } from "@/lib/view-transition";
 
+import { BlueskyUnavailable } from "./bluesky-unavailable";
 import { ExternalDiscussion } from "./external-discussion";
+import { ExternalResponses } from "./external-responses";
 import { useBlueskyProfile } from "./use-bluesky-profile";
 import { useExternalPost } from "./use-external-post";
 
@@ -43,8 +44,6 @@ export function ExternalPostPage({
   const session = useSession();
   const isLoggedIn = Boolean(session.user);
   const queryClient = useQueryClient();
-  const failureTitle =
-    mediaIndex === null ? "Post didn’t load" : "Media didn’t load";
   const externalPostData = query.data;
 
   useEffect(() => {
@@ -151,16 +150,9 @@ export function ExternalPostPage({
           ) : null}
         </div>
       </div>
-      <div className="surface-3d mx-4 my-5 rounded-2xl">
-        <FeedErrorState
-          compact
-          title={query.isError ? failureTitle : "Original post unavailable"}
-          message={
-            query.isError
-              ? "We couldn’t reach Bluesky. Try again in a moment."
-              : "You can still read the discussion on ASM."
-          }
-          isRetrying={query.isFetching}
+      <div className="mx-4 my-5">
+        <BlueskyUnavailable
+          retrying={query.isFetching}
           onRetry={
             query.isError
               ? () => {
@@ -171,6 +163,7 @@ export function ExternalPostPage({
         />
       </div>
       {query.isSuccess ? <ExternalDiscussion post={{ id: uri }} /> : null}
+      {uri ? <ExternalResponses uri={uri} hideWhenEmpty /> : null}
     </main>
   );
 }

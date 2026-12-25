@@ -45,6 +45,7 @@ import {
   formatNumber,
   getAuraFlameStyle,
 } from "../../home/components/profile-utils";
+import type { VoteInfo } from "../lib/feed-api";
 import { FeedApiError } from "../lib/feed-api";
 import type { FeedPost } from "../lib/feed-types";
 import { usePostEngagement } from "../state/use-post-engagement";
@@ -71,6 +72,7 @@ function ActionLabel({
 }
 
 interface VoteClusterProps {
+  onVoteConfirmed?: (commentId: string, vote: VoteInfo) => void;
   engagement?: ReactNode;
   likeCount?: number | null;
   controller?: {
@@ -101,6 +103,7 @@ interface VoteClusterProps {
 }
 
 export function VoteCluster({
+  onVoteConfirmed,
   aura: initialAura,
   authorName,
   commentId,
@@ -155,6 +158,9 @@ export function VoteCluster({
       // is nothing to announce.
       if (!info) {
         return;
+      }
+      if (commentId) {
+        onVoteConfirmed?.(commentId, info);
       }
       // Same four branches as web's `onMutate`, keyed off the server's resolved
       // vote rather than the optimistic one.

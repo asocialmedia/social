@@ -49,7 +49,12 @@ import { BRAND_COLORS, useAppTheme } from "@/theme";
 
 import { BlockDialog } from "./block-dialog";
 import { SettingsChoice } from "./settings-choice";
-import { SettingsButton, SettingsCard, SettingsInput } from "./settings-ui";
+import {
+  SettingsActionRow,
+  SettingsButton,
+  SettingsCard,
+  SettingsInput,
+} from "./settings-ui";
 
 const managementIcons: Record<string, typeof ShieldCheck> = {
   safety_moderator: ShieldCheck,
@@ -699,17 +704,18 @@ export function SafetyCenter() {
   const [page, setPage] = useState<"blocks" | "reports" | null>(null);
   return (
     <>
-      <View style={{ gap: 8 }}>
-        <SettingsButton
-          label="Blocked accounts"
-          onPress={() => setPage("blocks")}
-        />
-        <SettingsButton
-          tone="gray"
-          label="Reports and account status"
-          onPress={() => setPage("reports")}
-        />
-      </View>
+      <SettingsActionRow
+        icon={Ban}
+        title="Blocked accounts"
+        description="View or unblock accounts from ASM and Bluesky."
+        onPress={() => setPage("blocks")}
+      />
+      <SettingsActionRow
+        icon={Flag}
+        title="Reports and account status"
+        description="Track your reports, moderation decisions and appeals."
+        onPress={() => setPage("reports")}
+      />
       {page || request ? (
         <SafetyDialog
           key={request}

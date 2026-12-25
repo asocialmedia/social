@@ -78,11 +78,17 @@ export default function CommentMoreButton({
             </DropdownMenuItem>
           ) : (
             <>
-              <DropdownMenuItem onSelect={() => setSafety("report")}>
+              <DropdownMenuItem
+                className="pill-3d-hover rounded-lg px-2 py-2"
+                onSelect={() => setSafety("report")}
+              >
                 Report reply
               </DropdownMenuItem>
               {comment.user ? (
-                <DropdownMenuItem onSelect={() => setSafety("block")}>
+                <DropdownMenuItem
+                  className="pill-3d-hover rounded-lg px-2 py-2"
+                  onSelect={() => setSafety("block")}
+                >
                   Block author
                 </DropdownMenuItem>
               ) : null}

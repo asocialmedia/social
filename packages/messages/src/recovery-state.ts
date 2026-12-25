@@ -6,10 +6,24 @@
 // "enabled" is defined purely by the server identity row: the backup key derives
 // from that row, so its existence is exactly the recoverable state.
 
-export type RecoveryState = "loading" | "not-set-up" | "enabled";
+export type RecoveryState =
+  | "loading"
+  | "unavailable"
+  | "not-set-up"
+  | "enabled";
 
 export function resolveRecoveryState(input: {
-  identityExists: boolean;
+  identityExists: boolean | null;
 }): Exclude<RecoveryState, "loading"> {
+  if (input.identityExists === null) {
+    return "unavailable";
+  }
   return input.identityExists ? "enabled" : "not-set-up";
 }
+
+export const recoveryLabels = {
+  enabled: "Automatic recovery",
+  loading: "Checking recovery…",
+  unavailable: "Couldn’t check recovery",
+  "not-set-up": "Not set up",
+} satisfies Record<RecoveryState, string>;

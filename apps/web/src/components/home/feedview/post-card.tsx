@@ -83,6 +83,11 @@ const Comments = dynamic(
     loading: () => <CommentsSkeleton />,
   }
 );
+const ExternalResponses = dynamic(async () => {
+  const responsesModule =
+    await import("@/components/protocols/external-responses");
+  return responsesModule.ExternalResponses;
+});
 const ExternalDiscussion = dynamic(
   async () => {
     const discussionModule =
@@ -1087,7 +1092,12 @@ const PostCard: React.FC<PostCardProps> = ({
           data-card-interactive
         >
           {post.external ? (
-            <ExternalDiscussion post={post.external} />
+            <>
+              <ExternalDiscussion post={post.external} />
+              {(post.external.asm?.responses ?? 0) > 0 ? (
+                <ExternalResponses uri={post.external.id} />
+              ) : null}
+            </>
           ) : (
             <Comments post={post} />
           )}

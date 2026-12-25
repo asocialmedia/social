@@ -489,3 +489,89 @@ for (const cursor of [null, "existing-tail"]) {
     }
   });
 }
+
+test("publishing during a response read discards the stale page and refreshes once", async () => {
+  const { invalidateProtocolResources } =
+    await import("./use-protocol-resource");
+  const key = "external-responses:viewer:pending";
+  const delayed = Promise.withResolvers<ProtocolPage<string, string>>();
+  const read = mock(() =>
+    Promise.resolve({ cursor: null, items: ["published"] } as ProtocolPage<
+      string,
+      string
+    >)
+  );
+  read.mockImplementationOnce(() => delayed.promise);
+  function Probe() {
+    const pages = useProtocolPages(key, read);
+    return <span>{pages.items.join(",")}</span>;
+  }
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() => root.render(<Probe />));
+    await act(() => invalidateProtocolResources(key));
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      delayed.resolve({ cursor: null, items: ["stale"] });
+      await delayed.promise;
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toBe("published");
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("confirmed votes survive remounting an external discussion row", async () => {
+  const api = await import("../../feed/lib/external-interactions");
+  const { useExternalDiscussion } =
+    await import("../../feed/state/use-external-discussion");
+  const read = spyOn(api, "readExternalDiscussion").mockResolvedValue({
+    comments: {
+      cursor: null,
+      items: [
+        {
+          id: "reply",
+          source: "asm",
+          userId: "author",
+          deleted: false,
+          content: "Hello",
+          createdAt: "2026-10-01T00:00:00.000Z",
+          user: { id: "author", username: "author", displayName: "Author" },
+          aura: 2,
+          userVote: 0,
+        },
+      ],
+    },
+  });
+  let discussion: ReturnType<typeof useExternalDiscussion> | undefined;
+  function Probe({ visible }: { visible: boolean }) {
+    const value = useExternalDiscussion("at://discussion");
+    useEffect(() => {
+      discussion = value;
+    }, [value]);
+    const [comment] = value.comments;
+    return visible && comment ? (
+      <span>
+        {comment.aura}/{comment.userVote}
+      </span>
+    ) : null;
+  }
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() => root.render(<Probe visible />));
+    expect(host.textContent).toBe("2/0");
+    await act(() => root.render(<Probe visible={false} />));
+    await act(() =>
+      discussion?.handleVoteConfirmed("reply", { aura: 3, userVote: 1 })
+    );
+    await act(() => root.render(<Probe visible />));
+    expect(host.textContent).toBe("3/1");
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally {
+    read.mockRestore();
+    await act(() => root.unmount());
+  }
+});

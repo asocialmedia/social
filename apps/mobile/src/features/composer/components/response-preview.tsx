@@ -1,13 +1,9 @@
-// Respond banner, port of web's PostEditorResponsePreview: a muted card
-// naming the post being responded to (avatar, name, badge, @handle, Gust
-// chip, · date), its text (scrolls past 208px), and a "Replying to
-// @username" footer, with an X that turns the composer back into a normal
-// post. Quoted media stays non-interactive, and source links keep their preview cards.
-import { CornerDownRight, X } from "lucide-react-native";
+import { X } from "lucide-react-native";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { panel3d, themeText } from "@/components/surface/recipes";
+import { iconButton, panel3d, themeText } from "@/components/surface/recipes";
+import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { CommunityAttribution } from "@/features/feed/components/community-attribution";
 import {
   HNStoryCard,
@@ -15,6 +11,7 @@ import {
 } from "@/features/feed/components/post-embeds";
 import { PostLinkEmbeds } from "@/features/feed/components/post-link-embeds";
 import { MediaGallery } from "@/features/feed/components/post-media";
+import { externalPostView } from "@/features/feed/lib/external-post-view";
 import { formatRelativeDate } from "@/features/feed/lib/feed-types";
 import { parseStoredEmbeds } from "@/features/feed/lib/link-embeds";
 import { BioContent } from "@/features/home/components/bio-content";
@@ -34,9 +31,17 @@ export function ResponsePreview({
 }) {
   const { isDark } = useAppTheme();
   const text = themeText(isDark);
+  const close = iconButton(isDark);
   const panel = panel3d(isDark);
-  const attachments = replyTo.attachments ?? [];
-  const embeds = parseStoredEmbeds(replyTo.embeds);
+  const source = replyTo.externalSource
+    ? externalPostView(replyTo.externalSource)
+    : undefined;
+  const attachments = source?.explicitContent
+    ? []
+    : (source?.attachments ?? replyTo.attachments ?? []);
+  const embeds = parseStoredEmbeds(
+    source?.explicitContent ? null : (source?.embeds ?? replyTo.embeds)
+  );
   const apiBase = getApiBaseUrl();
   return (
     <View
@@ -57,109 +62,103 @@ export function ResponsePreview({
         />
       ) : null}
       <View style={styles.top}>
-        <UserAvatar radius={12} size={36} url={replyTo.avatarUrl} />
+        <UserAvatar
+          radius={12}
+          size={40}
+          url={replyTo.avatarUrl}
+          username={replyTo.username}
+        />
         <View style={styles.body}>
-          <View style={styles.headRow}>
-            <View style={styles.head}>
-              <Text
-                numberOfLines={1}
-                style={[styles.name, { color: text.foreground }]}
-              >
-                {replyTo.displayName || replyTo.username}
-              </Text>
+          <Text style={styles.label}>Responding to</Text>
+          <View style={styles.head}>
+            <Text
+              numberOfLines={1}
+              style={[styles.name, { color: text.foreground }]}
+            >
+              {replyTo.displayName?.trim() ||
+                replyTo.username ||
+                "Unknown author"}
+            </Text>
+            {replyTo.externalParentUri ? (
+              <BlueskyIcon size={14} />
+            ) : (
               <UserBadge
                 badge={replyTo.badge}
                 badges={replyTo.badges}
                 communityRoles={replyTo.communityMemberships}
               />
+            )}
+            {replyTo.isGust ? (
               <Text
-                numberOfLines={1}
-                style={[styles.meta, styles.shrink, { color: text.muted }]}
+                style={[
+                  styles.gustChip,
+                  {
+                    backgroundColor: isDark ? "#303030" : "#e8e8e8",
+                    color: text.muted,
+                  },
+                ]}
               >
-                @{replyTo.username}
+                Gust
               </Text>
-              {replyTo.isGust ? (
-                <Text
-                  style={[
-                    styles.gustChip,
-                    {
-                      backgroundColor: isDark ? "#303030" : "#e8e8e8",
-                      color: text.muted,
-                    },
-                  ]}
-                >
-                  Gust
-                </Text>
-              ) : null}
-              <Text style={[styles.meta, { color: text.muted }]}>·</Text>
+            ) : null}
+            {replyTo.createdAt ? (
               <Text style={[styles.meta, { color: text.muted }]}>
-                {formatRelativeDate(replyTo.createdAt)}
+                · {formatRelativeDate(replyTo.createdAt)}
               </Text>
-            </View>
-            <Pressable
-              accessibilityLabel="Cancel response"
-              accessibilityRole="button"
-              hitSlop={6}
-              onPress={onClear}
-              style={styles.clear}
-            >
-              <X color={text.muted} size={16} />
-            </Pressable>
+            ) : null}
           </View>
-          {replyTo.content ? (
-            <ScrollView
-              showsHorizontalScrollIndicator={false}
-              nestedScrollEnabled
-              style={styles.contentScroll}
-              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-            >
-              <BioContent apiBase={apiBase} bio={replyTo.content} />
-            </ScrollView>
-          ) : null}
-          {attachments.length > 0 ? (
-            <View pointerEvents="none" style={styles.attachments}>
-              <MediaGallery
-                active={false}
-                apiBase={apiBase}
-                attachments={attachments}
-                postId={replyTo.id}
-              />
-            </View>
-          ) : null}
-          {replyTo.hnStoryShare ? (
-            <HNStoryCard post={{ hnStoryShare: replyTo.hnStoryShare }} />
-          ) : null}
-          {replyTo.communityShare ? (
-            <CommunityShareCard
-              post={{
-                community: replyTo.community,
-                communityShare: replyTo.communityShare,
-              }}
-            />
-          ) : null}
-          {embeds.length > 0 ? (
-            <PostLinkEmbeds apiBase={apiBase} embeds={embeds} />
-          ) : null}
         </View>
+        <Pressable
+          accessibilityLabel="Cancel response"
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={onClear}
+          style={({ pressed }) => [
+            styles.clear,
+            {
+              backgroundColor: close.background,
+              boxShadow: `${close.shadows}, inset 0 0 0 1px rgba(255,255,255,0.15), inset 0 1px 1px rgba(255,255,255,0.25)`,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <X color={close.color} size={16} />
+        </Pressable>
       </View>
-      <View
-        style={[
-          styles.footer,
-          {
-            borderTopColor: isDark
-              ? "rgba(255, 255, 255, 0.06)"
-              : "rgba(0, 0, 0, 0.06)",
-          },
-        ]}
-      >
-        <CornerDownRight color="#f66b15" size={14} />
-        <Text style={[styles.footerText, { color: text.muted }]}>
-          Replying to
-        </Text>
-        <Text numberOfLines={1} style={styles.footerHandle}>
-          @{replyTo.username}
-        </Text>
-      </View>
+      {replyTo.content ? (
+        <ScrollView
+          showsHorizontalScrollIndicator={false}
+          nestedScrollEnabled
+          style={styles.contentScroll}
+          showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+        >
+          <BioContent apiBase={apiBase} bio={replyTo.content} />
+        </ScrollView>
+      ) : null}
+      {attachments.length > 0 ? (
+        <View pointerEvents="none" style={styles.attachments}>
+          <MediaGallery
+            active={false}
+            apiBase={apiBase}
+            attachments={attachments}
+            postId={replyTo.id}
+          />
+        </View>
+      ) : null}
+      {replyTo.hnStoryShare ? (
+        <HNStoryCard post={{ hnStoryShare: replyTo.hnStoryShare }} />
+      ) : null}
+      {replyTo.communityShare ? (
+        <CommunityShareCard
+          post={{
+            community: replyTo.community,
+            communityShare: replyTo.communityShare,
+          }}
+        />
+      ) : null}
+      {embeds.length > 0 ? (
+        <PostLinkEmbeds apiBase={apiBase} embeds={embeds} />
+      ) : null}
     </View>
   );
 }
@@ -181,39 +180,13 @@ const styles = StyleSheet.create({
   },
   clear: {
     alignItems: "center",
-    height: 28,
+    borderRadius: 16,
+    height: 32,
     justifyContent: "center",
-    marginRight: -4,
-    marginTop: -4,
-    width: 28,
+    width: 32,
   },
-  content: {
-    fontFamily: "SofiaProReg",
-    fontSize: 14,
-    lineHeight: 22,
-  },
-  contentScroll: {
-    marginTop: 6,
-    maxHeight: 208,
-  },
-  footer: {
-    alignItems: "center",
-    borderTopWidth: 1,
-    flexDirection: "row",
-    gap: 6,
-    marginTop: 10,
-    paddingTop: 8,
-  },
-  footerHandle: {
-    color: "#f66b15",
-    flexShrink: 1,
-    fontFamily: "SofiaProMed",
-    fontSize: 12,
-  },
-  footerText: {
-    fontFamily: "SofiaProReg",
-    fontSize: 12,
-  },
+  contentScroll: { marginTop: 10, maxHeight: 208 },
+  label: { color: "#f66b15", fontFamily: "SofiaProMed", fontSize: 12 },
   gustChip: {
     borderRadius: 9999,
     fontFamily: "SofiaProBold",
@@ -223,17 +196,9 @@ const styles = StyleSheet.create({
   },
   head: {
     alignItems: "center",
-    flex: 1,
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: 6,
     minWidth: 0,
-  },
-  headRow: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    gap: 8,
-    justifyContent: "space-between",
   },
   meta: {
     fontFamily: "SofiaProReg",
@@ -242,13 +207,10 @@ const styles = StyleSheet.create({
   name: {
     flexShrink: 1,
     fontFamily: "SofiaProBold",
-    fontSize: 12,
-  },
-  shrink: {
-    flexShrink: 1,
+    fontSize: 14,
   },
   top: {
-    alignItems: "flex-start",
+    alignItems: "center",
     flexDirection: "row",
     gap: 12,
   },

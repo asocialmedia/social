@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { mergeExternalComments } from "../lib/external-comments";
 import { readExternalDiscussion } from "../lib/external-interactions";
+import type { VoteInfo } from "../lib/feed-api";
 
 type Cursor = { createdAt: string; id: string } | null;
 
@@ -81,6 +82,15 @@ export function useExternalDiscussion(uri: string, enabled = true) {
   };
 
   return {
+    handleVoteConfirmed: (commentId: string, vote: VoteInfo) => {
+      setComments((existing) =>
+        existing.map((comment) =>
+          comment.id === commentId
+            ? { ...comment, aura: vote.aura, userVote: vote.userVote }
+            : comment
+        )
+      );
+    },
     partial,
     comments,
     hasMore: cursor !== null,

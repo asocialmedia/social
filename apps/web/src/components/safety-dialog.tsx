@@ -41,6 +41,11 @@ import { useSearchParams } from "next/navigation";
 import { useReducer, useState, useEffect } from "react";
 
 import { DropdownIndicator } from "@/components/dropdown-indicator";
+import {
+  SettingsActionRow,
+  SettingsCard,
+  SettingsCardHeading,
+} from "@/components/settings/settings-section-card";
 
 const managementIcons: Record<string, typeof ShieldCheck> = {
   safety_moderator: ShieldCheck,
@@ -639,14 +644,25 @@ export function SafetyCenter() {
   const [page, setPage] = useState<"blocks" | "reports" | null>(null);
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="premium" onClick={() => setPage("blocks")}>
-          Blocked accounts
-        </Button>
-        <Button variant="premium-neutral" onClick={() => setPage("reports")}>
-          Reports and account status
-        </Button>
-      </div>
+      <SettingsCard id="settings-safety" className="space-y-4">
+        <SettingsCardHeading
+          icon={ShieldCheck}
+          title="Safety center"
+          description="Manage who can reach you and review account activity."
+        />
+        <SettingsActionRow
+          icon={Ban}
+          title="Blocked accounts"
+          description="View or unblock accounts from ASM and Bluesky."
+          onClick={() => setPage("blocks")}
+        />
+        <SettingsActionRow
+          icon={Flag}
+          title="Reports and account status"
+          description="Track your reports, moderation decisions and appeals."
+          onClick={() => setPage("reports")}
+        />
+      </SettingsCard>
       {page || request ? (
         <SafetyDialog
           key={request}

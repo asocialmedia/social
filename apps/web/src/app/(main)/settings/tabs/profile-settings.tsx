@@ -268,7 +268,7 @@ const CustomUrlsField = ({
       ) : null}
       {links.length < MAX_CUSTOM_URLS ? (
         <button
-          className="btn-3d-gray inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-semibold"
+          className="surface-3d hover:text-primary inline-flex h-9 items-center gap-1.5 rounded-full! px-3 text-sm font-normal transition-colors active:translate-y-px"
           onClick={() => setLinks([...links, ""])}
           type="button"
         >

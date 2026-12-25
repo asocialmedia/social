@@ -195,14 +195,14 @@ export function ExternalPostMenu({
           {user ? (
             <>
               <DropdownMenuItem
-                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
                 onSelect={() => setReporting("block")}
               >
                 <Ban className="text-destructive size-4" />
                 Block author on Asocialmedia
               </DropdownMenuItem>
               <DropdownMenuItem
-                className="gap-3 rounded-lg px-2 py-2 hover:bg-neutral-600 hover:text-white data-highlighted:bg-neutral-600 data-highlighted:text-white"
+                className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
                 onSelect={() => setReporting("report")}
               >
                 <Flag className="size-4" />

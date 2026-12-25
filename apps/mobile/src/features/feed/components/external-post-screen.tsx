@@ -27,8 +27,10 @@ import type { FeedPost } from "../lib/feed-types";
 import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalDiscussion } from "../state/use-external-discussion";
 import { BlueskyPostCard } from "./bluesky-post-card";
+import { BlueskyUnavailable } from "./bluesky-unavailable";
 import { ExternalDiscussion } from "./external-discussion";
 import { ExternalRelatedFeed } from "./external-related-feed";
+import { ExternalResponses } from "./external-responses";
 import { PostReadNotice } from "./post-read-notice";
 import { ShareSheet } from "./share-sheet";
 
@@ -170,15 +172,18 @@ function ExternalPostContent({ uri }: { uri: string }) {
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
       >
-        {error && !data && !offline ? (
-          <PostReadNotice
-            original
-            title="Post didn’t load"
-            description="We couldn’t reach Bluesky. Try again in a moment."
-            onRetry={() => {
-              void load();
-            }}
-          />
+        {!offline && !data?.post && (error || data) ? (
+          <View style={{ margin: 16 }}>
+            <BlueskyUnavailable
+              onRetry={
+                error
+                  ? () => {
+                      void load();
+                    }
+                  : undefined
+              }
+            />
+          </View>
         ) : null}
         {data?.post ? (
           <BlueskyPostCard
@@ -189,14 +194,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
             post={data.post}
           />
         ) : null}
-        {data && !data.post ? (
-          <PostReadNotice
-            original
-            title="Original post unavailable"
-            description="You can still read the discussion on ASM."
-          />
-        ) : null}
-        {offline && (!data || data.post) ? (
+        {offline ? (
           <PostReadNotice
             title={data?.post ? "Saved post" : "Post unavailable offline"}
             description={
@@ -211,6 +209,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
             <ExternalDiscussion
               asm={data?.post?.asm}
               comments={discussion.comments}
+              onVoteConfirmed={discussion.handleVoteConfirmed}
               partial={discussion.partial}
               hasMore={discussion.hasMore}
               inputRef={inputRef}
@@ -234,6 +233,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
             />
           </View>
         ) : null}
+        {!offline && uri ? <ExternalResponses uri={uri} hideWhenEmpty /> : null}
         {data && !offline ? (
           <ExternalRelatedFeed
             excludeUri={uri}

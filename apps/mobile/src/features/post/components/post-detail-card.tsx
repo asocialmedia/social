@@ -215,7 +215,10 @@ export function PostDetailCard({
         </Pressable>
       ) : null}
 
-      {hasThreadParent || post.external?.quote ? (
+      {hasThreadParent ||
+      post.externalParent ||
+      post.parentPostId ||
+      post.external?.quote ? (
         <View style={styles.mainRow}>
           <View style={styles.rail}>
             <View

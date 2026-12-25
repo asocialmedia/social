@@ -41,6 +41,7 @@ export function useExternalPost(
       const params = new URLSearchParams({ uri });
       if (!includeDiscussion) {
         params.set("kind", "post");
+        params.set("detail", "1");
       }
       const data = z
         .object({
@@ -57,7 +58,7 @@ export function useExternalPost(
         const comments = externalCommentPageSchema.parse(data.comments);
         // Seed the first discussion page without replacing an already paginated thread.
         client.setQueryData(
-          ["external-discussion", uri],
+          ["external-discussion", uri, viewer],
           (current: unknown) =>
             current ?? {
               pageParams: [null],

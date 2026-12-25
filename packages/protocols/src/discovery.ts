@@ -162,6 +162,7 @@ export function externalReplyTarget(post: ExternalPost) {
     createdAt: post.createdAt,
     displayName: post.author.displayName,
     externalParentUri: post.id,
+    externalSource: post,
     id: post.id,
     username: post.author.handle,
   };
@@ -598,3 +599,15 @@ export {
   isPromotionCommentary,
 } from "./promotion-intent";
 export type { PromotionModel, PromotionHistory } from "./promotion-intent";
+
+export {
+  birthdayFields,
+  birthdayHint,
+  birthdayLabel,
+  birthdayParts,
+  birthdayPicker,
+  changeBirthday,
+  emptyBirthday,
+  formatBirthday,
+} from "./birthday-picker";
+export type { BirthdayField } from "./birthday-picker";

@@ -4,12 +4,12 @@ import { Button } from "@asm/ui/shadui/button";
 import { Checkbox } from "@asm/ui/shadui/checkbox";
 import { Input } from "@asm/ui/shadui/input";
 import { useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
+import { Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
 import { authClient } from "@/lib/auth/auth";
 
-import { SettingsCard, SettingsCardHeading } from "./settings-section-card";
+import { SettingsCard } from "./settings-section-card";
 
 const path = "/api/users/account-deletion";
 export function DeleteAccount({ username }: { username: string }) {
@@ -88,17 +88,28 @@ export function DeleteAccount({ username }: { username: string }) {
     }
   }
   return (
-    <SettingsCard
-      className="scroll-mt-24 space-y-4"
+    <section
+      className="scroll-mt-24 space-y-4 rounded-2xl bg-linear-to-b from-[#c72734] to-[#8e1124] p-5 text-white shadow-[inset_0_0_0_1px_#ffffff54,inset_0_2px_2px_#ffffff59,0_0_0_1px_#680916,0_3px_6px_#42061433] sm:p-6"
       id="settings-delete-account"
+      aria-labelledby="delete-account-heading"
     >
-      <SettingsCardHeading
-        icon={Trash2}
-        title="Delete account"
-        description="Permanent and irreversible. Sign in again if your session is older than five minutes."
-      />
+      <div className="flex items-center gap-3">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-black/20 shadow-[inset_0_0_0_1px_#ffffff4d,0_0_0_1px_#650819]">
+          <TriangleAlert aria-hidden className="size-6" />
+        </div>
+        <div>
+          <h3 id="delete-account-heading" className="text-lg font-semibold">
+            Delete account
+          </h3>
+          <p className="text-sm font-medium">This can’t be undone.</p>
+        </div>
+      </div>
+      <p className="max-w-prose text-sm leading-relaxed">
+        You’ll lose your profile, posts and messages. To continue, you must have
+        signed in within the last five minutes.
+      </p>
       {proof ? (
-        <div className="space-y-4 text-sm">
+        <SettingsCard className="text-foreground space-y-4 rounded-xl! p-4 text-sm sm:p-4">
           <p>
             You’ll be signed out everywhere immediately. Your profile and posts
             disappear, and your comments become anonymous placeholders so
@@ -179,23 +190,27 @@ export function DeleteAccount({ username }: { username: string }) {
               {busy ? "Deleting…" : "Permanently delete account"}
             </Button>
           </div>
-        </div>
+        </SettingsCard>
       ) : (
         <Button
           type="button"
-          className="btn-3d-danger h-9 rounded-full px-4 text-sm"
-          variant="ghost"
+          className="h-10 rounded-full px-4"
+          variant="premium-neutral"
           onClick={confirm}
           disabled={busy}
         >
+          <Trash2 aria-hidden className="size-4" />
           {busy ? "Checking…" : "Review account deletion"}
         </Button>
       )}
       {error ? (
-        <p role="alert" className="text-destructive text-sm">
+        <p
+          role="alert"
+          className="rounded-xl bg-black/20 p-3 text-sm text-white"
+        >
           {error}
         </p>
       ) : null}
-    </SettingsCard>
+    </section>
   );
 }

@@ -38,6 +38,7 @@ const useExternalStates = create<{
 
 export function recordExternalResponse(uri: string, viewer: string) {
   const key = `${viewer}:${uri}`;
+  invalidateProtocolResources(`external-responses:${viewer}:${uri}`);
   const store = useExternalStates.getState();
   const previous = store.values[key] ?? EMPTY_STATE;
   store.update(key, { ...previous, responses: (previous.responses ?? 0) + 1 });

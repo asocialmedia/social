@@ -9,14 +9,16 @@ import { z } from "zod";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { useSessionContext } from "@/features/auth/state/session";
+import { chip3d } from "@/features/network/components/network-panels/panel-ui";
 import {
   networkRequest,
   NetworkRequestError,
 } from "@/features/network/lib/network-api";
+import { useSearchStore } from "@/features/search/state/search-store";
 import {
   SettingsInput,
-  SettingsIconButton,
   SettingsButton,
 } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
@@ -61,7 +63,8 @@ export function ExternalFollowingScreen() {
 function ExternalFollowingContent() {
   const { user } = useSessionContext();
   const router = useRouter();
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const chip = chip3d(isDark);
   const insets = useSafeAreaInsets();
   const [search, setSearch] = useState("");
   const revision = useExternalFollowRevision(
@@ -169,11 +172,15 @@ function ExternalFollowingContent() {
   }
   return (
     <View
-      style={{ backgroundColor: theme.cardBg, flex: 1, paddingTop: insets.top }}
+      style={{
+        backgroundColor: theme.containerBg,
+        flex: 1,
+        paddingTop: insets.top,
+      }}
     >
-      <View className="gap-3 p-4">
-        <View className="flex-row items-center gap-3">
-          <SettingsIconButton
+      <View className="gap-2 px-4 py-2">
+        <View className="flex-row items-center justify-between gap-2">
+          <IconButton3D
             accessibilityLabel="Back"
             icon={ArrowLeft}
             size={40}
@@ -185,9 +192,10 @@ function ExternalFollowingContent() {
             }
           />
           <View className="flex-1 flex-row items-center justify-center gap-2">
-            <BlueskyIcon size={22} />
+            <BlueskyIcon size={20} />
             <Text
               accessibilityRole="header"
+              numberOfLines={1}
               style={{
                 flexShrink: 1,
                 fontFamily: "SofiaProBold",
@@ -197,8 +205,42 @@ function ExternalFollowingContent() {
             >
               Bluesky follows
             </Text>
+            {user && status === "success" ? (
+              <View
+                accessibilityLabel={`${authors.length} followed accounts`}
+                style={{
+                  borderRadius: 9999,
+                  borderWidth: 0.5,
+                  minWidth: 20,
+                  height: 20,
+                  paddingHorizontal: 4,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: chip.background,
+                  borderColor: chip.border,
+                  boxShadow: chip.shadows,
+                }}
+              >
+                <Text
+                  style={{
+                    fontFamily: "SofiaProBold",
+                    fontSize: 10,
+                    fontVariant: ["tabular-nums"],
+                    color: theme.inputText,
+                  }}
+                >
+                  {authors.length}
+                </Text>
+              </View>
+            ) : null}
           </View>
-          <View style={{ width: 40 }} />
+          <IconButton3D
+            accessibilityLabel="Search asocialmedia"
+            size={40}
+            iconSize={20}
+            icon={Search}
+            onPress={() => useSearchStore.getState().open()}
+          />
         </View>
         {user && authors.length > 0 ? (
           <SettingsInput

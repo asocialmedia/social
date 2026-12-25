@@ -50,6 +50,7 @@ type CommentWithExtras = CommentData & {
     thumbnailKey?: string | null;
   }[];
   source?: "asm" | "bluesky";
+  userVote?: number;
   votes?: { userId: string; value: number }[];
 };
 
@@ -86,6 +87,7 @@ export default function CommentItem({
     commentWithExtras.source === "bluesky" ||
     comment.id.startsWith("at://") ||
     Boolean(comment.user?.id.startsWith("did:"));
+  const externalThread = Boolean(localActions || post.id.startsWith("at://"));
   const commentUser = comment.user;
   const username = commentUser?.username ?? "unknown";
   const displayName = commentUser?.displayName || username;
@@ -243,7 +245,7 @@ export default function CommentItem({
             />
           </svg>
         )}
-        <div className="flex gap-2.5">
+        <div className="group/eddie flex gap-2.5">
           {avatarNode}
 
           <div className="min-w-0 flex-1">
@@ -299,6 +301,36 @@ export default function CommentItem({
               >
                 {formatRelativeDate(comment.createdAt)}
               </span>
+              {!isDeleted && (
+                <div className="ml-auto flex shrink-0 items-center opacity-0 transition-opacity group-hover/eddie:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
+                  {!externalThread && !isBluesky && (
+                    <button
+                      aria-label="Reply to eddie"
+                      className="pill-3d-hover text-muted-foreground inline-flex size-7 items-center justify-center rounded-full"
+                      onClick={handleReplyOpen}
+                      type="button"
+                    >
+                      <CornerDownRight className="size-4" />
+                    </button>
+                  )}
+                  {user && commentUser && !isDeleted && (
+                    <CommentMoreButton
+                      own={isOwnComment}
+                      controller={
+                        localActions
+                          ? {
+                              delete: () => localActions.delete(comment.id),
+                              pending: localActions.pending,
+                            }
+                          : undefined
+                      }
+                      applyDeleted={applyDeleted}
+                      className="h-7 w-7 rounded-full"
+                      comment={comment}
+                    />
+                  )}
+                </div>
+              )}
             </div>
 
             {isDeleted ? (
@@ -317,50 +349,22 @@ export default function CommentItem({
               </>
             )}
 
-            {!isDeleted && (
-              <div className="mt-1 flex flex-wrap items-center gap-1">
-                {localActions ||
-                isBluesky ||
-                (typeof post?.id === "string" &&
-                  post.id.startsWith("at://")) ? null : (
-                  <>
-                    <AuraVoteButton
-                      authorName={displayName}
-                      commentId={comment.id}
-                      expandable={false}
-                      initialState={{
-                        aura: comment.aura ?? 0,
-                        userVote: commentWithExtras.votes?.[0]?.value ?? 0,
-                      }}
-                      postId={post.id}
-                    />
-                    <button
-                      aria-label="Reply to eddie"
-                      className="pill-3d-hover text-muted-foreground inline-flex h-8 items-center gap-1 rounded-full border-0 px-2 text-xs font-medium active:translate-y-px"
-                      onClick={handleReplyOpen}
-                      type="button"
-                    >
-                      <CornerDownRight className="size-3.5" />
-                      Reply
-                    </button>
-                  </>
-                )}
-                {user && commentUser && !isDeleted && (
-                  <CommentMoreButton
-                    own={isOwnComment}
-                    controller={
-                      localActions
-                        ? {
-                            delete: () => localActions.delete(comment.id),
-                            pending: localActions.pending,
-                          }
-                        : undefined
-                    }
-                    applyDeleted={applyDeleted}
-                    className="h-7 w-7 rounded-full opacity-0 transition-opacity group-hover/comment:opacity-100"
-                    comment={comment}
-                  />
-                )}
+            {!isDeleted && !isBluesky && (
+              <div className="mt-1 flex items-center">
+                <AuraVoteButton
+                  authorName={displayName}
+                  commentId={comment.id}
+                  expandable={false}
+                  initialState={{
+                    aura: comment.aura ?? 0,
+                    userVote:
+                      commentWithExtras.userVote ??
+                      comment.vote?.[0]?.value ??
+                      commentWithExtras.votes?.[0]?.value ??
+                      0,
+                  }}
+                  postId={post.id}
+                />
               </div>
             )}
           </div>

@@ -78,17 +78,21 @@ beforeAll(async () => {
     userId: OWNER_ID,
   });
   _privateParentId = parent.id;
-  await prisma.orm.public.PostMedia.create({
-    _type: "IMAGE",
-    height: 1280,
-    id: randomUUID(),
-    mimeType: "image/png",
-    postId: parent.id,
-    status: "READY",
-    url: "https://example.test/portrait.png",
-    userId: OWNER_ID,
-    width: 720,
-  });
+  await Promise.all(
+    Array.from({ length: 4 }, (_, index) =>
+      prisma.orm.public.PostMedia.create({
+        _type: "IMAGE",
+        height: 1280,
+        id: randomUUID(),
+        mimeType: "image/png",
+        postId: parent.id,
+        status: "READY",
+        url: `https://example.test/portrait-${index}.png`,
+        userId: OWNER_ID,
+        width: 720,
+      })
+    )
+  );
 
   // The reply carries NO community, so it is a global (world-readable) post
   // that nevertheless points at the private parent.
@@ -150,6 +154,11 @@ describe("embedded parent visibility", () => {
     }
     const mapped = mapPostData(reply);
     expect(mapped.parentPost?.explicitContent).toBe(true);
+    expect(mapped.parentPost?.attachments).toHaveLength(4);
+    const original = await getPostDataQuery(prisma.orm, OWNER_ID)
+      .where({ id: _privateParentId })
+      .first();
+    expect(original?.postMedias).toHaveLength(4);
     expect(mapped.parentPost?.attachments[0]).toMatchObject({
       height: 1280,
       mimeType: "image/png",

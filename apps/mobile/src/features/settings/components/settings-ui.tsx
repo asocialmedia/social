@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react-native";
 // The settings chrome, ported 1:1 from web's
 // `components/settings/settings-section-card.tsx` plus the tab strip, inputs,
 // buttons, switch and icon button the account/profile/security tabs share.
@@ -681,3 +682,58 @@ const styles = StyleSheet.create({
     width: 44,
   },
 });
+
+export function SettingsActionRow({
+  title,
+  description,
+  icon: Icon,
+  onPress,
+}: {
+  title: string;
+  description: string;
+  icon: IconComponent;
+  onPress: () => void;
+}) {
+  const { theme } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityHint={description}
+      style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
+      onPress={onPress}
+    >
+      <SettingsSubcard
+        style={{
+          alignItems: "center",
+          flexDirection: "row",
+          gap: 12,
+          padding: 14,
+        }}
+      >
+        <Icon color={theme.auxLink} size={22} />
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text
+            style={{
+              color: theme.inputText,
+              fontFamily: "SofiaProMed",
+              fontSize: 14,
+            }}
+          >
+            {title}
+          </Text>
+          <Text
+            style={{
+              color: theme.dividerText,
+              fontFamily: "SofiaProReg",
+              fontSize: 12,
+            }}
+          >
+            {description}
+          </Text>
+        </View>
+        <ChevronRight color={theme.dividerText} size={16} />
+      </SettingsSubcard>
+    </Pressable>
+  );
+}

@@ -18,6 +18,7 @@ const external = normalizePost(postViewSchema.parse(postFixture));
 
 test("responding keeps the canonical external parent and original author preview", () => {
   const target = externalReplyTarget(external);
+  expect(target.externalSource).toBe(external);
   expect(target.externalParentUri).toBe(external.id);
   expect(target.content).toBe(external.text);
   expect(target.username).toBe(external.author.handle);

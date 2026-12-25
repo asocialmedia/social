@@ -311,25 +311,23 @@ function buildPostDataQuery(orm: PrismaOrm, loggedInUserId: string) {
   const mediaAndVotes = normalizeQuery(
     interactions
       .include("postMedias", (media) =>
-        media
-          .select(
-            "id",
-            "_type",
-            "thumbnailKey",
-            "hasHls",
-            "width",
-            "height",
-            "mimeType",
-            "techMetadata",
-            "aiGenerated",
-            "altText",
-            "ocrText",
-            "generatedAltText",
-            "originalProvenanceId",
-            "blurDataUrl",
-            "transcript"
-          )
-          .limit(1)
+        media.select(
+          "id",
+          "_type",
+          "thumbnailKey",
+          "hasHls",
+          "width",
+          "height",
+          "mimeType",
+          "techMetadata",
+          "aiGenerated",
+          "altText",
+          "ocrText",
+          "generatedAltText",
+          "originalProvenanceId",
+          "blurDataUrl",
+          "transcript"
+        )
       )
       .include("posts", (responses) => responses.count())
       .include("postToTags", (postTags) =>
@@ -376,9 +374,17 @@ function buildPostDataQuery(orm: PrismaOrm, loggedInUserId: string) {
           "userId"
         )
         .include("postMedias", (media) =>
-          media
-            .select("id", "_type", "width", "height", "mimeType", "ocrText")
-            .limit(1)
+          media.select(
+            "id",
+            "_type",
+            "width",
+            "height",
+            "mimeType",
+            "ocrText",
+            "altText",
+            "thumbnailKey",
+            "hasHls"
+          )
         )
         .include("community", (community) =>
           community.select("slug", "accentColor", "id", "name", "mature")
@@ -433,6 +439,9 @@ export function getPostDataQuery(
 
 export interface PostParentData {
   attachments: {
+    altText?: string | null;
+    thumbnailKey?: string | null;
+    hasHls?: boolean;
     promotionalImage?: boolean;
     width?: number | null;
     height?: number | null;
@@ -602,6 +611,9 @@ export function mapPostData(post: PostQueryData): PostData {
               ...(promotionalImageText(media.ocrText)
                 ? { promotionalImage: true }
                 : {}),
+              altText: media.altText,
+              thumbnailKey: media.thumbnailKey,
+              hasHls: media.hasHls,
               height: media.height,
               id: media.id,
               mimeType: media.mimeType,

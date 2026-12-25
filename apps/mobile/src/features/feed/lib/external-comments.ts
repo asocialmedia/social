@@ -12,6 +12,8 @@ export function externalCommentsToFeed(
 ): FeedComment[] {
   return comments.map((comment) => ({
     ...(comment.accountDeleted ? { accountDeleted: true } : {}),
+    aura: comment.aura ?? 0,
+    userVote: comment.userVote ?? 0,
     content: comment.content,
     createdAt: comment.createdAt,
     deleted: comment.deleted,

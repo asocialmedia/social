@@ -1,18 +1,22 @@
 "use client";
 import { ArrowLeft, Search } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { isValidElement } from "react";
+import type { ReactElement } from "react";
 
 import { useSpotlight } from "@/components/search/spotlight-provider";
 import { useGoBack } from "@/hooks/use-go-back";
 
 export function FeedPageHeader({
   icon: Icon,
+  fallbackHref,
   title,
 }: {
-  icon: LucideIcon;
+  icon: LucideIcon | ReactElement;
+  fallbackHref?: string;
   title: string;
 }) {
-  const goBack = useGoBack();
+  const goBack = useGoBack(fallbackHref);
   const { openSpotlight } = useSpotlight();
   return (
     <header className="grid grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2 px-4 pb-2">
@@ -25,7 +29,11 @@ export function FeedPageHeader({
         <ArrowLeft className="size-5" aria-hidden />
       </button>
       <h1 className="flex items-center justify-center gap-2 text-xl font-semibold">
-        <Icon aria-hidden className="size-5 fill-current text-orange-500" />
+        {isValidElement(Icon) ? (
+          Icon
+        ) : (
+          <Icon aria-hidden className="size-5 fill-current text-orange-500" />
+        )}
         {title}
       </h1>
       <button

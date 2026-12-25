@@ -1,12 +1,12 @@
 "use client";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { Button } from "@asm/ui/shadui/button";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
 
 import { ResponseParentRow } from "@/components/responses/response-parent-card";
 import { externalPostView } from "@/lib/posts/presentation";
 
+import { BlueskyUnavailable } from "./bluesky-unavailable";
 import { useExternalPost } from "./use-external-post";
 
 export function ExternalResponseParent({ uri }: { uri: string }) {
@@ -26,20 +26,20 @@ export function ExternalResponseParent({ uri }: { uri: string }) {
       </div>
     );
   }
-  if (query.isError && !query.data) {
+  if (!query.data) {
     return (
-      <div className="text-muted-foreground flex items-center gap-2 pb-2 text-xs">
-        <span>Original Bluesky post temporarily unavailable.</span>
-        <Button
-          disabled={query.isFetching}
-          onClick={async () => {
-            await query.refetch();
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          Retry
-        </Button>
+      <div className="mb-3">
+        <BlueskyUnavailable
+          uri={uri}
+          retrying={query.isFetching}
+          onRetry={
+            query.isError
+              ? () => {
+                  void query.refetch();
+                }
+              : undefined
+          }
+        />
       </div>
     );
   }

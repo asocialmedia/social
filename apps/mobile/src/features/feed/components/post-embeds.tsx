@@ -2,7 +2,6 @@
 // News story card, and the community share card. Ports of web's
 // ResponseParentRow, HNStoryCard and CommunityShareCard (post-card.tsx).
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import {
@@ -14,11 +13,11 @@ import {
   User,
   X,
 } from "lucide-react-native";
-import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { GestureResponderEvent } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { panel3d } from "@/components/surface/recipes";
 import { CommunityAvatar } from "@/features/communities/components/community-avatar";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
@@ -34,11 +33,11 @@ import { resolveResponseCommunityAccent } from "../lib/feed-rail";
 import { formatRelativeDate } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
 import { parseStoredEmbeds } from "../lib/link-embeds";
-import { mediaImageUrl, mediaPosterUrl } from "../lib/media-url";
 import { BlueskyIcon } from "./bluesky-icon";
 import { CommunityAttribution } from "./community-attribution";
 import { ExternalResponseParent } from "./external-response-parent";
 import { PostLinkEmbeds } from "./post-link-embeds";
+import { MediaGallery } from "./post-media";
 
 // `.hn-story-solid` panel shadows, light + dark.
 const HN_CARD_SHADOWS =
@@ -74,13 +73,9 @@ export function ResponseParentRow({
   const { theme, isDark } = useAppTheme();
   const router = useRouter();
   const apiBase = getApiBaseUrl();
+  const panel = panel3d(isDark);
   const external = externalSource ?? post.external?.quote;
   const parent = external ? externalPostView(external) : post.parentPost;
-  const [natural, setNatural] = useState<{
-    width: number;
-    height: number;
-  } | null>(null);
-
   if (post.externalParent && !external && externalSource === undefined) {
     return (
       <ExternalResponseParent post={post} renderParent={renderExternalParent} />
@@ -152,9 +147,6 @@ export function ResponseParentRow({
   const name = parent.user?.displayName || parent.user?.username || "unknown";
   const username = parent.user?.username;
   const firstMedia = parent.attachments?.[0];
-  const width = natural?.width ?? firstMedia?.width ?? 0;
-  const height = natural?.height ?? firstMedia?.height ?? 0;
-  const ratio = width > 0 && height > 0 ? width / height : 1;
   const parentPostId = parent.id || post.parentPostId;
   const embeds = parseStoredEmbeds(parent.embeds);
 
@@ -310,45 +302,34 @@ export function ResponseParentRow({
               />
             </View>
           ) : null}
-          {firstMedia && firstMedia.type !== "AUDIO" ? (
+          {firstMedia ? (
             <View
+              pointerEvents="none"
               style={[
                 styles.parentThumb,
-                { aspectRatio: ratio },
-                ratio <= 1
-                  ? { alignSelf: "flex-start", height: 320, maxWidth: "100%" }
-                  : { maxHeight: 320, width: "100%" },
+                {
+                  borderWidth: 1,
+                  borderColor: panel.border,
+                  backgroundColor: panel.background,
+                  boxShadow: panel.shadows,
+                  padding: 3,
+                },
               ]}
             >
               {parent.explicitContent ? (
-                <ConcealedMediaCover
-                  accessibilityLabel="Blurred explicit media preview"
-                  apiBase={apiBase}
-                  media={firstMedia}
-                />
+                <View style={{ height: 180 }}>
+                  <ConcealedMediaCover
+                    accessibilityLabel="Blurred explicit media preview"
+                    apiBase={apiBase}
+                    media={firstMedia}
+                  />
+                </View>
               ) : (
-                <Image
-                  contentFit="contain"
-                  accessibilityLabel="Parent post media"
-                  source={{
-                    uri:
-                      firstMedia.type === "VIDEO"
-                        ? mediaPosterUrl(
-                            apiBase,
-                            firstMedia.id,
-                            firstMedia.thumbnailKey
-                          )
-                        : mediaImageUrl(apiBase, firstMedia),
-                  }}
-                  onLoad={(event) => {
-                    if (event.source.width > 0 && event.source.height > 0) {
-                      setNatural({
-                        height: event.source.height,
-                        width: event.source.width,
-                      });
-                    }
-                  }}
-                  style={StyleSheet.absoluteFill}
+                <MediaGallery
+                  active={false}
+                  apiBase={apiBase}
+                  attachments={parent.attachments ?? []}
+                  postId={parentPostId ?? post.id}
                 />
               )}
             </View>
