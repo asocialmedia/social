@@ -93,3 +93,15 @@ jobs:
       - run: bash scripts/testing/private-network.sh --render-only
       - run: cargo build --locked -p asm-recsys
       - run: bash scripts/testing/ranking-rollout.sh
+  browser-crypto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+      - name: Verify legacy messages and authenticated file handling
+        run: bun test --isolate --env-file=.env.test packages/messages/src/crypto.test.ts apps/mobile/src/features/messages/lib/legacy-chat.test.ts apps/web/src/lib/messages/secure/attachment.test.ts apps/web/src/lib/messages/identity-backup.test.ts
+      - name: Exercise isolated browser devices with real CoreCrypto WebAssembly
+        run: CHROME_PATH="$(command -v google-chrome)" timeout 120 node apps/web/scripts/verify-core-crypto.mjs

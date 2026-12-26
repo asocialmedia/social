@@ -79,26 +79,85 @@ try {
     const duplicate = await enrollBrowser("owner", fatal)
       .then(() => true)
       .catch(() => false);
-    return { id, fingerprint: device.fingerprint, duplicate };
+    const { directSession, issuePrekey } = await import("/direct.js");
+    const peer = await enrollBrowser("peer", fatal);
+    const fromOwner = directSession(
+      device,
+      "continuity",
+      peer.device.fingerprint
+    );
+    const fromPeer = directSession(
+      peer.device,
+      "continuity",
+      device.fingerprint
+    );
+    const prekey = await issuePrekey(peer.device);
+    const first = await fromOwner.send(Uint8Array.of(11), prekey.pkb);
+    await fromPeer.receive(first);
+    const pending = await fromPeer.send(Uint8Array.of(12));
+    return {
+      id,
+      fingerprint: device.fingerprint,
+      duplicate,
+      peerId: peer.id,
+      pending: [...pending],
+      first: [...first],
+    };
   });
   assert.equal(identity.duplicate, false);
   await page.reload();
-  const resumed = await page.evaluate(async (id) => {
-    const { resumeBrowser } = await import("/enrollment.js");
-    // oxlint-disable-next-line unicorn/consistent-function-scoping -- This code runs in the browser page.
-    const fatal = () => {
-      throw new Error("Worker failed");
-    };
-    const different = await resumeBrowser("other", id, fatal)
-      .then(() => true)
-      .catch(() => false);
-    const stale = await resumeBrowser("owner", "invalid", fatal)
-      .then(() => true)
-      .catch(() => false);
-    const { device } = await resumeBrowser("owner", id, fatal);
-    return { different, stale, fingerprint: device.fingerprint };
-  }, identity.id);
+  const resumed = await page.evaluate(
+    async ({ id, peerId, pending, first }) => {
+      const { resumeBrowser } = await import("/enrollment.js");
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- This code runs in the browser page.
+      const fatal = () => {
+        throw new Error("Worker failed");
+      };
+      const different = await resumeBrowser("other", id, fatal)
+        .then(() => true)
+        .catch(() => false);
+      const stale = await resumeBrowser("owner", "invalid", fatal)
+        .then(() => true)
+        .catch(() => false);
+      const { device } = await resumeBrowser("owner", id, fatal);
+      const peer = await resumeBrowser("peer", peerId, fatal);
+      const { directSession } = await import("/direct.js");
+      const fromOwner = directSession(
+        device,
+        "continuity",
+        peer.device.fingerprint
+      );
+      const fromPeer = directSession(
+        peer.device,
+        "continuity",
+        device.fingerprint
+      );
+      const replay = await fromPeer
+        .receive(Uint8Array.from(first))
+        .then(() => false)
+        .catch(() => true);
+      const damaged = Uint8Array.from(pending);
+      damaged[damaged.length - 1] += 1;
+      const tamper = await fromOwner
+        .receive(damaged)
+        .then(() => false)
+        .catch(() => true);
+      const plaintext = await fromOwner.receive(Uint8Array.from(pending));
+      return {
+        different,
+        stale,
+        fingerprint: device.fingerprint,
+        replay,
+        tamper,
+        value: plaintext[0],
+      };
+    },
+    identity
+  );
   assert.deepEqual(resumed, {
+    replay: true,
+    tamper: true,
+    value: 12,
     different: false,
     stale: false,
     fingerprint: identity.fingerprint,
