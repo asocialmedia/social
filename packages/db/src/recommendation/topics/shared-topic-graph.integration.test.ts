@@ -213,3 +213,30 @@ test("inventory learning skips invalidated, malformed and restricted records", a
   ).toEqual(["eligible"]);
   expect(await redis.zcard(`${scope}:learning`)).toBe(0);
 });
+
+test("frequent terms lose retrieval priority when their evidence spans unrelated subjects", async () => {
+  await Promise.all(
+    Array.from({ length: 6 }, (_, i) =>
+      recordSharedTopicRelations(
+        ["pottery", "stoneware", "commonword"],
+        `clay-${i}`,
+        namespace
+      )
+    )
+  );
+  await Promise.all(
+    Array.from({ length: 60 }, (_, i) =>
+      recordSharedTopicRelations(
+        ["commonword", `unrelated-${i}`],
+        `other-${i}`,
+        namespace
+      )
+    )
+  );
+  const graph = await loadSharedTopicGraph(["pottery"], namespace);
+  expect(directTopicNeighbors(graph, ["pottery"])).toEqual(["stoneware"]);
+  expect(
+    graph.getNeighbors("pottery").find((edge) => edge.id === "commonword")
+      ?.weight
+  ).toBeLessThan(3);
+});

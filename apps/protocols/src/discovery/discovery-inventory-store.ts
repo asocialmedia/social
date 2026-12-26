@@ -9,7 +9,17 @@ export const discoveryInventoryRetentionMs = 10 * 60_000;
 const retentionMs = discoveryInventoryRetentionMs;
 const inventoryScript = `
 local now = tonumber(ARGV[2])
+local generation = redis.call('GET',KEYS[8]) or ''
+local changes = {}
+local nextGeneration = ARGV[3]
+local function publish()
+  if #changes > 128 then return end
+  redis.call('LPUSH',KEYS[9],cjson.encode({generation,nextGeneration,changes}))
+  redis.call('LTRIM',KEYS[9],0,127)
+  redis.call('PEXPIRE',KEYS[9],900000)
+end
 local function remove(id)
+  if #changes <= 128 then changes[#changes+1] = id end
   local size = tonumber(redis.call('HGET', KEYS[3], id) or '0')
   redis.call('HDEL', KEYS[1], id)
   redis.call('ZREM', KEYS[2], id)
@@ -38,10 +48,12 @@ if ARGV[1] == 'health' then
   return result
 end
 if ARGV[1] == 'invalidate' or ARGV[1] == 'put' then
-  redis.call('SET', KEYS[8], ARGV[3], 'PX', 900000)
+  redis.call('SET',KEYS[8],nextGeneration,'PX',900000)
   table.remove(ARGV, 3)
 end
 if ARGV[1] == 'invalidate' then
+  changes[1] = ARGV[3]
+  now = math.max(now,tonumber(redis.call('HGET',KEYS[5],ARGV[3]) or '0'))
   redis.call('HSET', KEYS[5], ARGV[3], now)
   redis.call('ZADD', KEYS[6], now, ARGV[3])
   for _, id in ipairs(redis.call('ZRANGEBYSCORE', KEYS[6], '-inf', now - 900000)) do
@@ -51,6 +63,7 @@ if ARGV[1] == 'invalidate' then
     redis.call('ZREM', KEYS[6], id); redis.call('HDEL', KEYS[5], id)
   end
   redis.call('PEXPIRE', KEYS[5], 900000); redis.call('PEXPIRE', KEYS[6], 900000)
+  publish()
   return 1
 end
 if ARGV[1] == 'put' then
@@ -77,20 +90,46 @@ if ARGV[1] == 'put' then
     remove(oldest)
   end
   for index = 1, 4 do redis.call('PEXPIRE', KEYS[index], ${retentionMs * 2}) end
+  publish()
   return 1
 end
-local ids = {}
-if #ARGV > 2 then
+local ids, removed, incremental = {}, {}, false
+if ARGV[1] == 'ids' then
   for index = 3, #ARGV do ids[#ids + 1] = ARGV[index] end
-else
+elseif ARGV[3] ~= '' and generation ~= '' then
+  local current = generation
+  if current ~= ARGV[3] then
+    local count = 0
+    for offset=0,127 do
+      local encoded = redis.call('LINDEX',KEYS[9],offset)
+      if not encoded then break end
+      local entry = cjson.decode(encoded)
+      if entry[2] ~= current then break end
+      count = count + #entry[3]
+      if count > 512 then break end
+      current = entry[1]
+      for i=1,#entry[3] do removed[entry[3][i]] = true end
+      if current == ARGV[3] then break end
+    end
+  end
+  incremental = current == ARGV[3]
+end
+if incremental then
+  for id in pairs(removed) do ids[#ids+1] = id end
+elseif ARGV[1] ~= 'ids' then
   ids = redis.call('ZREVRANGEBYSCORE', KEYS[2], '+inf', now - ${retentionMs}, 'LIMIT', 0, 2000)
 end
-local result = {redis.call('GET', KEYS[8]) or ''}
+local result = {generation,incremental and 1 or 0}
 for _, id in ipairs(ids) do
   local at = tonumber(redis.call('ZSCORE', KEYS[2], id) or '0')
+  local value = false
   if at > now - ${retentionMs} and at > invalidated(id) then
-    local value = redis.call('HGET', KEYS[1], id)
-    if value then result[#result + 1] = value end
+    value = redis.call('HGET', KEYS[1], id)
+  end
+  if value or incremental then
+    result[#result+1] = id
+    result[#result+1] = at
+    result[#result+1] = value or ''
   end
 end
 return result
@@ -100,6 +139,11 @@ export interface InventoryStore {
   read: (ids?: string[]) => Promise<ExternalPost[]>;
   put: (posts: ExternalPost[], startedAt: number) => Promise<void>;
   invalidate: (target: string) => Promise<void>;
+}
+
+interface InventorySnapshot {
+  generation: string;
+  rows: { post: ExternalPost; at: number }[];
 }
 
 export class RedisInventoryStore implements InventoryStore {
@@ -121,39 +165,39 @@ export class RedisInventoryStore implements InventoryStore {
       "invalidated-time",
       "learning",
     ].map((suffix) => `${scope}:${suffix}`);
-    this.keys.push(this.generationKey);
+    this.keys.push(this.generationKey, `${scope}:changes`);
   }
-  private pendingSnapshot?: Promise<{
-    generation: string;
-    posts: ExternalPost[];
-  }>;
+  private snapshot?: InventorySnapshot;
+  private pendingSnapshot?: Promise<InventorySnapshot>;
 
-  // Only public snapshots share a read. Viewer filters, ordering and cursors stay independent.
+  // Each read checks Redis. Only a contiguous chain of generations permits reuse.
   async read(ids?: string[]) {
     if (ids) {
       if (!ids.length) {
         return [];
       }
       const snapshot = await this.load(ids);
-      return snapshot.posts;
+      return snapshot.rows.map((row) => row.post);
     }
     if (this.pendingSnapshot) {
-      // A different replica may have changed the inventory since this read was dispatched.
       const [snapshot, generation] = await Promise.all([
         this.pendingSnapshot,
         this.redis.get(this.generationKey),
       ]);
-      if (snapshot.generation === (generation ?? "")) {
-        return [...snapshot.posts];
+      if (snapshot.generation && snapshot.generation === generation) {
+        return RedisInventoryStore.live(snapshot);
       }
       const fresh = await this.load();
-      return fresh.posts;
+      return RedisInventoryStore.live(fresh);
     }
-    this.pendingSnapshot = this.load();
-    const pending = this.pendingSnapshot;
+    const pending = this.load();
+    this.pendingSnapshot = pending;
     try {
       const snapshot = await pending;
-      return [...snapshot.posts];
+      if (this.pendingSnapshot === pending) {
+        this.snapshot = snapshot;
+      }
+      return RedisInventoryStore.live(snapshot);
     } finally {
       if (this.pendingSnapshot === pending) {
         this.pendingSnapshot = undefined;
@@ -161,33 +205,70 @@ export class RedisInventoryStore implements InventoryStore {
     }
   }
 
-  private async load(ids?: string[]) {
-    const raw = await this.redis.eval(
+  private static live(snapshot: InventorySnapshot) {
+    const cutoff = Date.now() - retentionMs;
+    return snapshot.rows
+      .filter((row) => row.at > cutoff)
+      .map((row) => row.post);
+  }
+
+  private async load(ids?: string[]): Promise<InventorySnapshot> {
+    const previous = ids ? undefined : this.snapshot;
+    const raw: unknown = await this.redis.eval(
       inventoryScript,
       this.keys.length,
       ...this.keys,
-      "read",
+      ids ? "ids" : "read",
       Date.now(),
-      ...(ids ?? [])
+      ...(ids ?? [previous?.generation ?? ""])
     );
-    if (!Array.isArray(raw) || typeof raw[0] !== "string") {
+    if (
+      !Array.isArray(raw) ||
+      typeof raw[0] !== "string" ||
+      raw.length % 3 !== 2
+    ) {
       throw new TypeError("Inventory generation unavailable");
     }
-    const [generation, ...values] = raw;
-    return {
-      generation,
-      posts: values.flatMap((value: unknown) => {
-        if (typeof value !== "string") {
-          return [];
+    const [generation, incremental] = raw;
+    if (previous && incremental && generation === previous.generation) {
+      return previous;
+    }
+    const changed = new Set<string>();
+    const rows: InventorySnapshot["rows"] = [];
+    for (let i = 2; i < raw.length; i += 3) {
+      const id: unknown = raw[i];
+      const at = Number(raw[i + 1]);
+      const value: unknown = raw[i + 2];
+      if (typeof id !== "string") {
+        throw new TypeError("Invalid inventory key");
+      }
+      changed.add(id);
+      if (typeof value !== "string" || !value || !Number.isFinite(at)) {
+        continue;
+      }
+      try {
+        const parsed = externalPostSchema.safeParse(JSON.parse(value));
+        if (parsed.success && parsed.data.id === id) {
+          rows.push({ post: parsed.data, at });
         }
-        try {
-          const parsed = externalPostSchema.safeParse(JSON.parse(value));
-          return parsed.success ? [parsed.data] : [];
-        } catch {
-          return [];
+      } catch {
+        // Ignore malformed replacements, including any previously cached copy.
+      }
+    }
+    if (incremental && previous) {
+      const cutoff = Date.now() - retentionMs;
+      for (const row of previous.rows) {
+        if (
+          row.at > cutoff &&
+          !changed.has(row.post.id) &&
+          !changed.has(row.post.author.id)
+        ) {
+          rows.push(row);
         }
-      }),
-    };
+      }
+      rows.sort((a, b) => b.at - a.at || (a.post.id < b.post.id ? 1 : -1));
+    }
+    return { generation, rows };
   }
   async health() {
     const raw: unknown = await this.redis.eval(

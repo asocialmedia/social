@@ -12,6 +12,7 @@ import {
   closePrisma,
   consumeRateLimit,
   redis,
+  preparationKey,
   saveNetworkPreferences,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
@@ -79,6 +80,8 @@ mock.module("@/components/home/sidebars/right/trending-actions", () => ({
   fetchBlueskyTrendingTopics: sharedBluesky,
   getTrendingFeed: globalRead,
 }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, after: () => {} }));
 const { GET } = await import("./route");
 
 function request(query = "") {
@@ -421,6 +424,70 @@ test.each(["graph", "persona", "deep"])(
       expect(discovery).toHaveBeenCalledTimes(source === "deep" ? 2 : 1);
     } finally {
       readContext.mockRestore();
+    }
+  }
+);
+
+test.each(["primary", "related"])(
+  "prepared Trending preserves incomplete %s evidence without another request",
+  async (source) => {
+    const { discoveryActivity, prepareDiscovery } =
+      await import("@/lib/protocols/prepared-discovery");
+    const current = await networkFeedContext(viewer, "default");
+    if (!("persona" in current)) {
+      throw new Error("Expected a signed-in profile");
+    }
+    const selected = { ...current, directNeighbors: ["animation"] };
+    const activity = discoveryActivity(
+      viewer,
+      selected,
+      networkRegionalLocale(selected, "en"),
+      "all"
+    );
+    const key = `${preparationKey(activity)}:bluesky`;
+    heads.add(key);
+    heads.add(`${key}:lease`);
+    const prefix = "asm:protocols:{inventory:v2}";
+    const item = post("prepared");
+    const readContext = spyOn(network, "networkFeedContext").mockResolvedValue(
+      selected
+    );
+    const environment = {
+      ASM_SCHEDULER_URL: process.env.ASM_SCHEDULER_URL,
+      ASM_SCHEDULER_TOKEN: process.env.ASM_SCHEDULER_TOKEN,
+      ASM_FEED_REFRESH: process.env.ASM_FEED_REFRESH,
+    };
+    try {
+      process.env.ASM_SCHEDULER_URL = "http://127.0.0.1:19116";
+      process.env.ASM_SCHEDULER_TOKEN = crypto.randomUUID();
+      process.env.ASM_FEED_REFRESH = "1";
+      await redis.hset(`${prefix}:posts`, item.id, JSON.stringify(item));
+      await redis.zadd(`${prefix}:time`, Date.now(), item.id);
+      discovery.mockResolvedValueOnce({
+        items: [item],
+        partial: source === "primary",
+        cursor: null,
+      });
+      offline = source === "related";
+      expect(await prepareDiscovery(activity)).toBe(true);
+      expect(discovery.mock.calls.length).toBeGreaterThan(1);
+      discovery.mockClear();
+      const response = await GET(request("?part=bluesky"));
+      const data = await response.json();
+      expect(data.items[0].topic).toBe("anime");
+      expect(data.unavailable).toContain("bluesky");
+      expect(discovery).not.toHaveBeenCalled();
+    } finally {
+      readContext.mockRestore();
+      for (const [name, value] of Object.entries(environment)) {
+        if (value === undefined) {
+          Reflect.deleteProperty(process.env, name);
+        } else {
+          process.env[name] = value;
+        }
+      }
+      await redis.zrem(`${prefix}:time`, item.id);
+      await redis.hdel(`${prefix}:posts`, item.id);
     }
   }
 );

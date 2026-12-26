@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { cacheRedis } from "@asm/db";
+import { cacheRedis, redis } from "@asm/db";
 import { abortable, discoveryPageSchema } from "@asm/protocols/discovery";
 import type { DiscoveryContent, DiscoveryMode } from "@asm/protocols/discovery";
 
@@ -18,7 +18,7 @@ export function discoveryCacheKey(
     .digest("hex")}`;
 }
 
-export async function cachedDiscoveryHead(key: string) {
+export async function cachedDiscoveryHead(key: string, explicit = false) {
   try {
     const saved = await abortable(
       cacheRedis.get(key),
@@ -36,18 +36,46 @@ export async function cachedDiscoveryHead(key: string) {
     ) {
       return null;
     }
+    const targets = [
+      ...new Set(page.data.items.flatMap((post) => [post.id, post.author.id])),
+    ];
+    if (targets.length) {
+      const fences = await abortable(
+        Promise.all([
+          redis.hmget("asm:protocols:{inventory:v2}:invalidated", ...targets),
+          explicit
+            ? redis.hmget(
+                "asm:protocols:{inventory:explicit:v2}:invalidated",
+                ...targets
+              )
+            : [],
+        ]),
+        AbortSignal.timeout(100)
+      );
+      if (
+        fences
+          .flat()
+          .some((value) => value !== null && Number(value) >= entry.at)
+      ) {
+        return null;
+      }
+    }
     return { at: entry.at, page: page.data };
   } catch {
     return null;
   }
 }
 
-export async function saveDiscoveryHead(key: string, page: unknown) {
+export async function saveDiscoveryHead(
+  key: string,
+  page: unknown,
+  at = Date.now()
+) {
   const parsed = discoveryPageSchema.parse(page);
   if (parsed.items.length) {
     await cacheRedis.set(
       key,
-      JSON.stringify({ at: Date.now(), page: parsed }),
+      JSON.stringify({ at, page: parsed }),
       "EX",
       RETENTION_SECONDS
     );

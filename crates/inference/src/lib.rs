@@ -59,42 +59,63 @@ fn decode_jpeg(data: &[u8]) -> Result<DynamicImage> {
     image.apply_orientation(orientation);
     Ok(image)
 }
-pub fn preprocess(data: &[u8], pixels: &mut [f32]) -> Result<()> {
-    let cursor = Cursor::new(data);
-    let image = match image::guess_format(data)? {
-        ImageFormat::Jpeg => decode_jpeg(data)?,
-        ImageFormat::Png => {
-            let decoder = image::codecs::png::PngDecoder::new(cursor)?;
-            ensure!(!decoder.is_apng()?, "animation");
-            decode(decoder)?
-        }
-        ImageFormat::WebP => {
-            let decoder = image::codecs::webp::WebPDecoder::new(cursor)?;
-            ensure!(!decoder.has_animation(), "animation");
-            decode(decoder)?
-        }
-        _ => anyhow::bail!("unsupported"),
-    };
-    use fast_image_resize::{
-        FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
-        images::{Image, ImageRef},
-    };
-    let source = image.into_rgb8();
-    let input = ImageRef::new(
-        source.width(),
-        source.height(),
-        source.as_raw(),
-        PixelType::U8x3,
-    )?;
-    let mut rgb = Image::new(224, 224, PixelType::U8x3);
-    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
-    Resizer::new().resize(&input, &mut rgb, &options)?;
-    for (i, pixel) in rgb.buffer().as_chunks::<3>().0.iter().enumerate() {
-        for channel in 0..3 {
-            pixels[channel * AREA + i] = pixel[channel] as f32;
+pub struct Preprocessor {
+    resizer: fast_image_resize::Resizer,
+    rgb: fast_image_resize::images::Image<'static>,
+}
+impl Default for Preprocessor {
+    fn default() -> Self {
+        Self {
+            resizer: fast_image_resize::Resizer::new(),
+            rgb: fast_image_resize::images::Image::new(
+                224,
+                224,
+                fast_image_resize::PixelType::U8x3,
+            ),
         }
     }
-    Ok(())
+}
+impl Preprocessor {
+    pub fn process(&mut self, data: &[u8], pixels: &mut [f32]) -> Result<()> {
+        ensure!(pixels.len() == 3 * AREA, "invalid tensor length");
+        let cursor = Cursor::new(data);
+        let image = match image::guess_format(data)? {
+            ImageFormat::Jpeg => decode_jpeg(data)?,
+            ImageFormat::Png => {
+                let decoder = image::codecs::png::PngDecoder::new(cursor)?;
+                ensure!(!decoder.is_apng()?, "animation");
+                decode(decoder)?
+            }
+            ImageFormat::WebP => {
+                let decoder = image::codecs::webp::WebPDecoder::new(cursor)?;
+                ensure!(!decoder.has_animation(), "animation");
+                decode(decoder)?
+            }
+            _ => anyhow::bail!("unsupported"),
+        };
+        use fast_image_resize::{
+            FilterType, PixelType, ResizeAlg, ResizeOptions, images::ImageRef,
+        };
+        let source = image.into_rgb8();
+        let input = ImageRef::new(
+            source.width(),
+            source.height(),
+            source.as_raw(),
+            PixelType::U8x3,
+        )?;
+
+        let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
+        self.resizer.resize(&input, &mut self.rgb, &options)?;
+        for (i, pixel) in self.rgb.buffer().as_chunks::<3>().0.iter().enumerate() {
+            for channel in 0..3 {
+                pixels[channel * AREA + i] = pixel[channel] as f32;
+            }
+        }
+        Ok(())
+    }
+}
+pub fn preprocess(data: &[u8], pixels: &mut [f32]) -> Result<()> {
+    Preprocessor::default().process(data, pixels)
 }
 #[cfg(test)]
 mod tests {
@@ -138,6 +159,22 @@ mod tests {
                     .map(|img| (img.width(), img.height())),
                 expected
             );
+        }
+    }
+    #[test]
+    fn reused_preprocessor_clears_pixels_between_different_inputs() {
+        let mut prep = Preprocessor::default();
+        let mut pixels = vec![0.; 3 * AREA];
+        for (w, h, value) in [(512, 300, 255), (120, 90, 0), (320, 400, 111)] {
+            let mut image = Cursor::new(Vec::new());
+            image::RgbImage::from_pixel(w, h, image::Rgb([value; 3]))
+                .write_to(&mut image, ImageFormat::Png)
+                .unwrap();
+            prep.process(image.get_ref(), &mut pixels).unwrap();
+            let mut fresh = vec![0.; 3 * AREA];
+            preprocess(image.get_ref(), &mut fresh).unwrap();
+            assert_eq!(pixels, fresh);
+            assert!(prep.process(b"bad", &mut pixels).is_err());
         }
     }
     #[test]

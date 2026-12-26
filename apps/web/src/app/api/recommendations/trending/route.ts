@@ -1,5 +1,10 @@
-import { consumeRateLimit, getClientIpFromRequest } from "@asm/db";
+import {
+  registerFeedActivity,
+  consumeRateLimit,
+  getClientIpFromRequest,
+} from "@asm/db";
 import { abortable } from "@asm/protocols/discovery";
+import { after } from "next/server";
 
 import {
   fetchBlueskyTrendingTopics,
@@ -16,6 +21,10 @@ import {
   cachedDiscoveryHead,
   discoveryCacheKey,
 } from "@/lib/protocols/discovery-cache";
+import {
+  discoveryActivity,
+  preparedDiscovery,
+} from "@/lib/protocols/prepared-discovery";
 import {
   discoveryTopics,
   relatedFeedTopics,
@@ -76,11 +85,45 @@ export async function GET(request: Request) {
   const locale = networkRegionalLocale(context, "en");
   // Sidebar labels are public discovery surfaces even for opted-in adults.
   const explicit = false;
+  const activity =
+    focused &&
+    !nativeOnly &&
+    session?.user.id &&
+    !context.preferences.showExplicitContent &&
+    process.env.ASM_FEED_REFRESH === "1" &&
+    process.env.ASM_SCHEDULER_URL &&
+    process.env.ASM_SCHEDULER_TOKEN
+      ? discoveryActivity(session.user.id, context, locale, "all")
+      : undefined;
+  if (activity) {
+    after(async () => {
+      await registerFeedActivity(activity, interests).catch(() => false);
+    });
+  }
   const [[globalResult], [personalized]] = await Promise.all([
     global,
     Promise.allSettled([
       focused && !nativeOnly
         ? (async () => {
+            const prepared = activity
+              ? await preparedDiscovery(activity, context, true)
+              : null;
+            const evidence = prepared
+              ? interestTrendingTopics(
+                  [...prepared.page.items, ...prepared.related],
+                  {
+                    ...context,
+                    neighbors,
+                    selected: { ...context.selected, interests },
+                  }
+                )
+              : [];
+            if (prepared && evidence.length && !refresh) {
+              return {
+                items: evidence,
+                partial: prepared.page.partial || prepared.relatedPartial,
+              };
+            }
             const signal = AbortSignal.any([
               request.signal,
               AbortSignal.timeout(750),
@@ -119,12 +162,19 @@ export async function GET(request: Request) {
             const pages = results.flatMap((result) =>
               result.status === "fulfilled" ? [result.value] : []
             );
+            if (!pages.length && evidence.length) {
+              return { items: evidence, partial: true };
+            }
             if (!pages.length) {
               throw new Error("Trending discovery unavailable");
             }
             return {
               items: interestTrendingTopics(
-                pages.flatMap((page) => page.items),
+                [
+                  ...pages.flatMap((page) => page.items),
+                  ...(prepared?.page.items ?? []),
+                  ...(prepared?.related ?? []),
+                ],
                 {
                   ...context,
                   neighbors,

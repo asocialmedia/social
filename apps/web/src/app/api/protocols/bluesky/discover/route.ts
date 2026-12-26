@@ -1,5 +1,7 @@
 import {
   hiddenExternalTargets,
+  scheduledPermutation,
+  registerFeedActivity,
   promotionPolicy,
   externalPostStates,
   topicFeatures,
@@ -15,7 +17,6 @@ import { externalPostTopics } from "@asm/protocols/contracts";
 import {
   abortable,
   isFeedPromotion,
-  matchesAvoidedTopic,
   discoveryContentSchema,
   discoveryModeSchema,
   discoveryLocaleSchema,
@@ -26,6 +27,7 @@ import {
   isFreshDiscoveryTimestamp,
 } from "@asm/protocols/discovery";
 import type { FeedSourceStatus } from "@asm/protocols/discovery";
+import { metrics } from "@opentelemetry/api";
 import { after } from "next/server";
 import { z } from "zod";
 
@@ -49,10 +51,14 @@ import {
   protocolRoute,
 } from "@/lib/protocols/gateway";
 import {
+  discoveryActivity,
+  focusedDiscoveryTopics,
+  preparedDiscovery,
+} from "@/lib/protocols/prepared-discovery";
+import {
   boundDiscoveryPage,
-  discoveryTopics,
   relatedFeedTopics,
-  rankExternalForViewer,
+  scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
 import { discoveryMetadata } from "@/lib/recommendations/discovery-metadata";
@@ -73,6 +79,10 @@ import {
   recordServedIds,
 } from "@/lib/recommendations/served-set";
 import { socialExternalRecommendations } from "@/lib/recommendations/social-external";
+
+const funnel = metrics
+  .getMeter("asm-web")
+  .createCounter("asm.feed.discovery.candidates");
 
 export function GET(request: Request) {
   return protocolRoute(request, "discovery", async (id) => {
@@ -139,14 +149,7 @@ export function GET(request: Request) {
     const includeExplicit = Boolean(
       session?.user.id && network.preferences.showExplicitContent
     );
-    const focusedTopics = discoveryTopics(
-      profile,
-      network.selected.interests,
-      network.topicScope
-    ).filter(
-      (topic) =>
-        !matchesAvoidedTopic(topic, [topic], network.preferences.avoidedTopics)
-    );
+    const focusedTopics = focusedDiscoveryTopics(network);
     // Retrieve inside the same eligibility gate; unrelated sibling pools were discarded after expensive reads.
     let topics = focusedTopics;
     if (level.data === 1) {
@@ -204,9 +207,35 @@ export function GET(request: Request) {
     const authority = await readFeedAuthority();
     let sourceStatus = mixed ? authority.bluesky : undefined;
     const refresh = query.get("refresh") === "1";
-    const cached = cursor
-      ? null
-      : await timing.measure("cache", () => cachedDiscoveryHead(cacheKey));
+    const active =
+      session?.user.id &&
+      mode.data === "personalized" &&
+      !exploring &&
+      level.data === 0 &&
+      !cursor &&
+      !refresh &&
+      process.env.ASM_FEED_REFRESH === "1" &&
+      process.env.ASM_SCHEDULER_URL &&
+      process.env.ASM_SCHEDULER_TOKEN
+        ? discoveryActivity(session.user.id, network, locale.data, content.data)
+        : undefined;
+    if (active) {
+      after(async () => {
+        await registerFeedActivity(active, network.selected.interests).catch(
+          () => false
+        );
+      });
+    }
+    const prepared = active
+      ? await timing.measure("cache", () => preparedDiscovery(active, network))
+      : null;
+    const cached =
+      prepared ??
+      (cursor
+        ? null
+        : await timing.measure("cache", () =>
+            cachedDiscoveryHead(cacheKey, includeExplicit)
+          ));
     const deferredPage = () => ({
       cursor: null,
       items: [],
@@ -214,6 +243,7 @@ export function GET(request: Request) {
       sourceStatus,
     });
     const read = async (signal: AbortSignal, inventoryOnly = false) => {
+      const startedAt = Date.now();
       const page = await timing.measure("retrieval", () =>
         readBlueskyDiscovery(
           mode.data,
@@ -229,7 +259,7 @@ export function GET(request: Request) {
       );
       if (!cursor) {
         await abortable(
-          saveDiscoveryHead(cacheKey, page),
+          saveDiscoveryHead(cacheKey, page, startedAt),
           AbortSignal.timeout(150)
         ).catch(() => {
           // A failed shared cache write does not discard a successful live read.
@@ -259,6 +289,9 @@ export function GET(request: Request) {
       });
     };
     const readForViewer = async () => {
+      if (prepared && !sourceStatus) {
+        return prepared.page;
+      }
       if (sourceStatus) {
         const signal = AbortSignal.any([
           request.signal,
@@ -345,8 +378,11 @@ export function GET(request: Request) {
         includeExplicit,
         content.data
       );
-      const cachedAdjacent = await cachedDiscoveryHead(key);
+      const cachedAdjacent = prepared?.related.length
+        ? { page: { items: prepared.related } }
+        : await cachedDiscoveryHead(key, includeExplicit);
       signal.throwIfAborted();
+      const adjacentStarted = Date.now();
       const adjacent =
         cachedAdjacent?.page ??
         (await abortable(
@@ -363,10 +399,20 @@ export function GET(request: Request) {
           ),
           signal
         ));
+      if (!cachedAdjacent && adjacent.items.length) {
+        after(async () => {
+          await saveDiscoveryHead(key, adjacent, adjacentStarted).catch(
+            () => null
+          );
+        });
+      }
       return adjacent.items
         .filter(
           (post) =>
-            externalNetworkInterestScore(post, adjacentTopics) > 0 &&
+            externalNetworkInterestScore(
+              post,
+              prepared?.related.length ? neighbors.slice(0, 15) : adjacentTopics
+            ) > 0 &&
             externalNetworkInterestScore(
               post,
               network.selected.interests,
@@ -510,20 +556,33 @@ export function GET(request: Request) {
         ? filtered.toSorted(
             (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
           )
-        : rankExternalForViewer(filtered, profile, {
-            allowExploration:
-              exploring || level.data > 0 || relatedIds.size > 0,
-            followedAuthors: followed?.followed,
-            interests: level.data === 1 ? topics : primaryInterests,
-            locale: networkRegionalLocale(network, locale.data),
-            mode: mode.data,
-            primaryIds: new Set(page.items.map((post) => post.id)),
-            recentlyServed,
-            socialProof: social?.weights,
-            topicScope: network.topicScope,
-            topics: metadata,
-            video: content.data === "video",
-          });
+        : await scheduleExternalForViewer(
+            filtered,
+            profile,
+            {
+              allowExploration:
+                exploring || level.data > 0 || relatedIds.size > 0,
+              followedAuthors: followed?.followed,
+              interests: level.data === 1 ? topics : primaryInterests,
+              locale: networkRegionalLocale(network, locale.data),
+              mode: mode.data,
+              primaryIds: new Set(page.items.map((post) => post.id)),
+              recentlyServed,
+              socialProof: social?.weights,
+              topicScope: network.topicScope,
+              topics: metadata,
+              video: content.data === "video",
+            },
+            (payload, size) =>
+              scheduledPermutation(
+                payload,
+                size,
+                false,
+                undefined,
+                undefined,
+                request.signal
+              )
+          );
     if (exploring) {
       items = diversifyExploreCandidates(
         items,
@@ -619,6 +678,23 @@ export function GET(request: Request) {
         page.partial || Boolean(social?.partial) || Boolean(followed?.partial),
     });
     stopSerialization();
+    for (const [stage, count] of Object.entries({
+      primary: page.items.length,
+      adjacent: adjacent.length,
+      unique: candidates.length,
+      visible: candidates.filter((post) => !hidden.has(post.id)).length,
+      eligible: eligibleCandidates.length,
+      safe: filtered.length,
+      delivered: items.length,
+      authors: new Set(items.map((post) => post.author.id)).size,
+      related: items.filter((post) => relatedIds.has(post.id)).length,
+    })) {
+      funnel.add(count, {
+        stage,
+        mode: mode.data,
+        page: cursor ? "continuation" : "head",
+      });
+    }
     reportFeedServing({
       eligible: eligibleCandidates.length,
       items: items.length,

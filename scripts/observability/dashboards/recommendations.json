@@ -49,6 +49,72 @@
             "w": 6,
             "h": 5
           }
+        },
+        {
+          "id": "asm_protocols_candidates",
+          "type": "table",
+          "title": "Jetstream sampling and hydration attempts",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT stage, SUM(increase) AS total\nFROM (\n  SELECT stage, MAX(value) - CASE WHEN CAST(start_time AS BIGINT) >= (MAX(MAX(_timestamp)) OVER () - $__range_ms * 1000) * 1000 THEN 0 ELSE MIN(value) END AS increase\n  FROM \"asm_protocols_candidates\"\n  GROUP BY stage, __hash__, start_time\n) AS series\nGROUP BY stage\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_protocols_candidates",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          }
+        },
+        {
+          "id": "asm_feed_discovery_candidates",
+          "type": "table",
+          "title": "Discovery eligibility and delivery",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT mode, page, stage, SUM(increase) AS total\nFROM (\n  SELECT mode, page, stage, MAX(value) - CASE WHEN CAST(start_time AS BIGINT) >= (MAX(MAX(_timestamp)) OVER () - $__range_ms * 1000) * 1000 THEN 0 ELSE MIN(value) END AS increase\n  FROM \"asm_feed_discovery_candidates\"\n  GROUP BY mode, page, stage, __hash__, start_time\n) AS series\nGROUP BY mode, page, stage\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_feed_discovery_candidates",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 6,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          }
+        },
+        {
+          "id": "prepared",
+          "type": "table",
+          "title": "Prepared inventory hits and misses",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT surface, outcome, SUM(increase) AS total\nFROM (\n  SELECT surface, outcome, MAX(value) - CASE WHEN CAST(start_time AS BIGINT) >= (MAX(MAX(_timestamp)) OVER () - $__range_ms * 1000) * 1000 THEN 0 ELSE MIN(value) END AS increase\n  FROM \"asm_feed_prepared_lookups\"\n  GROUP BY surface, outcome, __hash__, start_time\n) AS series\nGROUP BY surface, outcome\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_feed_prepared_lookups",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 10,
+            "w": 6,
+            "h": 5
+          }
         }
       ]
     }
