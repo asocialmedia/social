@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 
+import { measureLatency } from "@asm/config/local-latency";
 import {
   createCommunityChatChannel,
   createCommunityChatThread,
@@ -573,3 +574,29 @@ test("mature rooms reject guests and active members without eligibility", async 
     await community.updateFirst({ mature: false });
   }
 });
+
+if (process.env.ASM_BENCH_CHAT === "1") {
+  test("local latency community channel", async () => {
+    const room = await createCommunityChatChannel({
+      channelType: "TEXT",
+      communityId: publicCommunityId,
+      creatorId: owner,
+      name: "timings",
+    });
+    const anchor = (await send(owner, "original message", room.id)).message;
+    await measureLatency("community send", async (index) => {
+      const content = `Local message ${index}`;
+      const sent = await send(owner, content, room.id);
+      expect(sent.message.payload).toMatchObject({ content });
+    });
+    await measureLatency("community anchored history", async () => {
+      const page = await getCommunityChatMessages({
+        roomId: room.id,
+        userId: member,
+        aroundMessageId: anchor.id,
+        limit: 20,
+      });
+      expect(page.messages.some((entry) => entry.id === anchor.id)).toBe(true);
+    });
+  });
+}

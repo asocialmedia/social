@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 
+import { measureLatency } from "@asm/config/local-latency";
 import {
   toPrismaDateTime,
   and,
@@ -804,3 +805,69 @@ test.each(["asm", "bluesky"])(
     expect(opened).toEqual(payload);
   }
 );
+
+if (process.env.ASM_BENCH_CHAT === "1") {
+  const registerLatencyTests = (kind: "DM" | "Den") => {
+    test(`local latency ${kind} encrypted sends and recipient reads`, async () => {
+      if (kind === "Den") {
+        await makeDen();
+        await addReaders(8);
+      }
+      const root = crypto.getRandomValues(new Uint8Array(32));
+      const payload = {
+        type: "text" as const,
+        content: "local timing fixture",
+      };
+      await measureLatency(
+        `${kind} encrypt + send`,
+        async (index) => {
+          const sealed = await encryptMessage(
+            root,
+            sender,
+            index,
+            conversationId,
+            payload
+          );
+          const response = await validSend({ ...sealed });
+          expect(response.status).toBe(201);
+        },
+        18
+      );
+      viewer = peer;
+      const result = await read();
+      const page = await result.json();
+      expect(page.messages).toHaveLength(20);
+      for (const row of page.messages) {
+        // oxlint-disable-next-line no-await-in-loop
+        expect(await decryptMessage(root, sender, conversationId, row)).toEqual(
+          payload
+        );
+      }
+    });
+    test(`local latency ${kind} old history`, async () => {
+      if (kind === "Den") {
+        await makeDen();
+        await addReaders(8);
+      }
+      await tables.MessageConversationMembers.where({
+        conversationId,
+        userId: sender,
+      }).updateFirst({
+        createdAt: toPrismaDateTime(new Date(Date.now() - 2_000_000)),
+      });
+      const rows = await seedTranscript(1000, 512);
+      const anchor = rows.at(100);
+      if (!anchor) {
+        throw new Error("Missing history fixture");
+      }
+      await measureLatency(`${kind} anchored history`, async () => {
+        const result = await read(`around=${anchor.id}&limit=50`);
+        expect(result.status).toBe(200);
+        const page = await result.json();
+        expect(page.messages[page.anchorIndex].id).toBe(anchor.id);
+      });
+    });
+  };
+  registerLatencyTests("DM");
+  registerLatencyTests("Den");
+}
