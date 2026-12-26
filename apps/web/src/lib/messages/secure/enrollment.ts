@@ -1,9 +1,12 @@
+import { deliveryClient } from "./delivery";
 import { openDevice } from "./device";
+import { createSigningKey } from "./device-proof";
 
 const storeName = "devices";
 interface Enrollment {
   id: string;
   seed: CryptoKey;
+  signing?: CryptoKeyPair;
   fingerprint: string;
 }
 
@@ -77,8 +80,13 @@ async function enroll(
     ["deriveBits"]
   );
   const device = await unlock(userId, { id, seed }, onFatal);
-  await record(userId, { id, seed, fingerprint: device.fingerprint });
-  return { device, id };
+  const signing = await createSigningKey();
+  await record(userId, { id, seed, signing, fingerprint: device.fingerprint });
+  return {
+    device,
+    id,
+    delivery: deliveryClient(userId, id, device.fingerprint, signing),
+  };
 }
 
 async function resume(
@@ -99,7 +107,13 @@ async function resume(
   if (device.fingerprint !== saved.fingerprint) {
     throw new Error("Device identity changed");
   }
-  return { device, id: saved.id };
+  const {signing} = saved;
+  // Previously enrolled test stores remain readable without inventing a replacement key.
+  const delivery =
+    signing && !signing.privateKey.extractable
+      ? deliveryClient(userId, saved.id, device.fingerprint, signing)
+      : undefined;
+  return { device, id: saved.id, delivery };
 }
 
 // CoreCrypto holds state in a worker. Keep the lock until the document and

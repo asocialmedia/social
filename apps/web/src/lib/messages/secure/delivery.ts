@@ -1,0 +1,99 @@
+import { z } from "zod";
+
+import { signCommand } from "./device-proof";
+
+const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
+const encrypted = z
+  .string()
+  .min(32)
+  .max(262_144)
+  .regex(/^(?:[a-f0-9]{2})+$/u);
+const sequence = z.number().int().nonnegative();
+const success = z.strictObject({ ok: z.literal(true) });
+const directory = z.strictObject({
+  devices: z.array(
+    z.strictObject({
+      device: identifier,
+      key: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u),
+      fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+    })
+  ),
+});
+const page = z.strictObject({
+  head: sequence,
+  more: z.boolean(),
+  items: z
+    .array(
+      z.strictObject({
+        sender: identifier,
+        senderDevice: identifier,
+        id: identifier,
+        seq: sequence,
+        ciphertext: encrypted,
+      })
+    )
+    .max(8),
+});
+
+export interface Batch {
+  id: string;
+  expected: number;
+  packets: { recipient: string; device: string; ciphertext: string }[];
+}
+
+export class DeliveryFailureError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super("Secure delivery unavailable");
+    this.name = "DeliveryFailureError";
+    this.status = status;
+  }
+}
+
+export function deliveryClient(
+  actor: string,
+  device: string,
+  fingerprint: string,
+  keys: CryptoKeyPair
+) {
+  return (room: string) => {
+    const url = `/api/messages/conversations/${identifier.parse(room)}/secure`;
+    async function request<T>(command: unknown, shape: z.ZodType<T>) {
+      const signed = await signCommand(keys, actor, device, room, command);
+      const body = JSON.stringify(signed);
+      if (body.length > 1_000_000) {
+        throw new DeliveryFailureError(413);
+      }
+      const response = await fetch(url, {
+        method: "POST",
+        body,
+        credentials: "same-origin",
+        mode: "same-origin",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) {
+        throw new DeliveryFailureError(response.status);
+      }
+      return shape.parse(await response.json());
+    }
+    return {
+      enroll: () => request({ op: "enroll", fingerprint }, success),
+      devices: (owner: string) => request({ op: "devices", owner }, directory),
+      revoke: (target: string) =>
+        request({ op: "revoke", device: target }, success),
+      publish: (prekey: string) =>
+        request({ op: "publish", device, prekey }, success),
+      claim: (owner: string, target: string, id: string) =>
+        request(
+          { op: "claim", owner, device: target, id },
+          z.strictObject({ prekey: encrypted })
+        ),
+      read: (after: number) => request({ op: "read", device, after }, page),
+      append: (batch: Batch) =>
+        request({ ...batch, op: "append" }, z.strictObject({ seq: sequence })),
+    };
+  };
+}

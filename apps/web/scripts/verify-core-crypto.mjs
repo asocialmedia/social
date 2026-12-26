@@ -28,6 +28,7 @@ try {
     })
   );
   for (const name of [
+    "device-proof",
     "device",
     "direct",
     "group",
@@ -55,10 +56,35 @@ try {
       )
     );
   }
-  await page.context().route("**/*", (route) => {
+  const proofBundle = files.get("/device-proof.js").toString("base64");
+  const { verifyCommand } = await import(
+    `data:text/javascript;base64,${proofBundle}`
+  );
+  let signedIn = "owner";
+  if (relay) {
+    await page.exposeFunction("switchAccount", (actor) => {
+      signedIn = actor;
+    });
+  }
+  await page.context().route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== "https://fixture.invalid") {
       return route.abort();
+    }
+    if (
+      relay &&
+      url.pathname === "/api/messages/conversations/continuity/secure"
+    ) {
+      const actor = signedIn;
+      const verified = await verifyCommand(
+        route.request().postDataJSON(),
+        actor,
+        "continuity"
+      );
+      if (!verified) {
+        return route.fulfill({ status: 403 });
+      }
+      return route.fulfill(await relay.signed(actor, "continuity", verified));
     }
     if (url.pathname === "/") {
       return route.fulfill({
@@ -88,7 +114,7 @@ try {
     const fatal = () => {
       throw new Error("Worker failed");
     };
-    const { device, id } = await enrollBrowser("owner", fatal);
+    const { device, id, delivery } = await enrollBrowser("owner", fatal);
     const duplicate = await enrollBrowser("owner", fatal)
       .then(() => true)
       .catch(() => false);
@@ -105,8 +131,43 @@ try {
       device.fingerprint
     );
     const prekey = await issuePrekey(peer.device);
-    const first = await fromOwner.send(Uint8Array.of(11), prekey.pkb);
-    await fromPeer.receive(first);
+    let bundle = prekey.pkb;
+    const sender = delivery("continuity");
+    const recipient = peer.delivery("continuity");
+    if (window.switchAccount) {
+      await sender.enroll();
+      await window.switchAccount("peer");
+      await recipient.enroll();
+      await recipient.publish(bundle.toHex());
+      await window.switchAccount("owner");
+      const directory = await sender.devices("peer");
+      if (directory.devices[0].fingerprint !== peer.device.fingerprint) {
+        throw new Error("Peer identity changed");
+      }
+      const claimed = await sender.claim("peer", peer.id, "first");
+      bundle = Uint8Array.fromHex(claimed.prekey);
+    }
+    const first = await fromOwner.send(Uint8Array.of(11), bundle);
+    if (window.switchAccount) {
+      const batch = {
+        expected: 0,
+        id: "first",
+        packets: [
+          { recipient: "peer", device: peer.id, ciphertext: first.toHex() },
+        ],
+      };
+      await sender.append(batch);
+      await sender.append(batch);
+      await window.switchAccount("peer");
+      const inbox = await recipient.read(0);
+      if (inbox.items.length !== 1 || inbox.items[0].senderDevice !== id) {
+        throw new Error("Unexpected delivery");
+      }
+      await fromPeer.receive(Uint8Array.fromHex(inbox.items[0].ciphertext));
+      await window.switchAccount("owner");
+    } else {
+      await fromPeer.receive(first);
+    }
     const pending = await fromPeer.send(Uint8Array.of(12));
     return {
       id,
@@ -147,7 +208,22 @@ try {
       const stale = await resumeBrowser("owner", "invalid", fatal)
         .then(() => true)
         .catch(() => false);
-      const { device } = await resumeBrowser("owner", id, fatal);
+      const { device, delivery } = await resumeBrowser("owner", id, fatal);
+      if (window.switchAccount) {
+        const resumedClient = delivery("continuity");
+        const inbox = await resumedClient.read(0);
+        if (inbox.head !== 1 || inbox.items.length) {
+          throw new Error("Device did not resume");
+        }
+        await resumedClient.revoke(id);
+        const denied = await resumedClient
+          .read(0)
+          .then(() => false)
+          .catch((error) => error.status === 403);
+        if (!denied) {
+          throw new Error("Revoked device retained access");
+        }
+      }
       const peer = await resumeBrowser("peer", peerId, fatal);
       const { directSession } = await import("/direct.js");
       const fromOwner = directSession(

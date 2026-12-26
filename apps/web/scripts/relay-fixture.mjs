@@ -63,6 +63,18 @@ export async function startRelay(binary) {
     };
     return {
       close,
+      async signed(actor, room, verified) {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}` },
+          body: JSON.stringify({ room, actor, ...verified }),
+        });
+        return {
+          status: response.status,
+          body: await response.text(),
+          contentType: "application/json",
+        };
+      },
       async prekey(bytes) {
         await send("room", "bob", {
           op: "publish",
