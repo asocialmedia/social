@@ -1,12 +1,3 @@
-// Native port of web's `components/hackernews/hn-search-bar.tsx`, minus the
-// type-filter dropdown (removed across web and mobile): a single search field
-// filling the row.
-//
-// The field takes the same raised `premium-input` surface every other field in
-// the app uses (one step above the page, with the 3D dual border and inner
-// lip), so it reads as a real input rather than a box carved out of the page.
-// The magnifier rides the field's own flex row rather than being absolutely
-// positioned over it, which is what made it invisible on Android.
 import { Search, X } from "lucide-react-native";
 import { useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
@@ -16,9 +7,11 @@ import { premiumInput } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
 
 export function HnSearchBar({
+  label = "Search HackerNews stories",
   onSearchChange,
   search,
 }: {
+  label?: string;
   onSearchChange: (value: string) => void;
   search: string;
 }) {
@@ -42,7 +35,7 @@ export function HnSearchBar({
     >
       <Search color={theme.dividerText} size={16} />
       <TextInput
-        accessibilityLabel="Search HackerNews stories"
+        accessibilityLabel={label}
         autoCapitalize="none"
         autoComplete="off"
         onBlur={() => {
@@ -52,7 +45,7 @@ export function HnSearchBar({
         onFocus={() => {
           setFocused(true);
         }}
-        placeholder="Search stories..."
+        placeholder={label}
         placeholderTextColor={field.placeholder}
         ref={inputRef}
         returnKeyType="search"

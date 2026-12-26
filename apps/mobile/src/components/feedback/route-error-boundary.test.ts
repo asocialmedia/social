@@ -26,6 +26,7 @@ const SCREEN_ROUTES = [
   "communities.tsx",
   "notifications.tsx",
   "hackernews.tsx",
+  "world.tsx",
   "bookmarks.tsx",
   "camera.tsx",
   "history.tsx",

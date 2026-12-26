@@ -1,3 +1,4 @@
+import { worldImagePath } from "@asm/ui/lib/world-stories";
 // Link preview embeds for the feed, ported from web's link-embeds suite
 // (lib/link-embeds/shared validation + posts/embeds cards). Payloads are
 // resolved and validated server-side at publish time and stored on the post
@@ -139,7 +140,10 @@ export function youtubeEmbedThumbnail(
 // Every remote image goes through the SSRF-guarded proxy route, rooted at
 // the API base (dev server or prod) since mobile has no same-origin /api.
 export function embedImageUrl(apiBase: string, rawUrl: string): string {
-  return `${apiBase.replace(/\/+$/, "")}/api/link-preview/image?url=${encodeURIComponent(rawUrl)}`;
+  const path =
+    worldImagePath(rawUrl) ??
+    `/api/link-preview/image?url=${encodeURIComponent(rawUrl)}`;
+  return apiBase.replace(/\/+$/, "") + path;
 }
 
 function textOf(value: unknown): string | null {

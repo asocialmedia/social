@@ -126,7 +126,9 @@ const ShareButton = ({
   const { user } = useSession();
   const isLoggedIn = Boolean(user);
   // Sharing to DMs needs a post id; without one the Messages tab is hidden.
-  const messagesAvailable = Boolean(postId || (externalPost && shareUrl));
+  const messagesAvailable = Boolean(
+    postId || (isLoggedIn && externalPost && shareUrl)
+  );
 
   // If Messages becomes unavailable (post id absent) or the selected tab is no
   // longer rendered, fall back to a tab that is. Deferred so the effect body
@@ -322,7 +324,7 @@ const ShareButton = ({
       onClick: async () => {
         await trackShare("pinterest");
         window.open(
-          `https://pinterest.com/pin/create/button/?url=${encodeURIComponent(postUrl)}&media=${encodeURIComponent(thumbnail || "")}&description=${encodeURIComponent(description || "")}`,
+          `https://pinterest.com/pin/create/button/?url=${encodeURIComponent(postUrl)}&media=${encodeURIComponent(thumbnail?.startsWith("/") ? baseUrl + thumbnail : thumbnail || "")}&description=${encodeURIComponent(description || "")}`,
           "_blank"
         );
         await trackClick("pinterest");
@@ -635,6 +637,7 @@ const ShareButton = ({
                   <div className="surface-3d relative mb-4 h-28 overflow-hidden rounded-2xl!">
                     <Image
                       alt="Post thumbnail"
+                      unoptimized={externalPost}
                       className="object-cover"
                       fill
                       onError={handleThumbnailError}

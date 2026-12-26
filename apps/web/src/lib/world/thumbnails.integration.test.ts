@@ -1,0 +1,77 @@
+import { afterAll, expect, mock, test } from "bun:test";
+import { createHash } from "node:crypto";
+
+import {
+  cacheRedis,
+  redis,
+  closeQueueConnections,
+  getQueue,
+  EXTERNAL_MEDIA_SAFETY_QUEUE,
+  mediaSafetyInput,
+  releaseExternalMediaSafetyClaim,
+} from "@asm/db";
+import sharp from "sharp";
+
+const image = await sharp({
+  create: { width: 32, height: 16, channels: 3, background: "#2563ab" },
+})
+  .png()
+  .toBuffer();
+const fetchImage = mock(() => Promise.resolve({ body: image }));
+mock.module("@/lib/link-embeds/server", () => ({
+  fetchEmbedImage: fetchImage,
+  resolveLinkEmbed: () => null,
+}));
+const { worldThumbnail } = await import("./thumbnails");
+afterAll(async () => {
+  await closeQueueConnections();
+  redis.disconnect();
+  cacheRedis.disconnect();
+});
+test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
+  "a single digest-bound JPEG reaches the queue and only verified safe bytes leave the cache",
+  async () => {
+    const story = {
+      key: "f".repeat(64),
+      source: "bbc",
+      url: "https://example.org/story",
+      title: crypto.randomUUID(),
+      summary: "fixture",
+      tags: [],
+      published: Date.now(),
+      author: "Publisher",
+      image: "https://example.org/photo.png",
+    } as const;
+    const item = { ...story, tags: [] };
+    const bytes = await sharp(image).jpeg({ quality: 78 }).toBuffer();
+    const reference = `world:${createHash("sha256").update(bytes).digest("hex")}`;
+    const key = `asm:thumbnail:${reference}`;
+    const input = mediaSafetyInput(
+      [reference],
+      `${item.title}\n${item.summary}`
+    );
+    const requests = await Promise.all(
+      Array.from({ length: 10 }, () => worldThumbnail(item, false))
+    );
+    expect(requests.every((value) => value === null)).toBe(true);
+    expect(fetchImage).toHaveBeenCalledTimes(1);
+    const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
+    const job = await queue.getJob(input.key.split(":").at(-1) ?? "");
+    try {
+      expect(job?.data.images).toEqual([reference]);
+      expect(JSON.stringify(job?.data)).not.toContain("example.org");
+      await cacheRedis.set(input.key, "explicit", "EX", 60);
+      expect(await worldThumbnail(item)).toBeNull();
+      await cacheRedis.set(input.key, "safe", "EX", 60);
+      expect(await worldThumbnail(item)).toEqual(bytes);
+      await cacheRedis.set(key, "modified", "EX", 60);
+      expect(await worldThumbnail(item)).toBeNull();
+    } finally {
+      if (job) {
+        await releaseExternalMediaSafetyClaim(job.data);
+        await job.remove();
+      }
+      await cacheRedis.del(input.key, key);
+    }
+  }
+);

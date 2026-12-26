@@ -27,3 +27,18 @@ describe("composer store openComposer mode semantics", () => {
     expect(useComposerStore.getState().mode).toBe("gust");
   });
 });
+
+test("World starts a global post and clears its draft on close", () => {
+  const store = useComposerStore.getState();
+  store.setMode("gust");
+  store.shareStory("A headline — NASA\nhttps://www.nasa.gov/");
+  expect(useComposerStore.getState()).toMatchObject({
+    mode: "post",
+    isOpen: true,
+    replyTo: null,
+    community: null,
+    worldDraft: "A headline — NASA\nhttps://www.nasa.gov/",
+  });
+  store.closeComposer();
+  expect(useComposerStore.getState().worldDraft).toBeNull();
+});

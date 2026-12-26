@@ -600,12 +600,22 @@ export function ViewsBadge({
   postId: string;
 }) {
   const views = usePostViews(postId, count);
+  return <ViewCount count={views} />;
+}
+
+export function ViewCount({
+  count,
+  label = "Views",
+}: {
+  count: number;
+  label?: string;
+}) {
   const { theme } = useAppTheme();
   return (
-    <View accessibilityLabel="Views" accessibilityRole="text">
+    <View accessibilityLabel={`${label}: ${count}`} accessibilityRole="text">
       <View style={styles.countBtn}>
         <Eye color={theme.dividerText} size={16} />
-        <ActionLabel>{formatNumber(views)}</ActionLabel>
+        <ActionLabel>{formatNumber(count)}</ActionLabel>
       </View>
     </View>
   );

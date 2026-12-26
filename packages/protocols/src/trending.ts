@@ -18,3 +18,11 @@ export function isExternalTrendingPost(
 ): boolean {
   return externalTrendingEngagement(post) >= MIN_BLUESKY_TRENDING_ENGAGEMENT;
 }
+
+// Give a fast-rising story a chance against a day of accumulated reactions.
+// Both retrieval and final reranking use the same age curve.
+export function trendingStrength(engagement: number, hours: number) {
+  return (
+    Math.log1p(Math.max(0, engagement)) / (1 + Math.max(0, hours) / 6) ** 0.85
+  );
+}

@@ -1,5 +1,4 @@
 "use client";
-
 import type { PostData } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
@@ -10,6 +9,12 @@ import {
   sendFeedMixReport,
 } from "@asm/protocols/discovery";
 import type { DiscoveryMode, FeedSource } from "@asm/protocols/discovery";
+import {
+  articleLinks,
+  homeSlots,
+  worldLeadSlot,
+} from "@asm/ui/lib/world-stories";
+import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import { Separator } from "@asm/ui/shadui/separator";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
@@ -18,6 +23,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { BlueskyPostCard } from "@/components/protocols/bluesky-post-card";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
+import { HomeStory } from "@/components/world/home-story";
 import { useBoundedSourcePending } from "@/hooks/feed/use-bounded-source-pending";
 import { useFeedExposures } from "@/hooks/feed/use-feed-exposures";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
@@ -41,6 +47,7 @@ import { isTrendingPost } from "@/lib/posts/trending-eligibility";
 import { groupPostsIntoThreads } from "./feed-thread-group";
 import PostCard from "./feedview/post-card";
 
+const EMPTY_WORLD: WorldEntry[] = [];
 const EMPTY_EXTERNAL_POSTS: ExternalPost[] = [];
 const DEFAULT_FEED_CACHE_KEY: QueryKey = ["post-feed", "for-you"];
 
@@ -52,6 +59,8 @@ interface FeedViewProps {
   trending?: boolean;
   showEmpty?: boolean;
   respectInterests?: boolean;
+  worldStories?: WorldEntry[];
+  showWorldTail?: boolean;
   externalPosts?: ExternalPost[];
   source?: FeedSource;
   sourcesPending?: boolean;
@@ -76,6 +85,8 @@ interface FeedViewProps {
 
 export const FeedView: React.FC<FeedViewProps> = ({
   posts: initialPosts,
+  worldStories = EMPTY_WORLD,
+  showWorldTail = false,
   externalPosts = EMPTY_EXTERNAL_POSTS,
   groupUpdates = false,
   deliveryMode,
@@ -437,8 +448,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
       const previousIds = new Set(orderedFeed.items.map((item) => item.id));
       incoming = mixedGroups.filter((item) => previousIds.has(item.id));
     }
+    // Latest already merges complete threads by timestamp. The ranked reconciler
+    // would send a newly cleared mid-page arrival to the end of the entire feed.
     visibleGroups =
-      orderedFeed.sortBy === sortBy && orderedFeed.source === source
+      deliveryMode !== "latest" &&
+      orderedFeed.sortBy === sortBy &&
+      orderedFeed.source === source
         ? reconcileFeedOrder(
             orderedFeed.items,
             incoming,
@@ -471,6 +486,24 @@ export const FeedView: React.FC<FeedViewProps> = ({
     [visibleGroups, groupUpdates, openGroups]
   );
   const renderedGroups = groupUpdates ? grouped.rows : visibleGroups;
+  const { slots, tail } = useMemo(
+    () =>
+      homeSlots(
+        renderedGroups,
+        worldStories,
+        (entry) => entry.id,
+        (entry) =>
+          entry.kind === "bluesky"
+            ? [
+                ...articleLinks(entry.value.text),
+                entry.value.externalLink?.url ?? "",
+              ]
+            : entry.value.posts.flatMap((post) => articleLinks(post.content)),
+        () => true,
+        sortBy === "newest" ? (entry) => entry.createdAt : undefined
+      ),
+    [renderedGroups, worldStories, sortBy]
+  );
   const delivery = useRef({ firstAt: 0, reported: false });
   useEffect(() => {
     if (
@@ -504,9 +537,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
     user,
     renderedGroups,
   ]);
+  const leadStory = slots.get(worldLeadSlot);
   return (
     <div className="flex flex-col">
+      {leadStory && <HomeStory key={leadStory.key} story={leadStory} />}
       {renderedGroups.map((entry) => {
+        const story = slots.get(entry.id);
         const updates = grouped.toggles.get(entry.id);
         const toggle = updates ? (
           <button
@@ -535,6 +571,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
               />
               {toggle}
               <Separator className="bg-border/60" />
+              {story && <HomeStory key={story.key} story={story} />}
             </div>
           );
         }
@@ -572,10 +609,20 @@ export const FeedView: React.FC<FeedViewProps> = ({
             })}
             {toggle}
             <Separator className="bg-border/60" />
+            {story && <HomeStory key={story.key} story={story} />}
           </div>
         );
       })}
-      {showEmpty && mixedGroups.length === 0 && (
+      {(showWorldTail || !renderedGroups.length) &&
+        tail.map((story) => (
+          <div
+            className="[contain-intrinsic-block-size:auto_400px] [content-visibility:auto]"
+            key={story.key}
+          >
+            <HomeStory story={story} />
+          </div>
+        ))}
+      {showEmpty && mixedGroups.length === 0 && !tail.length && (
         <div className="flex flex-col items-center justify-center py-6 sm:py-8">
           <p className="text-muted-foreground text-center text-sm sm:text-base">
             {trending

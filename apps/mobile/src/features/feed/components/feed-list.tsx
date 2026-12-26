@@ -10,6 +10,8 @@ import {
   externalNetworkPostRecommended,
   sendFeedMixReport,
 } from "@asm/protocols/discovery";
+import type { WorldEntry } from "@asm/ui/lib/world-stories";
+import { worldLeadSlot } from "@asm/ui/lib/world-stories";
 // One tab's feed list: thread-grouped post cards in a FlatList with
 // pull-refresh, infinite scroll, per-tab scroll memory (restores position
 // when switching tabs, like web's useFeedScrollMemory), the new-content
@@ -53,6 +55,7 @@ import { useSessionContext } from "@/features/auth/state/session";
 import { FeedErrorState } from "@/features/feed/components/feed-error-state";
 import { useFeedExposures } from "@/features/network/state/feed-exposures";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
+import { HomeStory, useWorldHome } from "@/features/world/home-story";
 import { haptic } from "@/lib/interaction/haptics";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -153,15 +156,16 @@ const STABLE_VIEWABILITY = {
   minimumViewTime: 300,
   viewAreaCoveragePercentThreshold: 50,
 };
-function feedRowKey(row: TimelineRow): string {
+type HomeRow = TimelineRow | { kind: "world"; id: string; value: WorldEntry };
+function feedRowKey(row: HomeRow): string {
   return row.id;
 }
 
 // Recycled rows keep the native views of their own kind: asm cards and
 // Bluesky cards pool separately, so a recycled cell never flashes the wrong
 // card's image while rebinding. Called per row, so it only reads the kind.
-function feedRowType(row: TimelineRow): string {
-  if (row.kind === "asm") {
+function feedRowType(row: HomeRow): string {
+  if (row.kind !== "bluesky") {
     return row.kind;
   }
   if (row.value.media.length) {
@@ -180,7 +184,7 @@ const FEED_PREFETCH_SCREENS = 2;
 // Toggling disabled during a gesture removes FlashList's native scroll anchor.
 // Keep it mounted and follow new rows only within the head admission threshold.
 const feedAnchor = { autoscrollToTopThreshold: 16 };
-const AnimatedFeedList = createAnimatedComponent(FlashList<TimelineRow>);
+const AnimatedFeedList = createAnimatedComponent(FlashList<HomeRow>);
 
 // Guest prompt copy (web client-home AuthPromptCard) and empty-feed copy
 // (web home-feed / following). Following's empty state is one line on web.
@@ -457,7 +461,7 @@ export const FeedList = memo(
         variant,
       ]
     );
-    const listRef = useRef<FlashListRef<TimelineRow>>(null);
+    const listRef = useRef<FlashListRef<HomeRow>>(null);
     const previousSource = useRef(source);
     useEffect(() => {
       if (previousSource.current !== source) {
@@ -759,7 +763,7 @@ export const FeedList = memo(
       ({
         viewableItems,
       }: {
-        viewableItems: { index?: number | null; item: TimelineRow }[];
+        viewableItems: { index?: number | null; item: HomeRow }[];
       }) => {
         const ids = new Set<string>();
         let autoplayPostId: string | null = null;
@@ -781,6 +785,9 @@ export const FeedList = memo(
           }
         }
         for (const item of ordered) {
+          if (item.item.kind === "world") {
+            continue;
+          }
           const post =
             item.item.kind === "bluesky"
               ? getExternalPostView(item.item.value)
@@ -821,6 +828,7 @@ export const FeedList = memo(
       failed: status === "error",
       onRefresh: () => {
         headNoticeResetRef.current?.();
+        void reloadWorld();
         refresh();
         external.refresh();
       },
@@ -1157,9 +1165,43 @@ export const FeedList = memo(
         ),
       [openGroups, stableRows]
     );
+    const {
+      slots,
+      cacheKey: worldKey,
+      tail: worldTail,
+      more: moreWorld,
+      hasMore: worldHasMore,
+      failed: worldFailed,
+      fresh: worldFresh,
+      accept: acceptWorld,
+      reload: reloadWorld,
+    } = useWorldHome(
+      rows,
+      userId ?? "",
+      network.scope,
+      network.settings.preferences.activeProfileId,
+      network.locale,
+      Boolean(userId) &&
+        isActive &&
+        network.ready &&
+        variant !== "following" &&
+        source === "all",
+      variant
+    );
     const renderRow = useCallback(
-      ({ item }: { item: TimelineRow }) => {
+      ({ item }: { item: HomeRow }) => {
+        if (item.kind === "world") {
+          return userId ? (
+            <HomeStory
+              key={item.value.key}
+              story={item.value}
+              viewer={userId}
+              cacheKey={worldKey}
+            />
+          ) : null;
+        }
         const group = toggles.get(item.id);
+        const story = slots.get(item.id);
         return (
           <>
             <FeedRowItem
@@ -1189,10 +1231,20 @@ export const FeedList = memo(
                 </Text>
               </Pressable>
             ) : null}
+            {story && userId && (
+              <HomeStory
+                key={story.key}
+                story={story}
+                viewer={userId}
+                cacheKey={worldKey}
+              />
+            )}
           </>
         );
       },
       [
+        slots,
+        worldKey,
         toggles,
         handleOpenMore,
         handleShare,
@@ -1493,8 +1545,20 @@ export const FeedList = memo(
       !showLoader &&
       !sourceFetching &&
       !sourceFailed &&
-      !sourceDeferred &&
-      rows.length > 0;
+      !sourceDeferred;
+    const listRows = useMemo<HomeRow[]>(() => {
+      if (!userId || !worldTail.length || (!feedComplete && rows.length)) {
+        return rows;
+      }
+      return [
+        ...rows,
+        ...worldTail.map((value) => ({
+          kind: "world" as const,
+          id: `world:${value.key}`,
+          value,
+        })),
+      ];
+    }, [rows, userId, worldTail, feedComplete]);
     // Keep retry separate from paging a healthy network during a partial outage.
     const fetchExternal = external.fetchNext;
     const continueAvailable = useCallback(() => {
@@ -1562,17 +1626,26 @@ export const FeedList = memo(
     // Header/footer elements are rebuilt only when their inputs change, so
     // the list does not re-mount its chrome on every scroll render. These
     // memos sit above the early returns: hooks cannot run conditionally.
+    const leadStory = slots.get(worldLeadSlot);
     const header = useMemo(
       () =>
-        partialErrors.length > 0 ? (
+        partialErrors.length > 0 || leadStory ? (
           <View>
             {listHeader}
             {partialErrors}
+            {leadStory && userId && (
+              <HomeStory
+                key={leadStory.key}
+                story={leadStory}
+                viewer={userId}
+                cacheKey={worldKey}
+              />
+            )}
           </View>
         ) : (
           listHeader
         ),
-      [listHeader, partialErrors]
+      [listHeader, partialErrors, leadStory, userId, worldKey]
     );
     const footer = useMemo<ReactElement | null>(() => {
       if (offline) {
@@ -1624,6 +1697,16 @@ export const FeedList = memo(
           </View>
         );
       }
+      if (feedComplete && worldHasMore) {
+        return (
+          <LoadMoreButton
+            label={worldFailed ? "Retry older stories" : "Load more stories"}
+            onPress={() => {
+              void moreWorld();
+            }}
+          />
+        );
+      }
       if (feedComplete) {
         return (
           <View style={styles.endWrap}>
@@ -1642,6 +1725,9 @@ export const FeedList = memo(
     }, [
       offline,
       feedComplete,
+      worldHasMore,
+      worldFailed,
+      moreWorld,
       isActive,
       fetchNext,
       sparseTail,
@@ -1743,7 +1829,12 @@ export const FeedList = memo(
       );
     }
 
-    if (availability === "empty" && !combinedHasMore && !externalPending) {
+    if (
+      availability === "empty" &&
+      !combinedHasMore &&
+      !externalPending &&
+      !listRows.length
+    ) {
       const copy = EMPTY_COPY[variant];
       // Web's home feed swaps to an interest-profile message whenever the
       // reader's network settings narrow the ranked feeds.
@@ -1804,6 +1895,7 @@ export const FeedList = memo(
       }
       haptic();
       acknowledgeFeedHead();
+      acceptWorld();
       // Web's revealFeedHead (83655878): commit the new head
       // first, then scroll, so maintainVisibleContentPosition
       // cannot re-anchor and cancel the jump.
@@ -1832,7 +1924,7 @@ export const FeedList = memo(
               contentContainerStyle={{
                 paddingBottom: HEADER_BAR_HEIGHT + bottomInset,
               }}
-              data={rows}
+              data={listRows}
               maintainVisibleContentPosition={feedAnchor}
               drawDistance={HOME_FEED_DRAW_DISTANCE}
               keyExtractor={feedRowKey}
@@ -1885,10 +1977,11 @@ export const FeedList = memo(
               ListHeaderComponent={header ?? undefined}
             />
             {isActive ? pull.loader : null}
-            {!splitPills && nativeNewCount + externalNewCount > 0 ? (
+            {!splitPills &&
+            nativeNewCount + externalNewCount + worldFresh.length > 0 ? (
               <NewContentPill
                 authors={mergedAuthors}
-                count={nativeNewCount + externalNewCount}
+                count={nativeNewCount + externalNewCount + worldFresh.length}
                 onPress={revealNewPosts}
               />
             ) : null}

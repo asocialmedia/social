@@ -103,7 +103,7 @@ describe("native bookmarks API", () => {
     });
     expect(bookmarkTabCount("posts", counts)).toBe(7);
     expect(bookmarkTabCount("gusts", counts)).toBe(2);
-    expect(bookmarkTabCount("hackernews", counts)).toBe(4);
+    expect(bookmarkTabCount("world", counts)).toBe(4);
     expect(bookmarkTabCount("likes", counts)).toBe(0);
     expect(bookmarkTabCount("posts", null)).toBe(0);
   });

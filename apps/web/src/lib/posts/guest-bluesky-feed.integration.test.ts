@@ -139,7 +139,7 @@ test("the guest preview excludes expired candidates from an otherwise valid cach
     post,
     {
       ...post,
-      createdAt: new Date(Date.now() - 8 * 86_400_000).toISOString(),
+      createdAt: new Date(Date.now() - 93 * 86_400_000).toISOString(),
       id: "at://did:plc:public/app.bsky.feed.post/expired",
     },
   ];

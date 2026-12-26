@@ -132,7 +132,32 @@ export function ProfileShareSheet({
   );
 }
 
+interface SharedArticle {
+  url: string;
+  caption: string;
+  thumbnail?: string;
+}
+export function ArticleShareSheet({
+  article,
+  onClose,
+}: {
+  article: SharedArticle;
+  onClose: () => void;
+}) {
+  return (
+    <ShareDialog
+      article={article}
+      post={null}
+      title="Share story"
+      description={article.caption}
+      thumbnail={article.thumbnail}
+      onClose={onClose}
+    />
+  );
+}
+
 function ShareDialog({
+  article,
   description = "Share this post with your network",
   onClose,
   post,
@@ -142,8 +167,9 @@ function ShareDialog({
   title = "Share Post",
 }: ShareSheetProps &
   (
-    | { post: FeedPost; profile?: never }
-    | { post: null; profile: SharedProfile }
+    | { post: FeedPost; profile?: never; article?: never }
+    | { post: null; profile: SharedProfile; article?: never }
+    | { post: null; profile?: never; article: SharedArticle }
   )) {
   const { theme, isDark } = useAppTheme();
   const tile = chipRaised(isDark);
@@ -160,17 +186,31 @@ function ShareDialog({
   const [copied, setCopied] = useState(false);
   const [qrSaved, setQrSaved] = useState(false);
   const apiBase = getApiBaseUrl();
-  const url = post
-    ? shareUrl(post)
-    : profileShareUrl(
-        profile.actor
-          ? { actor: profile.actor }
-          : { username: profile.username },
-        PROD_API_URL
-      );
-  const caption = profile
-    ? `${profile.displayName || profile.username} (@${profile.username}) on asocialmedia`
-    : post.content?.slice(0, 160) || "Post on asocialmedia";
+  function shareDetails() {
+    if (article) {
+      return article;
+    }
+    if (profile) {
+      return {
+        url: profileShareUrl(
+          profile.actor
+            ? { actor: profile.actor }
+            : { username: profile.username },
+          PROD_API_URL
+        ),
+        caption: `${profile.displayName || profile.username} (@${profile.username}) on asocialmedia`,
+      };
+    }
+    return {
+      url: shareUrl(post),
+      caption: post.content?.slice(0, 160) || "Post on asocialmedia",
+    };
+  }
+  const { url, caption } = shareDetails();
+  const messagePreview =
+    post && !post.moderated
+      ? post.content?.trim() || (post.external ? "Bluesky post" : "Shared post")
+      : "Shared post";
   const headerThumbnail = shareThumbnail(apiBase, post, thumbnail);
   const qrSvgRef = useRef<{
     toDataURL: (callback: (base64: string) => void) => void;
@@ -383,7 +423,7 @@ function ShareDialog({
         ]}
       >
         {(["social", "link", "qr", "messages"] as const)
-          .filter((value) => post || value !== "messages")
+          .filter((value) => post || article || value !== "messages")
           .map((value) => {
             const Glyph = icons[value];
             return (
@@ -583,7 +623,7 @@ function ShareDialog({
           })()}
         </View>
       ) : null}
-      {post && tab === "messages" ? (
+      {(post || article) && tab === "messages" ? (
         <View style={styles.body}>
           {user ? (
             <ShareDestinations
@@ -591,7 +631,7 @@ function ShareDialog({
               setPending={setPending}
               attempts={attempts}
               author={
-                post.moderated
+                !post || post.moderated
                   ? undefined
                   : {
                       name:
@@ -608,15 +648,10 @@ function ShareDialog({
                       network: post.external ? "Bluesky" : "ASM",
                     }
               }
-              preview={
-                post.moderated
-                  ? "Shared post"
-                  : post.content?.trim() ||
-                    (post.external ? "Bluesky post" : "Shared post")
-              }
+              preview={article?.caption ?? messagePreview}
               thumbnail={headerThumbnail}
               key={user.id}
-              postId={post.external ? undefined : post.id}
+              postId={post?.external ? undefined : post?.id}
               url={url}
               close={onClose}
             />

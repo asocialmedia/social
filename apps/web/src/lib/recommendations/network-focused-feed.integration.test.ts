@@ -14,7 +14,10 @@ import {
   toPrismaDateTime,
 } from "@asm/db";
 import type { PostsPage } from "@asm/db";
-import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import {
+  defaultNetworkPreferences,
+  feedHistoryStart,
+} from "@asm/protocols/discovery";
 
 import { networkPostRecommended } from "@/lib/posts/network-content-policy";
 import { getRecentPostDataForCrawl } from "@/lib/posts/server-feed";
@@ -143,15 +146,15 @@ test("the home timeline and guest bootstrap stop serving expired ASM posts while
   const old = await prisma.orm.public.Posts.create({
     aura: 1000,
     content: "Old TypeScript software training fixture",
-    createdAt: toPrismaDateTime(new Date(now - 26 * 86_400_000)),
+    createdAt: toPrismaDateTime(new Date(now - 93 * 86_400_000)),
     semanticTags: ["software"],
     trendingScore: 1_000_000,
     userId: authorId,
   });
   const recent = await prisma.orm.public.Posts.create({
     aura: 24,
-    content: "Three-day-old software release fixture",
-    createdAt: toPrismaDateTime(new Date(now - 3 * 86_400_000)),
+    content: "Older software release fixture",
+    createdAt: toPrismaDateTime(new Date(now - 88 * 86_400_000)),
     semanticTags: ["software"],
     trendingScore: 500,
     userId: authorId,
@@ -167,21 +170,26 @@ test("the home timeline and guest bootstrap stop serving expired ASM posts while
     await choose(["software"]);
     const modes = ["latest", "personalized", "trending"] as const;
     const [feeds, home, profile] = await Promise.all([
-      Promise.all(modes.map((mode) => read(mode, "post"))),
+      Promise.all([
+        ...modes.map((mode) => read(mode, "post")),
+        read("personalized", "post", undefined, "explore"),
+        read("trending", "post", undefined, "explore"),
+      ]),
       getRecentPostDataForCrawl(100, {
-        maxAgeMs: 7 * 86_400_000,
+        maxAgeMs: now - feedHistoryStart("latest", now),
         userId: authorId,
       }),
       getRecentPostDataForCrawl(100, { userId: authorId }),
     ]);
-    for (const [index, { page, status }] of feeds.entries()) {
+    for (const { page, status } of feeds) {
       expect(status).toBe(200);
       const ids = page.posts.map((post) => post.id);
       expect(ids).toContain(fresh.id);
       expect(ids).not.toContain(old.id);
-      expect(ids.includes(recent.id)).toBe(modes[index] !== "trending");
+      expect(ids).toContain(recent.id);
     }
     expect(home.map((post) => post.id)).toContain(fresh.id);
+    expect(home.map((post) => post.id)).toContain(recent.id);
     expect(home.map((post) => post.id)).not.toContain(old.id);
     expect(profile.map((post) => post.id)).toContain(old.id);
   } finally {

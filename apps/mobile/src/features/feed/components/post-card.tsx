@@ -11,6 +11,7 @@
 import { mediaReshareLabel } from "@asm/media";
 import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
+import { Rss } from "lucide-react-native";
 import { memo, useMemo } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { GestureResponderEvent } from "react-native";
@@ -61,6 +62,7 @@ import {
   RespondButton,
   ShareButton,
   ViewsBadge,
+  ViewCount,
   VoteCluster,
 } from "./post-actions";
 import { PostComments } from "./post-comments";
@@ -118,6 +120,13 @@ function ThreadRail({
 }
 
 interface PostCardProps {
+  world?: {
+    openAuthor: () => void;
+    discussion: React.ReactNode;
+    vote: React.ComponentProps<typeof VoteCluster>["controller"];
+    respond: React.ReactNode;
+    bookmark: React.ReactNode;
+  };
   // Whether the card's feed/list is on screen. Backgrounded home tabs stay
   // mounted beside the active page. Undefined preserves unrestricted media
   // on detail and other surfaces that do not publish feed viewport IDs.
@@ -140,6 +149,7 @@ interface PostCardProps {
 export const PostCard = memo(
   ({
     active,
+    world,
     hasThreadChild,
     hasThreadParent,
     onMore,
@@ -152,6 +162,14 @@ export const PostCard = memo(
     viewerId,
   }: PostCardProps) => {
     const { isDark, theme } = useAppTheme();
+    const sourceIcon = world ? (
+      <Rss
+        size={16}
+        color="#f97316"
+        strokeWidth={2.5}
+        accessibilityLabel="World RSS"
+      />
+    ) : null;
     const router = useRouter();
     const prefetchProfile = usePrefetchProfile();
     const [showComments, setShowComments] = useRecyclingState(false, [post.id]);
@@ -234,6 +252,10 @@ export const PostCard = memo(
     };
     const openAuthor = (event: GestureResponderEvent) => {
       event.stopPropagation();
+      if (world) {
+        world.openAuthor();
+        return;
+      }
       if (post.external) {
         router.push({
           params: { actor: post.external.author.id },
@@ -254,7 +276,7 @@ export const PostCard = memo(
     // already in flight, which is what lets it paint content instead of a
     // skeleton. Cheap when the profile is cached: the hook returns immediately.
     const prefetchAuthor = () => {
-      if (!post.external) {
+      if (!post.external && !world) {
         prefetchProfile(author?.username);
       }
     };
@@ -466,7 +488,11 @@ export const PostCard = memo(
                 <View style={styles.headerRow}>
                   <View style={styles.headerLeft}>
                     <Pressable
-                      accessibilityLabel={`Open ${displayName}'s profile`}
+                      accessibilityLabel={
+                        world
+                          ? `Open the RSS feed from ${displayName} on World`
+                          : `Open ${displayName}'s profile`
+                      }
                       accessibilityRole="link"
                       disabled={!author?.username}
                       onLongPress={
@@ -487,15 +513,16 @@ export const PostCard = memo(
                       >
                         {displayName}
                       </Text>
-                      {post.external ? (
-                        <BlueskyIcon />
-                      ) : (
-                        <UserBadge
-                          badge={author?.badge}
-                          badges={author?.badges}
-                          communityRoles={author?.communityMemberships}
-                        />
-                      )}
+                      {sourceIcon ??
+                        (post.external ? (
+                          <BlueskyIcon />
+                        ) : (
+                          <UserBadge
+                            badge={author?.badge}
+                            badges={author?.badges}
+                            communityRoles={author?.communityMemberships}
+                          />
+                        ))}
                       <Text
                         numberOfLines={1}
                         style={[styles.handle, { color: theme.dividerText }]}
@@ -664,6 +691,7 @@ export const PostCard = memo(
                 ) : (
                   <View style={styles.actions}>
                     <VoteCluster
+                      controller={world?.vote}
                       aura={post.aura ?? 0}
                       authorName={displayName}
                       onRequireLogin={requireLogin}
@@ -675,16 +703,31 @@ export const PostCard = memo(
                       count={commentCount}
                       onPress={() => setShowComments((value) => !value)}
                     />
-                    <RespondButton count={responseCount} post={post} />
-                    <ViewsBadge count={post.viewCount ?? 0} postId={post.id} />
+                    {world?.respond ?? (
+                      <RespondButton count={responseCount} post={post} />
+                    )}
+                    {world && post.viewCount !== undefined && (
+                      <ViewCount
+                        label="Publisher views"
+                        count={post.viewCount}
+                      />
+                    )}
+                    {!world && (
+                      <ViewsBadge
+                        count={post.viewCount ?? 0}
+                        postId={post.id}
+                      />
+                    )}
                     <View style={styles.actionCluster}>
                       <ShareButton onPress={() => onShare(post)} />
-                      <BookmarkToggle
-                        initialBookmarked={isBookmarkedByUser(post, viewerId)}
-                        onRequireLogin={requireLogin}
-                        postId={post.id}
-                        viewerId={viewerId ?? null}
-                      />
+                      {world?.bookmark ?? (
+                        <BookmarkToggle
+                          initialBookmarked={isBookmarkedByUser(post, viewerId)}
+                          onRequireLogin={requireLogin}
+                          postId={post.id}
+                          viewerId={viewerId ?? null}
+                        />
+                      )}
                     </View>
                   </View>
                 )}
@@ -695,13 +738,15 @@ export const PostCard = memo(
 
         {/* Eddies own the full card width below the body (web's FeedComments
           sits outside the padded content column, not indented by the rail). */}
-        {showComments ? (
-          <PostComments
-            postId={post.id}
-            tight={hasThreadChild}
-            viewerId={viewerId}
-          />
-        ) : null}
+        {showComments
+          ? (world?.discussion ?? (
+              <PostComments
+                postId={post.id}
+                tight={hasThreadChild}
+                viewerId={viewerId}
+              />
+            ))
+          : null}
       </View>
     );
   }

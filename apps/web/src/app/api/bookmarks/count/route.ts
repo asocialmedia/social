@@ -10,25 +10,30 @@ export async function GET() {
   }
   const userId = session.user.id;
 
-  const [userBookmarks, hnBookmarks, externalBookmarks] = await Promise.all([
-    Promise.resolve(
-      prisma.orm.public.Bookmarks.where({ userId })
-        .select("id")
-        .include("post", (post) => post.select("isGust"))
-        .all()
-    ).catch(() => []),
-    prisma.orm.public.HNBookmark.where({ userId })
-      .aggregate((aggregate) => ({ count: aggregate.count() }))
-      .then((result) => result.count)
-      .catch(() => 0),
-    prisma.orm.public.ExternalEngagements.where({
-      bookmarked: true,
-      userId,
-    })
-      .aggregate((aggregate) => ({ count: aggregate.count() }))
-      .then((result) => result.count)
-      .catch(() => 0),
-  ]);
+  const [userBookmarks, worldCount, hnBookmarks, externalBookmarks] =
+    await Promise.all([
+      Promise.resolve(
+        prisma.orm.public.Bookmarks.where({ userId })
+          .select("id")
+          .include("post", (post) => post.select("isGust"))
+          .all()
+      ).catch(() => []),
+      prisma.orm.public.WorldBookmark.where({ userId })
+        .aggregate((a) => ({ count: a.count() }))
+        .then((result) => result.count)
+        .catch(() => 0),
+      prisma.orm.public.HNBookmark.where({ userId })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then((result) => result.count)
+        .catch(() => 0),
+      prisma.orm.public.ExternalEngagements.where({
+        bookmarked: true,
+        userId,
+      })
+        .aggregate((aggregate) => ({ count: aggregate.count() }))
+        .then((result) => result.count)
+        .catch(() => 0),
+    ]);
 
   let postBookmarks = 0;
   let gustBookmarks = 0;
@@ -46,8 +51,8 @@ export async function GET() {
     // Matches the sidebar's historical total: posts/fleets + HN (gusts are tracked
     // separately on the bookmarks page).
     gustCount: gustBookmarks,
-    hnCount: hnBookmarks,
+    hnCount: hnBookmarks + worldCount,
     postCount: totalPostBookmarks,
-    totalCount: totalPostBookmarks + hnBookmarks,
+    totalCount: totalPostBookmarks + hnBookmarks + worldCount,
   } satisfies BookmarkCountInfo);
 }

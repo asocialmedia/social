@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   } | null;
 
   const storyIds = Array.isArray(body?.storyIds)
-    ? body.storyIds.filter(Number.isInteger).slice(0, 200)
+    ? body.storyIds.filter(Number.isInteger).slice(0, 1500)
     : [];
 
   if (storyIds.length === 0) {

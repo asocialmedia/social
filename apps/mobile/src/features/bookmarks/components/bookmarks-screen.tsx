@@ -1,3 +1,4 @@
+import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import {
@@ -17,7 +18,6 @@ import { toast } from "@/components/feedback/toast";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
-import { useComposerStore } from "@/features/composer/state/composer-store";
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import {
   FeedSkeleton,
@@ -32,13 +32,16 @@ import { usePostOverflow } from "@/features/feed/components/use-post-overflow";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { GustRowCard } from "@/features/gusts/components/gust-row-card";
 import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
-import { HnStoryCard } from "@/features/hackernews/components/hn-story-card";
-import { setHnBookmark } from "@/features/hackernews/lib/hackernews-api";
-import type { HnStory } from "@/features/hackernews/lib/hackernews-api";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { chip3d } from "@/features/network/components/network-panels/panel-ui";
 import { useSearchStore } from "@/features/search/state/search-store";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
+import {
+  fetchSavedWorld,
+  savedKey,
+  setWorldBookmark,
+} from "@/features/world/world-api";
+import { WorldCard } from "@/features/world/world-card";
 import { ResourceCache } from "@/lib/cache/resource-cache";
 import { useCachedResource } from "@/lib/cache/use-cached-resource";
 import { swipeTab } from "@/lib/interaction/tab-swipe";
@@ -49,7 +52,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { registerViewerCache } from "@/lib/offline/logout";
 import { useAppTheme } from "@/theme";
 
-import { onBookmarkChange } from "../lib/bookmark-changes";
+import { bookmarkChanged, onBookmarkChange } from "../lib/bookmark-changes";
 import {
   BOOKMARK_TAB_COPY,
   bookmarkTabCount,
@@ -60,26 +63,27 @@ import {
 } from "../lib/bookmarks-api";
 import type { BookmarkCounts, BookmarkTab } from "../lib/bookmarks-api";
 
-type BookmarkItem = FeedPost | HnStory;
+type SavedStory = WorldStory & { id: string };
+type BookmarkItem = FeedPost | SavedStory;
 interface BookmarkPage {
   unavailableBluesky?: number;
   items: BookmarkItem[];
   nextCursor: string | null;
 }
-// Web's tab strip: Fleets, Gusts, HackerNews, Amplify, text labels with a
+// Web's tab strip: Fleets, Gusts, World, Amplify, text labels with a
 // count badge beside every tab but Amplify.
 const TABS = [
   { label: "Fleets", value: "posts" },
   { label: "Gusts", value: "gusts" },
-  { label: "HackerNews", value: "hackernews" },
+  { label: "World", value: "world" },
   { label: "Amplify", value: "likes" },
 ] as const;
-const TAB_ORDER = ["posts", "gusts", "hackernews", "likes"] as const;
+const TAB_ORDER = ["posts", "gusts", "world", "likes"] as const;
 const cache = new ResourceCache<BookmarkPage>({
   maxEntries: 20,
   staleMs: 60_000,
 });
-const isHnStory = (item: BookmarkItem): item is HnStory => "title" in item;
+const isWorldStory = (item: BookmarkItem): item is SavedStory => "key" in item;
 
 async function loadPage(
   tab: BookmarkTab,
@@ -89,8 +93,35 @@ async function loadPage(
     apiBase: getApiBaseUrl(),
     cookie: await authClient.getCookie(),
   };
-  if (tab === "hackernews") {
-    return { items: await fetchBookmarkedHn(options), nextCursor: null };
+  if (tab === "world") {
+    const [world, hn] = await Promise.all([
+      fetchSavedWorld(options),
+      fetchBookmarkedHn(options),
+    ]);
+    const legacy: WorldStory[] = hn.map((story) => {
+      const discussion = `https://news.ycombinator.com/item?id=${story.id}`;
+      return {
+        key: String(story.id),
+        hnId: story.id,
+        source: "hackernews",
+        title: story.title,
+        url:
+          story.url && /^https?:\/\//i.test(story.url) ? story.url : discussion,
+        discussion,
+        author: story.by,
+        summary: "",
+        tags: [],
+        published: story.time * 1000,
+        points: story.score,
+        comments: story.comments,
+      };
+    });
+    return {
+      items: [...world, ...legacy]
+        .map((story) => ({ ...story, id: savedKey(story) }))
+        .toSorted((a, b) => b.published - a.published),
+      nextCursor: null,
+    };
   }
   const page =
     tab === "likes"
@@ -103,20 +134,6 @@ async function loadPage(
   };
 }
 
-const reshareHn = (story: HnStory) =>
-  useComposerStore.getState().openWithContext({
-    kind: "hn",
-    story: {
-      by: story.by,
-      descendants: story.comments,
-      score: story.score,
-      storyId: story.id,
-      time: story.time,
-      title: story.title,
-      url: story.url,
-    },
-  });
-
 export function BookmarksScreen() {
   const router = useRouter();
   const { theme, isDark } = useAppTheme();
@@ -128,7 +145,7 @@ export function BookmarksScreen() {
   const [loadingMoreKeys, setLoadingMoreKeys] = useState<Set<string>>(
     () => new Set()
   );
-  const [now, setNow] = useState(Date.now);
+
   const [menu, setMenu] = useState<{
     anchor: MenuAnchor;
     post: FeedPost;
@@ -225,7 +242,7 @@ export function BookmarksScreen() {
           cache.setData(cacheKey, {
             ...page,
             items: page.items.flatMap((item) => {
-              if (isHnStory(item) || item.id !== id) {
+              if (isWorldStory(item) || item.id !== id) {
                 return [item];
               }
               return changes ? [{ ...item, ...changes }] : [];
@@ -252,17 +269,17 @@ export function BookmarksScreen() {
     (post: FeedPost, anchor: MenuAnchor) => setMenu({ anchor, post }),
     []
   );
-  const removeHn = async (story: HnStory) => {
+  const removeStory = async (story: SavedStory) => {
     if (!key) {
       return;
     }
-    const ok = await setHnBookmark(story.id, false, {
+    const ok = await setWorldBookmark(story, false, {
       apiBase: getApiBaseUrl(),
       cookie: await authClient.getCookie(),
-    });
+    }).catch(() => false);
     const page = cache.read(key).data;
-    if (ok) {
-      setCountsRevision((value) => value + 1);
+    if (ok && user) {
+      bookmarkChanged(user.id, `world:${story.id}`, false);
     }
     if (ok && page) {
       cache.setData(key, {
@@ -313,7 +330,7 @@ export function BookmarksScreen() {
   };
   let empty: React.ReactNode;
   if (isPending || (resource.data === null && resource.status !== "error")) {
-    empty = tab === "hackernews" ? <HnFeedSkeleton /> : <FeedSkeleton />;
+    empty = tab === "world" ? <HnFeedSkeleton /> : <FeedSkeleton />;
   } else if (resource.error) {
     empty = (
       <View style={styles.empty}>
@@ -356,17 +373,13 @@ export function BookmarksScreen() {
   }
   const renderRow = ({ item }: { item: BookmarkItem }) => {
     let content: React.ReactNode;
-    if (isHnStory(item)) {
-      content = (
-        <HnStoryCard
+    if (isWorldStory(item)) {
+      return (
+        <WorldCard
           story={item}
-          now={now}
-          bookmarked
-          onReshare={reshareHn}
-          onToggleBookmark={(story) => {
-            void removeHn(story);
-          }}
-          onVisit={() => setNow(Date.now())}
+          now={resource.fetchedAt}
+          saved
+          onSave={() => removeStory(item)}
         />
       );
     } else if (item.external) {
@@ -508,7 +521,7 @@ export function BookmarksScreen() {
             {...LIST_VIRTUALIZATION_PROPS}
             data={resource.data?.items ?? []}
             keyExtractor={(item) =>
-              `${isHnStory(item) ? "hn" : "post"}-${item.id}`
+              `${isWorldStory(item) ? "hn" : "post"}-${item.id}`
             }
             contentContainerStyle={{
               paddingBottom: dockHeight + insets.bottom + 24,
@@ -630,6 +643,10 @@ const styles = StyleSheet.create({
 });
 
 onBookmarkChange(({ viewer, postId, saved }) => {
+  if (postId.startsWith("world:")) {
+    cache.markStale(`${getApiBaseUrl()}:${viewer}:world`);
+    return;
+  }
   for (const type of ["posts", "gusts"]) {
     const key = `${getApiBaseUrl()}:${viewer}:${type}`;
     const page = cache.read(key).data;

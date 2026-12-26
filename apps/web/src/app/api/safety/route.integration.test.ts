@@ -14,6 +14,7 @@ import {
   closePrisma,
   redis,
 } from "@asm/db";
+import { replyReportKind } from "@asm/messages";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Use isolated integration services");
@@ -1036,5 +1037,47 @@ test("community review uses current membership and excludes platform, sensitive 
     await db.SafetyCases.where({ communityId }).deleteAndCount();
     await db.Communities.where({ id: communityId }).deleteAndCount();
     await db.Users.where({ id }).deleteAndCount();
+  }
+});
+
+test("World replies resolve the local author, reject missing targets and support moderator review", async () => {
+  const storyKey = "f".repeat(64);
+  const reply = await db.WorldEddie.select("id").create({
+    storyKey,
+    userId: subject,
+    requestId: crypto.randomUUID(),
+    content: "Reported reply",
+  });
+  const body = {
+    kind: replyReportKind(reply.id, `world:${storyKey}`),
+    id: reply.id,
+    category: "Spam",
+    detail: "Other spam",
+    explanation: "",
+  };
+  expect(body.kind).toBe("worldReply");
+  const reader = crypto.randomUUID();
+  await db.Users.create({
+    id: reader,
+    username: reader,
+    displayName: reader,
+    role: "user",
+  });
+  try {
+    actor = reader;
+    expect(await status(send({ ...body, id: crypto.randomUUID() }))).toBe(404);
+    const result = await send(body);
+    expect(result.status).toBe(201);
+    const { id } = await result.json();
+    expect(
+      await db.SafetyCases.select("subjectId", "target").where({ id }).first()
+    ).toEqual({ subjectId: subject, target: `worldReply:${reply.id}` });
+    actor = moderator;
+    const queue = await GET(new Request(`${url}?view=queue&kind=worldReply`));
+    expect(queue.status).toBe(200);
+    expect(await queue.text()).toContain(id);
+  } finally {
+    await db.SafetyCases.where({ reporterId: reader }).deleteAndCount();
+    await db.Users.where({ id: reader }).deleteAndCount();
   }
 });

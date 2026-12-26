@@ -10,6 +10,7 @@ import {
   matchesAvoidedTopic,
   networkInterestTerms,
   isExternalTrendingPost,
+  trendingStrength,
 } from "@asm/protocols/discovery";
 import type { NetworkTopicScope } from "@asm/protocols/discovery";
 
@@ -269,9 +270,10 @@ function scoreExternalForViewer(
     value +=
       Math.min(1, Math.max(0, options.socialProof?.get(post.id) ?? 0)) * 2;
     return options.mode === "trending"
-      ? (Math.log1p(engagement) / (1 + hours / 24) ** 0.6) * 8 +
+      ? trendingStrength(engagement, hours) * 8 +
           Math.min(3, fit) +
-          Math.max(-1, Math.min(1, value * 0.05))
+          Math.max(-1, Math.min(1, value * 0.05)) -
+          (options.recentlyServed?.has(post.id) ? 3 : 0)
       : Math.min(1, fit) * 4 +
           Math.max(0, Math.min(3, fit) - 1) * 0.5 +
           2 / (1 + hours / 2) +

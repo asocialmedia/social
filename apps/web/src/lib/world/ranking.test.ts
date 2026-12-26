@@ -1,0 +1,418 @@
+import { expect, test } from "bun:test";
+
+import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import {
+  freshWorldStories,
+  worldLeadSlot,
+  homeSlots,
+  uniqueArticles,
+} from "@asm/ui/lib/world-stories";
+import type { WorldStory } from "@asm/ui/lib/world-stories";
+
+import { homeCandidates, rankArticles } from "./ranking";
+
+const now = Date.UTC(2026, 11, 27, 12);
+function article(
+  key: string,
+  tags: string[],
+  source: WorldStory["source"] = "anime"
+): WorldStory {
+  return {
+    source,
+    key,
+    title: "Anime news",
+    url: `https://example.org/${key}`,
+    summary: "Anime",
+    author: "Lee",
+    published: now,
+    tags,
+  };
+}
+const context = {
+  preferences: { ...defaultNetworkPreferences(), avoidedTopics: ["sports"] },
+  profile: { tagWeights: { anime: 0.8 } },
+  selected: { id: "default", name: "Everyday", interests: ["anime", "space"] },
+  revision: 0,
+  topicScope: undefined,
+};
+test("short ambiguous headlines do not qualify for Home and exclusions take precedence", () => {
+  const entries = [
+    article("a", ["Anime"]),
+    article("b", []),
+    article("c", ["Anime", "Sports"]),
+    article("d", ["anime"]),
+    article("e", ["unrelated"]),
+    article("f", ["space"], "nasa"),
+    { ...article("old", ["Anime"]), published: now - 93 * 86_400_000 },
+    article("g", ["anime", "explicit"]),
+  ];
+  const result = rankArticles(
+    entries,
+    context,
+    {},
+    new Map([["d", -1]]),
+    now,
+    true
+  );
+  expect(result.map((item) => item.key)).toEqual(["a", "f"]);
+  expect(rankArticles(entries, undefined, {}, new Map(), now, true)).toEqual(
+    []
+  );
+  expect(
+    rankArticles(entries, undefined, {}, new Map(), now, false)
+  ).toHaveLength(entries.length);
+});
+test("World rotates comparable stories, boosts selected tags, and retains every distinct story", () => {
+  const entries = [
+    article("b", []),
+    article("a", ["anime"]),
+    article("c", [], "bbc"),
+    article("d", [], "wired"),
+  ];
+  const result = rankArticles(entries, context, {}, new Map(), now, false);
+  expect(result[0].key).toBe("a");
+  expect(new Set(result.slice(0, 3).map((item) => item.source)).size).toBe(3);
+  expect(result).toHaveLength(4);
+});
+test("outlet mirrors, tracking links and shared posts do not consume extra slots or split a thread", () => {
+  const original = article("1", []);
+  const copy = {
+    ...article("2", []),
+    url: "http://www.example.org/1/amp/?utm_source=rss#news",
+  };
+  const title = "This headline is long enough to identify a syndicated story";
+  const list = [
+    original,
+    copy,
+    { ...article("3", []), title },
+    { ...article("4", []), title },
+    article("5", []),
+  ];
+  expect(uniqueArticles(list)).toHaveLength(3);
+  const { slots } = homeSlots(
+    Array.from({ length: 12 }, (_, i) => String(i)),
+    list,
+    (id) => id,
+    (id) => (id === "0" ? [copy.url] : []),
+    (id) => id !== "3"
+  );
+  expect([...slots.keys()]).toEqual(["4", "10"]);
+  expect([...slots.values()].map((item) => item.key)).toEqual(["3", "5"]);
+});
+
+test("publisher tag aliases, hierarchical categories and avoided synonyms work together", () => {
+  const data = [
+    article("a", ["Business / Artificial Intelligence"], "wired"),
+    article("b", ["Tech"], "verge"),
+    article("c", ["Tech", "Games"]),
+    article("d", ["Chair"]),
+  ];
+  const custom = {
+    ...context,
+    preferences: { ...context.preferences, avoidedTopics: ["gaming"] },
+    topicScope: {
+      version: "fixture",
+      aliases: { technology: ["Tech"], AI: ["Artificial Intelligence"] },
+      avoided: { gaming: ["gaming", "games"] },
+      interests: {},
+      related: {},
+    },
+    selected: { ...context.selected, interests: ["technology", "AI"] },
+  };
+  const results = rankArticles(data, custom, {}, new Map(), now, true);
+  expect(results.map((entry) => entry.matched)).toEqual([
+    ["AI"],
+    ["technology"],
+  ]);
+});
+test("live changes ignore reordering and tracking variants from previously loaded pages", () => {
+  const first = article("a", ["Anime"]);
+  const second = article("b", ["Anime"]);
+  const duplicate = {
+    ...second,
+    key: "copy",
+    url: `${second.url}?utm_medium=feed`,
+  };
+  const next = article("c", ["Anime"]);
+  expect(freshWorldStories([first, second], [duplicate, first, next])).toEqual([
+    next,
+  ]);
+  expect(freshWorldStories([first, second], [second, first])).toEqual([]);
+  expect(
+    freshWorldStories([first, second], [{ ...next, published: now - 1 }])
+  ).toEqual([]);
+});
+
+test("the publisher index samples sparse topics and excludes unrelated, stale and future posts", () => {
+  const stories = [
+    ...Array.from({ length: 600 }, (_, i) => article(String(i), ["anime"])),
+    article("rare", ["space"], "nasa"),
+    article("politics", ["politics"]),
+    { ...article("future", ["anime"]), published: now + 600_000 },
+  ];
+  const pool = homeCandidates(stories, context, now);
+  expect(pool).toHaveLength(512);
+  expect(pool.some((item) => item.key === "rare")).toBe(true);
+  expect(pool.some((item) => ["politics", "future"].includes(item.key))).toBe(
+    false
+  );
+  expect(homeCandidates(stories, undefined, now)).toEqual([]);
+});
+
+test("precise headlines can qualify articles with no publisher tags without matching substrings or sidebar text", () => {
+  const candidates = [
+    {
+      ...article("yes", [], "bbc"),
+      title: "Software engineering teams publish their new standards",
+    },
+    {
+      ...article("substring", [], "bbc"),
+      title: "Software engineerings are unusual words",
+    },
+    {
+      ...article("summary", [], "bbc"),
+      title: "A different subject entirely",
+      summary: "Software engineering",
+    },
+    {
+      ...article("muted", [], "bbc"),
+      title: "Software engineering in professional sports",
+    },
+  ];
+  const selected = {
+    ...context,
+    selected: { ...context.selected, interests: ["software engineering"] },
+  };
+  const pool = homeCandidates(candidates, selected, now);
+  expect(
+    rankArticles(pool, selected, {}, new Map(), now, true).map(
+      (item) => item.key
+    )
+  ).toEqual(["yes"]);
+});
+
+test("negative topic weights survive cold-start fallback without screening the entire World directory", () => {
+  const reader = {
+    ...context,
+    selected: { ...context.selected, interests: [] },
+    profile: { tagWeights: {}, negativeTagWeights: { politics: 1 } },
+  };
+  const entries = [article("1", ["politics"]), article("2", ["science"])];
+  expect(
+    rankArticles(entries, reader, {}, new Map(), now, true).map(
+      (item) => item.key
+    )
+  ).toEqual(["2"]);
+  expect(rankArticles(entries, reader, {}, new Map(), now, false)).toHaveLength(
+    2
+  );
+});
+
+test("Latest slots follow timestamps without advancing older stories or breaking threads", () => {
+  const rows = [0, 1, 2, 3, 4, 5, 6];
+  const entries = [1.5, 2.5, 4.5, 9].map((delay) => ({
+    ...article(String(delay), ["anime"]),
+    published: now - delay * 60_000,
+  }));
+  const { slots } = homeSlots(
+    rows,
+    entries,
+    String,
+    () => [],
+    (i) => i !== 1,
+    (i) => new Date(now - i * 60_000).toISOString()
+  );
+  expect([...slots].map(([row, item]) => [row, item.key])).toEqual([
+    ["2", "1.5"],
+  ]);
+});
+
+test("Home Trending needs independent opens or HN engagement, never publisher views alone", () => {
+  const items = [
+    { ...article("quiet", ["anime"]), viewCount: 50_000 },
+    article("opened", ["anime"]),
+    { ...article("voted", ["anime"], "hackernews"), hnId: 3, points: 11 },
+    { ...article("old", ["anime"]), published: now - 93 * 86_400_000 },
+    { ...article("unrelated", ["software"]), hnId: 4, points: 500 },
+  ];
+  const opens = { quiet: 9, opened: 11, old: 900 };
+  const trending = rankArticles(
+    items,
+    context,
+    opens,
+    new Map(),
+    now,
+    true,
+    new Set(),
+    "Trending"
+  );
+  expect(trending.map((item) => item.key).toSorted()).toEqual([
+    "opened",
+    "voted",
+  ]);
+  expect(
+    rankArticles(
+      items,
+      context,
+      opens,
+      new Map(),
+      now,
+      true,
+      new Set(),
+      "Latest"
+    )
+      .map((item) => item.key)
+      .toSorted()
+  ).toEqual(["opened", "quiet", "voted"]);
+});
+
+test("a newer Latest article leads an older timeline without appearing again after a row", () => {
+  const head = article("lead", ["anime"]);
+  const { slots } = homeSlots(
+    [1, 2, 3, 4, 5],
+    [head],
+    String,
+    () => [],
+    () => true,
+    (i) => new Date(now - i * 60_000).toISOString()
+  );
+  expect([...slots]).toEqual([[worldLeadSlot, head]]);
+});
+
+test.each(["Mixed", "Latest", "Trending"] as const)(
+  "Home %s can reach the rolling cutoff while rejecting expired, quiet Trending and muted stories",
+  (sort) => {
+    const boundary =
+      sort === "Mixed" ? now - 90 * 86_400_000 : Date.UTC(2026, 8, 27, 12);
+    const entries = [
+      article("today", ["anime"]),
+      { ...article("eligible", ["anime"], "bbc"), published: boundary },
+      { ...article("muted", ["anime"]), published: boundary },
+      { ...article("quiet", ["anime"]), published: boundary },
+      { ...article("expired", ["anime"]), published: boundary - 1 },
+    ];
+    const pool = homeCandidates(entries, context, now, sort);
+    expect(pool.map((item) => item.key)).not.toContain("expired");
+    for (const candidates of [pool, entries]) {
+      const items = rankArticles(
+        candidates,
+        context,
+        {
+          today: 11,
+          eligible: 11,
+          muted: 50,
+          expired: 5000,
+        },
+        new Map([["muted", -1]]),
+        now,
+        true,
+        new Set(),
+        sort
+      );
+      const keys = items.map((item) => item.key);
+      expect(keys[0]).toBe("today");
+      expect(keys.toSorted()).toEqual(
+        sort === "Trending"
+          ? ["eligible", "today"]
+          : ["eligible", "quiet", "today"]
+      );
+    }
+  }
+);
+
+test("a dense publisher index retains older matches without growing the Home pool", () => {
+  const stories = Array.from({ length: 1500 }, (_, i) =>
+    article(String(i), ["anime"])
+  );
+  stories.push({
+    ...article("history", ["anime"]),
+    published: now - 89 * 86_400_000,
+  });
+  for (const interests of [[], ["anime"]]) {
+    const selected = { ...context.selected, interests };
+    const pool = homeCandidates(stories, { ...context, selected }, now);
+    expect(pool).toHaveLength(512);
+    expect(pool.at(-1)?.key).toBe("history");
+  }
+});
+
+test("exhausting primary rows leaves only unplaced, unlinked stories in the ranked tail", () => {
+  const items = ["one", "two", "three", "four"].map((key) =>
+    article(key, ["anime"])
+  );
+  const rows = [1, 2, 3, 4];
+  const { slots, tail } = homeSlots(
+    rows,
+    items,
+    String,
+    () => [`${items[1]?.url}?utm_source=shared`],
+    () => true
+  );
+  expect([...slots.values()].map((item) => item.key)).toEqual(["one"]);
+  expect(tail.map((item) => item.key)).toEqual(["three", "four"]);
+  expect(
+    homeSlots(
+      [],
+      items,
+      String,
+      () => [],
+      () => true
+    ).tail
+  ).toEqual(items);
+});
+
+test("Latest continues chronologically after the final thread without replaying the lead story", () => {
+  const items = [0, 2, 5, 9].map((age) => ({
+    ...article(String(age), ["anime"]),
+    published: now - age * 86_400_000,
+  }));
+  const { slots, tail } = homeSlots(
+    [1, 3],
+    items,
+    String,
+    () => [],
+    () => true,
+    (age) => new Date(now - age * 86_400_000).toISOString()
+  );
+  expect(slots.get(worldLeadSlot)?.key).toBe("0");
+  expect(tail.map((item) => item.key)).toEqual(["5", "9"]);
+});
+
+test("historical sampling keeps the fresh Trending budget intact", () => {
+  const fresh = Array.from({ length: 512 }, (_, i) =>
+    article(String(i), ["anime"])
+  );
+  const historical = Array.from({ length: 80 }, (_, i) => ({
+    ...article(`past${i}`, ["anime"]),
+    published: now - (i + 1) * 86_400_000,
+  }));
+  const pool = homeCandidates(
+    [...fresh, ...historical],
+    context,
+    now,
+    "Trending"
+  );
+  expect(pool.filter((item) => item.published === now)).toHaveLength(512);
+  expect(pool).toHaveLength(592);
+});
+
+test("Latest orders an article against the newest reply of the next complete mobile thread", () => {
+  const hour = 3_600_000;
+  const story = { ...article("ten", ["anime"]), published: now - 2 * hour };
+  const place = (rows: number[]) =>
+    homeSlots(
+      rows,
+      [story],
+      String,
+      () => [],
+      (age) => age !== 3,
+      (age) => new Date(now - age * hour).toISOString()
+    );
+  const between = place([0, 3, 1, 4]);
+  expect([...between.slots.keys()]).toEqual(["1"]);
+  expect(between.tail).toEqual([]);
+  const after = place([0, 3, 1]);
+  expect(after.slots.size).toBe(0);
+  expect(after.tail).toEqual([story]);
+  expect(place([0, 3]).tail).toEqual([]);
+});

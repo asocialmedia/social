@@ -62,6 +62,45 @@ interface PostMoreButtonProps {
   iconClassName?: string;
 }
 
+export const postMenuItemClass = "pill-3d-hover gap-3 rounded-lg px-2 py-2";
+
+function PostOptionsMenu({
+  children,
+  className,
+  iconClassName,
+  variant,
+}: React.PropsWithChildren<
+  Pick<PostMoreButtonProps, "className" | "iconClassName" | "variant">
+>) {
+  return (
+    <DropdownMenu onOpenChange={setPopupOpen}>
+      <DropdownMenuTrigger asChild>
+        <button
+          aria-label="Post options"
+          className={cn(
+            variant === "media-page"
+              ? mediaButtonClass
+              : "pill-3d-hover group text-muted-foreground inline-flex h-7 w-7 items-center justify-center rounded-full border-0 p-0 active:translate-y-px sm:h-7.5 sm:w-7.5",
+            className,
+            "data-[state=open]:opacity-100"
+          )}
+          onClick={(event) => event.stopPropagation()}
+          type="button"
+        >
+          <MoreHorizontal className={cn("size-4 sm:size-4.5", iconClassName)} />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        data-card-interactive
+        className="rounded-2xl! p-2"
+      >
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function NativePostMoreButton({
   post,
   className,
@@ -81,7 +120,6 @@ function NativePostMoreButton({
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showModerationDialog, setShowModerationDialog] = useState(false);
-  const [isOpen, setIsOpen] = useState(false);
 
   // Moderators are the app admin and the author of the post itself. Guests and
   // other users never see the moderation entries.
@@ -101,11 +139,6 @@ function NativePostMoreButton({
   );
   const showCaptions = useVideoCaptionsStore((state) => state.showCaptions);
   const toggleCaptions = useVideoCaptionsStore((state) => state.toggleCaptions);
-
-  const handleOpenChange = useCallback((open: boolean) => {
-    setIsOpen(open);
-    setPopupOpen(open);
-  }, []);
 
   const handleShowDeleteDialog = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -156,20 +189,11 @@ function NativePostMoreButton({
     [toggleCaptions]
   );
 
-  const handleTriggerClick = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
-    },
-    []
-  );
-
   const handleNotInterested = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
       markRecommendationNotInterested(post.id);
       hideMutation.mutate(post.id);
-      setIsOpen(false);
-      setPopupOpen(false);
       toast({
         description: "You'll see fewer posts like this.",
         duration: 6000,
@@ -193,140 +217,119 @@ function NativePostMoreButton({
         communitySlug: post.community.slug,
         sourcePostId: post.id,
       });
-      setIsOpen(false);
-      setPopupOpen(false);
     },
     [post.community, post.id, openComposerForCommunityShare]
   );
 
   return (
     <>
-      <DropdownMenu onOpenChange={handleOpenChange}>
-        <DropdownMenuTrigger asChild>
-          <button
-            aria-label="Post options"
-            className={cn(
-              variant === "media-page"
-                ? mediaButtonClass
-                : "pill-3d-hover group text-muted-foreground inline-flex h-7 w-7 items-center justify-center rounded-full border-0 p-0 active:translate-y-px sm:h-7.5 sm:w-7.5",
-              className,
-              isOpen ? "opacity-100" : undefined
-            )}
-            onClick={handleTriggerClick}
-            type="button"
+      <PostOptionsMenu
+        className={className}
+        iconClassName={iconClassName}
+        variant={variant}
+      >
+        <PostAuthorFollow post={post} menu />
+        {extraItems}
+        {user && !isOwner ? (
+          <>
+            <DropdownMenuItem
+              className={postMenuItemClass}
+              onSelect={() => setSafety("report")}
+            >
+              <Flag className="size-4" /> Report content
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className={postMenuItemClass}
+              onSelect={() => setSafety("account")}
+            >
+              <UserRoundX className="size-4" /> Report account
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className={postMenuItemClass}
+              onSelect={() => setSafety("block")}
+            >
+              <Ban className="text-destructive size-4" /> Block account
+            </DropdownMenuItem>
+          </>
+        ) : null}
+        {user && post.community && !post.moderated ? (
+          <DropdownMenuItem
+            className="pill-3d-hover rounded-lg px-2 py-2"
+            onClick={handleShareToFeed}
           >
-            <MoreHorizontal
-              className={cn("size-4 sm:size-4.5", iconClassName)}
-            />
-          </button>
-        </DropdownMenuTrigger>
-        {/* `apple-panel` (deprecated, unlayered) used to sit here and fought
-            the primitive's `panel-3d` surface; dropping it lets the shared
-            3D recipe - and its now-rounded corners - apply. */}
-        <DropdownMenuContent align="end" className="rounded-2xl! p-2">
-          <PostAuthorFollow post={post} menu />
-          {extraItems}
-          {user && !isOwner ? (
-            <>
-              <DropdownMenuItem
-                className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
-                onSelect={() => setSafety("report")}
-              >
-                <Flag className="size-4" /> Report content
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
-                onSelect={() => setSafety("account")}
-              >
-                <UserRoundX className="size-4" /> Report account
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
-                onSelect={() => setSafety("block")}
-              >
-                <Ban className="text-destructive size-4" /> Block account
-              </DropdownMenuItem>
-            </>
-          ) : null}
-          {user && post.community && !post.moderated ? (
-            <DropdownMenuItem
-              className="pill-3d-hover rounded-lg px-2 py-2"
-              onClick={handleShareToFeed}
-            >
-              <span className="flex items-center gap-3">
-                <Share2 className="size-4" />
-                Share to feed
-              </span>
-            </DropdownMenuItem>
-          ) : null}
-          {user && !isOwner ? (
-            <DropdownMenuItem
-              className="pill-3d-hover rounded-lg px-2 py-2"
-              onClick={handleNotInterested}
-            >
-              <span className="flex items-center gap-3">
-                <EyeOff className="size-4" />
-                Not interested
-              </span>
-            </DropdownMenuItem>
-          ) : null}
-          {canModerate ? (
-            <DropdownMenuItem
-              className="pill-3d-hover rounded-lg px-2 py-2"
-              onClick={handleShowModerationDialog}
-            >
-              <span className="flex items-center gap-3">
-                <ShieldCheck className="size-4" />
-                Moderation
-              </span>
-            </DropdownMenuItem>
-          ) : null}
-          {hasAltText ? (
-            <DropdownMenuItem
-              className="pill-3d-hover rounded-lg px-2 py-2"
-              onClick={handleToggleAlt}
-            >
-              <span className="flex items-center gap-3">
-                <Captions className="size-4" />
-                {isAltRevealed ? "Hide alt" : "Show alt"}
-              </span>
-            </DropdownMenuItem>
-          ) : null}
-          {hasVideo && !post.moderated ? (
-            <DropdownMenuItem
-              className="pill-3d-hover rounded-lg px-2 py-2"
-              onClick={handleToggleCaptions}
-            >
-              <span className="flex items-center gap-3">
-                <Subtitles className="size-4" />
-                {showCaptions ? "Hide captions" : "Show captions"}
-              </span>
-            </DropdownMenuItem>
-          ) : null}
-          {isOwner ? (
-            <DropdownMenuItem
-              className="pill-3d-hover rounded-lg px-2 py-2"
-              onClick={handleShowEditDialog}
-            >
-              <span className="flex items-center gap-3">
-                <Hash className="size-4" />
-                Edit tags &amp; mentions
-              </span>
-            </DropdownMenuItem>
-          ) : null}
-          {isOwner ? (
-            <DropdownMenuItem
-              className="pill-3d-hover rounded-lg px-2 py-2"
-              onClick={handleShowDeleteDialog}
-            >
-              <span className="text-destructive flex items-center gap-3">
-                <Trash2 className="size-4" />
-                Delete
-              </span>
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <span className="flex items-center gap-3">
+              <Share2 className="size-4" />
+              Share to feed
+            </span>
+          </DropdownMenuItem>
+        ) : null}
+        {user && !isOwner ? (
+          <DropdownMenuItem
+            className="pill-3d-hover rounded-lg px-2 py-2"
+            onClick={handleNotInterested}
+          >
+            <span className="flex items-center gap-3">
+              <EyeOff className="size-4" />
+              Not interested
+            </span>
+          </DropdownMenuItem>
+        ) : null}
+        {canModerate ? (
+          <DropdownMenuItem
+            className="pill-3d-hover rounded-lg px-2 py-2"
+            onClick={handleShowModerationDialog}
+          >
+            <span className="flex items-center gap-3">
+              <ShieldCheck className="size-4" />
+              Moderation
+            </span>
+          </DropdownMenuItem>
+        ) : null}
+        {hasAltText ? (
+          <DropdownMenuItem
+            className="pill-3d-hover rounded-lg px-2 py-2"
+            onClick={handleToggleAlt}
+          >
+            <span className="flex items-center gap-3">
+              <Captions className="size-4" />
+              {isAltRevealed ? "Hide alt" : "Show alt"}
+            </span>
+          </DropdownMenuItem>
+        ) : null}
+        {hasVideo && !post.moderated ? (
+          <DropdownMenuItem
+            className="pill-3d-hover rounded-lg px-2 py-2"
+            onClick={handleToggleCaptions}
+          >
+            <span className="flex items-center gap-3">
+              <Subtitles className="size-4" />
+              {showCaptions ? "Hide captions" : "Show captions"}
+            </span>
+          </DropdownMenuItem>
+        ) : null}
+        {isOwner ? (
+          <DropdownMenuItem
+            className="pill-3d-hover rounded-lg px-2 py-2"
+            onClick={handleShowEditDialog}
+          >
+            <span className="flex items-center gap-3">
+              <Hash className="size-4" />
+              Edit tags &amp; mentions
+            </span>
+          </DropdownMenuItem>
+        ) : null}
+        {isOwner ? (
+          <DropdownMenuItem
+            className="pill-3d-hover rounded-lg px-2 py-2"
+            onClick={handleShowDeleteDialog}
+          >
+            <span className="text-destructive flex items-center gap-3">
+              <Trash2 className="size-4" />
+              Delete
+            </span>
+          </DropdownMenuItem>
+        ) : null}
+      </PostOptionsMenu>
 
       {canModerate ? (
         <PostModerationDialog
@@ -381,7 +384,20 @@ function NativePostMoreButton({
   );
 }
 
-export default function PostMoreButton(props: PostMoreButtonProps) {
+export default function PostMoreButton(
+  props: PostMoreButtonProps & { menuItems?: React.ReactNode }
+) {
+  if (props.menuItems) {
+    return (
+      <PostOptionsMenu
+        className={props.className}
+        variant={props.variant}
+        iconClassName={props.iconClassName}
+      >
+        {props.menuItems}
+      </PostOptionsMenu>
+    );
+  }
   return props.post.external ? (
     <ExternalPostMenu
       post={props.post.external}

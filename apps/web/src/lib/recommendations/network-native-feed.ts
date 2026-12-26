@@ -37,7 +37,7 @@ import {
   BoundedReadQueue,
   createRedisReadStore,
   isDiscoveryColdStart,
-  discoveryMaxAgeMs,
+  feedHistoryStart,
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -546,14 +546,13 @@ async function buildNetworkNativeFeed(
       buildBatch = true;
     }
   }
-  const notBefore = homePostFeed
-    ? new Date(Date.parse(anchor) - discoveryMaxAgeMs(mode))
-    : null;
+  // Anchor every continuation to the same rolling window, including Explore and Gusts.
+  const notBefore = toPrismaDateTime(
+    new Date(feedHistoryStart(exploring ? "explore" : mode, Date.parse(anchor)))
+  );
   // Posts.createdAt stores UTC wall time without a timezone.
   const candidateAnchor = toPrismaDateTime(new Date(anchor)).toString();
-  const candidateNotBefore = notBefore
-    ? toPrismaDateTime(notBefore).toString()
-    : null;
+  const candidateNotBefore = notBefore.toString();
   const stopRetrieval = timing.start("retrieval");
   // Keep each surface's record and consider both when ranking a fresh head.
   const servedFeed = `${exploring ? "explore" : "home"}:${contentKind}:${mode}`;
@@ -720,9 +719,7 @@ async function buildNetworkNativeFeed(
                 ]
               : []),
             post.moderated.eq(false),
-            ...(notBefore
-              ? [post.createdAt.gte(toPrismaDateTime(notBefore))]
-              : []),
+            post.createdAt.gte(notBefore),
             // A banned author's content is removed everywhere else in the app;
             // a feed that still ranks it is a moderation hole, not a preference.
             post.user.some((author) => author.banned.eq(false)),

@@ -53,6 +53,7 @@ import {
 } from "@/components/protocols/external-response-parent";
 import { ResponseParentRow } from "@/components/responses/response-parent-card";
 import { PostMeta } from "@/components/tags/post-meta";
+import { RssIndicator } from "@/components/world/rss-indicator";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { isInteractiveTarget } from "@/lib/interactive-target";
 import type { LinkEmbed } from "@/lib/link-embeds/shared";
@@ -100,6 +101,17 @@ const ExternalDiscussion = dynamic(
 export { isInteractiveTarget } from "@/lib/interactive-target";
 
 type ExtendedPostData = PostData & {
+  world?: {
+    href: string;
+    authorHref: string;
+    hasViews: boolean;
+    menuItems: React.ReactNode;
+    discussion: React.ReactNode;
+    bookmark: React.ComponentProps<typeof BookmarkButton>["controller"];
+    vote: React.ComponentProps<typeof AuraVoteButton>["controller"];
+    respond: () => void;
+    share: React.ReactNode;
+  };
   hnStoryShare?: {
     storyId: number;
     title: string;
@@ -115,9 +127,12 @@ function PostAuthorTooltip({
   post,
   children,
 }: {
-  post: PostData;
+  post: ExtendedPostData;
   children: React.ReactNode;
 }) {
+  if (post.world) {
+    return children;
+  }
   return post.external ? (
     <ExternalAuthorTooltip author={post.external.author}>
       {children}
@@ -174,6 +189,9 @@ const PostHeader: React.FC<PostHeaderProps> = ({
   isThreadChild,
   post,
 }) => {
+  const sourceIcon = post.world ? (
+    <RssIndicator publisher={authorDisplayName} href={authorProfileHref} />
+  ) : null;
   if (detail && !isThreadChild) {
     return (
       <div className="relative flex items-start gap-2 sm:gap-3">
@@ -202,19 +220,20 @@ const PostHeader: React.FC<PostHeaderProps> = ({
                 {authorDisplayName}
               </Link>
             </PostAuthorTooltip>
-            {post.external ? (
-              <BlueskyIcon />
-            ) : (
-              <UserBadge
-                badge={authorBadge}
-                badges={authorBadges}
-                communityRoles={authorCommunityRoles}
-                className="h-4 w-12 sm:h-5 sm:w-15"
-              />
-            )}
+            {sourceIcon ??
+              (post.external ? (
+                <BlueskyIcon />
+              ) : (
+                <UserBadge
+                  badge={authorBadge}
+                  badges={authorBadges}
+                  communityRoles={authorCommunityRoles}
+                  className="h-4 w-12 sm:h-5 sm:w-15"
+                />
+              ))}
             <Link
               className="text-muted-foreground shrink-0 text-[11px]/4 hover:underline sm:text-base/6"
-              href={getPostPath(post)}
+              href={post.world?.href ?? getPostPath(post)}
               prefetch={false}
               suppressHydrationWarning
             >
@@ -238,6 +257,7 @@ const PostHeader: React.FC<PostHeaderProps> = ({
           <PostMoreButton
             className="h-7 w-7 p-0 sm:h-7.5 sm:w-7.5"
             post={post}
+            menuItems={post.world?.menuItems}
           />
           {post.external ? (
             <ExternalBookmarkButton
@@ -246,6 +266,7 @@ const PostHeader: React.FC<PostHeaderProps> = ({
             />
           ) : (
             <BookmarkButton
+              controller={post.world?.bookmark}
               className="hidden h-7 w-7 p-0 sm:inline-flex sm:h-7.5 sm:w-7.5"
               initialState={{
                 isBookmarkedByUser: isBookmarkedByUser(post, currentUserId),
@@ -270,15 +291,16 @@ const PostHeader: React.FC<PostHeaderProps> = ({
             {authorDisplayName}
           </Link>
         </PostAuthorTooltip>
-        {post.external ? (
-          <BlueskyIcon />
-        ) : (
-          <UserBadge
-            badge={authorBadge}
-            badges={authorBadges}
-            communityRoles={authorCommunityRoles}
-          />
-        )}
+        {sourceIcon ??
+          (post.external ? (
+            <BlueskyIcon />
+          ) : (
+            <UserBadge
+              badge={authorBadge}
+              badges={authorBadges}
+              communityRoles={authorCommunityRoles}
+            />
+          ))}
         <PostAuthorTooltip post={post}>
           <Link
             className="text-muted-foreground truncate hover:underline"
@@ -291,7 +313,7 @@ const PostHeader: React.FC<PostHeaderProps> = ({
         <span className="text-muted-foreground shrink-0">·</span>
         <Link
           className="text-muted-foreground shrink-0 hover:underline"
-          href={getPostPath(post)}
+          href={post.world?.href ?? getPostPath(post)}
           prefetch={false}
           suppressHydrationWarning
         >
@@ -300,7 +322,11 @@ const PostHeader: React.FC<PostHeaderProps> = ({
       </div>
 
       <div className="-my-1 flex shrink-0 items-center gap-1 sm:gap-1.5">
-        <PostMoreButton className="h-7 w-7 p-0 sm:h-7.5 sm:w-7.5" post={post} />
+        <PostMoreButton
+          className="h-7 w-7 p-0 sm:h-7.5 sm:w-7.5"
+          post={post}
+          menuItems={post.world?.menuItems}
+        />
         {post.external ? (
           <ExternalBookmarkButton
             post={post.external}
@@ -308,6 +334,7 @@ const PostHeader: React.FC<PostHeaderProps> = ({
           />
         ) : (
           <BookmarkButton
+            controller={post.world?.bookmark}
             className="hidden h-7 w-7 p-0 sm:inline-flex sm:h-7.5 sm:w-7.5"
             initialState={{
               isBookmarkedByUser: isBookmarkedByUser(post, currentUserId),
@@ -438,6 +465,7 @@ const PostContent: React.FC<PostContentProps> = ({
   const authorBadges = post.user?.badges;
   const authorCommunityRoles = post.user?.communityMemberships;
   const authorProfileHref =
+    post.world?.authorHref ??
     (post.external ? blueskyProfilePath(post.external.author.id) : undefined) ??
     (post.user?.username ? profilePath(post.user.username) : "#");
 
@@ -699,6 +727,7 @@ const PostContent: React.FC<PostContentProps> = ({
               <ExternalVoteButton post={post.external} />
             ) : (
               <AuraVoteButton
+                controller={post.world?.vote}
                 authorName={post.user?.displayName || post.user?.username}
                 initialState={{
                   aura: post.aura ?? 0,
@@ -713,10 +742,10 @@ const PostContent: React.FC<PostContentProps> = ({
             ) : (
               <RespondButton post={post} />
             )}
-            {post.external ? null : (
+            {post.external || post.world?.hasViews === false ? null : (
               <span
                 className="text-muted-foreground flex h-7 cursor-default items-center gap-1 rounded-full px-1"
-                title="Views"
+                title={post.world ? "Publisher views" : "Views"}
               >
                 <Eye className="size-4" />
                 <span className="text-xs tabular-nums">
@@ -725,37 +754,39 @@ const PostContent: React.FC<PostContentProps> = ({
               </span>
             )}
             <div className="flex items-center gap-1">
-              {post.external ? (
-                <ExternalShareButton post={post.external} />
-              ) : (
-                <ShareButton
-                  author={
-                    post.moderated
-                      ? undefined
-                      : {
-                          name: authorDisplayName,
-                          handle: authorUsername,
-                          avatarUrl: authorAvatarUrl,
-                          network: "ASM",
-                        }
-                  }
-                  defaultTab="link"
-                  description={post.moderated ? "" : post.content}
-                  dialogDescription="Share this post with your network"
-                  dialogTitle="Share Post"
-                  postId={post.id}
-                  thumbnail={shareThumbnail}
-                  title={
-                    post.moderated
-                      ? `Post on asocialmedia`
-                      : `${authorDisplayName} (@${authorUsername}) on asocialmedia`
-                  }
-                />
-              )}
+              {post.world?.share ??
+                (post.external ? (
+                  <ExternalShareButton post={post.external} />
+                ) : (
+                  <ShareButton
+                    author={
+                      post.moderated
+                        ? undefined
+                        : {
+                            name: authorDisplayName,
+                            handle: authorUsername,
+                            avatarUrl: authorAvatarUrl,
+                            network: "ASM",
+                          }
+                    }
+                    defaultTab="link"
+                    description={post.moderated ? "" : post.content}
+                    dialogDescription="Share this post with your network"
+                    dialogTitle="Share Post"
+                    postId={post.id}
+                    thumbnail={shareThumbnail}
+                    title={
+                      post.moderated
+                        ? `Post on asocialmedia`
+                        : `${authorDisplayName} (@${authorUsername}) on asocialmedia`
+                    }
+                  />
+                ))}
               {post.external ? (
                 <ExternalBookmarkButton post={post.external} />
               ) : (
                 <BookmarkButton
+                  controller={post.world?.bookmark}
                   className="h-7 w-7 p-0"
                   initialState={{
                     isBookmarkedByUser: isBookmarkedByUser(post, currentUserId),
@@ -773,6 +804,7 @@ const PostContent: React.FC<PostContentProps> = ({
                 <ExternalVoteButton post={post.external} />
               ) : (
                 <AuraVoteButton
+                  controller={post.world?.vote}
                   authorName={post.user?.displayName || post.user?.username}
                   initialState={{
                     aura: post.aura ?? 0,
@@ -790,10 +822,10 @@ const PostContent: React.FC<PostContentProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {post.external ? null : (
+              {post.external || post.world?.hasViews === false ? null : (
                 <span
                   className="text-muted-foreground flex h-7.5 cursor-default items-center gap-1.5 rounded-full px-2"
-                  title="Views"
+                  title={post.world ? "Publisher views" : "Views"}
                 >
                   <Eye className="size-4.5" />
                   <span className="text-[13px] tabular-nums">
@@ -801,33 +833,34 @@ const PostContent: React.FC<PostContentProps> = ({
                   </span>
                 </span>
               )}
-              {post.external ? (
-                <ExternalShareButton post={post.external} />
-              ) : (
-                <ShareButton
-                  author={
-                    post.moderated
-                      ? undefined
-                      : {
-                          name: authorDisplayName,
-                          handle: authorUsername,
-                          avatarUrl: authorAvatarUrl,
-                          network: "ASM",
-                        }
-                  }
-                  defaultTab="link"
-                  description={post.moderated ? "" : post.content}
-                  dialogDescription="Share this post with your network"
-                  dialogTitle="Share Post"
-                  postId={post.id}
-                  thumbnail={shareThumbnail}
-                  title={
-                    post.moderated
-                      ? `Post on asocialmedia`
-                      : `${authorDisplayName} (@${authorUsername}) on asocialmedia`
-                  }
-                />
-              )}
+              {post.world?.share ??
+                (post.external ? (
+                  <ExternalShareButton post={post.external} />
+                ) : (
+                  <ShareButton
+                    author={
+                      post.moderated
+                        ? undefined
+                        : {
+                            name: authorDisplayName,
+                            handle: authorUsername,
+                            avatarUrl: authorAvatarUrl,
+                            network: "ASM",
+                          }
+                    }
+                    defaultTab="link"
+                    description={post.moderated ? "" : post.content}
+                    dialogDescription="Share this post with your network"
+                    dialogTitle="Share Post"
+                    postId={post.id}
+                    thumbnail={shareThumbnail}
+                    title={
+                      post.moderated
+                        ? `Post on asocialmedia`
+                        : `${authorDisplayName} (@${authorUsername}) on asocialmedia`
+                    }
+                  />
+                ))}
             </div>
           </div>
         </div>
@@ -897,7 +930,9 @@ const FeedComments: React.FC<{ post: ExtendedPostData }> = ({ post }) => {
             className="h-8 rounded-full px-4 text-xs"
             variant="premium"
           >
-            <Link href={getPostPath(post)}>Show more eddies</Link>
+            <Link href={post.world?.href ?? getPostPath(post)}>
+              Show more eddies
+            </Link>
           </Button>
         </div>
       ) : null}
@@ -907,7 +942,7 @@ const FeedComments: React.FC<{ post: ExtendedPostData }> = ({ post }) => {
 
 interface CommentButtonProps {
   onClick: () => void;
-  post: PostData;
+  post: ExtendedPostData;
 }
 
 const CommentButton = ({ post, onClick }: CommentButtonProps) => {
@@ -930,13 +965,16 @@ const CommentButton = ({ post, onClick }: CommentButtonProps) => {
 };
 
 interface RespondButtonProps {
-  post: PostData;
+  post: ExtendedPostData;
 }
 
 // Opens the composer preloaded to respond to this post. Counts direct
 // responses (threaded post-to-post replies), separate from eddies.
 const RespondButton = ({ post }: RespondButtonProps) => {
   const openComposer = useComposerStore((state) => state.openComposer);
+  if (post.world) {
+    return <RespondAction count={0} onClick={() => post.world?.respond()} />;
+  }
   return (
     <RespondAction
       count={post._count?.responses ?? 0}
@@ -1039,6 +1077,10 @@ const PostCard: React.FC<PostCardProps> = ({
       if (isPopupOpen()) {
         return;
       }
+      if (post.world) {
+        window.open(post.world.href, "_blank", "noopener,noreferrer");
+        return;
+      }
       openPostRoute((path) => router.push(path), getPostPath(post));
     },
     [detail, post, router]
@@ -1058,6 +1100,10 @@ const PostCard: React.FC<PostCardProps> = ({
       }
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
+        if (post.world) {
+          window.open(post.world.href, "_blank", "noopener,noreferrer");
+          return;
+        }
         openPostRoute((path) => router.push(path), getPostPath(post));
       }
     },
@@ -1083,7 +1129,16 @@ const PostCard: React.FC<PostCardProps> = ({
   );
 
   let commentsSection: React.ReactNode = null;
-  if (showComments) {
+  if (showComments && post.world) {
+    commentsSection = (
+      <div
+        className="border-border/60 border-t px-4 pt-3.5 pb-4"
+        data-card-interactive
+      >
+        {post.world.discussion}
+      </div>
+    );
+  } else if (showComments) {
     // oxlint-disable-next-line unicorn/prefer-ternary -- The two layouts contain distinct JSX trees.
     if (detail) {
       commentsSection = (
@@ -1142,7 +1197,9 @@ const PostCard: React.FC<PostCardProps> = ({
       onKeyDown={handleCardKeyDown}
       tabIndex={detail ? -1 : 0}
     >
-      {preview || post.external ? null : <ViewTracker postId={post.id} />}
+      {preview || post.external || post.world ? null : (
+        <ViewTracker postId={post.id} />
+      )}
       {isJoined ? (
         <div className="group/post relative rounded-none bg-[hsl(var(--background-alt))]">
           {showRail ? (

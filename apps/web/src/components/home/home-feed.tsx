@@ -1,5 +1,4 @@
 "use client";
-
 import type { PostData, PostsPage } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import type { FeedSource } from "@asm/protocols/discovery";
@@ -27,6 +26,7 @@ import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-c
 import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton";
 import LoadMoreSkeleton from "@/components/layouts/skeletons/load-more-skeleton";
 import { useBlueskyFeed } from "@/components/protocols/use-bluesky-feed";
+import { useHomeStories } from "@/components/world/home-story";
 import { useDiscoveryLocale } from "@/hooks/feed/use-discovery-locale";
 import { useFeedBackoff } from "@/hooks/feed/use-feed-backoff";
 import { useFeedExposures } from "@/hooks/feed/use-feed-exposures";
@@ -379,6 +379,7 @@ export default function HomeFeed({
             retry: 0,
             searchParams: {
               archive: "1",
+              mode: discoveryMode(variant),
               ...(cursor ? { cursor } : {}),
             },
             signal,
@@ -641,7 +642,29 @@ export default function HomeFeed({
     useArchive,
   ]);
   const showCommunitySection = hasCommunityLead && !communityFailed;
+  const {
+    stories: worldStories,
+    hasMore: worldHasMore,
+    more: moreWorld,
+    loadingMore: worldLoading,
+    failed: worldFailed,
+    fresh: worldFresh,
+    accept: acceptWorld,
+  } = useHomeStories(
+    Boolean(user) &&
+      network.ready &&
+      source === "all" &&
+      (isPersonalized || isLatest || isTrending) &&
+      !excludePostId &&
+      allowExternal,
+    user?.id ?? "",
+    network.scope,
+    network.settings.preferences.activeProfileId,
+    visibleGlobalPosts.length + externalPosts.length,
+    variant
+  );
   const hasAnyPosts =
+    worldStories.length > 0 ||
     showCommunitySection ||
     archivePosts.length > 0 ||
     (source !== "bluesky" && visibleGlobalPosts.length > 0) ||
@@ -709,10 +732,11 @@ export default function HomeFeed({
 
   const showNewPosts = useCallback(() => {
     revealFeedHead(feedRootRef.current, () => {
+      acceptWorld();
       headNotice.acknowledge();
       revealNewPosts();
     });
-  }, [revealNewPosts, headNotice]);
+  }, [acceptWorld, revealNewPosts, headNotice]);
 
   const manualContinuation =
     hasNextPage &&
@@ -889,7 +913,9 @@ export default function HomeFeed({
   return (
     <div className="relative" ref={feedRootRef}>
       <FeedPullStatus state={headNotice.pullState} />
-      {!excludePostId && !communitySlug && headNotice.unreadItems.length > 0 ? (
+      {!excludePostId &&
+      !communitySlug &&
+      headNotice.unreadItems.length + worldFresh.length > 0 ? (
         <div className="pointer-events-none sticky top-3 z-20 -mb-10 flex justify-center">
           <NewContentPill
             authors={headNotice.unreadItems.map((post) => ({
@@ -897,7 +923,7 @@ export default function HomeFeed({
               id: post.userId,
               username: post.user?.username,
             }))}
-            count={headNotice.unreadItems.length}
+            count={headNotice.unreadItems.length + worldFresh.length}
             noun="post"
             onClick={showNewPosts}
           />
@@ -934,6 +960,8 @@ export default function HomeFeed({
                 ? `guest:${source}`
                 : `${hashKey(queryKey)}:${source}`
             }
+            worldStories={worldStories}
+            showWorldTail={feedComplete}
             externalPosts={allowExternal ? externalPosts : []}
             groupUpdates
             deliveryMode={allowExternal ? discoveryMode(variant) : undefined}
@@ -992,7 +1020,22 @@ export default function HomeFeed({
         {!offline && !isFetchingNextPage && !initialSourceLoading
           ? manualContinuation
           : null}
-        {hasAnyPosts && feedComplete ? <FeedEnd /> : null}
+        {feedComplete && worldHasMore && !offline ? (
+          <div className="flex justify-center p-4">
+            <Button
+              variant="premium"
+              disabled={worldLoading}
+              onClick={() => {
+                void moreWorld({ cancelRefetch: false });
+              }}
+            >
+              {worldFailed ? "Retry older stories" : "Load more stories"}
+            </Button>
+          </div>
+        ) : null}
+        {hasAnyPosts && feedComplete && !worldHasMore && !worldLoading ? (
+          <FeedEnd />
+        ) : null}
       </InfiniteScrollContainer>
     </div>
   );

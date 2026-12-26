@@ -61,9 +61,29 @@ export interface ExternalDiscussionProps {
   variant?: "page" | "reels";
 }
 
-export function ExternalDiscussion({
+export function ExternalDiscussion(props: ExternalDiscussionProps) {
+  const { asm, uri } = props;
+  const interaction = useExternalInteractions({ asm, id: uri });
+  return (
+    <DiscussionView
+      {...props}
+      pending={interaction.pending}
+      create={(content, requestId) =>
+        interaction.mutate({ action: "comment", content, requestId, uri })
+      }
+      remove={(commentId) =>
+        interaction.mutate({ action: "delete_comment", commentId, uri })
+      }
+    />
+  );
+}
+
+export function DiscussionView({
   onVoteConfirmed,
-  asm,
+  create,
+  remove,
+  pending,
+  maxLength = 1500,
   comments,
   partial,
   hasMore,
@@ -76,7 +96,12 @@ export function ExternalDiscussion({
   status = "ready",
   uri,
   variant = "page",
-}: ExternalDiscussionProps) {
+}: Omit<ExternalDiscussionProps, "asm"> & {
+  pending: boolean;
+  create: (content: string, requestId: string) => Promise<boolean>;
+  remove: (id: string) => Promise<boolean>;
+  maxLength?: number;
+}) {
   const { user } = useSessionContext();
   const { theme, isDark } = useAppTheme();
   const router = useRouter();
@@ -90,7 +115,7 @@ export function ExternalDiscussion({
   const composerRef = inputRef ?? localInputRef;
   const [content, setContent] = useState("");
   const requestId = useRef(randomUUID());
-  const interaction = useExternalInteractions({ asm, id: uri });
+
   const [menu, setMenu] = useState<{
     anchor: MenuAnchor;
     commentId: string;
@@ -101,14 +126,7 @@ export function ExternalDiscussion({
   const tree = buildEddieTree(externalCommentsToFeed(comments));
 
   const submit = async () => {
-    if (
-      await interaction.mutate({
-        action: "comment",
-        content,
-        requestId: requestId.current,
-        uri,
-      })
-    ) {
+    if (await create(content, requestId.current)) {
       setContent("");
       requestId.current = randomUUID();
       await onChanged();
@@ -121,13 +139,7 @@ export function ExternalDiscussion({
     }
     setDeleting(true);
     try {
-      if (
-        await interaction.mutate({
-          action: "delete_comment",
-          commentId: deleteTarget,
-          uri,
-        })
-      ) {
+      if (await remove(deleteTarget)) {
         setDeleteTarget(null);
         await onChanged();
       }
@@ -196,9 +208,9 @@ export function ExternalDiscussion({
             <View style={[styles.inputShell, fieldSurface]}>
               <TextInput
                 underlineColorAndroid="transparent"
-                editable={!interaction.pending}
+                editable={!pending}
                 accessibilityLabel="Write an eddy"
-                maxLength={1500}
+                maxLength={maxLength}
                 multiline
                 onBlur={() => setFocused(false)}
                 onChangeText={(text) => {
@@ -220,14 +232,16 @@ export function ExternalDiscussion({
                     fontSize: 12,
                   }}
                 >
-                  {focused || content.length ? `${content.length}/1500` : ""}
+                  {focused || content.length
+                    ? `${content.length}/${maxLength}`
+                    : ""}
                 </Text>
                 <SettingsButton
                   size="sm"
                   leadingIcon={SendHorizontal}
-                  loading={interaction.pending}
-                  disabled={interaction.pending || !content.trim()}
-                  label={interaction.pending ? "Posting…" : "Post eddy"}
+                  loading={pending}
+                  disabled={pending || !content.trim()}
+                  label={pending ? "Posting…" : "Post eddy"}
                   onPress={() => {
                     void submit();
                   }}
