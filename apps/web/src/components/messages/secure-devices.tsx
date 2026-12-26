@@ -47,12 +47,19 @@ export default function SecureDevices({
   const [revoke, setRevoke] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  function clearDeviceState() {
+    setActive(null);
+    setDevices(null);
+    setRevoke("");
+    setCode("");
+  }
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setNotice("");
     try {
       await action();
     } catch {
+      clearDeviceState();
       setNotice(
         "Couldn’t complete the request. Check your connection and close any other tab using this device."
       );
@@ -65,12 +72,17 @@ export default function SecureDevices({
       throw new Error("No signing key");
     }
     const client = browser.delivery(room);
-    setActive({ client, id: browser.id, code: await client.pairingCode() });
+    const current = {
+      client,
+      id: browser.id,
+      code: await client.pairingCode(),
+    };
     try {
       await client.enroll();
     } catch (error) {
       if (error instanceof Error && "status" in error && error.status === 403) {
-        setDevices(null);
+        clearDeviceState();
+        setActive(current);
         setNotice(
           "This device needs approval or has been revoked. A revoked device cannot be linked again."
         );
@@ -78,18 +90,23 @@ export default function SecureDevices({
       }
       throw error;
     }
-    const directory = await client.devices(actor);
-    setDevices(directory.devices);
+    try {
+      const directory = await client.devices(actor);
+      setActive(current);
+      setDevices(directory.devices);
+    } catch {
+      clearDeviceState();
+      setNotice(
+        "Couldn’t verify this browser against the device list. Check your connection and verify your devices before trying again."
+      );
+    }
   }
   const label = active ? "Refresh devices" : "Set up or open this browser";
   return (
     <Dialog
       onOpenChange={() => {
-        setCode("");
+        clearDeviceState();
         setNotice("");
-        setRevoke("");
-        setDevices(null);
-        setActive(null);
       }}
     >
       <DialogTrigger asChild>

@@ -118,12 +118,24 @@ export function deliveryClient(
       }
       const result = shape.parse(await response.json());
       if (owner !== undefined) {
+        const { devices } = directory.parse(result);
+        if (owner === actor) {
+          const thumbprint = await calculateJwkThumbprint(keys.publicKey);
+          const local = devices.filter((entry) => entry.device === device);
+          if (
+            local.length !== 1 ||
+            local[0]?.key !== thumbprint ||
+            local[0]?.fingerprint !== fingerprint
+          ) {
+            throw new Error("Unrecognized local device");
+          }
+        }
         await verifyDirectory(
           process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY,
           response.headers.get("x-asm-directory"),
           signed,
           owner,
-          directory.parse(result).devices
+          devices
         );
       }
       return result;

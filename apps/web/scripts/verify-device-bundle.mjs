@@ -9,6 +9,7 @@ export async function verifyBundle(browser, relay, verifyCommand, directory) {
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     let exportsRequested = 0;
+    let substituteDevice = false;
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== "https://bundle.invalid") {
@@ -37,9 +38,13 @@ export async function verifyBundle(browser, relay, verifyCommand, directory) {
         if (!signed) {
           return route.fulfill({ status: 403 });
         }
-        return route.fulfill(
-          await relay.signed("bundle-owner", "demo", signed)
-        );
+        const result = await relay.signed("bundle-owner", "demo", signed);
+        if (substituteDevice && signed.command.op === "devices") {
+          const directoryResult = JSON.parse(result.body);
+          directoryResult.devices[0].key = "a".repeat(43);
+          result.body = JSON.stringify(directoryResult);
+        }
+        return route.fulfill(result);
       }
       const path = url.pathname === "/" ? "/index.html" : url.pathname;
       if (!path.startsWith("/_next/static/") && path !== "/index.html") {
@@ -93,6 +98,25 @@ export async function verifyBundle(browser, relay, verifyCommand, directory) {
       .getByRole("button", { name: "Set up or open this browser" })
       .click();
     await page.getByText("This browser", { exact: true }).waitFor();
+    substituteDevice = true;
+    await page.getByRole("button", { name: "Refresh devices" }).click();
+    await page.getByText(/Couldn’t verify this browser/u).waitFor();
+    assert.equal(
+      await page.getByText("Open private test", { exact: true }).count(),
+      0
+    );
+    assert.equal(
+      await page.getByLabel("This browser’s linking code").count(),
+      0
+    );
+    assert.equal(
+      await page.getByText("Approve device", { exact: true }).count(),
+      0
+    );
+    substituteDevice = false;
+    await page
+      .getByRole("button", { name: "Set up or open this browser" })
+      .click();
     await page.getByText("Open private test", { exact: true }).click();
     await page.getByLabel("My verification code").waitFor();
     console.log(
