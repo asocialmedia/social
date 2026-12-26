@@ -6828,6 +6828,13 @@ function IdentityVerification({
         const old =
           saved === null ? localStorage.getItem(`asm:verify:${peerId}`) : null;
         const verified = saved === null ? old === legacy : saved === shared;
+        if (saved === null && verified) {
+          try {
+            localStorage.setItem(storageKey, shared);
+          } catch {
+            // Keep the matching legacy verification readable in restricted storage.
+          }
+        }
         setComparison({
           key: privateKey,
           fingerprint: shared,

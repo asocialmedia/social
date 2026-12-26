@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { expect, test } from "bun:test";
 
 import { forgetAccountMessages } from "./forget";
-import { belongsToDevice } from "./session-storage";
+import { belongsToDevice, keepVerification } from "./session-storage";
 
 async function fixture(name: string, table: string, keys: IDBValidKey[]) {
   const ready = Promise.withResolvers<IDBDatabase>();
@@ -64,4 +64,15 @@ test("only exact legacy device records qualify for migration", () => {
     expect(belongsToDevice(name, "a", "desktop")).toBe(false);
     expect(belongsToDevice(`${name}:draft`, "a", "phone")).toBe(false);
   }
+});
+
+test("account verification persists through logout without carrying over unscoped trust", () => {
+  const name = 'asm:verify:v2:["a","b"]';
+  const value = "01234567-89abcdef-01234567-89abcdef";
+  expect(keepVerification(name, value)).toBe(true);
+  expect(keepVerification(name, "")).toBe(true);
+  expect(keepVerification(name, value, "a")).toBe(false);
+  expect(keepVerification(name, value, "aa")).toBe(true);
+  expect(keepVerification(name, "other")).toBe(false);
+  expect(keepVerification("asm:verify:b", value)).toBe(false);
 });

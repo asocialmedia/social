@@ -19,11 +19,34 @@ export function belongsToDevice(name: string, actor: string, device: string) {
   return scope?.actor === actor && scope.device === device;
 }
 
+const accountPin =
+  /^asm:verify:v2:\["(?<owner>[\w-]{1,128})","[\w-]{1,128}"\]$/u;
+const fingerprint = /^[\da-f]{8}(?:-[\da-f]{8}){3}$/u;
+
+export function keepVerification(
+  name: string,
+  value: string | null,
+  deletedActor?: string
+) {
+  const owner = accountPin.exec(name)?.groups?.owner;
+  // An empty scoped value records an explicit decision to stop trusting an older pin.
+  return Boolean(
+    owner &&
+    owner !== deletedActor &&
+    value !== null &&
+    (value === "" || fingerprint.test(value))
+  );
+}
+
 export function clearSessionStorage(deletedActor?: string) {
   try {
     for (const name of Object.keys(localStorage)) {
       const scope = bindingScope(name);
-      if (scope && scope.actor !== deletedActor) {
+      if (
+        (scope && scope.actor !== deletedActor) ||
+        (name.startsWith("asm:verify:v2:") &&
+          keepVerification(name, localStorage.getItem(name), deletedActor))
+      ) {
         continue;
       }
       if (
