@@ -162,6 +162,13 @@ function setup() {
 }
 test("direct codes are scoped to both accounts, the room and the current directory", async () => {
   const { thread, config, calls } = setup();
+  expect(JSON.parse(thread().code)).toEqual({
+    ...phone,
+    owner: "alice",
+    peer: "bob",
+    room: "room",
+    format: "asm-verify-direct-v1",
+  });
   await expect(thread().refresh()).rejects.toThrow();
   for (const patch of [
     { room: "other" },

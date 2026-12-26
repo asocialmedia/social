@@ -4,6 +4,7 @@ import { Directory as FileDirectory } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import QRCode from "react-native-qrcode-svg";
 
 import { surface3d } from "@/features/messages/lib/message-recipes";
 import { nativeDen } from "@/features/messages/lib/native-den";
@@ -425,6 +426,9 @@ export function PrivateDevices({
             Use a linked device to approve this code in person. Revoked devices
             cannot rejoin.
           </Text>
+          <View style={{ alignSelf: "center" }}>
+            <QRCode value={state.code} size={224} quietZone={20} />
+          </View>
           <Text selectable style={label}>
             {state.code}
           </Text>
@@ -554,6 +558,11 @@ export function PrivateDevices({
                 device, one code per line. Both sides must verify before
                 sending. Only those devices will receive new messages.
               </Text>
+              {state.directCode ? (
+                <View style={{ alignSelf: "center" }}>
+                  <QRCode value={state.directCode} size={224} quietZone={20} />
+                </View>
+              ) : null}
               <Text selectable style={label}>
                 {state.directCode}
               </Text>
