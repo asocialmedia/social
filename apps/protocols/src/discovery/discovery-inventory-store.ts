@@ -116,7 +116,25 @@ export class RedisInventoryStore implements InventoryStore {
       "learning",
     ].map((suffix) => `${scope}:${suffix}`);
   }
+  private pendingSnapshot?: Promise<ExternalPost[]>;
+
+  // Only public snapshots share a read. Viewer filters, ordering and cursors stay independent.
   async read(ids?: string[]) {
+    if (ids) {
+      return ids.length ? this.load(ids) : [];
+    }
+    this.pendingSnapshot ??= this.load();
+    const pending = this.pendingSnapshot;
+    try {
+      return [...(await pending)];
+    } finally {
+      if (this.pendingSnapshot === pending) {
+        this.pendingSnapshot = undefined;
+      }
+    }
+  }
+
+  private async load(ids?: string[]) {
     const raw = await this.redis.eval(
       inventoryScript,
       this.keys.length,
@@ -166,6 +184,7 @@ export class RedisInventoryStore implements InventoryStore {
     if (!posts.length) {
       return;
     }
+    this.pendingSnapshot = undefined;
     try {
       await this.redis.eval(
         inventoryScript,
@@ -186,6 +205,7 @@ export class RedisInventoryStore implements InventoryStore {
     }
   }
   async invalidate(target: string) {
+    this.pendingSnapshot = undefined;
     try {
       await this.redis.eval(
         inventoryScript,

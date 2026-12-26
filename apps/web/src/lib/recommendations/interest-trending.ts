@@ -32,6 +32,8 @@ export function interestTrendingTopics(
     }
   >();
   const visited = new Set<string>();
+  const mentions = new Map<string, Set<string>>();
+  const authors = new Map<string, string>();
   for (const post of posts) {
     const age = now - Date.parse(post.createdAt);
     if (
@@ -56,6 +58,20 @@ export function interestTrendingTopics(
     const matched = [...roots, ...(context.neighbors ?? []).filter(matches)];
     if (!matched.length) {
       continue;
+    }
+    // A second author can corroborate an observed tag without writing a hashtag.
+    authors.set(post.id, post.author.id);
+    const words =
+      post.text
+        .slice(0, 4000)
+        .normalize("NFKC")
+        .toLowerCase()
+        .replaceAll(/https?:\/\/\S+|@\S+/gu, " ")
+        .match(/[\p{L}\p{N}\p{M}_-]{4,}/gu) ?? [];
+    for (const word of new Set(words.slice(0, 100))) {
+      const ids = mentions.get(word) ?? new Set<string>();
+      ids.add(post.id);
+      mentions.set(word, ids);
     }
     for (const topic of new Set([...matched, ...tags])) {
       const normalized = topic.trim().toLowerCase().replace(/^#+/u, "");
@@ -85,6 +101,18 @@ export function interestTrendingTopics(
         entry.interests.add(interest);
       }
       topics.set(normalized, entry);
+    }
+  }
+  for (const [topic, entry] of topics) {
+    if (entry.root) {
+      continue;
+    }
+    for (const id of mentions.get(topic) ?? []) {
+      const author = authors.get(id);
+      if (author) {
+        entry.posts.add(id);
+        entry.authors.add(author);
+      }
     }
   }
   const evidence = new Set<string>();

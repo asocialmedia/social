@@ -365,7 +365,7 @@ test("healthy empty global results are successful, and personalized topics survi
   expect(data.unavailable).toEqual(["hashtags", "mentions", "aura"]);
 });
 
-test.each(["graph", "persona"])(
+test.each(["graph", "persona", "deep"])(
   "related %s evidence and matching global trends survive a focused page outage",
   async (source) => {
     const viewerContext = await networkFeedContext(requireViewer(), "default");
@@ -373,9 +373,15 @@ test.each(["graph", "persona"])(
       throw new Error("Expected a signed-in profile");
     }
     const neighbors = ["animation", "cosplay", "gaming"];
+    const direct = source === "graph" ? neighbors : [];
     const readContext = spyOn(network, "networkFeedContext").mockResolvedValue({
       ...viewerContext,
-      directNeighbors: source === "graph" ? neighbors : [],
+      directNeighbors:
+        source === "deep"
+          ? ["ceramics", "drawing", "fashion", "music", "theater", ...neighbors]
+          : direct,
+      topicScope: undefined,
+      profile: { authorWeights: {}, tagWeights: {} },
       persona: {
         ...viewerContext.persona,
         relatedInterests: source === "persona" ? neighbors : [],
@@ -411,7 +417,7 @@ test.each(["graph", "persona"])(
         "Cosplay",
       ]);
       expect(data.unavailable).toContain("bluesky");
-      expect(discovery).toHaveBeenCalledTimes(1);
+      expect(discovery).toHaveBeenCalledTimes(source === "deep" ? 2 : 1);
     } finally {
       readContext.mockRestore();
     }

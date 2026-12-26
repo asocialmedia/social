@@ -9,6 +9,7 @@ import {
   readProgressiveDiscovery,
 } from "./progressive-discovery";
 import {
+  boundDiscoveryPage,
   discoveryTopics,
   isRetrievalTopic,
   rankExternalForViewer,
@@ -670,3 +671,29 @@ test("a niche topic can expand from direct graph neighbors without a taxonomy", 
   ).toEqual(["luthier"]);
   expect(viewerDiscoveryTopics([], undefined, viewer, [])).toEqual([]);
 });
+
+const makePosts = (group: string, size: number) =>
+  Array.from({ length: size }, (_, i) => post(group + i, group + i));
+
+test.each([26, 28, 30, 50])(
+  "preserves the entire consumed page alongside %i social posts",
+  (count) => {
+    const primary = makePosts("primary", 20);
+    const social = makePosts("social", count);
+    const related = makePosts("related", 4);
+    const ids = new Set(related.map((item) => item.id));
+    const result = boundDiscoveryPage(
+      [...related, ...social, ...primary],
+      primary,
+      ids
+    );
+    expect(result).toHaveLength(50);
+    expect(result.filter((item) => ids.has(item.id))).toHaveLength(
+      Math.max(0, 30 - count)
+    );
+    expect(result.filter((item) => !ids.has(item.id))).toEqual([
+      ...social.slice(0, 30),
+      ...primary,
+    ]);
+  }
+);
