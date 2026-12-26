@@ -189,7 +189,7 @@ export async function fetchHnBookmarkStates(
     const response = await (options.baseFetch ?? fetch)(
       `${options.apiBase}/api/hackernews/bookmark-states`,
       {
-        body: JSON.stringify({ storyIds: ids.slice(0, 200) }),
+        body: JSON.stringify({ storyIds: ids.slice(0, 1500) }),
         headers: withAuthHeaders(
           { "content-type": "application/json" },
           options.cookie

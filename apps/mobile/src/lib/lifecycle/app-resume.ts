@@ -15,6 +15,7 @@ const RESUMABLE_PREFIXES = [
   "/discover",
   "/communities",
   "/gusts",
+  "/world",
   "/hackernews",
   "/notifications",
   "/bookmarks",

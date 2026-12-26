@@ -105,6 +105,9 @@ test("short profile URLs open the native profile", () => {
   expect(nativeNetworkPath("/verify-email")).toBeNull();
   // Every native top-level route survives the system-intent redirect instead
   // of falling through to /notifications.
+  expect(nativeNetworkPath("asocialmedia://world?source=nasa")).toBe(
+    "/world?source=nasa"
+  );
   expect(nativeNetworkPath("asocialmedia://hackernews?sort=score")).toBe(
     "/hackernews?sort=score"
   );
