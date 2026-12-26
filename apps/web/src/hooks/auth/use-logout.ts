@@ -44,12 +44,13 @@ export function useLogout() {
       }
 
       queryClient.clear();
-      try {
-        clearSessionStorage();
-      } catch (storageError) {
-        clientLog.log("Failed to clear storage:", storageError);
-      }
-      await clearOfflineSearch();
+      const deadline = Promise.withResolvers<null>();
+      const timeout = window.setTimeout(() => deadline.resolve(null), 5000);
+      await Promise.race([
+        Promise.allSettled([clearSessionStorage(), clearOfflineSearch()]),
+        deadline.promise,
+      ]);
+      window.clearTimeout(timeout);
       window.location.replace("/login");
     } catch (error) {
       clientLog.error("Sign-out error:", error);

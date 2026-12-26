@@ -3,7 +3,7 @@ import { IDENTITY_STORE, MESSAGES_DB_NAME } from "../message-db";
 async function erase(
   database: string,
   table: string,
-  scope: string | IDBKeyRange
+  scope: IDBValidKey | IDBKeyRange
 ) {
   const ready = Promise.withResolvers<IDBDatabase | null>();
   const open = indexedDB.open(database);
@@ -37,6 +37,7 @@ export async function forgetAccountMessages(actor: string) {
   const prefix = `${JSON.stringify([actor]).slice(0, -1)},`;
   const results = await Promise.allSettled([
     erase(MESSAGES_DB_NAME, IDENTITY_STORE, actor),
+    erase(MESSAGES_DB_NAME, IDENTITY_STORE, [actor, "verifier"]),
     erase("asm-secure-devices-v1", "devices", actor),
     erase(
       "asm-secure-local-history-v1",

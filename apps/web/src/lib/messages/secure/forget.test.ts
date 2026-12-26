@@ -36,14 +36,18 @@ test("account removal preserves neighboring identities, outboxes and histories a
   expect(await forgetAccountMessages("a")).toBe(true);
   const users = ["a", "aa"];
   const [legacy, devices, history, pending] = await Promise.all([
-    fixture("asm-messages", "identity-keys", users),
+    fixture("asm-messages", "identity-keys", [
+      ...users,
+      ["a", "verifier"],
+      ["aa", "verifier"],
+    ]),
     fixture("asm-secure-devices-v1", "devices", users),
     fixture("asm-secure-local-history-v1", "lines", users.flatMap(rows)),
     fixture("asm-secure-delivery-v1", "pending", users.map(batch)),
   ]);
   expect(await forgetAccountMessages("a")).toBe(true);
   expect(await forgetAccountMessages("a")).toBe(true);
-  expect(await legacy()).toEqual(["aa"]);
+  expect(await legacy()).toEqual(["aa", ["aa", "verifier"]]);
   expect(await devices()).toEqual(["aa"]);
   expect(await history()).toEqual(rows("aa"));
   expect(await pending()).toEqual([batch("aa")]);

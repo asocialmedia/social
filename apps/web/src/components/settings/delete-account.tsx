@@ -82,12 +82,8 @@ export function DeleteAccount({ username }: { username: string }) {
         return;
       }
       client.clear();
-      try {
-        clearSessionStorage(actor);
-      } catch {
-        // Server sessions are already revoked.
-      }
       const cleanup = Promise.allSettled([
+        clearSessionStorage(actor),
         forgetAccountMessages(actor),
         clearOfflineSearch(),
         authClient.signOut(),

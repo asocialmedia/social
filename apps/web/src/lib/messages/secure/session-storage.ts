@@ -38,9 +38,23 @@ export function keepVerification(
   );
 }
 
-export function clearSessionStorage(deletedActor?: string) {
+export async function clearSessionStorage(deletedActor?: string) {
+  const migrations: Promise<void>[] = [];
   try {
     for (const name of Object.keys(localStorage)) {
+      const actor = /^asm_msg_secret_(?<actor>[\w-]{1,128})$/u.exec(name)
+        ?.groups?.actor;
+      if (actor && actor !== deletedActor) {
+        const secret = localStorage.getItem(name);
+        if (secret && /^[\w-]{1,256}$/u.test(secret)) {
+          migrations.push(
+            import("../crypto").then((module) =>
+              module.preserveLegacyVerifier(actor, secret)
+            )
+          );
+          continue;
+        }
+      }
       const scope = bindingScope(name);
       if (
         (scope && scope.actor !== deletedActor) ||
@@ -61,4 +75,5 @@ export function clearSessionStorage(deletedActor?: string) {
   } finally {
     sessionStorage.clear();
   }
+  await Promise.allSettled(migrations);
 }

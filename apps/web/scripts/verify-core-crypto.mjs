@@ -55,11 +55,12 @@ try {
     "attachment",
     "enrollment",
     "session-storage",
+    "legacy-fixture",
   ]) {
     const path = fileURLToPath(
       new URL(
         name.endsWith("-fixture")
-          ? `./${name}.${name === "archive-fixture" ? "ts" : "tsx"}`
+          ? `./${name}.${["archive-fixture", "legacy-fixture"].includes(name) ? "ts" : "tsx"}`
           : `../src/lib/messages/secure/${name}.ts`,
         import.meta.url
       )
@@ -361,12 +362,14 @@ try {
         await promise;
         localStorage.setItem(name, recipient);
         localStorage.setItem("draft", "secret");
+        localStorage.setItem("asm_msg_secret_older", "old-device-secret");
         localStorage.setItem("asm:privacy:recommendations", "off");
         sessionStorage.setItem("secret", "temporary");
-        clearSessionStorage();
+        await clearSessionStorage();
         if (
           localStorage.getItem(name) !== recipient ||
           localStorage.getItem("draft") !== null ||
+          localStorage.getItem("asm_msg_secret_older") !== null ||
           sessionStorage.length ||
           localStorage.getItem("asm:privacy:recommendations") !== "off"
         ) {
@@ -377,6 +380,20 @@ try {
       { senderCode, recipientCode }
     );
     await primary.reload();
+    await primary.evaluate(async () => {
+      const { getStoredAccountSecret, discardLegacyVerifier } =
+        await import("/legacy-fixture.js");
+      if (
+        (await getStoredAccountSecret("other")) !== null ||
+        (await getStoredAccountSecret("older")) !== "old-device-secret"
+      ) {
+        throw new Error("Lost verifier after sign-out");
+      }
+      await discardLegacyVerifier("older");
+      if ((await getStoredAccountSecret("older")) !== null) {
+        throw new Error("Verifier remained after migration");
+      }
+    });
     await primary.evaluate(() => import("/device-dialog-fixture.js"));
     await primary
       .getByRole("button", { name: "Manage encrypted devices" })
@@ -694,7 +711,7 @@ try {
     signedIn = "test-one";
     await one.evaluate(async () => {
       const { clearSessionStorage } = await import("/session-storage.js");
-      clearSessionStorage();
+      await clearSessionStorage();
       if (
         Object.keys(localStorage).some((name) =>
           name.startsWith('["asm-den-v1"')
