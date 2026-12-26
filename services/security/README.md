@@ -23,7 +23,7 @@ When a web chat export is ready, choose **Save an encrypted copy** and paste an 
 
 ## Local private delivery switch
 
-Apply `20261226T2017_private_delivery_consent` to a disposable database. It adds a delivery version and two nullable approval fields. It leaves password hashes, message bodies, previous key wraps and retention versions unchanged. Deploy the write guards everywhere before testing activation. Keep the development-only gateway disabled in production.
+Apply `20261226T2017_private_delivery_consent` to a disposable database. It adds a delivery version and two nullable approval fields. It leaves password hashes, message bodies, previous key wraps and retention versions unchanged. Deploy the write guards everywhere before testing activation. Keep the gateway disabled on live systems until the release gates have passed.
 
 1. In a disposable DM or Den, verify each participating device and exchange a private test message in both directions. Finish any incognito session and turn off auto-delete before approving. Keep access to a verified device and test recovery first.
 2. Open **Check delivery mode** on each verified client. Choose **Allow private delivery only**, then confirm. Each account can withdraw its approval before activation. Approvals expire in five minutes and must match the membership generation, retention version and, for Dens, the exact MLS group.
@@ -37,6 +37,12 @@ Roll back only to a server release that enforces the version and supports both p
 Provision separate workload identities in the secret manager. Inject a complete `ASMOB_ACCESS_KEY_ID` and `ASMOB_SECRET_ACCESS_KEY` pair per process. An incomplete pair fails configuration. After checking web upload, multipart completion, downloads, deletion and worker cleanup with scoped identities, set `ASMOB_REQUIRE_SCOPED_CREDENTIALS=true`, remove both legacy root variables and revoke superseded credentials. The flag checks configuration, not the permissions of the supplied keys. Confirm actual permissions with the storage provider. Keep temporary and inference hosts free of storage, database and session secrets.
 
 Use a separate token for each deployment target. Stage replacement values, validate new access, revoke old tokens at their issuer, and confirm the old credentials no longer work. Retire disposable host access when its job ends. Preserve recovery keys outside the deployment system.
+
+### Native push credentials
+
+Mount the worker’s Firebase service account outside the build context and set `FCM_SERVICE_ACCOUNT_FILE` to the absolute path. Use a regular file up to 64 KiB, readable only by its workload. Replace the file atomically during rotation. The worker reloads the account for each batch and discards its cached OAuth token when the key, project or service identity changes.
+
+Use only one source. A missing or invalid explicit file, a relative path, or simultaneous file and inline configuration disables native delivery. Existing `FCM_SERVICE_ACCOUNT_JSON` remains supported. The legacy filename lookup is available only when neither setting exists. Container builds exclude service account files. Deployments that previously copied them into an image need a runtime mount.
 
 ## PostgreSQL backups
 
@@ -120,7 +126,7 @@ This is a reversible operational pause. Existing terms, queued tasks and durable
 
 ## Local protocol and delivery tests
 
-The web development build has an optional private composer for DMs and Dens. DM participants can each verify up to 16 enrolled browsers. Dens can include up to 16 verified browsers per member and 256 total. It does not change the ordinary composer, historical messages, account recovery, community moderation or mobile clients. Production builds hide the entry point and reject the API route. Do not advertise end-to-end encryption for existing conversations.
+The web development build has an optional private composer for DMs and Dens. DM participants can each verify up to 16 enrolled browsers. Dens can include up to 16 verified browsers per member and 256 total. Opening it leaves the ordinary composer and historical messages unchanged. Only unanimous consent switches the conversation. Standard production builds hide the entry point and reject the API route. Do not advertise end-to-end encryption for existing conversations.
 
 Both the gateway and the local Rust relay accept exactly one of `ASM_RELAY_TOKEN` and `ASM_RELAY_TOKEN_FILE`. Use 32 to 128 ASCII letters, digits, hyphens or underscores. A file may end in a single newline. To rotate, start the receiver with the new token file, the old file in `ASM_RELAY_TOKEN_PREVIOUS_FILE` and a Unix timestamp in `ASM_RELAY_TOKEN_PREVIOUS_UNTIL` at most 24 hours ahead. Atomically replace the gateway’s file and verify a signed request. The gateway reads it for every authorized command. The receiver stops accepting the old value at the deadline. Remove the old file and previous settings after the switch. Keep previous credentials out of the gateway environment.
 
@@ -157,6 +163,16 @@ Sign-out clears session data, drafts and disposable search indexes. Browser opt-
 A private DM or Den reads existing verification records when opened and moves them to the encrypted history store for that account and device. Older records remain in browser storage until opened. The message reader still accepts the original history format. On sign-out, a remaining verifier-era recovery secret moves to IndexedDB using a non-exportable browser key. If storage fails, the previous copy remains available. Successful recovery migration retires that secret.
 
 Before deleting an account, decrypt any archives that rely on the browser transfer key and make independent encrypted backups. After the server accepts deletion, the requesting browser tries to remove that account’s transfer key, identity, verifier, device seed, encrypted history and pending deliveries. It allows five seconds before redirecting. This is best-effort cleanup. Blocked storage, another open tab, encrypted device files, other browsers, downloaded copies and recipient devices can retain data. Clear this site's data in a dedicated browser profile to remove remaining local state. Clearing all site data also removes other accounts in the same profile.
+
+### Single-room production build rehearsal
+
+Use an isolated integration database with `ASM_TEST_CONTAINERS=1`, Redis and disposable accounts. Run `ASM_TEST_PILOT=1 ASM_TEST_WITNESS=1 bash scripts/testing/secure-delivery.sh` from the workspace root in a disposable checkout. This creates temporary service credentials, builds the web application, then starts it on loopback with a test HTTP session service. The test exercises the actual gateway, relay, database and witness. It does not measure production login or capacity. Discard the resulting build because its witness key is temporary.
+
+The production build requires `NEXT_PUBLIC_SECURE_DELIVERY=pilot` and the public P-256 JWK in `NEXT_PUBLIC_ASM_DIRECTORY_KEY` at build time. Set only the public key here. Rebuild to change the pin. The development flag `1` cannot enable a production build.
+
+At runtime set `ASM_DELIVERY_PILOT_ROOM` to one disposable conversation UUID, with no wildcard. Set `APP_URL` to the exact HTTPS origin with no trailing slash. HTTP is accepted only on 127.0.0.1 for the rehearsal. Preserve Host and Origin through the proxy. Use separate loopback ports and mounted token files for the relay and directory as described below. Keep erasure credentials exclusively with the relay and cleanup worker. The lifecycle response announces availability only in the configured conversation. The gateway independently checks room, session, membership, device signature and origin. A private-only approval additionally requires a verified directory response for the device.
+
+A pilot room can become permanently private-only. Never repoint or remove its configuration while participants still depend on it. Removing the configuration closes access to the relay, including for approved devices. Historical delivery restrictions persist. Restore the same configuration, relay data and directory keys to resume. This is a rehearsal for one isolated room. It has no automatic expansion to other conversations.
 
 ### Optional witnessed device directory
 
