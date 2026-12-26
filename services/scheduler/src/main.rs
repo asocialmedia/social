@@ -37,6 +37,21 @@ struct Pool {
     cursor: AtomicUsize,
     client: Client,
 }
+// Only same-swarm services can use HTTP. Rank links terminate pinned encrypted tunnels.
+fn private_rank_target(pool: &str, url: &Url) -> bool {
+    let Some((name, suffix)) = url.host_str().and_then(|host| host.rsplit_once('-')) else {
+        return false;
+    };
+    matches!(pool, "RECSYS" | "PREPARE")
+        && suffix.len() == 6
+        && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+        && matches!(
+            (name, url.port()),
+            ("asm-recsys-beta", Some(3015))
+                | ("asm-rank-link-alpha", Some(13015..=13017))
+                | ("asm-rank-link-beta", Some(13016..=13017))
+        )
+}
 impl Pool {
     fn new(name: &str) -> Result<Arc<Self>> {
         let secret = token(&format!("{name}_API_TOKEN"))?;
@@ -48,7 +63,8 @@ impl Pool {
                 Some("localhost" | "127.0.0.1" | "recsys-dev" | "classifier-dev" | "protocols-dev")
             );
             ensure!(
-                (url.scheme() == "https" || url.scheme() == "http" && local)
+                (url.scheme() == "https"
+                    || url.scheme() == "http" && (local || private_rank_target(name, &url)))
                     && url.username().is_empty()
                     && url.password().is_none()
                     && url.query().is_none()
@@ -366,6 +382,20 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn private_routes_are_scoped_to_ranking_and_exact_service_names() {
+        let ok = Url::parse("http://asm-rank-link-beta-abc123:13016").unwrap();
+        assert!(private_rank_target("PREPARE", &ok));
+        assert!(!private_rank_target("READER", &ok));
+        for bad in [
+            "http://asm-rank-link-beta-abc123.example.org:13016",
+            "http://asm-rank-link-beta-abc123:8080",
+            "http://asm-recsys-beta-abc123:3014",
+            "http://asm-recsys-temp-abc123:3015",
+        ] {
+            assert!(!private_rank_target("RECSYS", &bad.parse().unwrap()));
+        }
+    }
     fn pool() -> Pool {
         Pool {
             nodes: [2, 4]

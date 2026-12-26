@@ -8,7 +8,7 @@ The Cargo workspace produces three independent binaries. Use the repository root
 | classifier | 3014 | CLASSIFIER_API_TOKEN, CLASSIFIER_THREADS (default 1) | SwiftFormer CPU inference with a single active session |
 | scheduler | 3016 | SCHEDULER_API_TOKEN, REDIS_URL, RECSYS_WORKERS, RECSYS_API_TOKEN | Routes authenticated requests, coalesces equivalent rankings and retries a failed ranking on another available node |
 
-Use separate random bearer credentials of at least 32 characters per role. Isolate listeners on a private network behind TLS. Never expose Redis or unencrypted worker ports publicly. The scheduler accepts HTTPS origins, loopback HTTP and the named development containers. Disable public ingress to these services. `/health` and `/ready` expose process status. Monitor successful authenticated calls separately to catch worker outages. The classifier probes succeed only after model verification and warmup.
+Use separate random bearer credentials of at least 32 characters per role. Isolate listeners on a private network behind TLS. Never expose Redis or unencrypted worker ports publicly. The scheduler accepts HTTPS origins, loopback HTTP and the named development containers. On Dokploy, local HTTP also supports the Beta recsys service on 3015 and dedicated Alpha and Beta rank links on 13015–13017. Use pinned encrypted tunnels between hosts and keep those ports unpublished. Disable public ingress to these services. `/health` and `/ready` expose process status. Monitor successful authenticated calls separately to catch worker outages. The classifier probes succeed only after model verification and warmup.
 
 ## Rollout
 

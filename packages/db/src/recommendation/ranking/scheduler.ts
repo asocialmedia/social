@@ -12,6 +12,14 @@ import type {
   ScoredCandidate,
 } from "@asm/protocols/discovery";
 
+export function isPrivateScheduler(url: URL) {
+  return (
+    ["localhost", "127.0.0.1", "scheduler-dev"].includes(url.hostname) ||
+    (url.port === "3016" &&
+      /^asm-scheduler-(?:router-)?beta-[a-z0-9]{6}$/.test(url.hostname))
+  );
+}
+
 async function requestOrder(
   payload: string,
   signal: AbortSignal,
@@ -24,9 +32,7 @@ async function requestOrder(
     return null;
   }
   const url = new URL(base);
-  const local = ["localhost", "127.0.0.1", "scheduler-dev"].includes(
-    url.hostname
-  );
+  const local = isPrivateScheduler(url);
   if (
     url.username ||
     url.password ||

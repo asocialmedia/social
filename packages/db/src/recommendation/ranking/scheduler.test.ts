@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { rankSnapshot, encodeRankTask } from "@asm/protocols/discovery";
 
-import { scheduleRanking } from "./scheduler";
+import { isPrivateScheduler, scheduleRanking } from "./scheduler";
 
 const candidates = Array.from({ length: 300 }, (_, index) => ({
   post: {
@@ -53,4 +53,18 @@ test("small feeds need no remote worker", async () => {
     throw new Error("unexpected dispatch");
   });
   expect(result).toHaveLength(10);
+});
+
+test("private scheduler HTTP stays on the local Dokploy route", () => {
+  expect(
+    isPrivateScheduler(new URL("http://asm-scheduler-router-beta-abc123:3016"))
+  ).toBe(true);
+  expect(
+    isPrivateScheduler(
+      new URL("http://asm-scheduler-beta-abc123.example.org:3016")
+    )
+  ).toBe(false);
+  expect(
+    isPrivateScheduler(new URL("http://asm-scheduler-beta-abc123:8080"))
+  ).toBe(false);
 });
