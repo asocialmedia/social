@@ -3,6 +3,9 @@ import { z } from "zod";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
+import { UnverifiedSessionError } from "./unverified-session-error";
+export { UnverifiedSessionError } from "./unverified-session-error";
+
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
 export const browser = z.strictObject({
   device: identifier,
@@ -98,6 +101,9 @@ export async function nativeEnrollment(
         }
       );
       if (!response.ok) {
+        if (response.status === 401) {
+          throw new UnverifiedSessionError("Session verification failed");
+        }
         if (response.status === 412) {
           throw new RejectedBatchError("Delivery rejected");
         }

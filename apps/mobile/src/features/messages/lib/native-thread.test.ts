@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { RejectedBatchError } from "./native-enrollment";
+import {
+  RejectedBatchError,
+  UnverifiedSessionError,
+} from "./native-enrollment";
 import { nativeThread } from "./native-thread";
 
 const phone = {
@@ -66,6 +69,9 @@ function setup() {
       case "append": {
         if (config.fail === "rejected") {
           throw new RejectedBatchError("Rejected");
+        }
+        if (config.fail === "session") {
+          throw new UnverifiedSessionError();
         }
         if (config.fail === "timeout") {
           throw new Error("timeout");
@@ -211,4 +217,29 @@ test("export only addresses a public recipient and a picked directory without re
   ).rejects.toThrow();
   await thread().exportHistory(` ${recipient} `, directory);
   expect(calls).toEqual([{ op: "export", recipient, directory }]);
+});
+
+test("session failure after staging recovers on refresh with the same message ID", async () => {
+  const { thread, config, calls } = setup();
+  await thread().verify(code);
+  config.fail = "session";
+  let staged = 0;
+  await expect(
+    thread().send("hello", () => {
+      staged += 1;
+    })
+  ).rejects.toBeInstanceOf(UnverifiedSessionError);
+  expect(staged).toBe(1);
+  expect(config.pending).toBe(true);
+  config.fail = "";
+  await thread().refresh();
+  await thread().refresh();
+  expect(config.pending).toBe(false);
+  expect(calls.filter((item) => "op" in item && item.op === "append")).toEqual([
+    batch,
+    batch,
+  ]);
+  expect(
+    calls.filter((item) => "op" in item && item.op === "confirm")
+  ).toHaveLength(1);
 });

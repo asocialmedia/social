@@ -8,7 +8,10 @@ import { Pressable, Text, TextInput, View } from "react-native";
 import { surface3d } from "@/features/messages/lib/message-recipes";
 import { nativeDen } from "@/features/messages/lib/native-den";
 import type { Membership } from "@/features/messages/lib/native-den";
-import { nativeEnrollment } from "@/features/messages/lib/native-enrollment";
+import {
+  nativeEnrollment,
+  UnverifiedSessionError,
+} from "@/features/messages/lib/native-enrollment";
 import type { PrivateFile } from "@/features/messages/lib/native-files";
 import { nativeThread } from "@/features/messages/lib/native-thread";
 import { useAppTheme } from "@/theme";
@@ -16,6 +19,9 @@ import { useAppTheme } from "@/theme";
 import { secureMessaging } from "../../../../modules/secure-messaging/src";
 import { useNativeChatLifecycle } from "./chat-lifecycle-state";
 import { PrivateArchiveTransfer } from "./private-archive-transfer";
+
+const sessionWarning =
+  "Couldn’t verify your login. Check your session, then refresh private messages to finish any pending send before composing it again.";
 
 type Session = Awaited<ReturnType<typeof nativeEnrollment>>;
 type Directory = Awaited<ReturnType<Session["refresh"]>>;
@@ -228,7 +234,14 @@ export function PrivateDevices({
       if (page.more) {
         setNotice("Refresh to read more before sending.");
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof UnverifiedSessionError) {
+        setTranscript(undefined);
+        setResults(undefined);
+        setNotice(sessionWarning);
+        setBusy(false);
+        return;
+      }
       if (typeof action === "object" && "recipient" in action) {
         setNotice(
           "Archive wasn’t saved. Check the public recipient, folder and saved history."
@@ -319,11 +332,13 @@ export function PrivateDevices({
         });
         setConfirm("");
       }
-    } catch {
+    } catch (error) {
       setState(undefined);
       setConfirm("");
       setNotice(
-        "Couldn’t verify these devices. Check the account and local relay, then try again."
+        error instanceof UnverifiedSessionError
+          ? sessionWarning
+          : "Couldn’t verify these devices. Check the account and local relay, then try again."
       );
     }
     setBusy(false);

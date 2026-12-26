@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { nativeEnrollment } from "./native-enrollment";
+import { nativeEnrollment, UnverifiedSessionError } from "./native-enrollment";
 
 const local = {
   device: "phone",
@@ -125,4 +125,19 @@ test("development enrollment requires a local origin, cookie and stable device",
     nativeEnrollment(client, "alice", "room", options, "lost")
   ).rejects.toThrow();
   expect(requests).toHaveLength(0);
+});
+
+test("401 stops enrollment without treating the phone as unregistered", async () => {
+  const { client, options, requests } = setup();
+  const session = await nativeEnrollment(client, "alice", "room", {
+    ...options,
+    baseFetch: Object.assign(
+      () => Promise.resolve(new Response(null, { status: 401 })),
+      { preconnect: fetch.preconnect }
+    ),
+  });
+  await expect(session.refresh()).rejects.toBeInstanceOf(
+    UnverifiedSessionError
+  );
+  expect(requests).toHaveLength(1);
 });
