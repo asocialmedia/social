@@ -35,6 +35,7 @@ import {
 import type { ChatExportStatus } from "@/lib/messages/lifecycle-client";
 
 import { useChatLifecycle } from "./chat-lifecycle-state";
+import { EncryptedChatDownload } from "./encrypted-chat-download";
 import { IncognitoUsageNotice } from "./incognito-usage-notice";
 
 export function ChatLifecycleTools({
@@ -425,6 +426,11 @@ export function ChatLifecycleTools({
                             Available until{" "}
                             {new Date(job.expiresAt).toLocaleTimeString()}.
                           </p>
+                          <EncryptedChatDownload
+                            key={job.id}
+                            exportId={job.id}
+                            url={`/api/messages/conversations/${conversationId}/exports/${job.id}/download`}
+                          />
                         </div>
                       );
                     }

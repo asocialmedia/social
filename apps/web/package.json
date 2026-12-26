@@ -1,6 +1,6 @@
 {
   "name": "@asm/web",
-  "version": "1.11.47",
+  "version": "1.11.48",
   "private": true,
   "description": "asocialmedia Web App",
   "license": "AGPL-3.0",
@@ -48,6 +48,7 @@
     "@tiptap/extension-placeholder": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "age-encryption": "^0.4.0",
     "babel-plugin-react-compiler": "^1.0.0",
     "better-auth": "^1.7.30",
     "clsx": "^2.1.1",
