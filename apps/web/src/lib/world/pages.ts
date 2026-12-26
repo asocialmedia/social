@@ -17,6 +17,7 @@ import {
   recordServedIds,
 } from "@/lib/recommendations/served-set";
 
+import articleStateSql from "./article-state.sql" with { type: "text" };
 import { readOpens } from "./opens";
 import {
   articleWindow,
@@ -99,21 +100,12 @@ export async function enrich(items: WorldEntry[], viewer: string) {
       amplifications: number;
       eddies: number;
       vote: number;
-    }>(
-      `
- SELECT key,
- (SELECT COUNT(*)::int FROM world_votes WHERE "storyKey"=key AND value=1) AS amplifications,
- (SELECT COUNT(*)::int FROM world_eddies e JOIN users u ON u.id=e."userId" WHERE "storyKey"=key AND NOT u.banned AND NOT EXISTS (SELECT 1 FROM blocks WHERE ("blockerId"=$2 AND "blockedId"=u.id) OR ("blockedId"=$2 AND "blockerId"=u.id))) AS eddies,
- COALESCE((SELECT value FROM world_votes WHERE "storyKey"=key AND "userId"=$2),0) AS vote
- FROM unnest($1::text[]) AS key`,
-      [keys, viewer],
-      {
-        key: "pg/text@1",
-        amplifications: "pg/int4@1",
-        eddies: "pg/int4@1",
-        vote: "pg/int4@1",
-      }
-    ),
+    }>(articleStateSql, [keys, viewer], {
+      key: "pg/text@1",
+      amplifications: "pg/int4@1",
+      eddies: "pg/int4@1",
+      vote: "pg/int4@1",
+    }),
     prisma.orm.public.WorldBookmark.where({ userId: viewer })
       .where((row) => row.storyKey.in(keys))
       .select("storyKey")

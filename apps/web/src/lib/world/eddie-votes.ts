@@ -1,5 +1,6 @@
 import { prisma, rawQuery, visibleAccount } from "@asm/db";
 
+import eddieScoresSql from "./eddie-scores.sql" with { type: "text" };
 import { worldLimit } from "./rate-limit";
 
 // Story keys are SHA-256 hex, so an eddie cannot collide with a story.
@@ -14,11 +15,11 @@ export async function eddieScores(ids: string[], viewer: string) {
     key: string;
     aura: number;
     userVote: number;
-  }>(
-    'SELECT "storyKey" AS key, SUM(value)::int AS aura, COALESCE(MAX(value) FILTER(WHERE "userId"=$2),0)::int AS "userVote" FROM world_votes WHERE "storyKey"=ANY($1::text[]) GROUP BY "storyKey"',
-    [ids.map(eddieKey), viewer],
-    { key: "pg/text@1", aura: "pg/int4@1", userVote: "pg/int4@1" }
-  );
+  }>(eddieScoresSql, [ids.map(eddieKey), viewer], {
+    key: "pg/text@1",
+    aura: "pg/int4@1",
+    userVote: "pg/int4@1",
+  });
   return new Map(
     rows.map(({ key, aura, userVote }) => [key, { aura, userVote }])
   );
