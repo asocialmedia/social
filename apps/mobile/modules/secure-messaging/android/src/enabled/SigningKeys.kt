@@ -10,6 +10,15 @@ import java.util.UUID
 
 object SigningKeys {
     @Synchronized
+    fun forget(device: String) {
+        require(UUID.fromString(device).toString() == device)
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            deleteEntry("asm.private.v1.$device")
+        }
+    }
+
+    @Synchronized
     fun load(device: String, initialize: Boolean = false): DeliverySigner {
         require(UUID.fromString(device).toString() == device)
         val alias = "asm.private.v1.$device"

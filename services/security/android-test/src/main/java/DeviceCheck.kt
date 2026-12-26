@@ -3,7 +3,6 @@ package org.asocialmedia.interop
 import android.app.Instrumentation
 import android.os.Bundle
 import expo.modules.securemessaging.*
-import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -170,8 +169,13 @@ class DeviceCheck : Instrumentation() {
         check(oldest.getValue("lines").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content } == listOf("one", "saved2"))
         check("den message" in owner("""{"op":"history","group":$roster}"""))
         check("saved52" in send(read))
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        store.deleteEntry("asm.private.v1.$id")
+        check(runCatching { DeviceStore.forget(directory, id, key, peer) }.isFailure)
+        check("saved52" in send(read))
+        DeviceStore.forget(directory, id, key, fingerprint)
+        SigningKeys.forget(id)
+        check(directory.listFiles()?.none { it.name.startsWith("asm-private-$id.db") } == true)
+        check(runCatching { send(read) }.isFailure)
+        check(destinationKey == recipient())
         check(runCatching { SigningKeys.load(id) }.isFailure)
     }
 }

@@ -26,6 +26,10 @@ function fixture() {
     },
   };
   const storage = {
+    deleteItemAsync: (key: string) => {
+      store.delete(key);
+      return Promise.resolve();
+    },
     getItemAsync: (key: string) => Promise.resolve(store.get(key) ?? null),
     setItemAsync: (key: string, value: string) => {
       store.set(key, value);
@@ -82,4 +86,40 @@ test("failed setup resumes the reserved device and never overwrites a pinned ide
   expect(state.seen.every((bytes) => bytes.every((byte) => byte === 0))).toBe(
     true
   );
+});
+
+test("confirmed removal waits for initial enrollment and leaves the other account usable", async () => {
+  const fixtureState = fixture();
+  const client = fixtureState.open();
+  const peer = await client.open("second");
+  const cleared: string[] = [];
+  fixtureState.client.forget = (id, key, expected) => {
+    cleared.push(id);
+    fixtureState.seen.push(key);
+    expect(fixtureState.fingerprints.get(id)).toBe(expected);
+    return Promise.resolve();
+  };
+  const first = client.open("first");
+  await client.forget("first");
+  const original = await first;
+  expect(cleared).toEqual([original.device]);
+  expect(fixtureState.store.has("asm.private.v1.first")).toBe(false);
+  await expect(client.open("first")).rejects.toThrow();
+  await expect(client.prekey(original)).rejects.toThrow();
+  expect(await client.open("second")).toEqual(peer);
+  expect(await fixtureState.open().open("second")).toEqual(peer);
+  expect(
+    fixtureState.seen.every((bytes) => bytes.every((byte) => byte === 0))
+  ).toBe(true);
+});
+test("unavailable native cleanup still drops the local key without opening a new device", async () => {
+  const state = fixture();
+  const client = state.open();
+  await client.forget("missing");
+  expect(state.count()).toBe(0);
+  const original = await client.open("first");
+  state.client.forget = () => Promise.reject(new Error("Unavailable"));
+  await expect(client.forget("first")).rejects.toThrow();
+  expect(state.store.has("asm.private.v1.first")).toBe(false);
+  await expect(state.open().prekey(original)).rejects.toThrow();
 });

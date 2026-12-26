@@ -10,11 +10,13 @@ const record = z.strictObject({
 });
 
 interface Storage {
+  deleteItemAsync: (key: string) => Promise<void>;
   getItemAsync: (key: string) => Promise<string | null>;
   setItemAsync: (key: string, value: string) => Promise<void>;
 }
 
 export interface Client {
+  forget?: (device: string, key: Uint8Array, expected: string) => Promise<void>;
   identity: (
     device: string,
     key: Uint8Array,
@@ -100,11 +102,15 @@ export function nativeIdentities(
     }
   }
   type Identity = Awaited<ReturnType<typeof open>>;
+  const removed = new Set<string>();
   const pending = new Map<string, Promise<Identity>>();
   async function access<T>(
     identity: Identity,
     action: (key: Uint8Array) => Promise<T>
   ) {
+    if (removed.has(identity.actor)) {
+      throw new Error("Device unavailable");
+    }
     const value = await read(identity.actor);
     if (
       !value ||
@@ -122,7 +128,32 @@ export function nativeIdentities(
     }
   }
   return {
+    async forget(actor: string) {
+      account.parse(actor);
+      removed.add(actor);
+      // An in-flight first enrollment may still be writing its fingerprint.
+      await pending.get(actor)?.catch(() => null);
+      try {
+        const state = await read(actor);
+        if (state) {
+          const key = Uint8Array.from(state.secret);
+          state.secret.fill(0);
+          try {
+            if (state.fingerprint) {
+              await client.forget?.(state.device, key, state.fingerprint);
+            }
+          } finally {
+            key.fill(0);
+          }
+        }
+      } finally {
+        await storage.deleteItemAsync(`asm.private.v1.${actor}`);
+      }
+    },
     async open(actor: string) {
+      if (removed.has(actor)) {
+        throw new Error("Device unavailable");
+      }
       const existing = pending.get(actor);
       if (existing) {
         return existing;

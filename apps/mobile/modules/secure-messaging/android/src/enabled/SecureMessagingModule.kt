@@ -39,6 +39,16 @@ class SecureMessagingModule : Module() {
             }
         }
 
+        AsyncFunction("forget") Coroutine { device: String, key: ByteArray, expected: String ->
+            try {
+                check(enabled)
+                DeviceStore.forget(context.noBackupFilesDir, device, key, expected)
+                SigningKeys.forget(device)
+            } finally {
+                key.fill(0)
+            }
+        }
+
         AsyncFunction("thumbprint") { device: String ->
             check(enabled)
             SigningKeys.load(device).thumbprint
