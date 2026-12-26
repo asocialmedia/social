@@ -540,7 +540,7 @@ fn erasure_preserves_other_inboxes_and_cursor_continuity() {
             "SELECT count(*) FROM approvals WHERE owner='a'",
             "SELECT count(*) FROM used_proofs WHERE signing_key='a'",
             "SELECT count(*) FROM inbox WHERE recipient='a'",
-            "SELECT count(*) FROM chunks WHERE owner='a' AND seq IS NULL",
+            "SELECT count(*) FROM chunks WHERE owner='a' OR device='d' OR id='sent' OR seq IS NULL",
         ] {
             assert_eq!(db.query_row(query, [], |r| r.get::<_, i64>(0)), Ok(0));
         }
@@ -578,6 +578,7 @@ fn erasure_preserves_other_inboxes_and_cursor_continuity() {
         ),
         Ok(0)
     );
+    erasure::purge_unclaimed(&db).unwrap();
     assert_eq!(call(&mut db, "c", download).unwrap()["data"], "AQID");
     let next = call(
         &mut db,
@@ -586,6 +587,12 @@ fn erasure_preserves_other_inboxes_and_cursor_continuity() {
     )
     .unwrap();
     assert_eq!(next["seq"], 3);
+    erasure::erase(&mut db, "c").unwrap();
+    erasure::purge_unclaimed(&db).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM chunks", [], |r| r.get::<_, i64>(0)),
+        Ok(0)
+    );
 }
 
 #[test]

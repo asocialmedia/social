@@ -116,7 +116,8 @@ fn initialize(db: &Connection) -> rusqlite::Result<()> {
     CREATE INDEX IF NOT EXISTS pending ON prekeys(room,owner,device,claimant);",
     )?;
     erasure::initialize(db)?;
-    devices::reconcile(db)
+    devices::reconcile(db)?;
+    erasure::purge_unclaimed(db)
 }
 
 fn execute(db: &mut Connection, request: Request) -> Result<Value> {
@@ -382,6 +383,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 db.lock().ok().is_some_and(|guard| {
                     files::purge(&guard)
                         .and_then(|()| devices::purge_expired(&guard))
+                        .and_then(|()| erasure::purge_unclaimed(&guard))
                         .is_ok()
                 })
             })

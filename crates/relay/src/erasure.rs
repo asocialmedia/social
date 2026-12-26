@@ -24,6 +24,17 @@ pub fn initialize(db: &Connection) -> rusqlite::Result<()> {
     )
 }
 
+pub fn purge_unclaimed(db: &Connection) -> rusqlite::Result<()> {
+    db.execute(
+        "DELETE FROM chunks WHERE owner='' AND NOT EXISTS(
+           SELECT 1 FROM inbox i WHERE i.room=chunks.room AND i.seq=chunks.seq)
+         AND NOT EXISTS(SELECT 1 FROM download_grants g
+           WHERE g.room=chunks.room AND g.seq=chunks.seq AND g.expires>unixepoch())",
+        [],
+    )?;
+    Ok(())
+}
+
 pub fn erased(db: &Connection, actor: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM erased_accounts WHERE digest=?)",
@@ -74,6 +85,8 @@ pub fn erase(db: &mut Connection, actor: &str) -> rusqlite::Result<()> {
         "DELETE FROM chunks WHERE owner=? AND (seq IS NULL OR (
           NOT EXISTS(SELECT 1 FROM inbox i WHERE i.room=chunks.room AND i.seq=chunks.seq)
           AND NOT EXISTS(SELECT 1 FROM download_grants g WHERE g.room=chunks.room AND g.seq=chunks.seq AND g.expires>unixepoch())))",
+        // Empty IDs are outside the accepted namespace. A committed sequence is unique per room.
+        "UPDATE chunks SET owner='',device='',id=CAST(seq AS TEXT) WHERE owner=?",
         // Keep the sender binding while another device still needs to verify its packet.
         "UPDATE events SET digest=NULL WHERE actor=?",
         "DELETE FROM event_devices WHERE (room,seq) IN (SELECT room,seq FROM events e
