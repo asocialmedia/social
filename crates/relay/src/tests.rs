@@ -195,7 +195,7 @@ fn ownership_replay_and_revocation_are_enforced() {
             "b",
             json!({"op":"append","id":"x","expected":0,"packets":[{"recipient":"a","device":"tablet","ciphertext":"aa".repeat(16)}]})
         ),
-        Err(StatusCode::FORBIDDEN)
+        Err(StatusCode::PRECONDITION_FAILED)
     );
 }
 
@@ -339,9 +339,13 @@ fn linked_devices_receive_distinct_packets_and_cannot_claim_their_own_prekey() {
     assert_eq!(page["items"][0]["senderDevice"], "d");
     call(&mut db, "a", json!({"op":"revoke","device":"tablet"})).unwrap();
     assert_eq!(call(&mut db, "a", claim), Err(StatusCode::FORBIDDEN));
+    assert_eq!(call(&mut db, "a", batch.clone()).unwrap()["seq"], 1);
     batch["id"] = json!("after");
     batch["expected"] = json!(1);
-    assert_eq!(call(&mut db, "a", batch), Err(StatusCode::FORBIDDEN));
+    assert_eq!(
+        call(&mut db, "a", batch),
+        Err(StatusCode::PRECONDITION_FAILED)
+    );
     let page = call(&mut db, "b", json!({"op":"read","device":"d","after":0})).unwrap();
     assert_eq!(page["head"], 1);
     assert_eq!(page["items"][0]["ciphertext"], "ab".repeat(32));

@@ -225,7 +225,15 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
                 {
                     return Err(INVALID);
                 }
-                devices::require_active(&tx, &p.recipient, &p.device)?;
+                // The idempotency lookup above already returned any committed delivery.
+                // An inactive target now means the whole batch is definitively rejected.
+                devices::require_active(&tx, &p.recipient, &p.device).map_err(|status| {
+                    if status == StatusCode::FORBIDDEN {
+                        StatusCode::PRECONDITION_FAILED
+                    } else {
+                        status
+                    }
+                })?;
                 tx.execute(
                     "INSERT INTO inbox VALUES(?,?,?,?,?)",
                     params![room, p.recipient, p.device, seq, p.ciphertext],

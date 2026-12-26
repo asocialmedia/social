@@ -187,7 +187,7 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     viewer = owner;
     expect(await post({ ...send, id: "second", expected: 1 })).toHaveProperty(
       "status",
-      403
+      412
     );
     viewer = peer;
     await tables.MessageConversationMembers.where({

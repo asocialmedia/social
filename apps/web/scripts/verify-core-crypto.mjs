@@ -87,6 +87,9 @@ try {
   }
   let signedIn = "owner";
   let loseAcknowledgment = true;
+  let pauseBatch = false;
+  const staged = Promise.withResolvers();
+  const revoked = Promise.withResolvers();
   const uploaded = [];
   const filename = "private-fixture-image.png";
   if (relay) {
@@ -119,6 +122,11 @@ try {
         return route.fulfill({ status: 403 });
       }
       if (room === "dialog-room") {
+        if (pauseBatch && verified.command.op === "append") {
+          pauseBatch = false;
+          staged.resolve();
+          await revoked.promise;
+        }
         assert.equal(JSON.stringify(verified).includes(filename), false);
         if (verified.command.op === "upload") {
           const { part, index, data } = verified.command.chunk;
@@ -440,11 +448,19 @@ try {
       .waitFor();
     signedIn = "dialog-user";
     await primary.getByRole("button", { name: "Refresh devices" }).click();
+    pauseBatch = true;
+    await primary
+      .getByLabel("Private message", { exact: true })
+      .fill("interrupted by revocation");
+    await primary.getByRole("button", { name: "Send privately" }).click();
+    await staged.promise;
     await primary.getByRole("button", { name: "Revoke", exact: true }).click();
     await primary.getByRole("button", { name: "Confirm revocation" }).click();
     await primary
       .getByText("Linked device", { exact: true })
       .waitFor({ state: "detached" });
+    revoked.resolve();
+    await primary.getByText(/Couldn’t finish/u).waitFor();
     await secondary.getByRole("button", { name: "Refresh devices" }).click();
     await secondary.getByText(/needs approval or has been revoked/u).waitFor();
     await secondary.context().close();
@@ -456,6 +472,29 @@ try {
       .getByRole("list")
       .getByText("linked reply", { exact: true })
       .waitFor();
+    await primary
+      .getByLabel("Private message", { exact: true })
+      .fill("after revocation");
+    await primary.getByRole("button", { name: "Send privately" }).click();
+    await primary
+      .getByRole("list")
+      .getByText("after revocation", { exact: true })
+      .waitFor();
+    signedIn = "dialog-peer";
+    await partner.getByRole("button", { name: "Refresh messages" }).click();
+    await partner.getByText(/A device changed/u).waitFor();
+    await partner.getByLabel("Peer verification code").fill(senderCode);
+    await partner.getByRole("button", { name: "Verify peer device" }).click();
+    await partner
+      .getByRole("list")
+      .getByText("after revocation", { exact: true })
+      .waitFor();
+    assert.equal(
+      await partner
+        .getByText("interrupted by revocation", { exact: true })
+        .count(),
+      0
+    );
     console.log(
       "Verified linked browser received and sent encrypted DMs, excluded past history and stopped delivery after revocation"
     );

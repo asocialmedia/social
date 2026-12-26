@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Device } from "./device";
 import { sealedLine } from "./history";
 import type { LocalHistory, SealedLine } from "./history";
-import { batchSchema, rejectedSequence } from "./outbox";
+import { batchSchema, rejectedBatch } from "./outbox";
 import type { Batch } from "./outbox";
 
 const checkpoint = z.strictObject({
@@ -107,7 +107,7 @@ export async function recoverDirect(
   };
   const ack = pending.batch
     ? await append(pending.batch).catch(async (error) => {
-        if (rejectedSequence(error)) {
+        if (rejectedBatch(error)) {
           await clear();
         }
         throw error;
