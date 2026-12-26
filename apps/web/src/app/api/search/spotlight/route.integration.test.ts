@@ -54,7 +54,7 @@ function search(value = query, cookie?: string, kind = "all") {
 }
 
 test("serves 1000 concurrent searches and caches the shared normalized result in Redis", async () => {
-  await tables.Users.where({ id: author }).update({ displayName: query });
+  await tables.Users.where({ id: author }).updateFirst({ displayName: query });
   const post = await tables.Posts.create({ content: query, userId: author });
   ({ id: community } = await tables.Communities.create({
     description: query,
@@ -76,7 +76,7 @@ test("serves 1000 concurrent searches and caches the shared normalized result in
   const [cacheKey] = cleanupKeys;
   expect(await redis.pttl(cacheKey)).toBeGreaterThan(0);
 
-  await tables.Posts.where({ id: post.id }).update({
+  await tables.Posts.where({ id: post.id }).updateFirst({
     content: "No longer matches",
   });
   const hit = await search(query.toUpperCase());

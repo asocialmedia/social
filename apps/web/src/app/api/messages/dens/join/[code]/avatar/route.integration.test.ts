@@ -183,7 +183,7 @@ test("a full den serves current members and refuses outsiders and departed membe
   await prisma.orm.public.MessageConversationMembers.where({
     conversationId: denId,
     userId,
-  }).update({ leftAt: toPrismaDateTime(new Date()) });
+  }).updateFirst({ leftAt: toPrismaDateTime(new Date()) });
   expect((await request()).status).toBe(404);
 });
 

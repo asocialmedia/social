@@ -154,7 +154,7 @@ test.each([4, 0])(
   "unfollow reverses exactly the stored aura amounts when the gain was %s",
   async (storedGain) => {
     const storedStipend = storedGain > 0 ? 1 : 0;
-    await tables.Users.where({ id: target }).update({ aura: 5 });
+    await tables.Users.where({ id: target }).updateFirst({ aura: 5 });
     await tables.Follows.create({
       followerId: fixtureViewer,
       followingId: target,

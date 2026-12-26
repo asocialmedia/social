@@ -112,7 +112,7 @@ test.each(["attach", "clear"] as const)(
       addDerivative("large"),
     ]);
     if (operation === "clear") {
-      await tables.PostMedia.where({ id: video }).update({
+      await tables.PostMedia.where({ id: video }).updateFirst({
         audioOverlayId: audio,
       });
     }

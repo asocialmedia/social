@@ -347,7 +347,7 @@ test.each(["no avatar", "bound avatar", "concurrent claim"] as const)(
       async (input) => {
         const den = await create(input);
         if (avatar && scenario === "concurrent claim") {
-          await tables.PostMedia.where({ id: avatar.id }).update({
+          await tables.PostMedia.where({ id: avatar.id }).updateFirst({
             userId: peer,
           });
         }
@@ -607,9 +607,11 @@ test("a deleted peer remains readable without private credentials until the DM d
     });
     expect(JSON.stringify(detail)).not.toContain("encryptedPrivateKey");
     expect(JSON.stringify(detail)).not.toContain("~deleted-");
-    await tables.MessageConversations.where({ id: conversationId }).update({
-      deletedPeerUntil: toPrismaDateTime(new Date(0)),
-    });
+    await tables.MessageConversations.where({ id: conversationId }).updateFirst(
+      {
+        deletedPeerUntil: toPrismaDateTime(new Date(0)),
+      }
+    );
     expect(await getConversationForUser(conversationId, account)).toBeNull();
     const hidden = await read();
     expect(await hidden.json()).toMatchObject({ items: [] });

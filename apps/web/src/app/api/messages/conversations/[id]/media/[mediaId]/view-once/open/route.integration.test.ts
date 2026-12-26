@@ -164,7 +164,7 @@ test("a real access change between object retrieval and activation withholds the
         await prisma.orm.public.MessageConversationMembers.where({
           conversationId,
           userId: viewer,
-        }).update({
+        }).updateFirst({
           leftAt: toPrismaDateTime(new Date()),
         });
       }

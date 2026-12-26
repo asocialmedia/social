@@ -157,7 +157,7 @@ test("returns pending without exposing the query", async () => {
 
 test("invalidates counts after a source sequence change", async () => {
   const token = await countToken(321);
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     changeSeq: 5,
   });
   const response = await call(token);
@@ -170,7 +170,7 @@ test("returns the stored exact count only while the readable scope matches", asy
   expect(ready.status).toBe(200);
   expect(await ready.json()).toEqual({ count: 321, state: "exact" });
 
-  await tables.MessageSearchCoverage.where({ conversationId }).update({
+  await tables.MessageSearchCoverage.where({ conversationId }).updateFirst({
     hasUnreadableMessages: true,
   });
   const unreadable = await call(token);

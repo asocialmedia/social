@@ -43,7 +43,7 @@ beforeEach(async () => {
   viewer = userId;
   compromised = false;
   breachQueries.length = 0;
-  await tables.Users.where({ id: userId }).update({ emailVerified: true });
+  await tables.Users.where({ id: userId }).updateFirst({ emailVerified: true });
 });
 afterEach(() => users.clean());
 afterAll(async () => {
@@ -69,10 +69,12 @@ test("requires a session and a verified recovery email before checking a passwor
   const guest = await submit();
   expect(guest.status).toBe(401);
   viewer = userId;
-  await tables.Users.where({ id: userId }).update({ emailVerified: false });
+  await tables.Users.where({ id: userId }).updateFirst({
+    emailVerified: false,
+  });
   const unverified = await submit();
   expect(unverified.status).toBe(400);
-  await tables.Users.where({ id: userId }).update({
+  await tables.Users.where({ id: userId }).updateFirst({
     email: "reddit-id@reddit.placeholder.invalid",
     emailVerified: true,
   });

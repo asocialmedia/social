@@ -171,7 +171,7 @@ afterAll(async () => {
 test.each([false, true])(
   "owned draft posters are private with explicit classification %s",
   async (explicit) => {
-    await media().update({ postId: null, safety: { explicit } });
+    await media().updateFirst({ postId: null, safety: { explicit } });
     await put(posterKey, "poster", "image/jpeg");
     const poster = await original({ poster: true });
     expect(poster.status).toBe(200);
@@ -191,7 +191,7 @@ test("safe public posters are cached and explicit posters require opt-in and sta
     "public, max-age=31536000, immutable"
   );
   await preview.body?.cancel();
-  await media().update({ safety: { explicit: true } });
+  await media().updateFirst({ safety: { explicit: true } });
   const hidden = await original({ poster: true });
   expect(hidden.status).toBe(404);
   await explicitBrowsing(true);
@@ -207,7 +207,7 @@ test.each([
 ] as const)(
   "%s ranges on explicit drafts stay readable only to the uploader",
   async (_kind, read) => {
-    await media().update({ postId: null, safety: { explicit: true } });
+    await media().updateFirst({ postId: null, safety: { explicit: true } });
     await Promise.all([put(nativeKey, bytes), put(variantKey, bytes)]);
     const owned = await read();
     expect(owned.status).toBe(206);
@@ -221,7 +221,7 @@ test.each([
     const other = await read();
     expect(other.status).toBe(404);
     viewerId = owner;
-    await media().update({ postId });
+    await media().updateFirst({ postId });
     const published = await read();
     expect(published.status).toBe(404);
 
@@ -230,18 +230,21 @@ test.each([
       postId,
       userId: owner,
     });
-    await media().update({ commentId: comment.id, postId: null });
+    await media().updateFirst({ commentId: comment.id, postId: null });
     const attachedToComment = await read();
     expect(attachedToComment.status).toBe(404);
     const chat = await prisma.orm.public.MessageConversations.create({
       _type: "DM",
     });
     try {
-      await media().update({ commentId: null, messageConversationId: chat.id });
+      await media().updateFirst({
+        commentId: null,
+        messageConversationId: chat.id,
+      });
       const attachedToChat = await read();
       expect(attachedToChat.status).toBe(404);
     } finally {
-      await media().update({ messageConversationId: null });
+      await media().updateFirst({ messageConversationId: null });
       await prisma.orm.public.MessageConversations.where({
         id: chat.id,
       }).deleteAndCount();
@@ -309,7 +312,7 @@ test("real RustFS ranges return exact partial bytes and reject unsatisfiable off
 
 test("deleted media rows are refused even when their storage object still exists", async () => {
   await put(variantKey, bytes);
-  await media().update({ status: "DELETED" });
+  await media().updateFirst({ status: "DELETED" });
   const response = await variant("bytes=0-6");
   expect(response.status).toBe(404);
 });

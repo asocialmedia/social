@@ -72,7 +72,7 @@ test("guest and pending accounts cannot read private posts, while approved membe
   });
   const pending = await read(fixture.slug);
   expect(pending.status).toBe(404);
-  await tables.CommunityMembers.where({ id: membership.id }).update({
+  await tables.CommunityMembers.where({ id: membership.id }).updateFirst({
     status: "ACTIVE",
   });
   try {

@@ -96,7 +96,7 @@ test("scopes direct and mutual follows to the reader without filtering counts", 
 });
 
 test("rejects unknown usernames and expired aliases", async () => {
-  await tables.UsernameAliases.where({ username: oldUsername }).update({
+  await tables.UsernameAliases.where({ username: oldUsername }).updateFirst({
     expiresAt: toPrismaDateTime(new Date("2000-01-01T00:00:00.000Z")),
   });
   const [unknown, expired] = await Promise.all([

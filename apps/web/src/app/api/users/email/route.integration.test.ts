@@ -159,7 +159,7 @@ test.each([null, "reddit-id@reddit.placeholder.invalid"])(
   "starts verification of a new email without a current recovery mailbox (%s)",
   async (prior) => {
     email = prior;
-    await tables.Users.where({ id: userId }).update({ email });
+    await tables.Users.where({ id: userId }).updateFirst({ email });
     const next = newAddress();
     const response = await call(PATCH, { email: next });
     expect(response.status).toBe(200);

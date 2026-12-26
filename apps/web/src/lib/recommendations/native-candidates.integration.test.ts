@@ -128,7 +128,9 @@ test("shares cached candidate IDs while isolating topics, policy, formats, order
       newest.id,
     ]);
 
-    await tables.Posts.where({ id: newest.id }).update({ moderated: true });
+    await tables.Posts.where({ id: newest.id }).updateFirst({
+      moderated: true,
+    });
     expect(await candidateIds()).toEqual(head);
     expect(await candidateIds({ continuation: true })).toEqual([trending.id]);
     expect(await candidateIds({ continuation: true, offset: 180 })).toEqual([]);

@@ -166,12 +166,12 @@ test("known missing sources stay hidden, while an upstream outage preserves an a
   }
   upstream.mockClear();
   try {
-    await entry.update({ available: false });
+    await entry.updateFirst({ available: false });
     const knownMissing = await readAmplifiedActivity();
     expect(knownMissing.items[0]?.post).toBeNull();
     expect(upstream).not.toHaveBeenCalled();
 
-    await entry.update({
+    await entry.updateFirst({
       available: true,
       checkedAt: toPrismaDateTime(new Date(0)),
     });
@@ -184,7 +184,7 @@ test("known missing sources stay hidden, while an upstream outage preserves an a
     expect(outage.items[0]?.post?.id).toBe(uri);
     expect(upstream).toHaveBeenCalledTimes(2);
   } finally {
-    await entry.update({
+    await entry.updateFirst({
       available: stored.available,
       checkedAt: stored.checkedAt,
     });

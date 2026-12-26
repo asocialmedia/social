@@ -213,7 +213,7 @@ test("does not accrue unread for a muted or departed peer", async () => {
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: peer,
-  }).update({ mutedAt: toPrismaDateTime(new Date()) });
+  }).updateFirst({ mutedAt: toPrismaDateTime(new Date()) });
   const response = await validSend();
   expect(response.status).toBe(201);
   expect(await unreadMessageCache.get(peer)).toBeNull();
@@ -250,7 +250,7 @@ test("a stored block prevents sending and a committed send advances the durable 
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: peer,
-  }).update({ unreadCount: 0 });
+  }).updateFirst({ unreadCount: 0 });
   const accepted = await validSend();
   expect(accepted.status).toBe(201);
   expect(
@@ -302,7 +302,7 @@ async function makeDen(
     leftAt?: ReturnType<typeof toPrismaDateTime>;
   } = {}
 ) {
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     _type: "DEN",
     membershipSeq: 7,
     name: "Real Den",
@@ -311,11 +311,11 @@ async function makeDen(
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: sender,
-  }).update({ role: "OWNER" });
+  }).updateFirst({ role: "OWNER" });
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: peer,
-  }).update({ ...peerState, role: "MEMBER", unreadCount: 0 });
+  }).updateFirst({ ...peerState, role: "MEMBER", unreadCount: 0 });
 }
 
 async function addReaders(
@@ -438,7 +438,7 @@ test("a Den send notifies only eligible readers, folds the next send and publish
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: departed,
-  }).update({ leftAt: mutedAt });
+  }).updateFirst({ leftAt: mutedAt });
   await tables.Blocks.create({ blockedId: sender, blockerId: active });
   const subscriber = redis.duplicate();
   try {
@@ -679,7 +679,7 @@ test("stored join, leave, removal and rejoin events constrain Den history but ne
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: sender,
-  }).update({ createdAt: at(1500) });
+  }).updateFirst({ createdAt: at(1500) });
   const dm = await read();
   expect(await dm.json()).toMatchObject({
     messages: rows.map(({ id }) => ({ id })),
@@ -692,7 +692,7 @@ test("stored join, leave, removal and rejoin events constrain Den history but ne
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: sender,
-  }).update({ leftAt: at(2500) });
+  }).updateFirst({ leftAt: at(2500) });
   const departed = await read();
   expect(await departed.json()).toMatchObject({
     messages: [{ id: rows[2]?.id }],
@@ -702,7 +702,7 @@ test("stored join, leave, removal and rejoin events constrain Den history but ne
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: sender,
-  }).update({ leftAt: null });
+  }).updateFirst({ leftAt: null });
   await tables.MessageConversationMembershipEvents.createAll([
     { action: "JOINED", actorId: sender, conversationId, createdAt: at(1500) },
     { action: "LEFT", actorId: sender, conversationId, createdAt: at(2500) },

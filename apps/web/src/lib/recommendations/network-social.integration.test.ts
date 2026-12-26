@@ -86,11 +86,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await Promise.all(
-    [viewer, friend, author].map((id) =>
-      prisma.orm.public.Users.where({ id }).deleteFirst()
-    )
-  );
+  await prisma.orm.public.Users.where((user) =>
+    user.id.in([viewer, friend, author])
+  ).deleteAndCount();
   await prisma.orm.public.ExternalPosts.where({ id: externalId }).deleteFirst();
   await closePrisma();
   redis.disconnect();
@@ -120,7 +118,7 @@ test("Bluesky amplification is eligible while a bookmark stays private; Undo ret
   await prisma.orm.public.ExternalEngagements.where({
     externalPostId: externalId,
     userId: friend,
-  }).update({ amplified: true });
+  }).updateFirst({ amplified: true });
   const social = await networkSocialCandidates(viewer);
   const sourceEntry = social.external.find((entry) => entry.id === uri);
   expect(sourceEntry?.sources[0]?.id).toBe(friend);
@@ -129,7 +127,7 @@ test("Bluesky amplification is eligible while a bookmark stays private; Undo ret
   await prisma.orm.public.ExternalEngagements.where({
     externalPostId: externalId,
     userId: friend,
-  }).update({ amplified: false });
+  }).updateFirst({ amplified: false });
   const retracted = await networkSocialCandidates(viewer);
   expect(retracted.external).toEqual([]);
 });

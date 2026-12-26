@@ -19,8 +19,12 @@ beforeEach(async () => {
   [reader, peer] = await Promise.all([users.create(), users.create()]);
   viewer = reader;
   await Promise.all([
-    accounts.where({ id: reader }).update({ groupAddPolicy: "FOLLOWING_ONLY" }),
-    accounts.where({ id: peer }).update({ groupAddPolicy: "NO_DIRECT_ADDS" }),
+    accounts
+      .where({ id: reader })
+      .updateFirst({ groupAddPolicy: "FOLLOWING_ONLY" }),
+    accounts
+      .where({ id: peer })
+      .updateFirst({ groupAddPolicy: "NO_DIRECT_ADDS" }),
   ]);
 });
 
@@ -73,7 +77,7 @@ test("returns not found when the session outlives its account", async () => {
 test.each(["EVERYONE", "FOLLOWING_ONLY", "NO_DIRECT_ADDS"] as const)(
   "persists %s on the requesting account only",
   async (groupAddPolicy) => {
-    await accounts.where({ id: reader }).update({
+    await accounts.where({ id: reader }).updateFirst({
       groupAddPolicy:
         groupAddPolicy === "FOLLOWING_ONLY" ? "EVERYONE" : "FOLLOWING_ONLY",
     });

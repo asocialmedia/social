@@ -111,7 +111,7 @@ test.each([
     await db.CommunityChatMessages.where({
       roomId: room.id,
       senderId: peer,
-    }).update({ deletedAt: toPrismaDateTime(new Date()) });
+    }).updateFirst({ deletedAt: toPrismaDateTime(new Date()) });
     expect(await orderShareDestinations(rooms, peer, "channel", ids)).toEqual(
       rooms
     );

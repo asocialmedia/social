@@ -134,7 +134,7 @@ test("advances the durable cursor and decrements only unread visible messages", 
 });
 
 test("excludes the gap between den membership stints", async () => {
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     _type: "DEN",
     ownerId: sender,
   });
@@ -151,7 +151,7 @@ test("excludes the gap between den membership stints", async () => {
 });
 
 test("advances the muted conversation without decrementing the global badge", async () => {
-  await member().update({ mutedAt: at(1) });
+  await member().updateFirst({ mutedAt: at(1) });
   await postMessages([{ day: 2 }]);
   await unreadMessageCache.increment(reader, 10);
   const response = await ack();
@@ -164,7 +164,7 @@ test("advances the muted conversation without decrementing the global badge", as
 });
 
 test("returns a retryable error when PostgreSQL rejects the cursor update", async () => {
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     changeSeq: 14_731,
   });
   await postMessages([{ day: 2 }]);

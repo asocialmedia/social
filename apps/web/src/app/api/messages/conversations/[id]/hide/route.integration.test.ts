@@ -179,7 +179,7 @@ test("rejects a hide if membership ends after the route's initial read", async (
     await tables.MessageConversationMembers.where({
       conversationId: conversation,
       userId: member,
-    }).update({ leftAt: toPrismaDateTime(new Date()) });
+    }).updateFirst({ leftAt: toPrismaDateTime(new Date()) });
     return originalJson();
   };
   const response = await POST(input, options());

@@ -111,7 +111,7 @@ test("fans a complete epoch out to the real roster and stores wrapper snapshots"
 });
 
 test("a legacy DM wrap stores null wrappers and defaults to version one", async () => {
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     _type: "DM",
   });
   await tables.MessageConversationMembers.where({
@@ -269,7 +269,7 @@ test("meters each account before querying and refuses wraps for departed members
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: other,
-  }).update({
+  }).updateFirst({
     leftAt: toPrismaDateTime(new Date()),
   });
   const invalid = await write([wrap(other)]);

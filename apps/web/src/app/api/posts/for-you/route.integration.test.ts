@@ -105,7 +105,7 @@ test("archive continuation excludes the viewer's posts and restarts after a vani
 });
 
 test("archive requests enforce the stored moderation flag", async () => {
-  await tables.Posts.where({ id: postId }).update({ moderated: true });
+  await tables.Posts.where({ id: postId }).updateFirst({ moderated: true });
   const response = await GET(
     new Request(
       `http://localhost/api/posts/for-you?excludeModerated=1&cursor=exp.${crypto.randomUUID()}`

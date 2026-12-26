@@ -44,7 +44,7 @@ const notifications = () =>
 
 beforeEach(async () => {
   [voter, author] = await Promise.all([users.create(), users.create()]);
-  await tables.Users.where({ id: voter }).update({
+  await tables.Users.where({ id: voter }).updateFirst({
     aura: 10_000,
     createdAt: toPrismaDateTime(new Date("2020-01-01T00:00:00.000Z")),
   });
@@ -102,11 +102,11 @@ async function seedVote(
     balance(voter),
   ]);
   await Promise.all([
-    tables.Posts.where({ id: postId }).update({ aura: value }),
-    tables.Users.where({ id: author }).update({
+    tables.Posts.where({ id: postId }).updateFirst({ aura: value }),
+    tables.Users.where({ id: author }).updateFirst({
       aura: authorAura + awardedAura,
     }),
-    tables.Users.where({ id: voter }).update({
+    tables.Users.where({ id: voter }).updateFirst({
       aura: voterAura + mutingCostAura,
     }),
     tables.Votes.create({
@@ -273,7 +273,7 @@ test("deleting a missing vote leaves balances and post score unchanged", async (
 
 test("GET returns the post score and the requesting viewer's vote", async () => {
   await seedVote(1, 3);
-  await tables.Posts.where({ id: postId }).update({ aura: 3 });
+  await tables.Posts.where({ id: postId }).updateFirst({ aura: 3 });
   const response = await call(GET, "GET");
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ aura: 3, userVote: 1 });

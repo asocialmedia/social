@@ -68,7 +68,7 @@ describe("message media access", () => {
   test("a pairwise block does not deny a den member access", async () => {
     await prisma.orm.public.MessageConversations.where({
       id: conversationId,
-    }).update({ _type: "DEN" });
+    }).updateFirst({ _type: "DEN" });
     await prisma.orm.public.Blocks.create({
       blockedId: viewerId,
       blockerId: peerId,

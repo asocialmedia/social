@@ -138,7 +138,7 @@ test("stops delivering once the member is removed, and says so", async () => {
     await tables.MessageConversationMembers.where({
       conversationId,
       userId: member,
-    }).update({ leftAt: toPrismaDateTime(new Date()) });
+    }).updateFirst({ leftAt: toPrismaDateTime(new Date()) });
     await redis.publish(
       messageChannel(conversationId),
       serializeMessageEvent({
@@ -315,7 +315,7 @@ test.each([false, true])(
         await tables.MessageConversationMembers.where({
           conversationId,
           userId: member,
-        }).update({ leftAt: toPrismaDateTime(new Date()) });
+        }).updateFirst({ leftAt: toPrismaDateTime(new Date()) });
       }
       ready.resolve(true);
       if (removed) {

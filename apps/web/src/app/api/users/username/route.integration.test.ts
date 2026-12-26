@@ -28,7 +28,7 @@ beforeEach(async () => {
   const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 10);
   oldName = `old${suffix}`;
   newName = `new${suffix}`;
-  await tables.Users.where({ id: userId }).update({ username: oldName });
+  await tables.Users.where({ id: userId }).updateFirst({ username: oldName });
 });
 afterEach(() => users.clean());
 afterAll(() => closePrisma());
@@ -84,7 +84,7 @@ test("reserves another account's active alias case-insensitively and releases it
   const taken = await change(newName.toUpperCase());
   expect(taken.status).toBe(400);
   expect(await taken.json()).toEqual({ error: "Username is already taken" });
-  await tables.UsernameAliases.where({ id: reservation.id }).update({
+  await tables.UsernameAliases.where({ id: reservation.id }).updateFirst({
     expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
   });
   const available = await change(newName);

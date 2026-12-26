@@ -117,7 +117,7 @@ test("persists a mute timestamp, clears unread state and preserves other prefere
 });
 
 test("theme-only writes preserve mute and the Redis badge", async () => {
-  await membership().update({
+  await membership().updateFirst({
     mutedAt: toPrismaDateTime(new Date(originalMute)),
     themeKey: null,
   });
@@ -133,7 +133,7 @@ test("theme-only writes preserve mute and the Redis badge", async () => {
 });
 
 test("re-muting preserves the original timestamp", async () => {
-  await membership().update({
+  await membership().updateFirst({
     mutedAt: toPrismaDateTime(new Date(originalMute)),
   });
   const response = await patch({ muted: true });
@@ -189,7 +189,7 @@ test("the prefs budget is at least as large as the den details budget", () => {
 test("ordinary den members cannot change shared wallpaper or dim", async () => {
   await tables.MessageConversations.where((row) =>
     row.id.eq(conversationId)
-  ).update({ _type: "DEN", ownerId: peer });
+  ).updateFirst({ _type: "DEN", ownerId: peer });
   const response = await patch({ wallpaperDim: 50 });
   expect(response.status).toBe(403);
   expect(

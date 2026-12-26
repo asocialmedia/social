@@ -140,7 +140,7 @@ test("returns revision-aware private change metadata without message content", a
     userId: member,
   });
   expect(hidden.status).toBe("committed");
-  await tables.Messages.where({ id: message.id }).update({ revision: 2 });
+  await tables.Messages.where({ id: message.id }).updateFirst({ revision: 2 });
   const response = await call(cursor(150, 150));
   expect(response.status).toBe(200);
   const body = await response.json();
@@ -201,7 +201,7 @@ test("pins pagination to the same snapshot while newer changes are committed", a
 
 test("requests a cache reset when the stored permission scope changes", async () => {
   const stale = cursor(20, 30);
-  await tables.MessageConversations.where({ id: conversation }).update({
+  await tables.MessageConversations.where({ id: conversation }).updateFirst({
     membershipSeq: membershipSequence + 1,
   });
   const response = await call(stale);

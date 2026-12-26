@@ -81,8 +81,10 @@ test("rejects guests, unknown comments and comments owned by others", async () =
 });
 
 test("deletes the comment and publishes one event even when the request is retried", async () => {
-  await tables.Comments.where({ id: commentId }).update({ creationAura: 2 });
-  await tables.Users.where({ id: writer }).update({ aura: 10 });
+  await tables.Comments.where({ id: commentId }).updateFirst({
+    creationAura: 2,
+  });
+  await tables.Users.where({ id: writer }).updateFirst({ aura: 10 });
   const subscriber = createSubscriberConnection();
   const channel = commentChannel(postId);
   const messages: string[] = [];

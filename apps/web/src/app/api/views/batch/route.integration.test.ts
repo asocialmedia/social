@@ -165,7 +165,7 @@ test("concurrent requests share a rolling daily view claim across both routes", 
 
 test("moderated posts do not accept views", async () => {
   const post = await create(42);
-  await posts.where({ id: post.id }).update({ moderated: true });
+  await posts.where({ id: post.id }).updateFirst({ moderated: true });
   const response = await view(post.id);
   expect(await response.json()).toEqual({
     results: {},

@@ -117,13 +117,15 @@ test("stored adult and moderated flags gate an initial Gust", async () => {
         `http://localhost/api/gusts?initialId=${postId}&excludeModerated=1`
       )
     );
-  await tables.Posts.where({ id: postId }).update({ explicitContent: true });
+  await tables.Posts.where({ id: postId }).updateFirst({
+    explicitContent: true,
+  });
   const adult = await read();
   const adultPage = await adult.json();
   expect(adultPage.posts.map(({ id }: { id: string }) => id)).not.toContain(
     postId
   );
-  await tables.Posts.where({ id: postId }).update({
+  await tables.Posts.where({ id: postId }).updateFirst({
     explicitContent: false,
     moderated: true,
   });
@@ -219,7 +221,9 @@ test("stored exclusions preserve a filtered page's cursor, and explicit opt-in a
     ...Array.from({ length: 10 }, () => "#FurryArt #furryimages"),
     "A safe landscape",
   ]);
-  await tables.Posts.where({ id: postId }).update({ explicitContent: true });
+  await tables.Posts.where({ id: postId }).updateFirst({
+    explicitContent: true,
+  });
   await saveNetworkPreferences(
     fixtureViewer,
     {

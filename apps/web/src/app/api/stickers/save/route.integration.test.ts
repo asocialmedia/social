@@ -156,7 +156,7 @@ async function rejectMembership() {
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: viewerId,
-  }).delete();
+  }).deleteFirst();
 }
 
 async function seedLibrary(byteSize: number, count: number) {
@@ -199,14 +199,14 @@ test("does not save or expose stickers without conversation membership", async (
 });
 
 test("rejects view-once media and links", async () => {
-  await tables.PostMedia.where({ id: mediaId }).update({
+  await tables.PostMedia.where({ id: mediaId }).updateFirst({
     messageViewOnce: true,
   });
   expect((await save()).status).toBe(404);
-  await tables.PostMedia.where({ id: mediaId }).update({
+  await tables.PostMedia.where({ id: mediaId }).updateFirst({
     messageViewOnce: false,
   });
-  await tables.MessageMediaLinks.where({ mediaId, messageId }).update({
+  await tables.MessageMediaLinks.where({ mediaId, messageId }).updateFirst({
     viewOnce: true,
   });
   expect((await save()).status).toBe(404);
@@ -218,7 +218,7 @@ test("rejects incognito media", async () => {
     conversationId,
     startedByName: "Fixture",
   });
-  await tables.PostMedia.where({ id: mediaId }).update({
+  await tables.PostMedia.where({ id: mediaId }).updateFirst({
     incognitoSessionId: session.id,
   });
   expect((await save()).status).toBe(404);
@@ -227,9 +227,11 @@ test("rejects incognito media", async () => {
 
 test("rejects deleted and disappearing source messages", async () => {
   const now = toPrismaDateTime(new Date());
-  await tables.Messages.where({ id: messageId }).update({ deletedAt: now });
+  await tables.Messages.where({ id: messageId }).updateFirst({
+    deletedAt: now,
+  });
   expect((await save()).status).toBe(404);
-  await tables.Messages.where({ id: messageId }).update({
+  await tables.Messages.where({ id: messageId }).updateFirst({
     deletedAt: null,
     expiresAt: now,
   });
@@ -263,7 +265,7 @@ async function expectSavedCopy(originId: string) {
 
 test("copies both variants into a private owner-bound source and preserves the original identity", async () => {
   const origin = crypto.randomUUID();
-  await tables.PostMedia.where({ id: mediaId }).update({
+  await tables.PostMedia.where({ id: mediaId }).updateFirst({
     techMetadata: { stickerOriginMediaId: origin },
   });
   expect((await save()).status).toBe(201);
@@ -333,12 +335,12 @@ test("checks community room access and payload media identity before saving", as
     status: "ACTIVE",
     userId: viewerId,
   });
-  await tables.CommunityChatMessages.where({ id: message.id }).update({
+  await tables.CommunityChatMessages.where({ id: message.id }).updateFirst({
     payload: communityStickerPayload(crypto.randomUUID()),
   });
   expect((await save("community", message.id)).status).toBe(404);
   await expectNoCopy();
-  await tables.CommunityChatMessages.where({ id: message.id }).update({
+  await tables.CommunityChatMessages.where({ id: message.id }).updateFirst({
     payload: communityStickerPayload(mediaId),
   });
   expect((await save("community", message.id)).status).toBe(201);
@@ -358,8 +360,10 @@ test("returns an empty library state with private caching, and rejects malformed
 test("matches and reuses the viewer's saved sticker through delivery provenance", async () => {
   const [original] = await seedLibrary(1, 1);
   const saved = await tables.UserStickers.where({ mediaId: original }).first();
-  await tables.UserStickers.where({ id: saved?.id }).update({ favorite: true });
-  await tables.PostMedia.where({ id: mediaId }).update({
+  await tables.UserStickers.where({ id: saved?.id }).updateFirst({
+    favorite: true,
+  });
+  await tables.PostMedia.where({ id: mediaId }).updateFirst({
     techMetadata: { stickerOriginMediaId: original },
   });
   const item = { favorite: true, id: saved?.id };
