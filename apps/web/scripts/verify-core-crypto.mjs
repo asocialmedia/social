@@ -234,7 +234,7 @@ try {
   );
   const group = await page.evaluate(async () => {
     const { openDevice } = await import("/device.js");
-    const { groupDevice } = await import("/group.js");
+    const { groupDevice, packageFingerprint } = await import("/group.js");
     const commits = [];
     const transport = {
       async sendCommitBundle(bundle) {
@@ -262,10 +262,32 @@ try {
     const member = await b.room("den-fixture");
     const guest = await c.room("den-fixture");
     await owner.create();
-    await owner.add(await Promise.all([b.issuePackage(), c.issuePackage()]));
+    const [bob, charlie] = await Promise.all([
+      b.issuePackage(),
+      c.issuePackage(),
+    ]);
+    const substituted = await owner
+      .add([charlie.bytes], [bob.fingerprint])
+      .then(() => true)
+      .catch(() => false);
+    if (substituted || commits.length) {
+      throw new Error("Accepted a substituted key package");
+    }
+    await owner.add(
+      [bob.bytes, charlie.bytes],
+      [bob.fingerprint, charlie.fingerprint]
+    );
     const invitation = commits.shift();
-    await member.join(invitation.welcome);
-    await guest.join(invitation.welcome);
+    const pin = await packageFingerprint(invitation.welcome);
+    const wrongWelcome = await member
+      .join(invitation.welcome, bob.fingerprint)
+      .then(() => true)
+      .catch(() => false);
+    if (wrongWelcome) {
+      throw new Error("Accepted a substituted welcome");
+    }
+    await member.join(invitation.welcome, pin);
+    await guest.join(invitation.welcome, pin);
     const first = await owner.send(Uint8Array.of(7));
     const opened = await member.receive(first);
     const earlier = await guest.receive(first);

@@ -12,6 +12,13 @@ import type { MlsTransport } from "@wireapp/core-crypto";
 
 import type { Device } from "./device";
 
+// Compare the exact serialized bytes through an independent authenticated
+// channel. CoreCrypto still validates MLS signatures and protocol semantics.
+export async function packageFingerprint(bytes: Uint8Array) {
+  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
+  return btoa(String.fromCodePoint(...new Uint8Array(digest)));
+}
+
 const suite = CipherSuite.Mls128Dhkemx25519Aes128gcmSha256Ed25519;
 export async function groupDevice(
   device: Device,
@@ -46,7 +53,8 @@ export async function groupDevice(
       const packet = await client.transaction((ctx) =>
         ctx.generateKeyPackage(credential)
       );
-      return packet.serialize();
+      const bytes = await packet.serialize();
+      return { bytes, fingerprint: await packageFingerprint(bytes) };
     },
     async room(conversation: string) {
       if (!conversation) {
@@ -60,15 +68,35 @@ export async function groupDevice(
             ctx.createConversation(id, credential)
           );
         },
-        async add(verifiedPackages: Uint8Array[]) {
+        async add(packets: Uint8Array[], verifiedFingerprints: string[]) {
+          if (
+            !packets.length ||
+            packets.length !== verifiedFingerprints.length ||
+            new Set(verifiedFingerprints).size !== packets.length
+          ) {
+            throw new Error(
+              "Missing or duplicate verified package fingerprints"
+            );
+          }
+          const expected = [...verifiedFingerprints];
           const packages = await Promise.all(
-            verifiedPackages.map((packet) => KeyPackage.create(packet))
+            packets.map(async (input, index) => {
+              const packet = new Uint8Array(input);
+              if ((await packageFingerprint(packet)) !== expected[index]) {
+                throw new Error("Unexpected MLS key package");
+              }
+              return KeyPackage.create(packet);
+            })
           );
           return client.transaction((ctx) =>
             ctx.addClientsToConversation(id, packages)
           );
         },
-        async join(packet: Uint8Array) {
+        async join(input: Uint8Array, verifiedFingerprint: string) {
+          const packet = new Uint8Array(input);
+          if ((await packageFingerprint(packet)) !== verifiedFingerprint) {
+            throw new Error("Unexpected MLS welcome");
+          }
           const welcome = await Welcome.create(packet);
           return client.transaction(async (ctx) => {
             if (await ctx.conversationExists(id)) {
