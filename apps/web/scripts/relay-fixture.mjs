@@ -29,32 +29,58 @@ export async function startRelay(binary) {
     assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/v1$/u);
     const denied = await fetch(url, { method: "POST" });
     assert.equal(denied.status, 401);
-    const send = async (room, actor, command) => {
+    const forward = async (room, actor, command) => {
       const response = await fetch(url, {
         method: "POST",
         headers: { authorization: `Bearer ${token}` },
-        body: JSON.stringify({ room, actor, command }),
+        body: JSON.stringify({
+          room,
+          actor,
+          command,
+          proof: {
+            key: actor,
+            device: "browser",
+            nonce: randomBytes(16).toString("hex"),
+          },
+        }),
       });
       assert.equal(response.status, 200);
       return response.json();
+    };
+    const enrolled = new Set();
+    const enroll = async (room, actor) => {
+      if (!enrolled.has(actor)) {
+        await forward(room, actor, {
+          op: "enroll",
+          fingerprint: randomBytes(32).toString("hex"),
+        });
+        enrolled.add(actor);
+      }
+    };
+    const send = async (room, actor, command) => {
+      await enroll(room, actor);
+      return forward(room, actor, command);
     };
     return {
       close,
       async prekey(bytes) {
         await send("room", "bob", {
           op: "publish",
-          device: "b",
+          device: "browser",
           prekey: Buffer.from(bytes).toString("hex"),
         });
         const claimed = await send("room", "alice", {
           op: "claim",
           owner: "bob",
-          device: "b",
+          device: "browser",
           id: "initial",
         });
         return [...Buffer.from(claimed.prekey, "hex")];
       },
       async deliver(room, expected, sender, recipients, bytes) {
+        await Promise.all(
+          recipients.map((recipient) => enroll(room, recipient))
+        );
         const ciphertext = Buffer.from(bytes).toString("hex");
         const command = {
           op: "append",

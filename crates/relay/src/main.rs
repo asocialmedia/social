@@ -1,3 +1,4 @@
+mod devices;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
@@ -20,12 +21,22 @@ const CONFLICT: StatusCode = StatusCode::CONFLICT;
 struct Request {
     room: String,
     actor: String,
+    proof: devices::Proof,
     command: Command,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Command {
+    Enroll {
+        fingerprint: String,
+    },
+    Revoke {
+        device: String,
+    },
+    Devices {
+        owner: String,
+    },
     Append {
         id: String,
         expected: i64,
@@ -67,6 +78,7 @@ fn encoded(s: &str) -> bool {
 }
 
 fn initialize(db: &Connection) -> rusqlite::Result<()> {
+    devices::initialize(db)?;
     db.execute_batch(
         "
     PRAGMA journal_mode=WAL;
@@ -88,6 +100,7 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
     let Request {
         room,
         actor,
+        proof,
         command,
     } = request;
     if !valid(&room) || !valid(&actor) {
@@ -96,7 +109,22 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| FAILED)?;
+    devices::authenticate(&tx, &actor, &proof, &command)?;
     let output = match command {
+        Command::Enroll { .. } => json!({"ok":true}),
+        Command::Devices { owner } => devices::list(&tx, &owner)?,
+        Command::Revoke { device } => {
+            let changed = tx
+                .execute(
+                    "UPDATE devices SET revoked=1 WHERE owner=? AND device=?",
+                    params![actor, device],
+                )
+                .map_err(|_| FAILED)?;
+            if changed != 1 {
+                return Err(StatusCode::NOT_FOUND);
+            }
+            json!({"ok":true})
+        }
         Command::Append {
             id,
             expected,
@@ -107,7 +135,7 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
             }
             use sha2::{Digest, Sha256};
             let digest = hex::encode(Sha256::digest(
-                serde_json::to_vec(&(expected, &packets)).map_err(|_| INVALID)?,
+                serde_json::to_vec(&(&proof.device, expected, &packets)).map_err(|_| INVALID)?,
             ));
             let previous = tx
                 .query_row(
@@ -121,6 +149,7 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
                 if digest != stored {
                     return Err(CONFLICT);
                 }
+                tx.commit().map_err(|_| FAILED)?;
                 return Ok(json!({"seq":seq}));
             }
             let head: i64 = tx
@@ -139,6 +168,11 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
                 params![room, seq, actor, id, digest],
             )
             .map_err(|_| FAILED)?;
+            tx.execute(
+                "INSERT INTO event_devices VALUES(?,?,?)",
+                params![room, seq, proof.device],
+            )
+            .map_err(|_| FAILED)?;
             let mut seen = std::collections::HashSet::new();
             for p in &packets {
                 if !valid(&p.recipient)
@@ -148,6 +182,7 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
                 {
                     return Err(INVALID);
                 }
+                devices::require_active(&tx, &p.recipient, &p.device)?;
                 tx.execute(
                     "INSERT INTO inbox VALUES(?,?,?,?,?)",
                     params![room, p.recipient, p.device, seq, p.ciphertext],
@@ -160,8 +195,8 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
             if after < 0 || !valid(&device) {
                 return Err(INVALID);
             }
-            let mut query=tx.prepare("SELECT seq,actor,id,ciphertext FROM inbox JOIN events USING(room,seq) WHERE room=? AND recipient=? AND device=? AND seq>? ORDER BY seq LIMIT 9").map_err(|_|FAILED)?;
-            let mut items=query.query_map(params![room,actor,device,after],|r|Ok(json!({"seq":r.get::<_,i64>(0)?,"sender":r.get::<_,String>(1)?,"id":r.get::<_,String>(2)?,"ciphertext":r.get::<_,String>(3)?}))).map_err(|_|FAILED)?.collect::<rusqlite::Result<Vec<_>>>().map_err(|_|FAILED)?;
+            let mut query=tx.prepare("SELECT seq,actor,id,ciphertext,event_devices.device FROM inbox JOIN events USING(room,seq) JOIN event_devices USING(room,seq) WHERE room=? AND recipient=? AND inbox.device=? AND seq>? ORDER BY seq LIMIT 9").map_err(|_|FAILED)?;
+            let mut items=query.query_map(params![room,actor,device,after],|r|Ok(json!({"seq":r.get::<_,i64>(0)?,"sender":r.get::<_,String>(1)?,"id":r.get::<_,String>(2)?,"ciphertext":r.get::<_,String>(3)?,"senderDevice":r.get::<_,String>(4)?}))).map_err(|_|FAILED)?.collect::<rusqlite::Result<Vec<_>>>().map_err(|_|FAILED)?;
             let more = items.len() > 8;
             items.truncate(8);
             let head: i64 = tx
@@ -190,7 +225,13 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
               SELECT rowid FROM prekeys WHERE room=?1 AND owner=?2 AND device=?3
               AND (claimant IS NULL OR (claimant=?4 AND request=?5))
               ORDER BY claimant IS NULL,rowid LIMIT 1) RETURNING prekey",
-                    params![room, owner, device, actor, id],
+                    params![
+                        room,
+                        owner,
+                        device,
+                        actor,
+                        format!("{}:{}", proof.device, id)
+                    ],
                     |r| r.get::<_, String>(0),
                 )
                 .optional()

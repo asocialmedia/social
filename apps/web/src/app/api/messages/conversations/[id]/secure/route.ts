@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { consumeDenRateLimit } from "@/lib/messages/den-rate-limit";
+import { verifyCommand } from "@/lib/messages/secure/device-proof";
 import {
   getConversationForUser,
   hasLeftConversation,
@@ -24,6 +25,12 @@ const packet = z.strictObject({
     .regex(/^[a-f0-9]+$/u),
 });
 const schema = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("enroll"),
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+  }),
+  z.strictObject({ op: z.literal("devices"), owner: identifier }),
+  z.strictObject({ op: z.literal("revoke"), device: identifier }),
   z.strictObject({ op: z.literal("read"), device: identifier, after: cursor }),
   z.strictObject({
     op: z.literal("append"),
@@ -107,7 +114,11 @@ export async function POST(
       error instanceof Error && error.message === "BODY_TOO_LARGE" ? 413 : 400
     );
   }
-  const parsed = schema.safeParse(body);
+  const verified = await verifyCommand(body, actor, room);
+  if (!verified) {
+    return empty(403);
+  }
+  const parsed = schema.safeParse(verified.command);
   if (!parsed.success) {
     return empty(400);
   }
@@ -120,7 +131,8 @@ export async function POST(
   if (
     (command.op === "append" &&
       command.packets.some((item) => !members.has(item.recipient))) ||
-    (command.op === "claim" && !members.has(command.owner))
+    ((command.op === "claim" || command.op === "devices") &&
+      !members.has(command.owner))
   ) {
     return empty(404);
   }
@@ -134,11 +146,13 @@ export async function POST(
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ actor, room, command }),
+      body: JSON.stringify({ actor, room, command, proof: verified.proof }),
     });
     if (!response.ok) {
       return empty(
-        [400, 404, 409, 413].includes(response.status) ? response.status : 503
+        [400, 403, 404, 409, 413].includes(response.status)
+          ? response.status
+          : 503
       );
     }
     return Response.json(await response.json(), {

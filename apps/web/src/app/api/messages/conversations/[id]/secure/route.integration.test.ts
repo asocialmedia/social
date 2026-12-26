@@ -2,6 +2,10 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { closePrisma, prisma, toPrismaDateTime } from "@asm/db";
 
+import {
+  createSigningKey,
+  signCommand,
+} from "@/lib/messages/secure/device-proof";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Secure delivery tests");
@@ -43,7 +47,7 @@ afterEach(async () => {
 });
 afterAll(closePrisma);
 
-const post = (command: unknown, origin = "http://localhost") =>
+const raw = (command: unknown, origin = "http://localhost") =>
   POST(
     new Request("http://localhost/api/messages/secure", {
       method: "POST",
@@ -52,6 +56,19 @@ const post = (command: unknown, origin = "http://localhost") =>
     }),
     { params: Promise.resolve({ id: conversationId }) }
   );
+
+const ownerKeys = await createSigningKey();
+const peerKeys = await createSigningKey();
+const post = async (command: unknown, origin?: string) => {
+  const signed = await signCommand(
+    viewer === peer ? peerKeys : ownerKeys,
+    viewer ?? "guest",
+    "phone",
+    conversationId,
+    command
+  );
+  return raw(signed, origin);
+};
 
 test("secure delivery is disabled unless a local service is configured", async () => {
   const old = process.env.ASM_RELAY_PORT;
@@ -84,6 +101,39 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
       "status",
       413
     );
+    expect(await raw(read)).toHaveProperty("status", 403);
+    const enroll = { op: "enroll", fingerprint: "ab".repeat(32) };
+    const enrollment = await signCommand(
+      ownerKeys,
+      owner,
+      "phone",
+      conversationId,
+      enroll
+    );
+    expect(await raw(enrollment)).toHaveProperty("status", 200);
+    expect(await raw(enrollment)).toHaveProperty("status", 409);
+    expect(
+      await raw(
+        await signCommand(peerKeys, owner, "phone", conversationId, read)
+      )
+    ).toHaveProperty("status", 403);
+    expect(
+      await raw(await signCommand(ownerKeys, owner, "phone", "elsewhere", read))
+    ).toHaveProperty("status", 403);
+    viewer = peer;
+    expect(await raw(enrollment)).toHaveProperty("status", 403);
+    expect(
+      await post({ ...enroll, fingerprint: "cd".repeat(32) })
+    ).toHaveProperty("status", 200);
+    viewer = owner;
+    expect(await post({ op: "devices", owner: outsider })).toHaveProperty(
+      "status",
+      404
+    );
+    const listing = await post({ op: "devices", owner: peer });
+    expect(await listing.json()).toMatchObject({
+      devices: [{ device: "phone", fingerprint: "cd".repeat(32) }],
+    });
     const packet = {
       recipient: peer,
       device: "phone",
@@ -102,6 +152,20 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     expect(await inbox.json()).toMatchObject({
       items: [{ sender: owner, ciphertext: packet.ciphertext }],
     });
+    expect(await post({ op: "revoke", device: "phone" })).toHaveProperty(
+      "status",
+      200
+    );
+    expect(await post(read)).toHaveProperty("status", 403);
+    expect(
+      await post({ ...enroll, fingerprint: "cd".repeat(32) })
+    ).toHaveProperty("status", 403);
+    viewer = owner;
+    expect(await post({ ...send, id: "second", expected: 1 })).toHaveProperty(
+      "status",
+      403
+    );
+    viewer = peer;
     await tables.MessageConversationMembers.where({
       conversationId,
       userId: peer,

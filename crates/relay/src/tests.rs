@@ -1,17 +1,37 @@
 use super::*;
 
+fn request(actor: &str, device: &str, key: &str, command: Value) -> Request {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NONCE: AtomicUsize = AtomicUsize::new(0);
+    let nonce = NONCE.fetch_add(1, Ordering::Relaxed).to_string();
+    serde_json::from_value(json!({"room":"test","actor":actor,"command":command,"proof":{"device":device,"key":key,"nonce":nonce}})).unwrap()
+}
+
+fn setup(db: &mut Connection) {
+    initialize(db).unwrap();
+    for (index, actor) in ["a", "b", "c", "sender"].iter().enumerate() {
+        execute(
+            db,
+            request(
+                actor,
+                "d",
+                actor,
+                json!({"op":"enroll","fingerprint":format!("{index:064x}")}),
+            ),
+        )
+        .unwrap();
+    }
+}
+
 fn call(db: &mut Connection, actor: &str, command: Value) -> Result<Value> {
-    execute(
-        db,
-        serde_json::from_value(json!({"room":"test","actor":actor,"command":command})).unwrap(),
-    )
+    execute(db, request(actor, "d", actor, command))
 }
 
 #[test]
 fn retries_ordering_isolation_and_atomic_failure() {
     let mut db = Connection::open_in_memory().unwrap();
-    initialize(&db).unwrap();
-    let packet = json!({"recipient":"b","device":"phone","ciphertext":"ac".repeat(150)});
+    setup(&mut db);
+    let packet = json!({"recipient":"b","device":"d","ciphertext":"ac".repeat(150)});
     let mut event = json!({"op":"append","expected":0,"id":"one","packets":[packet,packet]});
     assert_eq!(call(&mut db, "a", event.clone()), Err(INVALID));
     event["packets"] = json!([packet]);
@@ -22,7 +42,7 @@ fn retries_ordering_isolation_and_atomic_failure() {
     assert_eq!(call(&mut db, "a", event.clone()), Err(CONFLICT));
     event["id"] = json!("two");
     assert_eq!(call(&mut db, "a", event), Err(CONFLICT));
-    let read = json!({"op":"read","device":"phone","after":0});
+    let read = json!({"op":"read","device":"d","after":0});
     assert_eq!(
         call(&mut db, "a", read.clone()).unwrap()["items"],
         json!([])
@@ -33,7 +53,7 @@ fn retries_ordering_isolation_and_atomic_failure() {
 #[test]
 fn one_time_prekeys_survive_republication_and_retries() {
     let mut db = Connection::open_in_memory().unwrap();
-    initialize(&db).unwrap();
+    setup(&mut db);
     let publish = json!({"op":"publish","device":"d","prekey":"ab".repeat(32)});
     let claim = json!({"op":"claim","owner":"b","device":"d","id":"try"});
     for _ in 0..2 {
@@ -59,7 +79,7 @@ fn concurrent_writers_and_restart() {
             .unwrap()
             .as_nanos()
     ));
-    initialize(&Connection::open(&path).unwrap()).unwrap();
+    setup(&mut Connection::open(&path).unwrap());
     let results = std::thread::scope(|scope| {
         let writers:Vec<_>=(0..8).map(|index|{
             let path=&path;
@@ -81,4 +101,65 @@ fn concurrent_writers_and_restart() {
     assert_eq!(page["items"][0]["seq"], 1);
     drop(db);
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn ownership_replay_and_revocation_are_enforced() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    let read = json!({"op":"read","device":"d","after":0});
+    let first = request("a", "d", "a", read.clone());
+    let mut replay = request("a", "d", "a", read.clone());
+    replay.proof.nonce = first.proof.nonce.clone();
+    execute(&mut db, first).unwrap();
+    assert_eq!(execute(&mut db, replay), Err(CONFLICT));
+    assert_eq!(
+        execute(&mut db, request("a", "d", "b", read.clone())),
+        Err(StatusCode::FORBIDDEN)
+    );
+    let enroll = json!({"op":"enroll","fingerprint":"ab".repeat(32)});
+    execute(
+        &mut db,
+        request("a", "tablet", "tablet-key", enroll.clone()),
+    )
+    .unwrap();
+    assert_eq!(
+        execute(&mut db, request("a", "tablet", "tablet-key", read.clone())),
+        Err(StatusCode::FORBIDDEN)
+    );
+    assert_eq!(
+        execute(
+            &mut db,
+            request("b", "tablet", "tablet-key", enroll.clone())
+        ),
+        Err(StatusCode::FORBIDDEN)
+    );
+    assert_eq!(
+        call(&mut db, "a", json!({"op":"devices","owner":"a"})).unwrap()["devices"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    call(&mut db, "a", json!({"op":"revoke","device":"tablet"})).unwrap();
+    assert_eq!(
+        execute(&mut db, request("a", "tablet", "tablet-key", enroll)),
+        Err(StatusCode::FORBIDDEN)
+    );
+    assert_eq!(
+        call(
+            &mut db,
+            "b",
+            json!({"op":"claim","id":"k","owner":"a","device":"tablet"})
+        ),
+        Err(StatusCode::FORBIDDEN)
+    );
+    assert_eq!(
+        call(
+            &mut db,
+            "b",
+            json!({"op":"append","id":"x","expected":0,"packets":[{"recipient":"a","device":"tablet","ciphertext":"aa".repeat(16)}]})
+        ),
+        Err(StatusCode::FORBIDDEN)
+    );
 }
