@@ -1,3 +1,4 @@
+mod audit;
 mod log;
 
 use anyhow::{Result, ensure};
@@ -96,6 +97,25 @@ async fn handle(
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    if let [command, dir, from, to] = args.as_slice()
+        && command == "audit"
+    {
+        audit::verify(std::path::Path::new(dir), from, to).await?;
+        println!("Directory checkpoints are consistent");
+        return Ok(());
+    }
+    ensure!(
+        args.is_empty(),
+        "usage: asm-directory [audit DIRECTORY FROM TO]"
+    );
+    let audit_dir = env::var_os("ASM_DIRECTORY_AUDIT_DIR").map(std::path::PathBuf::from);
+    if let Some(dir) = &audit_dir {
+        ensure!(
+            dir.is_absolute() && dir.is_dir(),
+            "expected an existing absolute audit directory"
+        );
+    }
     let tokens = BearerTokens::load("ASM_DIRECTORY_TOKEN")?;
     let reader = token("ASM_RELAY_JOURNAL_TOKEN")?;
     let secret = token("ASM_DIRECTORY_VRF")?;
@@ -114,7 +134,7 @@ async fn main() -> Result<()> {
     ensure!(relay > 0 && relay != port);
     let path = env::var("ASM_DIRECTORY_DB")?;
     ensure!(std::path::Path::new(&path).is_absolute());
-    let log = Log::open(rusqlite::Connection::open(path)?, Vrf(seed)).await?;
+    let log = Log::open(rusqlite::Connection::open(path)?, Vrf(seed), audit_dir).await?;
     let state = Witness {
         log: Mutex::new(log),
         signer,

@@ -38,10 +38,15 @@ pub struct Log {
     tail: Option<Change>,
     root: [u8; 32],
     healthy: bool,
+    audit_dir: Option<std::path::PathBuf>,
 }
 
 impl Log {
-    pub async fn open(db: Connection, key: Vrf) -> Result<Self> {
+    pub async fn open(
+        db: Connection,
+        key: Vrf,
+        audit_dir: Option<std::path::PathBuf>,
+    ) -> Result<Self> {
         db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;
           CREATE TABLE IF NOT EXISTS checkpoints(seq INTEGER PRIMARY KEY,label TEXT NOT NULL,roster TEXT NOT NULL,root BLOB NOT NULL);
           CREATE INDEX IF NOT EXISTS by_label ON checkpoints(label,seq); COMMIT;")?;
@@ -53,6 +58,7 @@ impl Log {
             tail: None,
             root: [0; 32],
             healthy: true,
+            audit_dir,
         };
         loop {
             let row = log.db.query_row(
@@ -88,8 +94,21 @@ impl Log {
             )])
             .await?;
         ensure!(epoch == u64::try_from(change.seq)?);
+        let mut exported = None;
         if epoch > 1 {
             let proof = self.directory.audit(epoch - 1, epoch).await?;
+            if self.audit_dir.is_some() {
+                ensure!(proof.epochs == [epoch - 1] && proof.proofs.len() == 1);
+                exported = Some(
+                    akd::local_auditing::AuditBlob::new(
+                        self.root,
+                        root,
+                        epoch - 1,
+                        &proof.proofs[0],
+                    )
+                    .map_err(|_| anyhow::anyhow!("audit encoding failed"))?,
+                );
+            }
             akd::auditor::audit_verify::<Config>(vec![self.root, root], proof).await?;
         }
         if let Some(previous) = expected {
@@ -99,6 +118,9 @@ impl Log {
                 "INSERT INTO checkpoints(seq,label,roster,root) VALUES(?,?,?,?)",
                 params![i64::try_from(epoch)?, change.label, change.roster, root],
             )?;
+        }
+        if let (Some(dir), Some(blob)) = (&self.audit_dir, exported) {
+            crate::audit::publish(dir, blob)?;
         }
         self.root = root;
         self.tail = Some(change);
@@ -156,7 +178,7 @@ mod tests {
     #[tokio::test]
     async fn verified_changes_survive_restart_and_reject_forks() -> Result<()> {
         let key = Vrf([7; 32]);
-        let mut log = Log::open(Connection::open_in_memory()?, key.clone()).await?;
+        let mut log = Log::open(Connection::open_in_memory()?, key.clone(), None).await?;
         let label = "a".repeat(64);
         assert!(log.lookup(&label).await?.is_none());
         log.ingest(vec![change(1, "b"), change(2, "c")]).await?;
@@ -164,7 +186,7 @@ mod tests {
         assert_eq!(result.0, "c".repeat(64));
         assert_eq!(result.1, 2);
         assert!(digest(&result.2));
-        let mut log = Log::open(log.db, key.clone()).await?;
+        let mut log = Log::open(log.db, key.clone(), None).await?;
         assert_eq!(log.lookup(&label).await?.unwrap(), result);
         for page in [
             vec![],
@@ -178,16 +200,61 @@ mod tests {
         assert_eq!(log.lookup(&label).await?.unwrap().1, 3);
         log.db
             .execute("UPDATE checkpoints SET root=zeroblob(32) WHERE seq=1", [])?;
-        assert!(Log::open(log.db, key).await.is_err());
+        assert!(Log::open(log.db, key, None).await.is_err());
         Ok(())
     }
     #[tokio::test]
     async fn failed_checkpoint_disables_signing_until_restart() -> Result<()> {
-        let mut log = Log::open(Connection::open_in_memory()?, Vrf([9; 32])).await?;
+        let mut log = Log::open(Connection::open_in_memory()?, Vrf([9; 32]), None).await?;
         log.db.execute_batch("PRAGMA query_only=ON;")?;
         assert!(log.ingest(vec![change(1, "a")]).await.is_err());
         assert!(log.lookup(&"a".repeat(64)).await.is_err());
         assert!(log.ingest(vec![]).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn offline_auditor_checks_each_transition_and_both_observations() -> Result<()> {
+        use crate::audit::verify;
+        use std::fs;
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&dir)?;
+        let key = Vrf([3; 32]);
+        let mut log = Log::open(
+            Connection::open_in_memory()?,
+            key.clone(),
+            Some(dir.clone()),
+        )
+        .await?;
+        log.ingest(vec![change(1, "a")]).await?;
+        let first = format!("1:{}", hex::encode(log.root));
+        log.ingest(vec![change(1, "a"), change(2, "c"), change(3, "b")])
+            .await?;
+        let last = format!("3:{}", hex::encode(log.root));
+        verify(&dir, &first, &last).await?;
+        verify(&dir, &first, &first).await?;
+        assert!(verify(&dir, &last, &first).await.is_err());
+        assert!(
+            verify(&dir, &first, &format!("3:{}", "0".repeat(64)))
+                .await
+                .is_err()
+        );
+        assert!(
+            verify(&dir, &format!("1:{}", "0".repeat(64)), &last)
+                .await
+                .is_err()
+        );
+        let path = dir.join("2.json");
+        fs::remove_file(&path)?;
+        assert!(verify(&dir, &first, &last).await.is_err());
+        let log = Log::open(log.db, key.clone(), Some(dir.clone())).await?;
+        verify(&dir, &first, &last).await?;
+        let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+        data["proof"] = serde_json::json!("ff");
+        fs::write(&path, serde_json::to_vec(&data)?)?;
+        assert!(verify(&dir, &first, &last).await.is_err());
+        assert!(Log::open(log.db, key, Some(dir.clone())).await.is_err());
+        fs::remove_dir_all(dir)?;
         Ok(())
     }
 }
