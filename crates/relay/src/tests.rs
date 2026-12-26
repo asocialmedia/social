@@ -250,6 +250,21 @@ fn encrypted_chunks_follow_committed_device_delivery_and_expire() {
     append["files"]["file"] = json!(4);
     assert_eq!(call(&mut db, "a", append), Err(CONFLICT));
     assert_eq!(call(&mut db, "a", upload), Err(CONFLICT));
+    let clear = json!({"op":"clearDelivered","id":"file1","through":1});
+    assert_eq!(call(&mut db, "b", clear).unwrap()["cleared"], 1);
+    initialize(&db).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT expires=(SELECT max(expires) FROM chunks) FROM download_grants",
+            [],
+            |r| r.get::<_, bool>(0)
+        ),
+        Ok(true)
+    );
+    assert_eq!(
+        files::download(&db, "test", "b", "d", 1, files::Part::Thumbnail, 0).unwrap()["data"],
+        "BA"
+    );
     for actor in ["a", "b"] {
         assert_eq!(call(&mut db, actor, read.clone()).unwrap()["data"], "AQID");
     }
@@ -264,6 +279,12 @@ fn encrypted_chunks_follow_committed_device_delivery_and_expire() {
     );
     call(&mut db, "b", json!({"op":"revoke","device":"d"})).unwrap();
     assert_eq!(call(&mut db, "b", read.clone()), Err(StatusCode::FORBIDDEN));
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM download_grants", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
     db.execute("UPDATE chunks SET expires=0", []).unwrap();
     assert_eq!(call(&mut db, "a", read), Err(StatusCode::NOT_FOUND));
     files::purge(&db).unwrap();
@@ -427,4 +448,50 @@ fn idle_cleanup_preserves_live_proofs_and_approvals() {
             .unwrap(),
         3
     );
+}
+
+#[test]
+fn clear_delivered_is_bound_to_the_signer_room_and_saved_boundary() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    let mut batch = json!({"op":"append","expected":0,"id":"one","packets":[
+        {"recipient":"b","device":"d","ciphertext":"aa".repeat(32)},
+        {"recipient":"c","device":"d","ciphertext":"bb".repeat(32)}
+    ]});
+    call(&mut db, "a", batch.clone()).unwrap();
+    let mut other = request("a", "d", "a", batch.clone());
+    other.room = "other".into();
+    execute(&mut db, other).unwrap();
+    let first = batch.clone();
+    batch["expected"] = json!(1);
+    batch["id"] = json!("two");
+    call(&mut db, "a", batch).unwrap();
+    let clear = json!({"op":"clearDelivered","through":1,"id":"one"});
+    assert_eq!(
+        call(
+            &mut db,
+            "b",
+            json!({"op":"clearDelivered","through":2,"id":"one"})
+        ),
+        Err(StatusCode::PRECONDITION_FAILED)
+    );
+    assert_eq!(call(&mut db, "b", clear.clone()).unwrap()["cleared"], 1);
+    assert_eq!(call(&mut db, "b", clear).unwrap()["cleared"], 0);
+    assert_eq!(call(&mut db, "a", first).unwrap()["seq"], 1);
+    initialize(&db).unwrap();
+    let read = json!({"op":"read","device":"d","after":0});
+    let page = call(&mut db, "b", read.clone()).unwrap();
+    assert_eq!(page["head"], 2);
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    assert_eq!(page["items"][0]["id"], "two");
+    assert_eq!(
+        call(&mut db, "c", read.clone()).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let mut sibling = request("b", "d", "b", read);
+    sibling.room = "other".into();
+    assert_eq!(execute(&mut db, sibling).unwrap()["items"][0]["id"], "one");
 }

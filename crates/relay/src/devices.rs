@@ -161,6 +161,10 @@ pub fn purge_expired(db: &Connection) -> rusqlite::Result<()> {
 
 fn discard_pending(db: &Connection, owner: &str, device: &str) -> rusqlite::Result<()> {
     db.execute(
+        "DELETE FROM download_grants WHERE recipient=? AND device=?",
+        params![owner, device],
+    )?;
+    db.execute(
         "DELETE FROM inbox WHERE recipient=? AND device=?",
         params![owner, device],
     )?;

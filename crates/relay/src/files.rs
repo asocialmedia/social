@@ -48,6 +48,12 @@ pub fn initialize(db: &Connection) -> rusqlite::Result<()> {
    room TEXT NOT NULL,owner TEXT NOT NULL,device TEXT NOT NULL,id TEXT NOT NULL,
    part TEXT NOT NULL,idx INTEGER NOT NULL,data BLOB NOT NULL,seq INTEGER,expires INTEGER NOT NULL,
    PRIMARY KEY(room,owner,device,id,part,idx));
+   CREATE TABLE IF NOT EXISTS download_grants(
+      room TEXT NOT NULL,recipient TEXT NOT NULL,device TEXT NOT NULL,
+      seq INTEGER NOT NULL,expires INTEGER NOT NULL,
+      PRIMARY KEY(room,recipient,device,seq));
+   CREATE INDEX IF NOT EXISTS grants_expiry ON download_grants(expires);
+   CREATE INDEX IF NOT EXISTS grants_device ON download_grants(recipient,device);
    CREATE INDEX IF NOT EXISTS chunks_expiry ON chunks(expires);
    CREATE INDEX IF NOT EXISTS chunks_owner ON chunks(owner);
    CREATE INDEX IF NOT EXISTS chunks_sequence ON chunks(room,seq,part,idx);",
@@ -56,6 +62,7 @@ pub fn initialize(db: &Connection) -> rusqlite::Result<()> {
 }
 
 pub fn purge(db: &Connection) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM download_grants WHERE expires<=unixepoch()", [])?;
     db.execute("DELETE FROM chunks WHERE expires<=unixepoch()", [])?;
     Ok(())
 }
@@ -166,7 +173,8 @@ pub fn download(
         return Err(INVALID);
     }
     let bytes=tx.query_row("SELECT data FROM chunks c WHERE room=?1 AND seq=?2 AND part=?3 AND idx=?4 AND expires>unixepoch()
-    AND ((owner=?5 AND device=?6) OR EXISTS(SELECT 1 FROM inbox i WHERE i.room=c.room AND i.seq=c.seq AND recipient=?5 AND i.device=?6))",
+    AND ((owner=?5 AND device=?6) OR EXISTS(SELECT 1 FROM inbox i WHERE i.room=c.room AND i.seq=c.seq AND recipient=?5 AND i.device=?6)
+    OR EXISTS(SELECT 1 FROM download_grants g WHERE g.room=c.room AND g.seq=c.seq AND g.recipient=?5 AND g.device=?6 AND g.expires>unixepoch()))",
  params![room,seq,part.name(),index as i64,actor,device],|r|r.get::<_,Vec<u8>>(0)).optional().map_err(|_|FAILED)?.ok_or(StatusCode::NOT_FOUND)?;
     Ok(json!({"data":URL_SAFE_NO_PAD.encode(bytes)}))
 }

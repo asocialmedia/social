@@ -57,6 +57,10 @@ enum Command {
         packets: Vec<Packet>,
         files: Option<files::Sizes>,
     },
+    ClearDelivered {
+        through: i64,
+        id: String,
+    },
     Read {
         after: i64,
         device: String,
@@ -231,6 +235,35 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
                 .map_err(|_| FAILED)?;
             }
             json!({"seq":seq})
+        }
+        Command::ClearDelivered { through, id } => {
+            if through <= 0 || !valid(&id) {
+                return Err(INVALID);
+            }
+            let known: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE room=? AND seq=? AND id=?)",
+                    params![room, through, id],
+                    |row| row.get(0),
+                )
+                .map_err(|_| FAILED)?;
+            if !known {
+                return Err(StatusCode::PRECONDITION_FAILED);
+            }
+            // Preserve the existing attachment deadline without retaining message ciphertext.
+            tx.execute("INSERT INTO download_grants(room,recipient,device,seq,expires)
+                 SELECT i.room,i.recipient,i.device,i.seq,max(c.expires)
+                 FROM inbox i JOIN chunks c ON i.room=c.room AND i.seq=c.seq
+                 WHERE i.room=? AND i.recipient=? AND i.device=? AND i.seq<=? AND c.expires>unixepoch()
+                 GROUP BY i.room,i.recipient,i.device,i.seq",
+                params![room,actor,proof.device,through]).map_err(|_|FAILED)?;
+            let cleared = tx
+                .execute(
+                    "DELETE FROM inbox WHERE room=? AND recipient=? AND device=? AND seq<=?",
+                    params![room, actor, proof.device, through],
+                )
+                .map_err(|_| FAILED)?;
+            json!({"cleared":cleared})
         }
         Command::Read { after, device } => {
             if after < 0 || !valid(&device) {

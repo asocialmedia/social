@@ -85,7 +85,9 @@ const post = async (command: unknown, origin?: string) => {
     command &&
       typeof command === "object" &&
       "op" in command &&
-      ["append", "read", "download", "upload"].includes(String(command.op))
+      ["append", "read", "download", "upload", "clearDelivered"].includes(
+        String(command.op)
+      )
       ? group()
       : undefined
   );
@@ -176,6 +178,7 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     expect(await inbox.json()).toMatchObject({
       items: [{ sender: owner, ciphertext: packet.ciphertext }],
     });
+
     expect(await post({ op: "revoke", device: "phone" })).toHaveProperty(
       "status",
       200
@@ -326,6 +329,26 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     ).toHaveProperty("status", 200);
     expect(await post(send)).toHaveProperty("status", 200);
     viewer = peer;
+    const clear = { op: "clearDelivered", through: 1, id: chunk.id };
+    expect(
+      await raw(
+        await signCommand(peerKeys, peer, "phone", conversationId, clear)
+      )
+    ).toHaveProperty("status", 403);
+    expect(await post({ ...clear, device: "other" })).toHaveProperty(
+      "status",
+      400
+    );
+    const firstClear = await post(clear);
+    expect(await firstClear.json()).toEqual({ cleared: 1 });
+    const retry = await post(clear);
+    expect(await retry.json()).toEqual({ cleared: 0 });
+    const afterClear = await post({ op: "read", device: "phone", after: 0 });
+    expect(await afterClear.json()).toEqual({
+      items: [],
+      head: 1,
+      more: false,
+    });
     const response = await post(download);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -335,6 +358,7 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
       userId: peer,
     }).updateFirst({ leftAt: day(4) });
     expect(await post(download)).toHaveProperty("status", 404);
+    expect(await post(clear)).toHaveProperty("status", 404);
   }
 );
 
@@ -434,5 +458,11 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     expect(await inbox.json()).toMatchObject({
       items: [{ sender: owner, ciphertext: packet.ciphertext }],
     });
+    const cleared = await direct({
+      op: "clearDelivered",
+      through: 1,
+      id: batch.id,
+    });
+    expect(await cleared.json()).toEqual({ cleared: 1 });
   }
 );

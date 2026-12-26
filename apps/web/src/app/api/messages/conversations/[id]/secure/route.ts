@@ -65,6 +65,11 @@ const schema = z.discriminatedUnion("op", [
   }),
   z.strictObject({ op: z.literal("devices"), owner: identifier }),
   z.strictObject({ op: z.literal("revoke"), device: identifier }),
+  z.strictObject({
+    op: z.literal("clearDelivered"),
+    through: cursor.positive(),
+    id: identifier,
+  }),
   z.strictObject({ op: z.literal("read"), device: identifier, after: cursor }),
   z.strictObject({
     op: z.literal("append"),
@@ -172,7 +177,13 @@ export async function POST(
     return empty(404);
   }
   let target = room;
-  const scoped = ["read", "append", "upload", "download"].includes(command.op);
+  const scoped = [
+    "read",
+    "append",
+    "upload",
+    "download",
+    "clearDelivered",
+  ].includes(command.op);
   if (conversation.type === "DEN" && scoped) {
     const result = roster.safeParse(verified.group);
     if (!result.success || !conversation.ownerId) {
