@@ -10,7 +10,7 @@ import {
   hydrateViewCounts,
   mapPostData,
   NETWORK_FEED_TTL_SECONDS,
-  networkContentTopics,
+  topicFeatures,
   networkLanguageMatches,
   networkRegionalAffinity,
   networkSql,
@@ -120,11 +120,19 @@ export function networkTopicAffinity(
   return affinity;
 }
 
-function topicsOf(post: PostData) {
-  return networkContentTopics(post.content, [
-    ...(post.semanticTags ?? []),
-    ...post.tags.map((tag) => tag.name),
-  ]);
+function nativeFeatures(posts: PostData[]) {
+  return topicFeatures(
+    posts.map((post) => ({
+      id: post.id,
+      text: post.content,
+      declared: [
+        ...(post.semanticTags ?? []),
+        ...post.tags.map((tag) => tag.name),
+      ],
+      shared: post.communityId === null && !post.explicitContent,
+    })),
+    cacheRedis
+  );
 }
 
 const headCache = new SharedReadCache({
@@ -762,9 +770,7 @@ async function buildNetworkNativeFeed(
       rankedViewCounts.map((post) => [post.id, post.rankedViewCount])
     );
     const stopInference = timing.start("inference");
-    const inferredTopics = new Map(
-      posts.map((post) => [post.id, topicsOf(post)])
-    );
+    const inferredTopics = await nativeFeatures(posts);
     stopInference();
     const stopRanking = timing.start("ranking");
     const followedAuthorIds = new Set(social.followedIds);
@@ -1006,6 +1012,7 @@ async function buildNetworkNativeFeed(
   }
   posts = await timing.measure("hydration", () => hydrateViewCounts(ordered));
   const stopFeatures = timing.start("features");
+  const observedTopics = userId ? await nativeFeatures(posts) : null;
   const observed = await Promise.all(
     posts.map(async (post) => ({
       ...feedPostView(post),
@@ -1028,7 +1035,7 @@ async function buildNetworkNativeFeed(
               publicContent: post.communityId === null && !post.explicitContent,
               revision: context.revision,
               source: "asm",
-              topics: topicsOf(post),
+              topics: observedTopics?.get(post.id) ?? [],
             }),
           }
         : {}),

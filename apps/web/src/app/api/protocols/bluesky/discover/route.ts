@@ -2,7 +2,8 @@ import {
   hiddenExternalTargets,
   promotionPolicy,
   externalPostStates,
-  networkContentTopics,
+  topicFeatures,
+  cacheRedis,
   networkLanguageMatches,
   recordSharedTopicRelations,
   redis,
@@ -388,15 +389,15 @@ export function GET(request: Request) {
       candidates.map((post) => post.id)
     );
     const stopFeatures = timing.start("inference");
-    const metadata = new Map(
-      candidates.map((post) => [
-        post.id,
-        networkContentTopics(
-          `${post.text} ${post.externalLink?.title ?? ""} ${post.media.map((media) => media.alt).join(" ")}`,
-          externalPostTopics(post),
-          post.languages
-        ),
-      ])
+    const metadata = await topicFeatures(
+      candidates.map((post) => ({
+        id: post.id,
+        text: `${post.text} ${post.externalLink?.title ?? ""} ${post.media.map((media) => media.alt).join(" ")}`,
+        declared: externalPostTopics(post),
+        languages: post.languages,
+        shared: true,
+      })),
+      cacheRedis
     );
     stopFeatures();
     const stopFiltering = timing.start("filtering");
