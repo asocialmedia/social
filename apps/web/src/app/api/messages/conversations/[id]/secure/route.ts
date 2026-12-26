@@ -1,3 +1,4 @@
+import { relayCredential } from "@asm/config/relay-credential";
 import { z } from "zod";
 
 import { getSessionCheckFromApi } from "@/lib/auth/session";
@@ -10,7 +11,6 @@ import {
   filePart,
 } from "@/lib/messages/secure/file-transfer";
 import { matchesDeliveryOrigin } from "@/lib/messages/secure/origin";
-import { relayCredential } from "@/lib/messages/secure/relay-credential";
 import {
   groupRoom,
   matchesRoster,
