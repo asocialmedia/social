@@ -5633,10 +5633,11 @@ function NormalMessageThread({
                 </div>
               ) : null}
 
-              {deletedPeer ? (
+              {deletedPeer || lifecycle?.privateDeliveryVersion ? (
                 <p className="text-muted-foreground p-4 text-center text-sm">
-                  This account was deleted. This chat is read-only for 30 days
-                  after deletion.
+                  {deletedPeer
+                    ? "This account was deleted. This chat is read-only for 30 days after deletion."
+                    : "This history is read-only. Open private messages on a verified device to send."}
                 </p>
               ) : (
                 <MessageComposer
@@ -6256,7 +6257,7 @@ function ThreadHeader({
   privateKey: CryptoKey | null;
 }) {
   const { user } = useSession();
-  const { snapshot: lifecycle } = useChatLifecycle();
+  const { snapshot: lifecycle, refresh: refreshLifecycle } = useChatLifecycle();
   const incognitoActive = lifecycle?.activeSession?.endedAt === null;
   const myWrapped = findMyWrappedKey(conversation.keys, user?.id ?? "");
 
@@ -6401,6 +6402,8 @@ function ThreadHeader({
 
       {SecureDevices && user && !incognitoActive ? (
         <SecureDevices
+          membershipSeq={conversation.conversation.membershipSeq ?? 0}
+          onActivated={refreshLifecycle}
           key={JSON.stringify([
             user.id,
             conversation.conversation.id,

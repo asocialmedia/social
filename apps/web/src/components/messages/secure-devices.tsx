@@ -31,7 +31,11 @@ export default function SecureDevices({
   peer,
   den,
   room,
+  membershipSeq = 0,
+  onActivated,
 }: {
+  membershipSeq?: number;
+  onActivated?: () => void;
   actor: string;
   peer?: string;
   den?: import("@/lib/messages/secure/roster").DenMembership;
@@ -234,6 +238,8 @@ export default function SecureDevices({
         </Button>
         {(peer || den) && active && devices ? (
           <PrivateDirect
+            membershipSeq={membershipSeq}
+            onActivated={onActivated}
             key={JSON.stringify([actor, room, peer, den?.version])}
             den={den}
             actor={actor}

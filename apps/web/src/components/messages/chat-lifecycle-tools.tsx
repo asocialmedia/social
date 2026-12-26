@@ -226,7 +226,7 @@ export function ChatLifecycleTools({
   return (
     <>
       <div className="divide-border/60 divide-y">
-        {isDen ? null : (
+        {isDen || snapshot?.privateDeliveryVersion ? null : (
           <LifecycleAction
             icon={<Shield className="size-4" />}
             label={
@@ -242,7 +242,11 @@ export function ChatLifecycleTools({
           icon={<Clock3 className="size-4" />}
           label="Auto-delete messages"
           value={snapshot?.retentionSeconds ? "24 hours" : "Off"}
-          disabled={busy || !canManage || Boolean(snapshot?.activeSession)}
+          disabled={
+            busy ||
+            !canManage ||
+            Boolean(snapshot?.activeSession || snapshot?.privateDeliveryVersion)
+          }
           onClick={() => setOpen("retention")}
         />
         <LifecycleAction

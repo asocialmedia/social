@@ -189,6 +189,16 @@ export async function privateThread(actor: string, peer: string, room: string) {
       saved()
         .map((pin) => JSON.stringify(pin))
         .join("\n"),
+    async deliveryConsent(
+      action: "status" | "approve" | "withdraw",
+      membershipSeq: number
+    ) {
+      if (action === "approve") {
+        await checkedPins();
+        await client.devices(actor);
+      }
+      return client.deliveryConsent(action, membershipSeq);
+    },
     refresh: async () => sync(await checkedPins()),
     async send(text: string, file?: File) {
       const pins = await checkedPins();

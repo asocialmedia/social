@@ -43,7 +43,11 @@ export function PrivateDirect({
   peer,
   den,
   room,
+  membershipSeq = 0,
+  onActivated,
 }: {
+  membershipSeq?: number;
+  onActivated?: () => void;
   actor: string;
   peer?: string;
   den?: import("@/lib/messages/secure/roster").DenMembership;
@@ -249,6 +253,13 @@ export function PrivateDirect({
       ) : null}
       {thread && !saved && ready ? (
         <div className="space-y-2">
+          <DeliveryConsent
+            thread={thread}
+            busy={busy}
+            membershipSeq={membershipSeq}
+            perform={perform}
+            onActivated={onActivated}
+          />
           {"invitation" in thread && thread.invitation ? (
             <label>
               Give this invitation to each verified member in person
@@ -728,5 +739,99 @@ function PreviousHistory({
         </section>
       ) : null}
     </details>
+  );
+}
+
+function DeliveryConsent({
+  thread,
+  busy,
+  membershipSeq,
+  perform,
+  onActivated,
+}: {
+  thread: Thread;
+  busy: boolean;
+  membershipSeq: number;
+  perform: (work: () => Promise<void>) => Promise<void>;
+  onActivated?: () => void;
+}) {
+  const [status, setStatus] =
+    useState<Awaited<ReturnType<Thread["deliveryConsent"]>>>();
+  const [confirm, setConfirm] = useState(false);
+  function update(action: "approve" | "withdraw" | "status") {
+    setConfirm(false);
+    return perform(async () => {
+      const result = await thread.deliveryConsent(action, membershipSeq);
+      setStatus(result);
+      if (result.version) {
+        onActivated?.();
+      }
+    });
+  }
+  if (status?.version) {
+    return (
+      <output className="block">
+        Private delivery only. Earlier history stays readable.
+      </output>
+    );
+  }
+  return (
+    <div className="space-y-2 text-sm">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={busy}
+        onClick={() => update("status")}
+      >
+        {status ? "Refresh approvals" : "Check delivery mode"}
+      </Button>
+      {status ? (
+        <>
+          <output className="block">
+            {status.approved} of {status.required} approved. Each approval lasts
+            five minutes. Once everyone agrees, this chat permanently switches
+            to private delivery. Earlier history stays readable. Older clients
+            can no longer send. Auto-delete and incognito will be unavailable.
+          </output>
+          {status.mine ? (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => update("withdraw")}
+            >
+              Withdraw approval
+            </Button>
+          ) : null}
+          {!status.mine && confirm ? (
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => update("approve")}
+              >
+                Confirm permanent switch
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setConfirm(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : null}
+          {!status.mine && !confirm && (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirm(true)}
+            >
+              Allow private delivery only
+            </Button>
+          )}
+        </>
+      ) : null}
+    </div>
   );
 }

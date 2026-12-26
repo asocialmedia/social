@@ -133,6 +133,19 @@ export async function denThread(
   }
   const scopedDelivery = delivery;
   const directory = delivery(room);
+  async function checkDevices(group: Roster) {
+    await Promise.all(
+      den.members.map(async (user) => {
+        const result = await directory.devices(user);
+        const activeIds = new Set(result.devices.map((entry) => entry.device));
+        if (
+          group.members.some((m) => m.user === user && !activeIds.has(m.device))
+        ) {
+          throw new Error("Inactive device");
+        }
+      })
+    );
+  }
   async function connect(group: Roster) {
     if (
       !matchesRoster(group, den) ||
@@ -204,6 +217,7 @@ export async function denThread(
     }
     return {
       session,
+      group,
       expected,
       client,
       ...actions,
@@ -363,21 +377,7 @@ export async function denThread(
       }
       const next = await connect(group);
       await next.client.read(0);
-      await Promise.all(
-        den.members.map(async (user) => {
-          const result = await directory.devices(user);
-          const activeIds = new Set(
-            result.devices.map((entry) => entry.device)
-          );
-          if (
-            group.members.some(
-              (m) => m.user === user && !activeIds.has(m.device)
-            )
-          ) {
-            throw new Error("Inactive device");
-          }
-        })
-      );
+      await checkDevices(group);
       if (previous && initial) {
         const key = `${storage}:${previous.group.id}`;
         await history.saveBinding(key, initial);
@@ -405,6 +405,18 @@ export async function denThread(
       active = next;
     },
     savedHistory: (before?: number) => current().savedHistory(before),
+    async deliveryConsent(
+      action: "status" | "approve" | "withdraw",
+      membershipSeq: number
+    ) {
+      const thread = current();
+      if (action === "approve") {
+        await thread.refresh();
+        await thread.session.validate(thread.expected);
+        await checkDevices(thread.group);
+      }
+      return thread.client.deliveryConsent(action, membershipSeq);
+    },
     refresh: () => current().refresh(),
     send: (text: string, file?: File) => current().send(text, file),
     search: (...args: Parameters<ReturnType<typeof current>["search"]>) =>

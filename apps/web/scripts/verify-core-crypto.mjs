@@ -75,6 +75,8 @@ try {
           "browser",
           "--format",
           "esm",
+          "--define",
+          "process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY=undefined",
           "--external",
           "@wireapp/core-crypto",
           path,
@@ -100,6 +102,7 @@ try {
     );
   }
   let relayRequests = 0;
+  const approvalActions = [];
   let signedIn = "owner";
   let deferredProof;
   let retriedClear = false;
@@ -140,6 +143,15 @@ try {
         return route.fulfill({ status: 403 });
       }
       if (room === "dialog-room") {
+        if (verified.command.op === "deliveryConsent") {
+          assert.equal(verified.command.membershipSeq, 0);
+          assert.equal(verified.command.version, 1);
+          approvalActions.push(verified.command.action);
+          const mine = verified.command.action === "approve";
+          return route.fulfill({
+            json: { version: 0, approved: mine ? 1 : 0, required: 2, mine },
+          });
+        }
         if (!retriedClear && verified.command.op === "clearDelivered") {
           if (!deferredProof) {
             deferredProof = verified.proof.nonce;
@@ -264,6 +276,17 @@ try {
     await primary
       .getByLabel("Private message", { exact: true })
       .fill("first private message");
+    const choose = (name) =>
+      primary.getByRole("button", { name, exact: true }).click();
+    await choose("Check delivery mode");
+    await choose("Allow private delivery only");
+    await choose("Cancel");
+    assert.deepEqual(approvalActions, ["status"]);
+    await choose("Allow private delivery only");
+    await choose("Confirm permanent switch");
+    await choose("Withdraw approval");
+    await primary.getByText(/0 of 2 approved/).waitFor();
+    assert.deepEqual(approvalActions, ["status", "approve", "withdraw"]);
     const source = await primary.evaluate(() => {
       const canvas = document.createElement("canvas");
       canvas.width = 512;

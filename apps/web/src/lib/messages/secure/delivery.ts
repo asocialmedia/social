@@ -162,6 +162,24 @@ export function deliveryClient(
           success
         );
       },
+      deliveryConsent: (
+        action: "status" | "approve" | "withdraw",
+        membershipSeq: number
+      ) =>
+        request(
+          {
+            op: "deliveryConsent",
+            action,
+            version: group ? 2 : 1,
+            membershipSeq: group?.version ?? membershipSeq,
+          },
+          z.strictObject({
+            version: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+            approved: sequence,
+            required: sequence,
+            mine: z.boolean(),
+          })
+        ),
       enroll: () => request({ op: "enroll", fingerprint }, success),
       devices: (
         owner: string,
