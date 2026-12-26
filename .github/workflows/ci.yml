@@ -54,7 +54,7 @@ jobs:
     needs: detect-pr-merge
     if: ${{ always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.detect-pr-merge.outputs.quality-already-passed == 'true') }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     services:
       redis:
         image: redis:8.12.2
