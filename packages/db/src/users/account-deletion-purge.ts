@@ -130,6 +130,8 @@ function finalize(userId: string, relayPending: boolean) {
     await run(deletionSql.purge.forgetAuraTarget);
     await run(deletionSql.purge.removeChatAudit);
     await run(deletionSql.purge.removeEmptyChats);
+    // A missing request alone cannot establish that finalization succeeded.
+    await run(deletionSql.purge.confirmCompletion);
     await tx.orm.public.AccountDeletionRequests.where({ userId }).deleteFirst();
     await tx.orm.public.Users.where({ id: userId }).deleteFirst();
   });

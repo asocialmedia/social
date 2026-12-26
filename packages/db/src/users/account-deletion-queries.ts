@@ -77,6 +77,8 @@ export const deletionSql = readSqlBundle(source, {
     "forgetAuraTarget",
     "removeChatAudit",
     "removeEmptyChats",
+    "confirmCompletion",
+    "progress",
     "expireClaims",
     "leaseRequests",
   ],

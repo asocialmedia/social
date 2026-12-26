@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { relayCredential } from "@asm/config/relay-credential";
 
 import prisma, { toPrismaDateTime } from "../prisma";
+import { accountDeletionProgress } from "./account-deletion";
 import { processAccountDeletion } from "./account-deletion-purge";
 
 test.skipIf(process.env.ASM_RELAY_TEST !== "1")(
@@ -24,6 +25,7 @@ test.skipIf(process.env.ASM_RELAY_TEST !== "1")(
       throw new Error("Use the isolated secure delivery fixture");
     }
     const userId = randomUUID();
+    const receiptDigest = randomUUID().replaceAll("-", "").repeat(2);
     const key = randomUUID();
     const fingerprint = randomUUID().replaceAll("-", "").repeat(2);
     const token = await relayCredential(undefined, gateway);
@@ -56,13 +58,32 @@ test.skipIf(process.env.ASM_RELAY_TEST !== "1")(
       await Users.where({ id: userId }).updateFirst({
         accountDeletionAcceptedAt: acceptedAt,
       });
+      expect(await accountDeletionProgress(receiptDigest)).toBeNull();
       await AccountDeletionRequests.create({
+        receiptDigest,
         userId,
         acceptedAt,
         purgeAt: toPrismaDateTime(new Date(Date.now() + 86_400_000)),
       });
-      await processAccountDeletion(userId);
+      await prisma.orm.public.AccountDeletionObjects.create({
+        userId,
+        key: randomUUID(),
+      });
+      await expect(
+        processAccountDeletion(userId, () =>
+          Promise.reject(new Error("Offline"))
+        )
+      ).rejects.toThrow("Account object cleanup failed");
+      expect(await accountDeletionProgress(receiptDigest)).toMatchObject({
+        status: "scheduled",
+        pending: true,
+      });
+      await processAccountDeletion(userId, () => Promise.resolve());
       expect(await enroll()).toBe(200);
+      expect(await accountDeletionProgress(receiptDigest)).toMatchObject({
+        status: "scheduled",
+        pending: false,
+      });
       await AccountDeletionRequests.where({ userId }).updateFirst({
         purgeAt: toPrismaDateTime(new Date(0)),
       });
@@ -75,6 +96,9 @@ test.skipIf(process.env.ASM_RELAY_TEST !== "1")(
       ).toBeTruthy();
       expect(await Users.where({ id: userId }).first()).toBeTruthy();
       expect(await enroll()).toBe(200);
+      expect(await accountDeletionProgress(receiptDigest)).toMatchObject({
+        status: "finalizing",
+      });
       process.env.ASM_RELAY_ERASURE_TOKEN_FILE = worker;
       await processAccountDeletion(userId);
       expect(await enroll()).toBe(403);
@@ -84,8 +108,21 @@ test.skipIf(process.env.ASM_RELAY_TEST !== "1")(
       expect(await Users.where({ id: userId }).first()).toBeNull();
       await processAccountDeletion(userId);
       expect(await enroll()).toBe(403);
+      expect(await accountDeletionProgress(receiptDigest)).toEqual({
+        status: "completed",
+      });
+      await prisma.orm.public.AccountDeletionReservations.where({
+        digest: `complete:${receiptDigest}`,
+      }).updateFirst({ expiresAt: toPrismaDateTime(new Date(0)) });
+      expect(await accountDeletionProgress(receiptDigest)).toBeNull();
     } finally {
+      await prisma.orm.public.AccountDeletionReservations.where({
+        digest: `complete:${receiptDigest}`,
+      }).deleteAndCount();
       process.env.ASM_RELAY_ERASURE_TOKEN_FILE = worker;
+      await prisma.orm.public.AccountDeletionObjects.where({
+        userId,
+      }).deleteAndCount();
       await AccountDeletionRequests.where({ userId }).deleteAndCount();
       await Users.where({ id: userId }).deleteAndCount();
     }
