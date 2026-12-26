@@ -70,6 +70,7 @@ import { MessageSheet } from "./message-sheet";
 import { MessageImage } from "./messages-primitives";
 import { ConversationListSkeleton } from "./messages-skeleton";
 import { PrivateDevices } from "./private-devices";
+import { SavedDenHistory } from "./saved-den-history";
 
 export function ConversationDetails({
   conversation,
@@ -731,6 +732,16 @@ export function ConversationDetails({
       </View>
       {tab === "details" || tab === "members" ? (
         <>
+          {secureMessaging &&
+          isDen &&
+          conversationLeft(conversation, userId) ? (
+            <SavedDenHistory
+              key={JSON.stringify([conversation.id, userId])}
+              actor={userId}
+              room={conversation.id}
+              client={secureMessaging}
+            />
+          ) : null}
           {secureMessaging && !conversationLeft(conversation, userId) ? (
             <PrivateDevices
               membershipSeq={conversation.membershipSeq ?? 0}

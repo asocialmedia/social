@@ -128,6 +128,17 @@ export function nativeIdentities(
     }
   }
   return {
+    async existing(actor: string): Promise<Identity | null> {
+      const state = await read(actor);
+      if (!state) {
+        return null;
+      }
+      state.secret.fill(0);
+      if (!state.fingerprint || removed.has(actor)) {
+        return null;
+      }
+      return { actor, device: state.device, fingerprint: state.fingerprint };
+    },
     async forget(actor: string) {
       account.parse(actor);
       removed.add(actor);

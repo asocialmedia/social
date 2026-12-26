@@ -293,34 +293,7 @@ export function nativeConversation<T extends Recipient[]>(
         })
       );
     },
-    async exportHistory(recipient: string, directoryUri: string) {
-      z.literal(true).parse(
-        await mailbox({
-          op: "export",
-          recipient: archiveRecipient.parse(recipient),
-          directory: archiveLocation.parse(directoryUri),
-        })
-      );
-    },
-    async savedHistory(before?: number) {
-      const cursor =
-        before === undefined ? undefined : sequence.positive().parse(before);
-      const { lines, more } = z
-        .strictObject({ lines: state.shape.lines, more: z.boolean() })
-        .parse(await mailbox({ op: "history", before: cursor }));
-      if (
-        (more && lines.length !== 50) ||
-        lines.some(
-          (line, index) =>
-            line.sequence < 1 ||
-            (cursor !== undefined && line.sequence >= cursor) ||
-            (index > 0 && lines[index - 1].sequence >= line.sequence)
-        )
-      ) {
-        throw new Error("Invalid local history page");
-      }
-      return { lines, before: more ? lines[0].sequence : undefined };
-    },
+    ...localTextHistory(mailbox),
     async history() {
       const snapshot = await read();
       return snapshot.lines;
@@ -406,6 +379,41 @@ export function nativeConversation<T extends Recipient[]>(
       onStaged?.(id);
       const { lines, confirmedId } = await recover();
       return { lines, more: false, head: head + 1, confirmedId };
+    },
+  };
+}
+
+export function localTextHistory(
+  mailbox: (command: object) => Promise<unknown>
+) {
+  return {
+    async exportHistory(recipient: string, directoryUri: string) {
+      z.literal(true).parse(
+        await mailbox({
+          op: "export",
+          recipient: archiveRecipient.parse(recipient),
+          directory: archiveLocation.parse(directoryUri),
+        })
+      );
+    },
+    async savedHistory(before?: number) {
+      const cursor =
+        before === undefined ? undefined : sequence.positive().parse(before);
+      const { lines, more } = z
+        .strictObject({ lines: state.shape.lines, more: z.boolean() })
+        .parse(await mailbox({ op: "history", before: cursor }));
+      if (
+        (more && lines.length !== 50) ||
+        lines.some(
+          (line, index) =>
+            line.sequence < 1 ||
+            (cursor !== undefined && line.sequence >= cursor) ||
+            (index > 0 && lines[index - 1].sequence >= line.sequence)
+        )
+      ) {
+        throw new Error("Invalid local history page");
+      }
+      return { lines, before: more ? lines[0].sequence : undefined };
     },
   };
 }

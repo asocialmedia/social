@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { nativeDen } from "./native-den";
+import { nativeDen, savedDenGroups } from "./native-den";
 import type { Client, Enrollment } from "./native-thread";
 
 const packet = { fingerprint: `${"f".repeat(43)}=`, bytes: "encoded" };
@@ -87,7 +87,7 @@ function setup() {
       crypto.randomUUID()
     );
   }
-  return { open, calls, signed, config, exportsToDevice };
+  return { open, calls, signed, config, exportsToDevice, client, store };
 }
 test("verified native Den roster is bound to the room, membership and active device directory", async () => {
   const { open, calls, config } = setup();
@@ -176,4 +176,44 @@ test("a revoked Den participant prevents private approval even after verificatio
   await expect(
     owner.currentThread().deliveryConsent("approve", other.version)
   ).rejects.toThrow("Inactive");
+});
+
+test("departed members can read and export earlier Den groups without a request or enrollment", async () => {
+  const { open, calls, signed, client, store, exportsToDevice } = setup();
+  const owner = await open("alice");
+  await owner.verify(offer);
+  const first = await open("alice");
+  await first.verify(offer);
+  const archived = {
+    mailbox: client.mailbox,
+    existing: () =>
+      Promise.resolve({
+        actor: "alice",
+        device: devices.alice,
+        fingerprint: "a".repeat(64),
+      }),
+  };
+  calls.length = 0;
+  signed.length = 0;
+  const groups = await savedDenGroups(archived, store, "alice", "room");
+  expect(groups).toHaveLength(2);
+  expect(groups[0].id).not.toBe(groups[1].id);
+  expect(groups[0]).not.toHaveProperty("send");
+  expect(groups[0]).not.toHaveProperty("refresh");
+  await groups[0].savedHistory();
+  await groups[1].savedHistory(5);
+  await groups[1].exportHistory(`age1${"a".repeat(58)}`, "content://files");
+  expect(exportsToDevice[0]).toMatchObject({ group: { id: groups[1].id } });
+  expect(await savedDenGroups(archived, store, "bob", "room")).toEqual([]);
+  expect(await savedDenGroups(archived, store, "alice", "other")).toEqual([]);
+  expect(
+    await savedDenGroups(
+      { ...archived, existing: () => Promise.resolve(null) },
+      store,
+      "alice",
+      "room"
+    )
+  ).toEqual([]);
+  expect(calls).toEqual(["history", "history", "export"]);
+  expect(signed).toEqual([]);
 });

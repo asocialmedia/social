@@ -123,3 +123,15 @@ test("unavailable native cleanup still drops the local key without opening a new
   expect(state.store.has("asm.private.v1.first")).toBe(false);
   await expect(state.open().prekey(original)).rejects.toThrow();
 });
+
+test("reading a saved identity never creates or enrolls a device", async () => {
+  const state = fixture();
+  const client = state.open();
+  expect(await client.existing("a")).toBeNull();
+  expect(state.store.size).toBe(0);
+  const identity = await client.open("a");
+  expect(await client.existing("a")).toEqual(identity);
+  expect(state.count()).toBe(1);
+  await client.forget("a");
+  expect(await client.existing("a")).toBeNull();
+});

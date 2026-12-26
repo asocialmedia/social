@@ -1,7 +1,11 @@
 import { z } from "zod";
 
 import { directory, identifier } from "./native-enrollment";
-import { ChangedDeviceError, nativeConversation } from "./native-thread";
+import {
+  ChangedDeviceError,
+  localTextHistory,
+  nativeConversation,
+} from "./native-thread";
 import type { Client, Enrollment, Store } from "./native-thread";
 
 const packet = z.strictObject({
@@ -249,4 +253,43 @@ export async function nativeDen(
       return archivedThread(id).exportHistory(recipient, destination);
     },
   };
+}
+
+// A previous member can open the last verified group and earlier replacements.
+// Accept only local capabilities. This path cannot create an identity or send.
+export async function savedDenGroups(
+  client: Pick<Client, "mailbox"> & {
+    existing: (actor: string) => Promise<Enrollment["current"] | null>;
+  },
+  store: Pick<Store, "getItemAsync">,
+  actor: string,
+  room: string
+) {
+  identifier.parse(actor);
+  identifier.parse(room);
+  const current = await client.existing(actor);
+  if (!current || current.actor !== actor) {
+    return [];
+  }
+  const { device } = current;
+  const raw = await store.getItemAsync(
+    ["asm.den.v1", actor, device, room].join(".")
+  );
+  if (!raw) {
+    return [];
+  }
+  const prior = saved.parse(JSON.parse(raw));
+  if (prior.active.room !== room) {
+    throw new Error("Wrong Den");
+  }
+  return [prior.active.group, ...prior.previous.toReversed()]
+    .filter((group) =>
+      group.members.some((m) => m.device === device && m.user === actor)
+    )
+    .map((group) => ({
+      id: group.id,
+      ...localTextHistory((command) =>
+        client.mailbox(current, room, { ...command, group })
+      ),
+    }));
 }
