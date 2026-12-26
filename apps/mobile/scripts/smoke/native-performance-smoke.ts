@@ -104,18 +104,18 @@ function storyNodes(nodes: UiNode[]): UiNode[] {
   return nodes.filter(
     (node) =>
       node.label.startsWith("Open ") &&
-      !node.label.includes("HackerNews") &&
-      (node.bounds[1] ?? 0) > height / 5
+      !node.label.includes("World") &&
+      (node.bounds[1] ?? 0) > 0
   );
 }
 
 const report: Record<string, unknown> = {};
-await route("hackernews?sort=score");
+await route("world");
 const before = await waitFor(
-  (nodes) => selected(nodes, "Score") && storyNodes(nodes).length > 1,
-  "HN stories unavailable"
+  (nodes) => selected(nodes, "All") && storyNodes(nodes).length > 0,
+  "World stories unavailable"
 );
-await capture("hn-before");
+await capture("world-before");
 const initialPidOutput = await adb("shell", "pidof", packageName);
 const initialPid = initialPidOutput.trim();
 await adb("shell", "dumpsys", "gfxinfo", packageName, "reset");
@@ -140,23 +140,21 @@ const moved = storyNodes(before).some((node) => {
   return !next || Math.abs((next.bounds[1] ?? 0) - (node.bounds[1] ?? 0)) > 100;
 });
 if (!moved) {
-  throw new Error("HN accepted swipes but stories did not scroll");
+  throw new Error("World accepted swipes but stories did not scroll");
 }
-await capture("hn-scrolled");
+await capture("world-scrolled");
 await Bun.write(
-  `${artifacts}/hn-scroll-gfx.txt`,
+  `${artifacts}/world-scroll-gfx.txt`,
   await adb("shell", "dumpsys", "gfxinfo", packageName)
 );
-await swipeTab("left", "Time");
-await swipeTab("left", "Comments");
-await swipeTab("right", "Time");
-await swipeTab("right", "Score");
+await swipeTab("left", "BBC News");
+await swipeTab("left", "The Atlantic");
+await swipeTab("right", "BBC News");
+await swipeTab("right", "All");
 const searchScreen = await snapshot();
-const searchField = searchScreen.find(
-  (node) => node.label === "Search HackerNews stories"
-);
+const searchField = searchScreen.find((node) => node.label === "Search World");
 if (!searchField || searchField.bounds.length !== 4) {
-  throw new Error("HN search field unavailable");
+  throw new Error("World search field unavailable");
 }
 await adb(
   "shell",
@@ -179,10 +177,10 @@ await adb(
 );
 await adb("shell", "input", "keyevent", "KEYCODE_BACK");
 await waitFor(
-  (nodes) => selected(nodes, "Score") && storyNodes(nodes).length > 1,
-  "HN did not recover after search"
+  (nodes) => selected(nodes, "All") && storyNodes(nodes).length > 0,
+  "World did not recover after search"
 );
-report.hn = { scrolls: 3, sortSwipes: 4, storiesMoved: moved };
+report.world = { scrolls: 3, sourceSwipes: 4, storiesMoved: moved };
 
 await route("discover?tab=trending");
 await waitFor(

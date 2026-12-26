@@ -1,5 +1,5 @@
 const routes = [
-  /^\/api\/(?:notifications|gusts|communities|bookmarks\/count|hackernews\/bookmarked)$/,
+  /^\/api\/(?:notifications|gusts|communities|world(?:\/(?:bookmarks|page))?|bookmarks\/count|hackernews\/bookmarked)$/,
   /^\/api\/communities\/[\w-]+(?:\/(?:posts|members|chat|chat\/rooms\/[\w-]+\/messages))?$/,
   /^\/api\/users\/(?:username\/)?[\w.-]+(?:\/(?:posts|followers-list|following-list|external-activity))?$/,
   /^\/api\/posts\/(?!(?:latest|following|trending|for-you)$)[\w-]+(?:\/(?:comments|vote|bookmark))?$/,

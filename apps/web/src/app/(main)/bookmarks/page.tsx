@@ -36,7 +36,7 @@ async function BookmarksContent() {
     redirect("/login");
   }
 
-  const [userBookmarks, hnBookmarkCount, externalBookmarkCount] =
+  const [userBookmarks, worldCount, hnBookmarkCount, externalBookmarkCount] =
     await Promise.all([
       // Fetch user's bookmarks with post's isGust flag to partition counts efficiently in memory
       Promise.resolve(
@@ -45,6 +45,10 @@ async function BookmarksContent() {
           .include("post", (post) => post.select("isGust"))
           .all()
       ).catch(() => []),
+      prisma.orm.public.WorldBookmark.where({ userId: session.user.id })
+        .aggregate((a) => ({ count: a.count() }))
+        .then((result) => result.count)
+        .catch(() => 0),
       prisma.orm.public.HNBookmark.where({ userId: session.user.id })
         .aggregate((aggregate) => ({ count: aggregate.count() }))
         .then((result) => result.count)
@@ -73,7 +77,7 @@ async function BookmarksContent() {
   return (
     <Bookmarks
       gustBookmarkCount={gustBookmarkCount}
-      hnBookmarkCount={hnBookmarkCount}
+      hnBookmarkCount={hnBookmarkCount + worldCount}
       postBookmarkCount={totalPostBookmarks}
       viewerId={session.user.id}
     />

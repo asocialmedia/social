@@ -274,6 +274,7 @@ export default function RootLayout() {
                       }}
                     />
                     <Stack.Screen name="hashtag/[tag]" />
+                    <Stack.Screen name="world" />
                     <Stack.Screen name="hackernews" />
                     <Stack.Screen name="settings" />
                     <Stack.Screen

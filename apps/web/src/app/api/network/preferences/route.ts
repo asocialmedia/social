@@ -1,11 +1,16 @@
 import {
   consumeRateLimit,
+  redis,
   clearNetworkActivity,
   getNetworkSettings,
   NetworkPreferenceConflictError,
   saveNetworkPreferences,
 } from "@asm/db";
-import { networkPreferencesUpdateSchema } from "@asm/protocols/discovery";
+import {
+  FEED_EVENTS_CHANNEL,
+  abortable,
+  networkPreferencesUpdateSchema,
+} from "@asm/protocols/discovery";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -13,6 +18,22 @@ import { invalidateDiscoverySuggestions } from "@/lib/recommendations/suggestion
 import { isTrustedMutationOrigin } from "@/lib/security/request-origin";
 
 const headers = { "cache-control": "private, no-store", vary: "Cookie" };
+
+async function confirmedSettings(viewerId: string) {
+  const settings = await getNetworkSettings(viewerId);
+  await abortable(
+    redis.publish(
+      FEED_EVENTS_CHANNEL,
+      JSON.stringify({
+        source: "network",
+        viewerId,
+        revision: settings.revision,
+      })
+    ),
+    AbortSignal.timeout(500)
+  ).catch(() => null);
+  return Response.json(settings, { headers });
+}
 
 export async function DELETE(request: Request) {
   const session = await getSessionFromApi();
@@ -66,9 +87,7 @@ export async function DELETE(request: Request) {
       parsed.data.profileId,
       parsed.data.revision
     );
-    return Response.json(await getNetworkSettings(session.user.id), {
-      headers,
-    });
+    return confirmedSettings(session.user.id);
   } catch (error) {
     if (error instanceof NetworkPreferenceConflictError) {
       return Response.json({ error: error.message }, { headers, status: 409 });
@@ -138,9 +157,7 @@ export async function PUT(request: Request) {
     await invalidateDiscoverySuggestions(session.user.id).catch(() => {
       // The save already committed; a cache miss only costs one rebuild.
     });
-    return Response.json(await getNetworkSettings(session.user.id), {
-      headers,
-    });
+    return confirmedSettings(session.user.id);
   } catch (error) {
     if (error instanceof NetworkPreferenceConflictError) {
       return Response.json({ error: error.message }, { headers, status: 409 });

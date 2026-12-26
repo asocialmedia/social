@@ -86,7 +86,7 @@ export function nativeNetworkPath(value: string): string | null {
       : `${base}${url.search}`;
   }
   if (
-    /^\/(?:users\/[^/]+(?:\/(?:followers|following))?|a\/[^/]+|messages(?:\/[^/]+(?:\/[^/]+)?)?|external-(?:post|profile|media|library|following)|camera|settings|gusts|hackernews|discover|bookmarks|history|notifications|communities|soon|support|login-error|hashtag\/[^/]+|login)$/.test(
+    /^\/(?:users\/[^/]+(?:\/(?:followers|following))?|a\/[^/]+|messages(?:\/[^/]+(?:\/[^/]+)?)?|external-(?:post|profile|media|library|following)|camera|settings|gusts|world|hackernews|discover|bookmarks|history|notifications|communities|soon|support|login-error|hashtag\/[^/]+|login)$/.test(
       url.pathname
     ) ||
     url.pathname === "/"
@@ -153,6 +153,7 @@ const WEB_APP_PATHS = new Set([
   "discover",
   "feed.xml",
   "gusts",
+  "world",
   "hackernews",
   "hashtag",
   "history",

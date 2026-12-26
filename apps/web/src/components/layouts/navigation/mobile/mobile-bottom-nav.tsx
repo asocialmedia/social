@@ -5,7 +5,7 @@ import {
   Compass,
   Home,
   MessagesSquare,
-  Newspaper,
+  Globe,
   Users,
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
@@ -49,10 +49,9 @@ const RIGHT_ITEMS: MobileNavItem[] = [
   },
   { href: "/communities", icon: Users, label: "Communities" },
   {
-    href: "/hackernews",
-    icon: Newspaper,
-    label: "HackerNews",
-    requiresAuth: true,
+    href: "/world",
+    icon: Globe,
+    label: "World",
   },
 ];
 

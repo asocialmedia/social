@@ -142,10 +142,10 @@ export async function fetchBookmarkCounts(
   return parseBookmarkCounts(await readJson(response));
 }
 
-export type BookmarkTab = "gusts" | "hackernews" | "likes" | "posts";
+export type BookmarkTab = "gusts" | "world" | "likes" | "posts";
 
 // Web's per-tab empty and error copy (bookmarks.tsx, bookmarked-gusts.tsx,
-// bookmarks.tsx). Posts and HackerNews show the illustration, gusts and
+// bookmarks.tsx). Posts and World show the illustration, gusts and
 // likes a small glyph.
 export const BOOKMARK_TAB_COPY: Record<
   BookmarkTab,
@@ -157,11 +157,11 @@ export const BOOKMARK_TAB_COPY: Record<
     illustrated: false,
     title: "No bookmarked gusts yet.",
   },
-  hackernews: {
-    description: "Bookmark HackerNews stories to read them later.",
-    error: "An error occurred while loading HackerNews bookmarks.",
+  world: {
+    description: "Bookmark World stories to read them later.",
+    error: "An error occurred while loading World bookmarks.",
     illustrated: true,
-    title: "No bookmarked HackerNews stories.",
+    title: "No bookmarked World stories.",
   },
   likes: {
     description: "Posts you amplify on ASM and Bluesky will appear here.",
@@ -191,7 +191,7 @@ export function bookmarkTabCount(
   if (tab === "gusts") {
     return counts.gustCount;
   }
-  if (tab === "hackernews") {
+  if (tab === "world") {
     return counts.hnCount;
   }
   return 0;

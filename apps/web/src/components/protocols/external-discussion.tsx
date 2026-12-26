@@ -22,7 +22,7 @@ export function ExternalDiscussion({
   post: Pick<ExternalPost, "id" | "asm">;
 }) {
   const { user } = useSession();
-  const requestId = useRef(crypto.randomUUID());
+
   const interaction = useExternalInteractions(post);
   const comments = useInfiniteQuery({
     getNextPageParam: (page: ExternalCommentPage) => page.cursor ?? undefined,
@@ -49,6 +49,55 @@ export function ExternalDiscussion({
     retry: false,
     staleTime: 30_000,
   });
+  return (
+    <DiscussionView
+      post={post}
+      comments={comments}
+      pending={interaction.pending}
+      submit={(content, requestId) =>
+        interaction.mutate({
+          action: "comment",
+          content,
+          requestId,
+          uri: post.id,
+        })
+      }
+      remove={(commentId) =>
+        interaction.mutate({
+          action: "delete_comment",
+          commentId,
+          uri: post.id,
+        })
+      }
+    />
+  );
+}
+
+export function DiscussionView({
+  post,
+  comments,
+  pending,
+  submit,
+  remove,
+  maxLength = 1500,
+}: {
+  post: { id: string };
+  comments: {
+    data?: { pages: { items: ExternalCommentPage["items"] }[] };
+    isPending: boolean;
+    isError: boolean;
+    isSuccess: boolean;
+    hasNextPage: boolean;
+    isFetchingNextPage: boolean;
+    refetch: () => Promise<unknown>;
+    fetchNextPage: () => Promise<unknown>;
+  };
+  pending: boolean;
+  submit: (content: string, requestId: string) => Promise<boolean>;
+  remove: (id: string) => Promise<boolean>;
+  maxLength?: number;
+}) {
+  const requestId = useRef(crypto.randomUUID());
   const items = [
     ...new Map(
       comments.data?.pages
@@ -60,17 +109,13 @@ export function ExternalDiscussion({
   const tree = buildCommentTree(mapped);
   const localActions = {
     delete: async (commentId?: string) => {
-      const ok = await interaction.mutate({
-        action: "delete_comment",
-        commentId: commentId ?? "",
-        uri: post.id,
-      });
+      const ok = await remove(commentId ?? "");
       if (ok) {
         await comments.refetch();
       }
       return ok;
     },
-    pending: interaction.pending,
+    pending,
   };
 
   return (
@@ -102,15 +147,10 @@ export function ExternalDiscussion({
           }}
           post={post}
           controller={{
-            maxLength: 1500,
-            pending: interaction.pending,
+            maxLength,
+            pending,
             submit: async (content) => {
-              const saved = await interaction.mutate({
-                action: "comment",
-                content,
-                requestId: requestId.current,
-                uri: post.id,
-              });
+              const saved = await submit(content, requestId.current);
               if (saved) {
                 requestId.current = crypto.randomUUID();
                 await comments.refetch();

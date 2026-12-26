@@ -123,3 +123,18 @@ test("a reply pins post mode: setMode(gust) with a replyTo is a no-op", () => {
   expect(resolveComposerMode(false, "gust")).toBe("gust");
   expect(resolveComposerMode(false, "post")).toBe("post");
 });
+
+test("World shares preserve text, clear old destinations and don't duplicate the link", () => {
+  const context = {
+    kind: "world" as const,
+    caption: "Launch — NASA\nhttps://example.org/launch",
+  };
+  const shared = draftWithContext(
+    { ...draft, text: "Worth reading", communityId: "old", hnStory: story },
+    context
+  );
+  expect(shared.text).toBe(`Worth reading\n\n${context.caption}`);
+  expect(shared.communityId).toBeUndefined();
+  expect(shared.hnStory).toBeUndefined();
+  expect(draftWithContext(shared, context).text).toBe(shared.text);
+});

@@ -4,6 +4,8 @@ import {
   externalAiDeclaration,
   externalPostTopics,
 } from "@asm/protocols/contracts";
+import { worldFeedPost } from "@asm/ui/lib/world-stories";
+import type { WorldEntry } from "@asm/ui/lib/world-stories";
 
 import { linkFallbackLabel } from "@/lib/link-embeds/bluesky-links";
 import {
@@ -18,9 +20,51 @@ export type PresentedPost = PostData & {
 };
 
 // This is a rendering model. Its external tag keeps protocol identities out of native mutations.
+function baseFeedFields() {
+  return {
+    bookmarks: [],
+    community: null,
+    communityId: null,
+    communityShare: null,
+    embedding: [],
+    embeddingFingerprint: null,
+    embeddingModel: null,
+    externalParent: null,
+    externalParentId: null,
+    hnStoryShare: undefined,
+    isGust: false,
+    lastAwardedShareCount: 0,
+    lastAwardedViewCount: 0,
+    mentions: [],
+    moderated: false,
+    parentPost: null,
+    parentPostId: null,
+    rootPostId: null,
+    threadTopId: null,
+    trendingScore: 0,
+    viewCount: 0,
+    vote: [],
+  };
+}
+export function worldPostView(
+  story: WorldEntry,
+  avatarUrl: string
+): PresentedPost {
+  const data = worldFeedPost(story, avatarUrl);
+  return {
+    ...baseFeedFields(),
+    ...data,
+    explicitContent: false,
+    semanticTags: [],
+    attachments: [],
+    createdAt: new Date(data.createdAt),
+    user: externalAuthorView({ ...data.user, handle: data.user.username }),
+  };
+}
 export function externalPostView(post: ExternalPost): PresentedPost {
   const aiDeclaration = externalAiDeclaration(post);
   return {
+    ...baseFeedFields(),
     _count: {
       bookmarks: 0,
       comments: (post.asm?.comments ?? 0) + (post.upstreamCounts?.replies ?? 0),
@@ -40,16 +84,9 @@ export function externalPostView(post: ExternalPost): PresentedPost {
       width: media.width ?? null,
     })),
     aura: 0,
-    bookmarks: [],
-    community: null,
-    communityId: null,
-    communityShare: null,
     content: post.text,
     createdAt: new Date(post.createdAt),
     discoveryContext: post.discoveryContext,
-    embedding: [],
-    embeddingFingerprint: null,
-    embeddingModel: null,
     embeds: post.externalLink
       ? [
           {
@@ -73,32 +110,29 @@ export function externalPostView(post: ExternalPost): PresentedPost {
       : null,
     explicitContent: blueskyMediaIsExplicit(post),
     external: post,
-    externalParent: null,
-    externalParentId: null,
-    hnStoryShare: undefined,
     id: post.id,
-    isGust: false,
-    lastAwardedShareCount: 0,
-    lastAwardedViewCount: 0,
-    mentions: [],
-    moderated: false,
     networkRecommendationToken: post.networkRecommendationToken,
-    parentPost: null,
-    parentPostId: null,
     recommendationSources: post.recommendationSources,
-    rootPostId: null,
     semanticTags: externalPostTopics(post),
     tags: [],
-    threadTopId: null,
-    trendingScore: 0,
     user: externalAuthorView(post.author),
     userId: post.author.id,
-    viewCount: 0,
-    vote: [],
   };
 }
 
-export function externalAuthorView(author: ExternalAuthor): UserData {
+export function externalAuthorView(
+  author:
+    | ExternalAuthor
+    | Pick<
+        ExternalAuthor,
+        | "id"
+        | "displayName"
+        | "handle"
+        | "avatarUrl"
+        | "description"
+        | "bannerUrl"
+      >
+): UserData {
   return {
     aura: 0,
     avatarUrl: author.avatarUrl ?? null,
