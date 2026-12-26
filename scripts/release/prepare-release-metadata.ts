@@ -226,7 +226,26 @@ export async function generateReleaseNotesFile(
     },
   };
 
+  const rustNames: Record<string, string> = {
+    classifier: "Media Classifier",
+    recsys: "Recommendations",
+    scheduler: "Scheduler",
+  };
   for (const app of selectedApps) {
+    if (Object.hasOwn(rustNames, app)) {
+      const manifest = Bun.TOML.parse(
+        await readFile(
+          path.join(repoRoot, "services", app, "Cargo.toml"),
+          "utf8"
+        )
+      ) as { package: { version: string } };
+      containers.push({
+        app: rustNames[app],
+        image: `ghcr.io/${env.GITHUB_REPOSITORY_OWNER || "asocialmedia"}/asm-${app}`,
+        tag: `${app}-v${manifest.package.version}`,
+      });
+      continue;
+    }
     const info = appDisplayNames[app];
     if (info) {
       const appVersions: Record<string, string | undefined> = {

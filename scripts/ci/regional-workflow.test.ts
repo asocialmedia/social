@@ -33,7 +33,7 @@ test("active workflows use GitHub-hosted Ubuntu and the GitHub Actions build cac
     for (const [name, job] of Object.entries(workflow.jobs)) {
       expect(job["runs-on"]).toBe(
         filename === "ci.yml" &&
-          (name === "build-web" || name === "build-services")
+          ["build-web", "build-services", "compile-rust"].includes(name)
           ? "${{ matrix.runner }}"
           : "ubuntu-26.04"
       );

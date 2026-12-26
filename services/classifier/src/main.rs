@@ -303,7 +303,13 @@ async fn main() -> Result<()> {
         8,
         1000,
     ));
-    serve(routes.with_state(s), 3014, "classifier").await
+    serve(
+        routes.with_state(s),
+        3014,
+        "classifier",
+        env!("CARGO_PKG_VERSION"),
+    )
+    .await
 }
 
 #[test]

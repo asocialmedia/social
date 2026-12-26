@@ -166,3 +166,5 @@ target
 **/model.onnx
 **/google-services.json
 docs/observability
+
+.cache/native-rust

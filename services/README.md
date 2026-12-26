@@ -34,6 +34,10 @@ Enter the development shell and run `bunx lefthook install` once. For Rust chang
 
 The three binary packages live under `services/{classifier,recsys,scheduler}`. Shared code lives in `crates/{common,contracts,coordination,database,inference,ranking,telemetry}`. The database crate handles Redis connections and ownership scripts. PostgreSQL access stays with the trusted application. The workspace pins nightly-2026-12-23. Use `devenv shell` for Bun 1.5.0 and the rust-check, rust-fmt, rust-test and rust-watch commands.
 
+Each service owns its version in `services/<service>/Cargo.toml`. The pre-commit hook follows workspace dependencies in `Cargo.lock` and increments affected service versions once, including the classifier’s Bun metadata. A shared ranking change selects recsys, while a telemetry change selects all three. Shared build inputs and dependency lock changes conservatively select all services.
+
+CI compiles selected packages together on one native runner per architecture. Cargo caches the registry and release outputs by architecture, toolchain and lockfile. Separate jobs package the resulting binaries, validate the multi-architecture index and publish `<service>-v<version>`, `<version>` and `sha-<commit>` tags. The OTLP resource includes the same Cargo version as `service.version`.
+
 On a successful main push the worker workflow builds multi-architecture GHCR manifests, verifies the existing Dokploy application ID and repository, then deploys the immutable digest. Configure Docker-source applications using the matching GHCR repository before enabling a target. Missing application IDs skip individual deployments. Set the following GitHub Actions secrets for the hosts in use.
 
 | Host | Credential prefix for _API_URL and _API_TOKEN | Application ID secrets |

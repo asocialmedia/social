@@ -569,7 +569,7 @@
     },
     "services/classifier": {
       "name": "@asm/classifier",
-      "version": "0.1.20",
+      "version": "0.1.21",
       "dependencies": {
         "onnxruntime-node": "1.30.0",
       },

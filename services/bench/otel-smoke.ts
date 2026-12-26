@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
+const versions = new Map<string, string>();
+for (const service of ["classifier", "recsys", "scheduler"]) {
+  const manifest = Bun.TOML.parse(
+    readFileSync(`services/${service}/Cargo.toml`, "utf-8")
+  ) as { package: { version: string } };
+  versions.set(service, manifest.package.version);
+}
 const observed = new Set<string>();
 const rejected: string[] = [];
 const server = Bun.serve({
@@ -9,7 +17,11 @@ const server = Bun.serve({
     const signal = new URL(request.url).pathname.split("/").at(-1);
     const stream = request.headers.get("stream-name") ?? "";
     const body = Buffer.from(await request.arrayBuffer());
+    const version = versions.get(stream.split("_")[1] ?? "");
     if (
+      !version ||
+      !body.includes("service.version") ||
+      !body.includes(version) ||
       !signal ||
       !["logs", "traces", "metrics"].includes(signal) ||
       request.headers.get("content-type") !== "application/x-protobuf" ||
