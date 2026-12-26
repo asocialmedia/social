@@ -27,3 +27,5 @@ dependencies {
 }
 
 application { mainClass.set("FixtureKt") }
+
+kotlin.sourceSets.named("main") { kotlin.srcDir("../../../apps/mobile/modules/secure-messaging/shared") }

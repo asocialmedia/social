@@ -1,0 +1,28 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.securemessaging'
+version = '0.1.0'
+
+def enableClient = providers.environmentVariable("ASM_ANDROID_SECURE_DELIVERY").orNull == "1"
+
+android {
+  namespace "expo.modules.securemessaging"
+  sourceSets {
+    main.java.srcDirs = enableClient ? ["src/enabled", "../shared"] : ["src/disabled"]
+  }
+}
+
+if (enableClient) {
+  repositories {
+    exclusiveContent {
+      forRepository { maven { url = uri("https://maven.wire.com") } }
+      filter { includeModule("com.wire", "core-crypto-android") }
+    }
+  }
+  dependencies {
+    implementation 'com.wire:core-crypto-android:12.0.0'
+  }
+}

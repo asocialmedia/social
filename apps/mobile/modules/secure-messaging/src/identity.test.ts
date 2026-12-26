@@ -1,0 +1,82 @@
+import { expect, test } from "bun:test";
+
+import { nativeIdentities } from "./identity";
+import type { Client } from "./identity";
+
+const dummy = () => Promise.resolve(new Uint8Array(1));
+
+function fixture() {
+  const store = new Map<string, string>();
+  let count = 0;
+  const seen: Uint8Array[] = [];
+  const fingerprints = new Map<string, string>();
+  const client: Client = {
+    identity: (id, key) => {
+      seen.push(key);
+      count += 1;
+      const value = fingerprints.get(id) ?? "ab".repeat(32);
+      fingerprints.set(id, value);
+      return Promise.resolve(value);
+    },
+    prekey: (_id, key) => {
+      seen.push(key);
+      return Promise.resolve(Uint8Array.of(key[0]));
+    },
+    encrypt: dummy,
+    decrypt: dummy,
+  };
+  const storage = {
+    getItemAsync: (key: string) => Promise.resolve(store.get(key) ?? null),
+    setItemAsync: (key: string, value: string) => {
+      store.set(key, value);
+      return Promise.resolve();
+    },
+  };
+  const open = () =>
+    nativeIdentities(storage, client, {
+      randomUUID: () => crypto.randomUUID(),
+      getRandomBytesAsync: (size) =>
+        Promise.resolve(new Uint8Array(size).fill(97)),
+    });
+  return { open, store, seen, client, fingerprints, count: () => count };
+}
+test("one Android device per account survives reload without exposing the store key", async () => {
+  const state = fixture();
+  const first = state.open();
+  const [one, two] = await Promise.all([first.open("a"), first.open("a")]);
+  expect(one).toEqual(two);
+  expect(state.count()).toBe(1);
+  expect(one).not.toHaveProperty("secret");
+  expect(await state.open().open("a")).toEqual(one);
+  const other = await first.open("b");
+  expect(other.device).not.toEqual(one.device);
+  expect(await first.prekey(one)).toEqual(Uint8Array.of(97));
+  expect(state.seen.every((bytes) => bytes.every((byte) => byte === 0))).toBe(
+    true
+  );
+  state.store.set(
+    "asm.private.v1.a",
+    state.store.get("asm.private.v1.b") ?? ""
+  );
+  await expect(first.prekey(one)).rejects.toThrow();
+  await expect(first.open("a")).rejects.toThrow();
+});
+test("failed setup resumes the reserved device and never overwrites a pinned identity", async () => {
+  const state = fixture();
+  const client = state.open();
+  const original = state.client.identity;
+  state.client.identity = () => Promise.reject(new Error("Interrupted"));
+  await expect(client.open("a")).rejects.toThrow();
+  const reserved = JSON.parse(state.store.get("asm.private.v1.a") ?? "{}");
+  expect(reserved.fingerprint).toBeNull();
+  state.client.identity = original;
+  const id = await client.open("a");
+  expect(id.device).toBe(reserved.device);
+  const before = state.store.get("asm.private.v1.a");
+  state.fingerprints.set(id.device, "cc".repeat(32));
+  await expect(client.open("a")).rejects.toThrow();
+  expect(state.store.get("asm.private.v1.a")).toBe(before);
+  expect(state.seen.every((bytes) => bytes.every((byte) => byte === 0))).toBe(
+    true
+  );
+});

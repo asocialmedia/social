@@ -1,3 +1,5 @@
+package expo.modules.securemessaging
+
 import com.wire.crypto.CoreCrypto
 
 class DirectSession(
