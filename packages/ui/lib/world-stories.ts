@@ -216,10 +216,10 @@ export function freshWorldStories(
   const known = new Set(current.map((item) => item.key));
   let latest = 0;
   for (const item of current) {
-    latest = Math.max(latest, item.published);
+    latest = Math.max(latest, item.published || 0);
   }
   return uniqueArticles([...current, ...incoming]).filter(
-    (item) => !known.has(item.key) && item.published >= latest
+    (item) => !known.has(item.key) && (!latest || item.published >= latest)
   );
 }
 

@@ -137,6 +137,9 @@ test("live changes ignore reordering and tracking variants from previously loade
     next,
   ]);
   expect(freshWorldStories([first, second], [second, first])).toEqual([]);
+  expect(
+    freshWorldStories([first, second], [{ ...next, published: now - 1 }])
+  ).toEqual([]);
 });
 
 test("the publisher index samples sparse topics and excludes unrelated, stale and future posts", () => {

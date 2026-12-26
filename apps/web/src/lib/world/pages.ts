@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { cacheRedis, prisma, rawQuery, scheduleRanking } from "@asm/db";
-import { abortable } from "@asm/protocols/discovery";
+import { abortable, rankSnapshot } from "@asm/protocols/discovery";
 import { searchWorld, sortWorld, worldStats } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
 import type {
@@ -197,9 +197,13 @@ export async function worldPage(
   // Rank the bounded head once, then preserve every remaining article for later pages.
   const head =
     !previous && sort === "Mixed" ? Math.min(1200, candidates.length) : 0;
-  const orderedHead = head
-    ? await scheduleRanking(candidates.slice(0, head), articleDiversity(home))
-    : [];
+  // Loopback RSS measurements favor local ranking below 512 candidates.
+  const pool = candidates.slice(0, head);
+  const diversity = articleDiversity(home);
+  const orderedHead =
+    pool.length < 512
+      ? rankSnapshot(pool, diversity)
+      : await scheduleRanking(pool, diversity);
   const ranked = [
     ...orderedHead.map((row) => row.item),
     ...candidates.slice(head).map((row) => row.post.item),
