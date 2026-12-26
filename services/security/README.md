@@ -96,12 +96,31 @@ This is a reversible operational pause. Existing terms, queued tasks and durable
 
 ## Local protocol and delivery tests
 
-The modules under `apps/web/src/lib/messages/secure` are exercised by a browser fixture. No production route, composer, login flow, membership mutation, mobile client or recovery worker uses them. Do not advertise end-to-end encryption for current conversations. No environment variable enables a cutover.
+The web development build has an optional separate private DM composer. It serves a single verified pair of browsers. It does not change the ordinary composer, historical messages, account recovery, community moderation or mobile clients. Production builds hide the entry point and reject the API route. Do not advertise end-to-end encryption for existing conversations.
+
+For an isolated development environment, build `asm-relay` and run the following from the repository root in a private shell. Use an unused port and a disposable test account. Keep the relay database and credential out of the web root and source control.
+
+```sh
+umask 077
+export ASM_RELAY_PORT=9781
+export ASM_RELAY_TOKEN="$(openssl rand -hex 32)"
+export ASM_RELAY_DB="$(mktemp -d)/relay.sqlite"
+export NEXT_PUBLIC_SECURE_DELIVERY=1
+.cache/cargo/debug/asm-relay &
+relay_pid=$!
+trap 'kill "$relay_pid" 2>/dev/null || true' EXIT
+cd apps/web
+bun ../../scripts/development/next-dev.ts --hostname 127.0.0.1
+```
+
+Use the normal local authentication, PostgreSQL and Redis services. Open **Manage encrypted devices** in a DM or Den. The first browser enrolls with its authenticated account. For another browser, transfer its linking code in person to a linked browser on the same account and select **Approve device**. Refresh the new browser within five minutes. Revoking the approver invalidates an outstanding approval. A revoked device cannot re-enroll. Existing local copies cannot be erased remotely.
+
+Inside a DM, select **Open private test** on each account. Exchange the separate verification codes directly with the other person through a trusted channel. Verify both codes before sending. Use **Refresh messages** for new deliveries. Search covers the loaded page of up to 50 local messages. A peer identity mismatch blocks sends. Each browser keeps its own encrypted history and non-exportable signing key in IndexedDB. Clearing site data destroys access to that local copy. There is currently no lost-last-device reset or history recovery for this separate protocol. Keep the original browser available.
 
 Run `CHROME_PATH="$(command -v google-chrome)" timeout 120 node apps/web/scripts/verify-core-crypto.mjs` at the repository root with the locked dependencies installed. The test intercepts requests for a synthetic origin, supplies the packaged CoreCrypto worker and WebAssembly, and exchanges real encrypted payloads in memory. It covers persistent identity, replay and tamper rejection after reload, out-of-order direct messages, wrong-room and wrong-peer rejection, MLS admission, removal, and file and preview decryption. The default invocation does not exercise production bundling or a native app.
 
 - Direct sessions use Wire Proteus. Peers must obtain the expected device fingerprint independently. These sessions do not implement Signal wire compatibility.
-- MLS uses basic credentials. A device ID or user UUID alone proves no account ownership. The fixture passes trusted fingerprints of the exact key packages and welcome bytes. Receiving those fingerprints alongside the bytes from the same untrusted service would defeat the check. Key transparency, device revocation and authenticated roster changes remain open.
+- MLS uses basic credentials. A device ID or user UUID alone proves no account ownership. The fixture passes trusted fingerprints of the exact key packages and welcome bytes. Receiving those fingerprints alongside the bytes from the same untrusted service would defeat the check. Independent key transparency and authenticated MLS roster changes remain open. Relay revocation alone does not remove a member from an MLS epoch.
 - Encrypted device storage is independent of login and the legacy identity. Losing local state loses this device. A non-exportable key can still be used by malicious JavaScript executing on the same origin. A Web Lock excludes concurrent writers until the owning document is closed. The second tab fails closed. Browser reload and competing tabs are covered.
 - The file and thumbnail use distinct age identities. The protected message carries their secret material and ciphertext digests. Keep that descriptor away from logs, indexing, upload metadata and push. The test bounds files at 32 MiB and thumbnails at 1 MiB. It does not change the existing scanned upload path.
 
@@ -110,13 +129,15 @@ Run the local relay checks from the repository root.
 ```sh
 cargo test --locked -p asm-relay
 cargo build --locked -p asm-relay
-ASM_RELAY_BINARY=.cache/cargo/debug/asm-relay CHROME_PATH="$(command -v google-chrome)" timeout 120 node apps/web/scripts/verify-core-crypto.mjs
+bash scripts/testing/secure-browser.sh
 ```
 
 For Linux x86-64 interoperability use JDK 21 and Gradle 9.4.1. Run `gradle -p services/security/interop installDist` and add `ASM_NATIVE_BINARY=services/security/interop/build/install/asm-interop/bin/asm-interop` to the browser command. The fixture pins CoreCrypto 12.0.0 on both ends, opens disposable native storage, initiates a session in each direction and rejects a replay. It exchanges fingerprints through the fixture process. It does not emulate Android Keystore, iOS Keychain or device verification.
 
-The fixture creates a private temporary directory, random service credential and ephemeral loopback listener. It relays real Proteus prekeys and ciphertext, MLS application data and an MLS removal commit. The test driver plays the trusted gateway. Run `bash scripts/testing/secure-delivery.sh` separately under the disposable integration environment with migrated PostgreSQL, Redis and `ASM_TEST_CONTAINERS=1` to exercise the Next route with real membership rows and a mocked session. The route requires the port and token and returns 404 in production.
+The suite builds a minimal Next.js export importing the actual dialog and opens it in Chromium. It separately drives two browser profiles through linking, verification, sending, receiving, reload and search. The fixture creates a private temporary directory, random service credential and ephemeral loopback listener. It relays real Proteus prekeys and ciphertext, MLS application data and an MLS removal commit. The test driver plays the trusted gateway. Run `bash scripts/testing/secure-delivery.sh` separately under the disposable integration environment with migrated PostgreSQL, Redis and `ASM_TEST_CONTAINERS=1` to exercise the Next route with real membership rows and a mocked session. The route requires the port and token and returns 404 in production.
 
-The Rust service trusts its gateway to bind actor and room. SQLite records sender, recipient, device, ordering and request metadata alongside opaque packets. Hex encoding is a transport constraint and cannot prove the sender encrypted a payload. Device identifiers are routing labels, not proof of device possession. A room head conflict requires resynchronization. Retry a lost acknowledgment with the original immutable batch and request ID. Do not re-encrypt a retry. Neither the proxy nor the fixture forwards failures to a legacy endpoint.
+The Next gateway verifies the session, origin, conversation membership and short-lived ES256 signed command. It forwards the verified device ID, public key thumbprint and nonce over authenticated loopback. The Rust service trusts that gateway. SQLite records sender, recipient, device, ordering and request metadata alongside opaque packets. A signing key and Proteus fingerprint cannot be reused across accounts. An active device must approve each additional device. Hex encoding is a transport constraint and cannot prove that a sender encrypted a payload.
 
-Before enabling a new protocol version, enforce device ownership, authenticated roster changes, admission epochs for rejoined members, bounded retention, recovery after client or service crashes and a persistent client outbox. Verify mixed web and mobile clients, independent key verification, attachment authorization, recovery and local history. Keep ledger versions explicit and existing ciphertext, wraps and login credentials intact. An unsupported client must decline a new secure send without retrying it as legacy traffic. A rollback must preserve already committed secure messages and their client state.
+Proteus ciphertext and a separately sealed local copy are checkpointed with the ratchet update. A lost acknowledgment retries the identical batch and request ID. A stale head returns HTTP 412 after the idempotency lookup, releases the rejected batch and requires refreshing before retrying. A transient failure leaves the batch pending. A pending checkpoint in another conversation can block progress until resolved. Neither proxy nor client forwards failures to the legacy composer.
+
+Before enabling a production protocol, verify multi-device fanout, concurrent session initiation, peer changes, authenticated roster transitions, rejoin boundaries, encrypted attachment authorization, bounded retention, secure recovery, mixed native and web clients, and rollback. Preserve old ciphertext, wraps and login credentials. Unsupported clients must decline new secure sends. Keep committed secure messages and client state intact on rollback.

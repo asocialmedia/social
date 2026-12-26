@@ -67,6 +67,15 @@ try {
   const { verifyCommand } = await import(
     `data:text/javascript;base64,${proofBundle}`
   );
+  if (process.env.ASM_SECURE_BUNDLE && relay) {
+    const { verifyBundle } = await import("./verify-device-bundle.mjs");
+    await verifyBundle(
+      browser,
+      relay,
+      verifyCommand,
+      process.env.ASM_SECURE_BUNDLE
+    );
+  }
   let signedIn = "owner";
   let loseAcknowledgment = true;
   if (relay) {

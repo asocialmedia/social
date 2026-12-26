@@ -114,4 +114,4 @@ jobs:
       - name: Exercise browser devices, native Proteus and Rust delivery
         env:
           ASM_NATIVE_BINARY: services/security/interop/build/install/asm-interop/bin/asm-interop
-        run: ASM_RELAY_BINARY=.cache/cargo/debug/asm-relay CHROME_PATH="$(command -v google-chrome)" timeout 120 node apps/web/scripts/verify-core-crypto.mjs
+        run: bash scripts/testing/secure-browser.sh
