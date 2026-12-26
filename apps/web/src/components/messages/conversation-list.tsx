@@ -54,6 +54,7 @@ import { MessageSearchRequestError } from "@/lib/messages/search-request";
 import { focusSearchResult } from "@/lib/messages/search-result-navigation";
 import { useGlobalMessageSearch } from "@/lib/messages/use-global-message-search";
 import type { GlobalMessageSearchResult } from "@/lib/messages/use-global-message-search";
+import { useOnlineChatSearch } from "@/lib/messages/use-online-chat-search";
 import { usePresence } from "@/lib/messages/use-presence";
 import { cn } from "@/lib/utils";
 
@@ -207,10 +208,12 @@ export function ConversationList({
   );
   const [denDialogOpen, setDenDialogOpen] = useState(false);
   const [joinDialogOpen, setJoinDialogOpen] = useState(false);
+  const onlineSearch = useOnlineChatSearch(Boolean(query) || isComposing);
+  const remoteQuery = onlineSearch ? query : "";
   const globalSearch = useGlobalMessageSearch({
     conversationType: filter,
-    enabled: !isComposing,
-    query,
+    enabled: onlineSearch && !isComposing,
+    query: remoteQuery,
     visible: layout !== "hidden",
   });
   const profileQuery = query.trim();
@@ -222,10 +225,12 @@ export function ConversationList({
     isComposing,
     userId
   );
-  const searchInputLabel = collapsed
-    ? undefined
-    : "Search profiles and messages";
-  const searchInputPlaceholder = collapsed ? undefined : "Search…";
+  const searchLabel = onlineSearch
+    ? "Search profiles and messages"
+    : "Filter loaded chats on this device";
+  const searchInputLabel = collapsed ? undefined : searchLabel;
+  const placeholder = onlineSearch ? "Search…" : "Filter loaded chats…";
+  const searchInputPlaceholder = collapsed ? undefined : placeholder;
   const { loadMore: loadGlobalSearchMore } = globalSearch;
   const handleGlobalSearchRetry = globalSearch.retry;
   const handleFailedPageRetry =
@@ -308,10 +313,23 @@ export function ConversationList({
   useConversationPreviewRequests(full ? items : NO_ITEMS);
 
   // Filtered conversation items matching the active filter tab.
-  const visibleItems = useMemo(
-    () => filterConversationsByType(items, filter),
-    [filter, items]
-  );
+  const visibleItems = useMemo(() => {
+    const filtered = filterConversationsByType(items, filter);
+    if (onlineSearch || !profileQuery) {
+      return filtered;
+    }
+    const term = profileQuery.toLowerCase();
+    return filtered.filter(
+      ({ conversation }) =>
+        conversation.name?.toLowerCase().includes(term) ||
+        conversation.members.some(
+          ({ userId: memberId, user: member }) =>
+            memberId !== userId &&
+            (member.displayName?.toLowerCase().includes(term) ||
+              member.username.toLowerCase().includes(term))
+        )
+    );
+  }, [filter, items, onlineSearch, profileQuery, userId]);
   // Per-filter counts for the tab strip, from the same array the rows are rendered
   // from rather than from a second query, so a badge on a tab and the rows under it
   // are one read.
@@ -397,7 +415,7 @@ export function ConversationList({
   // Search the same query for follow-eligible profiles, cancelling stale work
   // while the message index uses its own shorter debounce and pagination.
   useEffect(() => {
-    const normalizedQuery = query.trim();
+    const normalizedQuery = remoteQuery.trim();
     if (layout === "hidden") {
       return;
     }
@@ -469,7 +487,7 @@ export function ConversationList({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [isComposing, layout, profileSearchAttempt, query, userId]);
+  }, [isComposing, layout, profileSearchAttempt, remoteQuery, userId]);
 
   // Expand the sidebar and focus the search input in one smooth action.
   const handleExpandAndFocusSearch = useCallback(() => {
@@ -507,7 +525,7 @@ export function ConversationList({
   // declarations never sit in unreachable code (React Compiler cannot lower
   // hoisted declarations after a return).
   function renderConversationList() {
-    if (query.trim().length > 0) {
+    if (remoteQuery.trim().length > 0) {
       if (isComposing) {
         return null;
       }
@@ -570,6 +588,13 @@ export function ConversationList({
     // different next actions: no conversations at all is "search for somebody",
     // while an empty filtered tab is "you are on the wrong tab".
     if (visibleItems.length === 0) {
+      if (!onlineSearch && hasSearchQuery) {
+        return (
+          <output className="text-muted-foreground px-3 py-4 text-sm">
+            No matching loaded chats. Open a chat to search its saved messages.
+          </output>
+        );
+      }
       if (items.length === 0) {
         return (
           <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
@@ -580,8 +605,9 @@ export function ConversationList({
                 collapsed ? "hidden" : "block"
               )}
             >
-              No conversations yet. Search for someone you follow to start one,
-              or make a den for a group.
+              {onlineSearch
+                ? "No conversations yet. Search for someone you follow to start one, or make a den for a group."
+                : "No conversations yet. Start a chat from a profile or make a den for a group."}
             </p>
           </div>
         );
@@ -713,7 +739,7 @@ export function ConversationList({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
-                    aria-label="Search profiles and messages"
+                    aria-label={searchLabel}
                     className="icon-btn-3d text-muted-foreground flex h-11 w-11 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
                     onClick={handleExpandAndFocusSearch}
                     type="button"
@@ -722,7 +748,7 @@ export function ConversationList({
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="right" sideOffset={12}>
-                  Search profiles and messages
+                  {searchLabel}
                 </TooltipContent>
               </Tooltip>
             ) : (
@@ -733,7 +759,7 @@ export function ConversationList({
                 />
                 <Input
                   aria-controls={
-                    hasSearchQuery
+                    onlineSearch && hasSearchQuery
                       ? "unified-message-search-results"
                       : undefined
                   }
@@ -887,7 +913,10 @@ export function ConversationList({
               value={filter}
             >
               <TabsList
-                aria-label={filterTabsAriaLabel(collapsed, hasSearchQuery)}
+                aria-label={filterTabsAriaLabel(
+                  collapsed,
+                  onlineSearch && hasSearchQuery
+                )}
                 appearance="raised"
                 className="grid h-auto min-h-11 w-full grid-cols-3 rounded-2xl!"
               >
@@ -895,7 +924,7 @@ export function ConversationList({
                   <TabsTrigger
                     aria-label={filterTabAriaLabel(
                       option,
-                      hasSearchQuery,
+                      onlineSearch && hasSearchQuery,
                       counts[option],
                       unreadCounts[option]
                     )}
@@ -927,11 +956,19 @@ export function ConversationList({
           </div>
         </div>
 
+        {!onlineSearch && full ? (
+          <p className="text-muted-foreground px-4 py-1 text-xs">
+            This device only. Open a chat to search saved messages.
+          </p>
+        ) : null}
+
         {/* Conversation list */}
         <div
           className={cn(
             "hide-native-scrollbar flex min-h-0 flex-1 flex-col overflow-x-hidden p-2",
-            query.trim().length > 0 ? "overflow-y-hidden" : "overflow-y-auto",
+            remoteQuery.trim().length > 0
+              ? "overflow-y-hidden"
+              : "overflow-y-auto",
             collapsed ? "gap-1.5" : "gap-0.5"
           )}
         >

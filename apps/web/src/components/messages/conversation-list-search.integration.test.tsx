@@ -10,6 +10,8 @@ import { saveGlobalMessageSearchViewState } from "@/lib/messages/global-message-
 
 import { ConversationList } from "./conversation-list";
 
+const searches: { enabled: boolean; query: string }[] = [];
+const profileRequests: string[] = [];
 const viewer = "unified-interaction-viewer";
 const onSelectMessage = mock(() => {});
 const toast = mock(() => {});
@@ -22,25 +24,33 @@ mock.module("@/lib/messages/use-message-activity", () => ({
   useMessageActivity: noop,
 }));
 mock.module("@/lib/gooey-toast", () => ({ toast }));
+mock.module("./conversation-list-item", () => ({
+  ConversationRow: ({ item }: { item: { conversation: { id: string } } }) => (
+    <span>{item.conversation.id}</span>
+  ),
+}));
 mock.module("./create-den-dialog", () => ({ CreateDenDialog: () => null }));
 mock.module("./join-den-dialog", () => ({ JoinDenDialog: () => null }));
 mock.module("./use-conversation-preview-requests", () => ({
   useConversationPreviewRequests: noop,
 }));
 mock.module("@/lib/messages/use-global-message-search", () => ({
-  useGlobalMessageSearch: () => ({
-    coverageComplete: true,
-    coveragePaused: false,
-    error: null,
-    hasMore: false,
-    loadMore: noop,
-    loading: false,
-    loadingMore: false,
-    queryReady: true,
-    results: [],
-    retry: noop,
-    retryAt: 0,
-  }),
+  useGlobalMessageSearch: (request: { enabled: boolean; query: string }) => {
+    searches.push(request);
+    return {
+      coverageComplete: true,
+      coveragePaused: false,
+      error: null,
+      hasMore: false,
+      loadMore: noop,
+      loading: false,
+      loadingMore: false,
+      queryReady: true,
+      results: [],
+      retry: noop,
+      retryAt: 0,
+    };
+  },
 }));
 
 let dom: Window;
@@ -91,6 +101,8 @@ beforeEach(async () => {
   ]) {
     globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
   }
+  searches.length = 0;
+  profileRequests.length = 0;
   dom = new Window({ url: "http://localhost:3000/messages" });
   for (const [key, value] of Object.entries({
     Event: dom.Event,
@@ -114,6 +126,7 @@ beforeEach(async () => {
     configurable: true,
     value: (url: unknown) => {
       if (String(url).includes("/api/messages/search?")) {
+        profileRequests.push(String(url));
         return Promise.resolve(
           Response.json({
             users: Array.from({ length: 7 }, (_, index) => ({
@@ -178,6 +191,83 @@ afterEach(async () => {
 });
 
 describe("unified search interactions", () => {
+  test("disabling online lookup cancels profile search and keeps the live query local across tabs", async () => {
+    await act(() => {
+      dom.localStorage.setItem("asm:privacy:onlineChatSearch", "off");
+      dom.dispatchEvent(new dom.Event("asm:privacy-changed"));
+    });
+    expect(input().getAttribute("aria-label")).toBe(
+      "Filter loaded chats on this device"
+    );
+    expect(input().value).toBe("needle");
+    searches.length = 0;
+    await act(() => {
+      dom.localStorage.setItem("asm:privacy:onlineChatSearch", "on");
+      dom.dispatchEvent(new dom.Event("storage"));
+    });
+    await act(async () => {
+      await Bun.sleep(450);
+    });
+    expect(searches.length).toBeGreaterThan(0);
+    expect(
+      searches.every((request) => !request.enabled && request.query === "")
+    ).toBe(true);
+    expect(profileRequests).toHaveLength(0);
+    await act(() => button("Clear search").click());
+    expect(input().getAttribute("aria-label")).toBe(
+      "Search profiles and messages"
+    );
+  });
+
+  test("local inbox filtering matches loaded peers and Dens without requesting profiles", async () => {
+    await act(() => {
+      dom.localStorage.setItem("asm:privacy:onlineChatSearch", "off");
+      dom.dispatchEvent(new dom.Event("storage"));
+      queryClient.setQueryData(["message-conversations", viewer], {
+        items: [
+          {
+            conversation: {
+              id: "found-den",
+              type: "DEN",
+              name: "Needle club",
+              members: [],
+            },
+          },
+          {
+            conversation: {
+              id: "found-dm",
+              type: "DM",
+              members: [
+                {
+                  userId: "peer",
+                  user: {
+                    id: "peer",
+                    displayName: "Friend",
+                    username: "Needle",
+                  },
+                },
+              ],
+            },
+          },
+          {
+            conversation: {
+              id: "hidden-den",
+              type: "DEN",
+              name: "Elsewhere",
+              members: [],
+            },
+          },
+        ],
+      });
+    });
+    await settle(() =>
+      Boolean(dom.document.body.textContent?.includes("found-den"))
+    );
+    expect(dom.document.body.textContent).toContain("found-dm");
+    expect(dom.document.body.textContent).not.toContain("hidden-den");
+    expect(profileRequests).toHaveLength(0);
+  });
+
   test("preserves the query on filter and outside clicks, and clears explicitly", async () => {
     const filter = button("DMs message results");
     await act(() => {

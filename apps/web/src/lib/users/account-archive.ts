@@ -38,6 +38,7 @@ export async function encryptedAccountArchive(
       ...snapshot,
       browserPreferences: {
         recommendations: collectionEnabled("recommendations"),
+        onlineChatSearch: collectionEnabled("onlineChatSearch"),
         searchMetrics: collectionEnabled("searchMetrics"),
       },
     },

@@ -5104,9 +5104,9 @@ function NormalMessageThread({
                 <MessageSearchBar
                   activePosition={searchActivePosition}
                   serverManaged
-                  deviceOnly={deviceSearchOnly}
+                  deviceOnly={deviceSearchOnly || !search.onlineSearchAllowed}
                   onDeviceOnlyChange={
-                    SERVER_MESSAGE_SEARCH_ENABLED
+                    SERVER_MESSAGE_SEARCH_ENABLED && search.onlineSearchAllowed
                       ? setDeviceSearchOnly
                       : undefined
                   }

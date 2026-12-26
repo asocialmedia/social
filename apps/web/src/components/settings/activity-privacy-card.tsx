@@ -5,7 +5,11 @@ import { Switch } from "@asm/ui/shadui/switch";
 import { Eye } from "lucide-react";
 import { useSyncExternalStore, useState } from "react";
 
-import { collectionEnabled, setCollection } from "@/lib/privacy-preferences";
+import {
+  collectionEnabled,
+  setCollection,
+  subscribePrivacy,
+} from "@/lib/privacy-preferences";
 
 import { SettingsCard, SettingsCardHeading } from "./settings-section-card";
 
@@ -17,6 +21,12 @@ const choices = [
       "Send impressions, watch time and skips. Your votes, follows and explicit feedback still apply.",
   },
   {
+    key: "onlineChatSearch",
+    label: "Allow online chat search",
+    description:
+      "Turn off to filter loaded chat names in the inbox and search saved messages inside each chat. Inbox queries won’t be sent to profile or message search. Starting a new chat still uses online lookup.",
+  },
+  {
     key: "searchMetrics",
     label: "Share chat search performance",
     description:
@@ -24,27 +34,23 @@ const choices = [
   },
 ] as const;
 
-function subscribe(sync: () => void) {
-  window.addEventListener("storage", sync);
-  window.addEventListener("asm:privacy-changed", sync);
-  return () => {
-    window.removeEventListener("storage", sync);
-    window.removeEventListener("asm:privacy-changed", sync);
-  };
-}
-
 export function ActivityPrivacyCard() {
   const recommendations = useSyncExternalStore(
-    subscribe,
+    subscribePrivacy,
     () => collectionEnabled("recommendations"),
     () => null
   );
   const searchMetrics = useSyncExternalStore(
-    subscribe,
+    subscribePrivacy,
     () => collectionEnabled("searchMetrics"),
     () => null
   );
-  const settings = { recommendations, searchMetrics };
+  const onlineChatSearch = useSyncExternalStore(
+    subscribePrivacy,
+    () => collectionEnabled("onlineChatSearch"),
+    () => null
+  );
+  const settings = { recommendations, onlineChatSearch, searchMetrics };
   const [status, setStatus] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);

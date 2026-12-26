@@ -51,6 +51,7 @@ import {
   shouldRestartAfterServerSearchScopeChange,
   shouldPollServerSearchCoverage,
 } from "./server-search-coverage";
+import { useOnlineChatSearch } from "./use-online-chat-search";
 
 export interface ConversationSearchInput {
   allMessages: MessageData[];
@@ -65,6 +66,7 @@ export interface ConversationSearchInput {
 }
 
 export interface ConversationSearch {
+  onlineSearchAllowed: boolean;
   debouncedQuery: string;
   listPageLoading: boolean;
   listPageError: string | null;
@@ -226,7 +228,7 @@ export function useConversationSearch(
     offlineCacheRefreshToken = 0,
     offlineSearchScope = null,
     requestDecryptBatch,
-    serverSearchEnabled = true,
+    serverSearchEnabled: serverRequested = true,
     serverRefreshToken = 0,
   } = input;
   const decryptorVersion = useSyncExternalStore(
@@ -250,6 +252,10 @@ export function useConversationSearch(
   );
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const onlineSearchAllowed = useOnlineChatSearch(
+    Boolean(query || debouncedQuery)
+  );
+  const serverSearchEnabled = serverRequested && onlineSearchAllowed;
   const [serverPageState, setServerPageState] = useState<ServerSearchPageState>(
     {
       key: "",
@@ -595,7 +601,10 @@ export function useConversationSearch(
         return true;
       };
 
-      if ((!serverSearchEnabled || !online) && !summary?.offline) {
+      if (
+        (!serverSearchEnabled || !online) &&
+        !(summary?.offline && offlineSearchScope)
+      ) {
         if (await saveOfflinePages()) {
           return;
         }
@@ -1147,6 +1156,7 @@ export function useConversationSearch(
         (listPage > 0 && !serverPage && !serverSearchError)),
     listPageStale: serverCoverageIncomplete,
     matchIds,
+    onlineSearchAllowed,
     offlineSearch: serverOffline && !online,
     pageHitIds,
     query,
