@@ -181,8 +181,14 @@ impl Pool {
         timeout: Duration,
         affinity: Option<&str>,
         reserve_live: bool,
+        class: Lane,
     ) -> Result<Vec<usize>, Code> {
         let deadline = Instant::now() + timeout;
+        let _grant = tokio::time::timeout_at(deadline.into(), self.gate.acquire(class))
+            .await
+            .map_err(|_| BUSY)?
+            .ok_or(BUSY)?;
+        let hedge_after = deadline.saturating_duration_since(Instant::now()) / 2;
         let (i, permit) = self.select(None, affinity, reserve_live).ok_or(BUSY)?;
         let attempt = |index: usize, slot: OwnedSemaphorePermit| async move {
             let _permit = slot;
@@ -220,7 +226,7 @@ impl Pool {
                 let (j,slot)=self.select(Some(i),affinity,reserve_live).ok_or(BUSY)?;
                 attempt(j,slot).await
             }
-            ()=tokio::time::sleep(timeout/2) => {
+            ()=tokio::time::sleep(hedge_after) => {
                 let Ok(_budget)=self.hedge.try_acquire() else {return primary.await};
                 let Some((j,slot))=self.select(Some(i),affinity,true) else {return primary.await};
                 let backup=attempt(j,slot);
@@ -291,21 +297,17 @@ async fn rank(
             } else {
                 Lane::Refresh
             };
-            let result = tokio::time::timeout(timeout, async {
-                let _grant = state.pool.gate.acquire(class).await.ok_or(BUSY)?;
-                state
-                    .pool
-                    .order(
-                        &body,
-                        task.rows.len(),
-                        timeout,
-                        affinity,
-                        state.background && state.shared,
-                    )
-                    .await
-            })
-            .await
-            .unwrap_or(Err(BUSY));
+            let result = state
+                .pool
+                .order(
+                    &body,
+                    task.rows.len(),
+                    timeout,
+                    affinity,
+                    state.background && state.shared,
+                    class,
+                )
+                .await;
             let output = result
                 .as_ref()
                 .ok()
@@ -523,6 +525,39 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn admission_and_stalled_worker_share_one_deadline() {
+        let mut workers = pool();
+        workers.nodes.truncate(1);
+        workers.gate = Gate::new(1);
+        let held = workers.gate.acquire(Lane::Interactive).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        workers.nodes[0].url = format!("http://{}", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        workers.nodes[0].secret = "test".into();
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            drop(held);
+        };
+        let request = workers.order(
+            b"{}",
+            2,
+            Duration::from_millis(250),
+            None,
+            false,
+            Lane::Interactive,
+        );
+        let (result, ()) = tokio::time::timeout(Duration::from_millis(365), async {
+            tokio::join!(request, release)
+        })
+        .await
+        .unwrap();
+        assert_eq!(result, Err(BUSY));
+        assert_eq!(workers.nodes[0].window.limit(), 1);
+        assert!(workers.pick(None).is_none());
+        assert_eq!(workers.nodes[0].slots.available_permits(), 2);
+    }
+    #[tokio::test]
     async fn slow_rank_races_a_spare_worker_and_releases_both_slots() {
         let mut workers = pool();
         for (index, node) in workers.nodes.iter_mut().enumerate() {
@@ -544,7 +579,14 @@ mod tests {
         }
         assert_eq!(
             workers
-                .order(b"{}", 2, Duration::from_millis(250), None, false)
+                .order(
+                    b"{}",
+                    2,
+                    Duration::from_millis(250),
+                    None,
+                    false,
+                    Lane::Interactive
+                )
                 .await
                 .unwrap(),
             [1, 0]

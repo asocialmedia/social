@@ -13,7 +13,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT node, operation, SUM(increase) AS total\nFROM (\n  SELECT node, operation, MAX(value) - MIN(value) AS increase\n  FROM \"asm_protocols_worker_duration_count\"\n  GROUP BY node, operation, __hash__, start_time\n) AS series\nGROUP BY node, operation\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
+              "query": "SELECT node, operation, SUM(increase) AS total\nFROM (\n  SELECT node, operation, MAX(value) - CASE WHEN CAST(start_time AS BIGINT) >= (MAX(MAX(_timestamp)) OVER () - $__range_ms * 1000) * 1000 THEN 0 ELSE MIN(value) END AS increase\n  FROM \"asm_protocols_worker_duration_count\"\n  GROUP BY node, operation, __hash__, start_time\n) AS series\nGROUP BY node, operation\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
               "customQuery": true,
               "fields": {
                 "stream": "asm_protocols_worker_duration_count",
@@ -35,7 +35,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT service_name, http_route, http_response_status_code, SUM(increase) AS total\nFROM (\n  SELECT service_name, http_route, http_response_status_code, MAX(value) - MIN(value) AS increase\n  FROM \"http_server_request_duration_count\"\n  GROUP BY service_name, http_route, http_response_status_code, __hash__, start_time\n) AS series\nGROUP BY service_name, http_route, http_response_status_code\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
+              "query": "SELECT service_name, http_route, http_response_status_code, SUM(increase) AS total\nFROM (\n  SELECT service_name, http_route, http_response_status_code, MAX(value) - CASE WHEN CAST(start_time AS BIGINT) >= (MAX(MAX(_timestamp)) OVER () - $__range_ms * 1000) * 1000 THEN 0 ELSE MIN(value) END AS increase\n  FROM \"http_server_request_duration_count\"\n  GROUP BY service_name, http_route, http_response_status_code, __hash__, start_time\n) AS series\nGROUP BY service_name, http_route, http_response_status_code\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
               "customQuery": true,
               "fields": {
                 "stream": "http_server_request_duration_count",
