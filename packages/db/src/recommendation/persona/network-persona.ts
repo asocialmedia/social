@@ -28,9 +28,11 @@ import {
   networkTopicScope,
 } from "../topics/network-topics";
 import {
+  directTopicNeighbors,
   loadSharedTopicGraph,
   recordSharedTopicRelations,
 } from "../topics/shared-topic-graph";
+import { observeAudience, topicOrders } from "../topics/topic-learning";
 import { readAccountPolicy, readNetworkPreferences } from "./account-policy";
 import { adult, correctBirthday } from "./age";
 import { buildUserProfile } from "./profile";
@@ -315,6 +317,11 @@ export async function recordNetworkSignal(
     publicDocument &&
     !["skip", "notInterested", "downvote"].includes(parsed.kind)
   ) {
+    if (["bookmark", "amplify"].includes(parsed.kind)) {
+      await observeAudience(userId, parsed.tags, graphNamespace).catch(
+        () => null
+      );
+    }
     await recordSharedTopicRelations(
       parsed.tags,
       documentId,
@@ -338,6 +345,7 @@ export async function recordNetworkSignal(
 
 const weightsSchema = z.record(z.string(), z.number().finite());
 const personaSnapshotSchema = z.object({
+  directNeighbors: z.array(z.string()).max(24).optional(),
   persona: z.object({
     avoidedTopics: z.array(z.string()),
     learnedInterests: z.array(z.string()),
@@ -556,10 +564,15 @@ async function buildNetworkPersona(
       tags: [tag],
     }))
   );
-  const graph = await loadSharedTopicGraph(
-    [...selected.interests, ...signals.flatMap((signal) => signal.tags)],
-    options.graphNamespace
-  ).catch(() => null);
+  const [graph, orders] = await Promise.all([
+    loadSharedTopicGraph(
+      [...selected.interests, ...signals.flatMap((signal) => signal.tags)],
+      options.graphNamespace
+    ).catch(() => null),
+    topicOrders(selected.interests, options.graphNamespace).catch(
+      () => new Map<string, string[]>()
+    ),
+  ]);
   let profile = buildUserProfile([...seeds, ...signals], {
     knowledgeGraph: graph ?? undefined,
     now,
@@ -770,6 +783,7 @@ async function buildNetworkPersona(
     ),
   };
   return {
+    directNeighbors: directTopicNeighbors(graph, selected.interests, orders),
     persona: {
       avoidedTopics,
       learnedInterests,

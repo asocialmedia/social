@@ -17,6 +17,8 @@ import {
   prisma,
   cacheRedis,
   registerFeedActivity,
+  cleanTopics,
+  prepareTopicOrder,
   preparationKey,
   redis,
   prepareCandidate,
@@ -52,6 +54,7 @@ import {
   uniqueFeedContent,
   spaceRepeatedPrompts,
 } from "@/lib/posts/unique-feed-content";
+import { viewerDiscoveryTopics } from "@/lib/protocols/recommendations";
 
 import { exploreTopics } from "./explore-topics";
 import { admitFeedRead } from "./feed-admission";
@@ -238,6 +241,11 @@ export async function prepareNetworkHead(options: RefreshOptions) {
     feedTiming(request),
     { key, owner }
   );
+  const roots = cleanTopics(context.selected.interests);
+  if (roots.length) {
+    const index = Math.floor(Date.now() / 60_000) % roots.length;
+    await prepareTopicOrder(roots[index]).catch(() => false);
+  }
   return response.status === 204;
 }
 
@@ -315,7 +323,7 @@ async function readNetworkNativeFeed(
         ? redis.get(`rec:suggestions:version:${userId}`).catch(() => null)
         : "guest",
     ]);
-    const key = `rec:native-head:v11:{${createHash("sha256")
+    const key = `rec:native-head:v12:{${createHash("sha256")
       .update(
         JSON.stringify([
           userId,
@@ -449,6 +457,15 @@ async function buildNetworkNativeFeed(
     context.topicScope
   );
   const focused = mode !== "latest" && query.get("source") !== "asm";
+  const relatedSeeds = focused
+    ? viewerDiscoveryTopics(
+        context.selected.interests,
+        context.topicScope,
+        context.profile,
+        context.preferences.avoidedTopics,
+        "directNeighbors" in context ? context.directNeighbors : []
+      )
+    : [];
   const focusedSeeds = context.selected.interests.length
     ? networkInterestTerms(context.selected.interests, context.topicScope)
     : [
@@ -464,7 +481,7 @@ async function buildNetworkNativeFeed(
     context.selected.interests.length,
     initialSeeds.length
   );
-  const scope = `v14:${focused ? "focused" : "native"}:${exploring ? "explore" : "home"}:${userId || "guest"}:${context.selected.id}:${context.revision}:${context.topicScope?.version ?? "exact"}:${mode}:${contentKind}`;
+  const scope = `v15:${focused ? "focused" : "native"}:${exploring ? "explore" : "home"}:${userId || "guest"}:${context.selected.id}:${context.revision}:${context.topicScope?.version ?? "exact"}:${mode}:${contentKind}`;
   const coldStart = isDiscoveryColdStart(
     context.selected.interests,
     context.profile,
@@ -579,37 +596,34 @@ async function buildNetworkNativeFeed(
       seeds = [];
     }
     if (level === 1) {
-      seeds = [
-        ...new Set(
-          context.selected.interests.flatMap(
-            (interest) => context.topicScope?.related?.[interest] ?? []
-          )
-        ),
-      ].slice(0, 80);
+      seeds = relatedSeeds;
     } else if (level === 2) {
       seeds = [];
     }
     const { rawQuery } = await import("@asm/db");
+    const retrieve = (terms: string[]) =>
+      nativeCandidateIds({
+        preparationScope: preparation?.key,
+        anchor: candidateAnchor,
+        continuation:
+          query.get("refresh") === "1" ||
+          Boolean(cursor) ||
+          candidateOffset > 0 ||
+          level > 0 ||
+          terms !== seeds,
+        explicit: context.preferences.showExplicitContent,
+        gust: contentKind === "gust",
+        mode,
+        notBefore: candidateNotBefore,
+        offset: candidateOffset,
+        seeds: terms,
+        served,
+        signal: request.signal,
+      });
     const [relevant, exploration, guestCurated] = await Promise.all([
       level === 1 && seeds.length === 0
         ? Promise.resolve({ rows: [] as { id: string }[] })
-        : nativeCandidateIds({
-            preparationScope: preparation?.key,
-            anchor: candidateAnchor,
-            continuation:
-              query.get("refresh") === "1" ||
-              Boolean(cursor) ||
-              candidateOffset > 0 ||
-              level > 0,
-            explicit: context.preferences.showExplicitContent,
-            gust: contentKind === "gust",
-            mode,
-            notBefore: candidateNotBefore,
-            offset: candidateOffset,
-            seeds,
-            served,
-            signal: request.signal,
-          }),
+        : retrieve(seeds),
       !seeds.length ||
       (!exploring && context.selected.interests.length) ||
       !focused ||
@@ -648,14 +662,39 @@ async function buildNetworkNativeFeed(
     ]);
     moreCandidates =
       relevant.rows.length === 180 || exploration.rows.length === 180;
+    const includeSocial = level === 0 && candidateOffset === 0;
+    // Once the exact window is exhausted, fill a sparse head before publishing it.
+    // Advancing the snapshot here keeps the next offset in the related pool.
+    if (
+      level === 0 &&
+      maximumLevel === 1 &&
+      !moreCandidates &&
+      !candidateOffset &&
+      relevant.rows.length < pageSize &&
+      relatedSeeds.length
+    ) {
+      const extra = await retrieve(relatedSeeds).catch((error: unknown) => {
+        request.signal.throwIfAborted();
+        if (!relevant.rows.length) {
+          throw error;
+        }
+        return null;
+      });
+      if (extra) {
+        level = 1;
+        moreCandidates = extra.rows.length === 180;
+        relevant.rows = [...relevant.rows, ...extra.rows];
+      }
+    }
+    if (maximumLevel === 1 && !relatedSeeds.length) {
+      maximumLevel = 0;
+    }
     ids = [
       ...new Set([
         ...guestCurated.rows.map((row) => row.id),
         ...relevant.rows.map((row) => row.id),
         ...exploration.rows.slice(0, 60).map((row) => row.id),
-        ...(level === 0 && candidateOffset === 0
-          ? social.native.map((entry) => entry.id)
-          : []),
+        ...(includeSocial ? social.native.map((entry) => entry.id) : []),
       ]),
     ].filter((id) => !seen.includes(id));
   }
@@ -725,6 +764,29 @@ async function buildNetworkNativeFeed(
   const stopFiltering = timing.start("filtering");
   const mapped = rows.map(mapPostData);
   const policy = await promotionPolicy(mapped, userId);
+  const relatedIds = new Set<string>();
+  function matchesInterests(post: PostData) {
+    if (
+      !focused ||
+      !context.selected.interests.length ||
+      postNetworkInterestScore(
+        post,
+        context.selected.interests,
+        context.topicScope
+      ) > 0
+    ) {
+      return true;
+    }
+    if (
+      level !== 1 ||
+      !relatedSeeds.length ||
+      postNetworkInterestScore(post, relatedSeeds) <= 0
+    ) {
+      return false;
+    }
+    relatedIds.add(post.id);
+    return true;
+  }
   let posts = mapped
     .filter((post) =>
       mode === "trending"
@@ -746,17 +808,7 @@ async function buildNetworkNativeFeed(
           context.preferences.contentLanguages ?? [context.preferences.language]
         ) &&
         networkPostAllowed(post, context.preferences, context.topicScope) &&
-        // Chosen interests stay an eligibility gate on Explore too: a broadened
-        // seed set decides what to retrieve, never whether a post the reader
-        // explicitly excluded may appear. Explore differs from Home through its
-        // surface-scoped served history, not by dropping this gate.
-        (!focused ||
-          !context.selected.interests.length ||
-          postNetworkInterestScore(
-            post,
-            context.selected.interests,
-            context.topicScope
-          ) > 0)
+        matchesInterests(post)
     );
   stopFiltering();
   if (buildBatch) {
@@ -778,7 +830,9 @@ async function buildNetworkNativeFeed(
     const enriched = posts.map((post) => {
       const topics = inferredTopics.get(post.id) ?? [];
       let fit: number;
-      if (exploring) {
+      if (relatedIds.has(post.id)) {
+        fit = postNetworkInterestScore(post, relatedSeeds);
+      } else if (exploring) {
         fit = postNetworkInterestScore(post, neighboringTopics);
       } else if (context.selected.interests.length) {
         fit = postNetworkInterestScore(
@@ -959,6 +1013,9 @@ async function buildNetworkNativeFeed(
       );
       ids = spaceRepeatedPrompts(ids, (id) => contents.get(id) ?? "");
     }
+    if (relatedIds.size) {
+      ids.sort((a, b) => Number(relatedIds.has(a)) - Number(relatedIds.has(b)));
+    }
     stopRanking();
     canContinue = await redis
       .set(
@@ -1016,7 +1073,7 @@ async function buildNetworkNativeFeed(
   const observed = await Promise.all(
     posts.map(async (post) => ({
       ...feedPostView(post),
-      ...(level > 0
+      ...(level === 2 || relatedIds.has(post.id)
         ? { discoveryContext: { interests: context.selected.interests, level } }
         : {}),
       recommendationSources: socialById.get(post.id)?.sources,

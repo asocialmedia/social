@@ -60,10 +60,13 @@ if ARGV[1] == 'put' then
       remove(id)
       redis.call('HSET', KEYS[1], id, value)
       redis.call('ZADD', KEYS[2], started, id)
+      redis.call('ZADD', KEYS[7], started, id)
       redis.call('HSET', KEYS[3], id, bytes)
       redis.call('INCRBY', KEYS[4], bytes)
     end
   end
+  redis.call('ZREMRANGEBYRANK',KEYS[7],0,-2001)
+  redis.call('PEXPIRE',KEYS[7],${retentionMs})
   while redis.call('ZCARD', KEYS[2]) > 2000 or tonumber(redis.call('GET', KEYS[4]) or '0') > 25165824 do
     local oldest = redis.call('ZRANGE', KEYS[2], 0, 0)[1]
     if not oldest then break end
@@ -110,6 +113,7 @@ export class RedisInventoryStore implements InventoryStore {
       "bytes",
       "invalidated",
       "invalidated-time",
+      "learning",
     ].map((suffix) => `${scope}:${suffix}`);
   }
   async read(ids?: string[]) {

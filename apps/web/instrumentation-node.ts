@@ -14,8 +14,12 @@ export async function registerNodeInstrumentation() {
     process.env.ASM_SCHEDULER_URL &&
     process.env.ASM_SCHEDULER_TOKEN
   ) {
-    const { startFeedRefreshWorker, preparePersonalizedFeed } =
-      await import("@asm/db");
+    const {
+      startTopicLearning,
+      startFeedRefreshWorker,
+      preparePersonalizedFeed,
+    } = await import("@asm/db");
+    startTopicLearning();
     startFeedRefreshWorker(async (options) => {
       if (options.nativeQuery !== undefined) {
         const { prepareNetworkHead } =

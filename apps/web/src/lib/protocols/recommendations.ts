@@ -7,6 +7,7 @@ import {
 } from "@asm/protocols/contracts";
 import {
   discoveryTopicsSchema,
+  matchesAvoidedTopic,
   networkInterestTerms,
   isExternalTrendingPost,
 } from "@asm/protocols/discovery";
@@ -64,6 +65,44 @@ export function relatedDiscoveryTopics(
         first.split(" ").length - second.split(" ").length ||
         first.length - second.length
     )
+    .slice(0, 80);
+}
+
+export function viewerDiscoveryTopics(
+  interests: readonly string[],
+  scope: NetworkTopicScope | undefined,
+  profile: UserProfile,
+  avoided: readonly string[],
+  observed: readonly string[] = []
+): string[] {
+  if (!interests.length) {
+    return [];
+  }
+  const excluded = [
+    ...avoided.flatMap((root) => [root, ...(scope?.avoided[root] ?? [])]),
+    ...Object.entries(profile.negativeTagWeights ?? {})
+      .filter(([, weight]) => weight > 0)
+      .map(([topic]) => topic),
+  ];
+  const direct = new Set(
+    normalizeDiscoveryTopics(
+      interests.flatMap((root) => [root, ...(scope?.aliases?.[root] ?? [])])
+    )
+  );
+  const weights = mergeTopicWeights(
+    profile.expandedEntityWeights,
+    profile.topicAffinities,
+    profile.sessionTagWeights
+  );
+  const learned = normalizeDiscoveryTopics(observed).filter(
+    (topic) => topic.length >= 4 && isRetrievalTopic(topic)
+  );
+  return [...new Set([...learned, ...relatedDiscoveryTopics(interests, scope)])]
+    .filter(
+      (topic) =>
+        !direct.has(topic) && !matchesAvoidedTopic(topic, [topic], excluded)
+    )
+    .toSorted((a, b) => (weights[b] ?? 0) - (weights[a] ?? 0))
     .slice(0, 80);
 }
 

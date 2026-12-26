@@ -6,6 +6,7 @@ import {
   EXTERNAL_MEDIA_SAFETY_QUEUE,
   externalMediaSafetyInput,
   getQueue,
+  recordSharedTopicRelations,
   readNetworkPreferences,
   redis,
   releaseExternalMediaSafetyClaim,
@@ -649,4 +650,47 @@ test("a personalized head rotates recently served posts without dropping the fal
   );
   const page: DiscoveryPage = await response.json();
   expect(page.items.map((item) => item.id)).toEqual([second.id, first.id]);
+});
+
+test("anime neighbors admit gaming but reject avoided and unrelated posts", async () => {
+  await Promise.all(
+    Array.from({ length: 6 }, (_, index) =>
+      recordSharedTopicRelations(
+        [
+          "anime",
+          "gaming",
+          "vtuber",
+          "animation",
+          "manga",
+          "fanart",
+          "streaming",
+        ],
+        `fixture-anime-${index}`
+      )
+    )
+  );
+  preferences.profiles = [
+    { id: "default", interests: ["anime"], name: "Anime" },
+  ];
+  preferences.avoidedTopics = ["cosplay"];
+  await syncPreferences();
+  const game = post("game", "Gaming highlights from the tournament");
+  upstream.items = [
+    game,
+    post("avoid", "Cosplay at the gaming convention"),
+    post("random", "Cooking recipes for dinner"),
+  ];
+  const response = await GET(
+    new Request(
+      `http://localhost/api/protocols/bluesky/discover?mode=personalized&level=1&cursor=${crypto.randomUUID()}`
+    )
+  );
+  expect(response.status).toBe(200);
+  const page: DiscoveryPage = await response.json();
+  expect(page.items.map((item) => item.id)).toEqual([game.id]);
+  expect(page.items[0]?.discoveryContext).toEqual({
+    level: 1,
+    interests: ["anime"],
+  });
+  expect(page.moreRelatedTopics).toBe(true);
 });

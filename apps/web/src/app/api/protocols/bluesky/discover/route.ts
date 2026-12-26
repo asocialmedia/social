@@ -54,10 +54,11 @@ import {
 } from "@/lib/protocols/gateway";
 import {
   discoveryTopics,
-  relatedDiscoveryTopics,
+  viewerDiscoveryTopics,
   rankExternalForViewer,
 } from "@/lib/protocols/recommendations";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
+import { discoveryMetadata } from "@/lib/recommendations/discovery-metadata";
 import { exploreTopics } from "@/lib/recommendations/explore-topics";
 import {
   readFeedAuthority,
@@ -134,19 +135,13 @@ export function GET(request: Request) {
     ) {
       throw new ProtocolGatewayError(400, "invalid_discovery_level");
     }
-    const neighbors = relatedDiscoveryTopics(
+    const neighbors = viewerDiscoveryTopics(
       network.selected.interests,
-      network.topicScope
+      network.topicScope,
+      profile,
+      network.preferences.avoidedTopics,
+      "directNeighbors" in network ? network.directNeighbors : []
     );
-    if (level.data === 1 && neighbors.length === 0) {
-      return Response.json({
-        cursor: null,
-        discoveryLevel: 1,
-        items: [],
-        moreRelatedTopics: false,
-        partial: false,
-      });
-    }
     if (level.data === 2 && network.selected.interests.length) {
       throw new ProtocolGatewayError(400, "invalid_discovery_level");
     }
@@ -164,16 +159,16 @@ export function GET(request: Request) {
     // Retrieve inside the same eligibility gate; unrelated sibling pools were discarded after expensive reads.
     let topics = focusedTopics;
     if (level.data === 1) {
-      topics = neighbors
-        .slice(topicPage.data * 5, topicPage.data * 5 + 5)
-        .filter(
-          (topic) =>
-            !matchesAvoidedTopic(
-              topic,
-              [topic],
-              network.preferences.avoidedTopics
-            )
-        );
+      topics = neighbors.slice(topicPage.data * 5, topicPage.data * 5 + 5);
+      if (!topics.length) {
+        return Response.json({
+          cursor: null,
+          discoveryLevel: 1,
+          items: [],
+          moreRelatedTopics: false,
+          partial: false,
+        });
+      }
     } else if (level.data === 2) {
       topics = [];
     }
@@ -196,7 +191,7 @@ export function GET(request: Request) {
         .publish(
           DISCOVERY_WATCH_CHANNEL,
           JSON.stringify({
-            content: "video",
+            content: content.data,
             explicit: includeExplicit,
             locale: locale.data,
             mode: mode.data,
@@ -204,7 +199,7 @@ export function GET(request: Request) {
           })
         )
         .catch(() => {
-          // Replenish related reels before the reader reaches a sparse continuation.
+          // Replenish related inventory before the reader reaches a sparse continuation.
         });
     }
     const cacheKey = discoveryCacheKey(
@@ -331,7 +326,11 @@ export function GET(request: Request) {
       }
     };
     const includeSocialCandidates =
-      mode.data === "personalized" && !cursor && !exploring && !sourceStatus;
+      mode.data === "personalized" &&
+      level.data === 0 &&
+      !cursor &&
+      !exploring &&
+      !sourceStatus;
     const graphSignal = AbortSignal.any([
       request.signal,
       AbortSignal.timeout(1100),
@@ -449,6 +448,9 @@ export function GET(request: Request) {
     );
     const policy = await promotionPolicy(filtered, session?.user.id);
     const stopRanking = timing.start("ranking");
+    const primaryInterests = exploring
+      ? exploreSeeds
+      : network.selected.interests;
     let items =
       mode.data === "latest"
         ? filtered.toSorted(
@@ -457,7 +459,7 @@ export function GET(request: Request) {
         : rankExternalForViewer(filtered, profile, {
             allowExploration: exploring || level.data > 0,
             followedAuthors: followed?.followed,
-            interests: exploring ? exploreSeeds : network.selected.interests,
+            interests: level.data === 1 ? topics : primaryInterests,
             locale: networkRegionalLocale(network, locale.data),
             mode: mode.data,
             recentlyServed: new Set(history),
@@ -494,6 +496,77 @@ export function GET(request: Request) {
     } else if (!reason && !items.length) {
       reason = "no_eligible_matches";
     }
+    after(async () => {
+      await Promise.all(
+        items
+          .filter((post) => !blueskyMediaIsExplicit(post))
+          .map((post) =>
+            recordSharedTopicRelations(
+              externalPostTopics(post),
+              `${post.source}:${post.id}`
+            ).catch(() => {
+              // Shared topic learning is best effort.
+            })
+          )
+      );
+    });
+    const states = await timing.measure("hydration", () =>
+      discoveryMetadata("bluesky-engagements", request.signal, () =>
+        externalPostStates(
+          items.map((post) => post.id),
+          session?.user.id
+        )
+      )
+    );
+    const stopSerialization = timing.start("serialization");
+    const response = Response.json({
+      ...page,
+      discoveryLevel: level.data,
+      items: await Promise.all(
+        items.map(async (post) => ({
+          ...(social ? social.annotate(post) : post),
+          ...(level.data > 0
+            ? {
+                discoveryContext: {
+                  interests: network.selected.interests,
+                  level: level.data,
+                },
+              }
+            : {}),
+          asm: states?.get(post.id),
+          ...(viewer
+            ? {
+                networkRecommendationToken: await discoveryMetadata(
+                  "bluesky-receipts",
+                  request.signal,
+                  () =>
+                    signNetworkObservation(viewer, {
+                      authorId: post.author.id,
+                      historySurface,
+                      hasImage: post.media.some(
+                        (media) => media.type === "image"
+                      ),
+                      hasVideo: post.media.some(
+                        (media) => media.type === "video"
+                      ),
+                      postId: post.id,
+                      profileId: network.selected.id,
+                      publicContent: !blueskyMediaIsExplicit(post),
+                      revision: network.revision,
+                      source: post.source,
+                      topics: metadata.get(post.id) ?? [],
+                    })
+                ),
+              }
+            : {}),
+        }))
+      ),
+      moreRelatedTopics:
+        level.data === 1 && neighbors.length > (topicPage.data + 1) * 5,
+      partial:
+        page.partial || Boolean(social?.partial) || Boolean(followed?.partial),
+    });
+    stopSerialization();
     reportFeedServing({
       eligible: eligibleCandidates.length,
       items: items.length,
@@ -516,73 +589,6 @@ export function GET(request: Request) {
       source: "bluesky",
       withheld: eligibleCandidates.length - filtered.length,
     });
-    after(async () => {
-      await Promise.all(
-        items
-          .filter((post) => !blueskyMediaIsExplicit(post))
-          .map((post) =>
-            recordSharedTopicRelations(
-              externalPostTopics(post),
-              `${post.source}:${post.id}`
-            ).catch(() => {
-              // Shared topic learning is best effort.
-            })
-          )
-      );
-    });
-    const states = await timing.measure("hydration", () =>
-      externalPostStates(
-        items.map((post) => post.id),
-        session?.user.id
-      )
-    );
-    const stopSerialization = timing.start("serialization");
-    const response = Response.json({
-      ...page,
-      discoveryLevel: level.data,
-      items: await Promise.all(
-        items.map(async (post) => ({
-          ...(social ? social.annotate(post) : post),
-          ...(level.data > 0
-            ? {
-                discoveryContext: {
-                  interests: network.selected.interests,
-                  level: level.data,
-                },
-              }
-            : {}),
-          asm: states.get(post.id),
-          ...(session?.user.id
-            ? {
-                networkRecommendationToken: await signNetworkObservation(
-                  session.user.id,
-                  {
-                    authorId: post.author.id,
-                    historySurface,
-                    hasImage: post.media.some(
-                      (media) => media.type === "image"
-                    ),
-                    hasVideo: post.media.some(
-                      (media) => media.type === "video"
-                    ),
-                    postId: post.id,
-                    profileId: network.selected.id,
-                    publicContent: !blueskyMediaIsExplicit(post),
-                    revision: network.revision,
-                    source: post.source,
-                    topics: metadata.get(post.id) ?? [],
-                  }
-                ),
-              }
-            : {}),
-        }))
-      ),
-      moreRelatedTopics:
-        level.data === 1 && neighbors.length > (topicPage.data + 1) * 5,
-      partial:
-        page.partial || Boolean(social?.partial) || Boolean(followed?.partial),
-    });
-    stopSerialization();
     // Badge probes can fetch posts that the viewer never opens.
     if (personalized && !refresh && !sourceStatus) {
       after(() =>
