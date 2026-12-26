@@ -5,12 +5,20 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright-core";
 
+import { startRelay } from "./relay-fixture.mjs";
+
 const engine = new URL(".", import.meta.resolve("@wireapp/core-crypto"));
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? undefined,
 });
+let relay;
 try {
   const page = await browser.newPage();
+  if (process.env.ASM_RELAY_BINARY) {
+    relay = await startRelay(process.env.ASM_RELAY_BINARY);
+    await page.exposeFunction("relayPrekey", relay.prekey);
+    await page.exposeFunction("deliver", relay.deliver);
+  }
   const files = new Map();
   await Promise.all(
     ["corecrypto.js", "worker.js", "core_crypto_ffi.wasm"].map(async (name) => {
@@ -181,7 +189,17 @@ try {
       const issued = await issuePrekey(device);
       return issued.pkb;
     };
-    const first = await outbound.send(Uint8Array.of(1), await prekey(b));
+    const key = await prekey(b);
+    const sealed = await outbound.send(
+      Uint8Array.of(1),
+      window.relayPrekey
+        ? Uint8Array.from(await window.relayPrekey([...key]))
+        : key
+    );
+    const [delivered] = window.deliver
+      ? await window.deliver("room", 0, "alice", ["bob"], [...sealed])
+      : [sealed];
+    const first = Uint8Array.from(delivered);
     const opened = await inbound.receive(first);
     const later = await outbound.send(Uint8Array.of(4));
     const latest = await outbound.send(Uint8Array.of(5));
@@ -289,11 +307,17 @@ try {
     await member.join(invitation.welcome, pin);
     await guest.join(invitation.welcome, pin);
     const first = await owner.send(Uint8Array.of(7));
-    const opened = await member.receive(first);
-    const earlier = await guest.receive(first);
+    const [toMember, toGuest] = window.deliver
+      ? await window.deliver("den", 0, "owner", ["member", "guest"], [...first])
+      : [first, first];
+    const opened = await member.receive(Uint8Array.from(toMember));
+    const earlier = await guest.receive(Uint8Array.from(toGuest));
     await owner.remove([c.clientId]);
     const removal = commits.shift();
-    await member.receive(removal.commit);
+    const [commit] = window.deliver
+      ? await window.deliver("den", 1, "owner", ["member"], [...removal.commit])
+      : [removal.commit];
+    await member.receive(Uint8Array.from(commit));
     const next = await member.send(Uint8Array.of(8));
     const approved = await owner.receive(next);
     const removed = await guest
@@ -329,4 +353,5 @@ try {
   console.log("MLS welcome, removal, epoch change and replay checks passed");
 } finally {
   await browser.close();
+  await relay?.close();
 }
