@@ -118,11 +118,15 @@ async function verifyRestrictedWrites(
       reason: "Temporary restriction",
     });
     expect(await request(batch)).toHaveProperty("status", 403);
-    expect(await request({
-      op: "upload",
-      chunk: { id: "blocked", index: 0, part: "file", data: "AQID" },
-    })).toHaveProperty("status", 403);
-    expect(await request({op: "read", after: 0, device: "phone"})).toHaveProperty("status", 200);
+    expect(
+      await request({
+        op: "upload",
+        chunk: { id: "blocked", index: 0, part: "file", data: "AQID" },
+      })
+    ).toHaveProperty("status", 403);
+    expect(
+      await request({ op: "read", after: 0, device: "phone" })
+    ).toHaveProperty("status", 200);
   } finally {
     await tables.SafetyCases.where({ id: restriction.id }).deleteAndCount();
   }

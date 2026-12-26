@@ -39,6 +39,18 @@ async function record(userId: string, create?: Enrollment) {
   });
 }
 
+// Reading saved text must not create an identity, enroll, or open a protocol session.
+export async function existingBrowserHistory(userId: string) {
+  const saved = await record(userId);
+  if (!saved) {
+    return null;
+  }
+  return {
+    id: saved.id,
+    history: await localHistory(userId, saved.id, saved.seed),
+  };
+}
+
 async function unlock(
   userId: string,
   entry: Pick<Enrollment, "id" | "seed">,

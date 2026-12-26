@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { saveEncryptedStream } from "@/lib/messages/save-encrypted-stream";
 import type { LocalLine } from "@/lib/messages/secure/history";
+import { displayPreview } from "@/lib/messages/secure/preview";
 import type { privateThread } from "@/lib/messages/secure/private-thread";
 import type { HistoryPage } from "@/lib/messages/secure/search";
 
@@ -569,21 +570,6 @@ function LocalTranscript({
   );
 }
 
-async function displayPreview(data: Blob, target: HTMLCanvasElement | null) {
-  const image = await createImageBitmap(
-    new Blob([data], { type: "image/jpeg" })
-  );
-
-  const context = target?.getContext("bitmaprenderer");
-  if (!target || !context || image.width > 256 || image.height > 256) {
-    image.close();
-    throw new Error("Invalid thumbnail");
-  }
-  target.width = image.width;
-  target.height = image.height;
-  context.transferFromImageBitmap(image);
-}
-
 function PrivateFile({ thread, line }: { thread: Thread; line: LocalLine }) {
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -652,12 +638,15 @@ function PrivateFile({ thread, line }: { thread: Thread; line: LocalLine }) {
   );
 }
 
-function PreviousHistory({
+export function PreviousHistory({
   thread,
   community,
 }: {
   community: boolean;
-  thread: Extract<Thread, { previousVersions: string[] }>;
+  thread: Pick<
+    Extract<Thread, { previousVersions: string[] }>,
+    "previousVersions" | "previous"
+  >;
 }) {
   const [page, setPage] = useState<
     { version: string } & Awaited<ReturnType<typeof thread.previous>>

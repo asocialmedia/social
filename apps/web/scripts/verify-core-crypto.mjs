@@ -53,6 +53,7 @@ try {
     "direct",
     "group",
     "attachment",
+    "preview",
     "enrollment",
     "session-storage",
     "legacy-fixture",
@@ -867,6 +868,33 @@ try {
     console.log(
       "New Den membership required fresh verification while prior text remained readable"
     );
+    const beforeDeparture = relayRequests;
+    await one.goto("https://fixture.invalid/?departed#test-one");
+    await one.evaluate(() => import("/device-dialog-fixture.js"));
+    await one.getByRole("button", { name: "Read saved Den history" }).click();
+    await one.getByText("Read saved text", { exact: true }).click();
+    await one.getByText("Earlier Den history on this browser").click();
+    await one
+      .getByRole("button", { name: "Membership 1", exact: true })
+      .click();
+    const departed = one.getByLabel("Earlier Den messages");
+    await departed.getByText("replacement Den", { exact: true }).waitFor();
+    assert.equal(await one.getByText("Send privately").count(), 0);
+    assert.equal(await one.getByText("Set up or open this browser").count(), 0);
+    await captureExport(one);
+    await departed.getByText("Export my local history").click();
+    await departed.getByLabel("Age public recipient").fill(destination);
+    await departed.getByText("Save encrypted history").click();
+    const departedExport = await one.evaluate(() => window.exported);
+    const departedText = new TextDecoder().decode(
+      await groupReader.decrypt(Uint8Array.from(departedExport))
+    );
+    assert.match(departedText, /replacement Den/u);
+    assert.doesNotMatch(departedText, /Den reply/u);
+    assert.equal(relayRequests, beforeDeparture);
+    console.log(
+      "Former Den member read and exported saved text with no relay requests"
+    );
     const openThread = async (tab, actor) => {
       signedIn = actor;
       await tab.goto(`https://fixture.invalid/?thread#${actor}`);
@@ -1282,7 +1310,10 @@ try {
   console.log(
     "Device enrollment, reload, account isolation and stale device rejection passed"
   );
-  const result = await page.evaluate(async () => {
+  const androidPreview = await readFile(
+    new URL("android-preview.jpg", import.meta.url)
+  );
+  const result = await page.evaluate(async (jpeg) => {
     const { openDevice } = await import("/device.js");
     const { issuePrekey, directSession } = await import("/direct.js");
     const make = (name) =>
@@ -1365,7 +1396,7 @@ try {
     const { sealAttachment, openAttachment } = await import("/attachment.js");
     const encrypted = await sealAttachment(
       new Blob(["dm upload"]),
-      new Blob(["private preview"]),
+      new Blob([jpeg], { type: "image/jpeg" }),
       outbound.send
     );
     const descriptor = await inbound.receive(encrypted.message);
@@ -1374,6 +1405,21 @@ try {
       "thumbnail",
       encrypted.thumbnail
     );
+    const { displayPreview } = await import("/preview.js");
+    const canvas = document.createElement("canvas");
+    await displayPreview(thumbnail, canvas);
+    const largeCanvas = new OffscreenCanvas(513, 1);
+    largeCanvas.getContext("2d");
+    const oversized = await largeCanvas.convertToBlob({
+      type: "image/jpeg",
+    });
+    if (
+      !(await rejected(
+        displayPreview(oversized, document.createElement("canvas"))
+      ))
+    ) {
+      throw new Error("Oversized thumbnail accepted");
+    }
     const left = directSession(a, "concurrent", b.fingerprint);
     const right = directSession(b, "concurrent", a.fingerprint);
     const [leftKey, rightKey] = await Promise.all([prekey(a), prekey(b)]);
@@ -1402,7 +1448,7 @@ try {
       throw new Error("Simultaneous direct session mismatch");
     }
     return [
-      await thumbnail.text(),
+      [canvas.width, canvas.height],
       opened[0],
       reply[0],
       replay,
@@ -1411,8 +1457,8 @@ try {
       five[0],
       crossed,
     ];
-  });
-  assert.deepEqual(result, ["private preview", 1, 2, true, true, 4, 5, true]);
+  }, new Uint8Array(androidPreview));
+  assert.deepEqual(result, [[512, 512], 1, 2, true, true, 4, 5, true]);
   console.log(
     "Proteus simultaneous initiation, round trip, replay rejection and identity mismatch passed"
   );

@@ -16,7 +16,7 @@ import { useState } from "react";
 
 import type { deliveryClient } from "@/lib/messages/secure/delivery";
 
-import { PrivateDirect } from "./private-direct";
+import { PreviousHistory, PrivateDirect } from "./private-direct";
 
 type Client = ReturnType<ReturnType<typeof deliveryClient>>;
 type Directory = Awaited<ReturnType<Client["devices"]>>["devices"];
@@ -26,15 +26,74 @@ async function openBrowser(actor: string) {
   return currentBrowser(actor);
 }
 
+async function openSavedDen(actor: string, room: string) {
+  const { departedDenHistory } =
+    await import("@/lib/messages/secure/den-thread");
+  return departedDenHistory(actor, room);
+}
+
+function SavedDenHistory({ actor, room }: { actor: string; room: string }) {
+  const [history, setHistory] =
+    useState<Awaited<ReturnType<typeof openSavedDen>>>();
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      setHistory(await openSavedDen(actor, room));
+    } catch {
+      setFailed(true);
+    }
+    setBusy(false);
+  }
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <button
+          className="icon-btn-3d flex size-8 shrink-0 items-center justify-center rounded-full"
+          type="button"
+          aria-label="Read saved Den history"
+        >
+          <MonitorSmartphone className="size-4" />
+        </button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Saved Den history</DialogTitle>
+          <DialogDescription>
+            You're no longer a member. Only text saved on this browser is
+            available to read or export.
+          </DialogDescription>
+        </DialogHeader>
+        {history === undefined ? (
+          <Button disabled={busy} onClick={load}>
+            Read saved text
+          </Button>
+        ) : null}
+        {history?.previousVersions.length ? (
+          <PreviousHistory thread={history} community={false} />
+        ) : null}
+        {history !== undefined && !history?.previousVersions.length ? (
+          <p>No saved memberships on this browser.</p>
+        ) : null}
+        {failed ? <p role="alert">Couldn’t open saved Den history.</p> : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function SecureDevices({
   actor,
   peer,
   den,
   room,
   membershipSeq = 0,
+  departed = false,
   onActivated,
 }: {
   membershipSeq?: number;
+  departed?: boolean;
   onActivated?: () => void;
   actor: string;
   peer?: string;
@@ -106,6 +165,18 @@ export default function SecureDevices({
         "Couldn’t verify this browser against the device list. Check your connection and verify your devices before trying again."
       );
     }
+  }
+  if (
+    departed ||
+    (den && !den.members.includes(actor) && !room.startsWith("thread_"))
+  ) {
+    return (
+      <SavedDenHistory
+        key={JSON.stringify([actor, room])}
+        actor={actor}
+        room={room}
+      />
+    );
   }
   const label = active ? "Refresh devices" : "Set up or open this browser";
   return (

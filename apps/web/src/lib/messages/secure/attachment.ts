@@ -5,6 +5,8 @@ import {
   identityToRecipient,
 } from "age-encryption";
 
+import { previewEdge } from "./preview";
+
 const format = "asm-attachment-age-v1";
 const maxBytes = 32 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -72,7 +74,10 @@ async function imagePreview(file: File) {
   }
   const image = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, 256 / Math.max(image.width, image.height));
+    const scale = Math.min(
+      1,
+      previewEdge / Math.max(image.width, image.height)
+    );
     const canvas = new OffscreenCanvas(
       Math.max(1, Math.round(image.width * scale)),
       Math.max(1, Math.round(image.height * scale))

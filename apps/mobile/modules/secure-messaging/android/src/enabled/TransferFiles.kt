@@ -19,11 +19,12 @@ class TransferFiles(context: Context) {
         if (options.outWidth !in 1..16384 || options.outHeight !in 1..16384) return null
         options.inJustDecodeBounds = false
         options.inSampleSize = 1
-        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 512) {
+        while (maxOf(options.outWidth, options.outHeight) > 512 * options.inSampleSize) {
             options.inSampleSize *= 2
         }
         val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         try {
+            if (maxOf(image.width, image.height) > 512) return null
             val out = ByteArrayOutputStream()
             if (!image.compress(Bitmap.CompressFormat.JPEG, 82, out)) return null
             return out.toByteArray().takeIf { it.size in 1..1024 * 1024 }

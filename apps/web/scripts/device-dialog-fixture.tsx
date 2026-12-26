@@ -19,6 +19,7 @@ if (actor === "transfer") {
     members.includes(actor) ? (
       <SecureDevices
         actor={actor}
+        departed={location.search === "?departed"}
         room={thread ? `thread_${"a".repeat(48)}` : "dialog-den"}
         den={{
           members,

@@ -6289,6 +6289,12 @@ function ThreadHeader({
           myUserId: user?.id ?? "",
         }
       : null;
+  const departedDen = Boolean(
+    denIdentity &&
+    hasDeparted(
+      ownMembership(conversation.conversation.members, user?.id ?? "")
+    )
+  );
   const headerName = conversationDisplayName(
     {
       members: conversation.conversation.members.map((member) => ({
@@ -6406,9 +6412,11 @@ function ThreadHeader({
       {SecureDevices &&
       user &&
       !incognitoActive &&
-      (process.env.NODE_ENV !== "production" ||
+      (departedDen ||
+        process.env.NODE_ENV !== "production" ||
         lifecycle?.privateDeliveryPilot) ? (
         <SecureDevices
+          departed={departedDen}
           membershipSeq={conversation.conversation.membershipSeq ?? 0}
           onActivated={refreshLifecycle}
           key={JSON.stringify([

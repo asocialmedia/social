@@ -3,9 +3,10 @@ import { z } from "zod";
 
 import { recoverDirect, stage } from "./checkpoint";
 import type { Device } from "./device";
-import { currentBrowser } from "./enrollment";
+import { currentBrowser, existingBrowserHistory } from "./enrollment";
 import { attachmentInfo } from "./file-transfer";
 import { browserClient, groupDevice } from "./group";
+import type { LocalHistory } from "./history";
 import { decode, threadActions } from "./private-thread";
 import { groupRoom, matchesRoster, roster } from "./roster";
 import type { DenMembership, Roster } from "./roster";
@@ -69,21 +70,14 @@ async function initialize(device: Device, id: string) {
 }
 const initialized = new WeakMap<Device, ReturnType<typeof initialize>>();
 
-export async function denThread(
+async function savedMemberships(
+  history: LocalHistory,
   actor: string,
+  id: string,
   room: string,
-  den: DenMembership,
-  replace = false
+  currentVersion?: number
 ) {
-  const { device, id, delivery, history } = await currentBrowser(actor);
-  if (!delivery || !den.members.includes(actor)) {
-    throw new Error("Unavailable");
-  }
-  const pending = initialized.get(device) ?? initialize(device, id);
-  initialized.set(device, pending);
-  const { manager, add } = await pending;
   const scope = ["asm-den-v1", actor, id, room];
-  const storage = JSON.stringify([...scope, den.version]);
   const prefix = `${JSON.stringify(scope).slice(0, -1)},`;
   const archives = new Map<
     string,
@@ -106,14 +100,90 @@ export async function denThread(
     const version = Number(match.groups.version);
     if (
       Number.isSafeInteger(version) &&
-      ((room.startsWith("thread_")
-        ? version !== den.version
-        : version < den.version) ||
-        (version === den.version && match.groups.groupId))
+      (currentVersion === undefined ||
+        (room.startsWith("thread_")
+          ? version !== currentVersion
+          : version < currentVersion) ||
+        (version === currentVersion && match.groups.groupId))
     ) {
       remember(storageKey, version, match.groups.groupId);
     }
   }
+  const earlier = {
+    get previousVersions() {
+      return [...archives.keys()].toSorted((a, b) =>
+        b.localeCompare(a, undefined, { numeric: true })
+      );
+    },
+    async previous(label: string, before?: number) {
+      const archived = archives.get(label);
+      if (!archived) {
+        throw new Error("Unknown membership");
+      }
+      const value = await history.readBinding(archived.storageKey);
+      if (!value) {
+        throw new Error("Missing local membership");
+      }
+      const old = invitation.parse(JSON.parse(value));
+      if (
+        old.room !== room ||
+        old.group.version !== archived.version ||
+        (archived.groupId && old.group.id !== archived.groupId) ||
+        !old.group.members.some((m) => m.user === actor && m.device === id)
+      ) {
+        throw new Error("Unrelated history");
+      }
+      const previousRoom = await groupRoom(room, old.group);
+      return {
+        lines: await history.latest(previousRoom, before),
+        async archive(recipient: string) {
+          const { encryptedHistory } = await import("./archive");
+          return encryptedHistory(history, previousRoom, recipient);
+        },
+      };
+    },
+  };
+  return { earlier, remember };
+}
+
+export async function departedDenHistory(actor: string, room: string) {
+  if (room.startsWith("thread_")) {
+    throw new Error("Expected a Den");
+  }
+  const saved = await existingBrowserHistory(actor);
+  if (!saved) {
+    return null;
+  }
+  const { earlier } = await savedMemberships(
+    saved.history,
+    actor,
+    saved.id,
+    room
+  );
+  return earlier;
+}
+
+export async function denThread(
+  actor: string,
+  room: string,
+  den: DenMembership,
+  replace = false
+) {
+  const { device, id, delivery, history } = await currentBrowser(actor);
+  if (!delivery || !den.members.includes(actor)) {
+    throw new Error("Unavailable");
+  }
+  const pending = initialized.get(device) ?? initialize(device, id);
+  initialized.set(device, pending);
+  const { manager, add } = await pending;
+  const storage = JSON.stringify(["asm-den-v1", actor, id, room, den.version]);
+  const { earlier, remember } = await savedMemberships(
+    history,
+    actor,
+    id,
+    room,
+    den.version
+  );
   const owner = actor === den.owner;
   const initial = await history.readBinding(storage);
   let saved = replace ? null : initial;
@@ -296,37 +366,9 @@ export async function denThread(
     code,
     pinned: () => !!active,
     get previousVersions() {
-      return [...archives.keys()].toSorted((a, b) =>
-        b.localeCompare(a, undefined, { numeric: true })
-      );
+      return earlier.previousVersions;
     },
-    async previous(label: string, before?: number) {
-      const archived = archives.get(label);
-      if (!archived) {
-        throw new Error("Unknown membership");
-      }
-      const value = await history.readBinding(archived.storageKey);
-      if (!value) {
-        throw new Error("Missing local membership");
-      }
-      const old = invitation.parse(JSON.parse(value));
-      if (
-        old.room !== room ||
-        old.group.version !== archived.version ||
-        (archived.groupId && old.group.id !== archived.groupId) ||
-        !old.group.members.some((m) => m.user === actor && m.device === id)
-      ) {
-        throw new Error("Unrelated history");
-      }
-      const previousRoom = await groupRoom(room, old.group);
-      return {
-        lines: await history.latest(previousRoom, before),
-        async archive(recipient: string) {
-          const { encryptedHistory } = await import("./archive");
-          return encryptedHistory(history, previousRoom, recipient);
-        },
-      };
-    },
+    previous: earlier.previous,
     get invitation() {
       return owner ? saved : null;
     },
