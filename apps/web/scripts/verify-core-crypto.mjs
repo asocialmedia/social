@@ -178,7 +178,12 @@ try {
   await page.goto("https://fixture.invalid/");
   page.setDefaultTimeout(15_000);
   if (process.env.ASM_NATIVE_BINARY) {
-    await verifyNative(page, process.env.ASM_NATIVE_BINARY);
+    await verifyNative(
+      page,
+      process.env.ASM_NATIVE_BINARY,
+      verifyCommand,
+      relay
+    );
   }
   if (relay) {
     signedIn = "dialog-user";

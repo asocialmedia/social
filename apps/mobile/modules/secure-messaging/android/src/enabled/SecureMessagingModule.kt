@@ -29,7 +29,20 @@ class SecureMessagingModule : Module() {
         Constant("available") { enabled }
 
         AsyncFunction("identity") Coroutine { device: String, key: ByteArray, expected: String? ->
-            access(device, key, expected) { _, fingerprint -> fingerprint }
+            access(device, key, expected) { _, fingerprint ->
+                SigningKeys.load(device, expected == null)
+                fingerprint
+            }
+        }
+
+        AsyncFunction("thumbprint") { device: String ->
+            check(enabled)
+            SigningKeys.load(device).thumbprint
+        }
+
+        AsyncFunction("sign") { actor: String, device: String, room: String, command: String ->
+            check(enabled)
+            SigningKeys.load(device).sign(actor, device, room, command)
         }
 
         AsyncFunction("prekey") Coroutine { device: String, key: ByteArray, expected: String ->

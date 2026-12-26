@@ -17,6 +17,7 @@ if (androidBindings != null) {
 }
 
 dependencies {
+    implementation("com.nimbusds:nimbus-jose-jwt:10.11.1")
     if (androidBindings == null) {
         implementation("com.wire:core-crypto-jvm:12.0.0")
     } else {

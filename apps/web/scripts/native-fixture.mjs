@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 
-export async function verifyNative(page, binary) {
+export async function verifyNative(page, binary, verifyCommand, relay) {
   const child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"] });
   const exit = once(child, "exit");
   const lines = createInterface({ input: child.stdout })[
@@ -17,6 +17,21 @@ export async function verifyNative(page, binary) {
   try {
     const fingerprint = await readLine();
     const prekey = await readLine();
+    const deviceId = await readLine();
+    const thumbprint = await readLine();
+    const token = await readLine();
+    const verified = await verifyCommand(token, "native", "interop");
+    assert.equal(verified?.proof.device, deviceId);
+    assert.equal(verified.proof.key, thumbprint);
+    assert.deepEqual(verified.command, { op: "enroll", fingerprint });
+    assert.equal(await verifyCommand(token, "other", "interop"), null);
+    assert.equal(await verifyCommand(token, "native", "other"), null);
+    if (relay) {
+      const enrolled = await relay.signed("native", "interop", verified);
+      assert.equal(enrolled.status, 200);
+      const replay = await relay.signed("native", "interop", verified);
+      assert.equal(replay.status, 409);
+    }
     const outgoing = await page.evaluate(
       async ({ peer, bundle }) => {
         const { openDevice } = await import("/device.js");

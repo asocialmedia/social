@@ -1,4 +1,8 @@
 import expo.modules.securemessaging.DeviceStore
+import expo.modules.securemessaging.DeliverySigner
+import java.security.KeyPairGenerator
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
 import expo.modules.securemessaging.DirectSession
 import java.nio.file.Files
 import java.security.SecureRandom
@@ -17,6 +21,13 @@ fun main() = runBlocking {
             println(Base64.getEncoder().encodeToString(prekey))
             identity
         }
+        val pair = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+        val signer = DeliverySigner(pair.public as ECPublicKey, pair.private)
+        println(id)
+        println(signer.thumbprint)
+        println(signer.sign("native",id,"interop","""{"op":"enroll","fingerprint":"$fingerprint"}"""))
         val peer = readln()
         val encrypted = Base64.getDecoder().decode(readln())
         val prekey = Base64.getDecoder().decode(readln())
