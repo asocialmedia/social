@@ -11,6 +11,7 @@ import {
   resolveLogStreamName,
 } from "./otel-config";
 import { createOtlpLogDestination } from "./otlp-log-destination";
+import { redactLogLine } from "./redaction";
 
 export type Logger = pino.Logger;
 
@@ -182,6 +183,7 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   return pino(
     {
       base: { service: serviceName },
+      hooks: { streamWrite: redactLogLine },
       formatters: {
         log(object) {
           return { ...object, ...bindTraceContext() };

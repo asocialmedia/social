@@ -1,5 +1,6 @@
 import { availableParallelism } from "node:os";
 
+import { storageCredentials } from "@asm/config/storage-credentials";
 import { resolveMediaLimits } from "@asm/media";
 import type { MediaLimits } from "@asm/media";
 import { createEnv } from "@t3-oss/env-core";
@@ -21,13 +22,15 @@ const numericOverride = z
   .optional()
   .transform((value) => value);
 
+const storage = storageCredentials(process.env);
+
 export const keys = createEnv({
   runtimeEnv: {
     ASMOB_BUCKET_NAME: process.env.ASMOB_BUCKET_NAME,
     ASMOB_ENDPOINT: process.env.ASMOB_ENDPOINT,
     ASMOB_REGION: process.env.ASMOB_REGION,
-    ASMOB_ROOT_PASSWORD: process.env.ASMOB_ROOT_PASSWORD,
-    ASMOB_ROOT_USER: process.env.ASMOB_ROOT_USER,
+    ASMOB_ROOT_PASSWORD: storage.secretAccessKey,
+    ASMOB_ROOT_USER: storage.accessKeyId,
     CLAMAV_HOST: process.env.CLAMAV_HOST,
     CLAMAV_PORT: process.env.CLAMAV_PORT,
     CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID,
