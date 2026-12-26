@@ -127,6 +127,7 @@ try {
       [
         "/api/messages/conversations/dialog-room/secure",
         "/api/messages/conversations/dialog-den/secure",
+        `/api/messages/conversations/thread_${"a".repeat(48)}/secure`,
         "/api/messages/conversations/continuity/secure",
         "/api/messages/conversations/den-fixture/secure",
       ].includes(url.pathname)
@@ -865,6 +866,44 @@ try {
     assert.equal(await one.getByText("Send privately").count(), 0);
     console.log(
       "New Den membership required fresh verification while prior text remained readable"
+    );
+    const openThread = async (tab, actor) => {
+      signedIn = actor;
+      await tab.goto(`https://fixture.invalid/?thread#${actor}`);
+      await tab.evaluate(() => import("/device-dialog-fixture.js"));
+      await tab
+        .getByRole("button", { name: "Manage encrypted devices" })
+        .click();
+      await tab
+        .getByRole("button", { name: "Set up or open this browser" })
+        .click();
+      await tab.getByText("Open private test").click();
+      await tab.getByLabel("My verification code").waitFor();
+    };
+    await openThread(one, "test-one");
+    const offer = await one.getByLabel("My verification code").inputValue();
+    await openThread(ownerTab, "test-owner");
+    await ownerTab.getByLabel("Thread verification").fill(offer);
+    await ownerTab.getByRole("button", { name: "Verify thread" }).click();
+    const threadInvite = await ownerTab
+      .getByLabel("Thread invitation")
+      .inputValue();
+    assert.equal(await ownerTab.getByText("Check delivery mode").count(), 0);
+    await ownerTab
+      .getByLabel("Private message", { exact: true })
+      .fill("verified thread greeting");
+    await ownerTab.getByText("Send privately").click();
+    await ownerTab
+      .getByRole("list")
+      .getByText("verified thread greeting")
+      .waitFor();
+    signedIn = "test-one";
+    await one.getByLabel("Thread verification").fill(threadInvite);
+    await one.getByRole("button", { name: "Verify thread" }).click();
+    await one.getByRole("list").getByText("verified thread greeting").waitFor();
+    assert.equal(await one.getByText("Den reply", { exact: true }).count(), 0);
+    console.log(
+      "Verified MLS delivery to an invited community browser without mixing Den history"
     );
     await Promise.all([one, two, ownerTab].map((tab) => tab.context().close()));
     console.log(

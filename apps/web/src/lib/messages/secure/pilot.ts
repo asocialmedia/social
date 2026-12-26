@@ -2,10 +2,20 @@ import { isUuid } from "@asm/messages";
 
 import { directoryKey } from "./directory";
 
+export function isCommunityThread(room: string) {
+  return /^thread_[a-f0-9]{48}$/u.test(room);
+}
+
 function includesRoom(
   room: string,
   env: Readonly<Record<string, string | undefined>>
 ) {
+  if (isCommunityThread(room)) {
+    return env.ASM_COMMUNITY_DELIVERY === "private-threads";
+  }
+  if (!isUuid(room)) {
+    return false;
+  }
   const single = env.ASM_DELIVERY_PILOT_ROOM;
   const list = env.ASM_DELIVERY_PILOT_ROOMS;
   const scope = env.ASM_DELIVERY_SCOPE;
@@ -33,7 +43,6 @@ export async function pilotOrigin(
   if (
     mode !== "pilot" ||
     !pin ||
-    !isUuid(room) ||
     !includesRoom(room, env) ||
     !env.APP_URL ||
     !env.ASM_RELAY_TOKEN_FILE ||

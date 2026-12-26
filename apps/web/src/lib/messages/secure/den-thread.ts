@@ -106,7 +106,9 @@ export async function denThread(
     const version = Number(match.groups.version);
     if (
       Number.isSafeInteger(version) &&
-      (version < den.version ||
+      ((room.startsWith("thread_")
+        ? version !== den.version
+        : version < den.version) ||
         (version === den.version && match.groups.groupId))
     ) {
       remember(storageKey, version, match.groups.groupId);

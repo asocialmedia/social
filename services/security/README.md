@@ -176,6 +176,14 @@ To offer private delivery in all DMs and Dens, remove both room settings and set
 
 A pilot room can become permanently private-only. Never repoint or remove its configuration while participants still depend on it. Removing the configuration closes access to the relay, including for approved devices. Historical delivery restrictions persist. Restore the same configuration, relay data and directory keys to resume. The first rehearsal activates a DM and a Den, checks their separate inboxes and verifies that a third chat stays excluded.
 
+### Invitation-only community threads
+
+On a pilot web build, set `ASM_COMMUNITY_DELIVERY=private-threads` alongside the relay, directory and origin settings above. Enable community chat with `COMMUNITY_CHAT_ENABLED=true` and its writes with `COMMUNITY_CHAT_WRITES_ENABLED=true`. The DM and Den scope alone never enables this feature. The ordinary thread starter, replies, moderation, search and notifications remain unchanged. Public channels and public threads have no encrypted composer.
+
+Open **Conversation details** in a private thread and choose **Manage encrypted devices**. The thread creator collects verification codes directly from invited users and gives each verified member the MLS invitation in person. Confirm the roster and device identities before sending. Only the separate private composer sends encrypted content. Moderators need explicit invitations to join it. The service checks the active roster on every request and declines delivery for blocked or banned participants, missing creators and groups beyond the 256-device limit. Locks, archives, timeouts and slow mode prevent private sends. Keep the ordinary composer available for existing clients.
+
+Removing a participant invalidates the previous group. A fresh invitation requires verification again, even if the membership returns to its earlier set. Devices retain previously saved messages. The application cannot recall downloaded copies. Private messages remain outside ordinary community history and moderation tools. Turning the setting off closes access to the private relay for threads.
+
 ### Optional witnessed device directory
 
 This development option covers device lookups for private DMs and Dens. It leaves login, community chats and existing message history unchanged. Keep the existing in-person device and peer verification steps.

@@ -5,7 +5,15 @@ import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { hashPasswordWithScrypt, hybridSessionStore } from "@asm/auth/core";
-import { closePrisma, prisma } from "@asm/db";
+import {
+  closePrisma,
+  redis,
+  prisma,
+  createCommunityChatThread,
+  createCommunityChatChannel,
+  getCommunityChatMessages,
+  updateCommunityChatThreadInvitations,
+} from "@asm/db";
 import { encryptMessage, decryptMessage } from "@asm/messages";
 
 import {
@@ -92,6 +100,9 @@ const server = spawn(
       NODE_ENV: "production",
       APP_URL: origin,
       AUTH_INTERNAL_URL: auth.origin,
+      ASM_COMMUNITY_DELIVERY: expanded ? "private-threads" : undefined,
+      COMMUNITY_CHAT_ENABLED: "true",
+      COMMUNITY_CHAT_WRITES_ENABLED: "true",
       ASM_DELIVERY_PILOT_ROOM: undefined,
       ASM_DELIVERY_PILOT_ROOMS: expanded ? undefined : [room, den].join(","),
       ASM_DELIVERY_SCOPE: expanded ? "dm-and-den" : undefined,
@@ -347,6 +358,125 @@ try {
     });
     assert.equal(ordinary.status, 201);
   }
+  const community = await tables.Communities.create({
+    _type: "PRIVATE",
+    activeMemberCount: 3,
+    description: "Private delivery test",
+    name: "Community delivery",
+    ownerId: a.id,
+    slug: `test${crypto.randomUUID().slice(0, 8)}`,
+  });
+  try {
+    await tables.CommunityMembers.createAll([
+      {
+        communityId: community.id,
+        userId: a.id,
+        role: "OWNER",
+        status: "ACTIVE",
+      },
+      {
+        communityId: community.id,
+        userId: b.id,
+        role: "PARTICIPANT",
+        status: "ACTIVE",
+      },
+      {
+        communityId: community.id,
+        userId: outsider.id,
+        role: "MODERATOR",
+        status: "ACTIVE",
+      },
+    ]);
+    const channel = await createCommunityChatChannel({
+      communityId: community.id,
+      creatorId: a.id,
+      channelType: "TEXT",
+      name: "discussion",
+    });
+    const thread = await createCommunityChatThread({
+      channelId: channel.id,
+      creatorId: a.id,
+      clientId: crypto.randomUUID(),
+      inviteeUserIds: [b.id],
+      name: "Invited",
+      starterContent: "Ordinary starter",
+      visibility: "PRIVATE",
+    });
+    const discover = (cookie: string) =>
+      fetch(`${url(thread.id)}/secure`, { headers: { cookie } });
+    const initialAccess = await discover(a.cookie);
+    assert.equal(initialAccess.status, expanded ? 200 : 404);
+    const staff = await discover(outsider.cookie);
+    assert.equal(staff.status, 404);
+    if (expanded) {
+      const roster = await initialAccess.json();
+      assert.deepEqual(roster.members.toSorted(), [a.id, b.id].toSorted());
+      const verified = {
+        ...group,
+        version: roster.version,
+        id: crypto.randomUUID(),
+      };
+      assert.equal(await status(outsider.post(list, thread.id)), 404);
+      assert.equal(
+        await status(a.post(denApproval, thread.id, origin, verified)),
+        403
+      );
+      assert.equal(
+        await status(a.post(denBatch, thread.id, origin, verified)),
+        200
+      );
+      const received = await b.post(read, thread.id, origin, verified);
+      assert.equal(received.response.status, 200);
+      const deliveredThread = await received.response.json();
+      assert.equal(deliveredThread.items.length, 1);
+      assert.equal(deliveredThread.items[0].ciphertext, denText);
+      const change = { actorId: a.id, roomId: thread.id };
+      await updateCommunityChatThreadInvitations({
+        ...change,
+        removeUserIds: [b.id],
+      });
+      assert.equal(
+        await status(b.post(read, thread.id, origin, verified)),
+        404
+      );
+      await updateCommunityChatThreadInvitations({
+        ...change,
+        addUserIds: [b.id],
+      });
+      assert.equal(
+        await status(b.post(read, thread.id, origin, verified)),
+        403
+      );
+      const fresh = await discover(b.cookie);
+      const changed = await fresh.json();
+      assert.notEqual(changed.version, verified.version);
+      const rejoined = {
+        ...verified,
+        id: crypto.randomUUID(),
+        version: changed.version,
+      };
+      const reopened = await b.post(read, thread.id, origin, rejoined);
+      const recent = await reopened.response.json();
+      assert.deepEqual(recent.items, []);
+      await tables.CommunityChatRooms.where({ id: thread.id }).updateFirst({
+        locked: true,
+      });
+      assert.equal(
+        await status(a.post(denBatch, thread.id, origin, rejoined)),
+        403
+      );
+      const ordinary = await getCommunityChatMessages({
+        roomId: thread.id,
+        userId: b.id,
+      });
+      assert.equal(ordinary.messages.length, 1);
+      console.log(
+        "Community private thread verified roster isolation, moderator exclusion, removal, reinvitation, lock and ordinary history"
+      );
+    }
+  } finally {
+    await tables.Communities.where({ id: community.id }).deleteAndCount();
+  }
   await authenticate("sign-out", {}, a.cookie);
   assert.equal(await status(a.post(list)), 401);
   console.log(
@@ -365,5 +495,6 @@ try {
   ).deleteAndCount();
   await users.clean();
   hybridSessionStore.destroy();
+  redis.disconnect();
   await closePrisma();
 }

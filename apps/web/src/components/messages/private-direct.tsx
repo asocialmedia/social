@@ -53,6 +53,9 @@ export function PrivateDirect({
   den?: import("@/lib/messages/secure/roster").DenMembership;
   room: string;
 }) {
+  const community = room.startsWith("thread_");
+  const groupLabel = community ? "Thread verification" : "Den verification";
+  const verifyGroup = community ? "Verify thread" : "Verify Den";
   const [thread, setThread] = useState<Thread | null>(null);
   const [saved, setSaved] = useState<LocalLine[]>();
   const [ready, setReady] = useState(false);
@@ -129,7 +132,7 @@ export function PrivateDirect({
       {thread &&
       "previousVersions" in thread &&
       thread.previousVersions.length > 0 ? (
-        <PreviousHistory thread={thread} />
+        <PreviousHistory thread={thread} community={community} />
       ) : null}
       {thread && !saved && (!den || thread.pinned()) ? (
         <Button
@@ -230,7 +233,7 @@ export function PrivateDirect({
             disabled={busy}
             value={verification}
             onChange={(event) => setVerification(event.target.value)}
-            aria-label={den ? "Den verification" : "Peer verification code"}
+            aria-label={den ? groupLabel : "Peer verification code"}
             placeholder={
               den
                 ? "Paste verified codes or invitation"
@@ -247,24 +250,26 @@ export function PrivateDirect({
               })
             }
           >
-            {den ? "Verify Den" : "Verify peer device"}
+            {den ? verifyGroup : "Verify peer device"}
           </Button>
         </div>
       ) : null}
       {thread && !saved && ready ? (
         <div className="space-y-2">
-          <DeliveryConsent
-            thread={thread}
-            busy={busy}
-            membershipSeq={membershipSeq}
-            perform={perform}
-            onActivated={onActivated}
-          />
+          {community ? null : (
+            <DeliveryConsent
+              thread={thread}
+              busy={busy}
+              membershipSeq={membershipSeq}
+              perform={perform}
+              onActivated={onActivated}
+            />
+          )}
           {"invitation" in thread && thread.invitation ? (
             <label>
               Give this invitation to each verified member in person
               <Textarea
-                aria-label="Den invitation"
+                aria-label={community ? "Thread invitation" : "Den invitation"}
                 readOnly
                 value={thread.invitation}
               />
@@ -272,7 +277,9 @@ export function PrivateDirect({
           ) : null}
           {den ? (
             <details className="text-sm">
-              <summary>Change verified Den browsers</summary>
+              <summary>
+                Change verified {community ? "thread" : "Den"} browsers
+              </summary>
               <p>
                 Every remaining browser must verify a new invitation with the
                 owner. Previously saved text stays on this browser. Close the
@@ -647,7 +654,9 @@ function PrivateFile({ thread, line }: { thread: Thread; line: LocalLine }) {
 
 function PreviousHistory({
   thread,
+  community,
 }: {
+  community: boolean;
   thread: Extract<Thread, { previousVersions: string[] }>;
 }) {
   const [page, setPage] = useState<
@@ -681,7 +690,7 @@ function PreviousHistory({
       }}
     >
       <summary className="cursor-pointer text-sm">
-        Earlier Den history on this browser
+        Earlier {community ? "thread" : "Den"} history on this browser
       </summary>
       <p className="text-xs">
         Read-only text from past memberships. Files stay in the original
@@ -702,7 +711,11 @@ function PreviousHistory({
       </div>
       {error ? <p role="alert">{error}</p> : null}
       {page ? (
-        <section aria-label="Earlier Den messages">
+        <section
+          aria-label={
+            community ? "Earlier thread messages" : "Earlier Den messages"
+          }
+        >
           <h4>Membership {page.version} · Read only</h4>
           {page.lines.length ? (
             <>

@@ -1,12 +1,15 @@
 import { relayCredential } from "@asm/config/relay-credential";
 import {
   ChatLifecycleError,
+  CommunityChatError,
+  communityDeliveryAccess,
   privateDeliveryConsent,
   publishChatLifecycleChange,
 } from "@asm/db";
 import { z } from "zod";
 
 import { getSessionCheckFromApi } from "@/lib/auth/session";
+import { communityChatAvailabilityResponse } from "@/lib/communities/chat-api";
 import { consumeDenRateLimit } from "@/lib/messages/den-rate-limit";
 import { verifyCommand } from "@/lib/messages/secure/device-proof";
 import { directory, verifyDirectory } from "@/lib/messages/secure/directory";
@@ -19,6 +22,7 @@ import {
 import { matchesDeliveryOrigin } from "@/lib/messages/secure/origin";
 import {
   configuredPilot,
+  isCommunityThread,
   matchesPilotOrigin,
 } from "@/lib/messages/secure/pilot";
 import {
@@ -120,7 +124,92 @@ function empty(status: number) {
   });
 }
 
-// This development gate cannot enable a production cutover.
+async function threadAccess(room: string, actor: string) {
+  if (
+    process.env.ASM_COMMUNITY_DELIVERY !== "private-threads" ||
+    communityChatAvailabilityResponse(false)
+  ) {
+    return null;
+  }
+  try {
+    return await communityDeliveryAccess(room, actor);
+  } catch (error) {
+    if (error instanceof CommunityChatError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function GET(
+  _request: Request,
+  ctx: { params: Promise<{ id: string }> }
+) {
+  const { id } = await ctx.params;
+  if (
+    !isCommunityThread(id) ||
+    !process.env.ASM_RELAY_PORT ||
+    (process.env.NODE_ENV === "production" && !(await configuredPilot(id)))
+  ) {
+    return empty(404);
+  }
+  const session = await getSessionCheckFromApi();
+  if ("status" in session) {
+    return empty(session.status);
+  }
+  const actor = session.result?.user?.id;
+  if (!actor) {
+    return empty(401);
+  }
+  const limited = await consumeDenRateLimit(
+    {
+      bucket: "secure-delivery",
+      window: "sliding",
+      limit: 120,
+      windowSeconds: 60,
+    },
+    actor
+  );
+  if (limited) {
+    return limited;
+  }
+  const access = await threadAccess(id, actor);
+  return access
+    ? Response.json(access.roster, {
+        headers: { "cache-control": "private, no-store" },
+      })
+    : empty(404);
+}
+
+async function deliveryRoom(room: string, actor: string) {
+  if (isCommunityThread(room)) {
+    const access = await threadAccess(room, actor);
+    if (!access) {
+      return null;
+    }
+    return {
+      type: "DEN" as const,
+      ownerId: access.roster.owner,
+      membershipSeq: access.roster.version,
+      memberIds: access.roster.members,
+      thread: access,
+    };
+  }
+  const conversation = await getConversationForUser(room, actor);
+  if (!conversation || hasLeftConversation(conversation, actor)) {
+    return null;
+  }
+  return {
+    type: conversation.type,
+    ownerId: conversation.ownerId,
+    membershipSeq: conversation.membershipSeq,
+    memberIds: conversation.members
+      .filter((m) => !m.leftAt)
+      .map((m) => m.userId),
+    thread: null,
+  };
+}
+
 export async function POST(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
@@ -173,8 +262,8 @@ export async function POST(
     return limited;
   }
 
-  const conversation = await getConversationForUser(room, actor);
-  if (!conversation || hasLeftConversation(conversation, actor)) {
+  const conversation = await deliveryRoom(room, actor);
+  if (!conversation) {
     return empty(404);
   }
   let body: unknown;
@@ -194,11 +283,18 @@ export async function POST(
     return empty(400);
   }
   const command = parsed.data;
-  const members = new Set(
-    conversation.members
-      .filter((member) => !member.leftAt)
-      .map((member) => member.userId)
-  );
+  const members = new Set(conversation.memberIds);
+  if (conversation.thread) {
+    if (command.op === "deliveryConsent") {
+      return empty(403);
+    }
+    if (
+      (command.op === "append" || command.op === "upload") &&
+      (!conversation.thread.canSend || communityChatAvailabilityResponse(true))
+    ) {
+      return empty(403);
+    }
+  }
   if (
     (command.op === "append" &&
       command.packets.some((item) => !members.has(item.recipient))) ||
@@ -237,7 +333,10 @@ export async function POST(
     ) {
       return empty(403);
     }
-    target = await groupRoom(room, group);
+    target = await groupRoom(
+      conversation.thread ? `${room}_${conversation.thread.generation}` : room,
+      group
+    );
   } else if (
     verified.group !== undefined ||
     (conversation.type === "DEN" && ["publish", "claim"].includes(command.op))

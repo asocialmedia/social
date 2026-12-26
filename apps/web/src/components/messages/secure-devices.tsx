@@ -128,9 +128,9 @@ export default function SecureDevices({
         <DialogHeader>
           <DialogTitle>Encrypted devices</DialogTitle>
           <DialogDescription>
-            Private delivery pilot. Linking a device leaves existing chats and
-            account recovery unchanged. Switch delivery only after everyone has
-            verified their devices.
+            {room.startsWith("thread_")
+              ? "Only invited members with verified devices can participate here. The thread creator coordinates verification. Ordinary messages remain visible to community moderators."
+              : "Private delivery pilot. Linking a device leaves existing chats and account recovery unchanged. Switch delivery only after everyone has verified their devices."}
           </DialogDescription>
         </DialogHeader>
         {notice ? <output className="text-sm">{notice}</output> : null}

@@ -149,3 +149,44 @@ test("DM and Den opt-in requires an explicit exclusive scope and the same produc
   ]);
   expect(rejected.every((origin) => origin === null)).toBe(true);
 });
+
+test("private community threads require their own scope and a canonical thread id", async () => {
+  const keys = await createSigningKey();
+  const { x, y, kty, crv } = await crypto.subtle.exportKey(
+    "jwk",
+    keys.publicKey
+  );
+  const pin = JSON.stringify({ x, y, kty, crv });
+  const thread = `thread_${"a".repeat(48)}`;
+  const common = { ...env, ASM_DELIVERY_PILOT_ROOM: undefined };
+  const enabled = { ...common, ASM_COMMUNITY_DELIVERY: "private-threads" };
+  expect(await pilotOrigin(thread, enabled, "pilot", pin)).toEqual(
+    new URL(env.APP_URL)
+  );
+  const rejected = await Promise.all([
+    pilotOrigin(
+      thread,
+      { ...common, ASM_DELIVERY_SCOPE: "dm-and-den" },
+      "pilot",
+      pin
+    ),
+    pilotOrigin(
+      thread,
+      { ...common, ASM_DELIVERY_PILOT_ROOM: thread },
+      "pilot",
+      pin
+    ),
+    pilotOrigin(
+      thread,
+      { ...common, ASM_COMMUNITY_DELIVERY: "true" },
+      "pilot",
+      pin
+    ),
+    pilotOrigin(thread, enabled, "1", pin),
+    pilotOrigin(thread, enabled, "pilot", undefined),
+    pilotOrigin(room, enabled, "pilot", pin),
+    pilotOrigin(`${thread}0`, enabled, "pilot", pin),
+    pilotOrigin(thread.toUpperCase(), enabled, "pilot", pin),
+  ]);
+  expect(rejected.every((value) => value === null)).toBe(true);
+});
