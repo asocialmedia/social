@@ -17,7 +17,8 @@ cat >tsconfig.json <<CONFIG
 CONFIG
 cat >app/page.tsx <<'PAGE'
 import SecureDevices from "@/components/messages/secure-devices";
-export default function Page(){return <SecureDevices actor="bundle-owner" peer="bundle-peer" room="demo"/>}
+import { AccountArchiveCard } from "@/components/settings/account-archive-card";
+export default function Page(){return <><AccountArchiveCard accountId="bundle-owner"/><SecureDevices actor="bundle-owner" peer="bundle-peer" room="demo"/></>}
 PAGE
 cat >app/layout.tsx <<'PAGE'
 export default function Layout({children}:{children:React.ReactNode}){return <html><body>{children}</body></html>}

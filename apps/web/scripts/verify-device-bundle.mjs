@@ -1,14 +1,32 @@
+import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+
+import { Decrypter } from "age-encryption";
 
 export async function verifyBundle(browser, relay, verifyCommand, directory) {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
+    let exportsRequested = 0;
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== "https://bundle.invalid") {
         return route.abort();
+      }
+      if (url.pathname === "/api/users/me/export") {
+        exportsRequested += 1;
+        assert.equal(
+          route.request().headers()["x-export-account"],
+          "bundle-owner"
+        );
+        return route.fulfill({
+          json: {
+            format: "asm-account-export-v1",
+            account: { id: "bundle-owner", email: "private@example.test" },
+            memberships: [],
+          },
+        });
       }
       if (url.pathname === "/api/messages/conversations/demo/secure") {
         const signed = await verifyCommand(
@@ -37,6 +55,37 @@ export async function verifyBundle(browser, relay, verifyCommand, directory) {
       });
     });
     await page.goto("https://bundle.invalid");
+    await page.evaluate(() => {
+      Object.defineProperty(window, "showSaveFilePicker", { value: undefined });
+      localStorage.setItem("asm:privacy:recommendations", "off");
+    });
+    await page.getByText("Create export key").click();
+    const key = page.getByRole("textbox", { name: "Private export key" });
+    const first = await key.inputValue();
+    await page.getByText("Discard key").click();
+    await page.getByText("Create export key").click();
+    const identity = await key.inputValue();
+    assert.notEqual(first, identity);
+    const save = page.getByText("Download encrypted account data");
+    assert.equal(await save.isDisabled(), true);
+    assert.equal(exportsRequested, 0);
+    await page.getByRole("checkbox").click();
+    const downloading = page.waitForEvent("download");
+    await save.click();
+    const file = await downloading;
+    assert.equal(file.suggestedFilename(), "asocialmedia-account.json.age");
+    const reader = new Decrypter();
+    reader.addIdentity(identity);
+    const snapshot = JSON.parse(
+      await reader.decrypt(await readFile(await file.path()), "text")
+    );
+    assert.equal(snapshot.account.email, "private@example.test");
+    assert.equal(snapshot.browserPreferences.recommendations, false);
+    assert.equal(exportsRequested, 1);
+    assert.equal(await key.count(), 0);
+    console.log(
+      "Account download required key confirmation and decrypted with the retained key"
+    );
     await page
       .getByRole("button", { name: "Manage encrypted devices" })
       .click();
