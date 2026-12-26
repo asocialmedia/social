@@ -358,6 +358,8 @@ try {
     });
     assert.equal(ordinary.status, 201);
   }
+  // Community requests share the same auth burst budget as the DM and Den checks.
+  await delay(Number(process.env.AUTH_BURST_RATE_LIMIT_WINDOW_MS ?? 5000));
   const community = await tables.Communities.create({
     _type: "PRIVATE",
     activeMemberCount: 3,

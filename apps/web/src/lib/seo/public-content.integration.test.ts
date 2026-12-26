@@ -695,12 +695,14 @@ describe("public content SEO on an isolated local database", () => {
         expect(html).not.toContain("SEO hidden private conversation");
       }
       const gust = await fetch(new URL(`/gusts?id=${gustId}`, base));
-      const gustHtml = await gust.text();
-      const gustBody = gustHtml
-        .replaceAll(/<head\b[^>]*>[\s\S]*?<\/head>/gi, "")
-        .replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-        .replaceAll(/<title\b[^>]*>[\s\S]*?<\/title>/gi, "")
-        .replaceAll(/<meta\b[^>]*>/gi, "");
+      const gustBody = await new HTMLRewriter()
+        .on("head, script, title, meta", {
+          element(element) {
+            element.remove();
+          },
+        })
+        .transform(gust)
+        .text();
       expect(gustBody).toContain("SEO public fixture video caption");
       const deletedArchive = await fetch(new URL("/posts", base));
       expect(deletedArchive.status).toBe(404);
