@@ -1,0 +1,9 @@
+{
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "automerge": false,
+  "minimumReleaseAge": "3 days",
+  "prConcurrentLimit": 4,
+  "packageRules": [
+    { "matchUpdateTypes": ["major"], "dependencyDashboardApproval": true }
+  ]
+}

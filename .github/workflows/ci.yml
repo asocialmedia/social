@@ -339,6 +339,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -381,6 +382,28 @@ jobs:
           IMAGE_APP: web
           IMAGE_REPOSITORY: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web
         run: bash scripts/ci/publish-image.sh
+
+      - name: Install Cosign
+        if: github.ref == 'refs/heads/main' && vars.SIGN_RELEASE_IMAGES == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+      - name: Sign released image index
+        if: github.ref == 'refs/heads/main' && vars.SIGN_RELEASE_IMAGES == 'true'
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web@${{ steps.build_image.outputs.digest }}
+        run: cosign sign --yes "$IMAGE"
+      - name: Generate Syft SBOM
+        if: vars.SCAN_RELEASE_IMAGES == 'true'
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
+        with:
+          image: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web@${{ steps.build_image.outputs.digest }}
+          artifact-name: asm-web.spdx.json
+      - name: Scan released image
+        if: vars.SCAN_RELEASE_IMAGES == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web@${{ steps.build_image.outputs.digest }}
+          severity: CRITICAL
+          exit-code: "1"
 
       - name: Select Dokploy instance
         id: dokploy-site
@@ -531,6 +554,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.determine-build-matrix.outputs.matrix) }}
@@ -580,6 +604,28 @@ jobs:
           IMAGE_APP: ${{ matrix.app }}
           IMAGE_REPOSITORY: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}
         run: bash scripts/ci/publish-image.sh
+
+      - name: Install Cosign
+        if: github.ref == 'refs/heads/main' && vars.SIGN_RELEASE_IMAGES == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+      - name: Sign released image index
+        if: github.ref == 'refs/heads/main' && vars.SIGN_RELEASE_IMAGES == 'true'
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
+        run: cosign sign --yes "$IMAGE"
+      - name: Generate Syft SBOM
+        if: vars.SCAN_RELEASE_IMAGES == 'true'
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
+        with:
+          image: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
+          artifact-name: ${{ matrix.image }}.spdx.json
+      - name: Scan released image
+        if: vars.SCAN_RELEASE_IMAGES == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
+          severity: CRITICAL
+          exit-code: "1"
 
       - name: Select Dokploy instance
         id: dokploy-site
