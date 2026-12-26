@@ -649,13 +649,14 @@ export default function HomeFeed({
     Boolean(user) &&
       network.ready &&
       source === "all" &&
-      isPersonalized &&
+      (isPersonalized || isLatest || isTrending) &&
       !excludePostId &&
       allowExternal,
     user?.id ?? "",
     network.scope,
     network.settings.preferences.activeProfileId,
-    visibleGlobalPosts.length + externalPosts.length
+    visibleGlobalPosts.length + externalPosts.length,
+    variant
   );
   const hasAnyPosts =
     worldStories.length > 0 ||

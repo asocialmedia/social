@@ -832,3 +832,39 @@ test("learned discovery terms invalidate a prepared cursor only when membership 
   expect(scope({ astronomy: 1, gardening: 2 })).not.toBe(initial);
   expect(initial).not.toContain("astronomy");
 });
+
+test("Trending adds engaged learned neighbors without displacing an exact post or crossing pools", async () => {
+  await recordNetworkSignal(
+    viewerId,
+    "default",
+    {
+      authorId: viewerId,
+      createdAt: Date.now(),
+      kind: "bookmark",
+      tags: ["software", "robotics"],
+    },
+    "trending-neighbor"
+  );
+  const first = post("first", "Software development");
+  const related = post("related", "Robotics convention report");
+  const quiet = {
+    ...post("quiet", "Robotics workshop"),
+    upstreamCounts: { likes: 1 },
+  };
+  const key = discoveryCacheKey("trending", "en", ["robotics"]);
+  keys.add(key);
+  await saveDiscoveryHead(key, {
+    cursor: null,
+    partial: false,
+    items: [first, related, quiet, post("random", "Cooking")],
+  });
+  upstream.items = [first];
+  const request = new Request(
+    "http://localhost/api/protocols/bluesky/discover?mode=trending"
+  );
+  const response = await GET(request);
+  const result: DiscoveryPage = await response.json();
+  expect(result.items.map((p) => p.id)).toEqual([first.id, related.id]);
+  expect(result.cursor).toBe(upstream.cursor);
+  expect(result.items[1]?.discoveryContext?.level).toBe(1);
+});

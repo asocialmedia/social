@@ -1,5 +1,6 @@
 import {
   outlets,
+  homeStorySort,
   homeSlots,
   articleLinks,
   worldFeedPost,
@@ -50,10 +51,11 @@ export function useWorldHome(
   scope: string,
   profile: string,
   locale: string,
-  enabled: boolean
+  enabled: boolean,
+  variant: string
 ) {
   const { data, more, failed, cacheKey, fresh, accept, reload } = useWorldPages(
-    `home=1&profile=${encodeURIComponent(profile)}`,
+    `home=1&sort=${homeStorySort(variant)}&profile=${encodeURIComponent(profile)}`,
     viewer,
     scope,
     locale,
@@ -78,9 +80,10 @@ export function useWorldHome(
                 ...articleLinks(row.value.text),
                 row.value.externalLink?.url ?? "",
               ],
-        (row) => row.kind === "bluesky" || !row.value.hasThreadChild
+        (row) => row.kind === "bluesky" || !row.value.hasThreadChild,
+        variant === "latest" ? (row) => row.createdAt : undefined
       ),
-    [rows, stories]
+    [rows, stories, variant]
   );
   return { slots, cacheKey, stories, fresh, accept, reload };
 }

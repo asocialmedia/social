@@ -283,7 +283,9 @@ export function useBlueskyFeed(
             undefined,
             network.settings.topicScope
           )),
-    order: mode === "latest" ? "newest-first" : "ranked",
+    // Late hydration and safety verdicts can insert a post below an unchanged
+    // Latest head. Compare the whole window and keep rendering chronological.
+    order: following ? "newest-first" : "ranked",
     probeOnMount: !query.isFetchedAfterMount,
     readHeadUpdatedAt:
       !following && surface === "home"
@@ -345,7 +347,19 @@ export function useBlueskyFeed(
         const [first, ...rest] = current.pages;
         return {
           ...current,
-          pages: [{ ...first, items: [...fresh, ...first.items] }, ...rest],
+          pages: [
+            {
+              ...first,
+              items:
+                mode === "latest"
+                  ? [...fresh, ...first.items].toSorted(
+                      (a, b) =>
+                        Date.parse(b.createdAt) - Date.parse(a.createdAt)
+                    )
+                  : [...fresh, ...first.items],
+            },
+            ...rest,
+          ],
         };
       }
     );

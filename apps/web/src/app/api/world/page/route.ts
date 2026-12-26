@@ -26,7 +26,10 @@ export async function GET(request: Request) {
     !sort ||
     query.length > 160 ||
     (cursor !== null && !/^[a-f0-9]{64}\.[1-9]\d{0,4}$/.test(cursor)) ||
-    (home && (source !== "all" || sort !== "Mixed" || query))
+    (home &&
+      (source !== "all" ||
+        !["Mixed", "Latest", "Trending"].includes(sort) ||
+        query))
   ) {
     return new Response(null, { status: 400, headers });
   }

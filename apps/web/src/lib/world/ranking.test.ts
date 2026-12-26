@@ -206,3 +206,61 @@ test("negative topic weights survive cold-start fallback without screening the e
     2
   );
 });
+
+test("Latest slots follow timestamps without advancing older stories or breaking threads", () => {
+  const rows = [0, 1, 2, 3, 4, 5, 6];
+  const entries = [1.5, 2.5, 4.5, 9].map((delay) => ({
+    ...article(String(delay), ["anime"]),
+    published: now - delay * 60_000,
+  }));
+  const slots = homeSlots(
+    rows,
+    entries,
+    String,
+    () => [],
+    (i) => i !== 1,
+    (i) => new Date(now - i * 60_000).toISOString()
+  );
+  expect([...slots].map(([row, item]) => [row, item.key])).toEqual([
+    ["2", "1.5"],
+  ]);
+});
+
+test("Home Trending needs independent opens or HN engagement, never publisher views alone", () => {
+  const items = [
+    { ...article("quiet", ["anime"]), viewCount: 50_000 },
+    article("opened", ["anime"]),
+    { ...article("voted", ["anime"], "hackernews"), hnId: 3, points: 11 },
+    { ...article("old", ["anime"]), published: now - 49 * 3_600_000 },
+    { ...article("unrelated", ["software"]), hnId: 4, points: 500 },
+  ];
+  const opens = { quiet: 9, opened: 11, old: 900 };
+  const trending = rankArticles(
+    items,
+    context,
+    opens,
+    new Map(),
+    now,
+    true,
+    new Set(),
+    "Trending"
+  );
+  expect(trending.map((item) => item.key).toSorted()).toEqual([
+    "opened",
+    "voted",
+  ]);
+  expect(
+    rankArticles(
+      items,
+      context,
+      opens,
+      new Map(),
+      now,
+      true,
+      new Set(),
+      "Latest"
+    )
+      .map((item) => item.key)
+      .toSorted()
+  ).toEqual(["opened", "quiet", "voted"]);
+});

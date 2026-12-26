@@ -2,6 +2,7 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   isFreshDiscoveryTimestamp,
   externalTopicMatch,
+  trendingStrength,
 } from "@asm/protocols/discovery";
 import { francAll } from "franc-min";
 
@@ -101,7 +102,10 @@ export function discoveryRelevance(
     (post.upstreamCounts.reposts ?? 0) * 2 +
     (post.upstreamCounts.replies ?? 0) +
     (post.upstreamCounts.quotes ?? 0) * 2;
-  const popularity = Math.log1p(engagement) / (1 + hours / 24);
+  const popularity =
+    mode === "trending"
+      ? trendingStrength(engagement, hours)
+      : Math.log1p(engagement) / (1 + hours / 24);
   const interest = topics.reduce(
     (score, topic, index) =>
       score + externalTopicMatch(post, topic) * (topics.length - index) * 2,

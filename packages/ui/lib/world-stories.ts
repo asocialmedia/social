@@ -167,12 +167,22 @@ export function uniqueArticles<T extends WorldStory>(items: T[]) {
   });
 }
 
+export type HomeStorySort = "Latest" | "Trending" | "Mixed";
+
+export function homeStorySort(variant: string | undefined): HomeStorySort {
+  if (variant === "latest") {
+    return "Latest";
+  }
+  return variant === "trending" ? "Trending" : "Mixed";
+}
+
 export function homeSlots<T>(
   rows: readonly T[],
   articles: WorldEntry[],
   id: (row: T) => string,
   links: (row: T) => string[],
-  end: (row: T) => boolean
+  end: (row: T) => boolean,
+  createdAt?: (row: T) => string
 ) {
   const slots = new Map<string, WorldEntry>();
   if (!articles.length || !rows.length) {
@@ -184,6 +194,32 @@ export function homeSlots<T>(
   const eligible = uniqueArticles(articles).filter(
     (item) => !existing.has(articleIdentity(item.url))
   );
+  if (createdAt) {
+    // Latest can only insert at a chronological gap between complete threads.
+    // Leave older stories for later pages instead of pinning them to the first screen.
+    let index = 0;
+    let newest = 0;
+    let lastSlot = -4;
+    for (const [position, row] of rows.entries()) {
+      newest = Math.max(newest, Date.parse(createdAt(row)) || 0);
+      if (!end(row)) {
+        continue;
+      }
+      const next = rows[position + 1];
+      const floor = next ? Date.parse(createdAt(next)) : newest;
+      while (eligible[index] && eligible[index].published > newest) {
+        index += 1;
+      }
+      const story = eligible[index];
+      if (story && story.published >= floor && position - lastSlot >= 4) {
+        slots.set(id(row), story);
+        lastSlot = position;
+        index += 1;
+      }
+      newest = 0;
+    }
+    return slots;
+  }
   let count = 0;
   for (const row of rows) {
     if (!end(row)) {

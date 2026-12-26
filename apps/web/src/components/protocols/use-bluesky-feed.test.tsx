@@ -135,6 +135,9 @@ test.each([
       if (!probe) {
         throw new Error("Expected a head probe");
       }
+      if (mode === "latest") {
+        expect(probe).toHaveProperty("order", "ranked");
+      }
       expect(probe.eventSource).toBe(
         following ? "bluesky-following" : "bluesky"
       );
