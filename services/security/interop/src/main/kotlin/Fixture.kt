@@ -29,6 +29,7 @@ fun main() = runBlocking {
                     val initiated = DirectSession(client, "native-first", peer)
                     val first = initiated.send(byteArrayOf(42), prekey)
                     println(Base64.getEncoder().encodeToString(first))
+                    verifyGroup(client)
                 } finally {
                     client.close()
                 }

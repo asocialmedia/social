@@ -28,6 +28,7 @@ export async function verifyNative(page, binary) {
             throw new Error("Worker failed");
           }
         );
+        window.nativeDevice = device;
         const session = directSession(device, "interop", peer);
         const envelope = await session.send(
           Uint8Array.of(23, 4),
@@ -49,7 +50,7 @@ export async function verifyNative(page, binary) {
       },
       { peer: fingerprint, bundle: prekey }
     );
-    child.stdin.end(
+    child.stdin.write(
       `${outgoing.fingerprint}\n${outgoing.body}\n${outgoing.prekey}\n`
     );
     const reply = await readLine();
@@ -64,9 +65,73 @@ export async function verifyNative(page, binary) {
       first
     );
     assert.deepEqual(received, [42]);
+    const nativeId = await readLine();
+    const packet = await readLine();
+    const group = await page.evaluate(
+      async ({ nativeId: peerId, packet: serialized }) => {
+        const { groupDevice, packageFingerprint, browserClient } =
+          await import("/group.js");
+        const uuid = crypto.randomUUID();
+        let welcome;
+        const manager = await groupDevice(window.nativeDevice, uuid, 1n, {
+          async sendCommitBundle(bundle) {
+            welcome = await bundle.welcome.serialize();
+          },
+          prepareForTransport() {
+            throw new Error("Unexpected history");
+          },
+        });
+        const room = await manager.room("native-den");
+        await room.create();
+        const key = Uint8Array.fromBase64(serialized);
+        await room.add([key], [await packageFingerprint(key)]);
+        const native = await browserClient(peerId);
+        await room.validate([manager.clientId, native]);
+        const encrypted = await room.send(Uint8Array.of(44, 5));
+        window.receiveGroup = async (encoded) => {
+          const ciphertext = Uint8Array.fromBase64(encoded);
+          let groupBytes;
+          const open = (sender) =>
+            room.read(ciphertext, sender, (_ctx, bytes) => {
+              groupBytes = [...bytes];
+              return Promise.resolve();
+            });
+          if (
+            await open(manager.clientId)
+              .then(() => true)
+              .catch(() => false)
+          ) {
+            throw new Error("Accepted wrong sender");
+          }
+          await open(native);
+          if (
+            await open(native)
+              .then(() => true)
+              .catch(() => false)
+          ) {
+            throw new Error("Accepted replay");
+          }
+          return groupBytes;
+        };
+        return {
+          uuid,
+          welcome: welcome.toBase64(),
+          body: encrypted.toBase64(),
+        };
+      },
+      { nativeId, packet }
+    );
+    child.stdin.end([group.uuid, group.welcome, group.body, ""].join("\n"));
+    const groupReply = await readLine();
+    assert.deepEqual(
+      await page.evaluate((data) => window.receiveGroup(data), groupReply),
+      [51, 6]
+    );
     const [code] = await exit;
     assert.equal(code, 0);
-    console.log("Chromium and JVM Proteus interoperability passed");
+    console.log(
+      "Chromium and JVM Proteus and MLS interoperability, sender checks and replay rejection passed"
+    );
   } finally {
     child.kill();
   }
