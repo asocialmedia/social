@@ -23,7 +23,11 @@ export async function readClassifierFeedHealth(
     input: string | URL | Request,
     init?: RequestInit
   ) => Promise<Response> = fetch
-): Promise<Pick<MediaFeedHealth, "classifier" | "classifierQueued">> {
+): Promise<
+  Pick<MediaFeedHealth, "classifier" | "classifierQueued"> & {
+    capacity?: number;
+  }
+> {
   if (!url || !token) {
     return { classifier: "unconfigured", classifierQueued: null };
   }
@@ -42,7 +46,9 @@ export async function readClassifierFeedHealth(
     const { queue } = classifierResponse.parse(
       await readJsonBounded(response, 8192, signal)
     );
+    const capacity = Number(response.headers.get("x-asm-classifier-capacity"));
     return {
+      ...(Number.isInteger(capacity) && capacity > 0 ? { capacity } : {}),
       classifier:
         queue.active > 0 && queue.waiting >= queue.limit ? "busy" : "ready",
       classifierQueued: queue.waiting,
@@ -81,11 +87,12 @@ export function createMediaFeedPublisher(options: {
       options.safety.getJobs(["wait", "prioritized"], 0, 15, true),
       options.enrichment.getJobs(["wait", "prioritized"], 0, 15, true),
     ]);
+    const { capacity, ...health } = classifier;
     const observedAt = Date.now();
     const oldest = (jobs: { timestamp: number }[]) =>
       Math.max(0, ...jobs.map((job) => observedAt - job.timestamp));
     const report: MediaFeedHealth = {
-      ...classifier,
+      ...health,
       enrichmentOldestMs: oldest(enrichment),
       observedAt,
       safetyOldestMs: oldest(safety),
@@ -97,6 +104,9 @@ export function createMediaFeedPublisher(options: {
       "EX",
       feedAuthorityExpirySeconds
     );
-    return report;
+    return {
+      ...report,
+      capacity: health.classifier === "ready" ? (capacity ?? 1) : 0,
+    };
   };
 }

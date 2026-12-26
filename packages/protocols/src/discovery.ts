@@ -611,3 +611,17 @@ export {
   formatBirthday,
 } from "./birthday-picker";
 export type { BirthdayField } from "./birthday-picker";
+
+export {
+  rankFeed,
+  rankSnapshot,
+  rankTaskSchema,
+  runRankTask,
+  rankingKeys,
+  encodeRankTask,
+} from "./rank-feed";
+export type {
+  FeedDiversityConfig,
+  ScoredCandidate,
+  RankablePost,
+} from "./rank-feed";

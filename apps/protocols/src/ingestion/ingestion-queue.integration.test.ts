@@ -379,3 +379,36 @@ test("hydration wakes the coordinator through Redis and emits a scoped feed hint
     redis.disconnect();
   }
 }, 10_000);
+
+test("batch identity ignores repeats and input order but preserves newer source fences", async () => {
+  const redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
+  const scope = `dedup-${crypto.randomUUID()}`;
+  const queue = createIngestionQueue({
+    coordinator: true,
+    allowedNodes: ["remote"],
+    hydrate: () => Promise.resolve(0),
+    logger,
+    node: "local",
+    redis,
+    redisUrl,
+    scope,
+  });
+  try {
+    await queue.queue.waitUntilReady();
+    await queue.refresh();
+    const start = Date.now();
+    await Promise.all([
+      queue.enqueue([id, id, `${id}2`], start),
+      queue.enqueue([`${id}2`, id], start),
+      queue.enqueue([id, `${id}2`], start + 1),
+    ]);
+    const jobs = await queue.queue.getWaiting();
+    expect(jobs).toHaveLength(2);
+    expect(jobs.every((job) => job.data.ids.length === 2)).toBe(true);
+  } finally {
+    await queue.queue.obliterate({ force: true });
+    await queue.close();
+    await redis.del(`${scope}:workers`);
+    redis.disconnect();
+  }
+});

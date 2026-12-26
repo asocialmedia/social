@@ -55,3 +55,18 @@ describe("readClassifierFeedHealth", () => {
     });
   });
 });
+
+test("reads live backend capacity from the authenticated classifier gateway", async () => {
+  const health = await readClassifierFeedHealth(
+    "https://classifier.example",
+    "token",
+    () =>
+      Promise.resolve(
+        Response.json(
+          { queue: { active: 0, waiting: 0, limit: 6 } },
+          { headers: { "x-asm-classifier-capacity": "3" } }
+        )
+      )
+  );
+  expect(health.capacity).toBe(3);
+});

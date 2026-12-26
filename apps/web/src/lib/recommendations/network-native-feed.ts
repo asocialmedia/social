@@ -20,7 +20,7 @@ import {
   scoreCandidate,
   networkSocialCandidates,
   computeVisibilityWeight,
-  rankFeed,
+  scheduleRanking,
   getNotInterestedPostIds,
   NetworkPreferenceConflictError,
   toPrismaDateTime,
@@ -766,10 +766,10 @@ async function buildNetworkNativeFeed(
     // Rank the whole pool once. Ranking a page at a time reset the author and
     // topic caps on every call, so a dominant author could hold their full share
     // of slot 1..20, then again of 21..40, indefinitely.
-    ids =
+    const orderedPool =
       mode === "latest"
-        ? eligible.map((item) => item.post.id)
-        : rankFeed(
+        ? eligible
+        : await scheduleRanking(
             eligible.map((item) => ({ post: item, score: item.score })),
             {
               // Guests keep the stricter mix: no follow graph exists to explain
@@ -779,7 +779,8 @@ async function buildNetworkNativeFeed(
               maxSingleTopicShare: userId ? 0.6 : 0.35,
               pageSize: eligible.length,
             }
-          ).map((item) => item.id);
+          );
+    ids = orderedPool.map((item) => item.id);
     if (exploring) {
       const related = new Set(
         enriched.filter((item) => item.fit > 0).map((item) => item.id)

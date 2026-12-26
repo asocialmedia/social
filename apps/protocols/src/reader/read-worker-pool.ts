@@ -191,12 +191,17 @@ export function createReadWorkerPool(options: {
         break;
       }
       const ordered = [...readNodes.slice(next), ...readNodes.slice(0, next)];
+      const pressure = (candidate: typeof local) =>
+        candidate.active / (candidate.capacity ?? 8);
       const node =
         (attempt > 0
           ? readNodes.find(
               (candidate) => !candidate.url && available(candidate)
             )
-          : undefined) ?? ordered.find(available);
+          : undefined) ??
+        ordered
+          .filter(available)
+          .toSorted((a, b) => pressure(a) - pressure(b))[0];
       if (!node) {
         break;
       }

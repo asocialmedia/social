@@ -1367,3 +1367,26 @@ test("repeated generator failures back off across cursors and success resets the
   status = 502;
   expect(await read()).toBe("10");
 });
+
+test("slower capacity is skipped until its active reads finish", async () => {
+  const first = Promise.withResolvers<Response>();
+  const calls: string[] = [];
+  const pool = createReadWorkerPool({
+    fetch: (url) => {
+      calls.push(url);
+      return calls.length === 1 ? first.promise : Promise.resolve(response({}));
+    },
+    logger: logger(),
+    nodes: [node],
+  });
+  const pending = pool.fetch(profile, {});
+  await pool.fetch(search, {});
+  await pool.fetch(generator(1), {});
+  first.resolve(response({}));
+  await pending;
+  expect(calls.map((url) => new URL(url).hostname)).toEqual([
+    "public.api.bsky.app",
+    "worker.example",
+    "worker.example",
+  ]);
+});

@@ -24,8 +24,8 @@ import {
 } from "../experiments/attribution";
 import { buildUserProfile } from "../persona/profile";
 import type { ProfileSignal, UserProfile } from "../persona/profile";
-import { rankFeed } from "../ranking/rank-feed";
 import type { ScoredCandidate } from "../ranking/rank-feed";
+import { scheduleRanking } from "../ranking/scheduler";
 import { scoreCandidate } from "../ranking/score-candidate";
 import type { CandidatePost } from "../ranking/score-candidate";
 import { retrieveSemanticCandidates } from "../semantic/semantic-index";
@@ -1034,10 +1034,6 @@ export async function getPersonalizedFeedPage(
       }
     }
   }
-  const semanticIds = await retrieveSemanticCandidates(
-    profile.embeddingModel,
-    profile.tasteVector
-  ).catch(() => []);
   const topTags = Object.entries({
     ...profile.tagWeights,
     ...profile.sessionTagWeights,
@@ -1045,56 +1041,62 @@ export async function getPersonalizedFeedPage(
     .toSorted((a, b) => b[1] - a[1])
     .slice(0, 8)
     .map(([tag]) => tag);
-  const topicResult = topTags.length
-    ? await rawQuery<{ id: string }>(
-        retrieval.topics,
-        [topTags, contentKind === "gust"],
-        { id: "pg/text@1" }
-      )
-    : { rows: [] };
+  // Resolve independent sources concurrently, then hydrate each retrieved ID once.
+  const [semanticIds, topicResult, collaborativeResult] = await Promise.all([
+    retrieveSemanticCandidates(
+      profile.embeddingModel,
+      profile.tasteVector
+    ).catch(() => []),
+    topTags.length
+      ? rawQuery<{ id: string }>(
+          retrieval.topics,
+          [topTags, contentKind === "gust"],
+          { id: "pg/text@1" }
+        )
+      : { rows: [] },
+    rawQuery<{ id: string }>(retrieval.collaborative, [userId], {
+      id: "pg/text@1",
+    }),
+  ]);
   const topicIds = topicResult.rows.map((row) => row.id);
-  const collaborativeResult = await rawQuery<{ id: string }>(
-    retrieval.collaborative,
-    [userId],
-    { id: "pg/text@1" }
-  );
   const collaborativeIds = collaborativeResult.rows.map((row) => row.id);
-  const [recent, followed, semantic, topical, exploration, collaborative] =
-    await Promise.all([
-      candidateQuery()
-        .orderBy([(post) => post.createdAt.desc(), (post) => post.id.desc()])
-        .limit(CANDIDATE_POOL_SIZE)
-        .all(),
-      profile.followedAuthorIds.length
-        ? candidateQuery()
-            .where((post) => post.userId.in(profile.followedAuthorIds))
-            .orderBy((post) => post.createdAt.desc())
-            .limit(100)
-            .all()
-        : [],
-      semanticIds.length
-        ? candidateQuery()
-            .where((post) => post.id.in(semanticIds))
-            .limit(200)
-            .all()
-        : [],
-      topicIds.length
-        ? candidateQuery()
-            .where((post) => post.id.in(topicIds))
-            .limit(150)
-            .all()
-        : [],
-      candidateQuery()
-        .orderBy([(post) => post.trendingScore.desc(), (post) => post.id.asc()])
-        .limit(50)
-        .all(),
-      collaborativeIds.length
-        ? candidateQuery()
-            .where((post) => post.id.in(collaborativeIds))
-            .limit(100)
-            .all()
-        : [],
-    ]);
+  const retrievedIds = [
+    ...new Set([...semanticIds, ...topicIds, ...collaborativeIds]),
+  ];
+  const [recent, followed, exploration, retrieved] = await Promise.all([
+    candidateQuery()
+      .orderBy([(post) => post.createdAt.desc(), (post) => post.id.desc()])
+      .limit(CANDIDATE_POOL_SIZE)
+      .all(),
+    profile.followedAuthorIds.length
+      ? candidateQuery()
+          .where((post) => post.userId.in(profile.followedAuthorIds))
+          .orderBy((post) => post.createdAt.desc())
+          .limit(100)
+          .all()
+      : [],
+    candidateQuery()
+      .orderBy([(post) => post.trendingScore.desc(), (post) => post.id.asc()])
+      .limit(50)
+      .all(),
+    retrievedIds.length
+      ? candidateQuery()
+          .where((post) => post.id.in(retrievedIds))
+          .limit(450)
+          .all()
+      : [],
+  ]);
+  const retrievedById = new Map(retrieved.map((post) => [post.id, post]));
+  const fromSource = (ids: string[], limit: number) =>
+    [...new Set(ids)]
+      .flatMap((id) => {
+        const post = retrievedById.get(id);
+        return post ? [post] : [];
+      })
+      .slice(0, limit);
+  const semantic = fromSource(semanticIds, 200);
+  const topical = fromSource(topicIds, 150);
+  const collaborative = fromSource(collaborativeIds, 100);
   const candidateSources = new Map<string, string[]>();
   for (const [source, candidates] of Object.entries({
     collaborative,
@@ -1196,21 +1198,11 @@ export async function getPersonalizedFeedPage(
     };
   });
 
-  const ranked: CandidatePost[] = [];
-  let remaining = scored;
-  while (remaining.length) {
-    const page = rankFeed(remaining, {
-      maxSingleTopicShare:
-        rankingAssignment(userId).variant === "balanced" ? 0.45 : 0.6,
-      pageSize,
-    });
-    if (!page.length) {
-      break;
-    }
-    ranked.push(...page);
-    const chosen = new Set(page.map((post) => post.id));
-    remaining = remaining.filter((item) => !chosen.has(item.post.id));
-  }
+  const ranked = await scheduleRanking(scored, {
+    maxSingleTopicShare:
+      rankingAssignment(userId).variant === "balanced" ? 0.45 : 0.6,
+    pageSize,
+  });
   if (!cursor) {
     await redis
       .set(
@@ -1227,16 +1219,7 @@ export async function getPersonalizedFeedPage(
   }
   const sliceStart = offset;
   const sliceEnd = offset + pageSize;
-  let pageRanked = ranked.slice(sliceStart, sliceEnd);
-  // Second diversity pass ensures each visible page respects author share cap based on pageSize
-  if (pageRanked.length > 1) {
-    const pageScored = pageRanked.map((post) => {
-      const found = scored.find((s) => s.post.id === post.id);
-      return found ?? { post, score: 0 };
-    });
-    pageRanked = rankFeed(pageScored, { pageSize });
-  }
-
+  const pageRanked = ranked.slice(sliceStart, sliceEnd);
   const rankedIds = pageRanked.map((post) => post.id);
   const fullPosts = await getPostDataQuery(prisma.orm, userId)
     .where((post) => post.id.in(rankedIds))

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { Queue, QueueEvents, Worker } from "bullmq";
 
-import { configureAnalysisQueues } from "./analysis-queues";
+import { configureAnalysisQueues, scheduleSafety } from "./analysis-queues";
 import { workerEnv } from "./env";
 
 test("two worker replicas obey the same Redis concurrency and rate budget", async () => {
@@ -49,6 +49,10 @@ test("two worker replicas obey the same Redis concurrency and rate budget", asyn
     expect(maximumActive).toBe(2);
     expect(started).toHaveLength(4);
     expect((started[2] ?? 0) - (started[0] ?? 0)).toBeGreaterThanOrEqual(900);
+    await scheduleSafety(safety, 3);
+    expect(await safety.getGlobalConcurrency()).toBe(6);
+    await scheduleSafety(safety, 0);
+    expect(await safety.getGlobalConcurrency()).toBe(1);
   } finally {
     firstPairStarted.resolve();
     await Promise.all([first.close(), second.close(), events.close()]);

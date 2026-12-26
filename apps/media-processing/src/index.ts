@@ -55,8 +55,11 @@ if (import.meta.main) {
     await import("./analyze/sources/deferred");
   const { ClassifierDeferredError } =
     await import("./analyze/classification/deferred");
-  const { configureAnalysisQueues, EXTERNAL_SAFETY_CONCURRENCY } =
-    await import("./analysis-queues");
+  const {
+    configureAnalysisQueues,
+    scheduleSafety,
+    EXTERNAL_SAFETY_CONCURRENCY,
+  } = await import("./analysis-queues");
   const { processPostAnalyze } = await import("./jobs/analysis/analyze-post");
   const { warmExternalMediaSafety } =
     await import("./jobs/safety/warm-external-media-safety");
@@ -86,6 +89,11 @@ if (import.meta.main) {
     safety: getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE),
     write: (key, value, unit, seconds) => redis.set(key, value, unit, seconds),
   });
+  await configureAnalysisQueues({
+    analyze: getQueue(MEDIA_ANALYZE_QUEUE),
+    externalSafety: getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE),
+  });
+
   let publishingHealth = false;
   let classifierHealth: string | undefined;
   const reportFeedHealth = async () => {
@@ -95,12 +103,18 @@ if (import.meta.main) {
     publishingHealth = true;
     try {
       const report = await publishFeedHealth();
-      if (report.classifier !== classifierHealth) {
+      // Redis applies these limits across all media replicas, including after a restart.
+      const budget = await scheduleSafety(
+        getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE),
+        report.capacity
+      );
+      const healthKey = `${report.classifier}-${budget}`;
+      if (healthKey !== classifierHealth) {
         mediaLogger.info(
-          { ...report, event: "feed.authority.media" },
+          { ...report, budget, event: "feed.authority.media" },
           "Media feed capacity changed"
         );
-        classifierHealth = report.classifier;
+        classifierHealth = healthKey;
       }
     } catch {
       // Expiring reports keep this reporter independent of queue and Redis recovery.
@@ -111,11 +125,6 @@ if (import.meta.main) {
   const feedHealthTimer = setInterval(reportFeedHealth, 10_000);
   feedHealthTimer.unref();
   void reportFeedHealth();
-
-  await configureAnalysisQueues({
-    analyze: getQueue(MEDIA_ANALYZE_QUEUE),
-    externalSafety: getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE),
-  });
 
   const bullConnection = () => workerConnection(workerEnv.REDIS_URL);
 
@@ -167,7 +176,9 @@ if (import.meta.main) {
     }
     safetyWarmupRunning = true;
     try {
-      await warmExternalMediaSafety();
+      if (await redis.set("asm:media:warm-safety:v1", "1", "PX", 4500, "NX")) {
+        await warmExternalMediaSafety();
+      }
     } catch (error) {
       mediaLogger.warn(
         { error: String(error) },
@@ -179,7 +190,7 @@ if (import.meta.main) {
   };
   const safetyWarmupTimer = setInterval(() => {
     void warmSafety();
-  }, 30_000);
+  }, 5000);
   safetyWarmupTimer.unref();
   void warmSafety();
 

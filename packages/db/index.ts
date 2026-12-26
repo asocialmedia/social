@@ -212,6 +212,7 @@ export * from "./src/recommendation/feed/feed-service";
 export * from "./src/recommendation/persona/profile";
 export * from "./src/recommendation/topics/knowledge-graph";
 export * from "./src/recommendation/ranking/rank-feed";
+export { scheduleRanking } from "./src/recommendation/ranking/scheduler";
 export * from "./src/recommendation/ranking/score-candidate";
 export * from "./src/recommendation/persona/network-persona";
 export * from "./src/recommendation/topics/network-topics";
