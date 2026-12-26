@@ -518,6 +518,20 @@ test("durable engagement in a second profile never leaks into the default profil
           networkScope: `${softwareProfile}:${settings.revision}`,
         },
       });
+      const everydayPost = await prisma.orm.public.Posts.create({
+        content: "Everyday",
+        userId: id,
+      });
+      // A different profile's newer impressions must not consume this profile's 200 slots.
+      await prisma.orm.public.RecommendationEvents.createAll(
+        Array.from({ length: 200 }, () => ({
+          createdAt: toPrismaDateTime(new Date(Date.now() - 500)),
+          eventType: "IMPRESSION",
+          postId: everydayPost.id,
+          rankingContext: { networkScope: `default:${settings.revision}` },
+          userId: id,
+        }))
+      );
       const session = await getNetworkPersona(id, softwareProfile);
       expect(session.profile.sessionExposure?.authors[techId]).toBe(1);
       const cached = await getNetworkPersona(id, softwareProfile);
@@ -526,6 +540,8 @@ test("durable engagement in a second profile never leaks into the default profil
       expect(
         otherProfile.profile.sessionExposure?.authors[techId]
       ).toBeUndefined();
+      expect(otherProfile.profile.sessionExposure?.authors[id]).toBe(1);
+      expect(session.profile.sessionExposure?.authors[id]).toBeUndefined();
       process.env.RECOMMENDATION_EXPERIMENT_PERCENT = "0";
       const control = await getNetworkPersona(id, softwareProfile);
       expect(control.profile.sessionExposure).toBeUndefined();
