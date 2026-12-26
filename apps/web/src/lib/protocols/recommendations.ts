@@ -18,6 +18,7 @@ import {
   uniqueFeedContent,
   externalCopyContext,
 } from "@/lib/posts/unique-feed-content";
+import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
 export function normalizeDiscoveryTopics(topics: readonly string[]): string[] {
   return [
@@ -66,6 +67,24 @@ export function relatedDiscoveryTopics(
         first.length - second.length
     )
     .slice(0, 80);
+}
+
+export function relatedFeedTopics(context: NetworkFeedContext) {
+  const direct =
+    "directNeighbors" in context ? context.directNeighbors : undefined;
+  const persona = "persona" in context ? context.persona : undefined;
+  const choose = (observed: readonly string[]) =>
+    viewerDiscoveryTopics(
+      context.selected.interests,
+      context.topicScope,
+      context.profile,
+      [...context.preferences.avoidedTopics, ...(persona?.avoidedTopics ?? [])],
+      observed
+    );
+  const topics = choose(direct ?? []);
+  const scoped =
+    "scopedNeighbors" in context ? context.scopedNeighbors : undefined;
+  return topics.length || !scoped?.length ? topics : choose(scoped);
 }
 
 export function viewerDiscoveryTopics(
@@ -176,6 +195,7 @@ export function rankExternalForViewer(
     interests?: readonly string[];
     topicScope?: NetworkTopicScope;
     recentlyServed?: ReadonlySet<string>;
+    primaryIds?: ReadonlySet<string>;
     socialProof?: ReadonlyMap<string, number>;
     followedAuthors?: ReadonlySet<string>;
     allowExploration?: boolean;
@@ -276,7 +296,12 @@ export function rankExternalForViewer(
         tags: [...new Set(options.topics?.get(post.id) ?? post.tags)],
         conversation: post.replyRoot ?? post.replyTo ?? post.id,
       }))
-      .toSorted((first, second) => second.score - first.score),
+      .toSorted(
+        (first, second) =>
+          Number(options.primaryIds?.has(second.post.id) ?? false) -
+            Number(options.primaryIds?.has(first.post.id) ?? false) ||
+          second.score - first.score
+      ),
     (item) => item.post.text,
     (item) => externalCopyContext(item.post)
   );
@@ -321,6 +346,48 @@ export function rankExternalForViewer(
     for (const tag of candidate.tags) {
       topics.set(tag, (topics.get(tag) ?? 0) + 1);
     }
+  }
+  return result;
+}
+
+// The upstream cursor consumes the entire primary page. Only supplemental rows can be cut.
+export function boundDiscoveryPage(
+  ranked: ExternalPost[],
+  primary: ExternalPost[],
+  relatedIds: ReadonlySet<string>
+): ExternalPost[] {
+  const limit = 50;
+  const consumed = new Set(primary.map((post) => post.id));
+  const winners = new Set(
+    uniqueFeedContent(
+      ranked.toSorted(
+        (a, b) => Number(consumed.has(b.id)) - Number(consumed.has(a.id))
+      ),
+      (post) => post.text,
+      externalCopyContext
+    )
+  );
+  const unique = ranked.filter((post) => winners.has(post));
+  const regular = unique.filter((post) => !relatedIds.has(post.id));
+  const reserved = regular.filter((post) => consumed.has(post.id)).length;
+  let remaining = Math.max(0, limit - reserved);
+  const result = regular
+    .filter((post) => {
+      if (consumed.has(post.id)) {
+        return true;
+      }
+      if (!remaining) {
+        return false;
+      }
+      remaining -= 1;
+      return true;
+    })
+    .slice(0, limit);
+  const related = unique
+    .filter((post) => relatedIds.has(post.id))
+    .slice(0, Math.min(4, limit - result.length));
+  for (const [index, item] of related.entries()) {
+    result.splice(index * 5 + 4, 0, item);
   }
   return result;
 }

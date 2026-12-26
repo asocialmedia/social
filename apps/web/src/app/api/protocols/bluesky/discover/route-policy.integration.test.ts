@@ -7,6 +7,7 @@ import {
   externalMediaSafetyInput,
   getQueue,
   recordSharedTopicRelations,
+  recordNetworkSignal,
   readNetworkPreferences,
   redis,
   releaseExternalMediaSafetyClaim,
@@ -652,26 +653,17 @@ test("a personalized head rotates recently served posts without dropping the fal
   expect(page.items.map((item) => item.id)).toEqual([second.id, first.id]);
 });
 
-test("anime neighbors admit gaming but reject avoided and unrelated posts", async () => {
+test("graph neighbors admit gaming but reject avoided and unrelated posts", async () => {
+  const root = `animation${viewerId.replaceAll("-", "").slice(0, 8)}`;
   await Promise.all(
     Array.from({ length: 6 }, (_, index) =>
       recordSharedTopicRelations(
-        [
-          "anime",
-          "gaming",
-          "vtuber",
-          "animation",
-          "manga",
-          "fanart",
-          "streaming",
-        ],
-        `fixture-anime-${index}`
+        [root, "gaming", "vtuber", "animation", "manga", "fanart", "streaming"],
+        `fixture-${root}-${index}`
       )
     )
   );
-  preferences.profiles = [
-    { id: "default", interests: ["anime"], name: "Anime" },
-  ];
+  preferences.profiles = [{ id: "default", interests: [root], name: "Anime" }];
   preferences.avoidedTopics = ["cosplay"];
   await syncPreferences();
   const game = post("game", "Gaming highlights from the tournament");
@@ -690,7 +682,63 @@ test("anime neighbors admit gaming but reject avoided and unrelated posts", asyn
   expect(page.items.map((item) => item.id)).toEqual([game.id]);
   expect(page.items[0]?.discoveryContext).toEqual({
     level: 1,
-    interests: ["anime"],
+    interests: [root],
   });
   expect(page.moreRelatedTopics).toBe(true);
+});
+
+test("a graphless profile blends learned inventory while keeping exact pagination and safety", async () => {
+  await Promise.all(
+    [
+      ["software", "robotics"],
+      ["politics", "elections"],
+    ].map((tags, index) =>
+      recordNetworkSignal(
+        viewerId,
+        "default",
+        {
+          authorId: viewerId,
+          createdAt: Date.now(),
+          kind: "bookmark",
+          tags,
+        },
+        `scope-test-${index}`
+      )
+    )
+  );
+  const context = await networkFeedContext(viewerId);
+  expect("scopedNeighbors" in context && context.scopedNeighbors).toEqual([
+    "robotics",
+  ]);
+  const first = post("direct", "Software development");
+  const related = post("neighbor", "Robotics workshop");
+  const key = discoveryCacheKey("personalized", "en", ["robotics"]);
+  keys.add(key);
+  await saveDiscoveryHead(key, {
+    cursor: null,
+    partial: false,
+    items: [
+      first,
+      related,
+      post("unknown", "Gardening"),
+      { ...post("unsafe", "Robotics"), labels: ["!hide"] },
+    ],
+  });
+  upstream.items = [first];
+  const response = await GET(
+    new Request(
+      "http://localhost/api/protocols/bluesky/discover?mode=personalized"
+    )
+  );
+  const result: DiscoveryPage = await response.json();
+  expect(result.items.map((item) => item.id)).toEqual([first.id, related.id]);
+  expect(result.items[1]?.discoveryContext?.level).toBe(1);
+  expect(result.cursor).toBe(upstream.cursor);
+  const next = await GET(
+    new Request(
+      "http://localhost/api/protocols/bluesky/discover?mode=personalized&level=1"
+    )
+  );
+  const page: DiscoveryPage = await next.json();
+  expect(page.items.map((item) => item.id)).toEqual([related.id]);
 });

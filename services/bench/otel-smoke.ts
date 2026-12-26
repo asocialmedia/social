@@ -28,6 +28,8 @@ const server = Bun.serve({
       request.headers.get("authorization") !==
         `Basic ${Buffer.from("test:fixture").toString("base64")}` ||
       !body.includes("service.name") ||
+      (signal === "logs" &&
+        (!body.includes("worker_instance") || !body.includes("ranked"))) ||
       body.includes("private:") ||
       body.includes("Bearer ")
     ) {

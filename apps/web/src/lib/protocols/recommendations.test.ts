@@ -9,6 +9,7 @@ import {
   readProgressiveDiscovery,
 } from "./progressive-discovery";
 import {
+  boundDiscoveryPage,
   discoveryTopics,
   isRetrievalTopic,
   rankExternalForViewer,
@@ -669,4 +670,50 @@ test("a niche topic can expand from direct graph neighbors without a taxonomy", 
     )
   ).toEqual(["luthier"]);
   expect(viewerDiscoveryTopics([], undefined, viewer, [])).toEqual([]);
+});
+
+const makePosts = (group: string, size: number) =>
+  Array.from({ length: size }, (_, i) => post(group + i, group + i));
+
+test.each([26, 28, 30, 50])(
+  "preserves the entire consumed page alongside %i social posts",
+  (count) => {
+    const primary = makePosts("primary", 20);
+    const social = makePosts("social", count);
+    const related = makePosts("related", 4);
+    const ids = new Set(related.map((item) => item.id));
+    const result = boundDiscoveryPage(
+      [...related, ...social, ...primary],
+      primary,
+      ids
+    );
+    expect(result).toHaveLength(50);
+    expect(result.filter((item) => ids.has(item.id))).toHaveLength(
+      Math.max(0, 30 - count)
+    );
+    expect(result.filter((item) => !ids.has(item.id))).toEqual([
+      ...social.slice(0, 30),
+      ...primary,
+    ]);
+  }
+);
+
+test("a viral related copy cannot displace cursor-consumed content on a full page", () => {
+  const text =
+    "A unique detailed account of the telescope project and its latest discoveries in astronomy.";
+  const original = post("original", text);
+  const copy = { ...post("copy", text), upstreamCounts: { likes: 1_000_000 } };
+  const primary = [...makePosts("primary", 19), original];
+  const pool = [copy, ...makePosts("social", 31), ...primary];
+  const ranked = rankExternalForViewer(pool, profile, {
+    primaryIds: new Set(primary.map((item) => item.id)),
+  });
+  expect(ranked).toContain(original);
+  expect(ranked).not.toContain(copy);
+  for (const candidates of [pool, ranked]) {
+    const page = boundDiscoveryPage(candidates, primary, new Set([copy.id]));
+    expect(page).toHaveLength(50);
+    expect(page).toContain(original);
+    expect(page).not.toContain(copy);
+  }
 });

@@ -54,7 +54,7 @@ import {
   uniqueFeedContent,
   spaceRepeatedPrompts,
 } from "@/lib/posts/unique-feed-content";
-import { viewerDiscoveryTopics } from "@/lib/protocols/recommendations";
+import { relatedFeedTopics } from "@/lib/protocols/recommendations";
 
 import { exploreTopics } from "./explore-topics";
 import { admitFeedRead } from "./feed-admission";
@@ -457,15 +457,7 @@ async function buildNetworkNativeFeed(
     context.topicScope
   );
   const focused = mode !== "latest" && query.get("source") !== "asm";
-  const relatedSeeds = focused
-    ? viewerDiscoveryTopics(
-        context.selected.interests,
-        context.topicScope,
-        context.profile,
-        context.preferences.avoidedTopics,
-        "directNeighbors" in context ? context.directNeighbors : []
-      )
-    : [];
+  const relatedSeeds = focused ? relatedFeedTopics(context) : [];
   const focusedSeeds = context.selected.interests.length
     ? networkInterestTerms(context.selected.interests, context.topicScope)
     : [

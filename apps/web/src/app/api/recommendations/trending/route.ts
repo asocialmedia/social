@@ -18,7 +18,7 @@ import {
 } from "@/lib/protocols/discovery-cache";
 import {
   discoveryTopics,
-  viewerDiscoveryTopics,
+  relatedFeedTopics,
 } from "@/lib/protocols/recommendations";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
 import { interestTrendingTopics } from "@/lib/recommendations/interest-trending";
@@ -70,20 +70,9 @@ export async function GET(request: Request) {
     context.topicScope
   );
   const focused = interests.length > 0;
-  const observed =
-    "directNeighbors" in context ? context.directNeighbors : undefined;
-  const learned = "persona" in context ? context.persona.relatedInterests : [];
   const neighbors = nativeOnly
     ? []
-    : viewerDiscoveryTopics(
-        context.selected.interests,
-        context.topicScope,
-        context.profile,
-        context.preferences.avoidedTopics,
-        observed?.length ? observed : learned
-      )
-        .filter(safeTrendLabel)
-        .slice(0, 15);
+    : relatedFeedTopics(context).filter(safeTrendLabel).slice(0, 15);
   const locale = networkRegionalLocale(context, "en");
   // Sidebar labels are public discovery surfaces even for opted-in adults.
   const explicit = false;
@@ -96,7 +85,7 @@ export async function GET(request: Request) {
               request.signal,
               AbortSignal.timeout(750),
             ]);
-            const readHead = async (terms: string[]) => {
+            const readHead = async (terms: string[], inventoryOnly = false) => {
               const cached = await cachedDiscoveryHead(
                 discoveryCacheKey("personalized", locale, terms, explicit)
               );
@@ -110,16 +99,22 @@ export async function GET(request: Request) {
                     crypto.randomUUID(),
                     locale,
                     terms,
-                    explicit
+                    explicit,
+                    "all",
+                    inventoryOnly
                   ),
                   signal
                 )
               );
             };
-            // Reuse the feed's first related page and share one deadline across both reads.
+            // Read deeper pools from existing inventory only, under the same deadline.
             const results = await Promise.allSettled([
               readHead(topics),
-              ...(neighbors.length ? [readHead(neighbors.slice(0, 5))] : []),
+              ...Array.from(
+                { length: Math.ceil(neighbors.length / 5) },
+                (_, index) =>
+                  readHead(neighbors.slice(index * 5, index * 5 + 5), index > 0)
+              ),
             ]);
             const pages = results.flatMap((result) =>
               result.status === "fulfilled" ? [result.value] : []
