@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Clapperboard, Newspaper, Terminal } from "lucide-react";
+import { Bookmark, Clapperboard, Newspaper, Globe } from "lucide-react";
 import Link from "next/link";
 import type React from "react";
 
@@ -48,9 +48,9 @@ const BookmarksSidebar: React.FC<BookmarksSidebarProps> = ({
       bar: "segment-3d-bluesky",
     },
     {
-      label: "Hacker News",
+      label: "World",
       value: hnBookmarkCount,
-      icon: Terminal,
+      icon: Globe,
       color: "text-muted-foreground",
       bar: "segment-3d",
     },

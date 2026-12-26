@@ -98,7 +98,10 @@ export const HNStoryCard = ({ hnStory }: HnStoryCardProps) => {
       </div>
 
       <div className="mt-0.5 flex items-center justify-between gap-2 border-t border-orange-500/15 pt-1.5">
-        <Link className="hn-link dark:text-orange-400" href="/hackernews">
+        <Link
+          className="hn-link dark:text-orange-400"
+          href="/world?source=hackernews"
+        >
           <span>Browse HN</span>
           <motion.span
             animate={{ x: 0 }}

@@ -526,6 +526,7 @@ namespace public {
     groupAddPolicy                    pg.enum(GroupAddPolicy)      @default("FOLLOWING_ONLY")
     networkPreferences                Jsonb?
     networkPreferencesRevision        Int                          @default(0)
+    worldBookmarks WorldBookmark[]
     hNBookmarks                       HNBookmark[]
     accounts                          Accounts[]
     bookmarks                         Bookmarks[]
@@ -1046,6 +1047,19 @@ END)
     @@id([followerId, followingId], map: "follows_pkey")
     @@index([followingId], map: "follows_followingId_idx")
     @@map("follows")
+  }
+
+  model WorldBookmark {
+    id        String @id @onCreate(uuid())
+    userId    String
+    storyKey  String
+    snapshot  String
+    createdAt TimestampTemporal(3) @default(now())
+    user      Users @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+    @@index([userId, createdAt])
+    @@unique([userId, storyKey])
+    @@map("world_bookmarks")
   }
 
   model HNBookmark {

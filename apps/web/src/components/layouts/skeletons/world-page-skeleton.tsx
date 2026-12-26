@@ -1,12 +1,9 @@
 import { Separator } from "@asm/ui/shadui/separator";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
 
-import { APPLE_CARD_CLASS } from "@/components/home/sidebars/right/sidebar-styles";
+import { sources } from "@/lib/world/stories";
 
-// Mirrors the HackerNews page: main column with mobile top bar + the
-// Score/Time/Comments sort tabs (with a search + refresh), then the HN story
-// feed rows; plus the right sidebar of apple cards on xl screens.
-const HnStoryRowSkeleton: React.FC = () => (
+const WorldStoryRowSkeleton: React.FC = () => (
   <div className="flex flex-col gap-1.5 p-3 sm:p-3.5">
     <div className="flex items-center justify-between gap-2">
       <div className="flex items-center gap-2">
@@ -37,7 +34,7 @@ const HnStoryRowSkeleton: React.FC = () => (
 );
 
 const SidebarCardSkeleton: React.FC = () => (
-  <div className={APPLE_CARD_CLASS}>
+  <div className="surface-3d rounded-2xl! p-3">
     <div className="flex items-center gap-2 px-2 pt-0.5 pb-1">
       <Skeleton className="h-4 w-4 rounded-full" />
       <Skeleton className="h-4 w-28 rounded-md" />
@@ -53,33 +50,19 @@ const SidebarCardSkeleton: React.FC = () => (
   </div>
 );
 
-const HackerNewsPageSkeleton: React.FC = () => (
-  // Top bar + tab row, HN feed rows, then the right sidebar on xl screens.
+const WorldPageSkeleton: React.FC = () => (
   <div className="flex min-w-0 flex-1">
     <div className="border-border/60 mx-auto flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
-      <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]/90 pt-2 backdrop-blur-md">
-        <Skeleton className="h-12 w-full rounded-none" />
-        <div className="border-border/60 relative flex items-center border-b py-1.5">
-          <div className="flex h-full flex-1 items-center justify-center gap-0 p-0 md:justify-start">
-            {[0, 1, 2].map((index) => (
-              <Skeleton
-                className="mx-1 h-8 w-16 rounded-full"
-                key={`tab-${index}`}
-              />
-            ))}
-          </div>
-          <div className="ml-auto hidden min-w-0 items-center gap-2 pr-1.5 md:flex">
-            <Skeleton className="h-10 w-56 rounded-lg" />
-            <Skeleton className="h-8 w-8 rounded-lg" />
-          </div>
-        </div>
+      <div className="border-border/60 flex shrink-0 gap-4 overflow-hidden border-b px-3 py-3">
+        {["all", ...sources].map((source) => (
+          <Skeleton key={source} className="h-5 w-20 shrink-0 rounded-md" />
+        ))}
       </div>
-
       <div className="flex flex-col">
         {[1, 2, 3].map((index) => (
           <div key={`hn-skeleton-${index}`}>
             {index > 0 && <Separator className="bg-border/60" />}
-            <HnStoryRowSkeleton />
+            <WorldStoryRowSkeleton />
           </div>
         ))}
       </div>
@@ -89,9 +72,10 @@ const HackerNewsPageSkeleton: React.FC = () => (
       <div className="flex flex-col gap-4">
         <SidebarCardSkeleton />
         <SidebarCardSkeleton />
+        <SidebarCardSkeleton />
       </div>
     </aside>
   </div>
 );
 
-export default HackerNewsPageSkeleton;
+export default WorldPageSkeleton;

@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Clapperboard,
   Compass,
+  Globe,
   Home,
   MessagesSquare,
   Moon,
@@ -77,6 +78,7 @@ const PRIMARY_ITEMS: NavItem[] = [
   { href: "/search", icon: Search, label: "Search" },
   { href: "/discover", icon: Compass, label: "Explore" },
   { href: "/gusts", icon: Clapperboard, label: "Gusts" },
+  { href: "/world", icon: Globe, label: "World" },
   {
     fillable: true,
     href: "/communities",
@@ -105,12 +107,6 @@ const SECONDARY_ITEMS: NavItem[] = [
     href: "/messages",
     icon: MessagesSquare,
     label: "Messages",
-    requiresAuth: true,
-  },
-  {
-    href: "/hackernews",
-    icon: Compass,
-    label: "HackerNews",
     requiresAuth: true,
   },
 ];
