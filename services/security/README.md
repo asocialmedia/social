@@ -162,7 +162,7 @@ Before enabling a production protocol, verify peer changes, authenticated roster
 
 ### Android development client
 
-Build the Expo Android app with `ASM_ANDROID_SECURE_DELIVERY=1` to include the CoreCrypto client. Default builds autolink a disabled module without the native dependency. The enabled module also requires a debuggable application. Expo Go and iOS have no native module. No existing message key, conversation or login is converted.
+From the repository root run `rustup target add aarch64-linux-android x86_64-linux-android` and `bash scripts/testing/build-android-files.sh` with NDK 27.1.12297006 under ANDROID_HOME or an explicit ANDROID_NDK_HOME. Repeat the build after cleaning Android outputs or changing the Rust library. Set `ASM_ANDROID_SECURE_DELIVERY=1` during both Expo prebuild and Gradle assembly to include the CoreCrypto client and use Android API 26 or higher. Regenerate native projects when changing that flag. Default builds autolink a disabled module without the native dependency. The enabled module also requires a debuggable application. Expo Go and iOS have no native module. No existing message key, conversation or login is converted.
 
 The module uses a separate per-account SecureStore entry and a device UUID in app-private storage excluded from Android backups. Opening an enrolled device checks the original fingerprint and requires the existing database. The JVM test uses the same store and direct session code across close and reopen. Test actual device storage, app restarts and loss of the Keystore before rollout.
 

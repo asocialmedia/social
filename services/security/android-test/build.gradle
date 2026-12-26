@@ -19,6 +19,7 @@ android {
         targetSdk = 37
     }
     sourceSets {
+        main.jniLibs.srcDir "../../../apps/mobile/modules/secure-messaging/android/build/native"
         main.kotlin.srcDir "../../../apps/mobile/modules/secure-messaging/shared"
         main.kotlin.srcDir "build/signing"
     }

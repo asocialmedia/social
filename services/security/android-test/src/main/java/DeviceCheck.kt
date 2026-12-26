@@ -20,6 +20,12 @@ class DeviceCheck : Instrumentation() {
     }
 
     private suspend fun testDevice() {
+        val bytes = ByteArray(524289) { 73 }
+        val preview = byteArrayOf(8, 4)
+        val sealed = NativeAge.prepare(bytes, preview)
+        check(NativeAge.open(sealed.descriptor, "file", sealed.file).contentEquals(bytes))
+        check(NativeAge.open(sealed.descriptor, "thumbnail", requireNotNull(sealed.thumbnail)).contentEquals(preview))
+        check(runCatching { NativeAge.open(sealed.descriptor, "file", sealed.thumbnail) }.isFailure)
         val directory = targetContext.noBackupFilesDir
         val id = UUID.randomUUID().toString()
         val other = UUID.randomUUID().toString()

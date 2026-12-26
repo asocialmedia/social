@@ -57,6 +57,30 @@ const hasGoogleServices = existsSync(
 
 const appConfig = ({ config }: { config: AppConfig }): AppConfig => ({
   ...config,
+  ...(process.env.ASM_ANDROID_SECURE_DELIVERY === "1" &&
+  Array.isArray(config.plugins)
+    ? {
+        plugins: config.plugins.map((plugin: unknown) => {
+          if (!Array.isArray(plugin) || plugin[0] !== "expo-build-properties") {
+            return plugin;
+          }
+          const [name, options] = plugin;
+          return [
+            name,
+            {
+              ...options,
+              android: {
+                ...options.android,
+                minSdkVersion: Math.max(
+                  options.android.minSdkVersion ?? 24,
+                  26
+                ),
+              },
+            },
+          ];
+        }),
+      }
+    : {}),
   android: {
     ...config.android,
     versionCode: androidVersionCode(

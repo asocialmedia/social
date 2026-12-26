@@ -4,6 +4,7 @@ serial=${1:?Pass the serial of a test emulator}
 device=(adb -s "$serial")
 package=org.asocialmedia.interop
 project=services/security/android-test
+bash scripts/testing/build-android-files.sh
 "${device[@]}" get-state | grep -qx device
 test -z "$("${device[@]}" shell pm list packages "$package")"
 "${GRADLE:-gradle}" -p "$project" --max-workers=2 assembleDebug
