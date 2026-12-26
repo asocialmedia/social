@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   secrets:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --no-banner /repo
   dependencies:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -30,7 +30,7 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
   rust:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -42,14 +42,14 @@ jobs:
       - if: always()
         run: cargo deny check licenses sources
   rules:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - run: docker run --rm -v "$PWD:/src:ro" semgrep/semgrep:1.190.0 semgrep scan --metrics=off --error --config .github/semgrep.yml apps packages
   codeql:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       security-events: write
@@ -64,7 +64,7 @@ jobs:
           languages: javascript-typescript
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
   restore:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     container: postgres:19
     services:
       postgres:
@@ -83,7 +83,7 @@ jobs:
       - run: apt-get update && apt-get install -y age openssl
       - run: bash scripts/testing/encrypted-restore.sh
   workload-identity:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -94,7 +94,7 @@ jobs:
       - run: cargo build --locked -p asm-recsys
       - run: bash scripts/testing/ranking-rollout.sh
   browser-crypto:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -102,7 +102,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-quality
       - name: Verify legacy messages and authenticated file handling
-        run: bun test --isolate --env-file=.env.test packages/messages/src/crypto.test.ts apps/mobile/modules/secure-messaging/src/identity.test.ts apps/mobile/src/features/messages/lib/native-enrollment.test.ts apps/mobile/src/features/messages/lib/native-thread.test.ts apps/mobile/src/features/messages/lib/native-files.test.ts apps/mobile/src/features/messages/lib/native-den.test.ts apps/mobile/scripts/android/secure-build.test.ts apps/mobile/src/features/messages/lib/legacy-chat.test.ts apps/web/src/lib/messages/secure/roster.test.ts apps/web/src/lib/messages/secure/attachment.test.ts apps/web/src/lib/messages/secure/search.test.ts apps/web/src/lib/messages/secure/archive.test.ts apps/web/src/lib/messages/identity-backup.test.ts
+        run: bun test --isolate --env-file=.env.test packages/messages/src/crypto.test.ts packages/messages/src/delivery-backoff.test.ts apps/web/src/lib/auth/session-check.test.ts apps/web/src/lib/messages/secure/relay-credential.test.ts apps/mobile/src/features/composer/lib/dom-ready.test.tsx apps/mobile/src/features/messages/lib/native-archive.test.ts apps/mobile/modules/secure-messaging/src/identity.test.ts apps/mobile/src/features/messages/lib/native-enrollment.test.ts apps/mobile/src/features/messages/lib/native-thread.test.ts apps/mobile/src/features/messages/lib/native-files.test.ts apps/mobile/src/features/messages/lib/native-den.test.ts apps/mobile/scripts/android/secure-build.test.ts apps/mobile/src/features/messages/lib/legacy-chat.test.ts apps/web/src/lib/messages/secure/roster.test.ts apps/web/src/lib/messages/secure/attachment.test.ts apps/web/src/lib/messages/secure/search.test.ts apps/web/src/lib/messages/secure/archive.test.ts apps/web/src/lib/messages/identity-backup.test.ts
       - run: cargo test --locked -p asm-relay
       - run: cargo build --locked -p asm-relay
       - name: Build native Linux interoperability fixture
