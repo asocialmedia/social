@@ -18,6 +18,7 @@ import {
   uniqueFeedContent,
   externalCopyContext,
 } from "@/lib/posts/unique-feed-content";
+import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
 export function normalizeDiscoveryTopics(topics: readonly string[]): string[] {
   return [
@@ -66,6 +67,24 @@ export function relatedDiscoveryTopics(
         first.length - second.length
     )
     .slice(0, 80);
+}
+
+export function relatedFeedTopics(context: NetworkFeedContext) {
+  const direct =
+    "directNeighbors" in context ? context.directNeighbors : undefined;
+  const persona = "persona" in context ? context.persona : undefined;
+  const choose = (observed: readonly string[]) =>
+    viewerDiscoveryTopics(
+      context.selected.interests,
+      context.topicScope,
+      context.profile,
+      [...context.preferences.avoidedTopics, ...(persona?.avoidedTopics ?? [])],
+      observed
+    );
+  const topics = choose(direct ?? []);
+  return topics.length || !persona?.relatedInterests.length
+    ? topics
+    : choose(persona.relatedInterests);
 }
 
 export function viewerDiscoveryTopics(

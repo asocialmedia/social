@@ -54,7 +54,7 @@ import {
 } from "@/lib/protocols/gateway";
 import {
   discoveryTopics,
-  viewerDiscoveryTopics,
+  relatedFeedTopics,
   rankExternalForViewer,
 } from "@/lib/protocols/recommendations";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
@@ -135,13 +135,7 @@ export function GET(request: Request) {
     ) {
       throw new ProtocolGatewayError(400, "invalid_discovery_level");
     }
-    const neighbors = viewerDiscoveryTopics(
-      network.selected.interests,
-      network.topicScope,
-      profile,
-      network.preferences.avoidedTopics,
-      "directNeighbors" in network ? network.directNeighbors : []
-    );
+    const neighbors = relatedFeedTopics(network);
     if (level.data === 2 && network.selected.interests.length) {
       throw new ProtocolGatewayError(400, "invalid_discovery_level");
     }
@@ -338,49 +332,112 @@ export function GET(request: Request) {
     const viewer = session?.user.id;
     const historySurface = `bluesky:${exploring ? "explore" : "home"}:${content.data}:${network.selected.id}`;
     const personalized = mode.data === "personalized" && viewer;
-    const [page, excluded, social, followed, history] = await Promise.all([
-      readForViewer(),
-      viewer
-        ? readExternalFeedback(viewer)
-        : Promise.resolve(new Set<string>()),
-      viewer && !sourceStatus
-        ? timing.measure("graph", () =>
-            abortable(
-              socialExternalRecommendations(
-                viewer,
-                includeSocialCandidates,
-                graphSignal,
-                id
-              ),
-              graphSignal
-            ).catch(() => null)
-          )
-        : null,
-      viewer && !sourceStatus
-        ? timing.measure("graph", () =>
-            abortable(
-              followedExternalRecommendations(
-                viewer,
-                includeSocialCandidates,
-                graphSignal,
-                id,
-                String(network.revision),
-                includeExplicit
-              ),
-              graphSignal
-            ).catch(() => null)
-          )
-        : null,
-      personalized && !cursor
-        ? readServedIds(personalized, historySurface, 200)
-        : [],
-    ]);
+    const adjacentTopics = neighbors.slice(0, 5);
+    const readAdjacent = async () => {
+      if (!personalized || !includeSocialCandidates || !adjacentTopics.length) {
+        return [];
+      }
+      const signal = AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(300),
+      ]);
+      const key = discoveryCacheKey(
+        "personalized",
+        locale.data,
+        adjacentTopics,
+        includeExplicit,
+        content.data
+      );
+      const cachedAdjacent = await cachedDiscoveryHead(key);
+      signal.throwIfAborted();
+      const adjacent =
+        cachedAdjacent?.page ??
+        (await abortable(
+          readBlueskyDiscovery(
+            "personalized",
+            undefined,
+            signal,
+            crypto.randomUUID(),
+            locale.data,
+            adjacentTopics,
+            includeExplicit,
+            content.data,
+            true
+          ),
+          signal
+        ));
+      return adjacent.items
+        .filter(
+          (post) =>
+            externalNetworkInterestScore(post, adjacentTopics) > 0 &&
+            externalNetworkInterestScore(
+              post,
+              network.selected.interests,
+              network.topicScope
+            ) === 0
+        )
+        .slice(0, 20);
+    };
+    const [adjacent, page, excluded, social, followed, history] =
+      await Promise.all([
+        readAdjacent().catch(() => []),
+        readForViewer(),
+        viewer
+          ? readExternalFeedback(viewer)
+          : Promise.resolve(new Set<string>()),
+        viewer && !sourceStatus
+          ? timing.measure("graph", () =>
+              abortable(
+                socialExternalRecommendations(
+                  viewer,
+                  includeSocialCandidates,
+                  graphSignal,
+                  id
+                ),
+                graphSignal
+              ).catch(() => null)
+            )
+          : null,
+        viewer && !sourceStatus
+          ? timing.measure("graph", () =>
+              abortable(
+                followedExternalRecommendations(
+                  viewer,
+                  includeSocialCandidates,
+                  graphSignal,
+                  id,
+                  String(network.revision),
+                  includeExplicit
+                ),
+                graphSignal
+              ).catch(() => null)
+            )
+          : null,
+        personalized && !cursor
+          ? readServedIds(personalized, historySurface, 200)
+          : [],
+      ]);
+    // A supplemental snapshot must never overwrite a newer primary result.
+    const primaryIds = new Set(
+      [...page.items, ...(social?.items ?? []), ...(followed?.items ?? [])].map(
+        (post) => post.id
+      )
+    );
+    const recentlyServed = new Set<string>(history);
+    const relatedIds = new Set(
+      adjacent
+        .filter(
+          (post) => !recentlyServed.has(post.id) && !primaryIds.has(post.id)
+        )
+        .map((post) => post.id)
+    );
     const candidates = [
       ...new Map(
         [
           ...(followed?.items ?? []),
           ...page.items,
           ...(social?.items ?? []),
+          ...adjacent.filter((post) => relatedIds.has(post.id)),
         ].map((post) => [post.id, post])
       ).values(),
     ];
@@ -416,12 +473,12 @@ export function GET(request: Request) {
           (topics.length > 0 &&
             externalNetworkInterestScore(post, topics) > 0)) &&
         externalNetworkPostRecommended(
-          level.data === 1
+          level.data === 1 || relatedIds.has(post.id)
             ? {
                 ...post,
                 discoveryContext: {
                   interests: network.selected.interests,
-                  level: level.data,
+                  level: level.data || 1,
                 },
               }
             : post,
@@ -457,12 +514,13 @@ export function GET(request: Request) {
             (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
           )
         : rankExternalForViewer(filtered, profile, {
-            allowExploration: exploring || level.data > 0,
+            allowExploration:
+              exploring || level.data > 0 || relatedIds.size > 0,
             followedAuthors: followed?.followed,
             interests: level.data === 1 ? topics : primaryInterests,
             locale: networkRegionalLocale(network, locale.data),
             mode: mode.data,
-            recentlyServed: new Set(history),
+            recentlyServed,
             socialProof: social?.weights,
             topicScope: network.topicScope,
             topics: metadata,
@@ -475,6 +533,15 @@ export function GET(request: Request) {
       );
     }
     items = items.filter((post) => !policy.suppressed.has(post.id));
+    if (relatedIds.size) {
+      const related = items
+        .filter((post) => relatedIds.has(post.id))
+        .slice(0, 4);
+      items = items.filter((post) => !relatedIds.has(post.id));
+      for (const [index, post] of related.entries()) {
+        items.splice(index * 5 + 4, 0, post);
+      }
+    }
     items = uniqueFeedContent(
       items,
       (post) => post.text,
@@ -525,11 +592,11 @@ export function GET(request: Request) {
       items: await Promise.all(
         items.map(async (post) => ({
           ...(social ? social.annotate(post) : post),
-          ...(level.data > 0
+          ...(level.data > 0 || relatedIds.has(post.id)
             ? {
                 discoveryContext: {
                   interests: network.selected.interests,
-                  level: level.data,
+                  level: level.data || 1,
                 },
               }
             : {}),

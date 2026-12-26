@@ -155,3 +155,15 @@ test("learned neighbors need independent recent evidence and never inflate the s
     "2 popular posts in recent recommendations"
   );
 });
+
+test("an observed co-tag can be corroborated in relevant text but not links or handles", () => {
+  const items = [
+    post("plain", "Anime festival and cosplay news", []),
+    post("tagged", "Anime event", ["festival", "gaming", "streaming"]),
+    post("link", "Anime https://example.org/gaming @streaming.test", []),
+    post("other", "Gaming news", []),
+  ];
+  expect(
+    interestTrendingTopics(items, context()).map((row) => row.topic)
+  ).toEqual(["anime", "festival"]);
+});
