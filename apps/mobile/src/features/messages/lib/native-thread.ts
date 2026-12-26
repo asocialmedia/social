@@ -1,6 +1,7 @@
 import { normalizeMessageSearchQuery } from "@asm/messages/normalization";
 import { z } from "zod";
 
+import { archiveLocation, archiveRecipient } from "./native-archive";
 import {
   browser,
   directory,
@@ -271,6 +272,15 @@ export function nativeConversation<T extends Recipient[]>(
     return { head, more, lines: latest.lines };
   }
   return {
+    async exportHistory(recipient: string, directoryUri: string) {
+      z.literal(true).parse(
+        await mailbox({
+          op: "export",
+          recipient: archiveRecipient.parse(recipient),
+          directory: archiveLocation.parse(directoryUri),
+        })
+      );
+    },
     async history() {
       const snapshot = await read();
       return snapshot.lines;

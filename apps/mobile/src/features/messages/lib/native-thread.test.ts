@@ -198,3 +198,17 @@ test("native text search only opens the local mailbox and does not publish the q
     { op: "search", tokens: ["cafe", "hello"], before: 123 },
   ]);
 });
+
+test("export only addresses a public recipient and a picked directory without relay calls", async () => {
+  const { thread, calls } = setup();
+  const recipient = `age1${"a".repeat(58)}`;
+  const directory = "content://test/tree";
+  await expect(
+    thread().exportHistory("AGE-SECRET-KEY-1", directory)
+  ).rejects.toThrow();
+  await expect(
+    thread().exportHistory(recipient, "file:///internal")
+  ).rejects.toThrow();
+  await thread().exportHistory(` ${recipient} `, directory);
+  expect(calls).toEqual([{ op: "export", recipient, directory }]);
+});

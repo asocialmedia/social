@@ -72,14 +72,34 @@ class SecureMessagingModule : Module() {
         }
 
         AsyncFunction("mailbox") Coroutine { device: String, key: ByteArray, expected: String, room: String, command: String ->
-            require(command.length in 1..2_100_000)
-            access(device, key, expected) { client, _ ->
+            try {
+                require(command.length in 1..2_100_000)
                 val request = Json.parseToJsonElement(command).jsonObject
-                if ("group" in request || request["op"]?.jsonPrimitive?.content == "offer") {
-                    DenSession.execute(client, device, room, request)
-                } else {
-                    DirectMailbox(client, room).execute(command)
+                val operation = request.getValue("op").jsonPrimitive.content
+                val result = access(device, key, expected) { client, _ ->
+                    when {
+                        operation == "recipient" -> JsonPrimitive(PrivateArchive.recipient(client)).toString()
+                        operation == "viewArchive" -> PrivateArchive.view(
+                            client,
+                            files.archive(request.getValue("uri").jsonPrimitive.content),
+                            request["before"]?.jsonPrimitive?.long ?: Long.MAX_VALUE
+                        ).toString()
+                        "group" in request || operation == "offer" -> DenSession.execute(client, device, room, request)
+                        else -> DirectMailbox(client, room).execute(command)
+                    }
                 }
+                if (operation == "export") {
+                    withContext(Dispatchers.IO) {
+                        files.saveArchive(request.getValue("directory").jsonPrimitive.content, result)
+                    }
+                    "true"
+                } else {
+                    result
+                }
+            } catch (_: Exception) {
+                error("Private mailbox operation failed")
+            } finally {
+                key.fill(0)
             }
         }
     }

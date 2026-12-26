@@ -32,19 +32,29 @@ class TransferFiles(context: Context) {
         }
     }
 
-    private fun prepare(uri: Uri): String {
+    private fun read(uri: Uri, limit: Int): ByteArray {
         require(uri.scheme == "content")
-        val bytes = requireNotNull(resolver.openInputStream(uri)).use { source ->
+        return requireNotNull(resolver.openInputStream(uri)).use { source ->
             val output = ByteArrayOutputStream()
             val chunk = ByteArray(65536)
             while (true) {
                 val count = source.read(chunk)
                 if (count < 0) break
-                require(count > 0 && output.size() + count <= EncryptedParts.MAX)
+                require(count > 0 && output.size() + count <= limit)
                 output.write(chunk, 0, count)
             }
             output.toByteArray()
         }
+    }
+
+    fun archive(uri: String) = read(Uri.parse(uri), 8 * 1024 * 1024 + 65536)
+
+    fun saveArchive(directory: String, ciphertext: String) {
+        save(Uri.parse(directory), "private-history.age", java.util.Base64.getDecoder().decode(ciphertext))
+    }
+
+    private fun prepare(uri: Uri): String {
+        val bytes = read(uri, EncryptedParts.MAX)
         try {
             val attachment = NativeAge.prepare(bytes, thumbnail(bytes))
             return buildJsonObject {

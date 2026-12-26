@@ -15,6 +15,7 @@ import { useAppTheme } from "@/theme";
 
 import { secureMessaging } from "../../../../modules/secure-messaging/src";
 import { useNativeChatLifecycle } from "./chat-lifecycle-state";
+import { PrivateArchiveTransfer } from "./private-archive-transfer";
 
 type Session = Awaited<ReturnType<typeof nativeEnrollment>>;
 type Directory = Awaited<ReturnType<Session["refresh"]>>;
@@ -120,6 +121,7 @@ export function PrivateDevices({
       | "older"
       | "prepare"
       | { archiveId: string }
+      | { recipient: string }
       | {
           line: NonNullable<typeof transcript>["lines"][number];
           part: "file" | "thumbnail";
@@ -185,6 +187,12 @@ export function PrivateDevices({
       }
       if (typeof action === "object") {
         const folder = await FileDirectory.pickDirectoryAsync();
+        if ("recipient" in action) {
+          await thread.exportHistory(action.recipient, folder.uri);
+          setNotice("Encrypted text archive saved.");
+          setBusy(false);
+          return;
+        }
         await thread.download(action.line, action.part, folder.uri);
         setNotice("Decrypted copy saved to your chosen folder.");
         setBusy(false);
@@ -221,6 +229,13 @@ export function PrivateDevices({
         setNotice("Refresh to read more before sending.");
       }
     } catch {
+      if (typeof action === "object" && "recipient" in action) {
+        setNotice(
+          "Archive wasn’t saved. Check the public recipient, folder and saved history."
+        );
+        setBusy(false);
+        return;
+      }
       if (typeof action === "object" && "part" in action) {
         setNotice(
           "The file wasn’t saved. Check the selected folder and private connection."
@@ -514,6 +529,19 @@ export function PrivateDevices({
           >
             <Text style={label}>Refresh private messages</Text>
           </Pressable>
+          <PrivateArchiveTransfer
+            key={JSON.stringify([actor, state.device, room])}
+            client={secureMessaging}
+            actor={actor}
+            device={state.device}
+            room={room}
+            disabled={busy}
+            onExport={
+              transcript?.lines.length
+                ? (recipient) => exchange({ recipient })
+                : undefined
+            }
+          />
           {transcript ? (
             <View style={{ gap: 10 }}>
               <Text style={{ color: theme.dividerText }}>
