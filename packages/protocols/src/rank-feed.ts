@@ -7,6 +7,7 @@
 export interface ScoredCandidate<T> {
   post: T;
   features?: readonly number[];
+  native?: readonly [number, number, number, number, number];
   sourceMask?: number;
   score: number;
 }
@@ -292,7 +293,9 @@ export function encodeRankTask<T extends RankablePost>(
   const author = labels();
   const topic = labels();
   const media = labels();
+  const hasNative = candidates.some((item) => item.native !== undefined);
   const canScore =
+    (!hasNative || candidates.every((item) => item.native !== undefined)) &&
     candidates.every((item) => item.features?.length === 11) &&
     new Set(candidates.map((item) => item.post.id)).size === candidates.length;
   const sorted = canScore
@@ -301,6 +304,8 @@ export function encodeRankTask<T extends RankablePost>(
       )
     : ordered(candidates);
   const features = canScore ? sorted.map((item) => item.features) : undefined;
+  const native =
+    canScore && hasNative ? sorted.map((item) => item.native) : undefined;
   const rows = sorted.map(({ post }) => [
     author(post.authorId),
     post.semanticTags?.slice(0, 2).map(topic) ?? [],
@@ -312,7 +317,14 @@ export function encodeRankTask<T extends RankablePost>(
   const weights = sources ? sourceWeights() : undefined;
   return {
     sorted,
-    payload: JSON.stringify({ config, rows, features, sources, weights }),
+    payload: JSON.stringify({
+      config,
+      rows,
+      features,
+      sources,
+      weights,
+      native,
+    }),
   };
 }
 

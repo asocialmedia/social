@@ -53,3 +53,20 @@ test("snapshot fallback shares the seven pool allocation and redistributes exhau
   expect(new Set(ids).size).toBe(140);
   expect(ids.slice(0, 4)).toEqual(["0", "1", "3", "5"]);
 });
+
+test("native dispatch defers local scoring and preserves row alignment without identifiers", () => {
+  const rows = ["private-z", "private-a"].map((id, index) => ({
+    post: { id, authorId: id },
+    features: Array.from({ length: 11 }, () => index),
+    native: [1, index, 0, 0, 0] as const,
+    get score(): number {
+      throw new Error("should not score locally");
+    },
+  }));
+  const { payload } = encodeRankTask(rows, { pageSize: 2 });
+  expect(payload).not.toContain("private");
+  expect(JSON.parse(payload).native).toEqual([
+    [1, 1, 0, 0, 0],
+    [1, 0, 0, 0, 0],
+  ]);
+});

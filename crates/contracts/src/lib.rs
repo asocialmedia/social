@@ -19,6 +19,8 @@ pub struct Task {
     pub weights: Option<[u8; 7]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub features: Option<Vec<[f64; 11]>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native: Option<Vec<[f64; 5]>>,
 }
 pub fn permutation(order: &[usize], size: usize) -> bool {
     let mut seen = vec![false; size];
@@ -40,6 +42,17 @@ impl Task {
             _ => false,
         };
         sources_valid
+            && self.native.as_ref().is_none_or(|items| {
+                self.features.is_some()
+                    && items.len() == self.rows.len()
+                    && items.iter().all(|[scale, fit, boost, seen, demotion]| {
+                        (0.0..=1.0).contains(scale)
+                            && fit.abs() <= 1_000_000.0
+                            && (0.0..=1000.0).contains(boost)
+                            && (0.0..=1.0).contains(seen)
+                            && (0.0..=100.0).contains(demotion)
+                    })
+            })
             && (1..=1200).contains(&self.rows.len())
             && (1..=1200).contains(&c.page_size)
             && (1..=1200).contains(&c.max_consecutive_per_author.unwrap_or(2))

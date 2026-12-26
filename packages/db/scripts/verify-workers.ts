@@ -143,3 +143,37 @@ if (process.env.READER_WORKERS === "http://127.0.0.1:19117") {
     await reader.stop(true);
   }
 }
+
+const adjusted = candidates.map((item, index) => {
+  const native = [
+    index % 2 ? 0.35 : 1,
+    (index % 9) / 10,
+    index % 6,
+    index % 3 ? 0.65 : 0,
+    index % 7 ? 0 : 15,
+  ] as const;
+  const [scale, fit, boost, seen, demote] = native;
+  const baseScore = item.score * scale + fit * 20 + boost;
+  return {
+    ...item,
+    native,
+    score: baseScore - Math.abs(baseScore) * seen - demote,
+  };
+});
+const task = encodeRankTask(adjusted, config);
+assert.ok(!task.payload.includes("private:"));
+const nativeResponse = await fetch(`${base}/v1/prepare`, {
+  method: "POST",
+  headers: { ...auth, "content-type": "application/json" },
+  body: task.payload,
+});
+assert.equal(nativeResponse.status, 200);
+const nativeOrder: unknown = await nativeResponse.json();
+assert.ok(Array.isArray(nativeOrder));
+assert.deepEqual(
+  nativeOrder.map((i: number) => task.sorted[i]?.post.id),
+  rankSnapshot(adjusted, config).map((item) => item.id)
+);
+console.log(
+  "Verified native scoring, exposure penalties and policy demotions on 500 candidates"
+);

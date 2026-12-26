@@ -87,3 +87,7 @@ Run `psql -X -v ON_ERROR_STOP=1 -f scripts/maintenance/sql/pg19-plan-cost.sql` a
 - The drill never promotes deployed databases or provisions live replicas. A successful drill does not verify the scheduled production backup.
 
 The active-scope ceiling also follows the rolling per-slot preparation cost and up to one second of queue delay. Samples expire after one minute and the configured rate remains a hard upper bound. Existing readers can renew while admission shrinks. The CI smoke test starts a second preparation worker on port 19118, removes it after successful ranking, then submits eight distinct requests and verifies the full order on the permanent worker.
+
+## Native scoring rollout
+
+Upgrade recsys workers first and then the schedulers. Enable ASM_NATIVE_SCORING=1 on web replicas after verifying the extended contract. The web service computes features and filters content. It sends only equality groups, numeric features, source masks and numeric modifiers for exploration, topic affinity, guest quality, prior exposure and demotion. Workers apply final scoring, pool mixing and diversity. Local fallback handles small pools, deadlines and rollout incompatibilities. Disable ASM_NATIVE_SCORING to return to local scoring. ASM_FEED_MIX independently enables seven-source mixing.

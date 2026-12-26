@@ -19,7 +19,7 @@ import {
   registerFeedActivity,
   preparationKey,
   redis,
-  scoreCandidate,
+  prepareCandidate,
   networkSocialCandidates,
   computeVisibilityWeight,
   scheduleRanking,
@@ -811,12 +811,15 @@ async function buildNetworkNativeFeed(
             ? "en"
             : context.preferences.language)
       );
-      const nativeScore = scoreCandidate(candidate, context.profile, {
-        authorVisibilityWeight: computeVisibilityWeight(post.user.aura),
-        followedAuthorIds,
-        geographicAffinity,
-        socialProofAffinity: socialById.get(post.id)?.weight,
-      });
+      const prepared =
+        mode === "personalized"
+          ? prepareCandidate(candidate, context.profile, {
+              authorVisibilityWeight: computeVisibilityWeight(post.user.aura),
+              followedAuthorIds,
+              geographicAffinity,
+              socialProofAffinity: socialById.get(post.id)?.weight,
+            })
+          : undefined;
       const trend = Math.log1p(Math.max(0, post.trendingScore));
       let mediaBoost = 0;
       if (candidate.hasVideo) {
@@ -832,7 +835,18 @@ async function buildNetworkNativeFeed(
           Math.log1p(rankedViewsByPost.get(post.id) ?? 0) * 1.5 +
           mediaBoost +
           auraBoost;
+      const scale = exploring ? 0.35 : 1;
+      const demotion = policy.demoted.has(post.id) ? 15 : 0;
+      const native = [
+        scale,
+        fit,
+        guestQualityBoost,
+        servedSet.has(post.id) ? 0.65 : 0,
+        demotion,
+      ] as const;
       return {
+        features: prepared?.features,
+        native,
         authorId: post.userId,
         fit,
         sourceMask:
@@ -848,41 +862,48 @@ async function buildNetworkNativeFeed(
         id: post.id,
         mediaKeys: post.attachments.map((media) => media.id),
         post,
-        score:
-          servedPenalty(
-            mode === "trending"
-              ? Math.min(3, fit) +
-                  trend * 8 +
-                  geographicAffinity * 0.4 +
-                  (socialById.get(post.id)?.weight ?? 0) * 2
-              : nativeScore * (exploring ? 0.35 : 1) +
-                  fit * 20 +
-                  guestQualityBoost,
-            post.id
-          ) - (policy.demoted.has(post.id) ? 15 : 0),
+        get score() {
+          return (
+            servedPenalty(
+              mode === "trending"
+                ? Math.min(3, fit) +
+                    trend * 8 +
+                    geographicAffinity * 0.4 +
+                    (socialById.get(post.id)?.weight ?? 0) * 2
+                : (prepared?.score ?? 0) * scale + fit * 20 + guestQualityBoost,
+              post.id
+            ) - demotion
+          );
+        },
         semanticTags: topics,
       };
     });
-    const eligiblePool = enriched;
-    eligiblePool.sort((a, b) =>
-      mode === "latest"
-        ? b.post.createdAt.getTime() - a.post.createdAt.getTime() ||
-          b.post.id.localeCompare(a.post.id)
-        : b.score - a.score ||
+    const sendFeatures =
+      mode === "personalized" && process.env.ASM_NATIVE_SCORING === "1";
+    const deduplicate = () =>
+      uniqueFeedContent(
+        enriched,
+        (item) => item.post.content,
+        (item) =>
+          JSON.stringify([
+            item.post.parentPostId,
+            item.post.externalParentId,
+            item.post.communityId,
+            item.post.attachments.map((media) => media.id),
+          ])
+      );
+    // An exact duplicate needs a local winner before its text is discarded.
+    // Otherwise Rust can order the numeric rows without a local score sort.
+    let eligible = enriched;
+    if (!sendFeatures || deduplicate().length !== enriched.length) {
+      enriched.sort(
+        (a, b) =>
+          (mode === "latest" ? 0 : b.score - a.score) ||
           b.post.createdAt.getTime() - a.post.createdAt.getTime() ||
           b.post.id.localeCompare(a.post.id)
-    );
-    const eligible = uniqueFeedContent(
-      eligiblePool,
-      (item) => item.post.content,
-      (item) =>
-        JSON.stringify([
-          item.post.parentPostId,
-          item.post.externalParentId,
-          item.post.communityId,
-          item.post.attachments.map((media) => media.id),
-        ])
-    );
+      );
+      eligible = deduplicate();
+    }
     // Rank the whole pool once. Ranking a page at a time reset the author and
     // topic caps on every call, so a dominant author could hold their full share
     // of slot 1..20, then again of 21..40, indefinitely.
@@ -892,7 +913,11 @@ async function buildNetworkNativeFeed(
         : await scheduleRanking(
             eligible.map((item) => ({
               post: item,
-              score: item.score,
+              features: sendFeatures ? item.features : undefined,
+              native: sendFeatures ? item.native : undefined,
+              get score() {
+                return item.score;
+              },
               sourceMask: item.sourceMask,
             })),
             {
