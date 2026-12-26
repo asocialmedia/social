@@ -80,6 +80,10 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
       403
     );
     expect(await post({ ...read, actor: peer })).toHaveProperty("status", 400);
+    expect(await post({ payload: "x".repeat(1_000_001) })).toHaveProperty(
+      "status",
+      413
+    );
     const packet = {
       recipient: peer,
       device: "phone",

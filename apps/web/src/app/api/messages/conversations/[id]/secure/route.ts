@@ -99,9 +99,13 @@ export async function POST(
   if (!conversation || hasLeftConversation(conversation, actor)) {
     return empty(404);
   }
-  const body = await parseBoundedJsonBody(request, 1_000_000).catch(() => {});
-  if (body === undefined) {
-    return empty(413);
+  let body: unknown;
+  try {
+    body = await parseBoundedJsonBody(request, 1_000_000);
+  } catch (error) {
+    return empty(
+      error instanceof Error && error.message === "BODY_TOO_LARGE" ? 413 : 400
+    );
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
