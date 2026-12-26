@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post},
 };
 use common::{Permit, error, number, protected, serve, token};
-use inference::{AREA, preprocess};
+use inference::{AREA, Preprocessor};
 use ort::{session::Session, value::TensorRef};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -153,6 +153,7 @@ struct Item {
 }
 fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>) {
     let mut cache = Verdicts::default();
+    let mut prep = Preprocessor::default();
     while let Ok(first) = rx.recv() {
         let Some(s) = weak.upgrade() else { break };
         let mut jobs: Vec<Item> = Vec::with_capacity(s.batch);
@@ -176,7 +177,10 @@ fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>
             }
             let decode = Instant::now();
             let offset = jobs.len() * 3 * AREA;
-            if preprocess(&job.data, &mut engine.pixels[offset..offset + 3 * AREA]).is_err() {
+            if prep
+                .process(&job.data, &mut engine.pixels[offset..offset + 3 * AREA])
+                .is_err()
+            {
                 s.rejected.fetch_add(1, Relaxed);
                 let _ = job
                     .tx
