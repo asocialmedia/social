@@ -73,6 +73,13 @@ async function withRetry(
   run: () => Promise<EmailResult>,
   options: NotifyOptions
 ): Promise<EmailResult> {
+  // The local HTTP acceptance suite signs in synthetic accounts through the real auth server.
+  if (
+    process.env.NODE_ENV !== "production" &&
+    recipient.trim().toLowerCase().endsWith("@asocialmedia.local")
+  ) {
+    return { skipped: true, success: true };
+  }
   const attempts = Math.max(1, options.attempts ?? DEFAULT_ATTEMPTS);
   const to = redactEmail(recipient);
   let last: EmailResult = { error: "not attempted", success: false };
