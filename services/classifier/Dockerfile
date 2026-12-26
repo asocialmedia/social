@@ -8,7 +8,7 @@ RUN rustup show active-toolchain
 FROM compiler AS build
 COPY services services
 COPY crates crates
-RUN cargo build --locked --release --bins -j 4
+RUN cargo build --locked --release --bins -p asm-recsys -p asm-scheduler -p asm-classifier -j 4
 
 FROM scratch AS prebuilt
 COPY native-bins/ /src/target/release/

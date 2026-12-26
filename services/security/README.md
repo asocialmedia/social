@@ -186,6 +186,8 @@ Removing a participant invalidates the previous group. A fresh invitation requir
 
 ### Optional witnessed device directory
 
+On x86-64, keep the workspace Cargo flags when building the directory. The nightly build uses the serial backend for AKD’s curve25519-dalek 4 dependency per [RustSec 2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html). The build fails if an override drops this setting. Keep the advisory visible until AKD upgrades.
+
 This development option covers device lookups for private DMs and Dens. It leaves login, community chats and existing message history unchanged. Keep the existing in-person device and peer verification steps.
 
 1. Build with `cargo build --locked -p asm-relay -p asm-directory`. Use separate persistent storage for each process. Set a restrictive umask and generate distinct credentials with `openssl rand -hex 32` for each of the following files.
