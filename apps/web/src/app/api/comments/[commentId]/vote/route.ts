@@ -21,6 +21,7 @@ import {
   newNotificationEvents,
   resetNotificationEvents,
 } from "@/lib/notifications/deferred-events";
+import { worldEddieVote } from "@/lib/world/eddie-votes";
 
 const VALID_VOTE_VALUES = new Set([-1, 0, 1]);
 const MAX_CAS_ATTEMPTS = 8;
@@ -111,6 +112,9 @@ export async function GET(
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (new URL(_req.url).searchParams.get("world") === "1") {
+    return worldEddieVote(commentId, user.id);
+  }
   if (new URL(_req.url).searchParams.get("external") === "1") {
     return externalVote(commentId, user.id);
   }
@@ -159,6 +163,9 @@ export async function POST(
     return Response.json({ error: "Invalid vote value" }, { status: 400 });
   }
 
+  if (new URL(request.url).searchParams.get("world") === "1") {
+    return worldEddieVote(commentId, user.id, value);
+  }
   if (new URL(request.url).searchParams.get("external") === "1") {
     return externalVote(commentId, user.id, value);
   }
@@ -355,6 +362,9 @@ export async function DELETE(
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (new URL(request.url).searchParams.get("world") === "1") {
+    return worldEddieVote(commentId, user.id, 0);
+  }
   if (new URL(request.url).searchParams.get("external") === "1") {
     return externalVote(commentId, user.id, 0);
   }

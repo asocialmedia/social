@@ -111,3 +111,17 @@ test("the feed watchdog reconnects once on silence and cancels on teardown", asy
   await Bun.sleep(45);
   expect(reconnects).toBe(1);
 });
+
+test("World hints wake RSS consumers without probing unrelated feeds", () => {
+  const hint = feedChangeSchema.parse({ source: "world" });
+  expect(shouldReadFeed(hint, "world")).toBe(true);
+  expect(shouldReadFeed(hint, "bluesky")).toBe(false);
+  expect(shouldReadFeed(hint, "asm")).toBe(false);
+  expect(shouldReadFeed({ source: "connected" }, "world")).toBe(true);
+  expect(shouldReadFeed({ source: "network", revision: 3 }, "world")).toBe(
+    false
+  );
+  expect(
+    feedChangeSchema.safeParse({ source: "network", revision: -1 }).success
+  ).toBe(false);
+});

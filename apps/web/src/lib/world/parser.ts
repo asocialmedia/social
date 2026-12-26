@@ -6,6 +6,12 @@ import { decode } from "he";
 import type { Outlet, WorldStory } from "./stories";
 
 interface Element {
+  "@_views"?: string;
+  "@_viewCount"?: string;
+  "media:statistics"?: Element;
+  "yt:statistics"?: Element;
+  statistics?: Element;
+  "@_term"?: string;
   "@_href"?: string;
   "@_url"?: string;
   "@_type"?: string;
@@ -88,6 +94,60 @@ function webUrl(value?: string) {
   return url.href;
 }
 
+// Read only publisher counters on the entry or its media metadata.
+function publisherViews(item: Entry): number | undefined {
+  const candidates: unknown[] = [
+    item.views,
+    item.viewCount,
+    item.viewcount,
+    item.view_count,
+    item["view-count"],
+    item["media:views"],
+    item["yt:views"],
+  ];
+  for (const container of [
+    item,
+    item["media:community"],
+    item["media:group"],
+    item["media:content"],
+  ]) {
+    if (
+      !container ||
+      typeof container !== "object" ||
+      Array.isArray(container)
+    ) {
+      continue;
+    }
+    for (const key of [
+      "media:statistics",
+      "yt:statistics",
+      "statistics",
+    ] as const) {
+      const stats = container[key];
+      if (stats && typeof stats === "object" && !Array.isArray(stats)) {
+        candidates.push(stats["@_views"], stats["@_viewCount"]);
+      }
+    }
+  }
+  for (const candidate of candidates) {
+    const raw =
+      typeof candidate === "object" && candidate && "#text" in candidate
+        ? candidate["#text"]
+        : candidate;
+    if (
+      typeof raw !== "string" ||
+      !/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/u.test(raw.trim())
+    ) {
+      continue;
+    }
+    const count = Number(raw.replaceAll(",", ""));
+    if (Number.isSafeInteger(count)) {
+      return count;
+    }
+  }
+  return undefined;
+}
+
 function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
   const links = list<string | Element>(item.link);
   const link =
@@ -154,6 +214,7 @@ function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
         : plain(by)
       )?.slice(0, 100) ?? "",
     discussion,
+    viewCount: publisherViews(item),
     hnId,
     image,
     media,
@@ -173,11 +234,14 @@ function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
       summary.length > 1000
         ? `${summary.slice(0, 1000).replace(/\s+\S*$/, "")}…`
         : summary,
-    tags: list<string | Element>(item.category)
-      .map(plain)
+    tags: [item.category, item["dc:subject"]]
+      .flatMap((value) => list<string | Element>(value))
+      .map((value) =>
+        plain(typeof value === "object" ? (value["@_term"] ?? value) : value)
+      )
       .filter(Boolean)
-      .slice(0, 3)
-      .map((tag) => tag.slice(0, 42)),
+      .slice(0, 20)
+      .map((tag) => tag.slice(0, 64)),
     title,
     url,
   };
@@ -197,7 +261,7 @@ export function parseFeed(source: Outlet, xml: string) {
   }).parse(xml);
   const entries = parsed.rss?.channel?.item ?? parsed.feed?.entry ?? [];
   return entries
-    .slice(0, 50)
+    .slice(0, 1000)
     .map((entry) => parseItem(source, entry))
     .filter((story): story is WorldStory => Boolean(story));
 }

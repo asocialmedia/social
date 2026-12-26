@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { createReader } from "./feed";
+import { createReader, sectionReader } from "./feed";
 import { parseFeed } from "./parser";
 import { mixStories } from "./stories";
 
@@ -192,4 +192,89 @@ test("a snapshot published during lease acquisition prevents a duplicate fetch",
   expect(result.stories[0].title).toBe("First & best");
   expect(calls).toBe(0);
   expect(released).toBe(true);
+});
+
+test("a section can contribute its entire issue beyond the old fifty-item cutoff", () => {
+  const issue = Array.from(
+    { length: 100 },
+    (_, index) =>
+      `<item><title>Article ${index}</title><link>https://example.org/${index}</link></item>`
+  ).join("");
+  expect(
+    parseFeed("eurogamer", `<rss><channel>${issue}</channel></rss>`)
+  ).toHaveLength(100);
+});
+test("section requests are isolated, coalesced and restored before a replica's first response", async () => {
+  const records = new Map<string, string>();
+  const store = {
+    claim: () => Promise.resolve(true),
+    commit: (key: string, _owner: string, value: string) => {
+      records.set(key, value);
+      return Promise.resolve(true);
+    },
+    get: (key: string) => Promise.resolve(records.get(key) ?? null),
+    release: () => Promise.resolve(),
+  };
+  const catalog = {
+    bbc: ["https://example.org/health", "https://example.org/tech"],
+  };
+  let calls = 0;
+  const reader = createReader((url) => {
+    calls += 1;
+    return new Response(xml.replace("https://example.org/story", url));
+  }, store);
+  const read = sectionReader(reader, catalog, store);
+  const tasks: (() => Promise<void>)[] = [];
+  const first = await read((task) => tasks.push(task));
+  await read((task) => tasks.push(task));
+  await Promise.all(tasks.map((task) => task()));
+  expect(calls).toBe(2);
+  expect(first.get("bbc")?.map((snapshot) => snapshot.stories[0].url)).toEqual(
+    catalog.bbc
+  );
+  const replica = sectionReader(
+    createReader(() => new Response(null, { status: 503 }), store),
+    catalog,
+    store
+  );
+  const restored = await replica((task) => tasks.push(task));
+  expect(restored.get("bbc")).toEqual(first.get("bbc"));
+});
+
+const parseViewCount = (metadata: string) =>
+  parseFeed(
+    "bbc",
+    `<rss><channel><views>999</views><item><title>News</title><link>https://example.org/story</link>${metadata}</item></channel></rss>`
+  )[0]?.viewCount;
+
+test("publisher views come only from explicit entry counters, including zero", () => {
+  expect(parseViewCount("<views>0</views>")).toBe(0);
+  expect(parseViewCount("<viewCount>12,345</viewCount>")).toBe(12_345);
+  expect(
+    parseViewCount(
+      '<media:community><media:statistics views="83" /></media:community>'
+    )
+  ).toBe(83);
+  expect(parseViewCount('<yt:statistics viewCount="27"/>')).toBe(27);
+  expect(
+    parseViewCount(
+      '<comments>9</comments><description>Views: 400</description><media:statistics favorites="23"/>'
+    )
+  ).toBeUndefined();
+  for (const invalid of [
+    "",
+    "-1",
+    "20.5",
+    "1,2",
+    "10K",
+    "9007199254740992",
+    "1e5",
+  ]) {
+    expect(parseViewCount(`<views>${invalid}</views>`)).toBeUndefined();
+  }
+  const [entry] = parseFeed(
+    "nasa",
+    '<feed><entry><title>Moon</title><link href="https://example.org/moon"/><media:group><media:statistics views="47"/></media:group></entry></feed>'
+  );
+  expect(entry.viewCount).toBe(47);
 });

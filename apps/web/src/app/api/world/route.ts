@@ -20,8 +20,15 @@ export async function GET(request: Request) {
       headers: { "Cache-Control": "no-store", "Retry-After": "60" },
     });
   }
+  // Bound the legacy single-response feed. Current clients use paged reads.
+  const counts = new Map<string, number>();
+  const stories = feed.stories.filter((story) => {
+    const count = counts.get(story.source) ?? 0;
+    counts.set(story.source, count + 1);
+    return count < 50;
+  });
   return Response.json(
-    { ...feed, opens: await readOpens(feed.stories) },
+    { ...feed, stories, opens: await readOpens(stories) },
     {
       headers: {
         "Cache-Control":
