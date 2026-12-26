@@ -34,11 +34,7 @@ import {
   externalNetworkPostRecommended,
   externalNetworkInterestScore,
 } from "@/lib/posts/network-content-policy";
-import {
-  uniqueFeedContent,
-  externalCopyContext,
-  spaceRepeatedPrompts,
-} from "@/lib/posts/unique-feed-content";
+import { spaceRepeatedPrompts } from "@/lib/posts/unique-feed-content";
 import { blueskyMediaIsExplicit } from "@/lib/protocols/content-labels";
 import {
   cachedDiscoveryHead,
@@ -53,6 +49,7 @@ import {
   protocolRoute,
 } from "@/lib/protocols/gateway";
 import {
+  boundDiscoveryPage,
   discoveryTopics,
   relatedFeedTopics,
   rankExternalForViewer,
@@ -533,20 +530,7 @@ export function GET(request: Request) {
       );
     }
     items = items.filter((post) => !policy.suppressed.has(post.id));
-    if (relatedIds.size) {
-      const related = items
-        .filter((post) => relatedIds.has(post.id))
-        .slice(0, 4);
-      items = items.filter((post) => !relatedIds.has(post.id));
-      for (const [index, post] of related.entries()) {
-        items.splice(index * 5 + 4, 0, post);
-      }
-    }
-    items = uniqueFeedContent(
-      items,
-      (post) => post.text,
-      externalCopyContext
-    ).slice(0, 50);
+    items = boundDiscoveryPage(items, page.items, relatedIds);
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
         (a, b) =>

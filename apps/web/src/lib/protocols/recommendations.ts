@@ -343,3 +343,40 @@ export function rankExternalForViewer(
   }
   return result;
 }
+
+// The upstream cursor consumes the entire primary page. Only supplemental rows can be cut.
+export function boundDiscoveryPage(
+  ranked: ExternalPost[],
+  primary: ExternalPost[],
+  relatedIds: ReadonlySet<string>
+): ExternalPost[] {
+  const limit = 50;
+  const consumed = new Set(primary.map((post) => post.id));
+  const unique = uniqueFeedContent(
+    ranked,
+    (post) => post.text,
+    externalCopyContext
+  );
+  const regular = unique.filter((post) => !relatedIds.has(post.id));
+  const reserved = regular.filter((post) => consumed.has(post.id)).length;
+  let remaining = Math.max(0, limit - reserved);
+  const result = regular
+    .filter((post) => {
+      if (consumed.has(post.id)) {
+        return true;
+      }
+      if (!remaining) {
+        return false;
+      }
+      remaining -= 1;
+      return true;
+    })
+    .slice(0, limit);
+  const related = unique
+    .filter((post) => relatedIds.has(post.id))
+    .slice(0, Math.min(4, limit - result.length));
+  for (const [index, item] of related.entries()) {
+    result.splice(index * 5 + 4, 0, item);
+  }
+  return result;
+}
