@@ -60,3 +60,9 @@ The OpenTelemetry SDK exports OTLP/HTTP protobuf logs, metrics and traces in bat
 OPENOBSERVE_LOG_STREAM, OPENOBSERVE_METRIC_STREAM and OPENOBSERVE_TRACE_STREAM default to asm_<role>_logs, asm_<role>_metrics and asm_<role>_traces. Request histograms use bounded routes and HTTP status. Summaries report totals and mean time every 30 seconds while active. W3C traceparent links scheduler calls to workers. Root spans default to 1% sampling. Set OTEL_TRACES_SAMPLER_ARG to a ratio between 0 and 1, OTEL_TRACES_SAMPLER to always_off or always_on for overrides, or OTEL_SDK_DISABLED=true to stop remote export. The shutdown path flushes all providers.
 
 Run `bun --no-env-file services/bench/otel-smoke.ts` with a local test Redis to check authentication, binary OTLP, all nine role/signal streams and service behavior using a loopback receiver.
+
+## Routing under load
+
+The scheduler compares normalized in-flight load across up to 16 eligible origins. It breaks ties using 5 ms bands of exponentially smoothed response time (one eighth weight on the latest sample), then user affinity. Every sixteenth selection ignores latency so recovered origins can receive traffic. A retry shares the original worker deadline. Classification POST requests are never retried by the proxy.
+
+With a shared ranking pool, background work leaves the last slot on each multi-slot worker for interactive traffic. Configure PREPARE_WORKERS separately for Delta and temporary capacity when available. Set an indexed capacity such as PREPARE_CAPACITY_1=0 and roll the schedulers before removing that origin. Keep at least one permanent origin enabled in each configured pool. A zero capacity omits the origin on startup and preserves all other credential indices.

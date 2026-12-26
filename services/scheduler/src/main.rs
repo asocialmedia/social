@@ -31,6 +31,20 @@ struct Node {
     weight: usize,
     window: coordination::Window,
     until: Mutex<Instant>,
+    latency: AtomicUsize,
+}
+impl Node {
+    fn observed(&self, elapsed: Duration) {
+        let sample = elapsed.as_micros().clamp(1, 30_000_000) as usize;
+        let _ = self.latency.try_update(Relaxed, Relaxed, |old| {
+            Some(if old == 0 {
+                sample
+            } else {
+                (old * 7 + sample) / 8
+            })
+        });
+        self.window.succeeded();
+    }
 }
 struct Pool {
     nodes: Vec<Node>,
@@ -77,7 +91,11 @@ impl Pool {
                 "READER" => 4,
                 _ => 2,
             };
-            let weight = number(&format!("{name}_CAPACITY_{i}"), default, 64)?;
+            let capacity = format!("{name}_CAPACITY_{i}");
+            if env::var(&capacity).as_deref() == Ok("0") {
+                continue;
+            }
+            let weight = number(&capacity, default, 64)?;
             let key = format!("{name}_API_TOKEN_{i}");
             nodes.push(Node {
                 url,
@@ -90,6 +108,7 @@ impl Pool {
                     secret.clone()
                 },
                 until: Mutex::new(Instant::now()),
+                latency: 0.into(),
             });
         }
         ensure!((1..=16).contains(&nodes.len()), "invalid worker count");
@@ -106,20 +125,26 @@ impl Pool {
         }))
     }
     fn pick(&self, skip: Option<usize>) -> Option<(usize, OwnedSemaphorePermit)> {
-        self.select(skip, None)
+        self.select(skip, None, false)
     }
     fn select(
         &self,
         skip: Option<usize>,
         affinity: Option<&str>,
+        reserve_live: bool,
     ) -> Option<(usize, OwnedSemaphorePermit)> {
-        let start = self.cursor.fetch_add(1, Relaxed) % self.nodes.len();
+        let turn = self.cursor.fetch_add(1, Relaxed);
+        let start = turn % self.nodes.len();
+        // With at most sixteen workers scan every eligible target. Bucket latency to preserve affinity.
         let i = (0..self.nodes.len())
             .map(|offset| (offset + start) % self.nodes.len())
             .filter(|&i| {
                 Some(i) != skip
                     && self.nodes[i].weight - self.nodes[i].slots.available_permits()
-                        < self.nodes[i].window.limit()
+                        < self.nodes[i].window.limit().min(
+                            self.nodes[i].weight
+                                - usize::from(reserve_live && self.nodes[i].weight > 1),
+                        )
                     && *self.nodes[i].until.lock().unwrap() <= Instant::now()
             })
             .min_by_key(|&i| {
@@ -127,6 +152,11 @@ impl Pool {
                 let cap = n.window.limit();
                 (
                     (n.weight - n.slots.available_permits()) * 1024 / cap,
+                    if turn.is_multiple_of(16) {
+                        0
+                    } else {
+                        n.latency.load(Relaxed) / 5000
+                    },
                     affinity
                         .map(|key| coordination::rendezvous(key, n.url.as_str(), cap).to_bits()),
                 )
@@ -144,10 +174,17 @@ impl Pool {
         size: usize,
         timeout: Duration,
         affinity: Option<&str>,
+        reserve_live: bool,
     ) -> Result<Vec<usize>, Code> {
+        let deadline = Instant::now() + timeout;
         let mut skip = None;
         for _ in 0..2 {
-            let (i, _permit) = self.select(skip, affinity).ok_or(BUSY)?;
+            let sent = Instant::now();
+            let remaining = deadline
+                .checked_duration_since(sent)
+                .filter(|time| *time > Duration::from_millis(1))
+                .ok_or(BUSY)?;
+            let (i, _permit) = self.select(skip, affinity, reserve_live).ok_or(BUSY)?;
             let n = &self.nodes[i];
             let request = self
                 .client
@@ -155,14 +192,14 @@ impl Pool {
                 .bearer_auth(&n.secret)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body.to_vec())
-                .timeout(timeout);
+                .timeout(remaining);
             if let Ok(response) = telemetry::remote(request).send().await
                 && response.status().is_success()
                 && let Ok(bytes) = bounded(response, 8192).await
                 && let Ok(order) = serde_json::from_slice::<Vec<usize>>(&bytes)
                 && permutation(&order, size)
             {
-                n.window.succeeded();
+                n.observed(sent.elapsed());
                 return Ok(order);
             }
             self.failed(i);
@@ -186,6 +223,7 @@ struct Scheduler {
     pool: Arc<Pool>,
     redis: ConnectionManager,
     background: bool,
+    shared: bool,
 }
 async fn rank(
     State(mut state): State<Scheduler>,
@@ -220,7 +258,13 @@ async fn rank(
                 .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()));
             let result = state
                 .pool
-                .order(&body, task.rows.len(), timeout, affinity)
+                .order(
+                    &body,
+                    task.rows.len(),
+                    timeout,
+                    affinity,
+                    state.background && state.shared,
+                )
                 .await;
             let output = result
                 .as_ref()
@@ -255,6 +299,7 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
         .map_err(|_| Code::PAYLOAD_TOO_LARGE)?;
     let mut skip = None;
     for _ in 0..2 {
+        let sent = Instant::now();
         let (i, _permit) = pool.pick(skip).ok_or(BUSY)?;
         let node = &pool.nodes[i];
         let mut url = node.url.clone();
@@ -297,13 +342,13 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
                         .count();
                     headers.insert("x-asm-classifier-capacity", healthy.into());
                 }
-                pool.nodes[i].window.succeeded();
-                return Ok((
-                    status,
-                    headers,
-                    bounded(response, if is_read { 8 * 1024 * 1024 } else { 16384 }).await?,
-                )
-                    .into_response());
+                let data = bounded(response, if is_read { 8 * 1024 * 1024 } else { 16384 }).await?;
+                if headers.contains_key("x-asm-worker-busy") {
+                    node.window.failed();
+                } else if path != "/v1/model" && status.is_success() {
+                    node.observed(sent.elapsed());
+                }
+                return Ok((status, headers, data).into_response());
             }
         }
         pool.failed(i);
@@ -318,6 +363,7 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
 async fn main() -> Result<()> {
     let state = Scheduler {
         background: false,
+        shared: true,
         pool: Pool::new("RECSYS")?,
         redis: database::connect(env::var("REDIS_URL")?).await?,
     };
@@ -325,6 +371,7 @@ async fn main() -> Result<()> {
     let mut background = state.clone();
     background.background = true;
     if env::var_os("PREPARE_WORKERS").is_some() {
+        background.shared = false;
         background.pool = Pool::new("PREPARE")?;
     }
     let mut routes = protected(
@@ -407,6 +454,7 @@ mod tests {
                     slots: Arc::new(Semaphore::new(weight)),
                     window: coordination::Window::new(weight),
                     until: Mutex::new(Instant::now()),
+                    latency: 0.into(),
                 })
                 .into(),
             cursor: 0.into(),
@@ -448,6 +496,24 @@ mod tests {
         assert_eq!(headers["x-asm-worker-busy"], "1");
         assert_eq!(headers["retry-after"], "1");
         assert!(!headers.contains_key("set-cookie"));
+    }
+    #[test]
+    fn shared_preparation_preserves_interactive_headroom() {
+        let mut p = pool();
+        p.nodes.truncate(1);
+        let _first = p.select(None, None, true).unwrap();
+        assert!(p.select(None, None, true).is_none());
+        assert!(p.pick(None).is_some());
+    }
+    #[test]
+    fn latency_decays_and_breaks_load_ties() {
+        let p = pool();
+        p.nodes[0].observed(Duration::from_millis(100));
+        p.nodes[0].observed(Duration::from_millis(20));
+        assert_eq!(p.nodes[0].latency.load(Relaxed), 90_000);
+        p.nodes[1].observed(Duration::from_millis(10));
+        p.cursor.store(2, Relaxed);
+        assert_eq!(p.pick(None).unwrap().0, 1);
     }
     #[test]
     fn uses_available_capacity_and_reassigns_on_loss() {
