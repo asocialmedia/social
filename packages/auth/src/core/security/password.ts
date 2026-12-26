@@ -37,7 +37,7 @@ function derivePasswordKey(password: string, nonce: Buffer) {
 }
 
 function encode(value: Buffer) {
-  return value.toString("base64").replace(/[=]+$/u, "");
+  return value.toString("base64").split("=", 1)[0] ?? "";
 }
 
 // Deploy dual readers everywhere before enabling writes on either runtime.

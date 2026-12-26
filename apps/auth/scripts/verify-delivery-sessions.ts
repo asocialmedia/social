@@ -24,6 +24,7 @@ const [{ auth }, { appRouter }, { createContext }] = await Promise.all([
   import("../src/server/app"),
   import("../src/server/trpc"),
 ]);
+const config = readSecurityConfig();
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -32,7 +33,7 @@ const server = Bun.serve({
     authInstance: auth,
     createContext,
     getClientIp: () => "127.0.0.1",
-    security: createSecurity(readSecurityConfig()),
+    security: createSecurity(config),
     trpcFetchHandler: fetchRequestHandler,
   }),
 });
@@ -49,6 +50,8 @@ async function verify(scope: string[]) {
 }
 try {
   await verify([]);
+  // Both suites use the same loopback IP. Give the next suite its own burst window.
+  await Bun.sleep(config.burstRateLimitWindowMs);
   await verify(["--dm-and-den"]);
 } finally {
   await server.stop(true);
