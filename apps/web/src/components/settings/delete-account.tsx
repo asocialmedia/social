@@ -8,6 +8,9 @@ import { Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
 import { authClient } from "@/lib/auth/auth";
+import { clearOfflineSearch } from "@/lib/messages/clear-offline-search";
+import { forgetAccountMessages } from "@/lib/messages/secure/forget";
+import { clearSessionStorage } from "@/lib/messages/secure/session-storage";
 
 import { SettingsCard } from "./settings-section-card";
 
@@ -20,6 +23,7 @@ export function DeleteAccount({ username }: { username: string }) {
   const missingSuccessor = communities.some(
     (space) => !successors[space.id]?.trim()
   );
+  const [actor, setActor] = useState("");
   const [proof, setProof] = useState("");
   const [name, setName] = useState("");
   const [phrase, setPhrase] = useState("");
@@ -63,6 +67,11 @@ export function DeleteAccount({ username }: { username: string }) {
         return;
       }
       if (!proof) {
+        if (typeof data.userId !== "string" || !data.userId) {
+          setError("Reload settings to review account deletion.");
+          return;
+        }
+        setActor(data.userId);
         setProof(data.proof);
         setCommunities(data.communities);
         setSuccessors({});
@@ -74,12 +83,20 @@ export function DeleteAccount({ username }: { username: string }) {
       }
       client.clear();
       try {
-        localStorage.clear();
-        sessionStorage.clear();
-        await authClient.signOut();
+        clearSessionStorage(actor);
       } catch {
         // Server sessions are already revoked.
       }
+      const cleanup = Promise.allSettled([
+        forgetAccountMessages(actor),
+        clearOfflineSearch(),
+        authClient.signOut(),
+      ]);
+      // A blocked browser database must not keep a revoked session on screen.
+      const deadline = Promise.withResolvers<null>();
+      const timeout = window.setTimeout(() => deadline.resolve(null), 5000);
+      await Promise.race([cleanup, deadline.promise]);
+      window.clearTimeout(timeout);
       window.location.replace("/login");
     } catch {
       setError(
@@ -105,8 +122,9 @@ export function DeleteAccount({ username }: { username: string }) {
         </div>
       </div>
       <p className="max-w-prose text-sm leading-relaxed">
-        You’ll lose your profile, posts and messages. To continue, you must have
-        signed in within the last five minutes.
+        You’ll lose your profile, posts and messages, including private chat
+        history on this browser. Export anything you need first. To continue,
+        you must have signed in within the last five minutes.
       </p>
       {proof ? (
         <SettingsCard className="text-foreground space-y-4 rounded-xl! p-4 text-sm sm:p-4">

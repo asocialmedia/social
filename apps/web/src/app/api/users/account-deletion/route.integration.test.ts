@@ -75,7 +75,8 @@ test("deletion requires a fresh, session-bound confirmation, rejects cross-origi
     await unreadMessageCache.increment(peerId, 5);
     const preflight = await GET();
     expect(preflight.status).toBe(200);
-    const { proof } = await preflight.json();
+    const { proof, userId: reviewedActor } = await preflight.json();
+    expect(reviewedActor).toBe(userId);
     const crossOrigin = await submit(proof, "https://example.org");
     expect(crossOrigin.status).toBe(403);
     const forged = await submit(proof.slice(0, -64) + "0".repeat(64));

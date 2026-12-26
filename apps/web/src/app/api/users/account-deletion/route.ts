@@ -83,7 +83,7 @@ export async function GET() {
   const nonce = `${Date.now() + 300_000}.${randomUUID()}`;
   const proof = `${nonce}.${sign(secret, userId, session.session.id, fingerprint, nonce)}`;
   return Response.json(
-    { proof, communities: ownership.communities },
+    { proof, userId, communities: ownership.communities },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
