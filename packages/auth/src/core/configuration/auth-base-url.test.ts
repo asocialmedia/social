@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { resolveAuthBaseUrl } from "./config";
+import { createAuthConfig, resolveAuthBaseUrl } from "./config";
 
 // AUTH_URL is the existing variable for this, and it is set in development but
 // not in the deployed auth service. Because `keys` runs with skipValidation in
@@ -70,4 +70,15 @@ describe("resolveAuthBaseUrl", () => {
       })
     ).toBeUndefined();
   });
+});
+
+test("the Android loopback web origin is trusted only by development configuration", () => {
+  const origin = "http://127.0.0.1:3000";
+  const development = createAuthConfig({ environment: "development" });
+  const production = createAuthConfig({ environment: "production" });
+  expect(development.options.trustedOrigins).toContain(origin);
+  expect(development.options.trustedOrigins).not.toContain(
+    "http://127.0.0.1:3002"
+  );
+  expect(production.options.trustedOrigins).not.toContain(origin);
 });

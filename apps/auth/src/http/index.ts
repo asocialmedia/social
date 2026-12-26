@@ -69,6 +69,7 @@ function isRoutineSessionCheck(
 // Local-only origins are explicitly dev-only and never accepted in production.
 const DEV_ONLY_ORIGINS = [
   "http://localhost:3000",
+  "http://127.0.0.1:3000",
   "http://localhost:3001",
 ] as const;
 

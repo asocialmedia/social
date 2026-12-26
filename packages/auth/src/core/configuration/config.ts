@@ -753,6 +753,7 @@ export function createAuthConfig(config: AuthConfig = {}) {
         ? []
         : [
             "http://localhost:3000",
+            "http://127.0.0.1:3000",
             "http://localhost:3001",
             // Expo Go / dev-client origins. Dev only, never production.
             "exp://",

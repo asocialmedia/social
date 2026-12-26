@@ -415,3 +415,17 @@ describe("oauth callback logging", () => {
     ).toBe(false);
   });
 });
+
+test("Android development origin is pinned to the loopback web port", () => {
+  const previous = process.env.NODE_ENV;
+  const origin = "http://127.0.0.1:3000";
+  const request = new Request("http://localhost:3001", { headers: { origin } });
+  try {
+    process.env.NODE_ENV = "development";
+    expect(getAllowedOrigin(request)).toBe(origin);
+    process.env.NODE_ENV = "production";
+    expect(getAllowedOrigin(request)).not.toBe(origin);
+  } finally {
+    process.env.NODE_ENV = previous;
+  }
+});
