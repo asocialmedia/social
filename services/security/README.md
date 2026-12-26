@@ -1,6 +1,6 @@
 # Security rollout and rollback
 
-This checkout makes no production changes. The existing authentication endpoints, chat keys, ciphertext, wraps, recovery policy and search database remain in place. No new database migration is required.
+This checkout makes no production changes. The existing authentication endpoints, chat keys, ciphertext, wraps, recovery policy and search database remain in place. Apply the additive private delivery migration before deploying these readers. Existing conversations default to version 0.
 
 ## Login
 
@@ -21,7 +21,16 @@ In conversation search, choose **This device only** before entering a query. Cle
 
 When a web chat export is ready, choose **Save an encrypted copy** and paste an age public recipient. Keep the matching private identity offline. Decrypt locally with `age -d -i "$IDENTITY_FILE" -o chat.zip chat.zip.age`. The server prepares the original ZIP and the browser encrypts the download. Browsers without a streaming file picker cap encrypted downloads at 64 MiB. A failure never retries the download in plaintext.
 
-A future E2EE migration needs separate device identities and an explicit per-conversation protocol version. Keep legacy history readable through its original reader. Require all participants to support the new protocol before cutover. Reject unsupported writes after cutover, including automatic fallback to server-recoverable keys. Exclude the new format from server search, previews, exports, attachment processing and recovery. Test multi-device delivery, group changes, offline peers, key loss, restores and rollback before enabling it. No such cutover is implemented here.
+## Local private delivery switch
+
+Apply `20261226T2017_private_delivery_consent` to a disposable database. It adds a delivery version and two nullable approval fields. It leaves password hashes, message bodies, previous key wraps and retention versions unchanged. Deploy the write guards everywhere before testing activation. Keep the development-only gateway disabled in production.
+
+1. In a disposable DM or Den, verify each participating device and exchange a private test message in both directions. Finish any incognito session and turn off auto-delete before approving. Keep access to a verified device and test recovery first.
+2. Open **Check delivery mode** on each verified client. Choose **Allow private delivery only**, then confirm. Each account can withdraw its approval before activation. Approvals expire in five minutes and must match the membership generation, retention version and, for Dens, the exact MLS group.
+3. Refresh approvals. The last active member to approve permanently switches the DM to version 1 (Proteus) or the Den to version 2 (MLS). An ordinary send or edit must now fail. Confirm legacy history still opens with the original keys. Prior restrictions for expired content and clients lacking retention support remain in force.
+4. Use verified devices for new messages. New Den members need a verified group invitation. The ordinary composer, auto-delete and incognito are unavailable after activation. Community channels retain their existing delivery model. Previous messages retain their original search, export and recovery limitations.
+
+Roll back only to a server release that enforces the version and supports both password formats. If the relay is unavailable, preserve the database and device stores, keep the guards running and restore the relay. Never reset the delivery version or roll back to a writer that ignores it. Disabling private delivery leaves activated chats read-only until a compatible client and gateway are available. There is no automatic fallback. This local test does not establish production readiness or replace independent review.
 
 ## Credentials and object storage
 
