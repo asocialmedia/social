@@ -9,7 +9,11 @@ import {
   sendFeedMixReport,
 } from "@asm/protocols/discovery";
 import type { DiscoveryMode, FeedSource } from "@asm/protocols/discovery";
-import { articleLinks, homeSlots } from "@asm/ui/lib/world-stories";
+import {
+  articleLinks,
+  homeSlots,
+  worldLeadSlot,
+} from "@asm/ui/lib/world-stories";
 import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import { Separator } from "@asm/ui/shadui/separator";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
@@ -531,8 +535,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
     user,
     renderedGroups,
   ]);
+  const leadStory = slots.get(worldLeadSlot);
   return (
     <div className="flex flex-col">
+      {leadStory && <HomeStory key={leadStory.key} story={leadStory} />}
       {!renderedGroups.length &&
         worldStories
           .slice(0, 10)

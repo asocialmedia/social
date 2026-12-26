@@ -10,6 +10,7 @@ import {
   externalNetworkPostRecommended,
   sendFeedMixReport,
 } from "@asm/protocols/discovery";
+import { worldLeadSlot } from "@asm/ui/lib/world-stories";
 // One tab's feed list: thread-grouped post cards in a FlatList with
 // pull-refresh, infinite scroll, per-tab scroll memory (restores position
 // when switching tabs, like web's useFeedScrollMemory), the new-content
@@ -1595,17 +1596,26 @@ export const FeedList = memo(
     // Header/footer elements are rebuilt only when their inputs change, so
     // the list does not re-mount its chrome on every scroll render. These
     // memos sit above the early returns: hooks cannot run conditionally.
+    const leadStory = slots.get(worldLeadSlot);
     const header = useMemo(
       () =>
-        partialErrors.length > 0 ? (
+        partialErrors.length > 0 || leadStory ? (
           <View>
             {listHeader}
             {partialErrors}
+            {leadStory && userId && (
+              <HomeStory
+                key={leadStory.key}
+                story={leadStory}
+                viewer={userId}
+                cacheKey={worldKey}
+              />
+            )}
           </View>
         ) : (
           listHeader
         ),
-      [listHeader, partialErrors]
+      [listHeader, partialErrors, leadStory, userId, worldKey]
     );
     const footer = useMemo<ReactElement | null>(() => {
       if (offline) {

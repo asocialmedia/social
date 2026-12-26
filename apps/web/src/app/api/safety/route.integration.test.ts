@@ -1056,16 +1056,28 @@ test("World replies resolve the local author, reject missing targets and support
     explanation: "",
   };
   expect(body.kind).toBe("worldReply");
-  actor = reporter;
-  expect(await status(send({ ...body, id: crypto.randomUUID() }))).toBe(404);
-  const result = await send(body);
-  expect(result.status).toBe(201);
-  const { id } = await result.json();
-  expect(
-    await db.SafetyCases.select("subjectId", "target").where({ id }).first()
-  ).toEqual({ subjectId: subject, target: `worldReply:${reply.id}` });
-  actor = moderator;
-  const queue = await GET(new Request(`${url}?view=queue&kind=worldReply`));
-  expect(queue.status).toBe(200);
-  expect(await queue.text()).toContain(id);
+  const reader = crypto.randomUUID();
+  await db.Users.create({
+    id: reader,
+    username: reader,
+    displayName: reader,
+    role: "user",
+  });
+  try {
+    actor = reader;
+    expect(await status(send({ ...body, id: crypto.randomUUID() }))).toBe(404);
+    const result = await send(body);
+    expect(result.status).toBe(201);
+    const { id } = await result.json();
+    expect(
+      await db.SafetyCases.select("subjectId", "target").where({ id }).first()
+    ).toEqual({ subjectId: subject, target: `worldReply:${reply.id}` });
+    actor = moderator;
+    const queue = await GET(new Request(`${url}?view=queue&kind=worldReply`));
+    expect(queue.status).toBe(200);
+    expect(await queue.text()).toContain(id);
+  } finally {
+    await db.SafetyCases.where({ reporterId: reader }).deleteAndCount();
+    await db.Users.where({ id: reader }).deleteAndCount();
+  }
 });
