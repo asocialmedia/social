@@ -1,4 +1,5 @@
 mod devices;
+mod files;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
@@ -28,6 +29,14 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Command {
+    Upload {
+        chunk: files::Chunk,
+    },
+    Download {
+        seq: i64,
+        part: files::Part,
+        index: usize,
+    },
     Approve {
         device: String,
         key: String,
@@ -46,6 +55,7 @@ enum Command {
         id: String,
         expected: i64,
         packets: Vec<Packet>,
+        files: Option<files::Sizes>,
     },
     Read {
         after: i64,
@@ -84,6 +94,7 @@ fn encoded(s: &str) -> bool {
 
 fn initialize(db: &Connection) -> rusqlite::Result<()> {
     devices::initialize(db)?;
+    files::initialize(db)?;
     db.execute_batch(
         "
     PRAGMA journal_mode=WAL;
@@ -116,6 +127,10 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
         .map_err(|_| FAILED)?;
     devices::authenticate(&tx, &actor, &proof, &command)?;
     let output = match command {
+        Command::Upload { chunk } => files::upload(&tx, &room, &actor, &proof.device, chunk)?,
+        Command::Download { seq, part, index } => {
+            files::download(&tx, &room, &actor, &proof.device, seq, part, index)?
+        }
         Command::Approve {
             device,
             key,
@@ -139,13 +154,18 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
             id,
             expected,
             packets,
+            files,
         } => {
             if !valid(&id) || expected < 0 || packets.is_empty() || packets.len() > 256 {
                 return Err(INVALID);
             }
             use sha2::{Digest, Sha256};
             let digest = hex::encode(Sha256::digest(
-                serde_json::to_vec(&(&proof.device, expected, &packets)).map_err(|_| INVALID)?,
+                match &files {
+                    Some(sizes) => serde_json::to_vec(&(&proof.device, expected, &packets, sizes)),
+                    None => serde_json::to_vec(&(&proof.device, expected, &packets)),
+                }
+                .map_err(|_| INVALID)?,
             ));
             let previous = tx
                 .query_row(
@@ -173,6 +193,19 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
                 return Err(StatusCode::PRECONDITION_FAILED);
             }
             let seq = head + 1;
+            if let Some(sizes) = &files {
+                files::publish(
+                    &tx,
+                    files::Upload {
+                        room: &room,
+                        owner: &actor,
+                        device: &proof.device,
+                        id: &id,
+                    },
+                    seq,
+                    sizes,
+                )?;
+            }
             tx.execute(
                 "INSERT INTO events VALUES(?,?,?,?,?)",
                 params![room, seq, actor, id, digest],
@@ -292,6 +325,22 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         db: Arc::new(Mutex::new(db)),
         token: Arc::new(format!("Bearer {secret}")),
     };
+    let cleanup = state.db.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            let db = cleanup.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                db.lock()
+                    .ok()
+                    .is_some_and(|guard| files::purge(&guard).is_ok())
+            })
+            .await;
+            if !matches!(result, Ok(true)) {
+                eprintln!("Relay attachment cleanup failed")
+            }
+        }
+    });
     let router = Router::new()
         .route("/v1", post(relay))
         .layer(DefaultBodyLimit::max(1048576))

@@ -221,3 +221,77 @@ fn revoking_the_approver_cancels_unclaimed_authorizations() {
         );
     }
 }
+
+#[test]
+fn encrypted_chunks_follow_committed_device_delivery_and_expire() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    let upload =
+        json!({"op":"upload","chunk":{"id":"file1","index":0,"part":"file","data":"AQID"}});
+    let read = json!({"op":"download","seq":1,"part":"file","index":0});
+    let mut append = json!({"op":"append","id":"file1","expected":0,"packets":[{"recipient":"b","device":"d","ciphertext":"aa".repeat(16)}],"files":{"file":3,"thumbnail":1}});
+    for _ in 0..2 {
+        call(&mut db, "a", upload.clone()).unwrap();
+    }
+    let mut substituted = upload.clone();
+    substituted["chunk"]["data"] = json!("BAUG");
+    assert_eq!(call(&mut db, "a", substituted), Err(CONFLICT));
+    assert_eq!(
+        call(&mut db, "a", append.clone()),
+        Err(StatusCode::PRECONDITION_FAILED)
+    );
+    assert_eq!(call(&mut db, "b", read.clone()), Err(StatusCode::NOT_FOUND));
+    let preview =
+        json!({"op":"upload","chunk":{"id":"file1","index":0,"part":"thumbnail","data":"BA"}});
+    call(&mut db, "a", preview).unwrap();
+    for _ in 0..2 {
+        assert_eq!(call(&mut db, "a", append.clone()).unwrap()["seq"], 1);
+    }
+    append["files"]["file"] = json!(4);
+    assert_eq!(call(&mut db, "a", append), Err(CONFLICT));
+    assert_eq!(call(&mut db, "a", upload), Err(CONFLICT));
+    for actor in ["a", "b"] {
+        assert_eq!(call(&mut db, actor, read.clone()).unwrap()["data"], "AQID");
+    }
+    assert_eq!(call(&mut db, "c", read.clone()), Err(StatusCode::NOT_FOUND));
+    assert_eq!(
+        files::download(&db, "test", "b", "other", 1, files::Part::File, 0),
+        Err(StatusCode::NOT_FOUND)
+    );
+    assert_eq!(
+        files::download(&db, "other", "b", "d", 1, files::Part::File, 0),
+        Err(StatusCode::NOT_FOUND)
+    );
+    call(&mut db, "b", json!({"op":"revoke","device":"d"})).unwrap();
+    assert_eq!(call(&mut db, "b", read.clone()), Err(StatusCode::FORBIDDEN));
+    db.execute("UPDATE chunks SET expires=0", []).unwrap();
+    assert_eq!(call(&mut db, "a", read), Err(StatusCode::NOT_FOUND));
+    files::purge(&db).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM chunks", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn invalid_and_oversized_chunks_are_rejected() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    for (index, bytes) in [
+        (0, "A=".to_string()),
+        (0, String::new()),
+        (0, "A".repeat(699052)),
+        (3, "BA".into()),
+        (2, "A".repeat(100000)),
+    ] {
+        assert_eq!(
+            call(
+                &mut db,
+                "a",
+                json!({"op":"upload","chunk":{"id":"file1","index":index,"part":"thumbnail","data":bytes}})
+            ),
+            Err(INVALID)
+        );
+    }
+}

@@ -13,6 +13,7 @@ subtle.workspace = true
 sha2.workspace = true
 hex.workspace = true
 rusqlite = { version = "0.43", features = ["bundled"] }
+base64 = "0.22.1"
 
 [lints]
 workspace = true
