@@ -1,0 +1,158 @@
+import { z } from "zod";
+
+import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
+import { withAuthHeaders } from "@/lib/network/auth-headers";
+
+const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
+const browser = z.strictObject({
+  device: identifier,
+  key: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+});
+const pairing = browser.extend({
+  owner: identifier,
+  format: z.literal("asm-link-device-v1"),
+});
+const directory = z.strictObject({ devices: browser.array().max(16) });
+const success = z.strictObject({ ok: z.literal(true) });
+interface LocalDevice {
+  actor: string;
+  device: string;
+  fingerprint: string;
+}
+interface NativeClient {
+  open: (actor: string) => Promise<LocalDevice>;
+  thumbprint: (device: string) => Promise<string>;
+  sign: (
+    actor: string,
+    device: string,
+    room: string,
+    command: string
+  ) => Promise<string>;
+}
+
+export async function nativeEnrollment(
+  client: NativeClient,
+  actor: string,
+  room: string,
+  options: ApiCallOptions,
+  expectedDevice?: string
+) {
+  identifier.parse(actor);
+  identifier.parse(room);
+  const origin = new URL(options.apiBase);
+  if (
+    !options.cookie ||
+    origin.origin !== options.apiBase ||
+    !["localhost", "127.0.0.1", "10.0.2.2"].includes(origin.hostname) ||
+    !["http:", "https:"].includes(origin.protocol)
+  ) {
+    throw new Error("Local authenticated connection required");
+  }
+  const current = await client.open(actor);
+  if (
+    current.actor !== actor ||
+    (expectedDevice && expectedDevice !== current.device)
+  ) {
+    throw new Error("Account changed");
+  }
+  const { device, fingerprint } = current;
+  const key = await client.thumbprint(device);
+  const code = JSON.stringify(
+    pairing.parse({
+      format: "asm-link-device-v1",
+      owner: actor,
+      device,
+      key,
+      fingerprint,
+    })
+  );
+  const request = async (command: object) => {
+    const signed = await client.sign(
+      actor,
+      device,
+      room,
+      JSON.stringify(command)
+    );
+    const transport = options.baseFetch ?? fetch;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const response = await transport(
+        `${options.apiBase}/api/messages/conversations/${room}/secure`,
+        {
+          method: "POST",
+          headers: withAuthHeaders(
+            { "Content-Type": "application/json", Origin: origin.origin },
+            options.cookie
+          ),
+          body: JSON.stringify(signed),
+          signal: controller.signal,
+          redirect: "error",
+        }
+      );
+      if (!response.ok) {
+        if (response.status === 403) {
+          return null;
+        }
+        throw new Error("Device request failed");
+      }
+      return (await response.json()) as unknown;
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+  async function list() {
+    const { devices } = directory.parse(
+      await request({ op: "devices", owner: actor })
+    );
+    if (
+      !devices.some(
+        (m) =>
+          m.device === device && m.key === key && m.fingerprint === fingerprint
+      )
+    ) {
+      throw new Error("Unrecognized device");
+    }
+    return devices;
+  }
+  async function refresh() {
+    const response = await request({ op: "enroll", fingerprint });
+    if (response === null) {
+      return null;
+    }
+    success.parse(response);
+    return list();
+  }
+  return {
+    code,
+    device,
+    refresh,
+    async approve(input: string) {
+      if (input.length > 1024) {
+        throw new Error("Invalid pairing code");
+      }
+      const target = pairing.parse(JSON.parse(input));
+      if (target.owner !== actor || target.device === device) {
+        throw new Error("Wrong account or device");
+      }
+      success.parse(
+        await request({
+          op: "approve",
+          device: target.device,
+          key: target.key,
+          fingerprint: target.fingerprint,
+        })
+      );
+    },
+    async revoke(target: string) {
+      if (!target || target === device) {
+        throw new Error("Select another device");
+      }
+      success.parse(
+        await request({ op: "revoke", device: identifier.parse(target) })
+      );
+      return list();
+    },
+  };
+}

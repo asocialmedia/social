@@ -6,11 +6,25 @@ import * as SecureStore from "expo-secure-store";
 import { nativeIdentities } from "./identity";
 import type { Client } from "./identity";
 
+interface Signer {
+  thumbprint: (device: string) => Promise<string>;
+  sign: (
+    actor: string,
+    device: string,
+    room: string,
+    command: string
+  ) => Promise<string>;
+}
 const moduleClient = __DEV__
-  ? requireOptionalNativeModule<NativeModule & Client & { available: boolean }>(
-      "SecureMessaging"
-    )
+  ? requireOptionalNativeModule<
+      NativeModule & Client & Signer & { available: boolean }
+    >("SecureMessaging")
   : null;
 export const secureMessaging = moduleClient?.available
-  ? nativeIdentities(SecureStore, moduleClient, Crypto)
+  ? {
+      ...nativeIdentities(SecureStore, moduleClient, Crypto),
+      thumbprint: (device: string) => moduleClient.thumbprint(device),
+      sign: (actor: string, device: string, room: string, command: string) =>
+        moduleClient.sign(actor, device, room, command),
+    }
   : null;

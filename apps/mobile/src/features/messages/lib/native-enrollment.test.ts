@@ -1,0 +1,128 @@
+import { expect, test } from "bun:test";
+
+import { nativeEnrollment } from "./native-enrollment";
+
+const local = {
+  device: "phone",
+  fingerprint: "ab".repeat(32),
+  key: "k".repeat(43),
+};
+function setup() {
+  let allowed = false;
+  let substituted = false;
+  const requests: unknown[] = [];
+  const client = {
+    open: (actor: string) => Promise.resolve({ actor, ...local }),
+    thumbprint: () => Promise.resolve(local.key),
+    sign: (actor: string, device: string, room: string, command: string) => {
+      expect([actor, device, room]).toEqual(["alice", "phone", "room"]);
+      requests.push(JSON.parse(command));
+      return Promise.resolve("signed-command");
+    },
+  };
+  const transport = (input: RequestInfo | URL, init?: RequestInit) => {
+    expect(String(input)).toBe(
+      "http://localhost:3000/api/messages/conversations/room/secure"
+    );
+    expect(init?.body).toBe(JSON.stringify("signed-command"));
+    expect(init?.redirect).toBe("error");
+    expect(new Headers(init?.headers).get("origin")).toBe(
+      "http://localhost:3000"
+    );
+    expect(new Headers(init?.headers).get("cookie")).toBe("session_token=test");
+    if (!allowed) {
+      return new Response(null, { status: 403 });
+    }
+    const command = requests.at(-1);
+    if (
+      command &&
+      typeof command === "object" &&
+      "op" in command &&
+      command.op === "devices"
+    ) {
+      return Response.json({
+        devices: [{ ...local, key: substituted ? "s".repeat(43) : local.key }],
+      });
+    }
+    return Response.json({ ok: true });
+  };
+  const options = {
+    apiBase: "http://localhost:3000",
+    cookie: "session_token=test",
+    baseFetch: Object.assign(
+      (...args: Parameters<typeof transport>) =>
+        Promise.resolve(transport(...args)),
+      { preconnect: fetch.preconnect }
+    ),
+  };
+  return {
+    options,
+    requests,
+    client,
+    allow: () => {
+      allowed = true;
+    },
+    substitute: () => {
+      substituted = true;
+    },
+  };
+}
+
+test("native enrollment sends only signed commands and validates the linked signing key", async () => {
+  const state = setup();
+  const session = await nativeEnrollment(
+    state.client,
+    "alice",
+    "room",
+    state.options
+  );
+  expect(await session.refresh()).toBeNull();
+  expect(JSON.parse(session.code)).toEqual({
+    ...local,
+    owner: "alice",
+    format: "asm-link-device-v1",
+  });
+  state.allow();
+  expect(await session.refresh()).toEqual([local]);
+  await expect(session.approve(session.code)).rejects.toThrow();
+  await expect(
+    session.approve(
+      JSON.stringify({
+        ...JSON.parse(session.code),
+        owner: "other",
+        device: "desktop",
+      })
+    )
+  ).rejects.toThrow();
+  await expect(session.revoke("phone")).rejects.toThrow();
+  expect(state.requests).toHaveLength(3);
+  await session.approve(
+    JSON.stringify({ ...JSON.parse(session.code), device: "desktop" })
+  );
+  expect(state.requests.at(-1)).toEqual({
+    op: "approve",
+    device: "desktop",
+    key: local.key,
+    fingerprint: local.fingerprint,
+  });
+  await session.revoke("desktop");
+  expect(state.requests.at(-2)).toEqual({ op: "revoke", device: "desktop" });
+  state.substitute();
+  await expect(session.refresh()).rejects.toThrow();
+});
+test("development enrollment requires a local origin, cookie and stable device", async () => {
+  const { client, options, requests } = setup();
+  await expect(
+    nativeEnrollment(client, "alice", "room", {
+      ...options,
+      apiBase: "https://example.org",
+    })
+  ).rejects.toThrow();
+  await expect(
+    nativeEnrollment(client, "alice", "room", { ...options, cookie: "" })
+  ).rejects.toThrow();
+  await expect(
+    nativeEnrollment(client, "alice", "room", options, "lost")
+  ).rejects.toThrow();
+  expect(requests).toHaveLength(0);
+});

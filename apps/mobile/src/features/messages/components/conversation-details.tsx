@@ -68,6 +68,7 @@ import { MessagePostPreview } from "./message-post-preview";
 import { MessageSheet } from "./message-sheet";
 import { MessageImage } from "./messages-primitives";
 import { ConversationListSkeleton } from "./messages-skeleton";
+import { PrivateDevices } from "./private-devices";
 
 export function ConversationDetails({
   conversation,
@@ -729,6 +730,13 @@ export function ConversationDetails({
       </View>
       {tab === "details" || tab === "members" ? (
         <>
+          {__DEV__ && !conversationLeft(conversation, userId) ? (
+            <PrivateDevices
+              key={JSON.stringify([conversation.id, userId])}
+              actor={userId}
+              room={conversation.id}
+            />
+          ) : null}
           <Pressable
             disabled={busy || conversationLeft(conversation, userId)}
             accessibilityRole="switch"
