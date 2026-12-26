@@ -8,6 +8,7 @@ import {
   Atom,
   Bookmark,
   ChevronUp,
+  Eye,
   MessageCircle,
   Repeat2,
 } from "lucide-react";
@@ -22,7 +23,7 @@ import {
 } from "@/components/posts/embeds/embed-utils";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { linkPreviewQueryOptions } from "@/lib/link-embeds/preview-query";
-import { cn } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
 import { outlets } from "@/lib/world/stories";
 import type { Outlet, WorldStory } from "@/lib/world/stories";
 import { useComposerStore } from "@/store/composer-store";
@@ -30,9 +31,22 @@ import { useComposerStore } from "@/store/composer-store";
 import { useSaveStory } from "./bookmarks";
 
 const brands = {
+  guardian: { name: "", headline: "text-lg leading-snug" },
+  toi: { name: "uppercase", headline: "text-[1.45rem] leading-tight" },
+  verge: {
+    name: "font-black tracking-tighter",
+    headline: "text-2xl leading-tight tracking-tight font-black",
+  },
+  wired: { name: "tracking-widest", headline: "text-xl leading-tight " },
+  insider: {
+    name: "tracking-tight",
+    headline: "text-[1.35rem] leading-tight border-l-2 border-cyan-600 pl-3",
+  },
+  wsj: { name: "", headline: "text-2xl leading-tight" },
+  ign: { name: "font-black", headline: "text-xl font-black leading-tight" },
   atlantic: {
-    name: "font-serif text-lg italic",
-    headline: "font-serif text-[1.75rem] leading-[1.1]",
+    name: "text-lg italic",
+    headline: "text-[1.75rem] leading-[1.1]",
   },
   bbc: {
     name: "tracking-tight",
@@ -51,16 +65,16 @@ const brands = {
     headline: "text-xl leading-tight font-black",
   },
   variety: {
-    name: "font-serif text-lg italic",
-    headline: "font-serif text-[1.45rem] leading-tight",
+    name: "text-lg italic",
+    headline: "text-[1.45rem] leading-tight",
   },
   science: {
     name: "tracking-tight",
     headline: "text-[1.35rem] leading-tight",
   },
   lobsters: {
-    name: "font-mono",
-    headline: "font-mono text-lg leading-snug",
+    name: "",
+    headline: "text-lg leading-snug",
   },
   hackernews: {
     name: "tracking-tight",
@@ -68,7 +82,14 @@ const brands = {
   },
 };
 
-const logos: Record<Outlet, string> = {
+export const logos: Record<Outlet, string> = {
+  guardian: "guardian.ico",
+  toi: "toi.ico",
+  verge: "verge.ico",
+  wired: "wired.ico",
+  insider: "insider.ico",
+  wsj: "wsj.png",
+  ign: "ign.png",
   bbc: "bbc.png",
   atlantic: "atlantic.png",
   nasa: "nasa.png",
@@ -194,6 +215,7 @@ function StoryBody({
             source === "atlantic" ? "rounded-sm" : "rounded-xl",
             "aspect-video",
             source === "nasa" && "aspect-[4/3]",
+            source === "guardian" && "aspect-[5/4]",
             source === "variety" && "aspect-[2.35]"
           )}
         >
@@ -238,7 +260,7 @@ function StoryBody({
   );
   const labels = tags.length > 0 && (
     <div className="flex flex-wrap gap-2">
-      {tags.map((tag) => (
+      {tags.slice(0, 3).map((tag) => (
         <span
           className="chip-3d rounded-md! px-2 py-1 text-[11px] font-semibold"
           key={tag}
@@ -249,6 +271,41 @@ function StoryBody({
     </div>
   );
   switch (source) {
+    case "guardian": {
+      return (
+        <div className="grid gap-2">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <div className="grid min-w-0 flex-1 gap-1.5">
+              {heading}
+              {byline}
+            </div>
+            {(image || pending) && (
+              <div className="w-24 shrink-0 sm:w-28">{photo}</div>
+            )}
+          </div>
+          {excerpt}
+          {labels}
+        </div>
+      );
+    }
+    case "toi":
+    case "wired":
+    case "insider":
+    case "wsj":
+    case "ign":
+    case "verge": {
+      const lead = source === "ign" || source === "verge";
+      return (
+        <div className="grid gap-3">
+          {lead && photo}
+          {heading}
+          {byline}
+          {excerpt}
+          {!lead && photo}
+          {labels}
+        </div>
+      );
+    }
     case "bbc": {
       return (
         <div className="grid gap-3">
@@ -336,7 +393,7 @@ function StoryBody({
           {heading}
           {excerpt}
           {photo}
-          <span className="text-muted-foreground font-mono text-xs">
+          <span className="text-muted-foreground text-xs">
             @{author} · {new URL(story.url).hostname}
           </span>
         </div>
@@ -512,6 +569,15 @@ export function WorldCard({
           >
             Read article <ArrowUpRight className="size-4" />
           </a>
+        )}
+        {story.viewCount !== undefined && (
+          <span
+            title="Publisher views"
+            className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums"
+          >
+            <Eye className="size-4" />
+            {formatNumber(story.viewCount)}
+          </span>
         )}
         <button
           aria-label="Post to feed"

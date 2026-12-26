@@ -75,9 +75,13 @@ const { WorldSidebar } = await import("./world-sidebar");
 
 test("each image has its space reserved before metadata arrives and fades in after decode", () => {
   for (const source of sources) {
-    const ratio = { nasa: "aspect-[4/3]", variety: "aspect-[2.35]" };
+    const ratio = {
+      guardian: "aspect-[5/4]",
+      nasa: "aspect-[4/3]",
+      variety: "aspect-[2.35]",
+    };
     const expected =
-      source === "nasa" || source === "variety"
+      source === "guardian" || source === "nasa" || source === "variety"
         ? ratio[source]
         : "aspect-video";
     for (const cached of [true, false]) {
@@ -149,4 +153,18 @@ test("World sort uses the feed settings control and marks a custom selection", (
   expect(mixed).not.toContain("bg-primary");
   expect(latest).toContain("bg-primary");
   expect(latest).toContain("Sort World by Latest");
+});
+
+test("Guardian reserves a right thumbnail before the full-width summary and uses the app font", () => {
+  const markup = render(
+    "guardian",
+    "A longer summary that stays below the thumbnail and headline."
+  );
+  expect(markup).toContain("w-24 shrink-0 sm:w-28");
+  expect(markup.indexOf("aspect-[5/4]")).toBeLessThan(
+    markup.indexOf("A longer summary")
+  );
+  for (const source of sources) {
+    expect(render(source, "")).not.toMatch(/font-(?:serif|mono)/);
+  }
 });

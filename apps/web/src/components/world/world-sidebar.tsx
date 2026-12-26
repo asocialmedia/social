@@ -1,3 +1,5 @@
+import { worldStats } from "@asm/ui/lib/world-filters";
+import type { WorldPage } from "@asm/ui/lib/world-stories";
 import { ExternalLink, Flame, Globe } from "lucide-react";
 
 import {
@@ -11,6 +13,7 @@ import type { Outlet, WorldStory } from "@/lib/world/stories";
 import { OutletMark } from "./world-card";
 
 interface SidebarProps {
+  overview?: WorldPage["overview"];
   updated: number;
   selected: Outlet | "all";
   stories: WorldStory[];
@@ -19,6 +22,7 @@ interface SidebarProps {
 }
 
 export function WorldSidebar({
+  overview,
   updated,
   selected,
   stories,
@@ -33,34 +37,15 @@ export function WorldSidebar({
   ) : (
     <OutletMark small source={selected} />
   );
-  const score = (story: WorldStory) =>
-    hn ? (story.points ?? 0) : (opens[story.key] ?? 0);
-  const ranked = stories
-    .filter((story) => score(story) > 0)
-    .toSorted((a, b) => score(b) - score(a));
-  const popular = ranked.length ? ranked : stories;
-  const stats = {
-    Stories: stories.length,
-    ...(hn
-      ? {
-          Points: stories.reduce((sum, story) => sum + score(story), 0),
-          Comments: stories.reduce(
-            (sum, story) => sum + (story.comments ?? 0),
-            0
-          ),
-        }
-      : {
-          ...(all
-            ? { Sources: new Set(stories.map((story) => story.source)).size }
-            : {
-                "Last 24h": stories.filter(
-                  (story) => story.published > updated - 86_400_000
-                ).length,
-              }),
-          "Opens today": stories.reduce((sum, story) => sum + score(story), 0),
-        }),
-  };
-
+  const { score } = worldStats(
+    overview?.popular ?? stories,
+    selected,
+    opens,
+    updated
+  );
+  const { ranked, popular, stats } =
+    overview ?? worldStats(stories, selected, opens, updated);
+  const hasRank = typeof ranked === "boolean" ? ranked : ranked.length > 0;
   function row(story: WorldStory, showScore: boolean) {
     const openLabel = score(story) === 1 ? "open" : "opens";
     function visit(event: React.MouseEvent) {
@@ -130,14 +115,14 @@ export function WorldSidebar({
         <h2 className={heading}>
           {mark}Popular on {name}
         </h2>
-        {!ranked.length && (
+        {!hasRank && (
           <p className="text-muted-foreground px-2 pb-1 text-xs">
             {stories.length
               ? "Showing feed order until activity arrives."
               : "No stories available."}
           </p>
         )}
-        {popular.slice(0, 5).map((story) => row(story, ranked.length > 0))}
+        {popular.slice(0, 5).map((story) => row(story, hasRank))}
       </section>
     </>
   );

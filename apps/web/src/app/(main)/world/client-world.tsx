@@ -1,8 +1,9 @@
 "use client";
 
+import type { WorldPage } from "@asm/ui/lib/world-stories";
 import { Separator } from "@asm/ui/shadui/separator";
 import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { memo, useMemo, useCallback, useEffect, useRef, useState } from "react";
@@ -15,34 +16,34 @@ import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-botto
 import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton";
 import PostHistoryCard from "@/components/posts/views/post-history-card";
 import { useWorldBookmarkKeys } from "@/components/world/bookmarks";
+import { useWorldUpdates } from "@/components/world/use-world-updates";
 import { WorldCard } from "@/components/world/world-card";
 import { WorldSearch, WorldSortMenu } from "@/components/world/world-controls";
 import { WorldSidebar } from "@/components/world/world-sidebar";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
+import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { useHnBookmarkStates } from "@/hooks/posts/use-hn-bookmark-states";
 import kyInstance from "@/lib/ky";
-import type { worldFeed } from "@/lib/world/feed";
-import { searchWorld, sortWorld } from "@/lib/world/filters";
 import type { WorldSort } from "@/lib/world/filters";
 import { outlets, sources } from "@/lib/world/stories";
 import type { WorldStory } from "@/lib/world/stories";
 
 const tabs = ["all", ...sources] as const;
 
-type Feed = Awaited<ReturnType<typeof worldFeed>> & {
-  opens: Record<string, number>;
-};
-
 const Stories = memo(
   ({
     stories,
+    more,
+    load,
     onOpen,
   }: {
     stories: WorldStory[];
+    more: boolean;
+    load: () => void;
     onOpen: (story: WorldStory) => void;
   }) => {
     const { user } = useSession();
-    const [limit, setLimit] = useState(18);
+
     const saved = useWorldBookmarkKeys();
     const savedKeys = new Set(saved.data);
     const hn = useHnBookmarkStates(
@@ -60,8 +61,8 @@ const Stories = memo(
     return (
       <InfiniteScrollContainer
         className="pb-28"
-        paused={limit >= stories.length}
-        onBottomReached={() => setLimit((current) => current + 18)}
+        paused={!more}
+        onBottomReached={load}
       >
         {saved.isError || hn.isError ? (
           <p role="alert">
@@ -83,7 +84,7 @@ const Stories = memo(
             No stories available right now.
           </p>
         )}
-        {stories.slice(0, limit).map((story) => (
+        {stories.map((story) => (
           <div
             className="flex flex-col [contain-intrinsic-block-size:auto_500px] [content-visibility:auto]"
             key={story.key}
@@ -106,31 +107,13 @@ Stories.displayName = "Stories";
 
 export default function ClientWorld() {
   const { user } = useSession();
-  const client = useQueryClient();
-  const openStory = useCallback(
-    async ({ key }: WorldStory) => {
-      try {
-        const response = await fetch(`/api/world?open=${key}`, {
-          method: "POST",
-          keepalive: true,
-        });
-        if (response.ok) {
-          const { count }: { count: number } = await response.json();
-          client.setQueryData<Feed>(
-            ["world-feed"],
-            (previous) =>
-              previous && {
-                ...previous,
-                opens: { ...previous.opens, [key]: count },
-              }
-          );
-        }
-      } catch {
-        // Popularity tracking is optional and must never block navigation.
-      }
-    },
-    [client]
-  );
+  const network = useNetworkSettings();
+  const openStory = useCallback(({ key }: WorldStory) => {
+    void fetch(`/api/world?open=${key}`, {
+      method: "POST",
+      keepalive: true,
+    }).catch(() => null);
+  }, []);
   const [sort, setSort] = useState<WorldSort>("Mixed");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
@@ -183,21 +166,47 @@ export default function ClientWorld() {
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected]);
 
-  const feed = useQuery({
-    queryKey: ["world-feed"],
-    queryFn: () => kyInstance.get("/api/world", { retry: 0 }).json<Feed>(),
+  const queryKey = [
+    "world-feed",
+    user?.id,
+    network.scope,
+    selected,
+    sort,
+    search,
+  ];
+  const updates = useWorldUpdates(
+    true,
+    user?.id ?? "",
+    queryKey,
+    new URLSearchParams({ source: selected, sort, q: search }).toString()
+  );
+  const feed = useInfiniteQuery({
+    queryKey,
+    initialPageParam: "",
+    queryFn: ({ pageParam, signal }) =>
+      kyInstance
+        .get("/api/world/page", {
+          signal,
+          retry: 0,
+          searchParams: {
+            source: selected,
+            sort,
+            q: search,
+            ...(pageParam ? { cursor: pageParam } : {}),
+          },
+        })
+        .json<WorldPage>(),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
     staleTime: 300_000,
-    refetchInterval: 600_000,
     retry: false,
+    refetchOnWindowFocus: false,
   });
-  const matches = useMemo(
-    () => searchWorld(feed.data?.stories ?? [], selected, search),
-    [feed.data?.stories, selected, search]
-  );
+  const first = feed.data?.pages[0];
   const visible = useMemo(
-    () => sortWorld(matches, sort, feed.data?.opens ?? {}, feed.dataUpdatedAt),
-    [matches, sort, feed.data?.opens, feed.dataUpdatedAt]
+    () => feed.data?.pages.flatMap((page) => page.stories) ?? [],
+    [feed.data]
   );
+  const total = first?.total ?? 0;
   return (
     <>
       <div className="border-border/60 mx-auto flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
@@ -259,12 +268,24 @@ export default function ClientWorld() {
             </div>
           )}
           <div className="relative min-h-0 flex-1">
+            {updates.fresh.length > 0 && (
+              <button
+                type="button"
+                className="rail-3d-btn absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full px-3 py-1.5 text-sm"
+                onClick={() => {
+                  updates.accept();
+                  scroll.current?.scrollTo({ top: 0 });
+                }}
+              >
+                ↑ Show new stories
+              </button>
+            )}
             <div
               className="hide-native-scrollbar h-full touch-pan-y overflow-x-hidden overflow-y-auto"
               ref={scroll}
             >
               {feed.isPending && <FeedViewSkeleton />}
-              {feed.isError && (
+              {feed.isError && !feed.data && (
                 <p className="p-6 text-center" role="alert">
                   Couldn’t refresh World.{" "}
                   <button
@@ -278,8 +299,7 @@ export default function ClientWorld() {
               )}
               {feed.data && search && (
                 <output className="text-muted-foreground border-border/60 block border-b px-4 py-3 text-sm wrap-anywhere">
-                  {visible.length} {visible.length === 1 ? "result" : "results"}{" "}
-                  for “{search}” in{" "}
+                  {total} {total === 1 ? "result" : "results"} for “{search}” in{" "}
                   {selected === "all" ? "all outlets" : outlets[selected]}
                 </output>
               )}
@@ -299,8 +319,24 @@ export default function ClientWorld() {
                     onOpen={openStory}
                     key={JSON.stringify([selected, sort, search])}
                     stories={visible}
+                    more={feed.hasNextPage && !feed.isFetching && !feed.isError}
+                    load={() => {
+                      void feed.fetchNextPage({ cancelRefetch: false });
+                    }}
                   />
                 )
+              )}
+              {feed.isFetchingNextPage && (
+                <p className="p-3 text-center text-sm">Loading more stories…</p>
+              )}
+              {feed.isFetchNextPageError && (
+                <button
+                  type="button"
+                  className="btn-3d-gray mx-auto mb-24 block p-3"
+                  onClick={() => feed.refetch()}
+                >
+                  Refresh stories
+                </button>
               )}
             </div>
             <FeedScrollbar containerRef={scroll} />
@@ -313,8 +349,9 @@ export default function ClientWorld() {
           <WorldSidebar
             updated={feed.dataUpdatedAt}
             selected={selected}
-            stories={matches}
-            opens={feed.data.opens ?? {}}
+            stories={visible}
+            overview={first?.overview}
+            opens={first?.opens ?? {}}
             onOpen={openStory}
           />
         )}

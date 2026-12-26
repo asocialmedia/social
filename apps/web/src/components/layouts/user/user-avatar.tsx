@@ -46,6 +46,7 @@ export default function UserAvatar({
   // (already sized variants). The image optimizer rejects same-origin /api/
   // URLs, so skip optimization for those; static default avatars can keep it.
   const isProxyAvatar =
+    resolvedSrc.startsWith("/world/") ||
     resolvedSrc.startsWith("/api/") ||
     resolvedSrc.includes("/api/users/avatar") ||
     resolvedSrc.includes("/api/media") ||
