@@ -12,7 +12,7 @@ export function useOnlineChatSearch(hasQuery: boolean) {
   const allowed = useSyncExternalStore(
     subscribePrivacy,
     onlineSearch,
-    () => false
+    () => !hasQuery
   );
   const [localQuery, setLocalQuery] = useState(false);
   const keepLocal = hasQuery && (!allowed || localQuery);

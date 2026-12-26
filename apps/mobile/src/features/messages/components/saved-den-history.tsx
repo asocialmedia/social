@@ -41,7 +41,10 @@ export function SavedDenHistory({
         opened?.groups ??
         (await savedDenGroups(client, SecureStore, actor, room));
       if (groups.length) {
-        const page = await groups[index].savedHistory(before);
+        const page = await groups[index].savedHistory(before).catch(() => {
+          setNotice("Couldn’t open saved messages for this group.");
+          return { lines: [], before: undefined };
+        });
         setOpened({ groups, index, page });
       } else {
         setNotice("No private Den history on this device.");
@@ -157,7 +160,11 @@ export function SavedDenHistory({
           />
           <Pressable
             accessibilityRole="button"
-            disabled={busy || !archiveRecipient.safeParse(recipient).success}
+            disabled={
+              busy ||
+              !opened.page.lines.length ||
+              !archiveRecipient.safeParse(recipient).success
+            }
             onPress={save}
           >
             <Text style={label}>Save encrypted text archive</Text>

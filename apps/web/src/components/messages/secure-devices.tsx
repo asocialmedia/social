@@ -166,10 +166,7 @@ export default function SecureDevices({
       );
     }
   }
-  if (
-    departed ||
-    (den && !den.members.includes(actor) && !room.startsWith("thread_"))
-  ) {
+  if (departed) {
     return (
       <SavedDenHistory
         key={JSON.stringify([actor, room])}
