@@ -1,7 +1,7 @@
 pre-commit:
   commands:
     rust-config:
-      glob: "{*.toml,Cargo.lock,.cargo/*.toml,services/src/*.rs,services/src/bin/*.rs,services/tests/*.rs,services/*.toml,scripts/hooks/rust-config.sh}"
+      glob: "{*.toml,Cargo.lock,.cargo/*.toml,services/*/src/*.rs,crates/*/src/*.rs,crates/*/tests/*.rs,services/*/Cargo.toml,crates/*/Cargo.toml,scripts/hooks/rust-config.sh}"
       run: bash scripts/hooks/rust-config.sh
     bump:
       run: bun scripts/hooks/bump-versions.ts
@@ -13,7 +13,7 @@ pre-commit:
 pre-push:
   commands:
     rust-tests:
-      glob: "{*.toml,Cargo.lock,.cargo/*.toml,services/src/*.rs,services/src/bin/*.rs,services/tests/*.rs,services/*.toml,scripts/hooks/rust-config.sh}"
+      glob: "{*.toml,Cargo.lock,.cargo/*.toml,services/*/src/*.rs,crates/*/src/*.rs,crates/*/tests/*.rs,services/*/Cargo.toml,crates/*/Cargo.toml,scripts/hooks/rust-config.sh}"
       run: bun run test:rust
     tests:
       use_stdin: true

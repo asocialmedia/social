@@ -14,8 +14,6 @@ use std::{env, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
-pub mod ranking;
-mod telemetry;
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

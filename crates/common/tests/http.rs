@@ -1,4 +1,4 @@
-use asm_services::protected;
+use asm_common::protected;
 use axum::{Router, routing::get};
 use reqwest::Client;
 use std::time::Duration;

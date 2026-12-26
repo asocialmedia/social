@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
-use asm_services::{Permit, number, protected, ranking::Task, serve, token};
 use axum::{Extension, Json, Router, extract::DefaultBodyLimit, http::StatusCode, routing::post};
+use common::{Permit, number, protected, serve, token};
+use contracts::Task;
+use ranking::Rank;
 async fn rank(
     Extension(permit): Extension<Permit>,
     Json(task): Json<Task>,

@@ -39,28 +39,118 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03918c3dbd7701a85c6b9887732e2921175f26c350b4563841d0958c21d57e6d"
 
 [[package]]
-name = "asm-services"
+name = "asm-classifier"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "asm-common",
+ "asm-inference",
  "axum",
- "fast_image_resize",
  "hex",
- "image",
- "mimalloc",
  "ort",
- "rayon",
- "redis",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "asm-common"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "asm-telemetry",
+ "axum",
+ "mimalloc",
  "reqwest",
- "serde",
  "serde_json",
  "sha2",
  "subtle",
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "asm-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "asm-coordination"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
+name = "asm-database"
+version = "0.1.0"
+dependencies = [
+ "redis",
+]
+
+[[package]]
+name = "asm-inference"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fast_image_resize",
+ "image",
  "turbojpeg",
+]
+
+[[package]]
+name = "asm-ranking"
+version = "0.1.0"
+dependencies = [
+ "asm-contracts",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
+name = "asm-recsys"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "asm-common",
+ "asm-contracts",
+ "asm-ranking",
+ "axum",
+ "rayon",
+ "tokio",
+]
+
+[[package]]
+name = "asm-scheduler"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "asm-common",
+ "asm-contracts",
+ "asm-coordination",
+ "asm-database",
+ "axum",
+ "hex",
+ "redis",
+ "reqwest",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
  "uuid",
+]
+
+[[package]]
+name = "asm-telemetry"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

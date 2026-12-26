@@ -1,28 +1,7 @@
-use serde::{Deserialize, Serialize};
+#![forbid(unsafe_code)]
+use contracts::Task;
+use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Config {
-    page_size: usize,
-    max_consecutive_per_author: Option<usize>,
-    max_single_author_share: Option<f64>,
-    max_single_topic_share: Option<f64>,
-}
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(deny_unknown_fields)]
-pub struct Task {
-    config: Config,
-    pub rows: Vec<(u16, Vec<u16>, Vec<u16>)>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    features: Option<Vec<[f64; 11]>>,
-}
-pub fn permutation(order: &[usize], size: usize) -> bool {
-    let mut seen = vec![false; size];
-    order.len() == size
-        && order
-            .iter()
-            .all(|&i| i < size && !std::mem::replace(&mut seen[i], true))
-}
 fn score(f: &[f64; 11]) -> f64 {
     let base = f[0] * 40.
         + f[1] * 30.
@@ -34,30 +13,15 @@ fn score(f: &[f64; 11]) -> f64 {
         + f[7] * 14.;
     (base * f[8] * f[9] * f[10]).min(100.)
 }
-impl Task {
-    pub fn valid(&self) -> bool {
-        let c = &self.config;
-        (1..=1200).contains(&self.rows.len())
-            && (1..=1200).contains(&c.page_size)
-            && (1..=1200).contains(&c.max_consecutive_per_author.unwrap_or(2))
-            && [c.max_single_author_share, c.max_single_topic_share]
-                .into_iter()
-                .flatten()
-                .all(|v| (0.0..=1.0).contains(&v))
-            && self
-                .rows
-                .iter()
-                .all(|(_, t, m)| t.len() <= 2 && m.len() <= 32)
-            && self.features.as_ref().is_none_or(|items| {
-                items.len() == self.rows.len()
-                    && items.iter().flatten().all(|v| (0.0..=2.0).contains(v))
-            })
-    }
-    pub fn rank(&self) -> Vec<usize> {
+pub trait Rank {
+    fn rank(&self) -> Vec<usize>;
+}
+impl Rank for Task {
+    fn rank(&self) -> Vec<usize> {
         let c = &self.config;
         let mut remaining: Vec<_> = (0..self.rows.len()).collect();
         if let Some(features) = &self.features {
-            let scores: Vec<_> = features.iter().map(score).collect();
+            let scores: Vec<_> = features.par_iter().with_min_len(256).map(score).collect();
             remaining.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
         }
         let author_cap =
@@ -140,6 +104,7 @@ impl Task {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use contracts::permutation;
     #[test]
     fn diversity_and_completion() {
         let mut t:Task=serde_json::from_str(r#"{"config":{"pageSize":3,"maxConsecutivePerAuthor":1},"rows":[[0,[],[1]],[0,[],[1]],[1,[],[2]]]}"#).unwrap();

@@ -625,6 +625,23 @@ jobs:
           DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
         run: bash scripts/ci/deploy-classifier.sh
 
+      - name: Deploy detachable classifier or protocol worker
+        if: ${{ always() && (matrix.app == 'protocols' || matrix.app == 'classifier') && steps.build_image.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_TEMP_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_TEMP_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.app == 'protocols' && 'DOKPLOY_TEMP_PROTOCOLS_APP_ID' || 'DOKPLOY_TEMP_CLASSIFIER_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
+        run: |
+          if [ -n "$DOKPLOY_APP_ID" ]; then
+            if [ "${{ matrix.app }}" = "protocols" ]; then
+              bash scripts/ci/deploy-protocols-region.sh
+            else
+              bash scripts/ci/deploy-classifier.sh
+            fi
+          fi
+
       - name: Deploy old-primary worker
         if: ${{ always() && (matrix.app == 'protocols' || matrix.app == 'classifier') && steps.build_image.outcome == 'success' }}
         env:
@@ -1067,7 +1084,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+      - id: publish
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
           file: apps/classifier/Dockerfile
@@ -1082,3 +1100,43 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+      - name: Deploy pinned worker on BETA
+        if: ${{ always() && steps.publish.outcome == 'success' }}
+        continue-on-error: false
+        env:
+          WORKER_SERVICE: ${{ matrix.service }}
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.service == 'scheduler' && 'DOKPLOY_BETA_SCHEDULER_APP_ID' || 'DOKPLOY_BETA_RECSYS_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}
+        run: bash scripts/ci/deploy-rust-worker.sh
+      - name: Deploy pinned worker on ALPHA
+        if: ${{ always() && steps.publish.outcome == 'success' && matrix.service == 'scheduler' }}
+        continue-on-error: false
+        env:
+          WORKER_SERVICE: ${{ matrix.service }}
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.service == 'scheduler' && 'DOKPLOY_ALPHA_SCHEDULER_APP_ID' || 'DOKPLOY_ALPHA_RECSYS_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}
+        run: bash scripts/ci/deploy-rust-worker.sh
+      - name: Deploy pinned worker on DELTA
+        if: ${{ always() && steps.publish.outcome == 'success' && matrix.service == 'recsys' }}
+        continue-on-error: false
+        env:
+          WORKER_SERVICE: ${{ matrix.service }}
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_US_EAST_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_US_EAST_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.service == 'scheduler' && 'DOKPLOY_DELTA_SCHEDULER_APP_ID' || 'DOKPLOY_DELTA_RECSYS_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}
+        run: bash scripts/ci/deploy-rust-worker.sh
+      - name: Deploy pinned worker on TEMP
+        if: ${{ always() && steps.publish.outcome == 'success' && matrix.service == 'recsys' }}
+        continue-on-error: true
+        env:
+          WORKER_SERVICE: ${{ matrix.service }}
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_TEMP_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_TEMP_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.service == 'scheduler' && 'DOKPLOY_TEMP_SCHEDULER_APP_ID' || 'DOKPLOY_TEMP_RECSYS_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}
+        run: bash scripts/ci/deploy-rust-worker.sh

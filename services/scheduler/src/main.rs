@@ -1,10 +1,5 @@
 #![forbid(unsafe_code)]
 use anyhow::{Result, ensure};
-use asm_services::{
-    number, protected,
-    ranking::{Task, permutation},
-    serve, token,
-};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
@@ -12,7 +7,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use redis::aio::{ConnectionManager, ConnectionManagerConfig};
+use common::{number, protected, serve, token};
+use contracts::{Task, permutation};
+use database::{CLAIM, FINISH};
+use redis::aio::ConnectionManager;
 use reqwest::{Client, Url};
 use sha2::{Digest, Sha256};
 use std::{
@@ -27,23 +25,12 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 const BUSY: Code = Code::SERVICE_UNAVAILABLE;
-const CLAIM: &str = r#"
-local current=redis.call('GET',KEYS[1])
-if current then return current end
-redis.call('SET',KEYS[1],ARGV[1],'PX',ARGV[2])
-return ARGV[1]
-"#;
-const FINISH: &str = r#"
-if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
-if ARGV[2]=='' then return redis.call('DEL',KEYS[1]) end
-redis.call('SET',KEYS[1],ARGV[2],'PX',2000)
-return 1
-"#;
 struct Node {
     url: Url,
     secret: String,
     slots: Arc<Semaphore>,
     weight: usize,
+    window: coordination::Window,
     until: Mutex<Instant>,
 }
 struct Pool {
@@ -76,6 +63,7 @@ impl Pool {
                 url,
                 weight,
                 slots: Arc::new(Semaphore::new(weight)),
+                window: coordination::Window::new(weight),
                 secret: if env::var_os(&key).is_some() {
                     token(&key)?
                 } else {
@@ -98,28 +86,48 @@ impl Pool {
         }))
     }
     fn pick(&self, skip: Option<usize>) -> Option<(usize, OwnedSemaphorePermit)> {
+        self.select(skip, None)
+    }
+    fn select(
+        &self,
+        skip: Option<usize>,
+        affinity: Option<&str>,
+    ) -> Option<(usize, OwnedSemaphorePermit)> {
         let start = self.cursor.fetch_add(1, Relaxed) % self.nodes.len();
         let i = (0..self.nodes.len())
             .map(|offset| (offset + start) % self.nodes.len())
             .filter(|&i| {
                 Some(i) != skip
-                    && self.nodes[i].slots.available_permits() > 0
+                    && self.nodes[i].weight - self.nodes[i].slots.available_permits()
+                        < self.nodes[i].window.limit()
                     && *self.nodes[i].until.lock().unwrap() <= Instant::now()
             })
             .min_by_key(|&i| {
                 let n = &self.nodes[i];
-                (n.weight - n.slots.available_permits()) * 1024 / n.weight
+                let cap = n.window.limit();
+                (
+                    (n.weight - n.slots.available_permits()) * 1024 / cap,
+                    affinity
+                        .map(|key| coordination::rendezvous(key, n.url.as_str(), cap).to_bits()),
+                )
             })?;
         Some((i, self.nodes[i].slots.clone().try_acquire_owned().ok()?))
     }
     fn failed(&self, i: usize) {
+        self.nodes[i].window.failed();
         *self.nodes[i].until.lock().unwrap() = Instant::now() + Duration::from_secs(3);
         tracing::warn!(worker = i, "worker cooling down");
     }
-    async fn order(&self, body: &[u8], size: usize, timeout: Duration) -> Result<Vec<usize>, Code> {
+    async fn order(
+        &self,
+        body: &[u8],
+        size: usize,
+        timeout: Duration,
+        affinity: Option<&str>,
+    ) -> Result<Vec<usize>, Code> {
         let mut skip = None;
         for _ in 0..2 {
-            let (i, _permit) = self.pick(skip).ok_or(BUSY)?;
+            let (i, _permit) = self.select(skip, affinity).ok_or(BUSY)?;
             let n = &self.nodes[i];
             let request = self
                 .client
@@ -134,6 +142,7 @@ impl Pool {
                 && let Ok(order) = serde_json::from_slice::<Vec<usize>>(&bytes)
                 && permutation(&order, size)
             {
+                n.window.succeeded();
                 return Ok(order);
             }
             self.failed(i);
@@ -160,6 +169,7 @@ struct Scheduler {
 }
 async fn rank(
     State(mut state): State<Scheduler>,
+    headers: HeaderMap,
     Json(task): Json<Task>,
 ) -> Result<Json<Vec<usize>>, Code> {
     if !task.valid() {
@@ -184,7 +194,14 @@ async fn rank(
             .map_err(|_| BUSY)?;
         if value == lease {
             let timeout = Duration::from_millis(if state.background { 500 } else { 15 });
-            let result = state.pool.order(&body, task.rows.len(), timeout).await;
+            let affinity = headers
+                .get("x-asm-affinity")
+                .and_then(|v| v.to_str().ok())
+                .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()));
+            let result = state
+                .pool
+                .order(&body, task.rows.len(), timeout, affinity)
+                .await;
             let output = result
                 .as_ref()
                 .ok()
@@ -259,6 +276,7 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
                         .count();
                     headers.insert("x-asm-classifier-capacity", healthy.into());
                 }
+                pool.nodes[i].window.succeeded();
                 return Ok((
                     status,
                     headers,
@@ -277,14 +295,10 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
 }
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
-    let cfg = ConnectionManagerConfig::new()
-        .set_response_timeout(Some(Duration::from_millis(20)))
-        .set_connection_timeout(Some(Duration::from_secs(2)));
-    let client = redis::Client::open(env::var("REDIS_URL")?)?;
     let state = Scheduler {
         background: false,
         pool: Pool::new("RECSYS")?,
-        redis: ConnectionManager::new_with_config(client, cfg).await?,
+        redis: database::connect(env::var("REDIS_URL")?).await?,
     };
     // Slow regions have an independent deadline and admission budget. They cannot exhaust live slots.
     let mut background = state.clone();
@@ -356,6 +370,7 @@ mod tests {
                     secret: String::new(),
                     weight,
                     slots: Arc::new(Semaphore::new(weight)),
+                    window: coordination::Window::new(weight),
                     until: Mutex::new(Instant::now()),
                 })
                 .into(),

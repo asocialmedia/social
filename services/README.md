@@ -31,3 +31,18 @@ Set OTEL_SERVICE_NAME, OTEL_EXPORTER_OTLP_ENDPOINT and OPENOBSERVE_LOG_STREAM fo
 ## Local Rust checks
 
 Enter the development shell and run `bunx lefthook install` once. For Rust changes the commit hook checks TOML formatting and syntax with Taplo and loads the Bacon jobs. Run `taplo fmt` to fix formatting. The repository check runs rustfmt and Clippy with warnings denied. The type check includes all Cargo targets. The push hook runs the locked Rust tests for affected files. Run `bacon clippy`, `bacon test` or `bacon toml` for interactive feedback. Install NASM before compiling for SIMD-enabled JPEG decoding.
+
+## Build and deployment
+
+The three binary packages live under `services/{classifier,recsys,scheduler}`. Shared code lives in `crates/{common,contracts,coordination,database,inference,ranking,telemetry}`. The database crate handles Redis connections and ownership scripts. PostgreSQL access stays with the trusted application. The workspace pins nightly-2026-12-23. Use `devenv shell` for Bun 1.5.0 and the rust-check, rust-fmt, rust-test and rust-watch commands.
+
+On a successful main push the worker workflow builds multi-architecture GHCR manifests, verifies the existing Dokploy application ID and repository, then deploys the immutable digest. Configure Docker-source applications using the matching GHCR repository before enabling a target. Missing application IDs skip individual deployments. Set the following GitHub Actions secrets for the hosts in use.
+
+| Host | Credential prefix for _API_URL and _API_TOKEN | Application ID secrets |
+| --- | --- | --- |
+| Beta | DOKPLOY | DOKPLOY_BETA_RECSYS_APP_ID and DOKPLOY_BETA_SCHEDULER_APP_ID |
+| Alpha | DOKPLOY | DOKPLOY_ALPHA_SCHEDULER_APP_ID and existing old-primary worker IDs |
+| Delta | DOKPLOY_US_EAST | DOKPLOY_DELTA_RECSYS_APP_ID and existing US East worker IDs |
+| Temporary | DOKPLOY_TEMP | DOKPLOY_TEMP_RECSYS_APP_ID, DOKPLOY_TEMP_CLASSIFIER_APP_ID and DOKPLOY_TEMP_PROTOCOLS_APP_ID |
+
+Temporary deployment failures do not block permanent deployments. Remove the temporary IDs and worker pool entries before expiry. CI triggers deployment asynchronously. Verify readiness and authenticated inference separately.

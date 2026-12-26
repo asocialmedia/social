@@ -1,6 +1,6 @@
 {
   "name": "@asocialmedia/social",
-  "version": "1.17.60",
+  "version": "1.17.61",
   "private": true,
   "homepage": "https://asocialmedia.cc",
   "license": "AGPL-3.0",
@@ -82,7 +82,7 @@
     "react-native-svg": "15.16.0",
     "sharp": "^0.35.6"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "patchedDependencies": {
     "react-native-reanimated@4.7.1": "patches/react-native-reanimated@4.7.1.patch",
     "expo-web-browser@58.1.0": "patches/expo-web-browser@58.1.0.patch"

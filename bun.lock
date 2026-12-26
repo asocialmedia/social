@@ -37,7 +37,7 @@
     },
     "apps/auth": {
       "name": "@asm/auth-app",
-      "version": "1.2.58",
+      "version": "1.2.59",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -73,7 +73,7 @@
     },
     "apps/classifier": {
       "name": "@asm/classifier",
-      "version": "0.1.19",
+      "version": "0.1.20",
       "dependencies": {
         "onnxruntime-node": "1.30.0",
       },
@@ -83,7 +83,7 @@
     },
     "apps/media-processing": {
       "name": "@asm/media-processing",
-      "version": "1.1.67",
+      "version": "1.1.68",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/db": "workspace:*",
@@ -205,7 +205,7 @@
     },
     "apps/protocols": {
       "name": "@asm/protocols-app",
-      "version": "0.2.37",
+      "version": "0.2.38",
       "dependencies": {
         "@asm/logger": "workspace:*",
         "@asm/protocols": "workspace:*",
@@ -227,7 +227,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.11.37",
+      "version": "1.11.38",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -336,7 +336,7 @@
     },
     "packages/auth": {
       "name": "@asm/auth",
-      "version": "1.2.57",
+      "version": "1.2.58",
       "dependencies": {
         "@asm/db": "workspace:*",
         "@asm/logger": "workspace:*",
@@ -490,7 +490,7 @@
     },
     "packages/protocols": {
       "name": "@asm/protocols",
-      "version": "0.2.37",
+      "version": "0.2.38",
       "dependencies": {
         "@atproto/lex": "0.3.14",
         "@atproto/syntax": "^0.8.0",

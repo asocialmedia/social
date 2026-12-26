@@ -6,7 +6,8 @@ export default defineConfig({
   ignorePatterns: [
     ...ultracite.ignorePatterns,
     "Cargo.toml",
-    "services/Cargo.toml",
+    "services/*/Cargo.toml",
+    "crates/*/Cargo.toml",
     ".cargo/config.toml",
     "rust-toolchain.toml",
     "bacon.toml",

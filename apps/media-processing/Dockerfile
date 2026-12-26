@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM docker.io/oven/bun:1.4.5 AS build
+FROM docker.io/oven/bun:1.5.0 AS build
 LABEL org.opencontainers.image.title="Asocialmedia Media Processing" \
       org.opencontainers.image.description="Media pipeline worker: scan, validate, transcode, publish" \
       org.opencontainers.image.vendor="Asocialmedia"

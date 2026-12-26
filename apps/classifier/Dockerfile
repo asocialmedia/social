@@ -1,10 +1,10 @@
 FROM docker.io/library/rust:1.100.1-slim-bookworm AS build
 WORKDIR /src
 RUN apt-get update && apt-get install -y --no-install-recommends cmake make nasm g++ ca-certificates && rm -rf /var/lib/apt/lists/*
-COPY Cargo.toml Cargo.lock ./
-COPY services/Cargo.toml services/
-COPY services/src services/src
-RUN cargo build --locked --release --bins -j 4
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY services services
+COPY crates crates
+RUN rustup show active-toolchain && cargo build --locked --release --bins -j 4
 
 FROM docker.io/library/debian:bookworm-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 ca-certificates curl && rm -rf /var/lib/apt/lists/*

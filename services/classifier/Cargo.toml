@@ -1,0 +1,20 @@
+[package]
+name = "asm-classifier"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "classifier"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+common.workspace = true
+inference.workspace = true
+ort.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true

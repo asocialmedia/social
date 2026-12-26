@@ -6,7 +6,7 @@ LABEL org.opencontainers.image.title="Asocialmedia Web App" \
       org.opencontainers.image.vendor="Asocialmedia"
 ENV NODE_ENV=production
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
-COPY --from=docker.io/oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=docker.io/oven/bun:1.5.0 /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ ./patches/

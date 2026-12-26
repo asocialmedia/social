@@ -21,15 +21,16 @@ const CLASSIFIER_ENTRY = {
 };
 
 function affectsClassifier({ filename }) {
-  return [
-    "apps/classifier/Dockerfile",
-    "Cargo.toml",
-    "Cargo.lock",
-    "services/Cargo.toml",
-    "services/src/bin/classifier.rs",
-    "services/src/lib.rs",
-    "services/src/telemetry.rs",
-  ].includes(filename);
+  return (
+    filename.startsWith("services/classifier/") ||
+    /^crates\/(?:common|telemetry|inference)\//u.test(filename) ||
+    [
+      "apps/classifier/Dockerfile",
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-toolchain.toml",
+    ].includes(filename)
+  );
 }
 
 // Shared code or build config invalidates every image.

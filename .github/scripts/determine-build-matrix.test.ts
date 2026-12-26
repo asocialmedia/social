@@ -181,7 +181,7 @@ test("unrelated docs do not publish service images", async () => {
 
 test("classifier code publishes from the workspace root without other service images", async () => {
   const outputs = await select([
-    "services/src/bin/classifier.rs",
+    "services/classifier/src/main.rs",
     rootVersion,
     workspaceVersions,
   ]);
@@ -193,7 +193,7 @@ test("classifier code publishes from the workspace root without other service im
     image: "asm-classifier",
   });
   expect(outputs["selected-apps"]).toBe("classifier");
-  const isolated = await select(["services/src/bin/classifier.rs"]);
+  const isolated = await select(["services/classifier/src/main.rs"]);
   expect(isolated["selected-apps"]).toBe("classifier");
   expect(isolated["has-mobile-changes"]).toBe("false");
 });
