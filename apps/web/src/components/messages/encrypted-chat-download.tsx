@@ -4,34 +4,14 @@ import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
 import { useState } from "react";
 
-interface ArchivePicker {
-  showSaveFilePicker?: (options: {
-    suggestedName: string;
-  }) => Promise<{ createWritable: () => Promise<WritableStream<Uint8Array>> }>;
-}
+import { saveEncryptedStream } from "@/lib/messages/save-encrypted-stream";
 
-async function saveArchive(url: string, exportId: string, recipient: string) {
-  const name = `chat-${exportId}.zip.age`;
-  const handle = await (window as Window & ArchivePicker).showSaveFilePicker?.({
-    suggestedName: name,
+function saveArchive(url: string, exportId: string, recipient: string) {
+  return saveEncryptedStream(`chat-${exportId}.zip.age`, async () => {
+    const { encryptedChatArchive } =
+      await import("@/lib/messages/encrypted-download");
+    return encryptedChatArchive(url, recipient);
   });
-  const { encryptedChatArchive, boundedArchive } =
-    await import("@/lib/messages/encrypted-download");
-  const archive = await encryptedChatArchive(url, recipient);
-  if (handle) {
-    const output = await handle.createWritable().catch(async (error_) => {
-      await archive.cancel();
-      throw error_;
-    });
-    await archive.pipeTo(output);
-    return;
-  }
-  const file = await boundedArchive(archive);
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(file);
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 export function EncryptedChatDownload({

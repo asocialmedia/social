@@ -131,6 +131,10 @@ export async function privateThread(actor: string, peer: string, room: string) {
     verify,
     search: (query: string, signal: AbortSignal, before?: number) =>
       searchHistory(history, room, query, signal, before),
+    archive: async (recipient: string) => {
+      const { encryptedHistory } = await import("./archive");
+      return encryptedHistory(history, room, recipient);
+    },
     pinned: () => saved() !== null,
     refresh: async () => sync(await check(saved())),
     async send(text: string) {

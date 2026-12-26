@@ -3,6 +3,11 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
+import {
+  Decrypter,
+  generateIdentity,
+  identityToRecipient,
+} from "age-encryption";
 import { chromium } from "playwright-core";
 
 import { verifyNative } from "./native-fixture.mjs";
@@ -245,6 +250,48 @@ try {
       .getByRole("list")
       .getByText("private reply", { exact: true })
       .waitFor();
+    const secret = await generateIdentity();
+    const destination = await identityToRecipient(secret);
+    await primary.evaluate(() => {
+      const output = Promise.withResolvers();
+      window.exported = output.promise;
+      const received = [];
+      window.showSaveFilePicker = () =>
+        Promise.resolve({
+          createWritable: () =>
+            Promise.resolve(
+              new WritableStream({
+                write(chunk) {
+                  received.push(...chunk);
+                },
+                close() {
+                  output.resolve(received);
+                },
+              })
+            ),
+        });
+    });
+    await primary.getByText("Export my local history", { exact: true }).click();
+    await primary.getByLabel("Age public recipient").fill(destination);
+    await primary
+      .getByRole("button", { name: "Save encrypted history" })
+      .click();
+    const encryptedCopy = await primary.evaluate(() => window.exported);
+    const decryptor = new Decrypter();
+    decryptor.addIdentity(secret);
+    const exported = new TextDecoder().decode(
+      await decryptor.decrypt(Uint8Array.from(encryptedCopy))
+    );
+    assert.deepEqual(
+      exported
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line).text),
+      ["private reply", "first private message"]
+    );
+    console.log(
+      "Browser export decrypted with the recipient key and included history outside current search"
+    );
     await partner.context().close();
     await primary.context().close();
     console.log(

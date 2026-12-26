@@ -7,6 +7,7 @@ import { Textarea } from "@asm/ui/shadui/textarea";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 
+import { saveEncryptedStream } from "@/lib/messages/save-encrypted-stream";
 import type { LocalLine } from "@/lib/messages/secure/history";
 import type { privateThread } from "@/lib/messages/secure/private-thread";
 import type { HistoryPage } from "@/lib/messages/secure/search";
@@ -35,6 +36,7 @@ export function PrivateDirect({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [verification, setVerification] = useState("");
+  const [recipient, setRecipient] = useState("");
   const [text, setText] = useState("");
 
   async function perform(action: () => Promise<void>) {
@@ -135,6 +137,37 @@ export function PrivateDirect({
       ) : null}
       {thread && ready ? (
         <div className="space-y-2">
+          <details className="text-sm">
+            <summary className="cursor-pointer">
+              Export my local history
+            </summary>
+            <p className="text-muted-foreground my-2 text-xs">
+              Saves a read-only copy of messages on this browser. Use your own
+              age public key and keep the private key separately. This file
+              cannot restore a device or encryption session.
+            </p>
+            <Input
+              value={recipient}
+              autoComplete="off"
+              aria-label="Age public recipient"
+              placeholder="age1…"
+              onChange={(event) => setRecipient(event.target.value)}
+            />
+            <Button
+              className="mt-2"
+              variant="outline"
+              disabled={busy || !recipient.trim().startsWith("age1")}
+              onClick={() =>
+                perform(() =>
+                  saveEncryptedStream("private-messages.jsonl.age", () =>
+                    thread.archive(recipient)
+                  )
+                )
+              }
+            >
+              Save encrypted history
+            </Button>
+          </details>
           <LocalTranscript actor={actor} thread={thread} lines={lines} />
           <Textarea
             disabled={busy}
