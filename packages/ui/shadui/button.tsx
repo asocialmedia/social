@@ -20,6 +20,8 @@ const buttonVariants = cva(
         sm: "h-8 rounded-md px-3 text-xs",
       },
       variant: {
+        "danger-clean":
+          "btn-3d-danger-clean rounded-full font-medium transition-all",
         default:
           "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
         destructive:

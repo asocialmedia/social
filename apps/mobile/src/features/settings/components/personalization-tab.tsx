@@ -1,14 +1,17 @@
-import { Palette } from "lucide-react-native";
+import { Monitor, Moon, Palette, Sun } from "lucide-react-native";
 import type { RefObject } from "react";
 import type { ScrollViewInstance } from "react-native";
-import { ScrollView, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import { Radio3D } from "@/components/surface/radio-3d";
+import { haptic } from "@/lib/interaction/haptics";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
+import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 import { useThemePreference } from "@/theme/theme-preference-native";
 
 import { SectionAnchor } from "../lib/settings-scroll";
 import { OfflineCard } from "./offline-card";
-import { SettingsChoice } from "./settings-choice";
 import { SettingsFooterArt } from "./settings-footer-art";
 import {
   SettingsCard,
@@ -18,18 +21,27 @@ import {
 
 const OPTIONS = [
   {
-    description: "Bright surfaces with soft shadows.",
+    colors: ["#f59e0b", "#d97706"] as const,
+    icon: Sun,
     label: "Light",
+    shadows:
+      "inset 0 0 0 1px rgba(255,255,255,0.3), inset 0 1.5px 2px rgba(255,255,255,0.55), 0 0 0 1px rgba(146,64,14,0.55), 0 2px 5px rgba(217,119,6,0.28)",
     value: "light",
   },
   {
-    description: "Dim surfaces for a darker appearance.",
+    colors: ["#3b82f6", "#1d4ed8"] as const,
+    icon: Moon,
     label: "Dark",
+    shadows:
+      "inset 0 0 0 1px rgba(255,255,255,0.3), inset 0 1.5px 2px rgba(255,255,255,0.55), 0 0 0 1px rgba(30,58,138,0.55), 0 2px 5px rgba(29,78,216,0.28)",
     value: "dark",
   },
   {
-    description: "Follow your device's light or dark appearance.",
+    colors: ["#10b981", "#047857"] as const,
+    icon: Monitor,
     label: "System",
+    shadows:
+      "inset 0 0 0 1px rgba(255,255,255,0.3), inset 0 1.5px 2px rgba(255,255,255,0.52), 0 0 0 1px rgba(6,78,59,0.55), 0 2px 5px rgba(4,120,87,0.28)",
     value: "system",
   },
 ] as const;
@@ -39,6 +51,7 @@ export function PersonalizationTab({
 }: {
   scrollRef: RefObject<ScrollViewInstance | null>;
 }) {
+  const { isDark, theme } = useAppTheme();
   const preference = useThemePreference((state) => state.preference);
   const setPreference = useThemePreference((state) => state.setPreference);
   return (
@@ -65,16 +78,73 @@ export function PersonalizationTab({
             title="Appearance"
             description="Saved on this device. Changes apply across the app."
           />
-          <View accessibilityRole="radiogroup" style={{ gap: 10 }}>
-            {OPTIONS.map((option) => (
-              <SettingsChoice
-                key={option.value}
-                checked={preference === option.value}
-                label={option.label}
-                description={option.description}
-                onPress={() => setPreference(option.value)}
-              />
-            ))}
+          <View
+            accessibilityRole="radiogroup"
+            style={{ flexDirection: "row", gap: 10 }}
+          >
+            {OPTIONS.map((option) => {
+              const Icon = option.icon;
+              const checked = preference === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  accessibilityLabel={option.label}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked }}
+                  onPress={() => {
+                    haptic();
+                    setPreference(option.value);
+                  }}
+                  style={({ pressed }) => {
+                    let backgroundColor = theme.cardBg;
+                    if (checked) {
+                      backgroundColor = isDark
+                        ? "rgba(255, 149, 0, 0.12)"
+                        : "rgba(255, 149, 0, 0.08)";
+                    }
+                    return {
+                      backgroundColor,
+                      borderColor: checked ? "#e65500" : theme.cardBorder,
+                      borderCurve: "continuous",
+                      borderRadius: 14,
+                      borderWidth: 1,
+                      boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
+                      flex: 1,
+                      gap: 12,
+                      padding: 12,
+                      transform: pressed ? [{ translateY: 1 }] : [],
+                    };
+                  }}
+                >
+                  <View
+                    style={{
+                      alignItems: "flex-start",
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <Gradient3D
+                      colors={option.colors}
+                      radius={10}
+                      shadows={option.shadows}
+                      style={{ height: 34, width: 34 }}
+                    >
+                      <Icon color="#ffffff" size={17} />
+                    </Gradient3D>
+                    <Radio3D checked={checked} />
+                  </View>
+                  <Text
+                    style={{
+                      color: theme.inputText,
+                      fontFamily: "SofiaProBold",
+                      fontSize: 13,
+                    }}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </SettingsCard>
       </SectionAnchor>

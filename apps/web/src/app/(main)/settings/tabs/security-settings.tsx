@@ -41,6 +41,7 @@ import {
   SettingsSectionHeader,
   SettingsStatusChip,
 } from "@/components/settings/settings-section-card";
+import { GithubProjectCard } from "@/components/settings/settings-sidebar-cards";
 import type { PrivateUserData } from "@/hooks/users/use-user-data";
 import { authClient } from "@/lib/auth/auth";
 import { useToast } from "@/lib/gooey-toast";
@@ -784,10 +785,10 @@ export default function SecuritySettings({
                 name="identifier"
                 render={renderIdentifierField}
               />
-              <div className="flex justify-end">
+              <div className="mt-auto pt-1">
                 <LoadingButton
                   className={cn(
-                    "h-9 rounded-xl px-5",
+                    "h-10 w-full rounded-xl px-5",
                     ORANGE_GRADIENT_CLASS,
                     "hover:from-[#ffa629] hover:to-[#f56a14] active:translate-y-px"
                   )}
@@ -803,7 +804,7 @@ export default function SecuritySettings({
         </SettingsCard>
 
         <SettingsCard
-          className="min-w-0 scroll-mt-24 md:col-span-1 lg:col-span-2"
+          className="flex min-w-0 scroll-mt-24 flex-col md:col-span-1 lg:col-span-2"
           id="settings-passkeys"
         >
           <div className="flex items-start justify-between gap-4">
@@ -812,20 +813,34 @@ export default function SecuritySettings({
               icon={Fingerprint}
               title="Passkeys"
             />
-            <Button
-              className="h-9 shrink-0 rounded-full px-4 text-sm"
-              onClick={() => setIsPasskeyDialogOpen(true)}
-              variant="premium"
-            >
-              Add
-            </Button>
+            {passkeys.length > 0 ? (
+              <Button
+                className="h-9 shrink-0 rounded-full px-4 text-sm"
+                onClick={() => setIsPasskeyDialogOpen(true)}
+                variant="premium"
+              >
+                Add
+              </Button>
+            ) : null}
           </div>
 
           {passkeys.length === 0 ? (
-            <p className="text-muted-foreground mt-4 text-sm">
-              No passkeys added yet. Add a passkey on a device you use
-              regularly.
-            </p>
+            <div className="mt-4 flex flex-1 flex-col gap-4">
+              <p className="text-muted-foreground text-sm">
+                No passkeys added yet. Add a passkey on a device you use
+                regularly.
+              </p>
+              <div className="mt-auto">
+                <Button
+                  className="h-10 w-full rounded-xl text-sm"
+                  onClick={() => setIsPasskeyDialogOpen(true)}
+                  variant="premium"
+                >
+                  <Fingerprint className="size-4" />
+                  Add passkey
+                </Button>
+              </div>
+            </div>
           ) : (
             <div className="mt-4 space-y-2">
               {passkeys.map((passkey) => (
@@ -869,8 +884,9 @@ export default function SecuritySettings({
           <SecuritySessionsCard currentSessionId={currentSessionId} />
         </div>
 
-        <div className="min-w-0 md:col-span-2 lg:col-span-2">
+        <div className="flex min-w-0 flex-col gap-4 md:col-span-2 lg:col-span-2">
           <PushSettingsCard />
+          <GithubProjectCard />
         </div>
       </div>
 

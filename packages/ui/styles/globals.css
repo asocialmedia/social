@@ -518,6 +518,103 @@
     transform: translate(-50%, -50%) scale(1);
   }
 
+  .btn-3d-danger-clean {
+    color: #b91c1c;
+    background: linear-gradient(to bottom, #fff1f2, #ffd8de);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.8),
+      inset 0 1.5px 2px #ffffff,
+      0 0 0 1px rgba(190, 18, 60, 0.32),
+      0 1px 2px rgba(136, 19, 55, 0.1);
+    transition:
+      background 0.2s ease-out,
+      box-shadow 0.2s ease-out,
+      color 0.2s ease-out,
+      transform 0.15s ease-out;
+  }
+
+  .btn-3d-danger-clean:hover:not(:disabled) {
+    color: #9f1239;
+    background: linear-gradient(to bottom, #ffe4e6, #fecdd3);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.85),
+      inset 0 1.5px 2px #ffffff,
+      0 0 0 1px rgba(190, 18, 60, 0.42),
+      0 3px 6px rgba(136, 19, 55, 0.14);
+  }
+
+  .btn-3d-danger-clean:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .dark .btn-3d-danger-clean {
+    color: #fda4af;
+    background: linear-gradient(to bottom, #4b2026, #35161a);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 180, 190, 0.14),
+      inset 0 1.5px 2px rgba(255, 180, 190, 0.16),
+      0 0 0 1px rgba(244, 63, 94, 0.36),
+      0 1px 3px rgba(0, 0, 0, 0.26);
+  }
+
+  .dark .btn-3d-danger-clean:hover:not(:disabled) {
+    color: #fecdd3;
+    background: linear-gradient(to bottom, #61262e, #471a20);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 190, 200, 0.22),
+      inset 0 1.5px 2px rgba(255, 200, 210, 0.22),
+      0 0 0 1px rgba(244, 63, 94, 0.5),
+      0 3px 8px rgba(0, 0, 0, 0.34);
+  }
+
+  .chip-3d-current {
+    color: #9a3412;
+    background: linear-gradient(to bottom, #fff7ed, #ffedd5);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.8),
+      inset 0 1px 1px #ffffff,
+      0 0 0 1px rgba(234, 88, 12, 0.32),
+      0 1px 2px rgba(190, 75, 0, 0.1);
+  }
+
+  .dark .chip-3d-current {
+    color: #fdba74;
+    background: linear-gradient(
+      to bottom,
+      rgba(255, 149, 0, 0.24),
+      rgba(230, 85, 0, 0.12)
+    );
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 190, 120, 0.22),
+      inset 0 1px 1px rgba(255, 210, 150, 0.24),
+      0 0 0 1px rgba(255, 149, 0, 0.45),
+      0 1px 3px rgba(0, 0, 0, 0.22);
+  }
+
+  .chip-3d-emerald {
+    color: #065f46;
+    background: linear-gradient(to bottom, #ecfdf5, #d1fae5);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.8),
+      inset 0 1px 1px #ffffff,
+      0 0 0 1px rgba(5, 150, 105, 0.32),
+      0 1px 2px rgba(5, 150, 105, 0.1);
+  }
+
+  .dark .chip-3d-emerald {
+    color: #6ee7b7;
+    background: linear-gradient(
+      to bottom,
+      rgba(16, 185, 129, 0.22),
+      rgba(5, 150, 105, 0.1)
+    );
+    box-shadow:
+      inset 0 0 0 1px rgba(110, 231, 183, 0.22),
+      inset 0 1px 1px rgba(167, 243, 208, 0.22),
+      0 0 0 1px rgba(16, 185, 129, 0.42),
+      0 1px 3px rgba(0, 0, 0, 0.22);
+  }
+
   .settings-choice {
     cursor: pointer;
     transition:
@@ -1696,6 +1793,60 @@
       inset 0 0 0 1px rgba(255, 255, 255, 0.05),
       0 1px 0 rgba(255, 255, 255, 0.04);
   }
+
+  .well-3d-danger {
+    background: linear-gradient(
+      to bottom,
+      rgba(244, 63, 94, 0.09),
+      rgba(244, 63, 94, 0.04)
+    );
+    border: 1px solid rgba(190, 18, 60, 0.24);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.65),
+      inset 0 1px 2px rgba(255, 255, 255, 0.8),
+      0 1px 2px rgba(136, 19, 55, 0.06);
+  }
+
+  .dark .well-3d-danger {
+    background: linear-gradient(
+      to bottom,
+      rgba(244, 63, 94, 0.12),
+      rgba(159, 18, 57, 0.06)
+    );
+    border: 1px solid rgba(244, 63, 94, 0.34);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 190, 200, 0.12),
+      inset 0 1px 2px rgba(255, 200, 210, 0.1),
+      0 2px 6px rgba(0, 0, 0, 0.24);
+  }
+
+  .well-3d-current {
+    background: linear-gradient(
+      to bottom,
+      hsl(var(--primary) / 0.08),
+      hsl(var(--primary) / 0.03)
+    );
+    border: 1px solid rgba(230, 85, 0, 0.38);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.72),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.85),
+      0 0 0 1px rgba(230, 85, 0, 0.14),
+      0 2px 6px rgba(230, 85, 0, 0.08);
+  }
+
+  .dark .well-3d-current {
+    background: linear-gradient(
+      to bottom,
+      rgba(255, 149, 0, 0.12),
+      rgba(230, 85, 0, 0.04)
+    );
+    border: 1px solid rgba(255, 149, 0, 0.45);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 190, 120, 0.16),
+      inset 0 1.5px 2px rgba(255, 210, 150, 0.12),
+      0 0 0 1px rgba(230, 85, 0, 0.22),
+      0 2px 8px rgba(0, 0, 0, 0.26);
+  }
 }
 
 @layer utilities {
@@ -1919,6 +2070,7 @@
     .btn-3d-on-danger,
     .btn-3d-on-google,
     .btn-3d-on-reddit,
+    .btn-3d-danger-clean,
     .btn-3d-danger,
     .btn-3d-sponsor,
     .btn-3d-white,
@@ -1936,6 +2088,7 @@
       .btn-3d-on-danger,
       .btn-3d-on-google,
       .btn-3d-on-reddit,
+      .btn-3d-danger-clean,
       .btn-3d-danger,
       .btn-3d-sponsor,
       .btn-3d-bluesky,
@@ -1988,6 +2141,7 @@
       .btn-3d-on-danger,
       .btn-3d-on-google,
       .btn-3d-on-reddit,
+      .btn-3d-danger-clean,
       .btn-3d-danger,
       .btn-3d-sponsor,
       .btn-3d-bluesky,

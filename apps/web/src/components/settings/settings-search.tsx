@@ -100,7 +100,7 @@ export default function SettingsSearch({ onNavigate }: SettingsSearchProps) {
         <Input
           aria-label="Search settings"
           autoComplete="off"
-          className="premium-input h-9 rounded-xl pr-8 pl-9 text-sm"
+          className="premium-input h-9 rounded-xl pr-8 pl-9 text-sm focus-visible:ring-0 focus-visible:outline-none"
           onChange={handleChange}
           onFocus={handleFocus}
           onKeyDown={handleKeyDown}

@@ -88,10 +88,11 @@ export function RecentActivityCard({
             and connected accounts stay.
           </p>
           <Button
-            className="btn-3d-gray h-9 rounded-full px-4 text-sm! font-semibold"
+            className="h-9 px-4 text-xs font-medium"
             disabled={!canClear}
             onClick={() => clear.mutate()}
-            variant="ghost"
+            type="button"
+            variant="surface"
           >
             {clear.isPending ? "Clearing…" : "Clear recent activity"}
           </Button>

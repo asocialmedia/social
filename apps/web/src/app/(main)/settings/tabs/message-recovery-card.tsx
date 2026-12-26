@@ -11,7 +11,6 @@ import { ResetIdentityDialog } from "@/components/messages/message-identity-reco
 import {
   SettingsCard,
   SettingsCardHeading,
-  SETTINGS_SUBCARD_CLASS,
 } from "@/components/settings/settings-section-card";
 import { toast } from "@/lib/gooey-toast";
 import { fetchIdentity, resetMessageIdentity } from "@/lib/messages/client";
@@ -73,27 +72,36 @@ export default function MessageRecoveryCard() {
 
   const enabled = state === "enabled";
   return (
-    <SettingsCard className="min-w-0 space-y-4 md:col-span-2 lg:col-span-4">
+    <SettingsCard className="flex min-w-0 flex-col gap-4 md:col-span-2 lg:col-span-4">
       <SettingsCardHeading
         description="Access your encrypted messages on a new device."
         icon={KeyRound}
         title="Message recovery"
       />
+
       <div
-        className={`${SETTINGS_SUBCARD_CLASS} flex flex-wrap items-center gap-3 p-4`}
+        className="well-3d flex flex-wrap items-start gap-3.5 rounded-xl p-4"
         aria-live="polite"
       >
-        {enabled ? <ShieldCheck className="text-primary size-5" /> : null}
+        <span
+          className={
+            enabled
+              ? "action-tile-icon-emerald flex size-10 shrink-0 items-center justify-center rounded-xl"
+              : "chip-3d-raised text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-xl"
+          }
+        >
+          <ShieldCheck aria-hidden="true" className="size-5" />
+        </span>
         <div className="min-w-0 flex-1 basis-44 space-y-1">
-          <p className="text-sm font-medium">{recoveryLabels[state]}</p>
+          <p className="text-sm font-semibold">{recoveryLabels[state]}</p>
           {enabled ? (
-            <p className="text-muted-foreground text-sm">
+            <p className="text-muted-foreground text-xs leading-relaxed">
               Open Messages on your new device to restore access. You don’t need
               a recovery code.
             </p>
           ) : null}
           {state === "not-set-up" ? (
-            <p className="text-muted-foreground text-sm">
+            <p className="text-muted-foreground text-xs leading-relaxed">
               Open Messages once to set up encryption and automatic recovery.
             </p>
           ) : null}
@@ -101,7 +109,7 @@ export default function MessageRecoveryCard() {
         {state === "unavailable" ? (
           <Button
             type="button"
-            variant="premium-neutral"
+            variant="surface"
             size="sm"
             onClick={() => {
               setState("loading");
@@ -113,22 +121,23 @@ export default function MessageRecoveryCard() {
           </Button>
         ) : null}
       </div>
+
       {enabled ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1 basis-52 space-y-1">
+        <div className="well-3d-danger mt-auto flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+          <div className="min-w-0 flex-1 basis-52 space-y-0.5">
             <p className="text-sm font-medium">Reset message key</p>
-            <p className="text-muted-foreground text-sm">
+            <p className="text-muted-foreground text-xs">
               You’ll permanently lose access to earlier messages.
             </p>
           </div>
           <Button
-            className="btn-3d-danger rounded-full"
             size="sm"
+            className="h-9 shrink-0 px-3.5 text-xs font-semibold"
             onClick={() => setResetOpen(true)}
             type="button"
-            variant="ghost"
+            variant="danger-clean"
           >
-            <ShieldAlert />
+            <ShieldAlert className="size-4" />
             Reset key
           </Button>
         </div>
