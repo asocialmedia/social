@@ -114,29 +114,70 @@ export const SettingsStatusChip = ({
   </span>
 );
 
+export type SettingsActionAccent =
+  | "amber"
+  | "emerald"
+  | "orange"
+  | "rose"
+  | "sky";
+
+const ACTION_ICON_CLASSES: Record<SettingsActionAccent, string> = {
+  amber: "action-tile-icon-amber",
+  emerald: "action-tile-icon-emerald",
+  orange: "action-tile-icon-orange",
+  rose: "action-tile-icon-rose",
+  sky: "action-tile-icon-sky",
+};
+
+const ACTION_GLOW_CLASSES: Record<SettingsActionAccent, string> = {
+  amber: "action-tile-glow-amber",
+  emerald: "action-tile-glow-emerald",
+  orange: "action-tile-glow-orange",
+  rose: "action-tile-glow-rose",
+  sky: "action-tile-glow-sky",
+};
+
 export function SettingsActionRow({
+  accent = "orange",
   title,
   description,
   icon: Icon,
   onClick,
-}: SettingsCardHeadingProps & { onClick: () => void }) {
+}: SettingsCardHeadingProps & {
+  accent?: SettingsActionAccent;
+  onClick: () => void;
+}) {
   return (
     <button
+      aria-label={title}
       type="button"
       onClick={onClick}
-      className="surface-3d group focus-visible:ring-ring flex w-full items-center gap-3 rounded-xl! p-4 text-left focus-visible:ring-2 active:translate-y-px"
+      className={cn(
+        "surface-3d action-tile-3d focus-visible:ring-ring flex h-full w-full flex-col gap-4 rounded-xl! p-4 text-left focus-visible:ring-2",
+        ACTION_GLOW_CLASSES[accent]
+      )}
     >
-      <Icon aria-hidden className="text-primary size-5 shrink-0" />
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{title}</span>
+      <span className="relative flex w-full items-start justify-between gap-3">
+        <span
+          className={cn(
+            "flex size-10 shrink-0 items-center justify-center rounded-xl",
+            ACTION_ICON_CLASSES[accent]
+          )}
+        >
+          <Icon aria-hidden className="size-5" />
+        </span>
+        <span className="action-tile-arrow flex size-7 shrink-0 items-center justify-center rounded-full">
+          <ChevronRight aria-hidden className="size-4" />
+        </span>
+      </span>
+      <span className="relative min-w-0 flex-1">
+        <span className="block text-sm font-semibold tracking-tight">
+          {title}
+        </span>
         <span className="text-muted-foreground mt-1 block text-xs leading-relaxed">
           {description}
         </span>
       </span>
-      <ChevronRight
-        aria-hidden
-        className="text-muted-foreground group-hover:text-primary size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
-      />
     </button>
   );
 }

@@ -9,18 +9,21 @@ import {
 
 const DOCUMENTS = [
   {
+    accent: "orange",
     description: "Learn about the network and its features",
     document: "about",
     icon: Info,
     title: "About asocialmedia",
   },
   {
+    accent: "sky",
     description: "The rules for using asocialmedia",
     document: "terms",
     icon: FileText,
     title: "Terms & Conditions",
   },
   {
+    accent: "emerald",
     description: "How your data is collected and protected",
     document: "privacy",
     icon: Shield,
@@ -38,14 +41,18 @@ export function LegalSettingsLinks() {
         title="About and legal"
         description="About asocialmedia, the Terms and the Privacy Policy."
       />
-      {DOCUMENTS.map(({ document, title, description, icon: Icon }) => (
+      {DOCUMENTS.map(({ accent, document, title, description, icon: Icon }) => (
         <SettingsActionRow
+          accent={accent}
           key={document}
           title={title}
           description={description}
           icon={Icon}
           onPress={() =>
-            router.push({ params: { document }, pathname: "/legal/[document]" })
+            router.push({
+              params: { document },
+              pathname: "/legal/[document]",
+            })
           }
         />
       ))}

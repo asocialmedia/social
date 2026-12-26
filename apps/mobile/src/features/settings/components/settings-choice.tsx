@@ -27,17 +27,28 @@ export function SettingsChoice({
       accessibilityState={{ checked, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({
-        backgroundColor: theme.cardBg,
-        borderColor: checked ? "#e65500" : theme.cardBorder,
-        borderRadius: 14,
-        borderWidth: 1,
-        boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
-        flexDirection: "row",
-        gap: 12,
-        opacity: pressed || disabled ? 0.65 : 1,
-        padding: 16,
-      })}
+      style={({ pressed }) => {
+        let backgroundColor = theme.cardBg;
+        if (checked) {
+          backgroundColor = isDark
+            ? "rgba(255, 149, 0, 0.12)"
+            : "rgba(255, 149, 0, 0.08)";
+        } else if (pressed && !disabled) {
+          backgroundColor = isDark ? "#2d2d2d" : "#f0f2f6";
+        }
+        return {
+          backgroundColor,
+          borderColor: checked ? "#e65500" : theme.cardBorder,
+          borderRadius: 14,
+          borderWidth: 1,
+          boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
+          flexDirection: "row",
+          gap: 12,
+          opacity: disabled ? 0.6 : 1,
+          padding: 16,
+          transform: pressed && !disabled ? [{ translateY: 1 }] : [],
+        };
+      }}
     >
       {selectionRole === "checkbox" ? (
         <Checkbox3D checked={checked} />

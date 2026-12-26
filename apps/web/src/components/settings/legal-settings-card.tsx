@@ -24,12 +24,14 @@ const PrivacyDocument = dynamic(
 
 const DOCUMENTS = [
   {
+    accent: "sky" as const,
     description: "The rules for using asocialmedia",
     icon: FileText,
     path: "/toc",
     title: "Terms & Conditions",
   },
   {
+    accent: "emerald" as const,
     description: "How your data is collected and protected",
     icon: ShieldCheck,
     path: "/privacy",
@@ -49,15 +51,18 @@ export function LegalSettingsCard() {
           title="Legal"
           description="The Terms and Privacy Policy you accepted when you signed up."
         />
-        {DOCUMENTS.map((entry) => (
-          <SettingsActionRow
-            key={entry.path}
-            title={entry.title}
-            description={entry.description}
-            icon={entry.icon}
-            onClick={() => setDocument(entry)}
-          />
-        ))}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {DOCUMENTS.map((entry) => (
+            <SettingsActionRow
+              key={entry.path}
+              accent={entry.accent}
+              title={entry.title}
+              description={entry.description}
+              icon={entry.icon}
+              onClick={() => setDocument(entry)}
+            />
+          ))}
+        </div>
       </SettingsCard>
       <Dialog
         open={document !== null}

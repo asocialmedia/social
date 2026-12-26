@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Check, Copy, Heart, Mail, Star } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Heart, Mail, Star } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import type React from "react";
@@ -121,6 +121,94 @@ export function SponsorProjectCard({ className = "" }: { className?: string }) {
         </Link>
       </div>
     </div>
+  );
+}
+
+const ABOUT_COLLAGE_TILES = [
+  {
+    className: "-top-2 -left-3 h-26 w-26 -rotate-6",
+    src: "/about/artwork/making-human.webp",
+    tint: "bg-[#cdabfe]",
+  },
+  {
+    className: "-top-3 -right-3 h-24 w-26 rotate-5",
+    src: "/about/artwork/hero-on-repeat.webp",
+    tint: "bg-[#fe7141]",
+  },
+  {
+    className: "top-24 -left-4 h-26 w-24 rotate-4",
+    src: "/about/artwork/hero-outside.webp",
+    tint: "bg-[#d1ddd3]",
+  },
+  {
+    className: "top-22 -right-4 h-28 w-24 -rotate-4",
+    src: "/about/artwork/people-human.webp",
+    tint: "bg-[#d1ddd3]",
+  },
+  {
+    className: "-bottom-3 -left-2 h-24 w-28 -rotate-3",
+    src: "/about/artwork/reading-human.webp",
+    tint: "bg-[#fe7141]",
+  },
+  {
+    className: "-bottom-4 -right-2 h-24 w-28 rotate-3",
+    src: "/about/artwork/art-human.webp",
+    tint: "bg-[#cdabfe]",
+  },
+] as const;
+
+// Tall editorial pamphlet card mirroring the centered black /about hero cover
+// over the surrounding tinted artwork collage.
+export function AboutProjectCard({ className = "" }: { className?: string }) {
+  return (
+    <Link
+      className={cn(
+        "group relative flex min-h-86 items-center justify-center overflow-hidden rounded-2xl border border-black/15 bg-[#f7f4ee] p-5 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.85),0_6px_20px_rgba(0,0,0,0.3)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[inset_0_0_0_1px_#ffffff,0_12px_28px_rgba(0,0,0,0.38)] active:translate-y-0 dark:border-white/20 dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.6),0_6px_20px_rgba(0,0,0,0.5)]",
+        className
+      )}
+      href="/about"
+    >
+      <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+        {ABOUT_COLLAGE_TILES.map((tile) => (
+          <div
+            className={cn(
+              "absolute overflow-hidden rounded-lg border border-black/15 shadow-[0_3px_10px_rgba(0,0,0,0.18)] transition-transform duration-300 ease-out group-hover:scale-105",
+              tile.tint,
+              tile.className
+            )}
+            key={tile.src}
+          >
+            {/* oxlint-disable-next-line nextjs/no-img-element -- Static bundled collage artwork inside a small decorative card. */}
+            <img
+              alt=""
+              className="size-full object-cover opacity-90 mix-blend-multiply"
+              src={tile.src}
+            />
+          </div>
+        ))}
+      </div>
+
+      <div className="relative z-10 flex w-full flex-col gap-3 rounded-lg bg-[#0b0b0b] p-4 text-white shadow-[0_12px_28px_rgba(0,0,0,0.42),0_0_0_1px_rgba(255,255,255,0.08)]">
+        <p className="text-[20px] leading-[1.06] font-bold tracking-[-0.03em] text-white">
+          The internet,
+          <br />a little closer.
+        </p>
+        <p className="text-[11px] leading-[1.35] text-white/80">
+          Your people, your curiosity, and the open social web. No ads, no data
+          sales, built in the open.
+        </p>
+
+        <div className="flex items-center justify-between gap-2 pt-2">
+          <span className="orange-3d-surface inline-flex items-center gap-1 rounded-full bg-gradient-to-b from-[#fe7141] to-[#e65500] px-2.5 py-1 text-[11px] font-bold whitespace-nowrap text-white transition-all group-hover:from-[#ff8559] group-hover:to-[#f06010]">
+            <span>Explore About</span>
+            <ArrowUpRight className="size-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </span>
+          <span className="font-mono text-[13px] font-bold tracking-tight text-white/90">
+            you/us
+          </span>
+        </div>
+      </div>
+    </Link>
   );
 }
 

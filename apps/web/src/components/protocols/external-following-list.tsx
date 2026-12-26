@@ -5,7 +5,9 @@ import { Input } from "@asm/ui/shadui/input";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Search } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import type { MouseEvent } from "react";
 import { z } from "zod";
 
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
@@ -13,6 +15,7 @@ import { ProfileListAvatar } from "@/components/profile/profile-list-avatar";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useToast } from "@/lib/gooey-toast";
 import { blueskyProfilePath } from "@/lib/protocols/paths";
+import { withViewTransition } from "@/lib/view-transition";
 
 import { BlueskyIcon } from "./bluesky-icon";
 
@@ -34,10 +37,26 @@ export function ExternalFollowingShortcut({
 }: {
   embedded?: boolean;
 } = {}) {
+  const router = useRouter();
+  const handleNavigate = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    withViewTransition(() => router.push("/network/bluesky/following"));
+  };
   if (embedded) {
     return (
       <Link
         href="/network/bluesky/following"
+        onClick={handleNavigate}
         className="group surface-3d-on-brand flex items-center gap-3 rounded-xl px-4 py-3 text-white transition-all hover:bg-white/20 active:translate-y-px"
       >
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/18 shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)]">
@@ -58,6 +77,7 @@ export function ExternalFollowingShortcut({
   return (
     <Link
       href="/network/bluesky/following"
+      onClick={handleNavigate}
       className="surface-3d flex items-center gap-3 rounded-xl p-4"
     >
       <BlueskyIcon tooltip={false} className="size-6 shrink-0" />
