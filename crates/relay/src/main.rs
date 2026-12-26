@@ -109,7 +109,8 @@ fn initialize(db: &Connection) -> rusqlite::Result<()> {
         room TEXT, owner TEXT, device TEXT, prekey TEXT UNIQUE, claimant TEXT, request TEXT,
         UNIQUE(room,owner,device,claimant,request));
     CREATE INDEX IF NOT EXISTS pending ON prekeys(room,owner,device,claimant);",
-    )
+    )?;
+    devices::reconcile(db)
 }
 
 fn execute(db: &mut Connection, request: Request) -> Result<Value> {
@@ -138,18 +139,7 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
         } => devices::approve(&tx, &actor, &proof.device, &device, &key, &fingerprint)?,
         Command::Enroll { .. } => json!({"ok":true}),
         Command::Devices { owner } => devices::list(&tx, &owner)?,
-        Command::Revoke { device } => {
-            let changed = tx
-                .execute(
-                    "UPDATE devices SET revoked=1 WHERE owner=? AND device=?",
-                    params![actor, device],
-                )
-                .map_err(|_| FAILED)?;
-            if changed != 1 {
-                return Err(StatusCode::NOT_FOUND);
-            }
-            json!({"ok":true})
-        }
+        Command::Revoke { device } => devices::revoke(&tx, &actor, &device)?,
         Command::Append {
             id,
             expected,
@@ -343,13 +333,15 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             tokio::time::sleep(std::time::Duration::from_secs(300)).await;
             let db = cleanup.clone();
             let result = tokio::task::spawn_blocking(move || {
-                db.lock()
-                    .ok()
-                    .is_some_and(|guard| files::purge(&guard).is_ok())
+                db.lock().ok().is_some_and(|guard| {
+                    files::purge(&guard)
+                        .and_then(|()| devices::purge_expired(&guard))
+                        .is_ok()
+                })
             })
             .await;
             if !matches!(result, Ok(true)) {
-                eprintln!("Relay attachment cleanup failed")
+                eprintln!("Relay cleanup failed")
             }
         }
     });

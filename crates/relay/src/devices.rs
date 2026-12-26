@@ -149,3 +149,60 @@ pub fn approve(
     }
     Ok(json!({"ok":true}))
 }
+
+pub fn purge_expired(db: &Connection) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM approvals WHERE expires<=unixepoch()", [])?;
+    db.execute(
+        "DELETE FROM used_proofs WHERE received < unixepoch()-300",
+        [],
+    )?;
+    Ok(())
+}
+
+fn discard_pending(db: &Connection, owner: &str, device: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "DELETE FROM inbox WHERE recipient=? AND device=?",
+        params![owner, device],
+    )?;
+    db.execute(
+        "DELETE FROM chunks WHERE owner=? AND device=? AND seq IS NULL",
+        params![owner, device],
+    )?;
+    db.execute(
+        "DELETE FROM approvals WHERE owner=? AND approver=?",
+        params![owner, device],
+    )?;
+    Ok(())
+}
+
+pub fn reconcile(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "CREATE INDEX IF NOT EXISTS inbox_recipient ON inbox(recipient,device);
+                      CREATE INDEX IF NOT EXISTS approval_expiry ON approvals(expires);",
+    )?;
+    let tx = db.unchecked_transaction()?;
+    purge_expired(&tx)?;
+    {
+        let mut revoked = tx.prepare("SELECT owner,device FROM devices WHERE revoked=1")?;
+        let mut rows = revoked.query([])?;
+        while let Some(row) = rows.next()? {
+            discard_pending(&tx, &row.get::<_, String>(0)?, &row.get::<_, String>(1)?)?;
+        }
+    }
+    tx.commit()
+}
+
+pub fn revoke(tx: &Connection, actor: &str, device: &str) -> Result<Value> {
+    let changed = tx
+        .execute(
+            "UPDATE devices SET revoked=1 WHERE owner=? AND device=?",
+            params![actor, device],
+        )
+        .map_err(|_| FAILED)?;
+    if changed != 1 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    // Keep committed uploads for other recipients and event digests for sender retries.
+    discard_pending(tx, actor, device).map_err(|_| FAILED)?;
+    Ok(json!({"ok":true}))
+}

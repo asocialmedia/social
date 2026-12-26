@@ -350,3 +350,81 @@ fn linked_devices_receive_distinct_packets_and_cannot_claim_their_own_prekey() {
     assert_eq!(page["head"], 1);
     assert_eq!(page["items"][0]["ciphertext"], "ab".repeat(32));
 }
+
+#[test]
+fn revocation_clears_only_undeliverable_copies_and_staged_uploads() {
+    for old_database in [false, true] {
+        let mut db = Connection::open_in_memory().unwrap();
+        setup(&mut db);
+        let upload = |id: &str| json!({"op":"upload","chunk":{"part":"file","id":id,"index":0,"data":"AQID"}});
+        call(&mut db, "a", upload("sent")).unwrap();
+        call(&mut db, "a", upload("draft")).unwrap();
+        call(&mut db, "b", upload("draft")).unwrap();
+        call(
+            &mut db,
+            "a",
+            json!({"op":"approve","device":"next","key":"new","fingerprint":"ab".repeat(32)}),
+        )
+        .unwrap();
+        call(&mut db,"a",json!({"op":"append","id":"sent","expected":0,"files":{"file":3,"thumbnail":0},"packets":[{"recipient":"b","device":"d","ciphertext":"ab".repeat(32)}]})).unwrap();
+        call(&mut db,"b",json!({"op":"append","id":"reply","expected":1,"packets":[{"recipient":"a","device":"d","ciphertext":"cd".repeat(32)}]})).unwrap();
+        if old_database {
+            db.execute("UPDATE devices SET revoked=1 WHERE owner='a'", [])
+                .unwrap();
+            initialize(&db).unwrap();
+        } else {
+            call(&mut db, "a", json!({"op":"revoke","device":"d"})).unwrap();
+        }
+        let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM approvals"), 0);
+        assert_eq!(count("SELECT count(*) FROM inbox WHERE recipient='a'"), 0);
+        assert_eq!(count("SELECT count(*) FROM inbox WHERE recipient='b'"), 1);
+        assert_eq!(
+            count("SELECT count(*) FROM chunks WHERE owner='a' AND seq IS NULL"),
+            0
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM chunks WHERE owner='b' AND seq IS NULL"),
+            1
+        );
+        assert_eq!(
+            call(
+                &mut db,
+                "b",
+                json!({"op":"download","seq":1,"part":"file","index":0})
+            )
+            .unwrap()["data"],
+            "AQID"
+        );
+    }
+}
+
+#[test]
+fn idle_cleanup_preserves_live_proofs_and_approvals() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    let approval = |name: &str| json!({"op":"approve","device":name,"key":"new","fingerprint":"ab".repeat(32)});
+    call(&mut db, "a", approval("expired")).unwrap();
+    call(&mut db, "a", approval("live")).unwrap();
+    db.execute("UPDATE approvals SET expires=0 WHERE device='expired'", [])
+        .unwrap();
+    db.execute(
+        "UPDATE used_proofs SET received=0 WHERE signing_key='a'",
+        [],
+    )
+    .unwrap();
+    devices::purge_expired(&db).unwrap();
+    assert_eq!(
+        db.query_row("SELECT group_concat(device) FROM approvals", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap(),
+        "live"
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM used_proofs", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
+}
