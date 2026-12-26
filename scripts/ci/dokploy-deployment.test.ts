@@ -668,7 +668,15 @@ describe("Dokploy deployment authentication", () => {
     ).text();
     const matrixDigestRef =
       "DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}";
-    expect(workflow.split(matrixDigestRef).length - 1).toBe(5);
+    expect(workflow.split(matrixDigestRef).length - 1).toBe(6);
+    const workerDigestRef =
+      "DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}";
+    for (const host of ["BETA", "ALPHA", "DELTA", "TEMP"]) {
+      const step = workflow
+        .split(`- name: Deploy pinned worker on ${host}`)[1]
+        ?.split("\n      - name:")[0];
+      expect(step).toContain(workerDigestRef);
+    }
     expect(workflow).toContain(
       "DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-prisma-sync@${{ steps.build_image.outputs.digest }}"
     );
