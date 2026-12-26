@@ -79,6 +79,7 @@ export function PrivateDevices({
   const [draft, setDraft] = useState("");
   const [codes, setCodes] = useState("");
   const [value, setValue] = useState("");
+  const [showCleanup, setShowCleanup] = useState(false);
   const [confirm, setConfirm] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -93,6 +94,7 @@ export function PrivateDevices({
   }
   const panel = surface3d(isDark);
   async function chooseFile() {
+    setShowCleanup(false);
     setBusy(true);
     setNotice("");
     try {
@@ -127,6 +129,7 @@ export function PrivateDevices({
       | "send"
       | "search"
       | "older"
+      | "clearDelivered"
       | "prepare"
       | { archiveId: string; recipient?: string }
       | { recipient: string }
@@ -144,6 +147,7 @@ export function PrivateDevices({
     ) {
       return;
     }
+    setShowCleanup(false);
     setBusy(true);
     setNotice("");
     try {
@@ -206,6 +210,16 @@ export function PrivateDevices({
         setBusy(false);
         return;
       }
+      if (action === "clearDelivered") {
+        const { cleared } = await thread.clearDelivered();
+        setNotice(
+          cleared > 0
+            ? `Removed ${cleared} from the relay.`
+            : "No delivered copies left to remove."
+        );
+        setBusy(false);
+        return;
+      }
       if (typeof action === "object") {
         const folder = await FileDirectory.pickDirectoryAsync();
         if ("recipient" in action) {
@@ -257,6 +271,13 @@ export function PrivateDevices({
         setBusy(false);
         return;
       }
+      if (action === "clearDelivered") {
+        setNotice(
+          "Couldn’t confirm removal. Refresh private messages and try again."
+        );
+        setBusy(false);
+        return;
+      }
       if (typeof action === "object" && "recipient" in action) {
         setNotice(
           "Archive wasn’t saved. Check the public recipient, folder and saved history."
@@ -288,6 +309,7 @@ export function PrivateDevices({
     if (!secureMessaging || !options || busy) {
       return;
     }
+    setShowCleanup(false);
     setBusy(true);
     setNotice("");
     try {
@@ -578,6 +600,36 @@ export function PrivateDevices({
                 : activeExport
             }
           />
+          {transcript?.lines.length && !archive ? (
+            <View style={{ gap: 8 }}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => setShowCleanup(!showCleanup)}
+              >
+                <Text style={label}>
+                  {showCleanup ? "Cancel removal" : "Manage relay copies"}
+                </Text>
+              </Pressable>
+              {showCleanup ? (
+                <View style={{ gap: 8 }}>
+                  <Text style={{ color: theme.dividerText }}>
+                    Permanently remove encrypted messages delivered to this
+                    device through the last saved message in this conversation.
+                    Your local history, other devices’ copies and file expiry
+                    dates stay unchanged. Delivery records remain.
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => exchange("clearDelivered")}
+                  >
+                    <Text style={label}>Clear delivered copies</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           {transcript ? (
             <View style={{ gap: 10 }}>
               <Text style={{ color: theme.dividerText }}>

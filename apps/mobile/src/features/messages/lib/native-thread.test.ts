@@ -30,13 +30,22 @@ const batch = { op: "append", id: "id", expected: 0, packets: [packet] };
 function setup() {
   const storage = new Map<string, string>();
   const calls: object[] = [];
-  const config = { changed: false, fail: "", pending: false, sender: "web" };
+  const config = {
+    hasHistory: false,
+    changed: false,
+    fail: "",
+    pending: false,
+    sender: "web",
+  };
   function transport(input: object) {
     calls.push(input);
     if (!("op" in input)) {
       throw new Error("Unexpected command");
     }
     switch (input.op) {
+      case "clearDelivered": {
+        return { cleared: 2 };
+      }
       case "devices": {
         return {
           devices: config.changed ? [{ ...web, key: phone.key }] : [web],
@@ -94,7 +103,18 @@ function setup() {
           }
           if (input.op === "read") {
             return Promise.resolve({
-              lines: [],
+              lines: config.hasHistory
+                ? [
+                    {
+                      id: "saved",
+                      sequence: 10,
+                      text: "private",
+                      sender: "bob",
+                      senderDevice: "web",
+                      hasAttachment: false,
+                    },
+                  ]
+                : [],
               batch: config.pending ? batch : undefined,
             });
           }
@@ -242,4 +262,18 @@ test("session failure after staging recovers on refresh with the same message ID
   expect(
     calls.filter((item) => "op" in item && item.op === "confirm")
   ).toHaveLength(1);
+});
+
+test("relay removal uses the saved device boundary and leaves pending sends alone", async () => {
+  const { thread, calls, config } = setup();
+  await expect(thread().clearDelivered()).rejects.toThrow();
+  config.hasHistory = true;
+  config.pending = true;
+  await expect(thread().clearDelivered()).rejects.toThrow();
+  expect(calls).toEqual([]);
+  config.pending = false;
+  expect(await thread().clearDelivered()).toEqual({ cleared: 2 });
+  expect(calls).toEqual([{ op: "clearDelivered", through: 10, id: "saved" }]);
+  const history = await thread().history();
+  expect(history[0].text).toBe("private");
 });

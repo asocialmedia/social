@@ -272,6 +272,20 @@ export function nativeConversation<T extends Recipient[]>(
     return { head, more, lines: latest.lines };
   }
   return {
+    async clearDelivered() {
+      const snapshot = await read();
+      const last = snapshot.lines.at(-1);
+      if (!last || snapshot.batch) {
+        throw new Error("Refresh private messages first");
+      }
+      return z.strictObject({ cleared: sequence }).parse(
+        await request({
+          op: "clearDelivered",
+          through: last.sequence,
+          id: last.id,
+        })
+      );
+    },
     async exportHistory(recipient: string, directoryUri: string) {
       z.literal(true).parse(
         await mailbox({
