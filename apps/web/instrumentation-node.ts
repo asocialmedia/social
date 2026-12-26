@@ -9,6 +9,14 @@ export async function registerNodeInstrumentation() {
   // do not fail with ENETUNREACH/ETIMEDOUT before falling back.
   dns.setDefaultResultOrder("ipv4first");
   loadRootEnv();
+  if (
+    process.env.ASM_FEED_REFRESH === "1" &&
+    process.env.ASM_SCHEDULER_URL &&
+    process.env.ASM_SCHEDULER_TOKEN
+  ) {
+    const { startFeedRefreshWorker } = await import("@asm/db");
+    startFeedRefreshWorker();
+  }
   if (process.env.NODE_ENV === "production") {
     startRuntimeMetrics();
   }

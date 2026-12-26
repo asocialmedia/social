@@ -3,6 +3,7 @@ import {
   communityVisibilityWhere,
   getPersonalizedFeedPage,
   preparePersonalizedFeed,
+  registerFeedActivity,
   getPostDataQuery,
   hydrateViewCounts,
   mapPostData,
@@ -125,13 +126,17 @@ export async function GET(request: Request) {
     };
     const personalized = await getPersonalizedFeedPage(options);
     if (
-      cursor &&
+      (cursor || process.env.ASM_FEED_REFRESH === "1") &&
       personalized.posts.length &&
       process.env.ASM_SCHEDULER_URL &&
       process.env.ASM_SCHEDULER_TOKEN
     ) {
       after(async () => {
-        await preparePersonalizedFeed(options).catch(() => false);
+        const prepare =
+          process.env.ASM_FEED_REFRESH === "1"
+            ? registerFeedActivity
+            : preparePersonalizedFeed;
+        await prepare(options).catch(() => false);
       });
     }
     if (personalized.posts.length > 0) {

@@ -46,3 +46,7 @@ On a successful main push the worker workflow builds multi-architecture GHCR man
 | Temporary | DOKPLOY_TEMP | DOKPLOY_TEMP_RECSYS_APP_ID, DOKPLOY_TEMP_CLASSIFIER_APP_ID and DOKPLOY_TEMP_PROTOCOLS_APP_ID |
 
 Temporary deployment failures do not block permanent deployments. Remove the temporary IDs and worker pool entries before expiry. CI triggers deployment asynchronously. Verify readiness and authenticated inference separately.
+
+## Active feed preparation
+
+Set ASM_FEED_REFRESH=1 on trusted web replicas with the scheduler URL and token configured. Each replica accepts two concurrent BullMQ jobs. Queue Redis holds opaque identifiers. State Redis retains a scoped profile for at most two minutes after the last authenticated page request. Admission is capped at 512 active scopes. Workers prepare a new first page every 24 seconds while active. Readers can reuse the previous snapshot for 30 seconds and still check permissions. Without this flag, only cursor requests prepare a single-use first page. Disable the flag across web replicas to stop refreshing. Keep queue and state Redis private.

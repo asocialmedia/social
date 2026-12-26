@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
@@ -14,7 +15,8 @@ import type {
 async function requestOrder(
   payload: string,
   signal: AbortSignal,
-  background = false
+  background = false,
+  affinity?: string
 ): Promise<unknown[] | null> {
   const base = process.env.ASM_SCHEDULER_URL;
   const token = process.env.ASM_SCHEDULER_TOKEN;
@@ -41,6 +43,13 @@ async function requestOrder(
     redirect: "error",
     signal,
     headers: {
+      ...(affinity
+        ? {
+            "x-asm-affinity": createHmac("sha256", token)
+              .update(affinity)
+              .digest("hex"),
+          }
+        : {}),
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
@@ -57,7 +66,8 @@ export async function scheduleRanking<T extends RankablePost>(
   candidates: ScoredCandidate<T>[],
   config: FeedDiversityConfig,
   dispatch = requestOrder,
-  background = false
+  background = false,
+  affinity?: string
 ): Promise<T[]> {
   const local = () => rankSnapshot(candidates, config);
   if (
@@ -74,7 +84,7 @@ export async function scheduleRanking<T extends RankablePost>(
   const controller = new AbortController();
   try {
     const order = await Promise.race([
-      dispatch(payload, controller.signal, background),
+      dispatch(payload, controller.signal, background, affinity),
       sleep(background ? 1200 : 35, null, { signal: controller.signal }),
     ]);
     if (

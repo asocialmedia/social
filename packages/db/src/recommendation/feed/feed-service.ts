@@ -835,7 +835,7 @@ export async function invalidateFypProfile(userId: string): Promise<void> {
   }
 }
 
-function preparationKey(options: GetPersonalizedFeedOptions) {
+export function preparationKey(options: GetPersonalizedFeedOptions) {
   const scope = JSON.stringify([
     options.userId,
     options.networkScope ?? "legacy",
@@ -893,7 +893,11 @@ export async function getPersonalizedFeedPage(
     (!options.networkProfile || options.networkScope)
   ) {
     const stamp = Number(
-      await redis.getdel(preparationKey(options)).catch(() => null)
+      await (
+        process.env.ASM_FEED_REFRESH === "1"
+          ? redis.get(preparationKey(options))
+          : redis.getdel(preparationKey(options))
+      ).catch(() => null)
     );
     if (
       Number.isSafeInteger(stamp) &&
@@ -952,23 +956,45 @@ async function buildPersonalizedFeed(
   const contentKind = options.contentKind ?? "post";
   const { networkProfile } = options;
   const visibilityPredicate = communityVisibilityWhere(userId);
-  const [profile, viewerSession, blocks] = await Promise.all([
-    networkProfile
-      ? fetchFollowedAuthorIds(userId).then((followedAuthorIds) => ({
-          ...networkProfile,
-          followedAuthorIds,
-        }))
-      : getRecommendationProfile(userId),
-    prisma.orm.public.Sessions.select("country")
-      .where({ userId })
-      .orderBy((session) => session.updatedAt.desc())
-      .first(),
-    prisma.orm.public.Blocks.select("blockerId", "blockedId")
-      .where((block) =>
-        or(block.blockerId.eq(userId), block.blockedId.eq(userId))
-      )
-      .all(),
-  ]);
+  const blocks = await prisma.orm.public.Blocks.select("blockerId", "blockedId")
+    .where((block) =>
+      or(block.blockerId.eq(userId), block.blockedId.eq(userId))
+    )
+    .all();
+
+  const eligiblePost: typeof visibilityPredicate = (post) => {
+    const predicates = [
+      post.createdAt.lte(toPrismaDateTime(now)),
+      post.isGust.eq(contentKind === "gust"),
+      post.userId.neq(userId),
+      visibilityPredicate(post),
+      ...(blocks.length
+        ? [
+            post.userId.notIn(
+              blocks.map((block) =>
+                block.blockerId === userId ? block.blockedId : block.blockerId
+              )
+            ),
+          ]
+        : []),
+    ];
+    if (options.excludeExplicit) {
+      predicates.push(post.explicitContent.eq(false));
+    }
+    if (excludeModerated) {
+      predicates.push(post.moderated.eq(false));
+    }
+    if (contentKind === "gust") {
+      predicates.push(post.postMedias.some((media) => media._type.eq("VIDEO")));
+    }
+    if (!includeVisited) {
+      predicates.push(post.postVisits.none((visit) => visit.userId.eq(userId)));
+    }
+    if (notInterestedPostIds.length > 0) {
+      predicates.push(post.id.notIn(notInterestedPostIds));
+    }
+    return and(...predicates);
+  };
   const candidateQuery = () =>
     prisma.orm.public.Posts.select(
       "aura",
@@ -1004,45 +1030,7 @@ async function buildPersonalizedFeed(
           .where((visit) => visit.userId.eq(userId))
           .limit(1)
       )
-      .where((post) => {
-        const predicates = [
-          post.createdAt.lte(toPrismaDateTime(now)),
-          post.isGust.eq(contentKind === "gust"),
-          post.userId.neq(userId),
-          visibilityPredicate(post),
-          ...(blocks.length
-            ? [
-                post.userId.notIn(
-                  blocks.map((block) =>
-                    block.blockerId === userId
-                      ? block.blockedId
-                      : block.blockerId
-                  )
-                ),
-              ]
-            : []),
-        ];
-        if (options.excludeExplicit) {
-          predicates.push(post.explicitContent.eq(false));
-        }
-        if (excludeModerated) {
-          predicates.push(post.moderated.eq(false));
-        }
-        if (contentKind === "gust") {
-          predicates.push(
-            post.postMedias.some((media) => media._type.eq("VIDEO"))
-          );
-        }
-        if (!includeVisited) {
-          predicates.push(
-            post.postVisits.none((visit) => visit.userId.eq(userId))
-          );
-        }
-        if (notInterestedPostIds.length > 0) {
-          predicates.push(post.id.notIn(notInterestedPostIds));
-        }
-        return and(...predicates);
-      });
+      .where(eligiblePost);
   const snapshotKey = `rec:fyp:v3:${rankingAssignment(userId).variant}:${userId}:${contentKind}:${timestamp}:${excludeModerated}:${Boolean(options.excludeExplicit)}:${includeVisited}:${options.networkScope ?? "legacy"}`;
   if (cursor) {
     const cached = await redis.get(snapshotKey).catch(() => null);
@@ -1060,7 +1048,8 @@ async function buildPersonalizedFeed(
           typeof snapshot.anchor === "string"
         ) {
           const ids: string[] = snapshot.ids;
-          const visible = await candidateQuery()
+          const visible = await prisma.orm.public.Posts.select("id")
+            .where(eligiblePost)
             .where((post) => post.id.in(ids.slice(offset)))
             .limit(1200)
             .all();
@@ -1109,6 +1098,18 @@ async function buildPersonalizedFeed(
       }
     }
   }
+  const [profile, viewerSession] = await Promise.all([
+    networkProfile
+      ? fetchFollowedAuthorIds(userId).then((followedAuthorIds) => ({
+          ...networkProfile,
+          followedAuthorIds,
+        }))
+      : getRecommendationProfile(userId),
+    prisma.orm.public.Sessions.select("country")
+      .where({ userId })
+      .orderBy((session) => session.updatedAt.desc())
+      .first(),
+  ]);
   const topTags = Object.entries({
     ...profile.tagWeights,
     ...profile.sessionTagWeights,
@@ -1278,7 +1279,8 @@ async function buildPersonalizedFeed(
       pageSize,
     },
     undefined,
-    preparingAt !== undefined
+    preparingAt !== undefined,
+    userId
   );
   if (!cursor) {
     const written = await redis
