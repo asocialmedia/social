@@ -30,6 +30,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { QRCodeSVG } from "qrcode.react";
 import {
   memo,
@@ -6209,6 +6210,12 @@ const VirtualRow = memo(
     prev.onRetry === next.onRetry
 );
 
+const SecureDevices =
+  process.env.NODE_ENV !== "production" &&
+  process.env.NEXT_PUBLIC_SECURE_DELIVERY === "1"
+    ? dynamic(() => import("./secure-devices"), { ssr: false })
+    : null;
+
 function ThreadHeader({
   conversation,
   detailsRailCollapsed,
@@ -6392,6 +6399,13 @@ function ThreadHeader({
         </span>
       </button>
 
+      {SecureDevices && user && !incognitoActive ? (
+        <SecureDevices
+          key={JSON.stringify([user.id, conversation.conversation.id])}
+          actor={user.id}
+          room={conversation.conversation.id}
+        />
+      ) : null}
       {!denIdentity &&
       myWrapped &&
       user &&

@@ -151,3 +151,23 @@ export function resumeBrowser(
 ) {
   return singleWriter(userId, () => resume(userId, expectedId, onFatal));
 }
+
+// A document retains its writer lock across dialog closes and thread switches.
+const opened = new Map<string, Promise<Awaited<ReturnType<typeof resume>>>>();
+export function currentBrowser(userId: string) {
+  const active = opened.get(userId);
+  if (active) {
+    return active;
+  }
+  const pending = singleWriter(userId, async () => {
+    const saved = await record(userId);
+    const onFatal = () => {
+      opened.delete(userId);
+      return Promise.resolve();
+    };
+    return saved ? resume(userId, saved.id, onFatal) : enroll(userId, onFatal);
+  });
+  opened.set(userId, pending);
+  void pending.catch(() => opened.delete(userId));
+  return pending;
+}

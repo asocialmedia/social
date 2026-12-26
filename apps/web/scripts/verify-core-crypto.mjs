@@ -28,6 +28,7 @@ try {
     })
   );
   for (const name of [
+    "device-dialog-fixture",
     "device-proof",
     "device",
     "direct",
@@ -36,7 +37,12 @@ try {
     "enrollment",
   ]) {
     const path = fileURLToPath(
-      new URL(`../src/lib/messages/secure/${name}.ts`, import.meta.url)
+      new URL(
+        name === "device-dialog-fixture"
+          ? "./device-dialog-fixture.tsx"
+          : `../src/lib/messages/secure/${name}.ts`,
+        import.meta.url
+      )
     );
     files.set(
       `/${name}.js`,
@@ -122,6 +128,51 @@ try {
   page.setDefaultTimeout(15_000);
   if (process.env.ASM_NATIVE_BINARY) {
     await verifyNative(page, process.env.ASM_NATIVE_BINARY);
+  }
+  if (relay) {
+    signedIn = "dialog-user";
+    const openDialog = async () => {
+      const isolated = await browser.newContext();
+      await isolated.route("**/*", handleRequest);
+      const tab = await isolated.newPage();
+      tab.setDefaultTimeout(6000);
+      await tab.goto("https://fixture.invalid/");
+      await tab.evaluate(() => import("/device-dialog-fixture.js"));
+      await tab
+        .getByRole("button", { name: "Manage encrypted devices" })
+        .click();
+      await tab
+        .getByRole("button", { name: "Set up or open this browser" })
+        .click();
+      return tab;
+    };
+    const primary = await openDialog();
+    await primary.getByText("This browser", { exact: true }).waitFor();
+    const secondary = await openDialog();
+    const code = await secondary
+      .getByLabel("This browser’s linking code")
+      .inputValue();
+    await primary
+      .getByPlaceholder("Paste the code from your other device")
+      .fill(code);
+    await primary.getByRole("button", { name: "Approve device" }).click();
+    await primary.getByText(/Approved for five minutes/u).waitFor();
+    await secondary.getByRole("button", { name: "Refresh devices" }).click();
+    await secondary.getByText("This browser", { exact: true }).waitFor();
+    await primary.getByRole("button", { name: "Refresh devices" }).click();
+    await primary.getByRole("button", { name: "Revoke", exact: true }).click();
+    await primary.getByRole("button", { name: "Confirm revocation" }).click();
+    await primary
+      .getByText("Linked device", { exact: true })
+      .waitFor({ state: "detached" });
+    await secondary.getByRole("button", { name: "Refresh devices" }).click();
+    await secondary.getByText(/needs approval or has been revoked/u).waitFor();
+    await secondary.context().close();
+    await primary.context().close();
+    signedIn = "owner";
+    console.log(
+      "Device dialog enrollment, linking, refresh and revocation passed"
+    );
   }
   const identity = await page.evaluate(async () => {
     const { enrollBrowser } = await import("/enrollment.js");
