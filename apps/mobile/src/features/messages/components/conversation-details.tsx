@@ -732,8 +732,25 @@ export function ConversationDetails({
         <>
           {__DEV__ && !conversationLeft(conversation, userId) ? (
             <PrivateDevices
+              den={
+                isDen &&
+                conversation.ownerId &&
+                conversation.membershipSeq !== undefined
+                  ? {
+                      owner: conversation.ownerId,
+                      version: conversation.membershipSeq,
+                      members: activeMembers.map((member) => member.userId),
+                    }
+                  : undefined
+              }
               peer={isDen ? undefined : peer?.id}
-              key={JSON.stringify([conversation.id, userId])}
+              key={JSON.stringify([
+                conversation.id,
+                userId,
+                conversation.membershipSeq,
+                conversation.ownerId,
+                peer?.id,
+              ])}
               actor={userId}
               room={conversation.id}
             />

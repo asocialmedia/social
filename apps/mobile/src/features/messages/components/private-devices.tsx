@@ -6,6 +6,8 @@ import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import { surface3d } from "@/features/messages/lib/message-recipes";
+import { nativeDen } from "@/features/messages/lib/native-den";
+import type { Membership } from "@/features/messages/lib/native-den";
 import { nativeEnrollment } from "@/features/messages/lib/native-enrollment";
 import type { PrivateFile } from "@/features/messages/lib/native-files";
 import { nativeThread } from "@/features/messages/lib/native-thread";
@@ -17,12 +19,30 @@ import { useNativeChatLifecycle } from "./chat-lifecycle-state";
 type Session = Awaited<ReturnType<typeof nativeEnrollment>>;
 type Directory = Awaited<ReturnType<Session["refresh"]>>;
 
+function messageSender(sender: string, actor: string, den: boolean) {
+  if (sender === actor) {
+    return "You";
+  }
+  return den ? sender : "Them";
+}
+
+function denInstructions(active: boolean, owner: boolean) {
+  if (active) {
+    return "Verified group. Replacing devices requires a fresh code from every participating device.";
+  }
+  return owner
+    ? "Verify each device in person. Paste a code for every other participating device, one per line. Give the resulting invitation to those members in person."
+    : "Prepare a code and show it to the owner in person. Check the invitation with the owner before pasting it here.";
+}
+
 export function PrivateDevices({
   actor,
+  den,
   peer,
   room,
 }: {
   actor: string;
+  den?: Membership;
   peer?: string;
   room: string;
 }) {
@@ -39,6 +59,13 @@ export function PrivateDevices({
   const [query, setQuery] = useState("");
   const [results, setResults] =
     useState<Awaited<ReturnType<ReturnType<typeof nativeThread>["search"]>>>();
+  const [group, setGroup] = useState<{
+    code?: string;
+    previous: string[];
+    active: boolean;
+  }>();
+  const [archive, setArchive] =
+    useState<NonNullable<typeof transcript>["lines"]>();
   const [file, setFile] = useState<PrivateFile>();
   const [draft, setDraft] = useState("");
   const [codes, setCodes] = useState("");
@@ -91,12 +118,20 @@ export function PrivateDevices({
       | "send"
       | "search"
       | "older"
+      | "prepare"
+      | { archiveId: string }
       | {
           line: NonNullable<typeof transcript>["lines"][number];
           part: "file" | "thumbnail";
         }
   ) {
-    if (!secureMessaging || !options || !peer || !state?.devices || busy) {
+    if (
+      !secureMessaging ||
+      !options ||
+      (!peer && !den) ||
+      !state?.devices ||
+      busy
+    ) {
       return;
     }
     setBusy(true);
@@ -109,13 +144,45 @@ export function PrivateDevices({
         options,
         state.device
       );
-      const thread = nativeThread(
-        secureMessaging,
-        session,
-        peer,
-        SecureStore,
-        Crypto.randomUUID
-      );
+      const client = secureMessaging;
+      const loadDen = (membership: Membership) =>
+        nativeDen(client, session, membership, SecureStore, Crypto.randomUUID);
+      let manager = den ? await loadDen(den) : undefined;
+      if (typeof action === "object" && "archiveId" in action) {
+        if (manager) {
+          setArchive(await manager.history(action.archiveId));
+        }
+        setBusy(false);
+        return;
+      }
+      setArchive(undefined);
+      if (action === "prepare" && manager) {
+        const code = await manager.setupCode();
+        setGroup({ code, previous: manager.previous, active: false });
+        setTranscript(undefined);
+        setResults(undefined);
+        setCodes("");
+        setBusy(false);
+        return;
+      }
+      if (action === "verify" && manager && den) {
+        await manager.verify(codes);
+        setCodes("");
+        manager = await loadDen(den);
+        setGroup({
+          code: manager.invitation,
+          previous: manager.previous,
+          active: manager.active,
+        });
+      }
+      const direct = peer
+        ? nativeThread(client, session, peer, SecureStore, Crypto.randomUUID)
+        : undefined;
+      const thread = direct ?? manager?.currentThread();
+      if (!thread) {
+        setBusy(false);
+        return;
+      }
       if (typeof action === "object") {
         const folder = await FileDirectory.pickDirectoryAsync();
         await thread.download(action.line, action.part, folder.uri);
@@ -134,8 +201,8 @@ export function PrivateDevices({
       }
       setResults(undefined);
       setQuery("");
-      if (action === "verify") {
-        await thread.verify(codes);
+      if (action === "verify" && direct) {
+        await direct.verify(codes);
         setCodes("");
       }
       const page =
@@ -154,7 +221,7 @@ export function PrivateDevices({
         setNotice("Refresh to read more before sending.");
       }
     } catch {
-      if (typeof action === "object") {
+      if (typeof action === "object" && "part" in action) {
         setNotice(
           "The file wasn’t saved. Check the selected folder and private connection."
         );
@@ -197,6 +264,26 @@ export function PrivateDevices({
           action === "revoke"
             ? await session.revoke(confirm)
             : await session.refresh();
+        const manager =
+          den && devices
+            ? await nativeDen(
+                secureMessaging,
+                session,
+                den,
+                SecureStore,
+                Crypto.randomUUID
+              )
+            : undefined;
+        setArchive(undefined);
+        setGroup(
+          manager
+            ? {
+                active: manager.active,
+                code: manager.invitation,
+                previous: manager.previous,
+              }
+            : undefined
+        );
         const directCode = peer
           ? nativeThread(
               secureMessaging,
@@ -315,40 +402,114 @@ export function PrivateDevices({
           </Pressable>
         </View>
       ) : null}
-      {state?.devices && state.directCode ? (
+      {state?.devices && (state.directCode || group) ? (
         <View style={{ gap: 12 }}>
-          <Text style={label}>Private direct messages · Development</Text>
-          <Text style={{ color: theme.dividerText }}>
-            Exchange codes in person. Include every trusted receiving device,
-            one code per line. Both sides must verify before sending. Only those
-            devices will receive new messages.
+          <Text style={label}>
+            {group ? "Private Den messages" : "Private direct messages"} ·
+            Development
           </Text>
-          <Text selectable style={label}>
-            {state.directCode}
-          </Text>
-          <TextInput
-            accessibilityLabel="Direct message verification codes"
-            multiline
-            placeholder="Paste verified codes"
-            placeholderTextColor={theme.dividerText}
-            style={label}
-            value={codes}
-            onChangeText={setCodes}
-            maxLength={31_744}
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!busy}
-          />
+          {group ? (
+            <View style={{ gap: 10 }}>
+              <Text style={{ color: theme.dividerText }}>
+                {denInstructions(group.active, actor === den?.owner)}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => exchange("prepare")}
+              >
+                <Text style={label}>
+                  {group.active
+                    ? "Prepare replacement group"
+                    : "Prepare device code"}
+                </Text>
+              </Pressable>
+              {group.code ? (
+                <View>
+                  <Text style={label}>
+                    {group.active
+                      ? "Verified invitation"
+                      : "This device’s code"}
+                  </Text>
+                  <Text selectable style={label}>
+                    {group.code}
+                  </Text>
+                </View>
+              ) : null}
+              {group.previous.map((id) => (
+                <Pressable
+                  key={id}
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => exchange({ archiveId: id })}
+                >
+                  <Text style={label}>View earlier group · {id}</Text>
+                </Pressable>
+              ))}
+              {archive ? (
+                <View style={{ gap: 6 }}>
+                  <Text style={label}>Earlier messages · Read only</Text>
+                  {archive.map((line) => (
+                    <Text key={line.sequence} style={label}>
+                      {line.sender} · {line.text}
+                    </Text>
+                  ))}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setArchive(undefined)}
+                  >
+                    <Text style={label}>Close earlier messages</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: theme.dividerText }}>
+                Exchange codes in person. Include every trusted receiving
+                device, one code per line. Both sides must verify before
+                sending. Only those devices will receive new messages.
+              </Text>
+              <Text selectable style={label}>
+                {state.directCode}
+              </Text>
+            </View>
+          )}
+          {group?.active ? null : (
+            <View style={{ gap: 8 }}>
+              <TextInput
+                accessibilityLabel={
+                  group
+                    ? "Den verification codes or invitation"
+                    : "Direct message verification codes"
+                }
+                multiline
+                placeholder="Paste verified codes"
+                placeholderTextColor={theme.dividerText}
+                style={label}
+                value={codes}
+                onChangeText={setCodes}
+                maxLength={group ? 2_000_000 : 31_744}
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!busy}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy || !codes.trim()}
+                onPress={() => exchange("verify")}
+              >
+                <Text style={label}>
+                  {group
+                    ? "Verify private Den"
+                    : "Verify and replace receiving devices"}
+                </Text>
+              </Pressable>
+            </View>
+          )}
           <Pressable
             accessibilityRole="button"
-            disabled={busy || !codes.trim()}
-            onPress={() => exchange("verify")}
-          >
-            <Text style={label}>Verify and replace receiving devices</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
+            disabled={busy || group?.active === false}
             onPress={() => exchange("read")}
           >
             <Text style={label}>Refresh private messages</Text>
@@ -388,7 +549,7 @@ export function PrivateDevices({
               {(results?.lines ?? transcript.lines).map((line) => (
                 <View key={line.sequence} style={{ gap: 6 }}>
                   <Text style={label}>
-                    {line.sender === actor ? "You" : "Them"} · {line.text}
+                    {messageSender(line.sender, actor, !!group)} · {line.text}
                     {line.hasAttachment && !line.attachment
                       ? " (open attachment on web)"
                       : ""}

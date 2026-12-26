@@ -271,6 +271,10 @@ export function nativeConversation<T extends Recipient[]>(
     return { head, more, lines: latest.lines };
   }
   return {
+    async history() {
+      const snapshot = await read();
+      return snapshot.lines;
+    },
     async search(query: string, before?: number) {
       const { valid, tokens } = normalizeMessageSearchQuery(query);
       if (!valid || !tokens.length) {
