@@ -908,6 +908,33 @@ try {
       "thumbnail",
       encrypted.thumbnail
     );
+    const left = directSession(a, "concurrent", b.fingerprint);
+    const right = directSession(b, "concurrent", a.fingerprint);
+    const [leftKey, rightKey] = await Promise.all([prekey(a), prekey(b)]);
+    const [fromLeft, fromRight] = await Promise.all([
+      left.send(Uint8Array.of(11), rightKey),
+      right.send(Uint8Array.of(12), leftKey),
+    ]);
+    const [atLeft, atRight] = await Promise.all([
+      left.receive(fromRight),
+      right.receive(fromLeft),
+    ]);
+    const [secondLeft, secondRight] = await Promise.all([
+      left.send(Uint8Array.of(13)),
+      right.send(Uint8Array.of(14)),
+    ]);
+    const [againLeft, againRight] = await Promise.all([
+      left.receive(secondRight),
+      right.receive(secondLeft),
+    ]);
+    if (
+      atLeft[0] !== 12 ||
+      atRight[0] !== 11 ||
+      againLeft[0] !== 14 ||
+      againRight[0] !== 13
+    ) {
+      throw new Error("Simultaneous direct session mismatch");
+    }
     return [
       await thumbnail.text(),
       opened[0],
@@ -921,7 +948,7 @@ try {
   });
   assert.deepEqual(result, ["private preview", 1, 2, true, true, 4, 5, true]);
   console.log(
-    "Proteus round trip, replay rejection and identity mismatch passed"
+    "Proteus simultaneous initiation, round trip, replay rejection and identity mismatch passed"
   );
   const group = await page.evaluate(async () => {
     const { openDevice } = await import("/device.js");
