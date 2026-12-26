@@ -211,8 +211,8 @@ export async function POST(
   // explicit and avoids a lookup of a job that may be days old.
   try {
     await cancelMediaCleanup(media.id);
-  } catch (error) {
-    console.error("Failed to cancel media cleanup for wallpaper:", error);
+  } catch {
+    console.error("Failed to cancel media cleanup for wallpaper");
   }
 
   // The replaced upload is now unlinked, so hand it to the cleanup worker instead
@@ -226,11 +226,8 @@ export async function POST(
   if (previousMediaId && conversation.type !== "DEN") {
     try {
       await scheduleMediaCleanup(previousMediaId);
-    } catch (error) {
-      console.error(
-        "Failed to schedule cleanup for replaced wallpaper:",
-        error
-      );
+    } catch {
+      console.error("Failed to schedule cleanup for replaced wallpaper");
     }
   }
 
@@ -312,8 +309,8 @@ export async function DELETE(
   if (currentMember?.wallpaperMediaId && conversation.type !== "DEN") {
     try {
       await scheduleMediaCleanup(currentMember.wallpaperMediaId);
-    } catch (error) {
-      console.error("Failed to schedule cleanup for removed wallpaper:", error);
+    } catch {
+      console.error("Failed to schedule cleanup for removed wallpaper");
     }
   }
 

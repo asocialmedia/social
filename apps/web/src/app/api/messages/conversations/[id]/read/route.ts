@@ -77,8 +77,8 @@ export async function POST(
       membershipWindows,
       userId: user.id,
     });
-  } catch (error) {
-    console.error("Failed to mark message conversation read", error);
+  } catch {
+    console.error("Failed to mark message conversation read");
     return Response.json(
       { error: "Messages could not be marked read. Please try again." },
       { status: 503 }
@@ -98,15 +98,15 @@ export async function POST(
   if (result.unreadCount > 0) {
     try {
       await unreadMessageCache.decrement(user.id, result.unreadCount);
-    } catch (error) {
-      console.error("Failed to decrement unread count after read", error);
+    } catch {
+      console.error("Failed to decrement unread count after read");
     }
   }
 
   try {
     await publishConversationRead(id, user.id, result.readAt.toISOString());
-  } catch (error) {
-    console.error("Failed to publish conversation read", error);
+  } catch {
+    console.error("Failed to publish conversation read");
   }
 
   return Response.json({ ok: true });

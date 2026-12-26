@@ -956,8 +956,8 @@ export async function POST(
   // and the next seed reconciles whatever the counter is missing.
   try {
     await unreadMessageCache.incrementMany(unreadRecipientIds);
-  } catch (error) {
-    console.error("Failed to increment unread message count:", error);
+  } catch {
+    console.error("Failed to increment unread message count");
   }
   // Best-effort like the counter above: a queue hiccup costs a push, never the
   // send the caller already committed. The recipients are exactly the members
@@ -970,8 +970,8 @@ export async function POST(
           enqueueMessagePush(pushMessageId, recipientId)
         )
       );
-    } catch (error) {
-      console.error("Failed to queue message push:", error);
+    } catch {
+      console.error("Failed to queue message push");
     }
   }
   try {
@@ -979,8 +979,8 @@ export async function POST(
     if (message) {
       await publishMessageCreated(id, message);
     }
-  } catch (error) {
-    console.error("Failed to publish message created:", error);
+  } catch {
+    console.error("Failed to publish message created");
   }
   // And tell every member's conversation list that this thread moved, so it
   // reorders and re-reads its preview without waiting for the next poll. Every
@@ -998,8 +998,8 @@ export async function POST(
           })
         )
     );
-  } catch (error) {
-    console.error("Failed to publish message activity:", error);
+  } catch {
+    console.error("Failed to publish message activity");
   }
 
   // `membershipSeq` is a sibling of `message`, not a field on it: it describes the

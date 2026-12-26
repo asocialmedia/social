@@ -180,7 +180,7 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
-    console.error("Failed to save message identity:", error);
+    console.error("Failed to save message identity");
     return Response.json({ error: "Failed to save identity" }, { status: 500 });
   }
 }
@@ -267,8 +267,8 @@ export async function PATCH(request: Request) {
       recoveryGeneration: refreshed.recoveryGeneration,
       updatedAt: nextUpdatedAt.toISOString(),
     });
-  } catch (error) {
-    console.error("Failed to refresh message identity backup:", error);
+  } catch {
+    console.error("Failed to refresh message identity backup");
     return Response.json(
       { error: "Failed to refresh identity backup" },
       { status: 500 }
@@ -338,8 +338,8 @@ export async function DELETE() {
     }
 
     return Response.json({ ok: true, ...reset });
-  } catch (error) {
-    console.error("Failed to reset message identity:", error);
+  } catch {
+    console.error("Failed to reset message identity");
     return Response.json(
       { error: "Failed to reset identity" },
       { status: 500 }

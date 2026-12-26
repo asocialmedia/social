@@ -215,8 +215,8 @@ export async function GET(
           let stillAMember: boolean | null = null;
           try {
             stillAMember = await isConversationMember(id, user.id);
-          } catch (error) {
-            console.error("Failed to re-check stream membership:", error);
+          } catch {
+            console.error("Failed to re-check stream membership");
           }
           if (closed || hasEndedAccess()) {
             return;
@@ -331,8 +331,8 @@ export async function GET(
             `event: connected\ndata: {"conversationId":"${id}"}\n\n`
           )
         );
-      } catch (error) {
-        console.error("Failed to subscribe to message channel:", error);
+      } catch {
+        console.error("Failed to subscribe to message channel");
         await close();
       }
     },

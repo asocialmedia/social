@@ -185,8 +185,8 @@ export async function GET(
       resetRequired: false,
       snapshotSequence,
     });
-  } catch (error) {
-    console.error("Failed to read durable message changes", error);
+  } catch {
+    console.error("Failed to read durable message changes");
     return Response.json(
       { error: "Changes are temporarily unavailable. Please try again." },
       { status: 503 }

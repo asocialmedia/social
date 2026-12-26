@@ -159,11 +159,8 @@ export async function DELETE(
       await Promise.all(
         recipients.map((recipientId) => unreadMessageCache.reset(recipientId))
       );
-    } catch (error) {
-      console.error(
-        "Failed to invalidate unread message counts after delete",
-        error
-      );
+    } catch {
+      console.error("Failed to invalidate unread message counts after delete");
     }
   }
 
@@ -331,8 +328,8 @@ export async function PATCH(
 
   try {
     await publishMessageEdited(message.conversationId, edited as MessageData);
-  } catch (error) {
-    console.error("Failed to publish message edited:", error);
+  } catch {
+    console.error("Failed to publish message edited");
   }
 
   return Response.json({ message: edited });
