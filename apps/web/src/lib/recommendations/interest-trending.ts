@@ -13,6 +13,9 @@ import { externalNetworkPostAllowed } from "@/lib/posts/network-content-policy";
 
 import type { NetworkFeedContext } from "./network-context";
 
+const momentum = (values: Map<string, number>) =>
+  [...values.values()].reduce((sum, value) => sum + Math.min(4, value), 0);
+
 // Count observed popular posts; a selected interest alone is never evidence of a trend.
 export function interestTrendingTopics(
   posts: ExternalPost[],
@@ -29,6 +32,7 @@ export function interestTrendingTopics(
       authors: Set<string>;
       interests: Set<string>;
       root: boolean;
+      recentAuthors: Map<string, number>;
     }
   >();
   const visited = new Set<string>();
@@ -91,9 +95,21 @@ export function interestTrendingTopics(
         interests: new Set<string>(),
         posts: new Set<string>(),
         root: false,
+        recentAuthors: new Map<string, number>(),
       };
       entry.root ||= roots.some(
         (interest) => interest.toLowerCase() === normalized
+      );
+      // Count the strongest observation per author, so bursts from one account cannot dominate.
+      const velocity =
+        Math.log1p(
+          Math.max(0, post.upstreamCounts.likes ?? 0) +
+            2 * Math.max(0, post.upstreamCounts.reposts ?? 0)
+        ) /
+        (1 + Math.max(0, age) / 3_600_000);
+      entry.recentAuthors.set(
+        post.author.id,
+        Math.max(entry.recentAuthors.get(post.author.id) ?? 0, velocity)
       );
       entry.posts.add(post.id);
       entry.authors.add(post.author.id);
@@ -122,6 +138,7 @@ export function interestTrendingTopics(
       ([, a], [, b]) =>
         Number(b.root) - Number(a.root) ||
         b.authors.size - a.authors.size ||
+        momentum(b.recentAuthors) - momentum(a.recentAuthors) ||
         b.posts.size - a.posts.size
     )
     .filter(([, entry]) => {

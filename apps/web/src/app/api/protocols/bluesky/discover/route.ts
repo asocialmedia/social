@@ -1,6 +1,7 @@
 import {
   hiddenExternalTargets,
   scheduledPermutation,
+  registerFeedActivity,
   promotionPolicy,
   externalPostStates,
   topicFeatures,
@@ -50,6 +51,10 @@ import {
   ProtocolGatewayError,
   protocolRoute,
 } from "@/lib/protocols/gateway";
+import {
+  discoveryActivity,
+  preparedDiscovery,
+} from "@/lib/protocols/prepared-discovery";
 import {
   boundDiscoveryPage,
   discoveryTopics,
@@ -210,9 +215,33 @@ export function GET(request: Request) {
     const authority = await readFeedAuthority();
     let sourceStatus = mixed ? authority.bluesky : undefined;
     const refresh = query.get("refresh") === "1";
-    const cached = cursor
-      ? null
-      : await timing.measure("cache", () => cachedDiscoveryHead(cacheKey));
+    const active =
+      session?.user.id &&
+      mode.data === "personalized" &&
+      !exploring &&
+      level.data === 0 &&
+      !cursor &&
+      !refresh &&
+      process.env.ASM_FEED_REFRESH === "1" &&
+      process.env.ASM_SCHEDULER_URL &&
+      process.env.ASM_SCHEDULER_TOKEN
+        ? discoveryActivity(session.user.id, network, locale.data, content.data)
+        : undefined;
+    if (active) {
+      after(async () => {
+        await registerFeedActivity(active, network.selected.interests).catch(
+          () => false
+        );
+      });
+    }
+    const prepared = active
+      ? await timing.measure("cache", () => preparedDiscovery(active, network))
+      : null;
+    const cached =
+      prepared ??
+      (cursor
+        ? null
+        : await timing.measure("cache", () => cachedDiscoveryHead(cacheKey)));
     const deferredPage = () => ({
       cursor: null,
       items: [],
@@ -220,6 +249,7 @@ export function GET(request: Request) {
       sourceStatus,
     });
     const read = async (signal: AbortSignal, inventoryOnly = false) => {
+      const startedAt = Date.now();
       const page = await timing.measure("retrieval", () =>
         readBlueskyDiscovery(
           mode.data,
@@ -235,7 +265,7 @@ export function GET(request: Request) {
       );
       if (!cursor) {
         await abortable(
-          saveDiscoveryHead(cacheKey, page),
+          saveDiscoveryHead(cacheKey, page, startedAt),
           AbortSignal.timeout(150)
         ).catch(() => {
           // A failed shared cache write does not discard a successful live read.
@@ -265,6 +295,9 @@ export function GET(request: Request) {
       });
     };
     const readForViewer = async () => {
+      if (prepared && !sourceStatus) {
+        return prepared.page;
+      }
       if (sourceStatus) {
         const signal = AbortSignal.any([
           request.signal,
@@ -351,8 +384,11 @@ export function GET(request: Request) {
         includeExplicit,
         content.data
       );
-      const cachedAdjacent = await cachedDiscoveryHead(key);
+      const cachedAdjacent = prepared?.related.length
+        ? { page: { items: prepared.related } }
+        : await cachedDiscoveryHead(key);
       signal.throwIfAborted();
+      const adjacentStarted = Date.now();
       const adjacent =
         cachedAdjacent?.page ??
         (await abortable(
@@ -369,10 +405,20 @@ export function GET(request: Request) {
           ),
           signal
         ));
+      if (!cachedAdjacent && adjacent.items.length) {
+        after(async () => {
+          await saveDiscoveryHead(key, adjacent, adjacentStarted).catch(
+            () => null
+          );
+        });
+      }
       return adjacent.items
         .filter(
           (post) =>
-            externalNetworkInterestScore(post, adjacentTopics) > 0 &&
+            externalNetworkInterestScore(
+              post,
+              prepared?.related.length ? neighbors.slice(0, 15) : adjacentTopics
+            ) > 0 &&
             externalNetworkInterestScore(
               post,
               network.selected.interests,

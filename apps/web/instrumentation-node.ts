@@ -21,6 +21,11 @@ export async function registerNodeInstrumentation() {
     } = await import("@asm/db");
     startTopicLearning();
     startFeedRefreshWorker(async (options) => {
+      if (options.bluesky) {
+        const { prepareDiscovery } =
+          await import("./src/lib/protocols/prepared-discovery");
+        return prepareDiscovery(options);
+      }
       if (options.nativeQuery !== undefined) {
         const { prepareNetworkHead } =
           await import("./src/lib/recommendations/network-native-feed");

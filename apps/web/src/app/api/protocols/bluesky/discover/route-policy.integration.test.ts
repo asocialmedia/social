@@ -742,3 +742,46 @@ test("a graphless profile blends learned inventory while keeping exact paginatio
   const page: DiscoveryPage = await next.json();
   expect(page.items.map((item) => item.id)).toEqual([related.id]);
 });
+
+test("one active profile publishes references once and a later author fence invalidates its head", async () => {
+  const { discoveryActivity, prepareDiscovery, preparedDiscovery } =
+    await import("@/lib/protocols/prepared-discovery");
+  const { preparationKey } = await import("@asm/db");
+  const context = await networkFeedContext(viewerId);
+  const activity = discoveryActivity(viewerId, context, "en", "all");
+  const key = `${preparationKey(activity)}:bluesky`;
+  const prefix = "asm:protocols:{inventory:v2}";
+  const item = post("prepared", "Software development");
+  upstream = { items: [item], cursor: crypto.randomUUID(), partial: false };
+  keys.add(key);
+  keys.add(`${key}:lease`);
+  await redis.hset(`${prefix}:posts`, item.id, JSON.stringify(item));
+  await redis.zadd(`${prefix}:time`, Date.now(), item.id);
+  try {
+    const results = await Promise.all([
+      prepareDiscovery(activity),
+      prepareDiscovery(activity),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const prepared = await preparedDiscovery(activity, context);
+    expect(prepared?.page).toEqual(upstream);
+    expect(await redis.get(key)).not.toContain(item.text);
+    expect(
+      await preparedDiscovery(
+        discoveryActivity(
+          viewerId,
+          { ...context, revision: context.revision + 1 },
+          "en",
+          "all"
+        ),
+        context
+      )
+    ).toBeNull();
+    await redis.hset(`${prefix}:invalidated`, item.author.id, Date.now());
+    expect(await preparedDiscovery(activity, context)).toBeNull();
+  } finally {
+    await redis.hdel(`${prefix}:invalidated`, item.author.id);
+    await redis.zrem(`${prefix}:time`, item.id);
+    await redis.hdel(`${prefix}:posts`, item.id);
+  }
+});

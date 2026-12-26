@@ -78,3 +78,19 @@ test("a populated head gets an expiration and an empty result leaves it intact",
   await saveDiscoveryHead(key, { ...emptyPage, partial: true });
   expect(await cachedDiscoveryHead(key)).toMatchObject({ page });
 });
+
+test("deletion during a pending discovery read fences the later cached response", async () => {
+  const key = discoveryCacheKey("latest", "en", [crypto.randomUUID()]);
+  const page = populatedPage();
+  const [{ id }] = page.items;
+  const fence = "asm:protocols:{inventory:v2}:invalidated";
+  const at = Date.now();
+  try {
+    await redis.hset(fence, id, at);
+    await saveDiscoveryHead(key, page, at - 1);
+    expect(await cachedDiscoveryHead(key)).toBeNull();
+  } finally {
+    await redis.hdel(fence, id);
+    await redis.del(key);
+  }
+});

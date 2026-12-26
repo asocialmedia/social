@@ -118,11 +118,15 @@ export class DiscoveryInventory {
     content: DiscoveryContent,
     replenish = true
   ): Promise<DiscoveryPage | null> {
-    const scope = createHash("sha256")
-      .update(
-        JSON.stringify([mode, locale, topics, content, this.allowExplicit])
-      )
-      .digest("hex");
+    // Rank with the current weights but keep the cursor when the same terms merely change order.
+    const scopeFor = (terms: string[]) =>
+      createHash("sha256")
+        .update(
+          JSON.stringify([mode, locale, terms, content, this.allowExplicit])
+        )
+        .digest("hex");
+    const canonical = topics.toSorted();
+    let scope = scopeFor(canonical);
     let seen: string[] = [];
     let sourceCursor: string | undefined;
     let sourceStarted = false;
@@ -134,7 +138,10 @@ export class DiscoveryInventory {
       }
       const saved = continuationSchema.parse(JSON.parse(raw));
       if (saved.scope !== scope) {
-        return null;
+        if (saved.scope !== scopeFor(topics)) {
+          return null;
+        }
+        ({ scope } = saved);
       }
       ({ seen, sourceCursor, sourceStarted } = saved);
       sourceChain = saved.sourceChain ?? cursor;
@@ -256,7 +263,13 @@ export class DiscoveryInventory {
           for (let attempt = 0; attempt < 3; attempt += 1) {
             // oxlint-disable-next-line no-await-in-loop -- only the previous source page can supply the next cursor.
             const page = await abortable(
-              readSource(mode, nextPosition, locale, topics, content),
+              readSource(
+                mode,
+                nextPosition,
+                locale,
+                scope === scopeFor(canonical) ? canonical : topics,
+                content
+              ),
               signal
             );
             // oxlint-disable-next-line no-await-in-loop -- persist validated arrivals before advancing the shared checkpoint.

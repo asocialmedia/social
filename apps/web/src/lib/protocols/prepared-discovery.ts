@@ -1,0 +1,271 @@
+import { preparationKey, redis, scheduledPermutation } from "@asm/db";
+import type { RefreshOptions } from "@asm/db";
+import type { ExternalPost } from "@asm/protocols/contracts";
+import {
+  abortable,
+  discoveryContentSchema,
+  discoveryLocaleSchema,
+  externalNetworkInterestScore,
+  externalNetworkPostAllowed,
+  externalPostSchema,
+  isFeedPromotion,
+  matchesAvoidedTopic,
+} from "@asm/protocols/discovery";
+import type { DiscoveryContent } from "@asm/protocols/discovery";
+import { metrics } from "@opentelemetry/api";
+import { z } from "zod";
+
+import { networkFeedContext } from "@/lib/recommendations/network-context";
+import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
+
+import {
+  discoveryTopics,
+  relatedFeedTopics,
+  scheduleExternalForViewer,
+} from "./recommendations";
+import { readBlueskyDiscovery } from "./service";
+
+const meter = metrics.getMeter("asm-web");
+const lookups = meter.createCounter("asm.feed.prepared.lookups");
+const age = meter.createHistogram("asm.feed.prepared.age", { unit: "ms" });
+const ids = z.array(z.string().min(1).max(2300));
+const snapshot = z.object({
+  at: z.number().finite(),
+  primary: ids.max(20),
+  related: ids.max(236),
+  cursor: z.uuid().nullable(),
+  partial: z.boolean(),
+});
+
+export function discoveryActivity(
+  userId: string,
+  context: NetworkFeedContext,
+  locale: string,
+  content: DiscoveryContent
+): RefreshOptions {
+  const bluesky = { profile: context.selected.id, locale, content };
+  return {
+    userId,
+    bluesky,
+    pageSize: 20,
+    networkScope: JSON.stringify([
+      "bluesky-v1",
+      bluesky,
+      context.revision,
+      context.selected.interests,
+      context.preferences.showExplicitContent,
+    ]),
+  };
+}
+
+const snapshotKey = (options: RefreshOptions) =>
+  `${preparationKey(options)}:bluesky`;
+
+// Hydrate only the requested slice from the authoritative inventory, including every deletion fence.
+// A snapshot contains references only. Losing Redis or the underlying post cannot revive a cached copy.
+async function currentPosts(requested: string[], explicit: boolean) {
+  if (!requested.length) {
+    return [];
+  }
+  const prefix = explicit
+    ? "asm:protocols:{inventory:explicit:v2}"
+    : "asm:protocols:{inventory:v2}";
+  const rows: unknown = await redis.eval(
+    `
+local result={}
+for i=2,#ARGV do
+ local id=ARGV[i]
+ local author=string.match(id,'^at://([^/]+)/') or ''
+ local at=tonumber(redis.call('ZSCORE',KEYS[1],id) or '0')
+ if at>tonumber(ARGV[1]) and at>math.max(tonumber(redis.call('HGET',KEYS[3],id) or '0'),tonumber(redis.call('HGET',KEYS[3],author) or '0')) then
+   result[#result+1]=redis.call('HGET',KEYS[2],id) or ''
+ end
+end
+return result`,
+    3,
+    `${prefix}:time`,
+    `${prefix}:posts`,
+    `${prefix}:invalidated`,
+    Date.now() - 600_000,
+    ...requested
+  );
+  if (!Array.isArray(rows)) {
+    return [];
+  }
+  const allowed = new Set(requested);
+  const posts: ExternalPost[] = [];
+  for (const raw of rows) {
+    if (typeof raw !== "string" || !raw) {
+      continue;
+    }
+    const parsed = externalPostSchema.safeParse(JSON.parse(raw));
+    if (parsed.success && allowed.delete(parsed.data.id)) {
+      posts.push(parsed.data);
+    }
+  }
+  return posts;
+}
+
+async function load(
+  options: RefreshOptions,
+  context: NetworkFeedContext,
+  limit: number
+) {
+  const serialized = await redis.get(snapshotKey(options));
+  if (!serialized) {
+    return null;
+  }
+  const saved = snapshot.parse(JSON.parse(serialized));
+  const elapsed = Date.now() - saved.at;
+  if (elapsed < 0 || elapsed > 90_000) {
+    return null;
+  }
+  const primary = new Set(saved.primary);
+  const posts = await currentPosts(
+    [...saved.primary, ...saved.related.slice(0, limit)],
+    context.preferences.showExplicitContent
+  );
+  const items = posts.filter((post) => primary.has(post.id));
+  if (!items.length || items.length !== primary.size) {
+    return null;
+  }
+  return {
+    at: saved.at,
+    page: { items, cursor: saved.cursor, partial: saved.partial },
+    related: posts.filter((post) => !primary.has(post.id)),
+  };
+}
+
+export async function preparedDiscovery(
+  options: RefreshOptions,
+  context: NetworkFeedContext,
+  sidebar = false
+) {
+  const result = await abortable(
+    load(options, context, sidebar ? 60 : 20),
+    AbortSignal.timeout(100)
+  ).catch(() => null);
+  const surface = sidebar ? "trending" : "home";
+  lookups.add(1, { surface, outcome: result ? "hit" : "miss" });
+  if (result) {
+    age.record(Date.now() - result.at, { surface });
+  }
+  return result;
+}
+
+export async function prepareDiscovery(options: RefreshOptions) {
+  if (!options.bluesky) {
+    return false;
+  }
+  const locale = discoveryLocaleSchema.parse(options.bluesky.locale);
+  const content = discoveryContentSchema.parse(options.bluesky.content);
+  const context = await networkFeedContext(
+    options.userId,
+    options.bluesky.profile
+  );
+  const key = snapshotKey(options);
+  if (
+    key !==
+    snapshotKey(discoveryActivity(options.userId, context, locale, content))
+  ) {
+    return false;
+  }
+  const owner = crypto.randomUUID();
+  const lease = `${key}:lease`;
+  if ((await redis.set(lease, owner, "EX", 15, "NX")) !== "OK") {
+    return false;
+  }
+  const at = Date.now();
+  const topics = discoveryTopics(
+    context.profile,
+    context.selected.interests,
+    context.topicScope
+  ).filter(
+    (topic) =>
+      !matchesAvoidedTopic(topic, [topic], context.preferences.avoidedTopics)
+  );
+  const neighbors = relatedFeedTopics(context).slice(0, 15);
+  const signal = AbortSignal.timeout(3000);
+  const read = (terms: string[]) =>
+    readBlueskyDiscovery(
+      "personalized",
+      undefined,
+      signal,
+      crypto.randomUUID(),
+      locale,
+      terms,
+      context.preferences.showExplicitContent,
+      content,
+      true
+    );
+  const [page, extra, previous] = await Promise.all([
+    read(topics),
+    Promise.all(
+      Array.from({ length: Math.ceil(neighbors.length / 5) }, (_, i) =>
+        read(neighbors.slice(i * 5, i * 5 + 5)).catch(() => null)
+      )
+    ),
+    load(options, context, 236).catch(() => null),
+  ]);
+  if (
+    !page.items.length ||
+    (page.partial && previous && page.items.length < previous.page.items.length)
+  ) {
+    return false;
+  }
+  const primary = page.items.map((post) => post.id);
+  const pool = new Map<string, ExternalPost>();
+  for (const post of [
+    ...extra.flatMap((batch) => batch?.items ?? []),
+    ...(previous?.related ?? []),
+  ]) {
+    if (pool.size >= 236) {
+      break;
+    }
+    if (
+      !primary.includes(post.id) &&
+      !pool.has(post.id) &&
+      !isFeedPromotion(post) &&
+      externalNetworkPostAllowed(
+        post,
+        context.preferences,
+        context.topicScope
+      ) &&
+      externalNetworkInterestScore(post, neighbors) > 0 &&
+      externalNetworkInterestScore(
+        post,
+        context.selected.interests,
+        context.topicScope
+      ) === 0
+    ) {
+      pool.set(post.id, post);
+    }
+  }
+  const ordered = await scheduleExternalForViewer(
+    [...pool.values()],
+    context.profile,
+    { locale, interests: neighbors, video: content === "video" },
+    (payload, size) => scheduledPermutation(payload, size, true, options.userId)
+  );
+  const value = snapshot.parse({
+    at,
+    primary,
+    related: ordered.map((post) => post.id),
+    cursor: page.cursor,
+    partial: page.partial,
+  });
+  return (
+    (await redis.eval(
+      `
+if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
+redis.call('SET',KEYS[2],ARGV[2],'EX',90)
+redis.call('EXPIRE',KEYS[1],5)
+return 1`,
+      2,
+      lease,
+      key,
+      owner,
+      JSON.stringify(value)
+    )) === 1
+  );
+}

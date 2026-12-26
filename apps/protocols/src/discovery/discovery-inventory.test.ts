@@ -532,3 +532,45 @@ test.each(["personalized", "trending"] as const)(
     }
   }
 );
+
+test("permuting the same interests preserves the continuation while replacing an interest invalidates it", async () => {
+  const posts = Array.from({ length: 45 }, (_, i) => inventoryPost(i));
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve(posts),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore()
+  );
+  const first = await inventory.read(
+    "personalized",
+    undefined,
+    "en",
+    ["typescript", "software"],
+    "all"
+  );
+  expect(first?.cursor).toBeTruthy();
+  const next = await inventory.read(
+    "personalized",
+    first?.cursor ?? undefined,
+    "en",
+    ["software", "typescript"],
+    "all"
+  );
+  expect(next?.items).toHaveLength(20);
+  expect(
+    next?.items.some((item) =>
+      first?.items.some((previous) => previous.id === item.id)
+    )
+  ).toBe(false);
+  expect(
+    await inventory.read(
+      "personalized",
+      first?.cursor ?? undefined,
+      "en",
+      ["software", "other"],
+      "all"
+    )
+  ).toBeNull();
+});
