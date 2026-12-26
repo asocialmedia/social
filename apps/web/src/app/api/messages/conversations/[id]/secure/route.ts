@@ -10,6 +10,12 @@ import {
   filePart,
 } from "@/lib/messages/secure/file-transfer";
 import {
+  groupRoom,
+  matchesRoster,
+  matchesPackets,
+  roster,
+} from "@/lib/messages/secure/roster";
+import {
   getConversationForUser,
   hasLeftConversation,
   parseBoundedJsonBody,
@@ -164,6 +170,36 @@ export async function POST(
   ) {
     return empty(404);
   }
+  let target = room;
+  const scoped = ["read", "append", "upload", "download"].includes(command.op);
+  if (conversation.type === "DEN" && scoped) {
+    const result = roster.safeParse(verified.group);
+    if (!result.success || !conversation.ownerId) {
+      return empty(403);
+    }
+    const { data: group } = result;
+    if (
+      !matchesRoster(group, {
+        owner: conversation.ownerId,
+        members: [...members],
+        version: conversation.membershipSeq,
+      }) ||
+      !group.members.some(
+        (member) =>
+          member.user === actor && member.device === verified.proof.device
+      ) ||
+      (command.op === "append" &&
+        !matchesPackets(group, actor, command.packets))
+    ) {
+      return empty(403);
+    }
+    target = await groupRoom(room, group);
+  } else if (
+    verified.group !== undefined ||
+    (conversation.type === "DEN" && ["publish", "claim"].includes(command.op))
+  ) {
+    return empty(403);
+  }
   try {
     const response = await fetch(`http://127.0.0.1:${port}/v1`, {
       method: "POST",
@@ -174,7 +210,12 @@ export async function POST(
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ actor, room, command, proof: verified.proof }),
+      body: JSON.stringify({
+        actor,
+        room: target,
+        command,
+        proof: verified.proof,
+      }),
     });
     if (!response.ok) {
       return empty(

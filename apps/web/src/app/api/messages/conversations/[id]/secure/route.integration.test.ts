@@ -64,13 +64,30 @@ const raw = (command: unknown, origin = "http://localhost") =>
     { params: Promise.resolve({ id: conversationId }) }
   );
 
+const group = () => ({
+  format: "asm-den-mls-v1" as const,
+  owner,
+  version: 0,
+  id: "36ad4932-fd0f-427b-880d-9c02c789f03f",
+  members: [
+    { user: owner, device: "phone" },
+    { user: peer, device: "phone" },
+  ],
+});
+
 const post = async (command: unknown, origin?: string) => {
   const signed = await signCommand(
     viewer === peer ? peerKeys : ownerKeys,
     viewer ?? "guest",
     "phone",
     conversationId,
-    command
+    command,
+    command &&
+      typeof command === "object" &&
+      "op" in command &&
+      ["append", "read", "download", "upload"].includes(String(command.op))
+      ? group()
+      : undefined
   );
   return raw(signed, origin);
 };
@@ -265,5 +282,104 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
       userId: peer,
     }).updateFirst({ leftAt: day(4) });
     expect(await post(download)).toHaveProperty("status", 404);
+  }
+);
+
+test.skipIf(!process.env.ASM_RELAY_TEST)(
+  "a Den rejects unscoped packets, mismatched devices and stale membership versions",
+  async () => {
+    expect(
+      await post({ op: "enroll", fingerprint: "49".repeat(32) })
+    ).toHaveProperty("status", 200);
+    const read = { op: "read", device: "phone", after: 0 };
+    const unscoped = await signCommand(
+      ownerKeys,
+      owner,
+      "phone",
+      conversationId,
+      read
+    );
+    expect(await raw(unscoped)).toHaveProperty("status", 403);
+    expect(await post(read)).toHaveProperty("status", 200);
+    const packet = {
+      recipient: peer,
+      device: "other",
+      ciphertext: "01".repeat(60),
+    };
+    expect(
+      await post({ op: "append", expected: 0, id: "wrong", packets: [packet] })
+    ).toHaveProperty("status", 403);
+    const before = await signCommand(
+      ownerKeys,
+      owner,
+      "phone",
+      conversationId,
+      read,
+      group()
+    );
+    await tables.MessageConversations.where({ id: conversationId }).updateFirst(
+      { membershipSeq: 2 }
+    );
+    expect(await raw(before)).toHaveProperty("status", 403);
+    const refreshed = await signCommand(
+      ownerKeys,
+      owner,
+      "phone",
+      conversationId,
+      read,
+      { ...group(), version: 2 }
+    );
+    expect(await raw(refreshed)).toHaveProperty("status", 200);
+  }
+);
+
+test.skipIf(!process.env.ASM_RELAY_TEST)(
+  "DM prekeys and inboxes remain distinct from signed group rosters",
+  async () => {
+    await tables.MessageConversations.where({ id: conversationId }).updateFirst(
+      { _type: "DM", ownerId: null }
+    );
+    const direct = async (command: unknown) =>
+      raw(
+        await signCommand(
+          viewer === peer ? peerKeys : ownerKeys,
+          viewer ?? "guest",
+          "phone",
+          conversationId,
+          command
+        )
+      );
+    expect(
+      await direct({ op: "enroll", fingerprint: "85".repeat(32) })
+    ).toHaveProperty("status", 200);
+    viewer = peer;
+    expect(
+      await direct({ op: "enroll", fingerprint: "86".repeat(32) })
+    ).toHaveProperty("status", 200);
+    const prekey = "a1".repeat(128);
+    expect(
+      await direct({ op: "publish", device: "phone", prekey })
+    ).toHaveProperty("status", 200);
+    viewer = owner;
+    const claim = await direct({
+      op: "claim",
+      owner: peer,
+      device: "phone",
+      id: "init",
+    });
+    expect(await claim.json()).toEqual({ prekey });
+    const packet = {
+      recipient: peer,
+      device: "phone",
+      ciphertext: "a3".repeat(48),
+    };
+    const batch = { op: "append", id: "first", expected: 0, packets: [packet] };
+    expect(await post(batch)).toHaveProperty("status", 403);
+    expect(await direct(batch)).toHaveProperty("status", 200);
+    viewer = peer;
+    const inbox = await direct({ op: "read", device: "phone", after: 0 });
+    expect(await inbox.json()).toMatchObject({
+      items: [{ sender: owner, ciphertext: packet.ciphertext }],
+    });
   }
 );

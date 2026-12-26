@@ -8,6 +8,8 @@ import {
 } from "jose";
 import { z } from "zod";
 
+import type { Roster } from "./roster";
+
 const algorithm = "ES256";
 const type = "asm-device-command+jwt";
 const coordinate = z.string().regex(/^[a-zA-Z0-9_-]{43}$/u);
@@ -32,10 +34,11 @@ export async function signCommand(
   actor: string,
   device: string,
   room: string,
-  command: unknown
+  command: unknown,
+  group?: Roster
 ) {
   const jwk = publicKey.parse(await exportJWK(keys.publicKey));
-  return new SignJWT({ command })
+  return new SignJWT({ command, group })
     .setProtectedHeader({ alg: algorithm, typ: type, jwk })
     .setIssuer(actor)
     .setSubject(device)
@@ -71,6 +74,7 @@ export async function verifyCommand(
     }
     return {
       command: payload.command,
+      group: payload.group,
       proof: {
         device: identifier.parse(payload.sub),
         nonce: z.uuid().parse(payload.jti),

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { signCommand } from "./device-proof";
 import { fileTransport } from "./file-transfer";
 import { outbox } from "./outbox";
+import type { Roster } from "./roster";
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
 const encrypted = z
@@ -78,10 +79,17 @@ export function deliveryClient(
   fingerprint: string,
   keys: CryptoKeyPair
 ) {
-  return (room: string) => {
+  return (room: string, group?: Roster) => {
     const url = `/api/messages/conversations/${identifier.parse(room)}/secure`;
     async function request<T>(command: unknown, shape: z.ZodType<T>) {
-      const signed = await signCommand(keys, actor, device, room, command);
+      const signed = await signCommand(
+        keys,
+        actor,
+        device,
+        room,
+        command,
+        group
+      );
       const body = JSON.stringify(signed);
       if (body.length > 1_000_000) {
         throw new DeliveryFailureError(413);
@@ -134,8 +142,12 @@ export function deliveryClient(
         ),
       read: (after: number) => request({ op: "read", device, after }, page),
       ...fileTransport(request),
-      ...outbox(actor, device, room, (batch) =>
-        request({ ...batch, op: "append" }, z.strictObject({ seq: sequence }))
+      ...outbox(
+        actor,
+        device,
+        group ? JSON.stringify([room, group]) : room,
+        (batch) =>
+          request({ ...batch, op: "append" }, z.strictObject({ seq: sequence }))
       ),
     };
   };
