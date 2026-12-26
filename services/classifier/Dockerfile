@@ -1,10 +1,19 @@
-FROM docker.io/library/rust:1.100.1-slim-bookworm AS build
+ARG BINARY_SOURCE=build
+FROM docker.io/library/rust:1.100.1-slim-bookworm AS compiler
 WORKDIR /src
 RUN apt-get update && apt-get install -y --no-install-recommends cmake make nasm g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+RUN rustup show active-toolchain
+
+FROM compiler AS build
 COPY services services
 COPY crates crates
-RUN rustup show active-toolchain && cargo build --locked --release --bins -j 4
+RUN cargo build --locked --release --bins -j 4
+
+FROM scratch AS prebuilt
+COPY native-bins/ /src/target/release/
+
+FROM ${BINARY_SOURCE} AS binaries
 
 FROM docker.io/library/debian:bookworm-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 ca-certificates curl && rm -rf /var/lib/apt/lists/*
@@ -16,11 +25,11 @@ ENTRYPOINT ["/app/service"]
 
 FROM base AS recsys
 ENV PORT=3015
-COPY --from=build /src/target/release/recsys /app/service
+COPY --chmod=755 --from=binaries /src/target/release/recsys /app/service
 
 FROM base AS scheduler
 ENV PORT=3016
-COPY --from=build /src/target/release/scheduler /app/service
+COPY --chmod=755 --from=binaries /src/target/release/scheduler /app/service
 
 FROM base AS model
 USER root
@@ -33,4 +42,4 @@ RUN curl --fail --location --retry 3 -o ort.tgz https://registry.npmjs.org/onnxr
 FROM base AS classifier
 ENV PORT=3014 CLASSIFIER_MODEL_PATH=/app/model.onnx ORT_DYLIB_PATH=/app/libonnxruntime.so.1
 COPY --from=model /app/model.onnx /app/libonnxruntime.so.1 /app/
-COPY --from=build /src/target/release/classifier /app/service
+COPY --chmod=755 --from=binaries /src/target/release/classifier /app/service

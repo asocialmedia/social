@@ -21,7 +21,7 @@ import {
   Compass,
   Home,
   MessagesSquare,
-  Newspaper,
+  Globe,
   Users,
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -82,13 +82,8 @@ const RIGHT_ITEMS: MobileNavItem[] = [
     label: "Messages",
     requiresAuth: true,
   },
+  { href: "/world", icon: Globe, label: "World" },
   { href: "/communities", icon: Users, label: "Communities" },
-  {
-    href: "/hackernews",
-    icon: Newspaper,
-    label: "HackerNews",
-    requiresAuth: true,
-  },
 ];
 
 // Desktop sidebar's `.pill-nav-active`: tonal primary tint, hairline

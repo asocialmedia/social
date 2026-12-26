@@ -208,7 +208,7 @@ test("profile switches remain actionable during a write while deletion waits", a
       'button[aria-pressed="false"]'
     );
     expect(button?.disabled).toBe(false);
-    expect(button?.classList.contains("btn-3d-gray")).toBe(true);
+    expect(button?.classList.contains("btn-3d-surface")).toBe(true);
     await act(() => button?.click());
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({ activeProfileId: "second" })

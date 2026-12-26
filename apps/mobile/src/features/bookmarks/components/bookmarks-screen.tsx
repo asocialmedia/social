@@ -1,10 +1,11 @@
+import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import {
   ArrowLeft,
   Bookmark,
   Clapperboard,
-  Heart,
+  Radio,
   Search,
 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -17,7 +18,6 @@ import { toast } from "@/components/feedback/toast";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
-import { useComposerStore } from "@/features/composer/state/composer-store";
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import {
   FeedSkeleton,
@@ -32,13 +32,16 @@ import { usePostOverflow } from "@/features/feed/components/use-post-overflow";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { GustRowCard } from "@/features/gusts/components/gust-row-card";
 import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
-import { HnStoryCard } from "@/features/hackernews/components/hn-story-card";
-import { setHnBookmark } from "@/features/hackernews/lib/hackernews-api";
-import type { HnStory } from "@/features/hackernews/lib/hackernews-api";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { chip3d } from "@/features/network/components/network-panels/panel-ui";
 import { useSearchStore } from "@/features/search/state/search-store";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
+import {
+  fetchSavedWorld,
+  savedKey,
+  setWorldBookmark,
+} from "@/features/world/world-api";
+import { WorldCard } from "@/features/world/world-card";
 import { ResourceCache } from "@/lib/cache/resource-cache";
 import { useCachedResource } from "@/lib/cache/use-cached-resource";
 import { swipeTab } from "@/lib/interaction/tab-swipe";
@@ -49,7 +52,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { registerViewerCache } from "@/lib/offline/logout";
 import { useAppTheme } from "@/theme";
 
-import { onBookmarkChange } from "../lib/bookmark-changes";
+import { bookmarkChanged, onBookmarkChange } from "../lib/bookmark-changes";
 import {
   BOOKMARK_TAB_COPY,
   bookmarkTabCount,
@@ -60,25 +63,27 @@ import {
 } from "../lib/bookmarks-api";
 import type { BookmarkCounts, BookmarkTab } from "../lib/bookmarks-api";
 
-type BookmarkItem = FeedPost | HnStory;
+type SavedStory = WorldStory & { id: string };
+type BookmarkItem = FeedPost | SavedStory;
 interface BookmarkPage {
+  unavailableBluesky?: number;
   items: BookmarkItem[];
   nextCursor: string | null;
 }
-// Web's tab strip: Fleets, Gusts, HackerNews, Likes, text labels with a
-// count badge beside every tab but Likes.
+// Web's tab strip: Fleets, Gusts, World, Amplify, text labels with a
+// count badge beside every tab but Amplify.
 const TABS = [
   { label: "Fleets", value: "posts" },
   { label: "Gusts", value: "gusts" },
-  { label: "HackerNews", value: "hackernews" },
-  { label: "Likes", value: "likes" },
+  { label: "World", value: "world" },
+  { label: "Amplify", value: "likes" },
 ] as const;
-const TAB_ORDER = ["posts", "gusts", "hackernews", "likes"] as const;
+const TAB_ORDER = ["posts", "gusts", "world", "likes"] as const;
 const cache = new ResourceCache<BookmarkPage>({
   maxEntries: 20,
   staleMs: 60_000,
 });
-const isHnStory = (item: BookmarkItem): item is HnStory => "title" in item;
+const isWorldStory = (item: BookmarkItem): item is SavedStory => "key" in item;
 
 async function loadPage(
   tab: BookmarkTab,
@@ -88,29 +93,46 @@ async function loadPage(
     apiBase: getApiBaseUrl(),
     cookie: await authClient.getCookie(),
   };
-  if (tab === "hackernews") {
-    return { items: await fetchBookmarkedHn(options), nextCursor: null };
+  if (tab === "world") {
+    const [world, hn] = await Promise.all([
+      fetchSavedWorld(options),
+      fetchBookmarkedHn(options),
+    ]);
+    const legacy: WorldStory[] = hn.map((story) => {
+      const discussion = `https://news.ycombinator.com/item?id=${story.id}`;
+      return {
+        key: String(story.id),
+        hnId: story.id,
+        source: "hackernews",
+        title: story.title,
+        url:
+          story.url && /^https?:\/\//i.test(story.url) ? story.url : discussion,
+        discussion,
+        author: story.by,
+        summary: "",
+        tags: [],
+        published: story.time * 1000,
+        points: story.score,
+        comments: story.comments,
+      };
+    });
+    return {
+      items: [...world, ...legacy]
+        .map((story) => ({ ...story, id: savedKey(story) }))
+        .toSorted((a, b) => b.published - a.published),
+      nextCursor: null,
+    };
   }
   const page =
     tab === "likes"
       ? await fetchLikedPage(options, cursor)
       : await fetchBookmarkedPage(tab, options, cursor);
-  return { items: page.posts, nextCursor: page.nextCursor };
+  return {
+    items: page.posts,
+    nextCursor: page.nextCursor,
+    unavailableBluesky: page.unavailableBluesky,
+  };
 }
-
-const reshareHn = (story: HnStory) =>
-  useComposerStore.getState().openWithContext({
-    kind: "hn",
-    story: {
-      by: story.by,
-      descendants: story.comments,
-      score: story.score,
-      storyId: story.id,
-      time: story.time,
-      title: story.title,
-      url: story.url,
-    },
-  });
 
 export function BookmarksScreen() {
   const router = useRouter();
@@ -123,7 +145,7 @@ export function BookmarksScreen() {
   const [loadingMoreKeys, setLoadingMoreKeys] = useState<Set<string>>(
     () => new Set()
   );
-  const [now, setNow] = useState(Date.now);
+
   const [menu, setMenu] = useState<{
     anchor: MenuAnchor;
     post: FeedPost;
@@ -150,6 +172,11 @@ export function BookmarksScreen() {
   // switch, and whenever a row leaves a list, so an unbookmark is reflected.
   const [countsRevision, setCountsRevision] = useState(0);
   const { reload } = resource;
+  const unavailable = resource.data?.unavailableBluesky ?? 0;
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const noticeKey = `${key}:${unavailable}`;
+  const [retrying, setRetrying] = useState(false);
+
   useEffect(
     () =>
       onBookmarkChange(({ viewer }) => {
@@ -215,7 +242,7 @@ export function BookmarksScreen() {
           cache.setData(cacheKey, {
             ...page,
             items: page.items.flatMap((item) => {
-              if (isHnStory(item) || item.id !== id) {
+              if (isWorldStory(item) || item.id !== id) {
                 return [item];
               }
               return changes ? [{ ...item, ...changes }] : [];
@@ -242,17 +269,17 @@ export function BookmarksScreen() {
     (post: FeedPost, anchor: MenuAnchor) => setMenu({ anchor, post }),
     []
   );
-  const removeHn = async (story: HnStory) => {
+  const removeStory = async (story: SavedStory) => {
     if (!key) {
       return;
     }
-    const ok = await setHnBookmark(story.id, false, {
+    const ok = await setWorldBookmark(story, false, {
       apiBase: getApiBaseUrl(),
       cookie: await authClient.getCookie(),
-    });
+    }).catch(() => false);
     const page = cache.read(key).data;
-    if (ok) {
-      setCountsRevision((value) => value + 1);
+    if (ok && user) {
+      bookmarkChanged(user.id, `world:${story.id}`, false);
     }
     if (ok && page) {
       cache.setData(key, {
@@ -282,6 +309,7 @@ export function BookmarksScreen() {
       if (current) {
         const seen = new Set(current.items.map((item) => item.id));
         cache.setData(requestKey, {
+          ...current,
           items: [
             ...current.items,
             ...next.items.filter((item) => !seen.has(item.id)),
@@ -302,7 +330,7 @@ export function BookmarksScreen() {
   };
   let empty: React.ReactNode;
   if (isPending || (resource.data === null && resource.status !== "error")) {
-    empty = tab === "hackernews" ? <HnFeedSkeleton /> : <FeedSkeleton />;
+    empty = tab === "world" ? <HnFeedSkeleton /> : <FeedSkeleton />;
   } else if (resource.error) {
     empty = (
       <View style={styles.empty}>
@@ -328,7 +356,7 @@ export function BookmarksScreen() {
       />
     );
     if (!copy.illustrated) {
-      const Glyph = tab === "likes" ? Heart : Clapperboard;
+      const Glyph = tab === "likes" ? Radio : Clapperboard;
       art = <Glyph color={theme.dividerText} opacity={0.6} size={24} />;
     }
     empty = (
@@ -345,17 +373,13 @@ export function BookmarksScreen() {
   }
   const renderRow = ({ item }: { item: BookmarkItem }) => {
     let content: React.ReactNode;
-    if (isHnStory(item)) {
-      content = (
-        <HnStoryCard
+    if (isWorldStory(item)) {
+      return (
+        <WorldCard
           story={item}
-          now={now}
-          bookmarked
-          onReshare={reshareHn}
-          onToggleBookmark={(story) => {
-            void removeHn(story);
-          }}
-          onVisit={() => setNow(Date.now())}
+          now={resource.fetchedAt}
+          saved
+          onSave={() => removeStory(item)}
         />
       );
     } else if (item.external) {
@@ -497,12 +521,51 @@ export function BookmarksScreen() {
             {...LIST_VIRTUALIZATION_PROPS}
             data={resource.data?.items ?? []}
             keyExtractor={(item) =>
-              `${isHnStory(item) ? "hn" : "post"}-${item.id}`
+              `${isWorldStory(item) ? "hn" : "post"}-${item.id}`
             }
             contentContainerStyle={{
               paddingBottom: dockHeight + insets.bottom + 24,
             }}
-            ListEmptyComponent={empty ?? undefined}
+            ListHeaderComponent={
+              unavailable > 0 && dismissed !== noticeKey ? (
+                <View
+                  style={[
+                    styles.notice,
+                    {
+                      backgroundColor: theme.cardBg,
+                      borderColor: theme.cardBorder,
+                    },
+                  ]}
+                >
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={[styles.tabText, { color: theme.inputText }]}
+                  >
+                    {unavailable} {unavailable === 1 ? "post is" : "posts are"}{" "}
+                    unavailable.
+                  </Text>
+                  <View style={styles.noticeActions}>
+                    <SettingsButton
+                      label="Dismiss"
+                      size="sm"
+                      tone="gray"
+                      onPress={() => setDismissed(noticeKey)}
+                    />
+                    <SettingsButton
+                      label="Retry"
+                      size="sm"
+                      loading={retrying}
+                      disabled={retrying}
+                      onPress={() => {
+                        setRetrying(true);
+                        void reload().finally(() => setRetrying(false));
+                      }}
+                    />
+                  </View>
+                </View>
+              ) : undefined
+            }
+            ListEmptyComponent={unavailable ? undefined : (empty ?? undefined)}
             ListFooterComponent={loadingMore ? <FeedSkeletonCard /> : undefined}
             showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
             onEndReached={() => {
@@ -563,12 +626,27 @@ const styles = StyleSheet.create({
   emptyTight: { gap: 6 },
   emptyTitle: { fontFamily: "SofiaProMed", fontSize: 16, textAlign: "center" },
   errorText: { fontFamily: "SofiaProReg", fontSize: 15, textAlign: "center" },
+  notice: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    margin: 12,
+    padding: 12,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 10,
+  },
+  noticeActions: { marginLeft: "auto", flexDirection: "row", gap: 8 },
   root: { flex: 1 },
   tabLabel: { alignItems: "center", flexDirection: "row", gap: 6 },
   tabText: { fontFamily: "SofiaProMed", fontSize: 14 },
 });
 
 onBookmarkChange(({ viewer, postId, saved }) => {
+  if (postId.startsWith("world:")) {
+    cache.markStale(`${getApiBaseUrl()}:${viewer}:world`);
+    return;
+  }
   for (const type of ["posts", "gusts"]) {
     const key = `${getApiBaseUrl()}:${viewer}:${type}`;
     const page = cache.read(key).data;

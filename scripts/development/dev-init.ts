@@ -35,6 +35,7 @@ import {
   shouldUpdateDatabase,
 } from "./dev-init-lib";
 import type { ContainerInfo, StepDecision } from "./dev-init-lib";
+import { readDevMarker } from "./dev-marker";
 import { postgresInspectionQuery } from "./postgres-inspection";
 
 const ROOT = process.cwd();
@@ -307,9 +308,7 @@ async function main() {
   // the marker fingerprint (cheap) and `db verify` against the live database.
   // Verify exit codes are load-bearing: 0 = matches, 4 = drift/marker finding,
   // 2 = could not run (DB unreachable, missing contract). Only 0 may skip.
-  const marker = parseMarker(
-    await readFile(MARKER_FILE, "utf-8").catch(() => null)
-  );
+  const marker = parseMarker(await readDevMarker(ROOT));
   const source = await readFile(CONTRACT_SOURCE, "utf-8").catch(() => "");
   const contractFingerprint = fingerprintContract(source);
 

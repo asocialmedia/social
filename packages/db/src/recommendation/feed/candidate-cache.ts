@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { abortable } from "@asm/protocols/discovery";
+
 import { cacheRedis } from "../../redis";
 
 const pending = new Map<string, Promise<string[]>>();
@@ -29,7 +31,7 @@ export function candidateIds(
 
 async function readThrough(key: string, load: () => Promise<string[]>) {
   try {
-    const raw = await cacheRedis.get(key);
+    const raw = await abortable(cacheRedis.get(key), AbortSignal.timeout(15));
     if (raw && raw.length <= 65_536) {
       const ids: unknown = JSON.parse(raw);
       if (
@@ -44,11 +46,11 @@ async function readThrough(key: string, load: () => Promise<string[]>) {
       }
     }
   } catch {
-    // Retrieval can proceed independently of cache availability.
+    return load();
   }
   const ids = await load();
   if (ids.length && ids.length <= 512) {
-    await cacheRedis.set(key, JSON.stringify(ids), "EX", 30).catch(() => null);
+    void cacheRedis.set(key, JSON.stringify(ids), "EX", 30).catch(() => null);
   }
   return ids;
 }

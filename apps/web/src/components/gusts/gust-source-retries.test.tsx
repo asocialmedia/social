@@ -76,7 +76,7 @@ test.each(["ASM", "Bluesky"])(
   }
 );
 
-test("both failed sources retain separate retry actions", async () => {
+test("one retry resumes both failed sources", async () => {
   const host = dom.document.createElement("div");
   const root = createRoot(host as unknown as HTMLElement);
   const sources = ["ASM", "Bluesky"].map((label) => ({
@@ -88,9 +88,9 @@ test("both failed sources retain separate retry actions", async () => {
   try {
     await act(() => root.render(<GustSourceRetries sources={sources} />));
     const buttons = host.querySelectorAll("button");
-    expect(buttons.length).toBe(2);
-    await act(() => buttons[1].click());
-    expect(sources[0].handleRetry).not.toHaveBeenCalled();
+    expect(buttons.length).toBe(1);
+    await act(() => buttons[0].click());
+    expect(sources[0].handleRetry).toHaveBeenCalledTimes(1);
     expect(sources[1].handleRetry).toHaveBeenCalledTimes(1);
   } finally {
     await act(() => root.unmount());
@@ -123,24 +123,16 @@ test.each(["ASM", "Bluesky"])(
         )
       );
       const buttons = [...host.querySelectorAll("button")];
-      expect(buttons.length).toBe(2);
-      const sourceButton = buttons.find(
-        (button) => button.textContent === `Retry ${failedSource} videos`
-      );
-      expect(sourceButton).toBeDefined();
-      await act(() => sourceButton?.click());
+      expect(buttons.length).toBe(1);
+      expect(host.querySelectorAll('[role="alert"]').length).toBe(1);
+      expect(buttons[0].textContent).toBe("Try again");
+      await act(() => buttons[0].click());
       expect(sharedRetry).not.toHaveBeenCalled();
       for (const source of sources) {
         expect(source.handleRetry).toHaveBeenCalledTimes(
           source.hasError ? 1 : 0
         );
       }
-      const sharedButton = buttons.find(
-        (button) => button.textContent === "Try again"
-      );
-      expect(sharedButton).toBeDefined();
-      await act(() => sharedButton?.click());
-      expect(sharedRetry).toHaveBeenCalledTimes(1);
     } finally {
       await act(() => root.unmount());
     }

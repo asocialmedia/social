@@ -2,7 +2,7 @@
   "expo": {
     "name": "asocialmedia",
     "slug": "asocialmedia",
-    "version": "0.5.12",
+    "version": "0.5.13",
     "description": "The social network that knows you back. A feed that learns your taste, Aura that remembers what you contribute, and communities you have to earn.",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -125,6 +125,11 @@
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
+              "path": "/open-app/world"
+            },
+            {
+              "scheme": "https",
+              "host": "asocialmedia.cc",
               "path": "/open-app/bookmarks"
             },
             {
@@ -231,6 +236,11 @@
               "scheme": "https",
               "host": "www.asocialmedia.cc",
               "path": "/open-app/discover"
+            },
+            {
+              "scheme": "https",
+              "host": "www.asocialmedia.cc",
+              "path": "/open-app/world"
             },
             {
               "scheme": "https",

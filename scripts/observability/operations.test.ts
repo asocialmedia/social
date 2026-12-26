@@ -53,10 +53,12 @@ test("counter deltas survive process restarts and worker averages weight each re
     if (!query) {
       throw new Error("Missing feedback query");
     }
-    expect(database.query(query).get()).toEqual({
+    expect(
+      database.query(query.replaceAll("$__range_ms", "1000")).get()
+    ).toEqual({
       source: "native",
       event: "SKIP",
-      total: 4,
+      total: 11,
     });
     database.run(classifierSchema);
     database.run(classifierRows);

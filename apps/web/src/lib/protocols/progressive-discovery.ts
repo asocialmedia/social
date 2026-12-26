@@ -71,8 +71,51 @@ export async function readProgressiveDiscovery(
     const nextPosition =
       continuation && continuation.level <= maximumLevel ? continuation : null;
     if (
+      maximumLevel === 1 &&
+      current.level === 0 &&
+      nextPosition?.level === 1 &&
+      page.items.length > 0 &&
+      page.items.length < 5 &&
+      attempt < 2
+    ) {
+      const seen = new Set(known);
+      for (const item of page.items) {
+        seen.add(item.id);
+      }
+      // An optional top-up must not discard a working exact page or skip its next cursor.
+      // oxlint-disable-next-line no-await-in-loop -- only after exhausting exact matches.
+      const extra = await read(
+        {
+          ...options,
+          cursor: null,
+          discoveryLevel: 1,
+          topicPage: 0,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(1200)]),
+        },
+        seen
+      ).catch(() => null);
+      signal.throwIfAborted();
+      if (
+        !extra ||
+        extra.sourceStatus ||
+        (extra.partial && !extra.items.length)
+      ) {
+        return { ...page, nextPosition };
+      }
+      const next = nextDiscoveryPosition(nextPosition, extra);
+      return {
+        ...extra,
+        items: [
+          ...page.items,
+          ...extra.items.filter((item) => !seen.has(item.id)),
+        ],
+        partial: page.partial || extra.partial,
+        nextPosition: next?.level === 1 ? next : null,
+      };
+    }
+    if (
       page.items.length ||
-      options.content === "video" ||
+      (options.content === "video" && Boolean(page.cursor)) ||
       !nextPosition ||
       attempt === 2
     ) {

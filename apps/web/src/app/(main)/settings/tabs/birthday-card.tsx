@@ -31,7 +31,6 @@ import { useState } from "react";
 import {
   SettingsCard,
   SettingsCardHeading,
-  SETTINGS_SUBCARD_CLASS,
 } from "@/components/settings/settings-section-card";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 
@@ -115,21 +114,33 @@ export function BirthdayCard() {
         icon={Cake}
       />
       {hasBirthday && !editing ? (
-        <div
-          className={`${SETTINGS_SUBCARD_CLASS} flex flex-wrap items-center gap-3 p-3`}
-        >
+        <div className="well-3d flex flex-wrap items-center gap-3 rounded-xl p-3">
           <div
-            className="flex grow items-center gap-2 text-sm font-medium"
+            className="flex min-w-0 grow items-center gap-2.5 text-sm font-medium"
             aria-live="polite"
           >
-            <LockKeyhole className="text-muted-foreground size-4" />
-            {saved ? formatBirthday(saved) : "Birthday hidden"}
+            <span className="chip-3d-raised flex size-8 shrink-0 items-center justify-center rounded-lg">
+              <LockKeyhole
+                aria-hidden="true"
+                className="text-muted-foreground size-4"
+              />
+            </span>
+            <span
+              className={
+                saved
+                  ? "text-foreground truncate tabular-nums"
+                  : "text-muted-foreground truncate"
+              }
+            >
+              {saved ? formatBirthday(saved) : "Birthday hidden"}
+            </span>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              variant="premium-neutral"
+              variant="surface"
               size="sm"
+              className="h-9 px-3.5 text-xs font-medium"
               disabled={busy}
               onClick={() => reveal()}
               aria-label={revealLabel}
@@ -140,8 +151,9 @@ export function BirthdayCard() {
             {left === 0 ? null : (
               <Button
                 type="button"
-                variant="premium-neutral"
+                variant="surface"
                 size="sm"
+                className="h-9 px-3.5 text-xs font-medium"
                 disabled={busy}
                 onClick={() => reveal(true)}
               >
@@ -210,7 +222,7 @@ export function BirthdayCard() {
             </span>
             {hasBirthday ? (
               <Button
-                variant="premium-neutral"
+                variant="surface"
                 type="button"
                 disabled={busy}
                 onClick={closeEditor}

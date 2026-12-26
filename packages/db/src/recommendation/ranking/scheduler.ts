@@ -20,7 +20,7 @@ export function isPrivateScheduler(url: URL) {
   );
 }
 
-async function requestOrder(
+export async function requestOrder(
   payload: string,
   signal: AbortSignal,
   background = false,
@@ -84,37 +84,59 @@ export async function scheduleRanking<T extends RankablePost>(
     return local();
   }
   const { payload, sorted } = encodeRankTask(candidates, config);
+  const order = await scheduledPermutation(
+    payload,
+    sorted.length,
+    background,
+    affinity,
+    dispatch
+  );
+  return order ? order.map((index) => sorted[index].post) : local();
+}
+
+export async function scheduledPermutation(
+  payload: string,
+  size: number,
+  background: boolean,
+  affinity?: string,
+  dispatch = requestOrder,
+  signal?: AbortSignal
+): Promise<number[] | null> {
   if (payload.length > 524_288) {
-    return local();
+    return null;
   }
   const controller = new AbortController();
   try {
     const order = await Promise.race([
-      dispatch(payload, controller.signal, background, affinity),
+      dispatch(
+        payload,
+        signal
+          ? AbortSignal.any([signal, controller.signal])
+          : controller.signal,
+        background,
+        affinity
+      ),
       sleep(background ? 1200 : 35, null, { signal: controller.signal }),
     ]);
-    if (
-      order &&
-      order.length === sorted.length &&
-      new Set(order).size === sorted.length
-    ) {
-      const posts: T[] = [];
+    if (order && order.length === size && new Set(order).size === size) {
+      const indices: number[] = [];
       for (const index of order) {
-        if (typeof index !== "number" || !Number.isInteger(index)) {
-          return local();
+        if (
+          typeof index !== "number" ||
+          !Number.isInteger(index) ||
+          index < 0 ||
+          index >= size
+        ) {
+          return null;
         }
-        const candidate = sorted[index];
-        if (!candidate) {
-          return local();
-        }
-        posts.push(candidate.post);
+        indices.push(index);
       }
-      return posts;
+      return indices;
     }
   } catch {
-    // Lost capacity cannot block rendering or relax the caller's candidate policy.
+    // Transport failure cannot change eligibility or cursor ownership.
   } finally {
     controller.abort();
   }
-  return local();
+  return null;
 }

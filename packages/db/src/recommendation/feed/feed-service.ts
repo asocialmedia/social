@@ -1144,7 +1144,8 @@ async function buildPersonalizedFeed(
                     )
                   : []
               ),
-              offset
+              offset,
+              options.networkScope
             ),
           };
         }
@@ -1468,7 +1469,8 @@ async function buildPersonalizedFeed(
       userId,
       orderedPosts,
       candidateSources,
-      offset
+      offset,
+      options.networkScope
     ),
   };
 }

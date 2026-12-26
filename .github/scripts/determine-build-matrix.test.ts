@@ -201,6 +201,7 @@ test("classifier code publishes from the workspace root without other service im
     context: ".",
     dockerfile: "./services/classifier/Dockerfile",
     image: "asm-classifier",
+    rust: true,
   });
   expect(outputs["selected-apps"]).toBe("classifier");
   const isolated = await select(["services/classifier/src/main.rs"]);
@@ -241,11 +242,43 @@ test("each service gets two native builds and one deployment, preserving custom 
   const services = JSON.parse(outputs.matrix ?? "{}").include as {
     app: string;
   }[];
-  expect(services.map(({ app }) => app)).toEqual(["media", "classifier"]);
+  expect(services.map(({ app }) => app)).toEqual([
+    "media",
+    "classifier",
+    "recsys",
+    "scheduler",
+  ]);
   expect(JSON.parse(outputs.platforms ?? "{}").include).toEqual(
     services.flatMap((service) => [
       { ...service, arch: "amd64", runner: "ubuntu-26.04" },
       { ...service, arch: "arm64", runner: "ubuntu-24.04-arm" },
     ])
   );
+});
+
+test.each([
+  ["crates/ranking/src/lib.rs", "recsys"],
+  ["crates/database/src/lib.rs", "scheduler"],
+  ["crates/contracts/src/lib.rs", "recsys scheduler"],
+  ["crates/telemetry/src/lib.rs", "classifier recsys scheduler"],
+  ["crates/inference/src/lib.rs", "classifier"],
+  [".github/workflows/ci.yml", ""],
+  ["Cargo.lock", "classifier recsys scheduler"],
+])("selects Rust dependents of %s once", async (filename, expected) => {
+  const output = await select([filename, rootVersion]);
+  expect(output["rust-services"]).toBe(expected);
+});
+
+test("Cargo stamps preserve selective builds but dependency changes rebuild all", async () => {
+  const stamp = {
+    filename: "Cargo.lock",
+    changes: 2,
+    status: "modified",
+    patch:
+      '@@ -1,4 +1,4 @@\n [[package]]\n name = "asm-scheduler"\n-version = "0.1.0"\n+version = "0.1.1"',
+  };
+  const changed = await select([stamp, "services/scheduler/Cargo.toml"]);
+  const truncated = await select([{ ...stamp, changes: 4 }]);
+  expect(changed["rust-services"]).toBe("scheduler");
+  expect(truncated["rust-services"]).toBe("classifier recsys scheduler");
 });

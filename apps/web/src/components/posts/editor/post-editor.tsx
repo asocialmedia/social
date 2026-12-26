@@ -357,7 +357,9 @@ export default function PostEditor({
   const mutation = useSubmitPostMutation();
   const hnShareStore = useHnShareStore();
   const sharedHnStory = hnShareStore.story;
-  const isHnSharing = hnShareStore.isSharing;
+  const worldDraft = useComposerStore((state) => state.worldDraft);
+  const isHnSharing =
+    hnShareStore.isSharing && !(variant === "modal" && worldDraft);
 
   const composerMode = useComposerStore((state) => state.mode);
   const replyTo = useComposerStore((state) => state.replyTo);
@@ -833,6 +835,17 @@ export default function PostEditor({
   );
 
   useEffect(() => {
+    if (variant === "modal" && worldDraft && editor) {
+      editor.commands.setContent({
+        type: "doc",
+        content: worldDraft.split("\n").map((text) => ({
+          type: "paragraph",
+          content: [{ type: "text", text }],
+        })),
+      });
+      editor.commands.focus("end");
+      return;
+    }
     if (isHnSharing && editor) {
       editor.commands.focus();
       editor.commands.setContent(`Sharing: "${sharedHnStory?.title}"`);
@@ -840,7 +853,7 @@ export default function PostEditor({
         editor.commands.selectAll();
       }, 100);
     }
-  }, [isHnSharing, sharedHnStory, editor]);
+  }, [isHnSharing, sharedHnStory, editor, variant, worldDraft]);
 
   // oxlint-disable react/preserve-manual-memoization -- onSubmit closes over the composer's whole mutable surface; the compiler infers every setter it can reach, far beyond the declared deps
   const onSubmit = useCallback(() => {

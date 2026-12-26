@@ -18,7 +18,9 @@ interface KlipyGif {
 
 interface KlipyGifPickerProps {
   disabled?: boolean;
+  onQueryChange?: (query: string) => void;
   onSelect: (gif: KlipyGif) => void;
+  query?: string;
 }
 
 const PLACEHOLDER = "Search KLIPY";
@@ -28,10 +30,22 @@ const PLACEHOLDER = "Search KLIPY";
 // component only talks to our own /api/gifs proxy.
 export default function KlipyGifPicker({
   disabled = false,
+  onQueryChange,
   onSelect,
+  query: controlledQuery,
 }: KlipyGifPickerProps) {
   const { toast } = useToast();
-  const [query, setQuery] = useState("");
+  const [internalQuery, setInternalQuery] = useState("");
+  const isControlled = controlledQuery !== undefined;
+  const query = controlledQuery ?? internalQuery;
+  const setQuery = (next: string) => {
+    if (onQueryChange) {
+      onQueryChange(next);
+    }
+    if (!isControlled) {
+      setInternalQuery(next);
+    }
+  };
   const [gifs, setGifs] = useState<KlipyGif[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -125,35 +139,37 @@ export default function KlipyGifPicker({
 
   return (
     <div className="flex w-full flex-col gap-2">
-      {/* Search bar */}
-      <div className="flex items-center gap-2">
-        <div className="reels-input flex h-9 min-w-0 flex-1 items-center gap-2 px-3">
-          <Search className="text-muted-foreground size-4 shrink-0" />
-          <input
-            aria-label="Search KLIPY"
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-              }
-            }}
-            className="placeholder:text-muted-foreground/70 w-full min-w-0 bg-transparent text-sm outline-none"
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={PLACEHOLDER}
-            type="text"
-            value={query}
-          />
-          {query ? (
-            <button
-              aria-label="Clear search"
-              className="text-muted-foreground hover:text-foreground shrink-0 rounded-full p-0.5"
-              onClick={() => setQuery("")}
-              type="button"
-            >
-              <X className="size-3.5" />
-            </button>
-          ) : null}
+      {/* Search bar (hidden when hosted externally, e.g. StickerPicker header) */}
+      {isControlled ? null : (
+        <div className="flex items-center gap-2">
+          <div className="reels-input flex h-9 min-w-0 flex-1 items-center gap-2 px-3">
+            <Search className="text-muted-foreground size-4 shrink-0" />
+            <input
+              aria-label="Search KLIPY"
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                }
+              }}
+              className="placeholder:text-muted-foreground/70 w-full min-w-0 bg-transparent text-sm outline-none"
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={PLACEHOLDER}
+              type="text"
+              value={query}
+            />
+            {query ? (
+              <button
+                aria-label="Clear search"
+                className="text-muted-foreground hover:text-foreground shrink-0 rounded-full p-0.5"
+                onClick={() => setQuery("")}
+                type="button"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Grid */}
       <div className="hide-native-scrollbar flex max-h-64 flex-wrap gap-2 overflow-y-auto">

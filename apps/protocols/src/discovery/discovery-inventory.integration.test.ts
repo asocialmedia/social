@@ -25,6 +25,9 @@ afterAll(async () => {
       "bytes",
       "invalidated",
       "invalidated-time",
+      "learning",
+      "generation",
+      "changes",
     ].map((suffix) => `${scope}:${suffix}`)
   );
   await redis.quit();
@@ -33,6 +36,7 @@ afterAll(async () => {
 test("validated inventory survives a slow warmup cycle while deletion fences remain immediate", async () => {
   const post = inventoryPost(900, "retention-regression");
   await store.put([post], Date.now() - 180_000);
+  expect(await redis.zscore(`${scope}:learning`, post.id)).toBeTruthy();
   const retained = await store.read([post.id]);
   expect(retained.map((item) => item.id)).toEqual([post.id]);
   await store.invalidate(post.id);
@@ -317,4 +321,88 @@ test("a safe inventory rechecks unlabeled media cues and a separate opt-in inven
   expect(guest?.items.some((post) => post.id === quietPost.id)).toBe(false);
   const enabled = await opted.read("latest", undefined, "en", [topic], "all");
   expect(enabled?.items.some((post) => post.id === adultPost.id)).toBe(true);
+});
+
+test("overlapping full reads share validation but never cross a write or invalidation", async () => {
+  const post = inventoryPost(983, "concurrency");
+  const before = store.read();
+  const put = store.put([post], Date.now());
+  const after = store.read();
+  const duplicate = store.read();
+  const remove = store.invalidate(post.id);
+  const current = store.read();
+  const [old, added, shared, removed] = await Promise.all([
+    before,
+    after,
+    duplicate,
+    current,
+    put,
+    remove,
+  ]);
+  expect(old.some((item) => item.id === post.id)).toBe(false);
+  const entry = added.find((item) => item.id === post.id);
+  expect(entry).toEqual(post);
+  expect(shared.find((item) => item.id === post.id)).toBe(entry);
+  expect(removed.some((item) => item.id === post.id)).toBe(false);
+  expect(await store.read([])).toEqual([]);
+});
+
+test.each(["post", "author"])(
+  "a joining reader observes a remote %s deletion after Redis evaluated the first read",
+  async (target) => {
+    const post = inventoryPost(target === "post" ? 994 : 995, "remote");
+    await store.put([post], Date.now());
+    const captured = Promise.withResolvers<undefined>();
+    const resume = Promise.withResolvers<undefined>();
+    let first = true;
+    const delayed = new Proxy(redis, {
+      get(client, key) {
+        if (key !== "eval") {
+          return Reflect.get(client, key);
+        }
+        return async (...args: [string, number, ...string[]]) => {
+          const result = await client.eval(...args);
+          if (first) {
+            first = false;
+            captured.resolve();
+            await resume.promise;
+          }
+          return result;
+        };
+      },
+    });
+    const replica = new RedisInventoryStore(delayed, scope);
+    const original = replica.read();
+    await captured.promise;
+    await store.invalidate(target === "post" ? post.id : post.author.id);
+    const joining = replica.read();
+    resume.resolve();
+    const [before, after] = await Promise.all([original, joining]);
+    expect(before.some((item) => item.id === post.id)).toBe(true);
+    expect(after.some((item) => item.id === post.id)).toBe(false);
+  }
+);
+
+test("independent reads reuse unchanged validated rows and recover after a journal gap", async () => {
+  const writer = new RedisInventoryStore(redis, scope);
+  const post = inventoryPost(7001, "incremental");
+  const other = inventoryPost(7002, "incremental");
+  const now = Date.now();
+  await writer.put([post, other], now);
+  const first = await store.read();
+  const original = first.find((item) => item.id === post.id);
+  expect(original).toEqual(post);
+  await writer.put([{ ...other, revision: "new-cid" }], now);
+  const updated = await store.read();
+  expect(updated.find((item) => item.id === post.id)).toBe(original);
+  expect(updated.find((item) => item.id === other.id)?.revision).toBe(
+    "new-cid"
+  );
+  await writer.invalidate(post.author.id);
+  const afterAuthor = await store.read();
+  expect(afterAuthor.some((item) => item.id === post.id)).toBe(false);
+  await writer.invalidate(other.id);
+  await redis.del(`${scope}:changes`);
+  const afterGap = await store.read();
+  expect(afterGap.some((item) => item.id === other.id)).toBe(false);
 });

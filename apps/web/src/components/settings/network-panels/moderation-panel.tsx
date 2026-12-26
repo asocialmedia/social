@@ -69,10 +69,7 @@ export default function ModerationPanel({
               are 18 or older. Media warnings will stay on.
             </DialogDescription>
             <div className="grid gap-2">
-              <Button
-                variant="premium-neutral"
-                onClick={() => setConfirming(false)}
-              >
+              <Button variant="surface" onClick={() => setConfirming(false)}>
                 Keep hidden
               </Button>
               <Button

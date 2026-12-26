@@ -50,6 +50,8 @@ export interface ComposerReplyTarget {
 }
 
 interface ComposerState {
+  worldDraft: string | null;
+  shareStory: (worldDraft: string) => void;
   clearCommunity: () => void;
   clearCommunityShare: () => void;
   clearReplyTo: () => void;
@@ -69,6 +71,16 @@ interface ComposerState {
 }
 
 export const useComposerStore = create<ComposerState>()((set) => ({
+  worldDraft: null,
+  shareStory: (worldDraft) =>
+    set({
+      worldDraft,
+      community: null,
+      communityShare: null,
+      replyTo: null,
+      isOpen: true,
+      mode: "post",
+    }),
   clearCommunity: () => set({ community: null }),
   clearCommunityShare: () => set({ communityShare: null }),
   clearReplyTo: () => set({ replyTo: null }),
@@ -77,6 +89,7 @@ export const useComposerStore = create<ComposerState>()((set) => ({
       community: null,
       communityShare: null,
       isOpen: false,
+      worldDraft: null,
       replyTo: null,
     }),
   community: null,

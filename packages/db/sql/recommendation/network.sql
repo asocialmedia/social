@@ -66,3 +66,13 @@ WHERE p."communityId" IS NULL AND p.moderated = false
 GROUP BY p."userId"
 ORDER BY count(*) DESC, max(p."createdAt") DESC, p."userId" ASC
 LIMIT 120
+// query: network.exposure
+SELECT p.id, p."userId" AS author, to_jsonb(COALESCE(p."semanticTags", ARRAY[]::text[])) AS topics,
+       e."createdAt", e."eventType"
+FROM recommendation_events e
+JOIN posts p ON p.id = e."postId"
+WHERE e."userId" = $1 AND e."eventType" = 'IMPRESSION'
+  AND e."rankingContext"->>'networkScope' = $2
+  AND e."createdAt" >= $3::timestamp AND e."createdAt" <= $4::timestamp
+ORDER BY e."createdAt" DESC, e.id DESC
+LIMIT 200

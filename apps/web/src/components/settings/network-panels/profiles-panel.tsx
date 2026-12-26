@@ -50,7 +50,7 @@ export default function ProfilesPanel({
             }}
             size="sm"
             className="h-auto min-h-10 max-w-full rounded-full! px-4 text-sm! font-semibold! wrap-anywhere whitespace-normal"
-            variant={entry.id === profile.id ? "premium" : "premium-neutral"}
+            variant={entry.id === profile.id ? "premium" : "surface"}
           >
             {entry.id === profile.id ? <Check className="size-3.5" /> : null}
             {entry.name}
@@ -105,7 +105,7 @@ export default function ProfilesPanel({
             <button
               disabled={isSaving}
               type="button"
-              className="btn-3d-danger flex min-h-10 max-w-full items-center gap-2 rounded-full px-4 text-sm font-semibold disabled:opacity-50"
+              className="btn-3d-danger-clean flex min-h-10 max-w-full items-center gap-2 rounded-full px-4 text-sm font-semibold disabled:opacity-50"
             >
               <Trash2 className="size-4 shrink-0" />
               <span className="truncate">Delete {profile.name}</span>
@@ -121,13 +121,13 @@ export default function ProfilesPanel({
             </DialogDescription>
             <DialogFooter className="gap-2">
               <DialogClose asChild>
-                <Button variant="premium-neutral">Cancel</Button>
+                <Button variant="surface">Cancel</Button>
               </DialogClose>
               <DialogClose asChild>
                 <button
                   type="button"
                   disabled={isSaving}
-                  className="btn-3d-danger min-h-10 rounded-full px-4 text-sm"
+                  className="btn-3d-danger-clean min-h-10 rounded-full px-4 text-sm font-medium"
                   onClick={() => {
                     const profiles = preferences.profiles.filter(
                       (entry) => entry.id !== profile.id

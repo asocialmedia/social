@@ -55,9 +55,10 @@ async function read(
   kind: "post" | "gust",
   cursor?: string,
   surface = "home",
-  source?: "asm"
+  source?: "asm",
+  take = "20"
 ) {
-  const query = new URLSearchParams({ surface, take: "20" });
+  const query = new URLSearchParams({ surface, take });
   if (mode === "latest") {
     query.set("refresh", "1");
   }
@@ -313,7 +314,7 @@ test("ranked recommendation modes exclude viral politics despite learned politic
   );
 }, 20_000);
 
-test("profile changes invalidate cursors; unmatched ranked feeds can continue into discovery", async () => {
+test("profile changes invalidate cursors; unmatched ranked feeds stop without an eligible neighbor", async () => {
   const previous = await networkNativeFeed(
     new Request("http://localhost/feed?take=1"),
     userId,
@@ -370,7 +371,7 @@ test("profile changes invalidate cursors; unmatched ranked feeds can continue in
       (["personalized", "trending"] as const).map(async (mode) => {
         const { page } = await read(mode, kind);
         expect(page.posts).toEqual([]);
-        expect(page.nextCursor).toBeString();
+        expect(page.nextCursor).toBeNull();
       })
     )
   );
@@ -428,9 +429,12 @@ test("a new post with a large stale score stays out of Trending until it has a r
 test("concurrent placements reuse one native head and profile activity invalidates that snapshot", async () => {
   await choose(["software"]);
   const reads = await Promise.all(
-    Array.from({ length: 20 }, () => read("personalized", "post"))
+    Array.from({ length: 20 }, () =>
+      read("personalized", "post", undefined, "home", undefined, "1")
+    )
   );
   expect(reads.every((result) => result.status === 200)).toBe(true);
+  expect(reads[0]?.page.nextCursor).toBeString();
   expect(new Set(reads.map((result) => result.page.nextCursor)).size).toBe(1);
   expect(
     new Set(reads.map((result) => JSON.stringify(result.page.posts))).size
@@ -447,7 +451,14 @@ test("concurrent placements reuse one native head and profile activity invalidat
     },
     crypto.randomUUID()
   );
-  const refreshed = await read("personalized", "post");
+  const refreshed = await read(
+    "personalized",
+    "post",
+    undefined,
+    "home",
+    undefined,
+    "1"
+  );
   expect(refreshed.status).toBe(200);
   expect(refreshed.page.nextCursor).not.toBe(reads[0]?.page.nextCursor);
 });

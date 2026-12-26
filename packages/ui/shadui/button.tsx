@@ -20,6 +20,8 @@ const buttonVariants = cva(
         sm: "h-8 rounded-md px-3 text-xs",
       },
       variant: {
+        "danger-clean":
+          "btn-3d-danger-clean rounded-full font-medium transition-all",
         default:
           "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
         destructive:
@@ -28,12 +30,19 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
         outline:
           "border-input bg-background hover:bg-accent hover:text-accent-foreground border shadow-xs",
+        "on-danger":
+          "btn-3d-on-danger rounded-full font-semibold tracking-tight transition-all",
+        "on-google":
+          "btn-3d-on-google rounded-full font-semibold tracking-tight transition-all",
+        "on-reddit":
+          "btn-3d-on-reddit rounded-full font-semibold tracking-tight transition-all",
         premium:
           "btn-3d rounded-full font-semibold tracking-tight transition-colors",
         "premium-neutral":
           "btn-3d-gray rounded-full font-semibold tracking-tight transition-colors",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80 shadow-xs",
+        surface: "btn-3d-surface rounded-full font-medium transition-all",
       },
     },
   }

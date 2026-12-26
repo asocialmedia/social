@@ -3,9 +3,11 @@
 import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import type { MouseEvent } from "react";
 import { z } from "zod";
 
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
@@ -13,6 +15,7 @@ import { ProfileListAvatar } from "@/components/profile/profile-list-avatar";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useToast } from "@/lib/gooey-toast";
 import { blueskyProfilePath } from "@/lib/protocols/paths";
+import { withViewTransition } from "@/lib/view-transition";
 
 import { BlueskyIcon } from "./bluesky-icon";
 
@@ -29,10 +32,52 @@ const authorsSchema = z.object({
     .max(100),
 });
 
-export function ExternalFollowingShortcut() {
+export function ExternalFollowingShortcut({
+  embedded = false,
+}: {
+  embedded?: boolean;
+} = {}) {
+  const router = useRouter();
+  const handleNavigate = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    withViewTransition(() => router.push("/network/bluesky/following"));
+  };
+  if (embedded) {
+    return (
+      <Link
+        href="/network/bluesky/following"
+        onClick={handleNavigate}
+        className="group surface-3d-on-brand flex items-center gap-3 rounded-xl px-4 py-3 text-white transition-all hover:bg-white/20 active:translate-y-px"
+      >
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/18 shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)]">
+          <BlueskyIcon tooltip={false} className="size-4.5 text-white" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-white">
+            Bluesky follows
+          </span>
+          <span className="block text-xs text-white/80">
+            Manage accounts you follow in ASM
+          </span>
+        </span>
+        <ChevronRight className="size-4.5 shrink-0 text-white/80 transition-transform group-hover:translate-x-0.5 group-hover:text-white" />
+      </Link>
+    );
+  }
   return (
     <Link
       href="/network/bluesky/following"
+      onClick={handleNavigate}
       className="surface-3d flex items-center gap-3 rounded-xl p-4"
     >
       <BlueskyIcon tooltip={false} className="size-6 shrink-0" />
@@ -107,21 +152,30 @@ export function ExternalFollowingList() {
     `${author.displayName} @${author.handle}`.toLowerCase().includes(needle)
   );
   return (
-    <section className="surface-3d space-y-4 rounded-xl p-4">
+    <section className="surface-3d space-y-4 rounded-2xl! p-4 sm:p-5">
       {query.data?.authors.length ? (
-        <Input
-          aria-label="Search followed accounts"
-          type="search"
-          placeholder="Search by name or handle"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <div className="relative">
+          <Search
+            aria-hidden="true"
+            className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+          />
+          <Input
+            aria-label="Search followed accounts"
+            className="premium-input h-10 rounded-xl pr-3 pl-10 text-sm"
+            placeholder="Search by name or handle"
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
       ) : null}
       {needle && matches?.length === 0 ? (
-        <output>No accounts match your search.</output>
+        <output className="text-muted-foreground block py-4 text-center text-sm">
+          No accounts match your search.
+        </output>
       ) : null}
       {query.isPending ? (
-        <p className="text-muted-foreground text-sm">
+        <p className="text-muted-foreground py-4 text-center text-sm">
           Loading followed accounts…
         </p>
       ) : null}
@@ -135,48 +189,54 @@ export function ExternalFollowingList() {
         />
       ) : null}
       {query.data?.authors.length === 0 ? (
-        <p className="text-muted-foreground text-sm">
+        <p className="text-muted-foreground py-4 text-center text-sm">
           Visit a Bluesky profile in ASM and choose Follow.
         </p>
       ) : null}
-      {matches?.map((author) => (
-        <div
-          className="flex items-center justify-between gap-3"
-          key={author.did}
-        >
-          <Link
-            className="flex min-w-0 items-center gap-3 text-sm"
-            href={blueskyProfilePath(author.did)}
-          >
-            <ProfileListAvatar
-              user={{
-                avatarUrl: null,
-                id: author.did,
-                source: "bluesky",
-                status: author.status,
-                username: author.handle,
-              }}
-            />
-            <span className="truncate font-semibold">
-              {author.displayName || author.handle}
-              <span className="text-muted-foreground block truncate text-xs">
-                @{author.handle}
-                {author.status === "active" ? "" : ` · ${author.status}`}
-              </span>
-            </span>
-          </Link>
-          <Button
-            variant="ghost"
-            className="btn-3d-gray shrink-0 rounded-full text-xs"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate(author.did)}
-          >
-            Unfollow
-          </Button>
+      {matches && matches.length > 0 ? (
+        <div className="well-3d divide-border/50 divide-y overflow-hidden rounded-xl">
+          {matches.map((author) => (
+            <div
+              className="hover:bg-accent/45 flex items-center justify-between gap-3 px-3.5 py-3 transition-colors"
+              key={author.did}
+            >
+              <Link
+                className="flex min-w-0 flex-1 items-center gap-3 text-sm"
+                href={blueskyProfilePath(author.did)}
+              >
+                <ProfileListAvatar
+                  user={{
+                    avatarUrl: null,
+                    id: author.did,
+                    source: "bluesky",
+                    status: author.status,
+                    username: author.handle,
+                  }}
+                />
+                <span className="min-w-0 truncate leading-tight font-semibold">
+                  {author.displayName || author.handle}
+                  <span className="text-muted-foreground mt-0.5 block truncate text-xs font-normal">
+                    @{author.handle}
+                    {author.status === "active" ? "" : ` · ${author.status}`}
+                  </span>
+                </span>
+              </Link>
+              <Button
+                className="h-8 shrink-0 px-3.5 text-xs font-medium"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(author.did)}
+                size="sm"
+                type="button"
+                variant="surface"
+              >
+                Unfollow
+              </Button>
+            </div>
+          ))}
         </div>
-      ))}
+      ) : null}
       {query.isSuccess && !needle ? (
-        <p className="text-muted-foreground text-center text-sm">
+        <p className="text-muted-foreground pt-1 text-center text-xs">
           These follows stay in ASM even if you disconnect Bluesky.
         </p>
       ) : null}

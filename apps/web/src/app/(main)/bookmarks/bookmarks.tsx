@@ -2,7 +2,6 @@
 
 import type { HNStory as HnStoryType } from "@asm/aggregator/hackernews";
 import type { PostData, PostsPage } from "@asm/db";
-import { Separator } from "@asm/ui/shadui/separator";
 import { Tabs, TabsContent, TabsList } from "@asm/ui/shadui/tabs";
 import noBookmarksImage from "@assets/general/nonotibook.png";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -12,7 +11,7 @@ import type React from "react";
 import { useCallback, useRef, useState } from "react";
 
 import BookmarksSidebar from "@/components/bookmarks/bookmarks-sidebar";
-import { HNStoryCard } from "@/components/hackernews/hn-story-card";
+import { UnavailablePosts } from "@/components/bookmarks/unavailable-posts";
 import { FeedView } from "@/components/home/feed-view";
 import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trigger";
 import { FeedPageHeader } from "@/components/layouts/feed-page-header";
@@ -22,13 +21,15 @@ import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-botto
 import SearchField from "@/components/layouts/navigation/search-field";
 import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton";
 import LoadMoreSkeleton from "@/components/layouts/skeletons/load-more-skeleton";
+import { useWorldBookmarks } from "@/components/world/bookmarks";
+import { WorldCard } from "@/components/world/world-card";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
 import { useBookmarkCount } from "@/hooks/posts/use-bookmark-count";
 import kyInstance from "@/lib/ky";
 import { FEED_QUERY_BEHAVIOR } from "@/lib/posts/feed-cache";
+import { fromHackerNews } from "@/lib/world/stories";
 
 import BookmarkedGusts from "./bookmarked-gusts";
-import LikedPosts from "./liked-posts";
 
 interface HnBookmarksResponse {
   nextCursor: string | null;
@@ -43,7 +44,7 @@ interface BookmarksProps {
 }
 
 // Swipe order mirrors the rendered tab strip order.
-const TAB_ORDER = ["posts", "gusts", "hackernews", "likes"];
+const TAB_ORDER = ["posts", "gusts", "world", "amplify"];
 
 function BookmarkBadge({ count }: { count: number }) {
   return (
@@ -54,12 +55,14 @@ function BookmarkBadge({ count }: { count: number }) {
   );
 }
 function FleetsTabBody({
+  amplified,
   isFetchingNext,
   onBottomReached,
   posts,
   status,
   viewer,
 }: {
+  amplified: boolean;
   viewer: string;
   isFetchingNext: boolean;
   onBottomReached: () => void;
@@ -72,7 +75,9 @@ function FleetsTabBody({
   if (status === "error") {
     return (
       <p className="text-destructive px-4 py-8 text-center">
-        An error occurred while loading bookmarked fleets.
+        {amplified
+          ? "Couldn’t load amplified posts."
+          : "An error occurred while loading bookmarked fleets."}
       </p>
     );
   }
@@ -87,9 +92,15 @@ function FleetsTabBody({
           src={noBookmarksImage}
           width={1536}
         />
-        <p className="font-medium">You don&apos;t have any bookmarks yet.</p>
+        <p className="font-medium">
+          {amplified
+            ? "No amplified posts yet."
+            : "You don’t have any bookmarks yet."}
+        </p>
         <p className="text-muted-foreground text-sm">
-          Bookmark fleets to read them later.
+          {amplified
+            ? "Posts you amplify on ASM and Bluesky will appear here."
+            : "Bookmark fleets to read them later."}
         </p>
       </div>
     );
@@ -97,7 +108,7 @@ function FleetsTabBody({
   return (
     <InfiniteScrollContainer onBottomReached={onBottomReached}>
       <FeedView
-        cacheKey={["post-feed", "bookmarks", viewer]}
+        cacheKey={["post-feed", amplified ? "amplified" : "bookmarks", viewer]}
         posts={posts}
         sortBy="server"
       />
@@ -106,7 +117,7 @@ function FleetsTabBody({
   );
 }
 
-function HackerNewsTabBody({
+function WorldTabBody({
   isFetchingNext,
   onBottomReached,
   status,
@@ -117,17 +128,18 @@ function HackerNewsTabBody({
   status: "error" | "pending" | "success";
   stories: HnStoryType[];
 }) {
-  if (status === "pending") {
+  const world = useWorldBookmarks();
+  if (world.isPending) {
     return <FeedViewSkeleton />;
   }
-  if (status === "error") {
+  if (world.isError) {
     return (
       <p className="text-destructive px-4 py-8 text-center">
-        An error occurred while loading HackerNews bookmarks.
+        An error occurred while loading World bookmarks.
       </p>
     );
   }
-  if (stories.length === 0) {
+  if (!world.data.length && stories.length === 0 && status === "success") {
     return (
       <div className="flex flex-col items-center justify-center gap-3 px-4 py-16 text-center">
         <Image
@@ -138,9 +150,9 @@ function HackerNewsTabBody({
           src={noBookmarksImage}
           width={1536}
         />
-        <p className="font-medium">No bookmarked HackerNews stories.</p>
+        <p className="font-medium">No bookmarked World stories.</p>
         <p className="text-muted-foreground text-sm">
-          Bookmark HackerNews stories to read them later.
+          Bookmark World stories to read them later.
         </p>
       </div>
     );
@@ -148,12 +160,16 @@ function HackerNewsTabBody({
   return (
     <InfiniteScrollContainer onBottomReached={onBottomReached}>
       <div className="flex flex-col">
-        {stories.map((story, index) => (
-          <div key={story.id}>
-            {index > 0 && <Separator className="bg-border/60" />}
-            <HNStoryCard initialBookmarked={true} story={story} />
-          </div>
-        ))}
+        <div className="grid gap-4 p-3">
+          {world.data.map((story) => (
+            <WorldCard key={story.key} story={story} saved />
+          ))}
+          {status === "pending" && <FeedViewSkeleton />}
+          {status === "error" && <p>Couldn’t load Hacker News bookmarks.</p>}
+          {stories.map((story) => (
+            <WorldCard key={story.id} story={fromHackerNews(story)} saved />
+          ))}
+        </div>
       </div>
       {isFetchingNext ? <LoadMoreSkeleton /> : null}
     </InfiniteScrollContainer>
@@ -191,12 +207,14 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     postCount: postBookmarkCount,
     totalCount: postBookmarkCount + hnBookmarkCount,
   });
+  const amplified = activeTab === "amplify";
   const postsTabCount = liveCounts?.postCount ?? postBookmarkCount;
   const gustTabCount = liveCounts?.gustCount ?? gustBookmarkCount;
   const hnTabCount = liveCounts?.hnCount ?? hnBookmarkCount;
 
   const {
     data: postsData,
+    refetch: retryPosts,
     fetchNextPage: fetchNextPosts,
     hasNextPage: hasNextPosts,
     isFetching: isFetchingPosts,
@@ -209,14 +227,14 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     queryFn: async ({ pageParam }: { pageParam: string | null }) => {
       const response = await kyInstance
         .get(
-          "/api/posts/bookmarked",
+          amplified ? "/api/posts/liked" : "/api/posts/bookmarked",
           pageParam ? { searchParams: { cursor: pageParam } } : {}
         )
-        .json<PostsPage>();
+        .json<PostsPage & { unavailableBluesky?: number }>();
       return response;
     },
-    queryKey: ["post-feed", "bookmarks", viewerId],
-    staleTime: 30_000,
+    queryKey: ["post-feed", amplified ? "amplified" : "bookmarks", viewerId],
+    staleTime: amplified ? 0 : 30_000,
   });
 
   const {
@@ -227,7 +245,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     isFetchingNextPage: isFetchingNextHn,
     status: hnStatus,
   } = useInfiniteQuery({
-    enabled: activeTab === "hackernews",
+    enabled: activeTab === "world",
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }: { pageParam: string | null }) => {
@@ -244,6 +262,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     staleTime: 30_000,
   });
 
+  const unavailable = postsData?.pages[0]?.unavailableBluesky ?? 0;
   const posts = (postsData?.pages.flatMap((page) => page.posts) || []).filter(
     Boolean
   );
@@ -299,19 +318,19 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                   ) : null}
                 </AnimatedTabTrigger>
                 <AnimatedTabTrigger
-                  active={activeTab === "hackernews"}
+                  active={activeTab === "world"}
                   layoutId="bookmarks-tab-indicator"
-                  value="hackernews"
+                  value="world"
                 >
-                  <span className="whitespace-nowrap">HackerNews</span>
+                  <span className="whitespace-nowrap">World</span>
                   {hnTabCount > 0 ? <BookmarkBadge count={hnTabCount} /> : null}
                 </AnimatedTabTrigger>
                 <AnimatedTabTrigger
-                  active={activeTab === "likes"}
+                  active={activeTab === "amplify"}
                   layoutId="bookmarks-tab-indicator"
-                  value="likes"
+                  value="amplify"
                 >
-                  <span className="whitespace-nowrap">Likes</span>
+                  <span className="whitespace-nowrap">Amplify</span>
                 </AnimatedTabTrigger>
               </TabsList>
               {/* xl:hidden: the bookmarks sidebar owns the search bar from xl
@@ -329,31 +348,42 @@ const Bookmarks: React.FC<BookmarksProps> = ({
               className="hide-native-scrollbar h-full touch-pan-y overflow-x-hidden overflow-y-auto"
               ref={feedScrollRef}
             >
-              <TabsContent className="mt-0 pb-12" value="posts">
-                <FleetsTabBody
-                  isFetchingNext={isFetchingNextPosts}
-                  onBottomReached={handleBottomReachedPosts}
-                  posts={posts}
-                  status={postsStatus}
-                  viewer={viewerId}
-                />
+              <TabsContent
+                key={amplified ? "amplify" : "posts"}
+                className="mt-0 pb-12"
+                value={amplified ? "amplify" : "posts"}
+              >
+                {unavailable > 0 && (
+                  <UnavailablePosts
+                    key={unavailable}
+                    count={unavailable}
+                    retrying={isFetchingPosts}
+                    onRetry={() => retryPosts()}
+                  />
+                )}
+                {(!unavailable || posts.length > 0) && (
+                  <FleetsTabBody
+                    amplified={amplified}
+                    isFetchingNext={isFetchingNextPosts}
+                    onBottomReached={handleBottomReachedPosts}
+                    posts={posts}
+                    status={postsStatus}
+                    viewer={viewerId}
+                  />
+                )}
               </TabsContent>
 
               <TabsContent className="mt-0 pb-12" value="gusts">
                 <BookmarkedGusts viewerId={viewerId} />
               </TabsContent>
 
-              <TabsContent className="mt-0 pb-12" value="hackernews">
-                <HackerNewsTabBody
+              <TabsContent className="mt-0 pb-12" value="world">
+                <WorldTabBody
                   isFetchingNext={isFetchingNextHn}
                   onBottomReached={handleBottomReachedHn}
                   status={hnStatus}
                   stories={hnStories}
                 />
-              </TabsContent>
-
-              <TabsContent className="mt-0 pb-12" value="likes">
-                <LikedPosts />
               </TabsContent>
             </div>
             <FeedScrollbar containerRef={feedScrollRef} />

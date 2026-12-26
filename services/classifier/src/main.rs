@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post},
 };
 use common::{BearerTokens, Permit, error, number, protected, serve};
-use inference::{AREA, preprocess};
+use inference::{AREA, Preprocessor};
 use ort::{session::Session, value::TensorRef};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -148,12 +148,12 @@ impl Verdicts {
 }
 struct Item {
     key: DigestKey,
-    requests: Vec<Job>,
-    queued: f64,
+    requests: Vec<(Job, f64)>,
     decode: f64,
 }
 fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>) {
     let mut cache = Verdicts::default();
+    let mut prep = Preprocessor::default();
     while let Ok(first) = rx.recv() {
         let Some(s) = weak.upgrade() else { break };
         let mut jobs: Vec<Item> = Vec::with_capacity(s.batch);
@@ -172,12 +172,15 @@ fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>
             }
             if let Some(item) = jobs.iter_mut().find(|item| item.key == key) {
                 job.data = axum::body::Bytes::new();
-                item.requests.push(job);
+                item.requests.push((job, queued));
                 continue;
             }
             let decode = Instant::now();
             let offset = jobs.len() * 3 * AREA;
-            if preprocess(&job.data, &mut engine.pixels[offset..offset + 3 * AREA]).is_err() {
+            if prep
+                .process(&job.data, &mut engine.pixels[offset..offset + 3 * AREA])
+                .is_err()
+            {
                 s.rejected.fetch_add(1, Relaxed);
                 let _ = job
                     .tx
@@ -187,8 +190,7 @@ fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>
             job.data = axum::body::Bytes::new();
             jobs.push(Item {
                 key,
-                requests: vec![job],
-                queued,
+                requests: vec![(job, queued)],
                 decode: decode.elapsed().as_secs_f64() * 1000.,
             });
         }
@@ -209,9 +211,9 @@ fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>
             } else {
                 s.failed.fetch_add(1, Relaxed);
             }
-            for job in item.requests {
+            for (job, queued) in item.requests {
                 let response = if let Some(mut value) = result.clone() {
-                    value["timing"] = json!({"queuedMs":item.queued,"decodeMs":item.decode,"inferenceMs":inference,"totalMs":job.start.elapsed().as_secs_f64()*1000.});
+                    value["timing"] = json!({"queuedMs":queued,"decodeMs":item.decode,"inferenceMs":inference,"totalMs":job.start.elapsed().as_secs_f64()*1000.});
                     Json(value).into_response()
                 } else {
                     error(Code::INTERNAL_SERVER_ERROR, "inference_failed")
@@ -305,7 +307,13 @@ async fn main() -> Result<()> {
         8,
         1000,
     ));
-    serve(routes.with_state(s), 3014, "classifier").await
+    serve(
+        routes.with_state(s),
+        3014,
+        "classifier",
+        env!("CARGO_PKG_VERSION"),
+    )
+    .await
 }
 
 #[test]

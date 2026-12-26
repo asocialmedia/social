@@ -1,0 +1,184 @@
+[
+  {
+    "id": "column.public.message_conversation_members.privateDeliveryVote",
+    "label": "Add column \"privateDeliveryVote\" to \"message_conversation_members\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "privateDeliveryVote",
+        "table": "message_conversation_members"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"privateDeliveryVote\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "message_conversation_members",
+          "privateDeliveryVote"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"privateDeliveryVote\" on \"message_conversation_members\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"privateDeliveryVote\"",
+        "sql": "ALTER TABLE \"public\".\"message_conversation_members\" ADD COLUMN \"privateDeliveryVote\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"privateDeliveryVote\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "message_conversation_members",
+          "privateDeliveryVote"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"privateDeliveryVote\" on \"message_conversation_members\""
+        }
+      },
+      {
+        "description": "verify column \"privateDeliveryVote\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "message_conversation_members",
+          "privateDeliveryVote",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.message_conversation_members.privateDeliveryVoteUntil",
+    "label": "Add column \"privateDeliveryVoteUntil\" to \"message_conversation_members\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "privateDeliveryVoteUntil",
+        "table": "message_conversation_members"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"privateDeliveryVoteUntil\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "message_conversation_members",
+          "privateDeliveryVoteUntil"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"privateDeliveryVoteUntil\" on \"message_conversation_members\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"privateDeliveryVoteUntil\"",
+        "sql": "ALTER TABLE \"public\".\"message_conversation_members\" ADD COLUMN \"privateDeliveryVoteUntil\" timestamp(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"privateDeliveryVoteUntil\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "message_conversation_members",
+          "privateDeliveryVoteUntil"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"privateDeliveryVoteUntil\" on \"message_conversation_members\""
+        }
+      },
+      {
+        "description": "verify column \"privateDeliveryVoteUntil\" has type \"timestamp(3) without time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "message_conversation_members",
+          "privateDeliveryVoteUntil",
+          "timestamp(3) without time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.message_conversations.privateDeliveryVersion",
+    "label": "Add column \"privateDeliveryVersion\" to \"message_conversations\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "privateDeliveryVersion",
+        "table": "message_conversations"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"privateDeliveryVersion\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "message_conversations", "privateDeliveryVersion"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"privateDeliveryVersion\" on \"message_conversations\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"privateDeliveryVersion\"",
+        "sql": "ALTER TABLE \"public\".\"message_conversations\" ADD COLUMN \"privateDeliveryVersion\" int4 DEFAULT 0 NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"privateDeliveryVersion\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "message_conversations", "privateDeliveryVersion"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"privateDeliveryVersion\" on \"message_conversations\""
+        }
+      },
+      {
+        "description": "verify column \"privateDeliveryVersion\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "message_conversations",
+          "privateDeliveryVersion",
+          "integer"
+        ]
+      },
+      {
+        "description": "verify column \"privateDeliveryVersion\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "message_conversations",
+          "privateDeliveryVersion",
+          "NO"
+        ]
+      }
+    ]
+  }
+]

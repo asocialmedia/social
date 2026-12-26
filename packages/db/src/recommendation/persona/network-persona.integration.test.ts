@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 
-import prisma, { closePrisma } from "../../prisma";
+import prisma, { closePrisma, toPrismaDateTime } from "../../prisma";
 import { redis } from "../../redis";
 import { loadSharedTopicGraph } from "../topics/shared-topic-graph";
 import {
@@ -503,6 +503,60 @@ test("durable engagement in a second profile never leaks into the default profil
       },
       `asm:${postId}`
     );
+    const previousFatigue = process.env.ASM_FEED_FATIGUE;
+    const previousPercent = process.env.RECOMMENDATION_EXPERIMENT_PERCENT;
+    try {
+      process.env.ASM_FEED_FATIGUE = "1";
+      process.env.RECOMMENDATION_EXPERIMENT_PERCENT = "100";
+      const settings = await readNetworkPreferences(id);
+      await prisma.orm.public.RecommendationEvents.create({
+        eventType: "IMPRESSION",
+        createdAt: toPrismaDateTime(new Date(Date.now() - 1000)),
+        postId,
+        userId: id,
+        rankingContext: {
+          networkScope: `${softwareProfile}:${settings.revision}`,
+        },
+      });
+      const everydayPost = await prisma.orm.public.Posts.create({
+        content: "Everyday",
+        userId: id,
+      });
+      // A different profile's newer impressions must not consume this profile's 200 slots.
+      await prisma.orm.public.RecommendationEvents.createAll(
+        Array.from({ length: 200 }, () => ({
+          createdAt: toPrismaDateTime(new Date(Date.now() - 500)),
+          eventType: "IMPRESSION",
+          postId: everydayPost.id,
+          rankingContext: { networkScope: `default:${settings.revision}` },
+          userId: id,
+        }))
+      );
+      const session = await getNetworkPersona(id, softwareProfile);
+      expect(session.profile.sessionExposure?.authors[techId]).toBe(1);
+      const cached = await getNetworkPersona(id, softwareProfile);
+      expect(cached.profile.sessionExposure?.topics[topic]).toBe(1);
+      const otherProfile = await getNetworkPersona(id, "default");
+      expect(
+        otherProfile.profile.sessionExposure?.authors[techId]
+      ).toBeUndefined();
+      expect(otherProfile.profile.sessionExposure?.authors[id]).toBe(1);
+      expect(session.profile.sessionExposure?.authors[id]).toBeUndefined();
+      process.env.RECOMMENDATION_EXPERIMENT_PERCENT = "0";
+      const control = await getNetworkPersona(id, softwareProfile);
+      expect(control.profile.sessionExposure).toBeUndefined();
+    } finally {
+      if (previousFatigue === undefined) {
+        delete process.env.ASM_FEED_FATIGUE;
+      } else {
+        process.env.ASM_FEED_FATIGUE = previousFatigue;
+      }
+      if (previousPercent === undefined) {
+        delete process.env.RECOMMENDATION_EXPERIMENT_PERCENT;
+      } else {
+        process.env.RECOMMENDATION_EXPERIMENT_PERCENT = previousPercent;
+      }
+    }
     const work = await getNetworkPersona(id, softwareProfile);
     const everyday = await getNetworkPersona(id, "default");
     expect(work.profile.tagWeights[topic]).toBeGreaterThan(0);

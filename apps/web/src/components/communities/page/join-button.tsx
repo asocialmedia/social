@@ -28,7 +28,7 @@ interface JoinButtonProps {
 // and neutralize `variant="premium"`'s roomier px-8/py-3. The padding uses
 // `!` because same-property utilities resolve by CSS source order, which is not
 // something to rely on at a call site.
-const BUTTON_METRICS = "rounded-full px-3.5! py-0! text-xs!";
+const BUTTON_METRICS = "h-9 rounded-full px-3.5! py-0! text-xs!";
 
 // Join / leave control. A PENDING membership shows "Requested" so the state
 // reads honestly. Owners never see this control (the header omits it, since
@@ -89,21 +89,21 @@ export default function JoinButton({
 
   let label = "Join";
   // Join is the orange primary; every settled state (Joined / Requested) is the
-  // neutral 3D pill, so the control quiets down once the action is spent.
-  let variant: "premium" | "ghost" = "premium";
+  // clean 3D surface pill, so the control quiets down once the action is spent.
+  let variant: "premium" | "surface" = "premium";
   if (isActive) {
     label = "Joined";
-    variant = "ghost";
+    variant = "surface";
   } else if (isPending) {
     label = "Requested";
-    variant = "ghost";
+    variant = "surface";
   }
 
   return (
     <Button
       className={cn(
         BUTTON_METRICS,
-        variant === "ghost" && "btn-3d-gray",
+        variant === "surface" ? "font-medium" : "font-semibold",
         "w-full",
         className
       )}

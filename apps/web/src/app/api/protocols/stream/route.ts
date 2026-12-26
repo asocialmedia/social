@@ -16,6 +16,7 @@ import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import { ProtocolGatewayError, protocolRoute } from "@/lib/protocols/gateway";
 import { discoveryTopics } from "@/lib/protocols/recommendations";
+import { watchWorld } from "@/lib/world/live";
 
 let openStreams = 0;
 const noop = () => {
@@ -48,6 +49,7 @@ export function GET(request: Request) {
     let followedAuthors = new Set<string>();
 
     const watch = async () => {
+      watchWorld();
       if (session?.user.id) {
         const authors = await externalFollowAuthors(session.user.id);
         followedAuthors = new Set(authors.map((author) => author.did));
@@ -139,6 +141,8 @@ export function GET(request: Request) {
                     (!change.data.locale || change.data.locale === locale.data)
                   ) {
                     if (
+                      (change.data.source === "network" &&
+                        !change.data.viewerId) ||
                       (change.data.source === "bluesky-following" &&
                         !session?.user.id) ||
                       (change.data.viewerId &&

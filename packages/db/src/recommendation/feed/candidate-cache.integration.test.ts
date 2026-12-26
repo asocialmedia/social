@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect, test, spyOn } from "bun:test";
 
-import { cacheRedis } from "../../redis";
+import { cacheRedis, getCacheRedisClient } from "../../redis";
 import { candidateIds } from "./candidate-cache";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
@@ -28,3 +28,27 @@ test("retrieval coalesces identical scopes, separates sources and retries failur
   await cacheRedis.set(key, "[null]", "EX", 30);
   expect(await read()).toEqual(["5"]);
 });
+
+test("a stalled cache read falls through without a write and a stalled fill never blocks", async () => {
+  const get = spyOn(getCacheRedisClient(), "get")
+    .mockImplementationOnce(() => Promise.withResolvers<never>().promise)
+    .mockResolvedValueOnce(null);
+  const set = spyOn(getCacheRedisClient(), "set").mockImplementation(
+    () => Promise.withResolvers<never>().promise
+  );
+  try {
+    const fresh = ["fresh"];
+    const load = () => Promise.resolve(fresh);
+    expect(await candidateIds("topics", [crypto.randomUUID()], load)).toEqual([
+      "fresh",
+    ]);
+    expect(set).not.toHaveBeenCalled();
+    expect(await candidateIds("topics", [crypto.randomUUID()], load)).toEqual([
+      "fresh",
+    ]);
+    expect(set).toHaveBeenCalledTimes(1);
+  } finally {
+    get.mockRestore();
+    set.mockRestore();
+  }
+}, 1000);

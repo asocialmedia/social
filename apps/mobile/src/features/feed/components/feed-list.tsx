@@ -53,6 +53,7 @@ import { useSessionContext } from "@/features/auth/state/session";
 import { FeedErrorState } from "@/features/feed/components/feed-error-state";
 import { useFeedExposures } from "@/features/network/state/feed-exposures";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
+import { HomeStory, useWorldHome } from "@/features/world/home-story";
 import { haptic } from "@/lib/interaction/haptics";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -821,6 +822,7 @@ export const FeedList = memo(
       failed: status === "error",
       onRefresh: () => {
         headNoticeResetRef.current?.();
+        void reloadWorld();
         refresh();
         external.refresh();
       },
@@ -1157,9 +1159,29 @@ export const FeedList = memo(
         ),
       [openGroups, stableRows]
     );
+    const {
+      slots,
+      cacheKey: worldKey,
+      stories: worldStories,
+      fresh: worldFresh,
+      accept: acceptWorld,
+      reload: reloadWorld,
+    } = useWorldHome(
+      rows,
+      userId ?? "",
+      network.scope,
+      network.settings.preferences.activeProfileId,
+      network.locale,
+      Boolean(userId) &&
+        isActive &&
+        network.ready &&
+        variant === "personalized" &&
+        source === "all"
+    );
     const renderRow = useCallback(
       ({ item }: { item: TimelineRow }) => {
         const group = toggles.get(item.id);
+        const story = slots.get(item.id);
         return (
           <>
             <FeedRowItem
@@ -1189,10 +1211,20 @@ export const FeedList = memo(
                 </Text>
               </Pressable>
             ) : null}
+            {story && userId && (
+              <HomeStory
+                key={story.key}
+                story={story}
+                viewer={userId}
+                cacheKey={worldKey}
+              />
+            )}
           </>
         );
       },
       [
+        slots,
+        worldKey,
         toggles,
         handleOpenMore,
         handleShare,
@@ -1744,6 +1776,21 @@ export const FeedList = memo(
     }
 
     if (availability === "empty" && !combinedHasMore && !externalPending) {
+      if (worldStories?.length && userId) {
+        return (
+          <FeedState>
+            {listHeader}
+            {worldStories.slice(0, 10).map((story) => (
+              <HomeStory
+                key={story.key}
+                story={story}
+                viewer={userId}
+                cacheKey={worldKey}
+              />
+            ))}
+          </FeedState>
+        );
+      }
       const copy = EMPTY_COPY[variant];
       // Web's home feed swaps to an interest-profile message whenever the
       // reader's network settings narrow the ranked feeds.
@@ -1804,6 +1851,7 @@ export const FeedList = memo(
       }
       haptic();
       acknowledgeFeedHead();
+      acceptWorld();
       // Web's revealFeedHead (83655878): commit the new head
       // first, then scroll, so maintainVisibleContentPosition
       // cannot re-anchor and cancel the jump.
@@ -1885,10 +1933,11 @@ export const FeedList = memo(
               ListHeaderComponent={header ?? undefined}
             />
             {isActive ? pull.loader : null}
-            {!splitPills && nativeNewCount + externalNewCount > 0 ? (
+            {!splitPills &&
+            nativeNewCount + externalNewCount + worldFresh.length > 0 ? (
               <NewContentPill
                 authors={mergedAuthors}
-                count={nativeNewCount + externalNewCount}
+                count={nativeNewCount + externalNewCount + worldFresh.length}
                 onPress={revealNewPosts}
               />
             ) : null}

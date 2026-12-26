@@ -1,6 +1,8 @@
 "use client";
 
 import type { CommunityData } from "@asm/db";
+import { Button } from "@asm/ui/shadui/button";
+import { Crown, Flag, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import type { MotionStyle } from "motion/react";
 import Image from "next/image";
@@ -11,6 +13,7 @@ import { SafetyDialog } from "@/components/safety-dialog";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import type { CommunityRoleValue } from "@/lib/communities/client";
 import { cn, formatNumber } from "@/lib/utils";
+import { useComposerStore } from "@/store/composer-store";
 
 import CommunityAvatar from "../card/community-avatar";
 import CommunityJoinRequests from "./community-join-requests";
@@ -58,10 +61,15 @@ export default function CommunityHeader({
 }: CommunityHeaderProps) {
   const { user } = useSession();
   const isLoggedIn = Boolean(user);
+  const openComposerInCommunity = useComposerStore(
+    (state) => state.openComposerInCommunity
+  );
   const [reporting, setReporting] = useState(false);
   const [bannerFailed, setBannerFailed] = useState(false);
 
   const hasBanner = Boolean(community.bannerUrl) && !bannerFailed;
+  const isActiveMember = membership?.status === "ACTIVE";
+  const isOwner = membership?.role === "OWNER";
 
   return (
     <header
@@ -121,25 +129,61 @@ export default function CommunityHeader({
               slug={community.slug}
             />
           </motion.div>
-          {/* Two actions live here: Join, and the notify bell. Sharing moved to
-              the browser's own affordance and posting lives on the persistent
-              compose button, which scopes itself to this community.
+        </div>
 
-              An owner cannot leave their own community, so the Join pill is
-              dead weight for them - but the bell stays, because a subscribed
-              owner is still notified when other members post. */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+          <div className="min-w-0">
+            <motion.div
+              className="relative z-30 origin-top-left text-xl font-bold sm:text-2xl"
+              ref={nameRef}
+              style={nameStyle}
+            >
+              <h1 className="text-foreground truncate">{community.name}</h1>
+            </motion.div>
+            <div className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+              <motion.div
+                className="relative z-30 min-w-0 origin-top-left truncate"
+                ref={slugRef}
+                style={slugStyle}
+              >
+                a/{community.slug}
+              </motion.div>
+              {community.type === "PRIVATE" ? (
+                <motion.span
+                  className="chip-3d shrink-0 px-1.5 text-[10px]"
+                  style={detailsStyle}
+                >
+                  Private
+                </motion.span>
+              ) : null}
+              <motion.span className="shrink-0" style={detailsStyle}>
+                · {formatNumber(members)} member{members === 1 ? "" : "s"}
+              </motion.span>
+            </div>
+          </div>
+
+          {/* Action row sits beside the community identity so the right side
+              stays balanced for both owners and members, and fades out with
+              detailsStyle as the header collapses into the compact bar. */}
           {canReadContent && isLoggedIn ? (
             <motion.div
-              className="pointer-events-auto flex flex-wrap items-center justify-end gap-2 pb-1"
+              className="pointer-events-auto flex flex-wrap items-center justify-end gap-2"
               style={detailsStyle}
             >
               {community.type !== "PUBLIC" &&
-              membership?.status === "ACTIVE" &&
-              (membership.role === "OWNER" ||
-                membership.role === "MODERATOR") ? (
+              isActiveMember &&
+              (isOwner || membership.role === "MODERATOR") ? (
                 <CommunityJoinRequests slug={community.slug} />
               ) : null}
-              {membership?.role === "OWNER" ? null : (
+              {isOwner ? (
+                <span className="chip-3d inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium">
+                  <Crown
+                    aria-hidden="true"
+                    className="size-3.5 text-amber-500"
+                  />
+                  Owner
+                </span>
+              ) : (
                 <JoinButton
                   className="w-auto"
                   communityId={community.id}
@@ -148,27 +192,50 @@ export default function CommunityHeader({
                   slug={community.slug}
                 />
               )}
-              {user && membership?.role !== "OWNER" ? (
+              {isActiveMember ? (
+                <Button
+                  className="h-9 gap-1.5 rounded-full px-3.5! py-0! text-xs! font-semibold"
+                  onClick={() =>
+                    openComposerInCommunity({
+                      accentColor: community.accentColor,
+                      avatarUrl: community.avatarUrl,
+                      id: community.id,
+                      name: community.name,
+                      slug: community.slug,
+                    })
+                  }
+                  size="sm"
+                  variant="premium"
+                >
+                  <Plus aria-hidden="true" className="size-3.5" />
+                  Create post
+                </Button>
+              ) : null}
+              {user && !isOwner ? (
                 <>
                   <button
-                    type="button"
-                    className="btn-3d-gray rounded-full px-3 py-2 text-xs"
+                    aria-label="Report community"
+                    className="icon-btn-3d flex size-9 shrink-0 items-center justify-center rounded-full"
                     onClick={() => setReporting(true)}
+                    title="Report community"
+                    type="button"
                   >
-                    Report community
+                    <Flag
+                      aria-hidden="true"
+                      className="text-muted-foreground size-4"
+                    />
                   </button>
                   {reporting ? (
                     <SafetyDialog
                       close={() => setReporting(false)}
                       target={{
                         kind: "community",
-                        membership:
-                          membership?.status === "ACTIVE"
-                            ? {
-                                slug: community.slug,
-                                onLeave: () => window.location.reload(),
-                              }
-                            : undefined,
+                        membership: isActiveMember
+                          ? {
+                              slug: community.slug,
+                              onLeave: () => window.location.reload(),
+                            }
+                          : undefined,
                         id: community.id,
                         label: community.name,
                       }}
@@ -184,36 +251,6 @@ export default function CommunityHeader({
               />
             </motion.div>
           ) : null}
-        </div>
-
-        <div className="mt-3">
-          <motion.div
-            className="relative z-30 origin-top-left text-xl font-bold sm:text-2xl"
-            ref={nameRef}
-            style={nameStyle}
-          >
-            <h1 className="text-foreground truncate">{community.name}</h1>
-          </motion.div>
-          <div className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
-            <motion.div
-              className="relative z-30 min-w-0 origin-top-left truncate"
-              ref={slugRef}
-              style={slugStyle}
-            >
-              a/{community.slug}
-            </motion.div>
-            {community.type === "PRIVATE" ? (
-              <motion.span
-                className="chip-3d shrink-0 px-1.5 text-[10px]"
-                style={detailsStyle}
-              >
-                Private
-              </motion.span>
-            ) : null}
-            <motion.span className="shrink-0" style={detailsStyle}>
-              · {formatNumber(members)} member{members === 1 ? "" : "s"}
-            </motion.span>
-          </div>
         </div>
       </div>
     </header>

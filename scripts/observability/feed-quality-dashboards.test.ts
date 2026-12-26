@@ -51,7 +51,7 @@ test("feed latency and freshness SQL queries aggregate expected metrics", () => 
           avg_ms: number;
         },
         []
-      >(feedLatencySql)
+      >(feedLatencySql.replaceAll("$__range_ms", "1000"))
       .all();
     expect(latency).toEqual([
       {
@@ -62,9 +62,9 @@ test("feed latency and freshness SQL queries aggregate expected metrics", () => 
         surface: "native",
       },
       {
-        avg_ms: 20,
+        avg_ms: 40,
         request_kind: "page",
-        samples: 2,
+        samples: 4,
         stage: "ranking",
         surface: "native",
       },
@@ -80,7 +80,7 @@ test("feed latency and freshness SQL queries aggregate expected metrics", () => 
           avg_age_ms: number;
         },
         []
-      >(feedFreshnessSql)
+      >(feedFreshnessSql.replaceAll("$__range_ms", "1000"))
       .all();
     expect(freshness).toEqual([
       {

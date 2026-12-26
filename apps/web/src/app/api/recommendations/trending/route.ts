@@ -1,5 +1,10 @@
-import { consumeRateLimit, getClientIpFromRequest } from "@asm/db";
+import {
+  registerFeedActivity,
+  consumeRateLimit,
+  getClientIpFromRequest,
+} from "@asm/db";
 import { abortable } from "@asm/protocols/discovery";
+import { after } from "next/server";
 
 import {
   fetchBlueskyTrendingTopics,
@@ -8,6 +13,7 @@ import {
 import type { TrendingFeed } from "@/components/home/sidebars/right/trending-actions";
 import {
   filterTrendingForInterests,
+  safeTrendLabel,
   weaveTrendingItems,
 } from "@/components/home/sidebars/right/trending-utils";
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -15,7 +21,14 @@ import {
   cachedDiscoveryHead,
   discoveryCacheKey,
 } from "@/lib/protocols/discovery-cache";
-import { discoveryTopics } from "@/lib/protocols/recommendations";
+import {
+  discoveryActivity,
+  preparedDiscovery,
+} from "@/lib/protocols/prepared-discovery";
+import {
+  discoveryTopics,
+  relatedFeedTopics,
+} from "@/lib/protocols/recommendations";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
 import { interestTrendingTopics } from "@/lib/recommendations/interest-trending";
 import {
@@ -66,41 +79,111 @@ export async function GET(request: Request) {
     context.topicScope
   );
   const focused = interests.length > 0;
+  const neighbors = nativeOnly
+    ? []
+    : relatedFeedTopics(context).filter(safeTrendLabel).slice(0, 15);
   const locale = networkRegionalLocale(context, "en");
   // Sidebar labels are public discovery surfaces even for opted-in adults.
   const explicit = false;
+  const activity =
+    focused &&
+    !nativeOnly &&
+    session?.user.id &&
+    !context.preferences.showExplicitContent &&
+    process.env.ASM_FEED_REFRESH === "1" &&
+    process.env.ASM_SCHEDULER_URL &&
+    process.env.ASM_SCHEDULER_TOKEN
+      ? discoveryActivity(session.user.id, context, locale, "all")
+      : undefined;
+  if (activity) {
+    after(async () => {
+      await registerFeedActivity(activity, interests).catch(() => false);
+    });
+  }
   const [[globalResult], [personalized]] = await Promise.all([
     global,
     Promise.allSettled([
       focused && !nativeOnly
         ? (async () => {
-            const cached = await cachedDiscoveryHead(
-              discoveryCacheKey("personalized", locale, topics, explicit)
-            );
+            const prepared = activity
+              ? await preparedDiscovery(activity, context, true)
+              : null;
+            const evidence = prepared
+              ? interestTrendingTopics(
+                  [...prepared.page.items, ...prepared.related],
+                  {
+                    ...context,
+                    neighbors,
+                    selected: { ...context.selected, interests },
+                  }
+                )
+              : [];
+            if (prepared && evidence.length && !refresh) {
+              return {
+                items: evidence,
+                partial: prepared.page.partial || prepared.relatedPartial,
+              };
+            }
             const signal = AbortSignal.any([
               request.signal,
               AbortSignal.timeout(750),
             ]);
-            const page =
-              cached?.page ??
-              (await abortable(
-                readBlueskyDiscovery(
-                  "personalized",
-                  undefined,
-                  signal,
-                  crypto.randomUUID(),
-                  locale,
-                  topics,
-                  explicit
-                ),
-                signal
-              ));
+            const readHead = async (terms: string[], inventoryOnly = false) => {
+              const cached = await cachedDiscoveryHead(
+                discoveryCacheKey("personalized", locale, terms, explicit)
+              );
+              return (
+                cached?.page ??
+                abortable(
+                  readBlueskyDiscovery(
+                    "personalized",
+                    undefined,
+                    signal,
+                    crypto.randomUUID(),
+                    locale,
+                    terms,
+                    explicit,
+                    "all",
+                    inventoryOnly
+                  ),
+                  signal
+                )
+              );
+            };
+            // Read deeper pools from existing inventory only, under the same deadline.
+            const results = await Promise.allSettled([
+              readHead(topics),
+              ...Array.from(
+                { length: Math.ceil(neighbors.length / 5) },
+                (_, index) =>
+                  readHead(neighbors.slice(index * 5, index * 5 + 5), index > 0)
+              ),
+            ]);
+            const pages = results.flatMap((result) =>
+              result.status === "fulfilled" ? [result.value] : []
+            );
+            if (!pages.length && evidence.length) {
+              return { items: evidence, partial: true };
+            }
+            if (!pages.length) {
+              throw new Error("Trending discovery unavailable");
+            }
             return {
-              items: interestTrendingTopics(page.items, {
-                ...context,
-                selected: { ...context.selected, interests },
-              }),
-              partial: page.partial,
+              items: interestTrendingTopics(
+                [
+                  ...pages.flatMap((page) => page.items),
+                  ...(prepared?.page.items ?? []),
+                  ...(prepared?.related ?? []),
+                ],
+                {
+                  ...context,
+                  neighbors,
+                  selected: { ...context.selected, interests },
+                }
+              ),
+              partial:
+                pages.length < results.length ||
+                pages.some((page) => page.partial),
             };
           })()
         : Promise.resolve({ items: [], partial: false }),
@@ -149,6 +232,24 @@ export async function GET(request: Request) {
       ].map((item) => [item.topic.toLowerCase(), item])
     ).values(),
   ];
+  if (neighbors.length) {
+    const seen = new Set(networkTopics.map((item) => item.topic.toLowerCase()));
+    const adjacent = filterTrendingForInterests(
+      data.items.filter((item) => item.type === "bluesky_topic"),
+      neighbors,
+      context.preferences.avoidedTopics,
+      context.topicScope
+    );
+    for (const item of adjacent) {
+      if (
+        item.type === "bluesky_topic" &&
+        !seen.has(item.topic.toLowerCase())
+      ) {
+        networkTopics.push(item);
+        seen.add(item.topic.toLowerCase());
+      }
+    }
+  }
   const hasBluesky = networkTopics.length > 0;
   return Response.json(
     {

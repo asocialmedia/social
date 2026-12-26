@@ -43,11 +43,12 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     };
   }
 
-  // "a/<slug>" is the URL, not the search term. Someone looking for this
-  // community searches its name, so lead with the name and let the path live
-  // in the canonical instead. An empty description is worse than a generic
-  // one: it hands the SERP snippet to whatever text sits underneath.
-  const title = `${community.name} — an online community on ${siteConfig.name}`;
+  // Use "a/<slug> - <short description>" for the browser titlebar, using an
+  // absolute title so the root "%s | site" template does not append twice.
+  const shortDescription = excerpt(community.description, 80);
+  const title = shortDescription
+    ? `a/${community.slug} - ${shortDescription}`
+    : `a/${community.slug}`;
   const communityDescription = excerpt(community.description, 160);
   const description = communityDescription
     ? `${communityDescription} Read it as a guest, no account needed.`
@@ -81,7 +82,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     },
     // Public communities are indexable; the private branch above noindexes.
     robots: { follow: true, index: true },
-    title,
+    title: { absolute: title },
     twitter: {
       // `summary` holds for both the square avatar and an arbitrary banner; a
       // large card would letterbox a non-1200x630 upload.

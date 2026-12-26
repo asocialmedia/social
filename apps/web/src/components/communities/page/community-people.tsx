@@ -334,13 +334,20 @@ export function CommunityPeople({
       </div>
 
       {!rail && (
-        <div className="segmented-3d mb-1 grid grid-cols-2 gap-1 rounded-xl! p-1">
+        <div className="segmented-3d relative mb-2 grid grid-cols-2 rounded-xl! p-1">
+          <span
+            aria-hidden="true"
+            className="btn-3d-surface pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg! transition-transform duration-200 ease-out"
+            style={{
+              transform: ranked ? "translateX(100%)" : "translateX(0%)",
+            }}
+          />
           {[false, true].map((top) => (
             <button
               key={String(top)}
               type="button"
               aria-pressed={ranked === top}
-              className={`rounded-lg! py-2 text-xs font-medium ${ranked === top ? "btn-3d-gray" : "text-muted-foreground hover:text-foreground"}`}
+              className={`relative z-10 cursor-pointer rounded-lg! py-1.5 text-xs transition-colors ${ranked === top ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground font-medium"}`}
               onClick={() => setRanked(top)}
             >
               {top ? "Top by aura" : "By role"}
@@ -352,7 +359,7 @@ export function CommunityPeople({
 
       {rail && (roster.hasNextPage || roster.isError) ? (
         <button
-          className="btn-3d-gray mt-2 min-h-11 w-full rounded-full text-sm"
+          className="btn-3d-surface mt-2 min-h-10 w-full rounded-full text-xs font-medium"
           type="button"
           disabled={roster.isFetching}
           onClick={() =>

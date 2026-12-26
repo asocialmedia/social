@@ -93,6 +93,8 @@ export class DiscoveryInventory {
   private readonly readSource?: ReadSource;
   private readonly allowExplicit: boolean;
   private readonly sourceTimeoutMs: number;
+  // Cache only the static watch gates on validated objects. Replacements have new identities.
+  private readonly matches = new Map<string, WeakMap<ExternalPost, boolean>>();
   private readonly replenishing = new Map<string, Promise<DiscoveryPage>>();
   constructor(
     store: InventoryStore,
@@ -116,11 +118,15 @@ export class DiscoveryInventory {
     content: DiscoveryContent,
     replenish = true
   ): Promise<DiscoveryPage | null> {
-    const scope = createHash("sha256")
-      .update(
-        JSON.stringify([mode, locale, topics, content, this.allowExplicit])
-      )
-      .digest("hex");
+    // Rank with the current weights but keep the cursor when the same terms merely change order.
+    const scopeFor = (terms: string[]) =>
+      createHash("sha256")
+        .update(
+          JSON.stringify([mode, locale, terms, content, this.allowExplicit])
+        )
+        .digest("hex");
+    const canonical = topics.toSorted();
+    let scope = scopeFor(canonical);
     let seen: string[] = [];
     let sourceCursor: string | undefined;
     let sourceStarted = false;
@@ -132,7 +138,10 @@ export class DiscoveryInventory {
       }
       const saved = continuationSchema.parse(JSON.parse(raw));
       if (saved.scope !== scope) {
-        return null;
+        if (saved.scope !== scopeFor(topics)) {
+          return null;
+        }
+        ({ scope } = saved);
       }
       ({ seen, sourceCursor, sourceStarted } = saved);
       sourceChain = saved.sourceChain ?? cursor;
@@ -161,8 +170,29 @@ export class DiscoveryInventory {
       content,
       explicit: this.allowExplicit,
     };
-    const eligible = (post: ExternalPost) =>
-      !known.has(post.id) && matchesInventoryWatch(post, watch, now);
+    const matches =
+      this.matches.get(scope) ?? new WeakMap<ExternalPost, boolean>();
+    if (!this.matches.has(scope)) {
+      if (this.matches.size >= 32) {
+        const oldest = this.matches.keys().next().value;
+        if (oldest) {
+          this.matches.delete(oldest);
+        }
+      }
+      this.matches.set(scope, matches);
+    }
+    const eligible = (post: ExternalPost) => {
+      if (known.has(post.id) || !isFreshDiscoveryPost(post, mode, now)) {
+        return false;
+      }
+      const cached = matches.get(post);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const allowed = matchesInventoryWatch(post, watch, now);
+      matches.set(post, allowed);
+      return allowed;
+    };
     let candidates = posts.filter(eligible);
     let partial = false;
     const refill = () => {
@@ -233,7 +263,13 @@ export class DiscoveryInventory {
           for (let attempt = 0; attempt < 3; attempt += 1) {
             // oxlint-disable-next-line no-await-in-loop -- only the previous source page can supply the next cursor.
             const page = await abortable(
-              readSource(mode, nextPosition, locale, topics, content),
+              readSource(
+                mode,
+                nextPosition,
+                locale,
+                scope === scopeFor(canonical) ? canonical : topics,
+                content
+              ),
               signal
             );
             // oxlint-disable-next-line no-await-in-loop -- persist validated arrivals before advancing the shared checkpoint.

@@ -55,6 +55,33 @@ test("keeps the community header visible to guests and shows membership controls
     const signedIn = renderToStaticMarkup(header);
     expect(signedIn).toContain(">Join</button>");
     expect(signedIn).toContain("Community notifications");
+    expect(signedIn).not.toContain("Create post");
+
+    const owner = renderToStaticMarkup(
+      <CommunityHeader
+        community={community}
+        membership={{ role: "OWNER", status: "ACTIVE" }}
+        members={1}
+        subscribed={false}
+      />
+    );
+    expect(owner).toContain("Owner");
+    expect(owner).toContain("Create post");
+    expect(owner).toContain("Community notifications");
+    expect(owner).not.toContain(">Join</button>");
+
+    const activeMember = renderToStaticMarkup(
+      <CommunityHeader
+        community={community}
+        membership={{ role: "PARTICIPANT", status: "ACTIVE" }}
+        members={1}
+        subscribed={false}
+      />
+    );
+    expect(activeMember).toContain(">Join</button>");
+    expect(activeMember).toContain("Create post");
+    expect(activeMember).toContain("Report community");
+    expect(activeMember).toContain("Community notifications");
   } finally {
     user = null;
   }

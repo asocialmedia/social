@@ -1,0 +1,306 @@
+import { createHash } from "node:crypto";
+
+import { preparationKey, redis, scheduledPermutation } from "@asm/db";
+import type { RefreshOptions } from "@asm/db";
+import type { ExternalPost } from "@asm/protocols/contracts";
+import {
+  abortable,
+  discoveryContentSchema,
+  discoveryLocaleSchema,
+  externalNetworkInterestScore,
+  externalNetworkPostAllowed,
+  externalPostSchema,
+  isFeedPromotion,
+  matchesAvoidedTopic,
+} from "@asm/protocols/discovery";
+import type { DiscoveryContent } from "@asm/protocols/discovery";
+import { metrics } from "@opentelemetry/api";
+import { z } from "zod";
+
+import { networkFeedContext } from "@/lib/recommendations/network-context";
+import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
+
+import {
+  discoveryTopics,
+  relatedFeedTopics,
+  scheduleExternalForViewer,
+} from "./recommendations";
+import { readBlueskyDiscovery } from "./service";
+
+const meter = metrics.getMeter("asm-web");
+const lookups = meter.createCounter("asm.feed.prepared.lookups");
+const age = meter.createHistogram("asm.feed.prepared.age", { unit: "ms" });
+const ids = z.array(z.string().min(1).max(2300));
+const snapshot = z.object({
+  at: z.number().finite(),
+  primary: ids.max(20),
+  related: ids.max(236),
+  cursor: z.uuid().nullable(),
+  partial: z.boolean(),
+  relatedPartial: z.boolean().default(true),
+});
+
+export function focusedDiscoveryTopics(context: NetworkFeedContext) {
+  return discoveryTopics(
+    context.profile,
+    context.selected.interests,
+    context.topicScope
+  ).filter(
+    (topic) =>
+      !matchesAvoidedTopic(topic, [topic], context.preferences.avoidedTopics)
+  );
+}
+
+export function discoveryActivity(
+  userId: string,
+  context: NetworkFeedContext,
+  locale: string,
+  content: DiscoveryContent
+): RefreshOptions {
+  const bluesky = { profile: context.selected.id, locale, content };
+  return {
+    userId,
+    bluesky,
+    pageSize: 20,
+    // Bind the cursor to actual retrieval terms, including learned topics and aliases.
+    networkScope: createHash("sha256")
+      .update(
+        JSON.stringify([
+          "bluesky-v1",
+          bluesky,
+          context.revision,
+          context.selected.interests,
+          context.preferences.showExplicitContent,
+          focusedDiscoveryTopics(context).toSorted(),
+          relatedFeedTopics(context).slice(0, 15).toSorted(),
+        ])
+      )
+      .digest("hex"),
+  };
+}
+
+const snapshotKey = (options: RefreshOptions) =>
+  `${preparationKey(options)}:bluesky`;
+
+// Hydrate only the requested slice from the authoritative inventory, including every deletion fence.
+// A snapshot contains references only. Losing Redis or the underlying post cannot revive a cached copy.
+async function currentPosts(requested: string[], explicit: boolean) {
+  if (!requested.length) {
+    return [];
+  }
+  const oldest = Date.now() - 600_000;
+  const readBucket = async (prefix: string) => {
+    const rows = await redis.eval(
+      `
+local result={}
+for i=2,#ARGV do
+ local id=ARGV[i]
+ local author=string.match(id,'^at://([^/]+)/') or ''
+ local at=tonumber(redis.call('ZSCORE',KEYS[1],id) or '0')
+ local fence=math.max(tonumber(redis.call('HGET',KEYS[3],id) or '0'),tonumber(redis.call('HGET',KEYS[3],author) or '0'))
+ local value=''
+ if at>tonumber(ARGV[1]) and at>fence then
+   value=redis.call('HGET',KEYS[2],id) or ''
+ end
+ result[#result+1]={at,fence,value}
+end
+return result`,
+      3,
+      `${prefix}:time`,
+      `${prefix}:posts`,
+      `${prefix}:invalidated`,
+      oldest,
+      ...requested
+    );
+    return z
+      .array(z.tuple([z.number(), z.number(), z.string()]))
+      .length(requested.length)
+      .parse(rows);
+  };
+  // The coordinator merges both buckets for opted-in readers. Honor the newer fence from either.
+  const [standard, extended] = await Promise.all([
+    readBucket("asm:protocols:{inventory:v2}"),
+    explicit ? readBucket("asm:protocols:{inventory:explicit:v2}") : undefined,
+  ]);
+  const posts: ExternalPost[] = [];
+  const seen = new Set<string>();
+  for (const [index, row] of standard.entries()) {
+    const other = extended?.[index];
+    const fence = Math.max(row[1], other?.[1] ?? 0);
+    const [at, , raw] = other?.[2] ? other : row;
+    if (!raw || at <= fence) {
+      continue;
+    }
+    const parsed = externalPostSchema.safeParse(JSON.parse(raw));
+    if (
+      parsed.success &&
+      parsed.data.id === requested[index] &&
+      !seen.has(parsed.data.id)
+    ) {
+      seen.add(parsed.data.id);
+      posts.push(parsed.data);
+    }
+  }
+  return posts;
+}
+
+async function load(
+  options: RefreshOptions,
+  context: NetworkFeedContext,
+  limit: number
+) {
+  const serialized = await redis.get(snapshotKey(options));
+  if (!serialized) {
+    return null;
+  }
+  const saved = snapshot.parse(JSON.parse(serialized));
+  const elapsed = Date.now() - saved.at;
+  if (elapsed < 0 || elapsed > 90_000) {
+    return null;
+  }
+  const primary = new Set(saved.primary);
+  const posts = await currentPosts(
+    [...saved.primary, ...saved.related.slice(0, limit)],
+    context.preferences.showExplicitContent
+  );
+  const items = posts.filter((post) => primary.has(post.id));
+  if (!items.length || items.length !== primary.size) {
+    return null;
+  }
+  return {
+    at: saved.at,
+    page: { items, cursor: saved.cursor, partial: saved.partial },
+    related: posts.filter((post) => !primary.has(post.id)),
+    relatedPartial:
+      saved.relatedPartial ||
+      posts.length < primary.size + Math.min(saved.related.length, limit),
+  };
+}
+
+export async function preparedDiscovery(
+  options: RefreshOptions,
+  context: NetworkFeedContext,
+  sidebar = false
+) {
+  const result = await abortable(
+    load(options, context, sidebar ? 60 : 20),
+    AbortSignal.timeout(100)
+  ).catch(() => null);
+  const surface = sidebar ? "trending" : "home";
+  lookups.add(1, { surface, outcome: result ? "hit" : "miss" });
+  if (result) {
+    age.record(Date.now() - result.at, { surface });
+  }
+  return result;
+}
+
+export async function prepareDiscovery(options: RefreshOptions) {
+  if (!options.bluesky) {
+    return false;
+  }
+  const locale = discoveryLocaleSchema.parse(options.bluesky.locale);
+  const content = discoveryContentSchema.parse(options.bluesky.content);
+  const context = await networkFeedContext(
+    options.userId,
+    options.bluesky.profile
+  );
+  const key = snapshotKey(options);
+  if (
+    key !==
+    snapshotKey(discoveryActivity(options.userId, context, locale, content))
+  ) {
+    return false;
+  }
+  const owner = crypto.randomUUID();
+  const lease = `${key}:lease`;
+  if ((await redis.set(lease, owner, "EX", 15, "NX")) !== "OK") {
+    return false;
+  }
+  const at = Date.now();
+  const topics = focusedDiscoveryTopics(context);
+  const neighbors = relatedFeedTopics(context).slice(0, 15);
+  const signal = AbortSignal.timeout(3000);
+  const read = (terms: string[]) =>
+    readBlueskyDiscovery(
+      "personalized",
+      undefined,
+      signal,
+      crypto.randomUUID(),
+      locale,
+      terms,
+      context.preferences.showExplicitContent,
+      content,
+      true
+    );
+  const [page, extra, previous] = await Promise.all([
+    read(topics),
+    Promise.all(
+      Array.from({ length: Math.ceil(neighbors.length / 5) }, (_, i) =>
+        read(neighbors.slice(i * 5, i * 5 + 5)).catch(() => null)
+      )
+    ),
+    load(options, context, 236).catch(() => null),
+  ]);
+  if (
+    !page.items.length ||
+    (page.partial && previous && page.items.length < previous.page.items.length)
+  ) {
+    return false;
+  }
+  const primary = page.items.map((post) => post.id);
+  const pool = new Map<string, ExternalPost>();
+  for (const post of [
+    ...extra.flatMap((batch) => batch?.items ?? []),
+    ...(previous?.related ?? []),
+  ]) {
+    if (pool.size >= 236) {
+      break;
+    }
+    if (
+      !primary.includes(post.id) &&
+      !pool.has(post.id) &&
+      !isFeedPromotion(post) &&
+      externalNetworkPostAllowed(
+        post,
+        context.preferences,
+        context.topicScope
+      ) &&
+      externalNetworkInterestScore(post, neighbors) > 0 &&
+      externalNetworkInterestScore(
+        post,
+        context.selected.interests,
+        context.topicScope
+      ) === 0
+    ) {
+      pool.set(post.id, post);
+    }
+  }
+  const ordered = await scheduleExternalForViewer(
+    [...pool.values()],
+    context.profile,
+    { locale, interests: neighbors, video: content === "video" },
+    (payload, size) => scheduledPermutation(payload, size, true, options.userId)
+  );
+  const value = snapshot.parse({
+    at,
+    primary,
+    related: ordered.map((post) => post.id),
+    cursor: page.cursor,
+    partial: page.partial,
+    relatedPartial: extra.some((batch) => !batch || batch.partial),
+  });
+  return (
+    (await redis.eval(
+      `
+if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
+redis.call('SET',KEYS[2],ARGV[2],'EX',90)
+redis.call('EXPIRE',KEYS[1],5)
+return 1`,
+      2,
+      lease,
+      key,
+      owner,
+      JSON.stringify(value)
+    )) === 1
+  );
+}

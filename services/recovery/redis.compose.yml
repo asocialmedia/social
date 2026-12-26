@@ -18,13 +18,16 @@ services:
       - sh
       - -ec
       - |
+        encoded=$$(printf '%s' "$${SOURCE_AUTH}" | od -An -v -tx1 | tr -d '[:space:]' | sed 's/../\\x&/g')
+        test -n "$$encoded"
+        unset SOURCE_AUTH
         exec redis-server - <<EOF_CONFIG
         bind 127.0.0.1
         protected-mode yes
         dir /data
         save 300 1
         replicaof $${SOURCE} $${SOURCE_PORT}
-        masterauth $${SOURCE_AUTH}
+        masterauth "$$encoded"
         replica-read-only yes
         replica-serve-stale-data no
         EOF_CONFIG

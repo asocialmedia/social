@@ -1,5 +1,7 @@
 import {
   hiddenExternalTargets,
+  scheduledPermutation,
+  registerFeedActivity,
   promotionPolicy,
   externalPostStates,
   topicFeatures,
@@ -15,7 +17,6 @@ import { externalPostTopics } from "@asm/protocols/contracts";
 import {
   abortable,
   isFeedPromotion,
-  matchesAvoidedTopic,
   discoveryContentSchema,
   discoveryModeSchema,
   discoveryLocaleSchema,
@@ -26,6 +27,7 @@ import {
   isFreshDiscoveryTimestamp,
 } from "@asm/protocols/discovery";
 import type { FeedSourceStatus } from "@asm/protocols/discovery";
+import { metrics } from "@opentelemetry/api";
 import { after } from "next/server";
 import { z } from "zod";
 
@@ -34,11 +36,7 @@ import {
   externalNetworkPostRecommended,
   externalNetworkInterestScore,
 } from "@/lib/posts/network-content-policy";
-import {
-  uniqueFeedContent,
-  externalCopyContext,
-  spaceRepeatedPrompts,
-} from "@/lib/posts/unique-feed-content";
+import { spaceRepeatedPrompts } from "@/lib/posts/unique-feed-content";
 import { blueskyMediaIsExplicit } from "@/lib/protocols/content-labels";
 import {
   cachedDiscoveryHead,
@@ -53,11 +51,17 @@ import {
   protocolRoute,
 } from "@/lib/protocols/gateway";
 import {
-  discoveryTopics,
-  relatedDiscoveryTopics,
-  rankExternalForViewer,
+  discoveryActivity,
+  focusedDiscoveryTopics,
+  preparedDiscovery,
+} from "@/lib/protocols/prepared-discovery";
+import {
+  boundDiscoveryPage,
+  relatedFeedTopics,
+  scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
+import { discoveryMetadata } from "@/lib/recommendations/discovery-metadata";
 import { exploreTopics } from "@/lib/recommendations/explore-topics";
 import {
   readFeedAuthority,
@@ -75,6 +79,10 @@ import {
   recordServedIds,
 } from "@/lib/recommendations/served-set";
 import { socialExternalRecommendations } from "@/lib/recommendations/social-external";
+
+const funnel = metrics
+  .getMeter("asm-web")
+  .createCounter("asm.feed.discovery.candidates");
 
 export function GET(request: Request) {
   return protocolRoute(request, "discovery", async (id) => {
@@ -134,46 +142,27 @@ export function GET(request: Request) {
     ) {
       throw new ProtocolGatewayError(400, "invalid_discovery_level");
     }
-    const neighbors = relatedDiscoveryTopics(
-      network.selected.interests,
-      network.topicScope
-    );
-    if (level.data === 1 && neighbors.length === 0) {
-      return Response.json({
-        cursor: null,
-        discoveryLevel: 1,
-        items: [],
-        moreRelatedTopics: false,
-        partial: false,
-      });
-    }
+    const neighbors = relatedFeedTopics(network);
     if (level.data === 2 && network.selected.interests.length) {
       throw new ProtocolGatewayError(400, "invalid_discovery_level");
     }
     const includeExplicit = Boolean(
       session?.user.id && network.preferences.showExplicitContent
     );
-    const focusedTopics = discoveryTopics(
-      profile,
-      network.selected.interests,
-      network.topicScope
-    ).filter(
-      (topic) =>
-        !matchesAvoidedTopic(topic, [topic], network.preferences.avoidedTopics)
-    );
+    const focusedTopics = focusedDiscoveryTopics(network);
     // Retrieve inside the same eligibility gate; unrelated sibling pools were discarded after expensive reads.
     let topics = focusedTopics;
     if (level.data === 1) {
-      topics = neighbors
-        .slice(topicPage.data * 5, topicPage.data * 5 + 5)
-        .filter(
-          (topic) =>
-            !matchesAvoidedTopic(
-              topic,
-              [topic],
-              network.preferences.avoidedTopics
-            )
-        );
+      topics = neighbors.slice(topicPage.data * 5, topicPage.data * 5 + 5);
+      if (!topics.length) {
+        return Response.json({
+          cursor: null,
+          discoveryLevel: 1,
+          items: [],
+          moreRelatedTopics: false,
+          partial: false,
+        });
+      }
     } else if (level.data === 2) {
       topics = [];
     }
@@ -196,7 +185,7 @@ export function GET(request: Request) {
         .publish(
           DISCOVERY_WATCH_CHANNEL,
           JSON.stringify({
-            content: "video",
+            content: content.data,
             explicit: includeExplicit,
             locale: locale.data,
             mode: mode.data,
@@ -204,7 +193,7 @@ export function GET(request: Request) {
           })
         )
         .catch(() => {
-          // Replenish related reels before the reader reaches a sparse continuation.
+          // Replenish related inventory before the reader reaches a sparse continuation.
         });
     }
     const cacheKey = discoveryCacheKey(
@@ -218,9 +207,35 @@ export function GET(request: Request) {
     const authority = await readFeedAuthority();
     let sourceStatus = mixed ? authority.bluesky : undefined;
     const refresh = query.get("refresh") === "1";
-    const cached = cursor
-      ? null
-      : await timing.measure("cache", () => cachedDiscoveryHead(cacheKey));
+    const active =
+      session?.user.id &&
+      mode.data === "personalized" &&
+      !exploring &&
+      level.data === 0 &&
+      !cursor &&
+      !refresh &&
+      process.env.ASM_FEED_REFRESH === "1" &&
+      process.env.ASM_SCHEDULER_URL &&
+      process.env.ASM_SCHEDULER_TOKEN
+        ? discoveryActivity(session.user.id, network, locale.data, content.data)
+        : undefined;
+    if (active) {
+      after(async () => {
+        await registerFeedActivity(active, network.selected.interests).catch(
+          () => false
+        );
+      });
+    }
+    const prepared = active
+      ? await timing.measure("cache", () => preparedDiscovery(active, network))
+      : null;
+    const cached =
+      prepared ??
+      (cursor
+        ? null
+        : await timing.measure("cache", () =>
+            cachedDiscoveryHead(cacheKey, includeExplicit)
+          ));
     const deferredPage = () => ({
       cursor: null,
       items: [],
@@ -228,6 +243,7 @@ export function GET(request: Request) {
       sourceStatus,
     });
     const read = async (signal: AbortSignal, inventoryOnly = false) => {
+      const startedAt = Date.now();
       const page = await timing.measure("retrieval", () =>
         readBlueskyDiscovery(
           mode.data,
@@ -243,7 +259,7 @@ export function GET(request: Request) {
       );
       if (!cursor) {
         await abortable(
-          saveDiscoveryHead(cacheKey, page),
+          saveDiscoveryHead(cacheKey, page, startedAt),
           AbortSignal.timeout(150)
         ).catch(() => {
           // A failed shared cache write does not discard a successful live read.
@@ -273,6 +289,9 @@ export function GET(request: Request) {
       });
     };
     const readForViewer = async () => {
+      if (prepared && !sourceStatus) {
+        return prepared.page;
+      }
       if (sourceStatus) {
         const signal = AbortSignal.any([
           request.signal,
@@ -331,7 +350,11 @@ export function GET(request: Request) {
       }
     };
     const includeSocialCandidates =
-      mode.data === "personalized" && !cursor && !exploring && !sourceStatus;
+      mode.data === "personalized" &&
+      level.data === 0 &&
+      !cursor &&
+      !exploring &&
+      !sourceStatus;
     const graphSignal = AbortSignal.any([
       request.signal,
       AbortSignal.timeout(1100),
@@ -339,49 +362,125 @@ export function GET(request: Request) {
     const viewer = session?.user.id;
     const historySurface = `bluesky:${exploring ? "explore" : "home"}:${content.data}:${network.selected.id}`;
     const personalized = mode.data === "personalized" && viewer;
-    const [page, excluded, social, followed, history] = await Promise.all([
-      readForViewer(),
-      viewer
-        ? readExternalFeedback(viewer)
-        : Promise.resolve(new Set<string>()),
-      viewer && !sourceStatus
-        ? timing.measure("graph", () =>
-            abortable(
-              socialExternalRecommendations(
-                viewer,
-                includeSocialCandidates,
-                graphSignal,
-                id
-              ),
-              graphSignal
-            ).catch(() => null)
-          )
-        : null,
-      viewer && !sourceStatus
-        ? timing.measure("graph", () =>
-            abortable(
-              followedExternalRecommendations(
-                viewer,
-                includeSocialCandidates,
-                graphSignal,
-                id,
-                String(network.revision),
-                includeExplicit
-              ),
-              graphSignal
-            ).catch(() => null)
-          )
-        : null,
-      personalized && !cursor
-        ? readServedIds(personalized, historySurface, 200)
-        : [],
-    ]);
+    const adjacentTopics = neighbors.slice(0, 5);
+    const readAdjacent = async () => {
+      if (!personalized || !includeSocialCandidates || !adjacentTopics.length) {
+        return [];
+      }
+      const signal = AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(300),
+      ]);
+      const key = discoveryCacheKey(
+        "personalized",
+        locale.data,
+        adjacentTopics,
+        includeExplicit,
+        content.data
+      );
+      const cachedAdjacent = prepared?.related.length
+        ? { page: { items: prepared.related } }
+        : await cachedDiscoveryHead(key, includeExplicit);
+      signal.throwIfAborted();
+      const adjacentStarted = Date.now();
+      const adjacent =
+        cachedAdjacent?.page ??
+        (await abortable(
+          readBlueskyDiscovery(
+            "personalized",
+            undefined,
+            signal,
+            crypto.randomUUID(),
+            locale.data,
+            adjacentTopics,
+            includeExplicit,
+            content.data,
+            true
+          ),
+          signal
+        ));
+      if (!cachedAdjacent && adjacent.items.length) {
+        after(async () => {
+          await saveDiscoveryHead(key, adjacent, adjacentStarted).catch(
+            () => null
+          );
+        });
+      }
+      return adjacent.items
+        .filter(
+          (post) =>
+            externalNetworkInterestScore(
+              post,
+              prepared?.related.length ? neighbors.slice(0, 15) : adjacentTopics
+            ) > 0 &&
+            externalNetworkInterestScore(
+              post,
+              network.selected.interests,
+              network.topicScope
+            ) === 0
+        )
+        .slice(0, 20);
+    };
+    const [adjacent, page, excluded, social, followed, history] =
+      await Promise.all([
+        readAdjacent().catch(() => []),
+        readForViewer(),
+        viewer
+          ? readExternalFeedback(viewer)
+          : Promise.resolve(new Set<string>()),
+        viewer && !sourceStatus
+          ? timing.measure("graph", () =>
+              abortable(
+                socialExternalRecommendations(
+                  viewer,
+                  includeSocialCandidates,
+                  graphSignal,
+                  id
+                ),
+                graphSignal
+              ).catch(() => null)
+            )
+          : null,
+        viewer && !sourceStatus
+          ? timing.measure("graph", () =>
+              abortable(
+                followedExternalRecommendations(
+                  viewer,
+                  includeSocialCandidates,
+                  graphSignal,
+                  id,
+                  String(network.revision),
+                  includeExplicit
+                ),
+                graphSignal
+              ).catch(() => null)
+            )
+          : null,
+        personalized && !cursor
+          ? readServedIds(personalized, historySurface, 200)
+          : [],
+      ]);
+    // A supplemental snapshot must never overwrite a newer primary result.
+    const primaryIds = new Set(
+      [...page.items, ...(social?.items ?? []), ...(followed?.items ?? [])].map(
+        (post) => post.id
+      )
+    );
+    const recentlyServed = new Set<string>(history);
+    const relatedIds = new Set(
+      adjacent
+        .filter(
+          (post) => !recentlyServed.has(post.id) && !primaryIds.has(post.id)
+        )
+        .map((post) => post.id)
+    );
     const candidates = [
       ...new Map(
         [
           ...(followed?.items ?? []),
           ...page.items,
           ...(social?.items ?? []),
+          ...adjacent.filter((post) => relatedIds.has(post.id)),
         ].map((post) => [post.id, post])
       ).values(),
     ];
@@ -417,12 +516,12 @@ export function GET(request: Request) {
           (topics.length > 0 &&
             externalNetworkInterestScore(post, topics) > 0)) &&
         externalNetworkPostRecommended(
-          level.data === 1
+          level.data === 1 || relatedIds.has(post.id)
             ? {
                 ...post,
                 discoveryContext: {
                   interests: network.selected.interests,
-                  level: level.data,
+                  level: level.data || 1,
                 },
               }
             : post,
@@ -449,23 +548,41 @@ export function GET(request: Request) {
     );
     const policy = await promotionPolicy(filtered, session?.user.id);
     const stopRanking = timing.start("ranking");
+    const primaryInterests = exploring
+      ? exploreSeeds
+      : network.selected.interests;
     let items =
       mode.data === "latest"
         ? filtered.toSorted(
             (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
           )
-        : rankExternalForViewer(filtered, profile, {
-            allowExploration: exploring || level.data > 0,
-            followedAuthors: followed?.followed,
-            interests: exploring ? exploreSeeds : network.selected.interests,
-            locale: networkRegionalLocale(network, locale.data),
-            mode: mode.data,
-            recentlyServed: new Set(history),
-            socialProof: social?.weights,
-            topicScope: network.topicScope,
-            topics: metadata,
-            video: content.data === "video",
-          });
+        : await scheduleExternalForViewer(
+            filtered,
+            profile,
+            {
+              allowExploration:
+                exploring || level.data > 0 || relatedIds.size > 0,
+              followedAuthors: followed?.followed,
+              interests: level.data === 1 ? topics : primaryInterests,
+              locale: networkRegionalLocale(network, locale.data),
+              mode: mode.data,
+              primaryIds: new Set(page.items.map((post) => post.id)),
+              recentlyServed,
+              socialProof: social?.weights,
+              topicScope: network.topicScope,
+              topics: metadata,
+              video: content.data === "video",
+            },
+            (payload, size) =>
+              scheduledPermutation(
+                payload,
+                size,
+                false,
+                undefined,
+                undefined,
+                request.signal
+              )
+          );
     if (exploring) {
       items = diversifyExploreCandidates(
         items,
@@ -473,11 +590,7 @@ export function GET(request: Request) {
       );
     }
     items = items.filter((post) => !policy.suppressed.has(post.id));
-    items = uniqueFeedContent(
-      items,
-      (post) => post.text,
-      externalCopyContext
-    ).slice(0, 50);
+    items = boundDiscoveryPage(items, page.items, relatedIds);
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
         (a, b) =>
@@ -493,6 +606,94 @@ export function GET(request: Request) {
       reason = "safety_pending_or_restricted";
     } else if (!reason && !items.length) {
       reason = "no_eligible_matches";
+    }
+    after(async () => {
+      await Promise.all(
+        items
+          .filter((post) => !blueskyMediaIsExplicit(post))
+          .map((post) =>
+            recordSharedTopicRelations(
+              externalPostTopics(post),
+              `${post.source}:${post.id}`
+            ).catch(() => {
+              // Shared topic learning is best effort.
+            })
+          )
+      );
+    });
+    const states = await timing.measure("hydration", () =>
+      discoveryMetadata("bluesky-engagements", request.signal, () =>
+        externalPostStates(
+          items.map((post) => post.id),
+          session?.user.id
+        )
+      )
+    );
+    const stopSerialization = timing.start("serialization");
+    const response = Response.json({
+      ...page,
+      discoveryLevel: level.data,
+      items: await Promise.all(
+        items.map(async (post) => ({
+          ...(social ? social.annotate(post) : post),
+          ...(level.data > 0 || relatedIds.has(post.id)
+            ? {
+                discoveryContext: {
+                  interests: network.selected.interests,
+                  level: level.data || 1,
+                },
+              }
+            : {}),
+          asm: states?.get(post.id),
+          ...(viewer
+            ? {
+                networkRecommendationToken: await discoveryMetadata(
+                  "bluesky-receipts",
+                  request.signal,
+                  () =>
+                    signNetworkObservation(viewer, {
+                      authorId: post.author.id,
+                      historySurface,
+                      hasImage: post.media.some(
+                        (media) => media.type === "image"
+                      ),
+                      hasVideo: post.media.some(
+                        (media) => media.type === "video"
+                      ),
+                      postId: post.id,
+                      profileId: network.selected.id,
+                      publicContent: !blueskyMediaIsExplicit(post),
+                      revision: network.revision,
+                      source: post.source,
+                      topics: metadata.get(post.id) ?? [],
+                    })
+                ),
+              }
+            : {}),
+        }))
+      ),
+      moreRelatedTopics:
+        level.data === 1 && neighbors.length > (topicPage.data + 1) * 5,
+      partial:
+        page.partial || Boolean(social?.partial) || Boolean(followed?.partial),
+    });
+    stopSerialization();
+    for (const [stage, count] of Object.entries({
+      primary: page.items.length,
+      adjacent: adjacent.length,
+      unique: candidates.length,
+      visible: candidates.filter((post) => !hidden.has(post.id)).length,
+      eligible: eligibleCandidates.length,
+      safe: filtered.length,
+      delivered: items.length,
+      authors: new Set(items.map((post) => post.author.id)).size,
+      related: items.filter((post) => relatedIds.has(post.id)).length,
+    })) {
+      funnel.add(count, {
+        stage,
+        mode: mode.data,
+        page: cursor ? "continuation" : "head",
+      });
     }
     reportFeedServing({
       eligible: eligibleCandidates.length,
@@ -516,73 +717,6 @@ export function GET(request: Request) {
       source: "bluesky",
       withheld: eligibleCandidates.length - filtered.length,
     });
-    after(async () => {
-      await Promise.all(
-        items
-          .filter((post) => !blueskyMediaIsExplicit(post))
-          .map((post) =>
-            recordSharedTopicRelations(
-              externalPostTopics(post),
-              `${post.source}:${post.id}`
-            ).catch(() => {
-              // Shared topic learning is best effort.
-            })
-          )
-      );
-    });
-    const states = await timing.measure("hydration", () =>
-      externalPostStates(
-        items.map((post) => post.id),
-        session?.user.id
-      )
-    );
-    const stopSerialization = timing.start("serialization");
-    const response = Response.json({
-      ...page,
-      discoveryLevel: level.data,
-      items: await Promise.all(
-        items.map(async (post) => ({
-          ...(social ? social.annotate(post) : post),
-          ...(level.data > 0
-            ? {
-                discoveryContext: {
-                  interests: network.selected.interests,
-                  level: level.data,
-                },
-              }
-            : {}),
-          asm: states.get(post.id),
-          ...(session?.user.id
-            ? {
-                networkRecommendationToken: await signNetworkObservation(
-                  session.user.id,
-                  {
-                    authorId: post.author.id,
-                    historySurface,
-                    hasImage: post.media.some(
-                      (media) => media.type === "image"
-                    ),
-                    hasVideo: post.media.some(
-                      (media) => media.type === "video"
-                    ),
-                    postId: post.id,
-                    profileId: network.selected.id,
-                    publicContent: !blueskyMediaIsExplicit(post),
-                    revision: network.revision,
-                    source: post.source,
-                    topics: metadata.get(post.id) ?? [],
-                  }
-                ),
-              }
-            : {}),
-        }))
-      ),
-      moreRelatedTopics:
-        level.data === 1 && neighbors.length > (topicPage.data + 1) * 5,
-      partial:
-        page.partial || Boolean(social?.partial) || Boolean(followed?.partial),
-    });
-    stopSerialization();
     // Badge probes can fetch posts that the viewer never opens.
     if (personalized && !refresh && !sourceStatus) {
       after(() =>

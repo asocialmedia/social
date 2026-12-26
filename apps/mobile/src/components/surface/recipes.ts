@@ -273,6 +273,128 @@ export function btnGray(isDark: boolean) {
   };
 }
 
+// `.btn-3d-surface` resting + pressed, light + dark. Clean dual-border neutral
+// control with the solid-gray 3D hover/press recipe.
+export function btnSurface(isDark: boolean) {
+  if (isDark) {
+    return {
+      pressed: {
+        colors: ["#8f96a3", "#5c6370"] as const,
+        shadows:
+          "inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(45, 50, 60, 0.95), 0 1px 1px rgba(255, 255, 255, 0.4), 0 3px 5px rgba(0, 0, 0, 0.12)",
+        text: "#ffffff",
+      },
+      resting: {
+        colors: ["#343434", "#262626"] as const,
+        shadows:
+          "inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1.5px 2px rgba(255, 255, 255, 0.14), 0 0 0 1px rgba(255, 255, 255, 0.12), 0 1px 2px rgba(0, 0, 0, 0.28)",
+        text: "#eeeeee",
+      },
+    };
+  }
+  return {
+    pressed: {
+      colors: ["#e4e7ec", "#c6ccd5"] as const,
+      shadows:
+        "inset 0 0 0 1px rgba(255, 255, 255, 0.7), inset 0 1.5px 2px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06), 0 3px 6px rgba(0, 0, 0, 0.08)",
+      text: "#1c1f26",
+    },
+    resting: {
+      colors: ["#ffffff", "#eef0f4"] as const,
+      shadows:
+        "inset 0 0 0 1px rgba(255, 255, 255, 0.85), inset 0 1.5px 2px rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.06)",
+      text: "#202020",
+    },
+  };
+}
+
+// `.btn-3d-on-danger` resting + pressed: white-to-blush 3D button tinted to
+// sit on the red account-deletion card with full internal bevel depth.
+export const BTN_ON_DANGER = {
+  pressed: {
+    colors: ["#f5b9c4", "#ffd4da"] as const,
+    shadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.55), inset 0 2px 4px rgba(136, 19, 55, 0.24), inset 0 -1px 1px rgba(255, 255, 255, 0.45), 0 0 0 1px rgba(136, 19, 55, 0.5), 0 1px 2px rgba(66, 6, 20, 0.22)",
+    text: "#6b0f2a",
+  },
+  resting: {
+    colors: ["#fff5f6", "#ffd8de", "#f8bfc9"] as const,
+    shadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.9), inset 0 2px 2.5px #ffffff, inset 0 -2px 3px rgba(159, 18, 57, 0.18), 0 0 0 1px rgba(136, 19, 55, 0.48), 0 1px 1px rgba(255, 255, 255, 0.22), 0 3px 6px rgba(66, 6, 20, 0.28), 0 8px 14px -4px rgba(66, 6, 20, 0.3)",
+    text: "#881337",
+  },
+} as const;
+
+// Brand-colored 3D card and beveled white-to-tint button recipes for Google
+// and Reddit linked-account cards (web `.card-3d-google`, `.card-3d-reddit`,
+// `.btn-3d-on-google`, `.btn-3d-on-reddit`).
+export const PROVIDER_BRAND_CARDS = {
+  google: {
+    colors: ["#4f8ff7", "#3474e6", "#1d56bd"] as const,
+    shadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.34), inset 0 2px 2px rgba(255, 255, 255, 0.42), 0 0 0 1px #164096, 0 3px 6px rgba(16, 42, 108, 0.24)",
+    logoTileColors: ["#ffffff", "#eef3ff"] as const,
+    logoTileShadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.9), inset 0 1.5px 2px #ffffff, 0 0 0 1px rgba(22, 64, 150, 0.35), 0 2px 4px rgba(16, 42, 108, 0.22)",
+  },
+  reddit: {
+    colors: ["#ff6326", "#ff4500", "#cc3700"] as const,
+    shadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.34), inset 0 2px 2px rgba(255, 255, 255, 0.42), 0 0 0 1px #9e2a00, 0 3px 6px rgba(90, 20, 0, 0.24)",
+    logoTileColors: ["#ffffff", "#fff1eb"] as const,
+    logoTileShadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.9), inset 0 1.5px 2px #ffffff, 0 0 0 1px rgba(158, 42, 0, 0.35), 0 2px 4px rgba(90, 20, 0, 0.22)",
+  },
+} as const;
+
+export const BTN_ON_GOOGLE = {
+  pressed: {
+    colors: ["#b5cef7", "#d6e6ff"] as const,
+    shadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.55), inset 0 2px 4px rgba(23, 78, 166, 0.24), inset 0 -1px 1px rgba(255, 255, 255, 0.45), 0 0 0 1px rgba(22, 64, 150, 0.5), 0 1px 2px rgba(16, 42, 108, 0.2)",
+    text: "#10397d",
+  },
+  resting: {
+    colors: ["#f7faff", "#dbe9ff", "#bcd4fb"] as const,
+    shadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.9), inset 0 2px 2.5px #ffffff, inset 0 -2px 3px rgba(23, 78, 166, 0.16), 0 0 0 1px rgba(22, 64, 150, 0.48), 0 1px 1px rgba(255, 255, 255, 0.22), 0 3px 6px rgba(16, 42, 108, 0.26), 0 8px 14px -4px rgba(16, 42, 108, 0.28)",
+    text: "#174ea6",
+  },
+} as const;
+
+export const BTN_ON_REDDIT = {
+  pressed: {
+    colors: ["#f7bea7", "#ffdbd0"] as const,
+    shadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.55), inset 0 2px 4px rgba(154, 44, 0, 0.24), inset 0 -1px 1px rgba(255, 255, 255, 0.45), 0 0 0 1px rgba(158, 42, 0, 0.5), 0 1px 2px rgba(90, 20, 0, 0.2)",
+    text: "#7c2300",
+  },
+  resting: {
+    colors: ["#fff8f5", "#ffe0d4", "#ffc5ae"] as const,
+    shadows:
+      "inset 0 0 0 1px rgba(255, 255, 255, 0.9), inset 0 2px 2.5px #ffffff, inset 0 -2px 3px rgba(154, 44, 0, 0.16), 0 0 0 1px rgba(158, 42, 0, 0.48), 0 1px 1px rgba(255, 255, 255, 0.22), 0 3px 6px rgba(90, 20, 0, 0.26), 0 8px 14px -4px rgba(90, 20, 0, 0.28)",
+    text: "#9a2c00",
+  },
+} as const;
+
+// `.well-3d` recessed preview container, light + dark.
+export function well3d(isDark: boolean) {
+  if (isDark) {
+    return {
+      background: "#232323",
+      border: "rgba(255, 255, 255, 0.08)",
+      shadows:
+        "inset 0 2px 4px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 1px 0 rgba(255, 255, 255, 0.04)",
+    };
+  }
+  return {
+    background: "#f9f9f9",
+    border: "rgba(0, 0, 0, 0.09)",
+    shadows:
+      "inset 0 2px 4px rgba(0, 0, 0, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.65), 0 1px 0 rgba(255, 255, 255, 0.8)",
+  };
+}
+
 // Theme text colors (--foreground / --muted-foreground / --destructive).
 export function themeText(isDark: boolean) {
   return isDark

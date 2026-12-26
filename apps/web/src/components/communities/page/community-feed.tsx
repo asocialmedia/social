@@ -29,6 +29,9 @@ import { cn } from "@/lib/utils";
 
 import CommunityPostFilters, {
   CommunityPostFilterSummary,
+  CommunityPostSearchBar,
+  formatCombinedSearch,
+  parseCombinedSearch,
 } from "./community-post-filters";
 
 // The community's own feed. Native posts only, sorted by new or top. Reuses
@@ -49,6 +52,17 @@ export default function CommunityFeed({
   const pathname = usePathname();
   const selection = readCommunityFeedSelection(searchParams);
   const { sort } = selection;
+  const urlSearch = formatCombinedSearch(selection.query, selection.author);
+  const [draftSearch, setDraftSearch] = useState<{
+    source: string;
+    value: string;
+  } | null>(null);
+  const searchText =
+    draftSearch && draftSearch.source === urlSearch
+      ? draftSearch.value
+      : urlSearch;
+  const setSearchText = (value: string) =>
+    setDraftSearch({ source: urlSearch, value });
   const filterParams = communityFeedSearchParams(selection).toString();
   const filtered = communityPostFilterCount(selection) > 0;
   const previousSelection = useRef(`${slug}:${filterParams}`);
@@ -114,6 +128,25 @@ export default function CommunityFeed({
 
   const handleSortChange = (value: string) =>
     updateSelection({ ...selection, sort: value === "top" ? "top" : "new" });
+  const handleSearchSubmit = () => {
+    const parsed = parseCombinedSearch(searchText);
+    setDraftSearch(null);
+    updateSelection(
+      readCommunityFeedSelection(
+        new URLSearchParams({
+          ...selection,
+          author: parsed.author,
+          q: parsed.query,
+        })
+      )
+    );
+  };
+  const handleSearchClear = () => {
+    setDraftSearch(null);
+    if (selection.author || selection.query) {
+      updateSelection({ ...selection, author: "", query: "" });
+    }
+  };
 
   let body: React.ReactNode;
   if (status === "pending") {
@@ -207,8 +240,8 @@ export default function CommunityFeed({
             }
           }}
         >
-          <div className="border-border/60 flex items-center justify-between gap-2 border-b pr-3">
-            <TabsList className="flex h-full items-center gap-0 bg-transparent p-0">
+          <div className="border-border/60 flex items-center justify-between gap-3 border-b pr-3">
+            <TabsList className="flex h-full shrink-0 items-center gap-0 bg-transparent p-0">
               <AnimatedTabTrigger
                 active={sort === "new"}
                 layoutId={`community-tab-${slug}`}
@@ -224,11 +257,30 @@ export default function CommunityFeed({
                 Top
               </AnimatedTabTrigger>
             </TabsList>
-            <CommunityPostFilters
-              onOpenChange={setFiltersOpen}
-              selection={selection}
-              onChange={updateSelection}
-            />
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+              <form
+                className="hidden min-w-0 flex-1 justify-end md:flex"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  handleSearchSubmit();
+                }}
+              >
+                <CommunityPostSearchBar
+                  id={`community-search-${slug}`}
+                  className="max-w-[20rem]"
+                  value={searchText}
+                  onChange={setSearchText}
+                  onClear={handleSearchClear}
+                />
+              </form>
+              <CommunityPostFilters
+                onOpenChange={setFiltersOpen}
+                onSearchTextChange={setSearchText}
+                searchText={searchText}
+                selection={selection}
+                onChange={updateSelection}
+              />
+            </div>
           </div>
           <CommunityPostFilterSummary
             selection={selection}

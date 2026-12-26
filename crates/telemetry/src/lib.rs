@@ -28,6 +28,7 @@ use std::{
     time::Duration,
 };
 
+static RANKED: AtomicU64 = AtomicU64::new(0);
 static COMPLETED: AtomicU64 = AtomicU64::new(0);
 static REJECTED: AtomicU64 = AtomicU64::new(0);
 static FAILED: AtomicU64 = AtomicU64::new(0);
@@ -67,7 +68,7 @@ fn endpoint(base: &str, org: &str, signal: &str) -> Result<String> {
     url.set_path(&format!("{path}/v1/{signal}"));
     Ok(url.into())
 }
-fn create(service: &'static str) -> Result<Option<Providers>> {
+fn create(service: &'static str, version: &'static str) -> Result<Option<Providers>> {
     if value("OTEL_SDK_DISABLED").as_deref() == Some("true")
         || value("OPENOBSERVE_ENABLED").as_deref() == Some("false")
     {
@@ -92,6 +93,7 @@ fn create(service: &'static str) -> Result<Option<Providers>> {
     let name = value("OTEL_SERVICE_NAME").unwrap_or_else(|| service.into());
     let resource = Resource::builder()
         .with_service_name(name)
+        .with_attribute(KeyValue::new("service.version", version))
         .with_attributes([
             KeyValue::new(
                 "service.instance.id",
@@ -188,8 +190,8 @@ fn create(service: &'static str) -> Result<Option<Providers>> {
         duration,
     }))
 }
-pub async fn init(service: &'static str) {
-    match tokio::task::spawn_blocking(move || create(service)).await {
+pub async fn init(service: &'static str, version: &'static str) {
+    match tokio::task::spawn_blocking(move || create(service, version)).await {
         Ok(Ok(Some(sdk))) => {
             let _ = SDK.set(sdk);
         }
@@ -254,6 +256,9 @@ pub fn remote(builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
     }
 }
 pub fn record(route: &'static str, status: u16, time: Duration) {
+    if route == "/v1/rank" && (200..300).contains(&status) {
+        RANKED.fetch_add(1, Relaxed);
+    }
     match status {
         200..=399 => &COMPLETED,
         400..=499 => &REJECTED,
@@ -283,12 +288,15 @@ fn summary(service: &str) {
     let failed = FAILED.swap(0, Relaxed);
     let micros = MICROS.swap(0, Relaxed);
     let count = completed + rejected + failed;
-    if count == 0 {
-        return;
-    }
-    let mean_us = micros / count;
+    let ranked = RANKED.swap(0, Relaxed);
+    let mean_us = micros.checked_div(count).unwrap_or_default();
+    let instance = value("OTEL_SERVICE_INSTANCE_ID")
+        .or_else(|| value("HOSTNAME"))
+        .unwrap_or_else(|| service.into());
     tracing::info!(
         service,
+        instance,
+        ranked,
         completed,
         rejected,
         failed,
@@ -304,6 +312,8 @@ fn summary(service: &str) {
             Severity::Info
         });
         record.set_body("worker.summary".into());
+        record.add_attribute("worker_instance", instance);
+        record.add_attribute("ranked", ranked as i64);
         for (k, n) in [
             ("completed", completed),
             ("rejected", rejected),
@@ -330,4 +340,15 @@ fn resolves_signal_paths() {
         "https://o/api/test/v1/logs"
     );
     assert!(endpoint("file:///dev/null", "", "logs").is_err());
+}
+
+#[test]
+fn summaries_reset_successful_rank_counts_and_allow_idle_intervals() {
+    record("/v1/rank", 200, Duration::from_millis(1));
+    record("/v1/rank", 503, Duration::from_millis(1));
+    record("/v1/prepare", 200, Duration::from_millis(1));
+    assert_eq!(RANKED.load(Relaxed), 1);
+    summary("test");
+    assert_eq!(RANKED.load(Relaxed), 0);
+    summary("test");
 }

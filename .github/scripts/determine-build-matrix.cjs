@@ -13,27 +13,11 @@ const APP_ENTRIES = [
   },
 ];
 
-const CLASSIFIER_ENTRY = {
-  app: "classifier",
-  context: ".",
-  dockerfile: "./services/classifier/Dockerfile",
-  image: "asm-classifier",
-};
-
-function affectsClassifier({ filename }) {
-  return (
-    (filename.startsWith("services/classifier/src/") &&
-      filename.endsWith(".rs")) ||
-    filename === "services/classifier/Cargo.toml" ||
-    /^crates\/(?:common|telemetry|inference)\//u.test(filename) ||
-    [
-      "services/classifier/Dockerfile",
-      "Cargo.toml",
-      "Cargo.lock",
-      "rust-toolchain.toml",
-    ].includes(filename)
-  );
-}
+const {
+  affectedServices,
+  services,
+  serviceStamp,
+} = require("./rust-services.cjs");
 
 // Shared code or build config invalidates every image.
 const TRIGGER_ALL_PREFIXES = ["packages/", "docker/"];
@@ -69,7 +53,7 @@ function isVersionOnlyChange(file) {
     if (line.startsWith("@@")) {
       workspace = false;
     }
-    if (/^ {5}"(?:apps|packages)\/[^"/]+": \{$/.test(line)) {
+    if (/^ {5}"(?:apps|packages|services)\/[^"/]+": \{$/.test(line)) {
       workspace = true;
     }
     if (!line.startsWith("+") && !line.startsWith("-")) {
@@ -137,9 +121,30 @@ module.exports = async function determineBuildMatrix({
         changedFiles.some((file) => file.startsWith(`apps/${app}/`))
       );
 
-  // The classifier builds from the Rust workspace with its own pinned model.
-  if (truncated || changes.some(affectsClassifier)) {
-    selectedApps.push(CLASSIFIER_ENTRY);
+  const rust = truncated
+    ? services
+    : affectedServices(
+        changes.flatMap((file) => {
+          if (
+            file.filename === "Cargo.lock" &&
+            serviceStamp(file.patch ?? "", file.changes)
+          ) {
+            return [];
+          }
+          return file.previous_filename
+            ? [file.previous_filename, file.filename]
+            : [file.filename];
+        })
+      );
+  core.setOutput("rust-services", rust.join(" "));
+  for (const app of rust) {
+    selectedApps.push({
+      app,
+      context: ".",
+      dockerfile: "./services/classifier/Dockerfile",
+      image: `asm-${app}`,
+      rust: true,
+    });
   }
 
   const hasMobileChanges =

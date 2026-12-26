@@ -11,6 +11,10 @@ pub struct Config {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Task {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external: Option<External>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub neighborhood: Option<Neighborhood>,
     pub config: Config,
     pub rows: Vec<(u16, Vec<u16>, Vec<u16>)>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -22,6 +26,19 @@ pub struct Task {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native: Option<Vec<[f64; 5]>>,
 }
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct External {
+    pub scores: Vec<f64>,
+    pub trending: bool,
+}
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Neighborhood {
+    pub root: Vec<f64>,
+    pub vectors: Vec<Vec<f64>>,
+    pub evidence: Vec<[f64; 2]>,
+}
 pub fn permutation(order: &[usize], size: usize) -> bool {
     let mut seen = vec![false; size];
     order.len() == size
@@ -31,6 +48,47 @@ pub fn permutation(order: &[usize], size: usize) -> bool {
 }
 impl Task {
     pub fn valid(&self) -> bool {
+        if let Some(external) = &self.external {
+            let size = self.rows.len();
+            return (1..=256).contains(&size)
+                && self.config.page_size == size
+                && self.neighborhood.is_none()
+                && self.features.is_none()
+                && self.native.is_none()
+                && self.sources.is_none()
+                && self.weights.is_none()
+                && external.scores.len() == size
+                && external.scores.iter().all(|score| score.abs() <= 1e9)
+                && self.rows.iter().all(|(author, tags, conversation)| {
+                    usize::from(*author) < size
+                        && tags.len() <= 32
+                        && tags.iter().all(|&tag| usize::from(tag) < size * 32)
+                        && conversation.len() == 1
+                        && usize::from(conversation[0]) < size
+                });
+        }
+        if let Some(n) = &self.neighborhood {
+            let size = self.rows.len();
+            return (1..=40).contains(&size)
+                && self.config.page_size == size
+                && self
+                    .rows
+                    .iter()
+                    .all(|(_, t, m)| t.is_empty() && m.is_empty())
+                && self.features.is_none()
+                && self.native.is_none()
+                && self.sources.is_none()
+                && self.weights.is_none()
+                && (1..=128).contains(&n.root.len())
+                && n.vectors.len() == size
+                && n.evidence.len() == size
+                && n.vectors.iter().all(|v| v.len() == n.root.len())
+                && n.root
+                    .iter()
+                    .chain(n.vectors.iter().flatten())
+                    .chain(n.evidence.iter().flatten())
+                    .all(|v| (0.0..=1e9).contains(v));
+        }
         let c = &self.config;
         let sources_valid = match (&self.sources, &self.weights) {
             (None, None) => true,

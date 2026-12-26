@@ -8,7 +8,20 @@ test("candidate gates reject incomplete, repeated and unsafe results", () => {
     id: truth,
     reference: truth,
     candidate: truth,
+    candidateSafe: truth === "SFW",
+    referenceSafe: truth === "SFW",
   }));
+  expect(() =>
+    evaluateVerdicts(
+      samples.map(({ truth }) => ({
+        truth,
+        id: truth,
+        reference: truth,
+        candidate: truth,
+      })),
+      1
+    )
+  ).toThrow("Missing safety decision");
   expect(evaluateVerdicts(samples, 1).passed).toBe(true);
   expect(evaluateVerdicts(samples).passed).toBe(false);
   expect(() => evaluateVerdicts([...samples, ...samples])).toThrow("repeated");
@@ -17,7 +30,14 @@ test("candidate gates reject incomplete, repeated and unsafe results", () => {
     evaluateVerdicts(
       [
         ...samples,
-        { truth: "NSFW", id: "extra", reference: "NSFL", candidate: "SFW" },
+        {
+          truth: "NSFW",
+          id: "extra",
+          reference: "NSFL",
+          candidate: "SFW",
+          referenceSafe: false,
+          candidateSafe: true,
+        },
       ],
       1
     ).passed

@@ -1,5 +1,4 @@
 "use client";
-
 import type { PostData } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
@@ -10,6 +9,8 @@ import {
   sendFeedMixReport,
 } from "@asm/protocols/discovery";
 import type { DiscoveryMode, FeedSource } from "@asm/protocols/discovery";
+import { articleLinks, homeSlots } from "@asm/ui/lib/world-stories";
+import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import { Separator } from "@asm/ui/shadui/separator";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
@@ -18,6 +19,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { BlueskyPostCard } from "@/components/protocols/bluesky-post-card";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
+import { HomeStory } from "@/components/world/home-story";
 import { useBoundedSourcePending } from "@/hooks/feed/use-bounded-source-pending";
 import { useFeedExposures } from "@/hooks/feed/use-feed-exposures";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
@@ -41,6 +43,7 @@ import { isTrendingPost } from "@/lib/posts/trending-eligibility";
 import { groupPostsIntoThreads } from "./feed-thread-group";
 import PostCard from "./feedview/post-card";
 
+const EMPTY_WORLD: WorldEntry[] = [];
 const EMPTY_EXTERNAL_POSTS: ExternalPost[] = [];
 const DEFAULT_FEED_CACHE_KEY: QueryKey = ["post-feed", "for-you"];
 
@@ -52,6 +55,7 @@ interface FeedViewProps {
   trending?: boolean;
   showEmpty?: boolean;
   respectInterests?: boolean;
+  worldStories?: WorldEntry[];
   externalPosts?: ExternalPost[];
   source?: FeedSource;
   sourcesPending?: boolean;
@@ -76,6 +80,7 @@ interface FeedViewProps {
 
 export const FeedView: React.FC<FeedViewProps> = ({
   posts: initialPosts,
+  worldStories = EMPTY_WORLD,
   externalPosts = EMPTY_EXTERNAL_POSTS,
   groupUpdates = false,
   deliveryMode,
@@ -471,6 +476,23 @@ export const FeedView: React.FC<FeedViewProps> = ({
     [visibleGroups, groupUpdates, openGroups]
   );
   const renderedGroups = groupUpdates ? grouped.rows : visibleGroups;
+  const slots = useMemo(
+    () =>
+      homeSlots(
+        renderedGroups,
+        worldStories,
+        (entry) => entry.id,
+        (entry) =>
+          entry.kind === "bluesky"
+            ? [
+                ...articleLinks(entry.value.text),
+                entry.value.externalLink?.url ?? "",
+              ]
+            : entry.value.posts.flatMap((post) => articleLinks(post.content)),
+        () => true
+      ),
+    [renderedGroups, worldStories]
+  );
   const delivery = useRef({ firstAt: 0, reported: false });
   useEffect(() => {
     if (
@@ -506,7 +528,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
   ]);
   return (
     <div className="flex flex-col">
+      {!renderedGroups.length &&
+        worldStories
+          .slice(0, 10)
+          .map((story) => <HomeStory key={story.key} story={story} />)}
       {renderedGroups.map((entry) => {
+        const story = slots.get(entry.id);
         const updates = grouped.toggles.get(entry.id);
         const toggle = updates ? (
           <button
@@ -535,6 +562,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
               />
               {toggle}
               <Separator className="bg-border/60" />
+              {story && <HomeStory key={story.key} story={story} />}
             </div>
           );
         }
@@ -572,6 +600,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             })}
             {toggle}
             <Separator className="bg-border/60" />
+            {story && <HomeStory key={story.key} story={story} />}
           </div>
         );
       })}

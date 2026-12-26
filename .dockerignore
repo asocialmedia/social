@@ -170,3 +170,4 @@ docs/observability
 **/*-adminsdk*.json
 **/*service-account*.json
 **/*serviceAccount*.json
+.cache/native-rust

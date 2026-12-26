@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
+  AboutProjectCard,
   GithubProjectCard,
   SponsorProjectCard,
   SupportContactCard,
@@ -33,6 +34,14 @@ describe("Settings Sidebar Cards", () => {
     expect(html).toContain("Sponsor");
     expect(html).toContain("Sponsor on GitHub");
     expect(html).toContain("Help keep asocialmedia free, tracker-free");
+  });
+
+  it("renders AboutProjectCard linking to /about", () => {
+    const html = renderToStaticMarkup(<AboutProjectCard />);
+
+    expect(html).toContain('href="/about"');
+    expect(html).toContain("About");
+    expect(html).toContain("Explore About");
   });
 
   it("renders SupportContactCard with description, hello@asocialmedia.cc and mailto link", () => {

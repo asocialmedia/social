@@ -20,22 +20,26 @@ import { rawQuery } from "../../messages/infrastructure/raw-sql";
 import { readSqlBundle } from "../../messages/infrastructure/sql-template";
 import prisma from "../../prisma";
 import { redis } from "../../redis";
+import { rankingAssignment } from "../experiments/attribution";
+import { sessionExposure } from "../experiments/session-quality";
 import { getRecommendationProfile } from "../feed/feed-service";
 import {
   networkTopicCatalog,
   networkTopicScope,
 } from "../topics/network-topics";
 import {
+  directTopicNeighbors,
   loadSharedTopicGraph,
   recordSharedTopicRelations,
 } from "../topics/shared-topic-graph";
+import { observeAudience, topicOrders } from "../topics/topic-learning";
 import { readAccountPolicy, readNetworkPreferences } from "./account-policy";
 import { adult, correctBirthday } from "./age";
-import { buildUserProfile } from "./profile";
+import { buildUserProfile, SIGNAL_WEIGHTS } from "./profile";
 import type { ProfileSignal, UserProfile } from "./profile";
 
 export const networkSql = readSqlBundle(source, {
-  network: ["save", "candidates", "pagedCandidates", "creators"],
+  network: ["save", "candidates", "pagedCandidates", "creators", "exposure"],
 }).network;
 export const NETWORK_SIGNAL_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const NETWORK_FEED_TTL_SECONDS = 10 * 60;
@@ -313,6 +317,11 @@ export async function recordNetworkSignal(
     publicDocument &&
     !["skip", "notInterested", "downvote"].includes(parsed.kind)
   ) {
+    if (["bookmark", "amplify"].includes(parsed.kind)) {
+      await observeAudience(userId, parsed.tags, graphNamespace).catch(
+        () => null
+      );
+    }
     await recordSharedTopicRelations(
       parsed.tags,
       documentId,
@@ -336,6 +345,8 @@ export async function recordNetworkSignal(
 
 const weightsSchema = z.record(z.string(), z.number().finite());
 const personaSnapshotSchema = z.object({
+  scopedNeighbors: z.array(z.string()).max(24).optional(),
+  directNeighbors: z.array(z.string()).max(24).optional(),
   persona: z.object({
     avoidedTopics: z.array(z.string()),
     learnedInterests: z.array(z.string()),
@@ -358,6 +369,13 @@ const personaSnapshotSchema = z.object({
       .optional(),
     negativeAuthorWeights: weightsSchema.optional(),
     negativeTagWeights: weightsSchema.optional(),
+    sessionExposure: z
+      .object({
+        authors: weightsSchema,
+        topics: weightsSchema,
+        expiresAt: z.number(),
+      })
+      .optional(),
     sessionTagWeights: weightsSchema.optional(),
     signalCount: z.number().optional(),
     summary: z
@@ -452,12 +470,14 @@ export async function getNetworkPersona(
   const version = await redis
     .get(`rec:suggestions:version:${userId}`)
     .catch(() => null);
-  const key = `rec:persona:v3:{${createHash("sha256")
+  const treatment = rankingAssignment(userId).variant === "session";
+  const key = `rec:persona:v5:{${createHash("sha256")
     .update(
       JSON.stringify([
         userId,
         selected.id,
         settings.revision,
+        treatment,
         version,
         options.graphNamespace ?? "",
       ])
@@ -469,7 +489,8 @@ export async function getNetworkPersona(
         userId,
         selected,
         options,
-        settings.preferences.profiles.length === 1
+        settings.preferences.profiles.length === 1,
+        treatment ? `${selected.id}:${settings.revision}` : undefined
       )
     ),
     networkTopicScope(selected.interests, settings.preferences.avoidedTopics),
@@ -482,14 +503,42 @@ export async function getNetworkPersona(
   };
 }
 
+async function networkExposure(userId: string, scope: string, resetAt = 0) {
+  const now = Date.now();
+  const { rows } = await rawQuery<
+    Parameters<typeof sessionExposure>[0][number]
+  >(
+    networkSql.exposure,
+    [
+      userId,
+      scope,
+      new Date(Math.max(resetAt, now - 30 * 60_000)),
+      new Date(now),
+    ],
+    {
+      id: "pg/text@1",
+      author: "pg/text@1",
+      topics: "pg/jsonb@1",
+      createdAt: "pg/timestamp-temporal@1",
+      eventType: "pg/text@1",
+    }
+  );
+  return sessionExposure(rows, now);
+}
 async function buildNetworkPersona(
   userId: string,
   selected: NetworkPreferences["profiles"][number],
   options: { graphNamespace?: string },
-  allowLiveLegacy: boolean
+  allowLiveLegacy: boolean,
+  treatmentScope?: string
 ) {
   const prefix = signalPrefix(userId, selected.id, selected.activityResetAt);
-  const saved = await redis.hvals(`${prefix}:signals`).catch(() => []);
+  const [saved, exposure] = await Promise.all([
+    redis.hvals(`${prefix}:signals`).catch(() => []),
+    treatmentScope
+      ? networkExposure(userId, treatmentScope, selected.activityResetAt)
+      : undefined,
+  ]);
   const now = new Date();
   const signals: ProfileSignal[] = saved.flatMap((value) => {
     let decoded: unknown;
@@ -516,10 +565,15 @@ async function buildNetworkPersona(
       tags: [tag],
     }))
   );
-  const graph = await loadSharedTopicGraph(
-    [...selected.interests, ...signals.flatMap((signal) => signal.tags)],
-    options.graphNamespace
-  ).catch(() => null);
+  const [graph, orders] = await Promise.all([
+    loadSharedTopicGraph(
+      [...selected.interests, ...signals.flatMap((signal) => signal.tags)],
+      options.graphNamespace
+    ).catch(() => null),
+    topicOrders(selected.interests, options.graphNamespace).catch(
+      () => new Map<string, string[]>()
+    ),
+  ]);
   let profile = buildUserProfile([...seeds, ...signals], {
     knowledgeGraph: graph ?? undefined,
     now,
@@ -620,6 +674,28 @@ async function buildNetworkPersona(
       ),
     };
   }
+  // Activity elsewhere in this profile may influence ranking, but cannot widen the selected scope.
+  const roots = new Set(selected.interests.map(normalizeInterest));
+  const support = new Map<string, number>();
+  for (const signal of signals) {
+    const weight = SIGNAL_WEIGHTS[signal.kind];
+    if (weight <= 0 || signal.kind === "search" || !roots.size) {
+      continue;
+    }
+    const tags = new Set(signal.tags.map(normalizeInterest));
+    if (![...tags].some((tag) => roots.has(tag))) {
+      continue;
+    }
+    for (const tag of tags) {
+      if (!roots.has(tag)) {
+        support.set(tag, (support.get(tag) ?? 0) + weight / tags.size);
+      }
+    }
+  }
+  const scopedNeighbors = [...support]
+    .toSorted((a, b) => b[1] - a[1])
+    .slice(0, 24)
+    .map(([topic]) => topic);
   const learned = buildUserProfile(signals, { now });
   const relatedInterests = Object.entries(profile.expandedEntityWeights ?? {})
     .filter(
@@ -714,6 +790,7 @@ async function buildNetworkPersona(
   );
   const result: UserProfile = {
     ...profile,
+    sessionExposure: exposure,
     authorWeights: nativeAuthorAliases(
       strongestWeights(profile.authorWeights, {
         ...weakPrior(followedProfile.authorWeights),
@@ -729,6 +806,8 @@ async function buildNetworkPersona(
     ),
   };
   return {
+    scopedNeighbors,
+    directNeighbors: directTopicNeighbors(graph, selected.interests, orders),
     persona: {
       avoidedTopics,
       learnedInterests,

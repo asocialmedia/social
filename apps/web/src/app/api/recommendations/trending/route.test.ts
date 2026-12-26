@@ -125,3 +125,45 @@ test("a cluster of co-tags cannot take over the sidebar, even with mature posts 
     )
   ).toEqual(["anime", "festival"]);
 });
+
+test("learned neighbors need independent recent evidence and never inflate the selected topic", () => {
+  const first = post("first", "Animation festival", []);
+  const second = post("second", "Animation awards", []);
+  const settings = {
+    ...context(),
+    neighbors: ["animation", "festival", "gaming", "cosplay"],
+    preferences: { ...preferences, avoidedTopics: ["gaming"] },
+  };
+  const topics = interestTrendingTopics(
+    [
+      post("root"),
+      first,
+      first,
+      second,
+      { ...post("same", "Festival", []), author: first.author },
+      post("x", "Gaming", []),
+      post("y", "Gaming", []),
+      post("z", "Unrelated", []),
+    ],
+    settings
+  );
+  expect(topics.map((row) => row.topic)).toEqual(["anime", "animation"]);
+  expect(topics[0]?.description).toBe(
+    "1 popular post in recent recommendations"
+  );
+  expect(topics[1]?.description).toBe(
+    "2 popular posts in recent recommendations"
+  );
+});
+
+test("an observed co-tag can be corroborated in relevant text but not links or handles", () => {
+  const items = [
+    post("plain", "Anime festival and cosplay news", []),
+    post("tagged", "Anime event", ["festival", "gaming", "streaming"]),
+    post("link", "Anime https://example.org/gaming @streaming.test", []),
+    post("other", "Gaming news", []),
+  ];
+  expect(
+    interestTrendingTopics(items, context()).map((row) => row.topic)
+  ).toEqual(["anime", "festival"]);
+});

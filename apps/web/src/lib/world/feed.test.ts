@@ -1,0 +1,312 @@
+import { expect, test } from "bun:test";
+
+import { createReader, sectionReader } from "./feed";
+import { parseFeed } from "./parser";
+import { mixStories } from "./stories";
+
+const xml = `<rss><channel><item><title>First &amp; best</title>
+<link>https://example.org/story?utm_source=rss</link>
+<description><![CDATA[<p>Read &amp; enjoy</p><img src="https://example.org/photo.jpg">]]></description>
+<enclosure type="audio/mpeg" url="https://example.org/audio.mp3"/>
+<pubDate>Sat, 26 Dec 2026 18:00:00 GMT</pubDate></item>
+<item><title>Unsafe</title><link>javascript:alert(1)</link></item></channel></rss>`;
+
+test("RSS extracts safe links, plain text, image and audio without rendering HTML", () => {
+  const stories = parseFeed("nasa", xml);
+  expect(stories).toHaveLength(1);
+  expect(stories[0]).toMatchObject({
+    title: "First & best",
+    url: "https://example.org/story",
+    image: "https://example.org/photo.jpg",
+    summary: "Read & enjoy",
+    media: { kind: "audio", url: "https://example.org/audio.mp3" },
+  });
+  expect(() => parseFeed("bbc", `<!DOCTYPE rss>${xml}`)).toThrow();
+});
+
+test("Atom supports alternate links, author, summary and video", () => {
+  const stories = parseFeed(
+    "atlantic",
+    `<feed><entry><title type="html">An essay</title>
+  <link rel="self" href="https://example.org/feed"/><link rel="alternate" href="https://example.org/read"/>
+  <author><name>Editor</name></author><summary type="html">A story</summary>
+  <media:content medium="video" url="https://example.org/movie.mp4"/></entry></feed>`
+  );
+  expect(stories[0]).toMatchObject({
+    url: "https://example.org/read",
+    author: "Editor",
+    summary: "A story",
+    media: { kind: "video", url: "https://example.org/movie.mp4" },
+  });
+});
+
+test("HN preserves the numeric bookmark identity and community metrics", () => {
+  const stories = parseFeed(
+    "hackernews",
+    xml
+      .replace(
+        "<description>",
+        "<comments>https://news.ycombinator.com/item?id=42</comments><description>"
+      )
+      .replace("Read &amp; enjoy", "Points: 16 # Comments: 9")
+  );
+  expect(stories[0]).toMatchObject({ hnId: 42, points: 16, comments: 9 });
+});
+
+test("a busy outlet cannot dominate the first round and duplicates disappear", () => {
+  const [lead] = parseFeed("bbc", xml);
+  const result = mixStories([
+    lead,
+    { ...lead, url: "https://example.org/2", published: 2 },
+    { ...lead, source: "nasa", url: "https://example.org/3", published: 1 },
+    { ...lead, source: "science" },
+  ]);
+  expect(result.map((story) => story.source)).toEqual(["bbc", "nasa", "bbc"]);
+});
+
+test("readers coalesce requests, conditionally revalidate and retain stories during a 429", async () => {
+  let calls = 0;
+  const read = createReader((_url, options) => {
+    calls += 1;
+    if (calls === 1) {
+      return new Response(xml, { headers: { etag: "v1" } });
+    }
+    expect(new Headers(options?.headers).get("if-none-match")).toBe("v1");
+    if (calls === 2) {
+      return new Response(null, { status: 304 });
+    }
+    return new Response(null, {
+      status: 429,
+      headers: { "retry-after": "7200" },
+    });
+  });
+  const [first, concurrent] = await Promise.all([read("bbc"), read("bbc")]);
+  expect(first).toBe(concurrent);
+  expect(calls).toBe(1);
+  first.refresh = 0;
+  const validated = await read("bbc");
+  expect(validated.stories).toEqual(first.stories);
+  validated.refresh = 0;
+  const retry = await read("bbc");
+  expect(retry.stories).toEqual(first.stories);
+  expect(retry.refresh).toBeGreaterThan(Date.now() + 7_100_000);
+  await read("bbc");
+  expect(calls).toBe(3);
+});
+
+test("an APOD excerpt starts at the explanation and keeps the longer description", () => {
+  const [entry] = parseFeed(
+    "nasa",
+    xml
+      .replace("First &amp; best", "APOD: A star")
+      .replace(
+        "Read &amp; enjoy",
+        `Archive Submit Explanation:</strong> ${"A star shines. ".repeat(60)}`
+      )
+  );
+  expect(entry.summary.startsWith("A star shines.")).toBe(true);
+  expect(entry.summary.length).toBeGreaterThan(440);
+});
+
+test("a second web replica reuses a shared snapshot and its upstream backoff", async () => {
+  let snapshot: string | null = null;
+  let calls = 0;
+  const store = {
+    claim: () => Promise.resolve(true),
+    commit: (_key: string, _owner: string, value: string) => {
+      snapshot = value;
+      return Promise.resolve(true);
+    },
+    get: () => Promise.resolve(snapshot),
+    release: () => Promise.resolve(),
+  };
+  const request = () => {
+    calls += 1;
+    return new Response(null, {
+      status: 429,
+      headers: { "retry-after": "600" },
+    });
+  };
+  await createReader(request, store)("science");
+  const result = await createReader(request, store)("science");
+  expect(result.failures).toBe(1);
+  expect(calls).toBe(1);
+});
+
+test("Lobsters bylines retain just the submitter", () => {
+  const [story] = parseFeed(
+    "lobsters",
+    xml.replace(
+      "<description>",
+      "<author>example.org by contributor</author><description>"
+    )
+  );
+  expect(story.author).toBe("contributor");
+});
+
+test("expired stories render immediately while one background refresh serves concurrent readers", async () => {
+  let calls = 0;
+  const read = createReader(() => {
+    calls += 1;
+    return new Response(
+      xml.replace("First", calls === 1 ? "First" : "Updated"),
+      { headers: { "cache-control": "public, max-age=14400" } }
+    );
+  });
+  const original = await read("anime");
+  expect(original.refresh - original.checked).toBe(14_400_000);
+  original.refresh = 0;
+  const work: (() => Promise<void>)[] = [];
+  const schedule = (task: () => Promise<void>) => work.push(task);
+  expect(read("anime", schedule)).toBe(original);
+  expect(read("anime", schedule)).toBe(original);
+  expect(work).toHaveLength(1);
+  await work[0]();
+  const latest = await read("anime");
+  expect(latest.stories[0].title).toBe("Updated & best");
+  expect(calls).toBe(2);
+});
+
+test("a snapshot published during lease acquisition prevents a duplicate fetch", async () => {
+  let calls = 0;
+  let released = false;
+  const snapshot = await createReader(() => new Response(xml))("nasa");
+  let claimed = false;
+  const store = {
+    get: () => Promise.resolve(claimed ? JSON.stringify(snapshot) : null),
+    claim: () => {
+      claimed = true;
+      return Promise.resolve(true);
+    },
+    release: () => {
+      released = true;
+      return Promise.resolve(true);
+    },
+    commit: () => Promise.resolve(false),
+  };
+  const read = createReader(() => {
+    calls += 1;
+    return new Response(xml);
+  }, store);
+  const result = await read("nasa");
+  expect(result.stories[0].title).toBe("First & best");
+  expect(calls).toBe(0);
+  expect(released).toBe(true);
+});
+
+test("a section can contribute its entire issue beyond the old fifty-item cutoff", () => {
+  const issue = Array.from(
+    { length: 100 },
+    (_, index) =>
+      `<item><title>Article ${index}</title><link>https://example.org/${index}</link></item>`
+  ).join("");
+  expect(
+    parseFeed("eurogamer", `<rss><channel>${issue}</channel></rss>`)
+  ).toHaveLength(100);
+});
+test("section requests are isolated, coalesced and restored before a replica's first response", async () => {
+  const records = new Map<string, string>();
+  const store = {
+    claim: () => Promise.resolve(true),
+    commit: (key: string, _owner: string, value: string) => {
+      records.set(key, value);
+      return Promise.resolve(true);
+    },
+    get: (key: string) => Promise.resolve(records.get(key) ?? null),
+    release: () => Promise.resolve(),
+  };
+  const catalog = {
+    bbc: ["https://example.org/health", "https://example.org/tech"],
+  };
+  let calls = 0;
+  const reader = createReader((url) => {
+    calls += 1;
+    return new Response(xml.replace("https://example.org/story", url));
+  }, store);
+  const read = sectionReader(reader, catalog, store);
+  const tasks: (() => Promise<void>)[] = [];
+  const first = await read((task) => tasks.push(task));
+  await read((task) => tasks.push(task));
+  await Promise.all(tasks.map((task) => task()));
+  expect(calls).toBe(2);
+  expect(first.get("bbc")?.map((snapshot) => snapshot.stories[0].url)).toEqual(
+    catalog.bbc
+  );
+  const replica = sectionReader(
+    createReader(() => new Response(null, { status: 503 }), store),
+    catalog,
+    store
+  );
+  const restored = await replica((task) => tasks.push(task));
+  expect(restored.get("bbc")).toEqual(first.get("bbc"));
+});
+
+const parseViewCount = (metadata: string) =>
+  parseFeed(
+    "bbc",
+    `<rss><channel><views>999</views><item><title>News</title><link>https://example.org/story</link>${metadata}</item></channel></rss>`
+  )[0]?.viewCount;
+
+test("publisher views come only from explicit entry counters, including zero", () => {
+  expect(parseViewCount("<views>0</views>")).toBe(0);
+  expect(parseViewCount("<viewCount>12,345</viewCount>")).toBe(12_345);
+  expect(
+    parseViewCount(
+      '<media:community><media:statistics views="83" /></media:community>'
+    )
+  ).toBe(83);
+  expect(parseViewCount('<yt:statistics viewCount="27"/>')).toBe(27);
+  expect(
+    parseViewCount(
+      '<comments>9</comments><description>Views: 400</description><media:statistics favorites="23"/>'
+    )
+  ).toBeUndefined();
+  for (const invalid of [
+    "",
+    "-1",
+    "20.5",
+    "1,2",
+    "10K",
+    "9007199254740992",
+    "1e5",
+  ]) {
+    expect(parseViewCount(`<views>${invalid}</views>`)).toBeUndefined();
+  }
+  const [entry] = parseFeed(
+    "nasa",
+    '<feed><entry><title>Moon</title><link href="https://example.org/moon"/><media:group><media:statistics views="47"/></media:group></entry></feed>'
+  );
+  expect(entry.viewCount).toBe(47);
+});
+
+test("publisher keywords qualify without deriving categories from prose or outlet names", () => {
+  const [story] = parseFeed(
+    "bbc",
+    xml.replace(
+      "<description>",
+      "<media:keywords>Space, Science</media:keywords><description>"
+    )
+  );
+  expect(story.tags).toEqual(["Space", "Science"]);
+  expect(() =>
+    parseFeed("bbc", xml.replace("<channel>", "<!DOCTYPE rss><channel>"))
+  ).toThrow();
+});
+
+test("a publisher lease lost during the fetch cannot overwrite the winning edition locally", async () => {
+  const first = await createReader(() => new Response(xml))("nasa");
+  let finished = false;
+  const read = createReader(
+    () => new Response(xml.replace("First", "Obsolete")),
+    {
+      get: () => Promise.resolve(finished ? JSON.stringify(first) : null),
+      claim: () => Promise.resolve(true),
+      commit: () => {
+        finished = true;
+        return Promise.resolve(false);
+      },
+      release: () => Promise.resolve(),
+    }
+  );
+  expect(await read("nasa")).toEqual(first);
+});

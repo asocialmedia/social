@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { useInstall } from "@/features/auth/state/install";
 import { resolveProfileImageUrl } from "@/features/home/components/profile-utils";
 import { useProfileMediaCropper } from "@/features/profile/components/profile-media-cropper";
@@ -143,7 +144,7 @@ export function SettingsBannerInput({
   onChanged: (url: string | null) => void;
   src: string | null;
 }) {
-  const { isDark, theme } = useAppTheme();
+  const { theme } = useAppTheme();
   const { busy, cropper, progress, remove, stage, upload } = useMediaUpload(
     "banner",
     onChanged
@@ -213,20 +214,18 @@ export function SettingsBannerInput({
         )}
       </Pressable>
       {canRemove ? (
-        <Pressable
-          accessibilityLabel="Remove header image"
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() => {
-            void remove();
-          }}
-          style={[
-            styles.trashOverlay,
-            { backgroundColor: isDark ? "rgba(0,0,0,0.5)" : "rgba(0,0,0,0.5)" },
-          ]}
-        >
-          <Trash2 color="#ffffff" size={14} />
-        </Pressable>
+        <View style={styles.trashOverlay}>
+          <IconButton3D
+            accessibilityLabel="Remove header image"
+            disabled={busy}
+            icon={Trash2}
+            iconSize={16}
+            onPress={() => {
+              void remove();
+            }}
+            size={36}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -328,17 +327,18 @@ export function SettingsAvatarInput({
         ]}
       />
       {canDelete ? (
-        <Pressable
-          accessibilityLabel="Remove avatar"
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() => {
-            void remove();
-          }}
-          style={styles.avatarTrash}
-        >
-          <Trash2 color="#ffffff" size={12} />
-        </Pressable>
+        <View style={styles.avatarTrash}>
+          <IconButton3D
+            accessibilityLabel="Remove avatar"
+            disabled={busy}
+            icon={Trash2}
+            iconSize={16}
+            onPress={() => {
+              void remove();
+            }}
+            size={32}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -355,15 +355,9 @@ const styles = StyleSheet.create({
     top: 0,
   },
   avatarTrash: {
-    alignItems: "center",
-    backgroundColor: "rgba(0,0,0,0.5)",
-    borderRadius: 9999,
-    height: 24,
-    justifyContent: "center",
     position: "absolute",
-    right: 4,
-    top: 4,
-    width: 24,
+    right: 6,
+    top: 6,
   },
   bannerPlaceholder: {
     alignItems: "center",
@@ -389,13 +383,8 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   trashOverlay: {
-    alignItems: "center",
-    borderRadius: 9999,
-    height: 28,
-    justifyContent: "center",
     position: "absolute",
-    right: 8,
-    top: 8,
-    width: 28,
+    right: 10,
+    top: 10,
   },
 });

@@ -705,12 +705,14 @@ export function SafetyCenter() {
   return (
     <>
       <SettingsActionRow
+        accent="rose"
         icon={Ban}
         title="Blocked accounts"
         description="View or unblock accounts from ASM and Bluesky."
         onPress={() => setPage("blocks")}
       />
       <SettingsActionRow
+        accent="amber"
         icon={Flag}
         title="Reports and account status"
         description="Track your reports, moderation decisions and appeals."

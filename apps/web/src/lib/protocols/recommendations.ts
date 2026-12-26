@@ -7,6 +7,7 @@ import {
 } from "@asm/protocols/contracts";
 import {
   discoveryTopicsSchema,
+  matchesAvoidedTopic,
   networkInterestTerms,
   isExternalTrendingPost,
 } from "@asm/protocols/discovery";
@@ -17,6 +18,7 @@ import {
   uniqueFeedContent,
   externalCopyContext,
 } from "@/lib/posts/unique-feed-content";
+import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
 export function normalizeDiscoveryTopics(topics: readonly string[]): string[] {
   return [
@@ -64,6 +66,62 @@ export function relatedDiscoveryTopics(
         first.split(" ").length - second.split(" ").length ||
         first.length - second.length
     )
+    .slice(0, 80);
+}
+
+export function relatedFeedTopics(context: NetworkFeedContext) {
+  const direct =
+    "directNeighbors" in context ? context.directNeighbors : undefined;
+  const persona = "persona" in context ? context.persona : undefined;
+  const choose = (observed: readonly string[]) =>
+    viewerDiscoveryTopics(
+      context.selected.interests,
+      context.topicScope,
+      context.profile,
+      [...context.preferences.avoidedTopics, ...(persona?.avoidedTopics ?? [])],
+      observed
+    );
+  const topics = choose(direct ?? []);
+  const scoped =
+    "scopedNeighbors" in context ? context.scopedNeighbors : undefined;
+  return topics.length || !scoped?.length ? topics : choose(scoped);
+}
+
+export function viewerDiscoveryTopics(
+  interests: readonly string[],
+  scope: NetworkTopicScope | undefined,
+  profile: UserProfile,
+  avoided: readonly string[],
+  observed: readonly string[] = []
+): string[] {
+  if (!interests.length) {
+    return [];
+  }
+  const excluded = [
+    ...avoided.flatMap((root) => [root, ...(scope?.avoided[root] ?? [])]),
+    ...Object.entries(profile.negativeTagWeights ?? {})
+      .filter(([, weight]) => weight > 0)
+      .map(([topic]) => topic),
+  ];
+  const direct = new Set(
+    normalizeDiscoveryTopics(
+      interests.flatMap((root) => [root, ...(scope?.aliases?.[root] ?? [])])
+    )
+  );
+  const weights = mergeTopicWeights(
+    profile.expandedEntityWeights,
+    profile.topicAffinities,
+    profile.sessionTagWeights
+  );
+  const learned = normalizeDiscoveryTopics(observed).filter(
+    (topic) => topic.length >= 4 && isRetrievalTopic(topic)
+  );
+  return [...new Set([...learned, ...relatedDiscoveryTopics(interests, scope)])]
+    .filter(
+      (topic) =>
+        !direct.has(topic) && !matchesAvoidedTopic(topic, [topic], excluded)
+    )
+    .toSorted((a, b) => (weights[b] ?? 0) - (weights[a] ?? 0))
     .slice(0, 80);
 }
 
@@ -126,7 +184,7 @@ export function discoveryTopics(
   return related ? [...direct.slice(0, 4), related] : direct.slice(0, 5);
 }
 
-export function rankExternalForViewer(
+function scoreExternalForViewer(
   posts: ExternalPost[],
   profile: UserProfile,
   options: {
@@ -137,12 +195,13 @@ export function rankExternalForViewer(
     interests?: readonly string[];
     topicScope?: NetworkTopicScope;
     recentlyServed?: ReadonlySet<string>;
+    primaryIds?: ReadonlySet<string>;
     socialProof?: ReadonlyMap<string, number>;
     followedAuthors?: ReadonlySet<string>;
     allowExploration?: boolean;
     video?: boolean;
   } = {}
-): ExternalPost[] {
+) {
   const now = options.now ?? Date.now();
   const interests = options.interests ?? [];
   const positive = mergeTopicWeights(
@@ -219,7 +278,7 @@ export function rankExternalForViewer(
           value -
           (options.recentlyServed?.has(post.id) ? 3 : 0);
   };
-  const candidates = uniqueFeedContent(
+  return uniqueFeedContent(
     posts
       .filter(
         (post) => options.mode !== "trending" || isExternalTrendingPost(post)
@@ -237,10 +296,83 @@ export function rankExternalForViewer(
         tags: [...new Set(options.topics?.get(post.id) ?? post.tags)],
         conversation: post.replyRoot ?? post.replyTo ?? post.id,
       }))
-      .toSorted((first, second) => second.score - first.score),
+      .toSorted(
+        (first, second) =>
+          Number(options.primaryIds?.has(second.post.id) ?? false) -
+            Number(options.primaryIds?.has(first.post.id) ?? false) ||
+          second.score - first.score
+      ),
     (item) => item.post.text,
     (item) => externalCopyContext(item.post)
   );
+}
+
+type ExternalCandidates = ReturnType<typeof scoreExternalForViewer>;
+type ExternalOptions = NonNullable<
+  Parameters<typeof scoreExternalForViewer>[2]
+>;
+
+export function rankExternalForViewer(
+  ...args: Parameters<typeof scoreExternalForViewer>
+) {
+  return diversifyExternal(scoreExternalForViewer(...args), args[2] ?? {});
+}
+
+const equalityGroup = () => {
+  const labels = new Map<string, number>();
+  return (key: string) => {
+    const index = labels.get(key) ?? labels.size;
+    labels.set(key, index);
+    return index;
+  };
+};
+
+function encodeExternalRanking(
+  candidates: ExternalCandidates,
+  trending: boolean
+) {
+  const author = equalityGroup();
+  const topic = equalityGroup();
+  const conversation = equalityGroup();
+  return JSON.stringify({
+    config: { pageSize: candidates.length },
+    rows: candidates.map((item) => [
+      author(item.post.author.id),
+      item.tags.map(topic),
+      [conversation(item.conversation)],
+    ]),
+    external: { scores: candidates.map((item) => item.score), trending },
+  });
+}
+
+export async function scheduleExternalForViewer(
+  posts: ExternalPost[],
+  profile: UserProfile,
+  options: ExternalOptions,
+  dispatch: (payload: string, size: number) => Promise<number[] | null>
+) {
+  const candidates = scoreExternalForViewer(posts, profile, options);
+  // Loopback scheduler and Redis beat the quadratic local pass at 200 rows.
+  if (
+    candidates.length >= 200 &&
+    candidates.length <= 256 &&
+    candidates.every((item) => item.tags.length <= 32)
+  ) {
+    const order = await dispatch(
+      encodeExternalRanking(candidates, options.mode === "trending"),
+      candidates.length
+    );
+    if (order) {
+      return order.map((index) => candidates[index].post);
+    }
+  }
+  return diversifyExternal(candidates, options);
+}
+
+function diversifyExternal(
+  candidates: ExternalCandidates,
+  options: ExternalOptions
+) {
   const result: ExternalPost[] = [];
   const authors = new Map<string, number>();
   const topics = new Map<string, number>();
@@ -282,6 +414,48 @@ export function rankExternalForViewer(
     for (const tag of candidate.tags) {
       topics.set(tag, (topics.get(tag) ?? 0) + 1);
     }
+  }
+  return result;
+}
+
+// The upstream cursor consumes the entire primary page. Only supplemental rows can be cut.
+export function boundDiscoveryPage(
+  ranked: ExternalPost[],
+  primary: ExternalPost[],
+  relatedIds: ReadonlySet<string>
+): ExternalPost[] {
+  const limit = 50;
+  const consumed = new Set(primary.map((post) => post.id));
+  const winners = new Set(
+    uniqueFeedContent(
+      ranked.toSorted(
+        (a, b) => Number(consumed.has(b.id)) - Number(consumed.has(a.id))
+      ),
+      (post) => post.text,
+      externalCopyContext
+    )
+  );
+  const unique = ranked.filter((post) => winners.has(post));
+  const regular = unique.filter((post) => !relatedIds.has(post.id));
+  const reserved = regular.filter((post) => consumed.has(post.id)).length;
+  let remaining = Math.max(0, limit - reserved);
+  const result = regular
+    .filter((post) => {
+      if (consumed.has(post.id)) {
+        return true;
+      }
+      if (!remaining) {
+        return false;
+      }
+      remaining -= 1;
+      return true;
+    })
+    .slice(0, limit);
+  const related = unique
+    .filter((post) => relatedIds.has(post.id))
+    .slice(0, Math.min(4, limit - result.length));
+  for (const [index, item] of related.entries()) {
+    result.splice(index * 5 + 4, 0, item);
   }
   return result;
 }

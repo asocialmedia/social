@@ -55,6 +55,12 @@ for (const network of ["asm", "bluesky"] as const) {
       );
       const card = dom.document.querySelector("article[data-post-id]");
       expect(card?.textContent).toContain("Readable before hydration");
+      expect(card?.querySelector('[aria-label^="RSS feed from"]')).toBeNull();
+      expect(
+        Boolean(
+          card?.querySelector('[aria-label="From Bluesky, on the AT Protocol"]')
+        )
+      ).toBe(network === "bluesky");
       expect(card?.classList.contains("fade-in")).toBe(true);
       expect(card?.classList.contains("[animation-duration:300ms]")).toBe(true);
       expect(card?.classList.contains("motion-reduce:animate-none")).toBe(true);
@@ -65,3 +71,73 @@ for (const network of ["asm", "bluesky"] as const) {
     }
   });
 }
+
+test("Home renders a World story as a joined feed article with the publisher and local actions", async () => {
+  const { HomeStory } = await import("@/components/world/home-story");
+  const client = new QueryClient();
+  const dom = new Window();
+  try {
+    const story = {
+      source: "anime" as const,
+      key: "a".repeat(64),
+      title: "Premiere",
+      summary: "New season",
+      author: "Editor",
+      tags: ["Anime"],
+      published: 1_700_000_000_000,
+      url: "https://www.animenewsnetwork.com/news/1",
+      image: "https://example.org/news.jpg",
+      eddies: 3,
+      amplifications: 4,
+    };
+    dom.document.body.innerHTML = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <HomeStory story={story} />
+      </QueryClientProvider>
+    );
+    const card = dom.document.querySelector(
+      `article[data-post-id="world:${story.key}"]`
+    );
+    expect(card?.textContent).toContain("Anime News Network");
+    const indicator = card?.querySelector(
+      'a[aria-label="RSS feed from Anime News Network on World"]'
+    );
+    expect(indicator?.getAttribute("href")).toBe("/world?source=anime");
+    expect(indicator?.querySelector("svg")?.classList.contains("size-4")).toBe(
+      true
+    );
+    expect(card?.querySelector('[aria-label^="From Bluesky"]')).toBeNull();
+    expect(card?.querySelector('[title*="views" i]')).toBeNull();
+    expect(card?.textContent).toContain("New season");
+    expect(card?.textContent).toContain("Premiere");
+    expect(card?.querySelector('a[href="/world?source=anime"]')).toBeTruthy();
+    expect(card?.querySelector('a[href^="/posts/"]')).toBeNull();
+    expect(card?.querySelector('img[src^="/world/anime."]')).toBeTruthy();
+    for (const [viewCount, expected] of [
+      [0, "0"],
+      [12_500, "12.5k"],
+    ] as const) {
+      const markup = renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <HomeStory story={{ ...story, viewCount }} />
+        </QueryClientProvider>
+      );
+      const container = dom.document.createElement("div");
+      container.innerHTML = markup;
+      const badges = container.querySelectorAll('[title="Publisher views"]');
+      expect(badges).toHaveLength(2);
+      for (const badge of badges) {
+        expect(badge.textContent).toBe(expected);
+      }
+    }
+    const trigger = card?.querySelector('button[aria-label="Post options"]');
+    expect(trigger?.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger?.classList.contains("pill-3d-hover")).toBe(true);
+    expect(trigger?.querySelector("svg")?.classList.contains("size-4")).toBe(
+      true
+    );
+  } finally {
+    client.clear();
+    dom.close();
+  }
+});

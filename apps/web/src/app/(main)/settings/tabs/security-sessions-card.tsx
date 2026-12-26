@@ -23,10 +23,8 @@ import { useCallback, useEffect, useState } from "react";
 import { LoadingButton } from "@/components/auth/fields/loading-button";
 import {
   ORANGE_GRADIENT_CLASS,
-  SETTINGS_SUBCARD_CLASS,
   SettingsCard,
   SettingsCardHeading,
-  SettingsStatusChip,
 } from "@/components/settings/settings-section-card";
 import { useToast } from "@/lib/gooey-toast";
 import { cn } from "@/lib/utils";
@@ -251,14 +249,15 @@ export default function SecuritySessionsCard({
           title="Active sessions"
         />
         <Button
-          className="btn-3d-gray h-9 shrink-0 rounded-full px-3 text-sm!"
+          className="h-9 shrink-0 px-3.5 text-xs font-medium"
           onClick={() => {
             if (isLoading) {
               return;
             }
             void refreshSessions();
           }}
-          variant="ghost"
+          type="button"
+          variant="surface"
         >
           Refresh
         </Button>
@@ -292,21 +291,27 @@ export default function SecuritySessionsCard({
             return (
               <div
                 className={cn(
-                  SETTINGS_SUBCARD_CLASS,
-                  "flex flex-wrap items-start gap-3 p-3"
+                  "flex flex-wrap items-start gap-3 rounded-xl p-3.5",
+                  isCurrentSession ? "well-3d-current" : "well-3d"
                 )}
                 key={session.id}
               >
-                <DeviceIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                <span className="chip-3d-raised flex size-9 shrink-0 items-center justify-center rounded-lg">
+                  <DeviceIcon className="text-muted-foreground size-4" />
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-medium">
+                    <p className="text-sm font-semibold">
                       {sessionDeviceLabel(session.userAgent)}
                     </p>
                     {isCurrentSession ? (
-                      <SettingsStatusChip on>
+                      <span className="chip-3d-current inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 rounded-full bg-orange-400"
+                        />
                         Current session
-                      </SettingsStatusChip>
+                      </span>
                     ) : null}
                   </div>
                   <div className="text-muted-foreground mt-1 space-y-0.5 text-xs">
@@ -327,9 +332,10 @@ export default function SecuritySessionsCard({
                   </div>
                 </div>
                 <Button
-                  className="btn-3d-danger h-8 shrink-0 rounded-full px-2.5 text-xs"
+                  className="h-8 shrink-0 px-3 text-xs font-medium"
                   onClick={() => openRevokeDialog("single", session)}
-                  variant="ghost"
+                  type="button"
+                  variant="danger-clean"
                 >
                   <LogOut className="size-3.5" />
                   {isCurrentSession ? "Sign out" : "End session"}
@@ -342,16 +348,18 @@ export default function SecuritySessionsCard({
 
       <div className="mt-auto flex flex-wrap justify-end gap-2 pt-4">
         <Button
-          className="btn-3d-gray h-9 rounded-full px-4 text-sm!"
+          className="h-9 px-4 text-xs font-medium"
           onClick={() => openRevokeDialog("other-sessions")}
-          variant="ghost"
+          type="button"
+          variant="surface"
         >
           Sign out other sessions
         </Button>
         <Button
-          className="btn-3d-danger h-9 rounded-full px-4 text-sm"
+          className="h-9 px-4 text-xs font-semibold"
           onClick={() => openRevokeDialog("all")}
-          variant="ghost"
+          type="button"
+          variant="danger-clean"
         >
           <ShieldAlert className="size-4" />
           Sign out everywhere
@@ -378,11 +386,11 @@ export default function SecuritySessionsCard({
           </DialogHeader>
           <DialogFooter className="border-border/60 flex-row justify-end gap-2 border-t px-4 py-3 sm:space-x-0">
             <Button
-              className="btn-3d-gray h-9 rounded-full px-4 text-sm!"
+              className="h-9 px-4 text-xs font-medium"
               disabled={isRevoking}
               onClick={() => setIsDialogOpen(false)}
               type="button"
-              variant="ghost"
+              variant="surface"
             >
               Cancel
             </Button>

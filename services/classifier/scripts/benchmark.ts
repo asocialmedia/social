@@ -2,7 +2,18 @@
 // oxlint-disable no-await-in-loop
 import { createHash } from "node:crypto";
 import { cpus, totalmem } from "node:os";
+import { crc32 } from "node:zlib";
 
+// Insert a unique PNG text chunk before IEND so decoded pixels remain identical.
+function uncached(bytes: Uint8Array) {
+  const data = Buffer.from(`benchmark\0${crypto.randomUUID()}`);
+  const chunk = Buffer.alloc(data.length + 12);
+  chunk.writeUInt32BE(data.length);
+  chunk.write("tEXt", 4);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  return Buffer.concat([bytes.subarray(0, -12), chunk, bytes.subarray(-12)]);
+}
 const baseUrl = process.env.BENCHMARK_BASE_URL;
 const token = process.env.CLASSIFIER_API_TOKEN;
 if (!baseUrl || !token) {
@@ -29,6 +40,9 @@ const assets = await Promise.all(
       throw new Error(`Benchmark image download HTTP ${response.status}`);
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
+    if (Buffer.from(bytes.subarray(-8, -4)).toString() !== "IEND") {
+      throw new Error("Expected PNG fixture");
+    }
     return {
       bytes,
       sha256: createHash("sha256").update(bytes).digest("hex"),
@@ -85,7 +99,12 @@ function readTiming(value: unknown) {
   ) {
     return null;
   }
-  return { decodeMs, inferenceMs, queuedMs };
+  return {
+    decodeMs,
+    inferenceMs,
+    queuedMs,
+    cached: "cached" in timing && timing.cached === true,
+  };
 }
 
 const protocolProbe = async () => {
@@ -146,7 +165,7 @@ for (const concurrency of [1, 2, 4, 8, 16]) {
       const start = performance.now();
       try {
         const response = await fetch(`${baseUrl}/v1/classify`, {
-          body: asset.bytes,
+          body: uncached(asset.bytes),
           headers: { ...auth, "content-type": "image/png" },
           method: "POST",
           signal: AbortSignal.timeout(15_000),
@@ -168,7 +187,9 @@ for (const concurrency of [1, 2, 4, 8, 16]) {
           continue;
         }
         const timing = readTiming(body);
-        if (timing) {
+        if (timing?.cached || timing?.inferenceMs === 0) {
+          status.cached = (status.cached ?? 0) + 1;
+        } else if (timing) {
           latency.push(performance.now() - start);
           inference.push(timing.inferenceMs);
           decode.push(timing.decodeMs);

@@ -286,7 +286,8 @@ export function EddieRow({
     (comment as { source?: string }).source === "bluesky" ||
     comment.id.startsWith("at://") ||
     Boolean(commentUser?.id?.startsWith("did:"));
-  const isExternal = postId.startsWith("at://") || isBluesky;
+  const isExternal =
+    postId.startsWith("world:") || postId.startsWith("at://") || isBluesky;
   const attachments = (comment.attachments ?? []).filter(
     (media) =>
       media && (media.type === "IMAGE" || media.mimeType?.startsWith("image/"))

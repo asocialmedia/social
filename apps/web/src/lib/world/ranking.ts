@@ -1,0 +1,337 @@
+import {
+  blueskyMediaIsExplicit,
+  matchesAvoidedTopic,
+  normalizeInterest,
+  rankSnapshot,
+  scopedNetworkPreferences,
+} from "@asm/protocols/discovery";
+import { uniqueArticles } from "@asm/ui/lib/world-stories";
+import type { WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
+
+import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
+
+function normalize(value: string) {
+  return normalizeInterest(value)
+    .replaceAll(/[-_]+/gu, " ")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+}
+function metadataLabels(tags: string[]) {
+  const labels = new Set<string>();
+  for (const tag of tags) {
+    labels.add(normalize(tag));
+    for (const part of tag.split(/\s+\/\s+|\s*>\s*/u)) {
+      labels.add(normalize(part));
+    }
+  }
+  return [...labels].filter(Boolean);
+}
+
+// Retain one index per immutable publisher edition. No viewer data lives in this cache.
+const labelsByStory = new WeakMap<WorldStory, string[]>();
+function labelsFor(item: WorldStory) {
+  let labels = labelsByStory.get(item);
+  if (!labels) {
+    labels = metadataLabels(item.tags);
+    labelsByStory.set(item, labels);
+  }
+  return labels;
+}
+
+function relevance(context: NetworkFeedContext | undefined) {
+  const topicScope = context?.topicScope;
+  const weights = {
+    ...context?.profile.tagWeights,
+    ...context?.profile.sessionTagWeights,
+  };
+  const interests = context?.selected.interests.length
+    ? context.selected.interests
+    : Object.keys(weights)
+        .filter(
+          (tag) =>
+            weights[tag] >= 0.15 &&
+            weights[tag] > (context?.profile.negativeTagWeights?.[tag] ?? 0)
+        )
+        .toSorted((a, b) => weights[b] - weights[a])
+        .slice(0, 32);
+  const terms = new Map<string, string>();
+  for (const interest of interests) {
+    for (const alias of [
+      ...(topicScope?.aliases?.[interest] ?? []),
+      ...(topicScope?.interests[interest] ?? []),
+    ]) {
+      terms.set(normalize(alias), interest);
+    }
+  }
+  for (const interest of interests) {
+    terms.set(normalize(interest), interest);
+  }
+  const phrases = new Map<string, { words: string[]; interest: string }[]>();
+  for (const [term, interest] of terms) {
+    if (term.length < 4) {
+      continue;
+    }
+    const words = tokens(term);
+    if (!words[0]) {
+      continue;
+    }
+    const group = phrases.get(words[0]) ?? [];
+    group.push({ words, interest });
+    phrases.set(words[0], group);
+  }
+  const negative = new Set(
+    Object.entries(context?.profile.negativeTagWeights ?? {})
+      .filter(
+        ([tag, penalty]) =>
+          penalty > (weights[tag] ?? 0) && !interests.includes(tag)
+      )
+      .map(([tag]) => normalize(tag))
+  );
+  return { terms, weights, phrases, negative };
+}
+
+const tokens = (text: string) =>
+  normalize(text).match(/[\p{L}\p{N}+#]+/gu) ?? [];
+const headlines = new WeakMap<WorldStory, string[]>();
+
+// A full phrase in an informative headline is weaker evidence than a publisher label.
+// Avoid short aliases, substrings and generic prose in article bodies.
+function headlineWords(item: WorldStory) {
+  let words = headlines.get(item);
+  if (!words) {
+    const parsed = tokens(item.title);
+    words = parsed.length >= 4 ? parsed : [];
+    headlines.set(item, words);
+  }
+  return words;
+}
+
+function headlineMatches(
+  item: WorldStory,
+  phrases: ReturnType<typeof relevance>["phrases"]
+) {
+  const words = headlineWords(item);
+  const matched = new Set<string>();
+  for (const [index, word] of words.entries()) {
+    const candidates = phrases.get(word);
+    if (!candidates) {
+      continue;
+    }
+    for (const phrase of candidates) {
+      if (
+        phrase.words.every((part, offset) => words[index + offset] === part)
+      ) {
+        matched.add(phrase.interest);
+      }
+    }
+  }
+  return [...matched];
+}
+
+const indexes = new WeakMap<
+  WorldStory[],
+  {
+    keys: Map<string, WorldStory>;
+    labels: Map<string, WorldStory[]>;
+    titles: Map<string, WorldStory[]>;
+  }
+>();
+
+function indexStory(
+  index: Map<string, WorldStory[]>,
+  term: string,
+  item: WorldStory
+) {
+  const group = index.get(term);
+  if (group) {
+    group.push(item);
+  } else {
+    index.set(term, [item]);
+  }
+}
+
+function inventory(items: WorldStory[]) {
+  const existing = indexes.get(items);
+  if (existing) {
+    return existing;
+  }
+  const keys = new Map<string, WorldStory>();
+  const labels = new Map<string, WorldStory[]>();
+  const titles = new Map<string, WorldStory[]>();
+  for (const item of items.toSorted((a, b) => b.published - a.published)) {
+    keys.set(item.key, item);
+    for (const label of labelsFor(item)) {
+      indexStory(labels, label, item);
+    }
+    for (const word of new Set(headlineWords(item))) {
+      indexStory(titles, word, item);
+    }
+  }
+  const index = { keys, labels, titles };
+  indexes.set(items, index);
+  return index;
+}
+
+export function articleWindow(items: WorldStory[], keys: string[]) {
+  const lookup = inventory(items).keys;
+  return keys.flatMap((key) => lookup.get(key) ?? []);
+}
+
+// Take turns across declared topics before requesting vote state or aggregate counts.
+export function homeCandidates(
+  items: WorldStory[],
+  context: NetworkFeedContext | undefined,
+  now: number
+) {
+  const { terms, phrases } = relevance(context);
+  if (
+    !context ||
+    (context.preferences.contentLanguages.length &&
+      !context.preferences.contentLanguages.includes("en"))
+  ) {
+    return [];
+  }
+  if (!terms.size) {
+    return items
+      .filter(
+        (item) =>
+          item.published >= now - 604_800_000 && item.published <= now + 300_000
+      )
+      .toSorted((a, b) => b.published - a.published)
+      .slice(0, 512);
+  }
+  const { labels, titles } = inventory(items);
+  const groups = [...terms.keys()].flatMap((term) => {
+    const group = labels.get(term);
+    return group ? [group] : [];
+  });
+  const headlineGroups = [...phrases.keys()].flatMap((term) => {
+    const group = titles.get(term);
+    return group
+      ? [group.filter((item) => headlineMatches(item, phrases).length > 0)]
+      : [];
+  });
+  groups.unshift(...headlineGroups);
+  const chosen = new Set<WorldStory>();
+  for (let i = 0; groups.length && chosen.size < 512; i += 1) {
+    for (let j = groups.length - 1; j >= 0; j -= 1) {
+      const item = groups[j][i];
+      if (!item || now - item.published > 604_800_000) {
+        groups.splice(j, 1);
+      } else if (item.published <= now + 300_000) {
+        chosen.add(item);
+        if (chosen.size >= 512) {
+          break;
+        }
+      }
+    }
+  }
+  return [...chosen];
+}
+
+export function scoreArticles(
+  items: WorldStory[],
+  context: NetworkFeedContext | undefined,
+  opens: Record<string, number>,
+  votes: Map<string, number>,
+  now: number,
+  home: boolean,
+  recent: ReadonlySet<string> = new Set()
+) {
+  const topicScope = context?.topicScope;
+  const avoided = context
+    ? scopedNetworkPreferences(context.preferences, topicScope).avoidedTopics
+    : [];
+  const excluded = new Set(avoided.map(normalize));
+  const languages = context?.preferences.contentLanguages;
+  if (home && languages?.length && !languages.includes("en")) {
+    return [];
+  }
+  const { terms, weights, phrases, negative } = relevance(context);
+  const ranked: { item: WorldEntry; score: number }[] = [];
+  for (const item of items) {
+    const labels = labelsFor(item);
+    if (
+      labels.some(
+        (label) => excluded.has(label) || (home && negative.has(label))
+      ) ||
+      blueskyMediaIsExplicit({
+        text: `${item.title} ${item.summary}`,
+        tags: labels,
+      }) ||
+      votes.get(item.key) === -1 ||
+      matchesAvoidedTopic(`${item.title} ${item.summary}`, item.tags, avoided)
+    ) {
+      continue;
+    }
+    const age = Math.max(0, now - item.published) / 3_600_000;
+    if (home && (age > 168 || item.published > now + 300_000)) {
+      continue;
+    }
+    const matched = [
+      ...new Set(
+        labels
+          .map((tag) => terms.get(tag))
+          .filter((tag): tag is string => Boolean(tag))
+      ),
+    ];
+    const hasLabel = matched.length > 0;
+    if (!hasLabel && phrases.size) {
+      matched.push(...headlineMatches(item, phrases));
+    }
+    if (
+      home &&
+      ((!matched.length && (!context || terms.size > 0)) ||
+        matchesAvoidedTopic("", labels, [
+          "nsfw",
+          "adult",
+          "explicit",
+          "hentai",
+          "pornography",
+        ]))
+    ) {
+      continue;
+    }
+    const affinity = matched.reduce(
+      (total, tag) =>
+        total + 1 + Math.max(-0.5, Math.min(1, weights[tag] ?? 0)),
+      0
+    );
+    const score =
+      (1 +
+        Math.min(4, affinity) * (hasLabel ? 2 : 1) +
+        Math.min(1, Math.log1p(opens[item.key] ?? 0) / 5)) /
+      (1 + age / 36);
+    ranked.push({
+      item: { ...item, matched },
+      score: recent.has(item.key) ? score * 0.08 : score,
+    });
+  }
+  const scores = new Map(ranked.map(({ item, score }) => [item.key, score]));
+  const pool = uniqueArticles(
+    ranked.toSorted((a, b) => b.score - a.score).map((row) => row.item)
+  );
+  return pool.map((item) => ({
+    score: scores.get(item.key) ?? 0,
+    post: {
+      id: item.key,
+      authorId: item.source,
+      semanticTags: item.matched?.length ? item.matched : labelsFor(item),
+      mediaKeys: item.image ? [item.image] : [],
+      item,
+    },
+  }));
+}
+
+export const articleDiversity = (home: boolean) => ({
+  pageSize: home ? 10 : 18,
+  maxSingleAuthorShare: 0.3,
+  maxConsecutivePerAuthor: 1,
+  maxSingleTopicShare: 0.6,
+});
+
+export function rankArticles(...args: Parameters<typeof scoreArticles>) {
+  return rankSnapshot(scoreArticles(...args), articleDiversity(args[5])).map(
+    (row) => row.item
+  );
+}

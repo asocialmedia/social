@@ -2,9 +2,11 @@
 
 import { Label } from "@asm/ui/shadui/label";
 import { RadioGroup, RadioGroupItem } from "@asm/ui/shadui/radio-group";
-import { Palette } from "lucide-react";
+import { Monitor, Moon, Palette, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useSyncExternalStore } from "react";
+
+import { cn } from "@/lib/utils";
 
 import SettingsFooterArt from "./settings-footer-art";
 import {
@@ -16,22 +18,28 @@ import {
 const OPTIONS = [
   {
     description: "Bright surfaces with soft shadows.",
+    icon: Sun,
+    iconClassName: "action-tile-icon-amber",
     label: "Light",
     value: "light",
   },
   {
     description: "Dim surfaces for a darker appearance.",
+    icon: Moon,
+    iconClassName: "action-tile-icon-sky",
     label: "Dark",
     value: "dark",
   },
   {
     description: "Follow your device's light or dark appearance.",
+    icon: Monitor,
+    iconClassName: "action-tile-icon-emerald",
     label: "System",
     value: "system",
   },
 ] as const;
 const subscribe = () => () => {
-  /* empty */
+  // Empty subscribe: mounted state only flips once during client hydration.
 };
 
 export default function PersonalizationSettings() {
@@ -58,31 +66,44 @@ export default function PersonalizationSettings() {
           aria-label="Appearance"
           value={mounted ? theme : ""}
           onValueChange={setTheme}
-          className="gap-3"
+          className="grid gap-3 sm:grid-cols-3"
         >
-          {OPTIONS.map((option) => (
-            <Label
-              key={option.value}
-              htmlFor={`appearance-${option.value}`}
-              className="settings-choice surface-3d flex cursor-pointer items-start gap-3 rounded-xl! p-4"
-              data-selected={mounted && theme === option.value}
-            >
-              <RadioGroupItem
-                aria-label={option.label}
-                id={`appearance-${option.value}`}
-                value={option.value}
-                className="mt-0.5"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">
-                  {option.label}
+          {OPTIONS.map((option) => {
+            const Icon = option.icon;
+            return (
+              <Label
+                key={option.value}
+                htmlFor={`appearance-${option.value}`}
+                className="settings-choice surface-3d flex h-full cursor-pointer flex-col gap-4 rounded-xl! p-4"
+                data-selected={mounted && theme === option.value}
+              >
+                <span className="flex w-full items-start justify-between gap-3">
+                  <span
+                    className={cn(
+                      "flex size-10 shrink-0 items-center justify-center rounded-xl",
+                      option.iconClassName
+                    )}
+                  >
+                    <Icon aria-hidden="true" className="size-5" />
+                  </span>
+                  <RadioGroupItem
+                    aria-label={option.label}
+                    id={`appearance-${option.value}`}
+                    value={option.value}
+                    className="mt-0.5 shrink-0"
+                  />
                 </span>
-                <span className="text-muted-foreground mt-1 block text-sm font-normal">
-                  {option.description}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold">
+                    {option.label}
+                  </span>
+                  <span className="text-muted-foreground mt-1 block text-xs leading-relaxed font-normal">
+                    {option.description}
+                  </span>
                 </span>
-              </span>
-            </Label>
-          ))}
+              </Label>
+            );
+          })}
         </RadioGroup>
       </SettingsCard>
       <SettingsFooterArt

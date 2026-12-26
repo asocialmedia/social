@@ -14,9 +14,15 @@ function objectOf(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function parsePostsPage(payload: unknown): PostsPage {
+type LibraryPage = PostsPage & { unavailableBluesky?: number };
+function parsePostsPage(payload: unknown): LibraryPage {
   const row = objectOf(payload) ?? {};
   return {
+    ...(typeof row.unavailableBluesky === "number" &&
+    Number.isSafeInteger(row.unavailableBluesky) &&
+    row.unavailableBluesky > 0
+      ? { unavailableBluesky: row.unavailableBluesky }
+      : {}),
     nextCursor: typeof row.nextCursor === "string" ? row.nextCursor : null,
     posts: Array.isArray(row.posts)
       ? normalizePostsData(
@@ -52,7 +58,7 @@ export async function fetchBookmarkedPage(
   filter: "gusts" | "posts",
   options: ApiCallOptions,
   cursor?: string
-): Promise<PostsPage> {
+): Promise<LibraryPage> {
   const query = new URLSearchParams();
   if (filter === "gusts") {
     query.set("filter", "gusts");
@@ -81,13 +87,13 @@ export async function fetchLikedPosts(
 export async function fetchLikedPage(
   options: ApiCallOptions,
   cursor?: string
-): Promise<PostsPage> {
+): Promise<LibraryPage> {
   const response = await get(
     `/api/posts/liked${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
     options
   );
   if (!response.ok) {
-    throw new Error(`Likes request failed (${response.status})`);
+    throw new Error(`Amplify request failed (${response.status})`);
   }
   return parsePostsPage(await readJson(response));
 }
@@ -136,10 +142,10 @@ export async function fetchBookmarkCounts(
   return parseBookmarkCounts(await readJson(response));
 }
 
-export type BookmarkTab = "gusts" | "hackernews" | "likes" | "posts";
+export type BookmarkTab = "gusts" | "world" | "likes" | "posts";
 
 // Web's per-tab empty and error copy (bookmarks.tsx, bookmarked-gusts.tsx,
-// liked-posts.tsx). Posts and HackerNews show the illustration, gusts and
+// bookmarks.tsx). Posts and World show the illustration, gusts and
 // likes a small glyph.
 export const BOOKMARK_TAB_COPY: Record<
   BookmarkTab,
@@ -151,17 +157,17 @@ export const BOOKMARK_TAB_COPY: Record<
     illustrated: false,
     title: "No bookmarked gusts yet.",
   },
-  hackernews: {
-    description: "Bookmark HackerNews stories to read them later.",
-    error: "An error occurred while loading HackerNews bookmarks.",
+  world: {
+    description: "Bookmark World stories to read them later.",
+    error: "An error occurred while loading World bookmarks.",
     illustrated: true,
-    title: "No bookmarked HackerNews stories.",
+    title: "No bookmarked World stories.",
   },
   likes: {
-    description: "Posts you amplify will show up here.",
-    error: "An error occurred while loading liked posts.",
+    description: "Posts you amplify on ASM and Bluesky will appear here.",
+    error: "An error occurred while loading amplified posts.",
     illustrated: false,
-    title: "No liked posts yet.",
+    title: "No amplified posts yet.",
   },
   posts: {
     description: "Bookmark fleets to read them later.",
@@ -171,7 +177,7 @@ export const BOOKMARK_TAB_COPY: Record<
   },
 };
 
-// The badge count web shows beside a tab label (Likes has none).
+// The badge count web shows beside a tab label (Amplify has none).
 export function bookmarkTabCount(
   tab: BookmarkTab,
   counts: BookmarkCounts | null
@@ -185,7 +191,7 @@ export function bookmarkTabCount(
   if (tab === "gusts") {
     return counts.gustCount;
   }
-  if (tab === "hackernews") {
+  if (tab === "world") {
     return counts.hnCount;
   }
   return 0;

@@ -5,7 +5,12 @@ const status = new Map<string, { failed: boolean; loggedAt: number }>();
 
 // One warning per source per minute prevents an upstream outage from flooding logs under load.
 export function reportRecommendationHealth(
-  source: "native-feed" | "suggestions" | "bluesky-suggestions",
+  source:
+    | "native-feed"
+    | "suggestions"
+    | "bluesky-suggestions"
+    | "bluesky-engagements"
+    | "bluesky-receipts",
   healthy: boolean,
   error?: unknown,
   signal?: AbortSignal

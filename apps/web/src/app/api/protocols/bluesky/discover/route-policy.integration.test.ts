@@ -6,6 +6,8 @@ import {
   EXTERNAL_MEDIA_SAFETY_QUEUE,
   externalMediaSafetyInput,
   getQueue,
+  recordSharedTopicRelations,
+  recordNetworkSignal,
   readNetworkPreferences,
   redis,
   releaseExternalMediaSafetyClaim,
@@ -649,4 +651,184 @@ test("a personalized head rotates recently served posts without dropping the fal
   );
   const page: DiscoveryPage = await response.json();
   expect(page.items.map((item) => item.id)).toEqual([second.id, first.id]);
+});
+
+test("graph neighbors admit gaming but reject avoided and unrelated posts", async () => {
+  const root = `animation${viewerId.replaceAll("-", "").slice(0, 8)}`;
+  await Promise.all(
+    Array.from({ length: 6 }, (_, index) =>
+      recordSharedTopicRelations(
+        [root, "gaming", "vtuber", "animation", "manga", "fanart", "streaming"],
+        `fixture-${root}-${index}`
+      )
+    )
+  );
+  preferences.profiles = [{ id: "default", interests: [root], name: "Anime" }];
+  preferences.avoidedTopics = ["cosplay"];
+  await syncPreferences();
+  const game = post("game", "Gaming highlights from the tournament");
+  upstream.items = [
+    game,
+    post("avoid", "Cosplay at the gaming convention"),
+    post("random", "Cooking recipes for dinner"),
+  ];
+  const response = await GET(
+    new Request(
+      `http://localhost/api/protocols/bluesky/discover?mode=personalized&level=1&cursor=${crypto.randomUUID()}`
+    )
+  );
+  expect(response.status).toBe(200);
+  const page: DiscoveryPage = await response.json();
+  expect(page.items.map((item) => item.id)).toEqual([game.id]);
+  expect(page.items[0]?.discoveryContext).toEqual({
+    level: 1,
+    interests: [root],
+  });
+  expect(page.moreRelatedTopics).toBe(true);
+});
+
+test("a graphless profile blends learned inventory while keeping exact pagination and safety", async () => {
+  await Promise.all(
+    [
+      ["software", "robotics"],
+      ["politics", "elections"],
+    ].map((tags, index) =>
+      recordNetworkSignal(
+        viewerId,
+        "default",
+        {
+          authorId: viewerId,
+          createdAt: Date.now(),
+          kind: "bookmark",
+          tags,
+        },
+        `scope-test-${index}`
+      )
+    )
+  );
+  const context = await networkFeedContext(viewerId);
+  expect("scopedNeighbors" in context && context.scopedNeighbors).toEqual([
+    "robotics",
+  ]);
+  const first = post("direct", "Software development");
+  const related = post("neighbor", "Robotics workshop");
+  const key = discoveryCacheKey("personalized", "en", ["robotics"]);
+  keys.add(key);
+  await saveDiscoveryHead(key, {
+    cursor: null,
+    partial: false,
+    items: [
+      first,
+      related,
+      post("unknown", "Gardening"),
+      { ...post("unsafe", "Robotics"), labels: ["!hide"] },
+    ],
+  });
+  upstream.items = [first];
+  const response = await GET(
+    new Request(
+      "http://localhost/api/protocols/bluesky/discover?mode=personalized"
+    )
+  );
+  const result: DiscoveryPage = await response.json();
+  expect(result.items.map((item) => item.id)).toEqual([first.id, related.id]);
+  expect(result.items[1]?.discoveryContext?.level).toBe(1);
+  expect(result.cursor).toBe(upstream.cursor);
+  const next = await GET(
+    new Request(
+      "http://localhost/api/protocols/bluesky/discover?mode=personalized&level=1"
+    )
+  );
+  const page: DiscoveryPage = await next.json();
+  expect(page.items.map((item) => item.id)).toEqual([related.id]);
+});
+
+test("one active profile publishes references once and a later author fence invalidates its head", async () => {
+  const { discoveryActivity, prepareDiscovery, preparedDiscovery } =
+    await import("@/lib/protocols/prepared-discovery");
+  const { preparationKey } = await import("@asm/db");
+  const context = await networkFeedContext(viewerId);
+  const activity = discoveryActivity(viewerId, context, "en", "all");
+  const key = `${preparationKey(activity)}:bluesky`;
+  const prefix = "asm:protocols:{inventory:v2}";
+  const item = post("prepared", "Software development");
+  upstream = { items: [item], cursor: crypto.randomUUID(), partial: false };
+  keys.add(key);
+  keys.add(`${key}:lease`);
+  await redis.hset(`${prefix}:posts`, item.id, JSON.stringify(item));
+  await redis.zadd(`${prefix}:time`, Date.now(), item.id);
+  try {
+    const results = await Promise.all([
+      prepareDiscovery(activity),
+      prepareDiscovery(activity),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const prepared = await preparedDiscovery(activity, context);
+    expect(prepared?.page).toEqual(upstream);
+    expect(await redis.get(key)).not.toContain(item.text);
+    expect(
+      await preparedDiscovery(
+        discoveryActivity(
+          viewerId,
+          { ...context, revision: context.revision + 1 },
+          "en",
+          "all"
+        ),
+        context
+      )
+    ).toBeNull();
+    const optedIn = {
+      ...context,
+      preferences: { ...context.preferences, showExplicitContent: true },
+    };
+    const combined = discoveryActivity(viewerId, optedIn, "en", "all");
+    const combinedKey = `${preparationKey(combined)}:bluesky`;
+    keys.add(combinedKey);
+    const saved = await redis.get(key);
+    if (!saved) {
+      throw new Error("Expected a prepared snapshot");
+    }
+    await redis.set(combinedKey, saved, "EX", 90);
+    expect(await preparedDiscovery(combined, optedIn)).toMatchObject({
+      page: upstream,
+    });
+    const extendedFence = "asm:protocols:{inventory:explicit:v2}:invalidated";
+    try {
+      await redis.hset(extendedFence, item.id, Date.now());
+      expect(await preparedDiscovery(combined, optedIn)).toBeNull();
+      expect(await preparedDiscovery(activity, context)).toMatchObject({
+        page: upstream,
+      });
+    } finally {
+      await redis.hdel(extendedFence, item.id);
+    }
+    await redis.hset(`${prefix}:invalidated`, item.author.id, Date.now());
+    expect(await preparedDiscovery(activity, context)).toBeNull();
+  } finally {
+    await redis.hdel(`${prefix}:invalidated`, item.author.id);
+    await redis.zrem(`${prefix}:time`, item.id);
+    await redis.hdel(`${prefix}:posts`, item.id);
+  }
+});
+
+test("learned discovery terms invalidate a prepared cursor only when membership changes", async () => {
+  const { discoveryActivity } =
+    await import("@/lib/protocols/prepared-discovery");
+  const current = await networkFeedContext(viewerId);
+  const scope = (tagWeights: Record<string, number>) =>
+    discoveryActivity(
+      viewerId,
+      {
+        ...current,
+        profile: { authorWeights: {}, tagWeights },
+        selected: { ...current.selected, interests: [] },
+        topicScope: undefined,
+      },
+      "en",
+      "all"
+    ).networkScope;
+  const initial = scope({ astronomy: 1, physics: 2 });
+  expect(scope({ astronomy: 2, physics: 1 })).toBe(initial);
+  expect(scope({ astronomy: 1, gardening: 2 })).not.toBe(initial);
+  expect(initial).not.toContain("astronomy");
 });

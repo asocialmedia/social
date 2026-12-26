@@ -29,6 +29,7 @@ for port in 19114 19115 19116 19118; do
   curl --retry 15 --retry-connrefused --retry-delay 1 -fsS "http://127.0.0.1:$port/ready"
 done
 PORT=19116 bun --no-env-file packages/db/scripts/verify-workers.ts
+bun --no-env-file apps/web/scripts/verify-external-ranking.ts
 
 kill -TERM "$temporary"
 wait "$temporary"
