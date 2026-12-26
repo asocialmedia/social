@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright-core";
 
+import { verifyNative } from "./native-fixture.mjs";
 import { startRelay } from "./relay-fixture.mjs";
 
 const engine = new URL(".", import.meta.resolve("@wireapp/core-crypto"));
@@ -78,6 +79,9 @@ try {
   });
   await page.goto("https://fixture.invalid/");
   page.setDefaultTimeout(15_000);
+  if (process.env.ASM_NATIVE_BINARY) {
+    await verifyNative(page, process.env.ASM_NATIVE_BINARY);
+  }
   const identity = await page.evaluate(async () => {
     const { enrollBrowser } = await import("/enrollment.js");
     // oxlint-disable-next-line unicorn/consistent-function-scoping -- This code runs in the browser page.

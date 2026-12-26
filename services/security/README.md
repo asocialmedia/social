@@ -94,15 +94,29 @@ Set `MESSAGE_SEARCH_INDEXING_ENABLED=0` on web, general workers and dedicated se
 
 This is a reversible operational pause. Existing terms, queued tasks and durable outbox records remain. Monitor outbox growth. Restoring the default on every instance allows pending history to be indexed again. This setting does not disable automatic recovery, chat exports or community chat storage.
 
-## Isolated browser protocol tests
+## Local protocol and delivery tests
 
-The modules under `apps/web/src/lib/messages/secure` are exercised by a browser test only. No production route, composer, login flow, membership mutation, mobile client or recovery worker uses them. Do not advertise end-to-end encryption for current conversations. No environment variable enables a cutover.
+The modules under `apps/web/src/lib/messages/secure` are exercised by a browser fixture. No production route, composer, login flow, membership mutation, mobile client or recovery worker uses them. Do not advertise end-to-end encryption for current conversations. No environment variable enables a cutover.
 
-Run `CHROME_PATH="$(command -v google-chrome)" timeout 120 node apps/web/scripts/verify-core-crypto.mjs` at the repository root with the locked dependencies installed. The test intercepts requests for a synthetic origin, supplies the packaged CoreCrypto worker and WebAssembly, and exchanges real encrypted payloads in memory. It covers persistent identity, replay and tamper rejection after reload, out-of-order direct messages, wrong-room and wrong-peer rejection, MLS admission, removal, and file and preview decryption. It does not exercise production bundling, a network delivery service or native clients.
+Run `CHROME_PATH="$(command -v google-chrome)" timeout 120 node apps/web/scripts/verify-core-crypto.mjs` at the repository root with the locked dependencies installed. The test intercepts requests for a synthetic origin, supplies the packaged CoreCrypto worker and WebAssembly, and exchanges real encrypted payloads in memory. It covers persistent identity, replay and tamper rejection after reload, out-of-order direct messages, wrong-room and wrong-peer rejection, MLS admission, removal, and file and preview decryption. The default invocation does not exercise production bundling or a native app.
 
 - Direct sessions use Wire Proteus. Peers must obtain the expected device fingerprint independently. These sessions do not implement Signal wire compatibility.
 - MLS uses basic credentials. A device ID or user UUID alone proves no account ownership. The fixture passes trusted fingerprints of the exact key packages and welcome bytes. Receiving those fingerprints alongside the bytes from the same untrusted service would defeat the check. Key transparency, device revocation and authenticated roster changes remain open.
-- Encrypted device storage is independent of login and the legacy identity. Losing local state loses this device. A non-exportable key can still be used by malicious JavaScript executing on the same origin. The fixture assumes a single writer. Coordinate tabs and workers before routing real messages.
+- Encrypted device storage is independent of login and the legacy identity. Losing local state loses this device. A non-exportable key can still be used by malicious JavaScript executing on the same origin. A Web Lock excludes concurrent writers until the owning document is closed. The second tab fails closed. Browser reload and competing tabs are covered.
 - The file and thumbnail use distinct age identities. The protected message carries their secret material and ciphertext digests. Keep that descriptor away from logs, indexing, upload metadata and push. The test bounds files at 32 MiB and thumbnails at 1 MiB. It does not change the existing scanned upload path.
 
-Before enabling a new protocol version, test a durable, ordered delivery service with concurrent device enrollment, prekey consumption, retried sends, authenticated group commits, device removal and crash recovery. Verify mixed web and mobile clients, independent key verification, attachment authorization, recovery and local history. Keep ledger versions explicit and existing ciphertext, wraps and login credentials intact. An unsupported client must decline a new secure send without retrying it as legacy traffic. A rollback must preserve already committed secure messages and their client state.
+Run the local relay checks from the repository root.
+
+```sh
+cargo test --locked -p asm-relay
+cargo build --locked -p asm-relay
+ASM_RELAY_BINARY=.cache/cargo/debug/asm-relay CHROME_PATH="$(command -v google-chrome)" timeout 120 node apps/web/scripts/verify-core-crypto.mjs
+```
+
+For Linux x86-64 interoperability use JDK 21 and Gradle 9.4.1. Run `gradle -p services/security/interop installDist` and add `ASM_NATIVE_BINARY=services/security/interop/build/install/asm-interop/bin/asm-interop` to the browser command. The fixture pins CoreCrypto 12.0.0 on both ends, opens disposable native storage, initiates a session in each direction and rejects a replay. It exchanges fingerprints through the fixture process. It does not emulate Android Keystore, iOS Keychain or device verification.
+
+The fixture creates a private temporary directory, random service credential and ephemeral loopback listener. It relays real Proteus prekeys and ciphertext, MLS application data and an MLS removal commit. The test driver plays the trusted gateway. Run `bash scripts/testing/secure-delivery.sh` separately under the disposable integration environment with migrated PostgreSQL, Redis and `ASM_TEST_CONTAINERS=1` to exercise the Next route with real membership rows and a mocked session. The route requires the port and token and returns 404 in production.
+
+The Rust service trusts its gateway to bind actor and room. SQLite records sender, recipient, device, ordering and request metadata alongside opaque packets. Hex encoding is a transport constraint and cannot prove the sender encrypted a payload. Device identifiers are routing labels, not proof of device possession. A room head conflict requires resynchronization. Retry a lost acknowledgment with the original immutable batch and request ID. Do not re-encrypt a retry. Neither the proxy nor the fixture forwards failures to a legacy endpoint.
+
+Before enabling a new protocol version, enforce device ownership, authenticated roster changes, admission epochs for rejoined members, bounded retention, recovery after client or service crashes and a persistent client outbox. Verify mixed web and mobile clients, independent key verification, attachment authorization, recovery and local history. Keep ledger versions explicit and existing ciphertext, wraps and login credentials intact. An unsupported client must decline a new secure send without retrying it as legacy traffic. A rollback must preserve already committed secure messages and their client state.

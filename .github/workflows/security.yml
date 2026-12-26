@@ -105,5 +105,13 @@ jobs:
         run: bun test --isolate --env-file=.env.test packages/messages/src/crypto.test.ts apps/mobile/src/features/messages/lib/legacy-chat.test.ts apps/web/src/lib/messages/secure/attachment.test.ts apps/web/src/lib/messages/identity-backup.test.ts
       - run: cargo test --locked -p asm-relay
       - run: cargo build --locked -p asm-relay
-      - name: Exercise isolated browser devices with real CoreCrypto WebAssembly
+      - name: Build native Linux interoperability fixture
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-9.4.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-9.4.1/bin/gradle" -p services/security/interop installDist
+      - name: Exercise browser devices, native Proteus and Rust delivery
+        env:
+          ASM_NATIVE_BINARY: services/security/interop/build/install/asm-interop/bin/asm-interop
         run: ASM_RELAY_BINARY=.cache/cargo/debug/asm-relay CHROME_PATH="$(command -v google-chrome)" timeout 120 node apps/web/scripts/verify-core-crypto.mjs
