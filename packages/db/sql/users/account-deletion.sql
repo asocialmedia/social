@@ -262,6 +262,15 @@ UPDATE aura_logs SET "targetUserId"=NULL WHERE "targetUserId"=$1
 DELETE FROM community_chat_audit WHERE "targetId"=$1 OR strpos(details::text,$1)>0
 // query: purge.removeEmptyChats
 DELETE FROM message_conversations c WHERE type='DM' AND "deletedPeerUntil" IS NOT NULL AND EXISTS(SELECT 1 FROM message_conversation_members WHERE "conversationId"=c.id AND "userId"=$1) AND NOT EXISTS(SELECT 1 FROM message_conversation_members WHERE "conversationId"=c.id AND "userId"<>$1)
+// query: purge.confirmCompletion
+INSERT INTO account_deletion_reservations (digest, "expiresAt")
+SELECT 'complete:' || "receiptDigest", (clock_timestamp() AT TIME ZONE 'UTC') + interval '30 days'
+FROM account_deletion_requests WHERE "userId"=$1 AND "receiptDigest" IS NOT NULL
+// query: purge.progress
+SELECT r."purgeAt", r."acceptedAt",
+       r."purgeAt" <= clock_timestamp() AT TIME ZONE 'UTC' AS due,
+       EXISTS (SELECT 1 FROM account_deletion_objects o WHERE o."userId"=r."userId") AS pending
+FROM account_deletion_requests r WHERE r."receiptDigest"=$1
 // query: purge.expireClaims
 DELETE FROM account_deletion_reservations WHERE "expiresAt"<=clock_timestamp() AT TIME ZONE 'UTC'
 // query: purge.leaseRequests

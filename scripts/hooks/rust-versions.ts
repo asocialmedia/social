@@ -12,13 +12,13 @@ export function bumpRustVersions(
   root: string,
   files: string[],
   bump: (version: string) => string,
-  syncLock: (lock: string, versions: Map<string, string>) => string
-) {
-  function git(...args: string[]) {
+  syncLock: (lock: string, versions: Map<string, string>) => string,
+  git: (...args: string[]) => string = (...args) => {
     const result = Bun.spawnSync(["git", ...args], { cwd: root });
     if (!result.success) throw new Error(result.stderr.toString());
     return result.stdout.toString();
   }
+) {
   if (
     !files.some((file) =>
       /^(?:Cargo\.|rust-toolchain|services\/|crates\/)/u.test(file)

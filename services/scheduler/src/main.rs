@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use common::{number, protected, serve, token};
+use common::{BearerTokens, number, protected, serve, token};
 use contracts::{Task, permutation};
 use database::{CLAIM, FINISH};
 use fair::{Gate, Lane};
@@ -72,7 +72,10 @@ fn private_rank_target(pool: &str, url: &Url) -> bool {
 }
 impl Pool {
     fn new(name: &str) -> Result<Arc<Self>> {
-        let secret = token(&format!("{name}_API_TOKEN"))?;
+        let default_key = format!("{name}_API_TOKEN");
+        let secret = common::token_configured(&default_key)
+            .then(|| token(&default_key))
+            .transpose()?;
         let mut nodes = Vec::new();
         for (i, item) in env::var(format!("{name}_WORKERS"))?.split(',').enumerate() {
             let url = Url::parse(item.trim()).map_err(|_| anyhow::anyhow!("invalid worker URL"))?;
@@ -106,10 +109,12 @@ impl Pool {
                 weight,
                 slots: Arc::new(Semaphore::new(weight)),
                 window: coordination::Window::new(weight),
-                secret: if env::var_os(&key).is_some() {
+                secret: if common::token_configured(&key) {
                     token(&key)?
                 } else {
-                    secret.clone()
+                    secret
+                        .clone()
+                        .ok_or_else(|| anyhow::anyhow!("missing {key} or {default_key}"))?
                 },
                 until: Mutex::new(Instant::now()),
                 latency: 0.into(),
@@ -449,12 +454,13 @@ async fn main() -> Result<()> {
         background.shared = false;
         background.pool = Pool::new("PREPARE")?;
     }
+    let api_tokens = BearerTokens::load("SCHEDULER_API_TOKEN")?;
     let mut routes = protected(
         Router::new()
             .route("/v1/rank", post(rank))
             .layer(DefaultBodyLimit::max(512 * 1024))
             .with_state(state),
-        &token("SCHEDULER_API_TOKEN")?,
+        &api_tokens,
         32,
         70,
     )
@@ -463,13 +469,13 @@ async fn main() -> Result<()> {
             .route("/v1/prepare", post(rank))
             .layer(DefaultBodyLimit::max(512 * 1024))
             .with_state(background),
-        &token("SCHEDULER_API_TOKEN")?,
+        &api_tokens,
         4,
         1150,
     ));
     if env::var_os("CLASSIFIER_WORKERS").is_some() {
         let pool = Pool::new("CLASSIFIER")?;
-        let secret = token("SCHEDULER_CLASSIFIER_TOKEN")?;
+        let secret = BearerTokens::load("SCHEDULER_CLASSIFIER_TOKEN")?;
         routes = routes
             .merge(protected(
                 Router::new()
@@ -494,7 +500,7 @@ async fn main() -> Result<()> {
                 .route("/reader/ready", get(proxy))
                 .route("/reader/v1/worker/read", get(proxy))
                 .with_state(Pool::new("READER")?),
-            &token("SCHEDULER_READER_TOKEN")?,
+            &BearerTokens::load("SCHEDULER_READER_TOKEN")?,
             16,
             1700,
         ));

@@ -7,10 +7,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+pub use credentials::{BearerTokens, token, token_configured};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::{env, sync::Arc, time::Duration};
-use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
 #[global_allocator]
@@ -25,17 +24,9 @@ pub fn number(key: &str, default: usize, max: usize) -> Result<usize> {
     ensure!((1..=max).contains(&n), "invalid {key}");
     Ok(n)
 }
-pub fn token(key: &str) -> Result<String> {
-    let value = env::var(key).map_err(|_| anyhow::anyhow!("missing {key}"))?;
-    ensure!(
-        (32..=512).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic()),
-        "invalid {key}"
-    );
-    Ok(value)
-}
 #[derive(Clone)]
 struct Guard {
-    expected: [u8; 32],
+    expected: BearerTokens,
     slots: Arc<Semaphore>,
     timeout: Duration,
 }
@@ -53,8 +44,7 @@ async fn protect(State(guard): State<Guard>, mut req: Request, next: Next) -> Re
         .headers()
         .get(header::AUTHORIZATION)
         .map_or(&[][..], |h| h.as_bytes());
-    let actual: [u8; 32] = Sha256::digest(auth).into();
-    if !bool::from(guard.expected.ct_eq(&actual)) {
+    if !guard.expected.accepts_header(auth) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     let Ok(slot) = guard.slots.try_acquire_owned() else {
@@ -76,12 +66,12 @@ async fn protect(State(guard): State<Guard>, mut req: Request, next: Next) -> Re
 pub type Permit = Arc<tokio::sync::OwnedSemaphorePermit>;
 pub fn protected<S: Clone + Send + Sync + 'static>(
     routes: Router<S>,
-    secret: &str,
+    secret: &BearerTokens,
     capacity: usize,
     ms: usize,
 ) -> Router<S> {
     let guard = Guard {
-        expected: Sha256::digest(format!("Bearer {secret}")).into(),
+        expected: secret.clone(),
         slots: Arc::new(Semaphore::new(capacity)),
         timeout: Duration::from_millis(ms as u64),
     };

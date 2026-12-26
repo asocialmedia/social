@@ -476,6 +476,7 @@ export type MessageSearchMutationResult =
       status:
         | "already-deleted"
         | "edit-expired"
+        | "private-delivery"
         | "not-found"
         | "revision-conflict";
     };
@@ -1056,14 +1057,23 @@ export async function commitMessageSearchMutation(
   input: MessageSearchMutationInput
 ): Promise<MessageSearchMutationResult> {
   return await prisma.transaction(async (tx) => {
-    const conversationLock = await rawQuery(
+    const conversationLock = await rawQuery<{
+      id: string;
+      privateDeliveryVersion: number;
+    }>(
       messageSearchSql.commitMessageSearchMutation.conversationLock,
       [input.conversationId],
-      { id: "pg/text@1" },
+      { id: "pg/text@1", privateDeliveryVersion: "pg/int4@1" },
       tx
     );
     if (conversationLock.rows.length !== 1) {
       return { status: "not-found" };
+    }
+    if (
+      input.kind === "upsert" &&
+      conversationLock.rows[0]?.privateDeliveryVersion !== 0
+    ) {
+      return { status: "private-delivery" };
     }
     await lockMessageSearchCoverageRow(tx, input.conversationId);
     const source = await rawQuery<{

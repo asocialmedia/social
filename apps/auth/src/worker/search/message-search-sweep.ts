@@ -1,9 +1,13 @@
+import { messageSearchIndexingEnabled } from "@asm/messages/search-contracts";
+
 export interface MessageSearchWorkerFeatures {
+  indexing?: boolean;
   backfill: boolean;
   counts: boolean;
 }
 
 export interface MessageSearchWorkerEnvironment {
+  MESSAGE_SEARCH_INDEXING_ENABLED?: string;
   MESSAGE_SEARCH_BACKFILL_ENABLED?: string;
   MESSAGE_SEARCH_COUNT_ENABLED?: string;
 }
@@ -37,6 +41,11 @@ export function readMessageSearchWorkerRole(
 export function readMessageSearchWorkerFeatures(
   environment: MessageSearchWorkerEnvironment
 ): MessageSearchWorkerFeatures {
+  if (
+    !messageSearchIndexingEnabled(environment.MESSAGE_SEARCH_INDEXING_ENABLED)
+  ) {
+    return { indexing: false, backfill: false, counts: false };
+  }
   return {
     backfill: isFeatureEnabled(environment.MESSAGE_SEARCH_BACKFILL_ENABLED),
     counts: isFeatureEnabled(environment.MESSAGE_SEARCH_COUNT_ENABLED),
@@ -85,7 +94,10 @@ export async function sweepMessageSearchWork(
   features: MessageSearchWorkerFeatures,
   dependencies: MessageSearchSweepDependencies
 ): Promise<void> {
-  const pending = await dependencies.listPendingOutbox(100, features.backfill);
+  const pending =
+    features.indexing === false
+      ? []
+      : await dependencies.listPendingOutbox(100, features.backfill);
   const actionable = features.backfill
     ? pending
     : pending.filter((item) => item.kind !== "backfill");

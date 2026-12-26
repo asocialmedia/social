@@ -1,6 +1,13 @@
 "use client";
 import type { UserData } from "@asm/db";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@asm/ui/shadui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -12,6 +19,7 @@ import {
   UserRoundX,
   Captions,
   EyeOff,
+  Info,
   Hash,
   MoreHorizontal,
   Share2,
@@ -20,9 +28,13 @@ import {
   Trash2,
 } from "lucide-react";
 import type * as React from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useContext, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
+import {
+  explainPost,
+  FeedExplanationContext,
+} from "@/components/home/feed-explanation";
 import { ExternalPostMenu } from "@/components/protocols/external-post-controls";
 import { markRecommendationNotInterested } from "@/components/recommendations/recommendation-tracker";
 import { SafetyDialog } from "@/components/safety-dialog";
@@ -110,6 +122,8 @@ function NativePostMoreButton({
 }: PostMoreButtonProps) {
   const { user } = useSession();
   const { toast } = useToast();
+  const feedMode = useContext(FeedExplanationContext);
+  const [explaining, setExplaining] = useState(false);
   const openComposerForCommunityShare = useComposerStore(
     (state) => state.openComposerForCommunityShare
   );
@@ -230,6 +244,15 @@ function NativePostMoreButton({
       >
         <PostAuthorFollow post={post} menu />
         {extraItems}
+        {feedMode ? (
+          <DropdownMenuItem
+            className={postMenuItemClass}
+            onSelect={() => setExplaining(true)}
+          >
+            <Info className="size-4" />
+            Why am I seeing this post?
+          </DropdownMenuItem>
+        ) : null}
         {user && !isOwner ? (
           <>
             <DropdownMenuItem
@@ -330,6 +353,25 @@ function NativePostMoreButton({
           </DropdownMenuItem>
         ) : null}
       </PostOptionsMenu>
+      {feedMode && explaining ? (
+        <Dialog open onOpenChange={setExplaining}>
+          <DialogContent onClick={(event) => event.stopPropagation()}>
+            <DialogHeader>
+              <DialogTitle>Why am I seeing this post?</DialogTitle>
+              <DialogDescription>
+                {explainPost(feedMode, {
+                  followed: post.user.followers.some(
+                    (follow) => follow.followerId === user?.id
+                  ),
+                  signedIn: Boolean(user),
+                  social: Boolean(post.recommendationSources?.length),
+                  community: post.community?.slug,
+                })}
+              </DialogDescription>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>
+      ) : null}
 
       {canModerate ? (
         <PostModerationDialog

@@ -421,6 +421,14 @@ export async function proxy(request: NextRequest) {
     return withSecurityHeaders(guard.response);
   }
 
+  // Keep the retired archive out of the streaming username route.
+  if (
+    (request.method === "GET" || request.method === "HEAD") &&
+    request.nextUrl.pathname === "/posts"
+  ) {
+    return withSecurityHeaders(new NextResponse(null, { status: 404 }));
+  }
+
   const profileDestination = legacyProfileDestination(request.nextUrl.pathname);
   if (profileDestination && SAFE_METHODS.has(request.method)) {
     const url = request.nextUrl.clone();

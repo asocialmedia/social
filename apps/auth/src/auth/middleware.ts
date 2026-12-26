@@ -103,7 +103,6 @@ export async function getSessionFromRequest(
     if (token) {
       const cachedSession = await hybridSessionStore.findByToken(token);
       if (cachedSession) {
-        console.log("Using cached session from hybrid store");
         const selectedUser = await prisma.orm.public.Users.select(
           ...selectUserData()
         )
@@ -176,10 +175,6 @@ export async function getSessionFromRequest(
             userId,
           });
 
-          console.log(
-            `Created new session ${hybridSession.id} in hybrid store`
-          );
-
           return {
             session: {
               createdAt: hybridSession.createdAt,
@@ -235,8 +230,8 @@ export async function getSessionFromRequest(
         username: userData.username,
       },
     };
-  } catch (error) {
-    console.error("Error getting session:", error);
+  } catch {
+    console.error("Error getting session");
     return { session: null, user: null };
   }
 }

@@ -1,5 +1,11 @@
+import { assertDirectoryPin } from "@asm/config/directory-pin.cjs";
 import { config, withStreamConfig } from "@asm/next";
 import type { NextConfig } from "@asm/next";
+
+assertDirectoryPin(
+  process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY,
+  process.env.NEXT_PUBLIC_SECURE_DELIVERY === "pilot"
+);
 
 // eslint-disable-next-line eslint/sort-keys -- Keep app overrides together after the shared config.
 const nextConfig: NextConfig = withStreamConfig({

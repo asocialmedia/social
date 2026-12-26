@@ -29,6 +29,9 @@ export function nativeNetworkPath(value: string): string | null {
       return null;
     }
   }
+  if (url.pathname.replace(/\/+$/, "") === "/deletion-status") {
+    return "/deletion-status";
+  }
   if (url.pathname === "/network/bluesky/following") {
     return "/external-following";
   }
@@ -150,6 +153,7 @@ const WEB_APP_PATHS = new Set([
   "camera",
   "client",
   "communities",
+  "deletion-status",
   "discover",
   "feed.xml",
   "gusts",

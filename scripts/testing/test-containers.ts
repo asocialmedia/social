@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import path from "node:path";
 
 import { CreateBucketCommand, S3Client } from "@aws-sdk/client-s3";
@@ -6,14 +5,12 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { RedisContainer } from "@testcontainers/redis";
 import { GenericContainer, Wait } from "testcontainers";
 
+import { createRosterAcl } from "./roster-acl";
+
 const POSTGRES_IMAGE = "docker.io/library/postgres:19.0";
 const REDIS_IMAGE = "docker.io/library/redis:8.12.2";
 const STORAGE_IMAGE = "docker.io/rustfs/rustfs:1.0.7";
 const CLAMAV_IMAGE = "docker.io/clamav/clamav:1.5.5";
-// Production roster key from packages/protocols/src/feed-authority.ts.
-// The ACL below mirrors apps/protocols/README.md: reader gets only +get,
-// operator gets +get/+set/+del, default user is disabled.
-const WORKER_ROSTER_KEY = "asm:{feed-authority}:worker-ids:v2";
 
 export async function withIntegrationContainers<T>(
   rootDir: string,
@@ -66,28 +63,38 @@ export async function withIntegrationContainers<T>(
     );
   }
 
+  // Verify the optional role grants on the disposable migrated schema only.
+  const permissions = await Promise.all(
+    ["services/security/roles.sql", "scripts/testing/service-roles.sql"].map(
+      (file) => Bun.file(path.join(rootDir, file)).text()
+    )
+  );
+  const roleCheck = await postgres.exec([
+    "psql",
+    "-X",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-U",
+    postgres.getUsername(),
+    "-d",
+    postgres.getDatabase(),
+    "-c",
+    permissions.join("\n"),
+  ]);
+  if (roleCheck.exitCode !== 0) {
+    throw new Error(`Service permission check failed: ${roleCheck.output}`);
+  }
+
   await using redis = await new RedisContainer(REDIS_IMAGE).start();
   const redisUrl = redis.getConnectionUrl();
 
   // Load the production ACL shape at startup so the roster port is never open.
-  const rosterReaderPassword = crypto.randomUUID();
-  const rosterOperatorPassword = crypto.randomUUID();
-  const readerHash = createHash("sha256")
-    .update(rosterReaderPassword)
-    .digest("hex");
-  const operatorHash = createHash("sha256")
-    .update(rosterOperatorPassword)
-    .digest("hex");
+  const acl = createRosterAcl();
   const aclPath = "/tmp/asm-roster.acl";
   await using rosterRedis = await new RedisContainer(REDIS_IMAGE)
     .withCopyContentToContainer([
       {
-        content: [
-          "user default off",
-          `user asm_roster_reader on #${readerHash} ~${WORKER_ROSTER_KEY} +get`,
-          `user asm_roster_operator on #${operatorHash} ~${WORKER_ROSTER_KEY} +get +set +del`,
-          "",
-        ].join("\n"),
+        content: acl.content,
         target: aclPath,
       },
     ])
@@ -95,11 +102,11 @@ export async function withIntegrationContainers<T>(
     .start();
   const rosterReaderUrl = new URL(rosterRedis.getConnectionUrl());
   rosterReaderUrl.username = "asm_roster_reader";
-  rosterReaderUrl.password = rosterReaderPassword;
+  rosterReaderUrl.password = acl.readerToken;
   rosterReaderUrl.pathname = "/0";
   const rosterOperatorUrl = new URL(rosterReaderUrl);
   rosterOperatorUrl.username = "asm_roster_operator";
-  rosterOperatorUrl.password = rosterOperatorPassword;
+  rosterOperatorUrl.password = acl.operatorToken;
 
   // Disposable ClamAV for media scan tests. The image boots clamd quickly and
   // reloads signatures in the background, so wait for the socket-ready log

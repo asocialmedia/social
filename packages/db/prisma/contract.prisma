@@ -241,6 +241,7 @@ namespace public {
   }
 
   model MessageConversations {
+    privateDeliveryVersion              Int                                   @default(0)
     deletedPeerUntil                    TimestampTemporal(3)?
     id                                  String                                @id(map: "message_conversations_pkey") @onCreate(uuid())
     retentionSeconds                    Int                                   @default(0)
@@ -1210,6 +1211,8 @@ END)
   }
 
   model MessageConversationMembers {
+    privateDeliveryVote String?
+    privateDeliveryVoteUntil TimestampTemporal(3)?
     conversationId   String
     userId           String
     role             pg.enum(DenRole)     @default("MEMBER")

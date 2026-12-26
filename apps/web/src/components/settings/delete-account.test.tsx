@@ -13,6 +13,7 @@ test("account deletion opens with a warning and only a review action", () => {
     </QueryClientProvider>
   );
   expect(html).toContain("This can’t be undone.");
+  expect(html).toContain("archive key on this browser");
   expect(html).toContain("Review account deletion");
   expect(html).not.toContain("Permanently delete account");
   expect(html).not.toContain("DELETE MY ACCOUNT");

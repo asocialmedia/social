@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import type { NotificationRecord } from "../shared/types";
+import { sendDevicePush } from "./device-push";
 import {
   buildFcmMessage,
   FCM_OAUTH_ENDPOINT,
@@ -537,4 +541,92 @@ describe("FCM send logging", () => {
     );
     expect(lines.length).toBe(0);
   });
+});
+
+test("mounted push credentials rotate without reusing a cached OAuth token", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "asm-fcm-"));
+  const file = path.join(dir, "account");
+  const inline = process.env.FCM_SERVICE_ACCOUNT_JSON;
+  const previous = process.env.FCM_SERVICE_ACCOUNT_FILE;
+  const tokens: string[] = [];
+  let issued = 0;
+  const delayed = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<boolean>();
+  const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === FCM_OAUTH_ENDPOINT) {
+      issued += 1;
+      if (issued === 2) {
+        started.resolve(true);
+        return delayed.promise;
+      }
+      return Promise.resolve(
+        Response.json({ access_token: `test-${issued}`, expires_in: 3600 })
+      );
+    }
+    tokens.push(new Headers(init?.headers).get("authorization") ?? "");
+    return Promise.resolve(Response.json({ name: "projects/x/messages/1" }));
+  }) as typeof fetch;
+  const send = () =>
+    sendDevicePush(
+      base(),
+      [{ platform: "android", provider: "fcm", token: "token-1" }],
+      { fetchImpl }
+    );
+  try {
+    delete process.env.FCM_SERVICE_ACCOUNT_JSON;
+    process.env.FCM_SERVICE_ACCOUNT_FILE = file;
+    const raw = JSON.stringify(TEST_SERVICE_ACCOUNT);
+    expect(resolveFcmServiceAccount()).toBeNull();
+    expect(
+      resolveFcmServiceAccount({ FCM_SERVICE_ACCOUNT_FILE: dir })
+    ).toBeNull();
+    writeFileSync(file, " ".repeat(65_537) + raw);
+    expect(resolveFcmServiceAccount()).toBeNull();
+    writeFileSync(file, raw);
+    expect(
+      resolveFcmServiceAccount({
+        FCM_SERVICE_ACCOUNT_FILE: file,
+        FCM_SERVICE_ACCOUNT_JSON: raw,
+      })
+    ).toBeNull();
+    await send();
+    await send();
+    writeFileSync(
+      file,
+      JSON.stringify({ ...TEST_SERVICE_ACCOUNT, project_id: "second-project" })
+    );
+    const pending = send();
+    await started.promise;
+    writeFileSync(
+      file,
+      JSON.stringify({ ...TEST_SERVICE_ACCOUNT, project_id: "third-project" })
+    );
+    await send();
+    delayed.resolve(
+      Response.json({ access_token: "test-2", expires_in: 3600 })
+    );
+    await pending;
+    await send();
+    writeFileSync(file, "invalid");
+    await send();
+    expect(tokens).toEqual([
+      "Bearer test-1",
+      "Bearer test-1",
+      "Bearer test-3",
+      "Bearer test-2",
+      "Bearer test-3",
+    ]);
+  } finally {
+    if (inline === undefined) {
+      delete process.env.FCM_SERVICE_ACCOUNT_JSON;
+    } else {
+      process.env.FCM_SERVICE_ACCOUNT_JSON = inline;
+    }
+    if (previous === undefined) {
+      delete process.env.FCM_SERVICE_ACCOUNT_FILE;
+    } else {
+      process.env.FCM_SERVICE_ACCOUNT_FILE = previous;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

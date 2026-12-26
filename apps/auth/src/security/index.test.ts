@@ -484,3 +484,35 @@ describe("private-network origins in the guard", () => {
     expect(decision.response?.status).toBe(403);
   });
 });
+
+test("only repeated failed credential responses tighten the source and target budget", async () => {
+  const security = createSecurity(
+    baseConfig({ strictRateLimitMax: 100, burstRateLimitMax: 100 })
+  );
+  const check = (email: string, ip = "192.0.2.1") =>
+    security.check(
+      new Request("http://localhost:3001/api/auth/sign-in/email", {
+        method: "POST",
+        headers: {
+          "x-internal-secret": TEST_SECRET,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ email, password: "fixture" }),
+      }),
+      ip
+    );
+  const attempt = async (status: number) => {
+    const decision = await check("Test@Example.test");
+    expect(decision.allowed).toBe(true);
+    await decision.recordResponse?.(status);
+  };
+  await Promise.all(Array.from({ length: 8 }, () => attempt(200)));
+  await Promise.all(Array.from({ length: 6 }, () => attempt(401)));
+  const denied = await check(" test@example.test ");
+  expect(denied.response?.status).toBe(429);
+  expect(denied.response?.headers.get("retry-after")).toBeTruthy();
+  expect(await check("other@example.test")).toMatchObject({ allowed: true });
+  expect(await check("test@example.test", "192.0.2.2")).toMatchObject({
+    allowed: true,
+  });
+});

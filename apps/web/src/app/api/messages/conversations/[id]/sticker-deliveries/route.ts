@@ -334,7 +334,7 @@ export async function POST(
         });
       }
     });
-  } catch (error) {
+  } catch {
     await Promise.all(
       copiedKeys.map((key) =>
         asmobClient.send(
@@ -364,7 +364,7 @@ export async function POST(
         )
       );
     }
-    console.error("Sticker delivery preparation failed", error);
+    console.error("Sticker delivery preparation failed");
     return NextResponse.json(
       { error: "Sticker could not be prepared" },
       { status: 500 }

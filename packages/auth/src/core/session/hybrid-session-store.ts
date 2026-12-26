@@ -126,22 +126,15 @@ export class HybridSessionStore {
 
       await storeInPostgreSQL(fullSession);
 
-      console.log(`Created session ${fullSession.id} in hybrid store`);
       return fullSession;
     } catch (error) {
-      console.error("Failed to create session in hybrid store:", error);
+      console.error("Failed to create session in hybrid store");
 
       try {
         const dbSession = await storeInPostgreSQL(fullSession);
-        console.log(
-          `Fallback: Created session ${fullSession.id} in PostgreSQL only`
-        );
         return dbSession;
-      } catch (dbError) {
-        console.error(
-          "Failed to create session in PostgreSQL fallback:",
-          dbError
-        );
+      } catch {
+        console.error("Failed to create session in PostgreSQL fallback");
         throw error;
       }
     }
@@ -158,8 +151,8 @@ export class HybridSessionStore {
         await this.delete(token);
         return null;
       }
-    } catch (error) {
-      console.warn("Redis lookup failed, falling back to PostgreSQL:", error);
+    } catch {
+      console.warn("Redis lookup failed, falling back to PostgreSQL");
     }
 
     try {
@@ -178,8 +171,8 @@ export class HybridSessionStore {
         await this.delete(token);
         return null;
       }
-    } catch (error) {
-      console.error("PostgreSQL session lookup failed:", error);
+    } catch {
+      console.error("PostgreSQL session lookup failed");
     }
 
     return null;
@@ -191,8 +184,8 @@ export class HybridSessionStore {
     try {
       const redisSessions = await this.getUserSessionsFromRedis(userId);
       sessions.push(...redisSessions);
-    } catch (error) {
-      console.warn("Redis user sessions lookup failed:", error);
+    } catch {
+      console.warn("Redis user sessions lookup failed");
     }
 
     try {
@@ -206,8 +199,8 @@ export class HybridSessionStore {
         .map((dbSession) => mapDbSessionToHybridSession(dbSession));
 
       sessions.push(...additionalSessions);
-    } catch (error) {
-      console.error("PostgreSQL user sessions lookup failed:", error);
+    } catch {
+      console.error("PostgreSQL user sessions lookup failed");
     }
 
     return sessions.filter((session) => session.expiresAt > new Date());
@@ -223,8 +216,8 @@ export class HybridSessionStore {
         await updateInPostgreSQL(id, updates);
         return redisSession;
       }
-    } catch (error) {
-      console.warn("Redis session update failed:", error);
+    } catch {
+      console.warn("Redis session update failed");
     }
 
     try {
@@ -237,8 +230,8 @@ export class HybridSessionStore {
         }
         return updatedDbSession;
       }
-    } catch (error) {
-      console.error("PostgreSQL session update failed:", error);
+    } catch {
+      console.error("PostgreSQL session update failed");
     }
 
     return null;
@@ -247,28 +240,28 @@ export class HybridSessionStore {
   async delete(token: string): Promise<void> {
     try {
       await this.deleteFromRedis(token);
-    } catch (error) {
-      console.warn("Redis session deletion failed:", error);
+    } catch {
+      console.warn("Redis session deletion failed");
     }
 
     try {
       await prisma.orm.public.Sessions.where({ token }).deleteAndCount();
-    } catch (error) {
-      console.error("PostgreSQL session deletion failed:", error);
+    } catch {
+      console.error("PostgreSQL session deletion failed");
     }
   }
 
   async deleteByUserId(userId: string): Promise<void> {
     try {
       await this.deleteUserSessionsFromRedis(userId);
-    } catch (error) {
-      console.warn("Redis user sessions deletion failed:", error);
+    } catch {
+      console.warn("Redis user sessions deletion failed");
     }
 
     try {
       await prisma.orm.public.Sessions.where({ userId }).deleteAndCount();
-    } catch (error) {
-      console.error("PostgreSQL user sessions deletion failed:", error);
+    } catch {
+      console.error("PostgreSQL user sessions deletion failed");
     }
   }
 
@@ -294,12 +287,11 @@ export class HybridSessionStore {
             });
 
             await this.deleteFromRedis(token);
-            console.log(`Archived expired session ${session.id} to PostgreSQL`);
           }
         })
       );
-    } catch (error) {
-      console.error("Session sync failed:", error);
+    } catch {
+      console.error("Session sync failed");
     }
   }
 

@@ -52,6 +52,8 @@ export async function POST(
       );
     }
     const features = readMessageSearchFeatureFlags({
+      MESSAGE_SEARCH_INDEXING_ENABLED:
+        process.env.MESSAGE_SEARCH_INDEXING_ENABLED,
       MESSAGE_SEARCH_BACKFILL_ENABLED:
         process.env.MESSAGE_SEARCH_BACKFILL_ENABLED,
       MESSAGE_SEARCH_COUNT_ENABLED: process.env.MESSAGE_SEARCH_COUNT_ENABLED,

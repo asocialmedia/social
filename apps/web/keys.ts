@@ -1,5 +1,8 @@
+import { storageCredentials } from "@asm/config/storage-credentials";
 import { createEnv } from "@t3-oss/env-nextjs";
 import { z } from "zod";
+
+const storage = storageCredentials(process.env);
 
 export const keys = createEnv({
   client: {
@@ -11,8 +14,8 @@ export const keys = createEnv({
     ASMOB_BUCKET_NAME: process.env.ASMOB_BUCKET_NAME,
     ASMOB_ENDPOINT: process.env.ASMOB_ENDPOINT,
     ASMOB_PUBLIC_ENDPOINT: process.env.ASMOB_PUBLIC_ENDPOINT,
-    ASMOB_ROOT_PASSWORD: process.env.ASMOB_ROOT_PASSWORD,
-    ASMOB_ROOT_USER: process.env.ASMOB_ROOT_USER,
+    ASMOB_ROOT_PASSWORD: storage.secretAccessKey,
+    ASMOB_ROOT_USER: storage.accessKeyId,
     AUTH_INTERNAL_URL: process.env.AUTH_INTERNAL_URL,
     BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
     BETTER_AUTH_TELEMETRY: process.env.BETTER_AUTH_TELEMETRY,

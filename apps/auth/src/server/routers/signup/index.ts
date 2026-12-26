@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { validateEmailAdvanced } from "@asm/auth";
 import {
   assertPasswordNotPwned,
-  hashPasswordWithScrypt,
+  hashPassword,
   PasswordSafetyError,
 } from "@asm/auth/core";
 import { debugLog } from "@asm/config/debug";
@@ -19,6 +19,7 @@ import {
 import { createLogger, getTelemetryApi } from "@asm/logger";
 import { SpanStatusCode } from "@opentelemetry/api";
 import type { Attributes } from "@opentelemetry/api";
+import { symmetricEncrypt, symmetricDecrypt } from "better-auth/crypto";
 import { z } from "zod";
 
 import { auth } from "@/auth/config";
@@ -579,9 +580,34 @@ async function _sendVerificationEmailSafe(
 interface PendingSignup {
   displayName: string;
   email: string;
-  password: string;
+  password?: string;
+  encryptedPassword?: string;
   passwordHash: string;
   username: string;
+}
+
+// Only verification links need a password for automatic sign-in. A key
+// rotation can expire that convenience without invalidating the account.
+async function linkPassword(data: PendingSignup) {
+  if (!data.encryptedPassword) {
+    return data.password;
+  }
+  try {
+    const { secretConfig } = await auth.$context;
+    const value = await symmetricDecrypt({
+      key: secretConfig,
+      data: data.encryptedPassword,
+    });
+    return z
+      .object({
+        purpose: z.literal("signup-link"),
+        email: z.literal(data.email),
+        password: z.string(),
+      })
+      .parse(JSON.parse(value)).password;
+  } catch {
+    // The verified user can still sign in manually.
+  }
 }
 
 export const signupRouter = router({
@@ -787,14 +813,22 @@ export const signupRouter = router({
           } as const;
         }
 
-        const hashedPassword = await hashPasswordWithScrypt(input.password);
+        const hashedPassword = await hashPassword(input.password);
         debugLog.api("pendingSignupStart:hash-done");
 
         const token = randomUUID();
+        const { secretConfig } = await auth.$context;
         const payload: PendingSignup = {
           displayName: input.displayName,
           email: input.email,
-          password: input.password,
+          encryptedPassword: await symmetricEncrypt({
+            data: JSON.stringify({
+              purpose: "signup-link",
+              email: input.email,
+              password: input.password,
+            }),
+            key: secretConfig,
+          }),
           passwordHash: hashedPassword,
           username: input.username,
         };
@@ -1026,13 +1060,8 @@ export const signupRouter = router({
           await redis.del(pendingKey);
           debugLog.api("pendingSignupVerify:redis-del");
 
-          // The raw password travels back only through this internal tRPC
-          // hop so the web layer can auto-sign-in right after verification
-          // (matching the token-verify branch below). It never reaches the
-          // browser.
           return {
             email: pendingData.email,
-            password: pendingData.password,
             success: true,
             userId: user.id,
           } as const;
@@ -1162,7 +1191,7 @@ export const signupRouter = router({
 
       return {
         email: data.email,
-        password: data.password,
+        password: await linkPassword(data),
         success: true,
         userId: user.id,
       } as const;

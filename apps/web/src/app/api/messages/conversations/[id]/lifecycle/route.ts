@@ -12,6 +12,7 @@ import { isUuid } from "@asm/messages";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { consumeDenRateLimit } from "@/lib/messages/den-rate-limit";
 import { lifecycleError } from "@/lib/messages/lifecycle-api";
+import { configuredPilot } from "@/lib/messages/secure/pilot";
 import {
   getConversationForUser,
   isBlockedFromConversation,
@@ -34,6 +35,14 @@ interface Context {
   params: Promise<{ id: string }>;
 }
 
+async function lifecycleResponse(id: string, userId: string, before?: string) {
+  const snapshot = await chatLifecycleSnapshot(id, userId, before);
+  if (process.env.NODE_ENV === "production" && (await configuredPilot(id))) {
+    return { ...snapshot, privateDeliveryPilot: true };
+  }
+  return snapshot;
+}
+
 export async function GET(request: Request, context: Context) {
   const awaitedChatState0 = await getSessionFromApi();
   const user = awaitedChatState0?.user;
@@ -50,7 +59,7 @@ export async function GET(request: Request, context: Context) {
     if (before && !isUuid(before)) {
       return Response.json({ error: "Invalid cursor" }, { status: 400 });
     }
-    return Response.json(await chatLifecycleSnapshot(id, user.id, before), {
+    return Response.json(await lifecycleResponse(id, user.id, before), {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {
@@ -131,7 +140,7 @@ export async function POST(request: Request, context: Context) {
       return Response.json({ error: "Invalid chat action" }, { status: 400 });
     }
     await publishChatLifecycleChange(id);
-    return Response.json(await chatLifecycleSnapshot(id, user.id), {
+    return Response.json(await lifecycleResponse(id, user.id), {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {

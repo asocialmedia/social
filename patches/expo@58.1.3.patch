@@ -1,0 +1,32 @@
+diff --git a/build/dom/webview-wrapper.js b/build/dom/webview-wrapper.js
+--- a/build/dom/webview-wrapper.js
++++ b/build/dom/webview-wrapper.js
+@@ -71,4 +71,7 @@
+     const initialPropsRef = React.useRef(smartActions);
++    // The Android native view may still be mounting. DOM_READY sends the latest props.
++    const propsReady = React.useRef(process.env.EXPO_OS !== 'android' || !useExpoDOMWebView);
+     // When the `marshalProps` change, emit them to the webview.
+     React.useEffect(()=>{
++        if (!propsReady.current) return;
+         emit({
+@@ -156,2 +159,3 @@
+             if (type === DOM_READY) {
++                propsReady.current = true;
+                 // Re-send the props the DOM side missed while the WebView was loading.
+diff --git a/src/dom/webview-wrapper.tsx b/src/dom/webview-wrapper.tsx
+--- a/src/dom/webview-wrapper.tsx
++++ b/src/dom/webview-wrapper.tsx
+@@ -109,2 +109,4 @@
+   const initialPropsRef = React.useRef(smartActions);
++  // The Android native view may still be mounting. DOM_READY sends the latest props.
++  const propsReady = React.useRef(process.env.EXPO_OS !== 'android' || !useExpoDOMWebView);
+-
++
+@@ -112,2 +114,3 @@
+   React.useEffect(() => {
++    if (!propsReady.current) return;
+     emit({ type: '$$props', data: smartActions });
+@@ -181,2 +184,3 @@
+       if (type === DOM_READY) {
++        propsReady.current = true;
+         // Re-send the props the DOM side missed while the WebView was loading.

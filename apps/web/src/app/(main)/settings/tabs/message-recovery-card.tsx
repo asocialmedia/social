@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { ResetIdentityDialog } from "@/components/messages/message-identity-recovery";
+import { PortableIdentity } from "@/components/messages/portable-identity";
+import { ReceiveChatArchive } from "@/components/messages/receive-chat-archive";
 import {
   SettingsCard,
   SettingsCardHeading,
@@ -142,6 +144,8 @@ export default function MessageRecoveryCard() {
           </Button>
         </div>
       ) : null}
+      {enabled && userId ? <PortableIdentity userId={userId} /> : null}
+      {userId ? <ReceiveChatArchive userId={userId} key={userId} /> : null}
       <ResetIdentityDialog
         onConfirm={confirmReset}
         onOpenChange={setResetOpen}

@@ -8,6 +8,10 @@ import { Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
 import { authClient } from "@/lib/auth/auth";
+import { clearOfflineSearch } from "@/lib/messages/clear-offline-search";
+import { forgetAccountMessages } from "@/lib/messages/secure/forget";
+import { clearSessionStorage } from "@/lib/messages/secure/session-storage";
+import { passReceipt, validReceipt } from "@/lib/users/deletion-receipt";
 
 import { SettingsCard } from "./settings-section-card";
 
@@ -20,6 +24,8 @@ export function DeleteAccount({ username }: { username: string }) {
   const missingSuccessor = communities.some(
     (space) => !successors[space.id]?.trim()
   );
+  const [actor, setActor] = useState("");
+  const [receipt, setReceipt] = useState("");
   const [proof, setProof] = useState("");
   const [name, setName] = useState("");
   const [phrase, setPhrase] = useState("");
@@ -31,6 +37,7 @@ export function DeleteAccount({ username }: { username: string }) {
     setName("");
     setPhrase("");
     setProof("");
+    setReceipt("");
     setError("");
     setAcknowledged(false);
   };
@@ -63,6 +70,12 @@ export function DeleteAccount({ username }: { username: string }) {
         return;
       }
       if (!proof) {
+        if (typeof data.userId !== "string" || !data.userId) {
+          setError("Reload settings to review account deletion.");
+          return;
+        }
+        setActor(data.userId);
+        setReceipt(validReceipt(data.receipt) ? data.receipt : "");
         setProof(data.proof);
         setCommunities(data.communities);
         setSuccessors({});
@@ -73,14 +86,23 @@ export function DeleteAccount({ username }: { username: string }) {
         return;
       }
       client.clear();
-      try {
-        localStorage.clear();
-        sessionStorage.clear();
-        await authClient.signOut();
-      } catch {
-        // Server sessions are already revoked.
+      const cleanup = Promise.allSettled([
+        clearSessionStorage(actor),
+        forgetAccountMessages(actor),
+        clearOfflineSearch(),
+        authClient.signOut(),
+      ]);
+      // A blocked browser database must not keep a revoked session on screen.
+      const deadline = Promise.withResolvers<null>();
+      const timeout = window.setTimeout(() => deadline.resolve(null), 5000);
+      await Promise.race([cleanup, deadline.promise]);
+      window.clearTimeout(timeout);
+      if (validReceipt(data.receipt)) {
+        passReceipt(data.receipt);
+        window.location.replace("/deletion-status");
+      } else {
+        window.location.replace("/login");
       }
-      window.location.replace("/login");
     } catch {
       setError(
         "We couldn’t confirm the result. Check your connection and try again."
@@ -105,8 +127,10 @@ export function DeleteAccount({ username }: { username: string }) {
         </div>
       </div>
       <p className="max-w-prose text-sm leading-relaxed">
-        You’ll lose your profile, posts and messages. To continue, you must have
-        signed in within the last five minutes.
+        You’ll lose your profile, posts and messages, including private chat
+        history and the archive key on this browser. Decrypt any archives that
+        need this key and save an independent backup first. To continue, you
+        must have signed in within the last five minutes.
       </p>
       {proof ? (
         <SettingsCard className="text-foreground space-y-4 rounded-xl! p-4 text-sm sm:p-4">
@@ -116,15 +140,30 @@ export function DeleteAccount({ username }: { username: string }) {
             replies survive.
           </p>
           <p>
-            Your messages are erased. Others see read-only chats with “Deleted
-            account” for 30 days. Your username, email and linked sign-ins are
-            reserved for that period.
+            Your messages are removed from standard chats. Others see read-only
+            chats with “Deleted account” for 30 days. Copies on other devices
+            and downloaded archives can remain. Your username, email and linked
+            sign-ins are reserved for that period.
           </p>
           <p>
             Uploads and remaining account records are scheduled for removal
             within 30 days. There is no recovery period. Connected services keep
             their own accounts.
           </p>
+          {receipt ? (
+            <label className="grid gap-2">
+              <span>
+                Save this private receipt code before confirming. Use it at
+                /deletion-status to check progress after sign-out.
+              </span>
+              <Input
+                readOnly
+                autoComplete="off"
+                value={receipt}
+                onFocus={(event) => event.target.select()}
+              />
+            </label>
+          ) : null}
           {communities.map((space) => (
             <label className="grid gap-2" key={space.id}>
               <span>Transfer a/{space.slug} to this moderator (username)</span>

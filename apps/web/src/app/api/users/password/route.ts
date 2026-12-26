@@ -1,6 +1,6 @@
 import {
   assertPasswordNotPwned,
-  hashPasswordWithScrypt,
+  hashPassword,
   PasswordSafetyError,
 } from "@asm/auth/core";
 import { recoveryEmail } from "@asm/auth/validation";
@@ -79,7 +79,7 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     await assertPasswordNotPwned(parsed.data.password);
-    const passwordHash = await hashPasswordWithScrypt(parsed.data.password);
+    const passwordHash = await hashPassword(parsed.data.password);
 
     await prisma.transaction(async (transaction) => {
       const freshUser = await transaction.orm.public.Users.select(

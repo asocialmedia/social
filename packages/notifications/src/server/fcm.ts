@@ -14,7 +14,7 @@
 // Android collapses same-collapseKey messages in the tray, mirroring web
 // push's tag behavior; the `data.path` is what the app's tap handler reads.
 
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -166,33 +166,52 @@ async function fetchWithTimeout(
   }
 }
 
-// Resolves the service account from env, or from asocialmedia-adminsdk.json on disk,
-// or null when push is unconfigured.
+function readAccountFile(file: string): FcmServiceAccount | null {
+  try {
+    // oxlint-disable-next-line no-bitwise -- Combine file flags to avoid blocking on misconfigured pipes.
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size < 1 || stat.size > 65_536) {
+        return null;
+      }
+      const buffer = Buffer.alloc(stat.size + 1);
+      const count = readSync(fd, buffer, 0, buffer.length, 0);
+      if (count !== stat.size) {
+        return null;
+      }
+      return parseServiceAccount(buffer.toString("utf-8", 0, count));
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
 export function resolveFcmServiceAccount(
   env: NodeJS.ProcessEnv = process.env
 ): FcmServiceAccount | null {
-  const fromEnv = parseServiceAccount(env.FCM_SERVICE_ACCOUNT_JSON);
-  if (fromEnv) {
-    return fromEnv;
+  const file = env.FCM_SERVICE_ACCOUNT_FILE;
+  if (file !== undefined) {
+    if (env.FCM_SERVICE_ACCOUNT_JSON !== undefined || !path.isAbsolute(file)) {
+      return null;
+    }
+    return readAccountFile(file);
   }
-  if (env === process.env) {
-    try {
-      const candidates = [
-        path.resolve(process.cwd(), "asocialmedia-adminsdk.json"),
-        path.resolve(process.cwd(), "../../asocialmedia-adminsdk.json"),
-        path.resolve(process.cwd(), "../asocialmedia-adminsdk.json"),
-      ];
-      for (const candidate of candidates) {
-        if (existsSync(candidate)) {
-          const fileContent = readFileSync(candidate, "utf-8");
-          const fromFile = parseServiceAccount(fileContent);
-          if (fromFile) {
-            return fromFile;
-          }
-        }
-      }
-    } catch {
-      // push degrades gracefully to off on filesystem errors
+  if (env.FCM_SERVICE_ACCOUNT_JSON !== undefined) {
+    return parseServiceAccount(env.FCM_SERVICE_ACCOUNT_JSON);
+  }
+  if (env !== process.env) {
+    return null;
+  }
+  // Preserve the three legacy locations for existing installations without explicit configuration.
+  for (const directory of [".", "../..", ".."]) {
+    const account = readAccountFile(
+      path.resolve(process.cwd(), directory, "asocialmedia-adminsdk.json")
+    );
+    if (account) {
+      return account;
     }
   }
   return null;

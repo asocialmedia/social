@@ -1,0 +1,157 @@
+name: Security
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+permissions:
+  contents: read
+jobs:
+  secrets:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --no-banner /repo
+  dependencies:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: fs
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+  rust:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037
+        with:
+          tool: cargo-audit,cargo-deny
+      - run: cargo audit
+      - if: always()
+        run: cargo deny check licenses sources
+  rules:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: docker run --rm -v "$PWD:/src:ro" semgrep/semgrep:1.190.0 semgrep scan --metrics=off --error --config .github/semgrep.yml apps packages
+  codeql:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: javascript-typescript
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+  migration-image:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash scripts/testing/migration-image.sh
+  restore:
+    runs-on: ubuntu-26.04
+    container: postgres:19
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: disposable-test-only
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      PGUSER: postgres
+      PGHOST: postgres
+      PGPASSWORD: disposable-test-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: apt-get update && apt-get install -y age openssl
+      - run: bash scripts/testing/encrypted-restore.sh
+  workload-identity:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y haproxy wireguard-tools
+      - run: bash scripts/testing/mtls.sh
+      - run: bash scripts/testing/private-network.sh --render-only
+      - run: cargo build --locked -p asm-recsys
+      - run: bash scripts/testing/ranking-rollout.sh
+  relay-integration:
+    strategy:
+      matrix:
+        witness: ["0", "1"]
+    env:
+      ASM_TEST_WITNESS: ${{ matrix.witness }}
+      ASM_TEST_PILOT: ${{ matrix.witness }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+      - run: cargo build --locked -p asm-relay
+      - name: Exercise authorized delivery, deletion deadlines and cleanup retries
+        run: |
+          bun --env-file=.env.test -e '
+            import { withIntegrationContainers } from "./scripts/testing/test-containers.ts";
+            process.exitCode = await withIntegrationContainers(process.cwd(), async (env) => {
+              const child = Bun.spawn(["bash", "scripts/testing/secure-delivery.sh"], {
+                env: { ...process.env, ...env, NODE_ENV: "test" },
+                stdout: "inherit",
+                stderr: "inherit",
+              });
+              return await child.exited;
+            });
+          '
+  browser-crypto:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+      - name: Verify legacy messages and authenticated file handling
+        run: bun test --isolate --env-file=.env.test packages/messages/src/crypto.test.ts packages/messages/src/delivery-backoff.test.ts apps/web/src/lib/auth/session-check.test.ts packages/config/relay-credential.test.ts packages/config/directory-pin.test.ts apps/web/src/lib/users/account-archive.test.ts apps/mobile/src/features/composer/lib/dom-ready.test.tsx apps/mobile/src/features/messages/lib/native-archive.test.ts apps/mobile/modules/secure-messaging/src/identity.test.ts apps/mobile/src/features/messages/lib/native-enrollment.test.ts apps/mobile/src/features/messages/lib/native-thread.test.ts apps/mobile/src/features/messages/lib/native-files.test.ts apps/mobile/src/features/messages/lib/native-den.test.ts apps/mobile/scripts/android/secure-build.test.ts apps/mobile/src/features/messages/lib/legacy-chat.test.ts apps/web/src/lib/messages/secure/directory.test.ts apps/web/src/lib/messages/secure/pilot.test.ts apps/web/src/lib/messages/secure/roster.test.ts apps/web/src/lib/messages/secure/attachment.test.ts apps/web/src/lib/messages/secure/search.test.ts apps/web/src/lib/messages/secure/archive.test.ts apps/web/src/lib/messages/identity-backup.test.ts
+      - run: cargo test --locked -p asm-relay -p asm-directory
+      - run: cargo build --locked -p asm-relay -p asm-directory
+      - name: Build native Linux interoperability fixture
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-9.4.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-9.4.1/bin/gradle" -p services/security/interop installDist
+      - name: Compile messaging fixtures against verified Android bindings
+        run: GRADLE="$RUNNER_TEMP/gradle-9.4.1/bin/gradle" bash scripts/testing/secure-android-bindings.sh
+      - name: Exercise browser devices, native Proteus and MLS, and Rust delivery
+        env:
+          ASM_NATIVE_BINARY: services/security/interop/build/install/asm-interop/bin/asm-interop
+        run: |
+          bun apps/web/scripts/verify-directory.ts
+          bash scripts/testing/secure-browser.sh

@@ -695,12 +695,14 @@ describe("public content SEO on an isolated local database", () => {
         expect(html).not.toContain("SEO hidden private conversation");
       }
       const gust = await fetch(new URL(`/gusts?id=${gustId}`, base));
-      const gustHtml = await gust.text();
-      const gustBody = gustHtml
-        .replaceAll(/<head\b[^>]*>[\s\S]*?<\/head>/gi, "")
-        .replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-        .replaceAll(/<title\b[^>]*>[\s\S]*?<\/title>/gi, "")
-        .replaceAll(/<meta\b[^>]*>/gi, "");
+      const gustBody = await new HTMLRewriter()
+        .on("head, script, title, meta", {
+          element(element) {
+            element.remove();
+          },
+        })
+        .transform(gust)
+        .text();
       expect(gustBody).toContain("SEO public fixture video caption");
       const deletedArchive = await fetch(new URL("/posts", base));
       expect(deletedArchive.status).toBe(404);
@@ -721,14 +723,15 @@ describe("public content SEO on an isolated local database", () => {
           post.content.includes("#onepiecefan")
         )
       ).toBe(false);
-      const unchangedPages = await Promise.all(
+      const [about, discover] = await Promise.all(
         ["/about", "/discover"].map(async (route) => {
           const response = await fetch(new URL(route, base));
           return response.text();
         })
       );
-      for (const html of unchangedPages) {
-        expect(html).not.toContain("Bluesky discovery");
+      expect(about).toContain("Public Bluesky discovery is available");
+      expect(discover).not.toContain("Bluesky discovery");
+      for (const html of [about, discover]) {
         expect(html).not.toContain("Recent public posts");
         expect(html).not.toContain("Browse all public posts");
       }

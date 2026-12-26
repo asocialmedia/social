@@ -106,10 +106,10 @@ export async function POST(
       user.id,
       fromPrismaDateTime(message.createdAt).toISOString()
     );
-  } catch (error) {
+  } catch {
     // The watermark is durable; a failed broadcast must not fail the ack. The
     // sender reconciles from the conversation detail on next open/reconnect.
-    console.error("Failed to publish conversation delivered:", error);
+    console.error("Failed to publish conversation delivered");
   }
 
   return Response.json({ ok: true });

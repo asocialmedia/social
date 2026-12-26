@@ -5,6 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 
 import { useToast } from "@/lib/gooey-toast";
+import { clearOfflineSearch } from "@/lib/messages/clear-offline-search";
+import { clearSessionStorage } from "@/lib/messages/secure/session-storage";
 
 // React Compiler cannot lower dynamic `import()` expressions inside hooks, so
 // the auth client is resolved through this plain module-scoped loader. The
@@ -13,16 +15,6 @@ function loadAuthClient() {
   return import("@/lib/auth/auth").then((module) => module.authClient);
 }
 
-async function clearOfflineSearch() {
-  await Promise.allSettled([
-    import("@/lib/messages/indexeddb-offline-search-cache").then((module) =>
-      module.clearOfflineSearchOnLogout()
-    ),
-    import("@/lib/messages/indexeddb-search-index").then((module) =>
-      module.clearLegacySearchIndexData()
-    ),
-  ]);
-}
 export function useLogout() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -52,13 +44,13 @@ export function useLogout() {
       }
 
       queryClient.clear();
-      try {
-        localStorage.clear();
-        sessionStorage.clear();
-      } catch (storageError) {
-        clientLog.log("Failed to clear storage:", storageError);
-      }
-      await clearOfflineSearch();
+      const deadline = Promise.withResolvers<null>();
+      const timeout = window.setTimeout(() => deadline.resolve(null), 5000);
+      await Promise.race([
+        Promise.allSettled([clearSessionStorage(), clearOfflineSearch()]),
+        deadline.promise,
+      ]);
+      window.clearTimeout(timeout);
       window.location.replace("/login");
     } catch (error) {
       clientLog.error("Sign-out error:", error);

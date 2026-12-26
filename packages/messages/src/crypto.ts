@@ -526,6 +526,32 @@ export async function generateFingerprint(
   theirPublicBase64: string
 ): Promise<string> {
   const myJwk = await exportPublicKeyJwk(myPublicKey);
+  return fingerprintForPoint(myJwk, theirPublicBase64);
+}
+
+// Both sides must compare the same ordering. Keep the directional value
+// available to recognize pins saved before the comparison dialog shipped.
+export async function comparisonCodes(
+  privateKey: CryptoKey,
+  peerPublicBase64: string
+) {
+  const mine = await selfPublicKeyBase64(privateKey);
+  const peerPoint = publicKeyBase64ToJwk(peerPublicBase64);
+  await importPublicKeyJwk(peerPoint);
+  const peer = publicKeyJwkToBase64(peerPoint);
+  const ownPoint = publicKeyBase64ToJwk(mine);
+  const legacy = await fingerprintForPoint(ownPoint, peerPublicBase64);
+  const shared =
+    mine < peer
+      ? await fingerprintForPoint(ownPoint, peer)
+      : await fingerprintForPoint(peerPoint, mine);
+  return { legacy, shared };
+}
+
+async function fingerprintForPoint(
+  myJwk: JsonWebKey,
+  theirPublicBase64: string
+) {
   const myPubBytes = ENC.encode(`${myJwk.x}:${myJwk.y}:${theirPublicBase64}`);
   const digest = await globalThis.crypto.subtle.digest("SHA-256", myPubBytes);
   const hash = new Uint8Array(digest).slice(0, FINGERPRINT_GROUP_COUNT * 4);

@@ -57,6 +57,17 @@ describe("account notice retry loop", () => {
     provider: "google" as const,
   };
 
+  test("local fixture sign-ins never call the external mail provider", async () => {
+    const result = await __internal.withRetry(
+      "new-client-login",
+      "  test@Asocialmedia.local ",
+      () => sendSocialAccountNotice(),
+      {}
+    );
+    expect(result).toEqual({ skipped: true, success: true });
+    expect(attempts).toHaveLength(0);
+    expect(loggerCalls).toHaveLength(0);
+  });
   test("stops after the first success", async () => {
     outcomes = [{ success: true }];
 

@@ -63,6 +63,7 @@ import {
   useExternalExclusions,
 } from "@/store/feed-source-store";
 
+import { FeedExplanationContext } from "./feed-explanation";
 import { FeedView } from "./feed-view";
 import FeedEnd from "./feedview/feed-end";
 
@@ -152,9 +153,10 @@ export default function HomeFeed({
   if (relatedExternal) {
     source = "all";
   }
+  const activeDiscoveryMode = discoveryMode(variant);
   const includeBluesky = source !== "asm";
   const external = useBlueskyFeed(
-    discoveryMode(variant),
+    activeDiscoveryMode,
     allowExternal && includeBluesky,
     user?.id ?? "guest",
     "all",
@@ -954,31 +956,33 @@ export default function HomeFeed({
           </h3>
         ) : null}
         {hasAnyPosts ? (
-          <FeedView
-            key={
-              hasGuestBootstrap
-                ? `guest:${source}`
-                : `${hashKey(queryKey)}:${source}`
-            }
-            worldStories={worldStories}
-            showWorldTail={feedComplete}
-            externalPosts={allowExternal ? externalPosts : []}
-            groupUpdates
-            deliveryMode={allowExternal ? discoveryMode(variant) : undefined}
-            deliveryReady={!initialSourceLoading}
-            readDeliveryStart={readDeliveryStart}
-            source={source}
-            cacheKey={queryKey}
-            observeCache={false}
-            excludeIds={communityIds}
-            excludePostId={excludePostId}
-            posts={visibleGlobalPosts}
-            respectInterests={respectInterests}
-            showEmpty={false}
-            trending={isTrending}
-            showCommunityReason={isTrending || isPersonalized}
-            sortBy={isTrending || isPersonalized ? "server" : "newest"}
-          />
+          <FeedExplanationContext.Provider value={activeDiscoveryMode}>
+            <FeedView
+              key={
+                hasGuestBootstrap
+                  ? `guest:${source}`
+                  : `${hashKey(queryKey)}:${source}`
+              }
+              worldStories={worldStories}
+              showWorldTail={feedComplete}
+              externalPosts={allowExternal ? externalPosts : []}
+              groupUpdates
+              deliveryMode={allowExternal ? activeDiscoveryMode : undefined}
+              deliveryReady={!initialSourceLoading}
+              readDeliveryStart={readDeliveryStart}
+              source={source}
+              cacheKey={queryKey}
+              observeCache={false}
+              excludeIds={communityIds}
+              excludePostId={excludePostId}
+              posts={visibleGlobalPosts}
+              respectInterests={respectInterests}
+              showEmpty={false}
+              trending={isTrending}
+              showCommunityReason={isTrending || isPersonalized}
+              sortBy={isTrending || isPersonalized ? "server" : "newest"}
+            />
+          </FeedExplanationContext.Provider>
         ) : null}
         {archivePosts.length > 0 ? (
           <FeedView

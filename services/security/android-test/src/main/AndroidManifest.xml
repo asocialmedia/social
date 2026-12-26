@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:allowBackup="false" />
+    <instrumentation android:name=".DeviceCheck" android:targetPackage="org.asocialmedia.interop" />
+</manifest>

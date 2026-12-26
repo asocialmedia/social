@@ -31,7 +31,6 @@ export async function loadMessagePush({
     "createdAt",
     "deletedAt"
   )
-    .include("sender", (sender) => sender.select("displayName", "username"))
     .where((row) => and(row.id.eq(messageId), visibleToUser(recipientId)(row)))
     .first();
   if (!message || message.deletedAt || message.senderId === recipientId) {
@@ -69,14 +68,17 @@ export async function loadMessagePush({
   if (block) {
     return null;
   }
+  return messageAlert(recipientId, message.id);
+}
+
+export function messageAlert(recipientId: string, id: string) {
   return {
-    id: message.id,
+    id,
     payload: {
-      body: "Sent you a message",
-      path: `/messages?c=${message.conversationId}`,
-      tag: `message:${message.conversationId}`,
-      title:
-        message.sender?.displayName || message.sender?.username || "Someone",
+      body: "You have a new message",
+      path: "/messages",
+      tag: "messages",
+      title: "Asocialmedia",
     },
     recipientId,
   };

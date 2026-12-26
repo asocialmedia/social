@@ -2,6 +2,7 @@
 
 import { normalizeMessageSearchQuery } from "@asm/messages/search";
 import { Input } from "@asm/ui/shadui/input";
+import { Switch } from "@asm/ui/shadui/switch";
 import {
   Loader2,
   ChevronLeft,
@@ -11,7 +12,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { MESSAGE_SEARCH_CLIENT_METRIC_DURATION_LIMIT_MS } from "@/lib/messages/search-client-metric-contract";
 import {
@@ -101,6 +102,9 @@ export interface MessageSearchBarProps {
   searchHasMore?: boolean;
   onRetrySearch?: () => void;
   onRetryJump?: () => void;
+  deviceOnly?: boolean;
+  onDeviceOnlyChange?: (value: boolean) => void;
+  scopeLocked?: boolean;
   offlineSearch?: boolean;
   savedHistorySearch?: boolean;
   coverageUnavailable?: boolean;
@@ -145,6 +149,9 @@ export function MessageSearchBar({
   searchHasMore = false,
   onRetrySearch,
   onRetryJump,
+  deviceOnly = false,
+  onDeviceOnlyChange,
+  scopeLocked = false,
   offlineSearch = false,
   savedHistorySearch = false,
   coverageUnavailable = false,
@@ -282,6 +289,8 @@ export function MessageSearchBar({
       progressText = "";
     } else if (offlineSearch) {
       progressText = "Offline — saved messages only";
+    } else if (deviceOnly) {
+      progressText = "Searching messages saved on this device";
     } else if (savedHistorySearch) {
       progressText = "Full search unavailable — showing saved messages";
     } else if (coverageUnavailable) {
@@ -327,6 +336,7 @@ export function MessageSearchBar({
   } else if (savedHistorySearch) {
     retryLabel = "Retry full search";
   }
+  const scopeId = useId();
   const pageLabel = totalMatchesExact
     ? `Page ${formatSearchCount(page + 1)} of ${formatSearchCount(pageCount)}`
     : `Page ${formatSearchCount(page + 1)}`;
@@ -340,6 +350,25 @@ export function MessageSearchBar({
   return (
     <div className="border-border/60 flex shrink-0 flex-col gap-1.5 border-b px-3 py-2 md:h-12 md:flex-row md:items-center md:gap-2 md:px-4 md:py-0">
       <div className="flex min-w-0 items-center gap-2 md:flex-1">
+        {onDeviceOnlyChange ? (
+          <label
+            htmlFor={scopeId}
+            className="flex shrink-0 items-center gap-1.5 text-xs"
+            title={
+              scopeLocked
+                ? "Clear your search to change where you search"
+                : "Search only saved messages without sending your query to the server"
+            }
+          >
+            <Switch
+              id={scopeId}
+              checked={deviceOnly}
+              disabled={scopeLocked}
+              onCheckedChange={onDeviceOnlyChange}
+            />
+            This device only
+          </label>
+        ) : null}
         <Search className="text-muted-foreground h-4 w-4 shrink-0" />
         <Input
           aria-label="Search messages in this conversation"
@@ -419,7 +448,8 @@ export function MessageSearchBar({
             </span>
           ) : null}
         </div>
-        {((serverManaged && (jumpError || searchError || savedHistorySearch)) ||
+        {((serverManaged &&
+          (jumpError || searchError || (savedHistorySearch && !deviceOnly))) ||
           (!serverManaged && (indexFailed || storageFull))) &&
         onRetrySearch ? (
           <button

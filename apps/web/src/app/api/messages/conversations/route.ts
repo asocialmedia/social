@@ -809,8 +809,8 @@ async function bindDenAvatarToConversation(
         media.messageConversationId.isNull()
       )
     ).updateAndCount({ messageConversationId: conversationId });
-  } catch (error) {
-    console.error("Failed to bind den avatar to conversation:", error);
+  } catch {
+    console.error("Failed to bind den avatar to conversation");
   }
 }
 

@@ -3,3 +3,6 @@ target-dir = ".cache/cargo"
 
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "linker-features=-lld"]
+
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["--cfg", 'curve25519_dalek_backend="serial"']

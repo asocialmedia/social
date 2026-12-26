@@ -15,6 +15,7 @@ export {
   PasswordSafetyError,
 } from "./security/password-breach";
 export {
+  hashPassword,
   hashPasswordWithScrypt,
   verifyPasswordHash,
   verifyPasswordWithScrypt,

@@ -55,6 +55,7 @@ import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { secureMessaging } from "../../../../modules/secure-messaging/src";
 import { blockMessageUser } from "../lib/client";
 import { mergeSharedReferencePages } from "../lib/shared-reference-pages";
 import { conversationListStore } from "../state/conversation-list-store";
@@ -68,6 +69,8 @@ import { MessagePostPreview } from "./message-post-preview";
 import { MessageSheet } from "./message-sheet";
 import { MessageImage } from "./messages-primitives";
 import { ConversationListSkeleton } from "./messages-skeleton";
+import { PrivateDevices } from "./private-devices";
+import { SavedDenHistory } from "./saved-den-history";
 
 export function ConversationDetails({
   conversation,
@@ -729,6 +732,42 @@ export function ConversationDetails({
       </View>
       {tab === "details" || tab === "members" ? (
         <>
+          {secureMessaging &&
+          isDen &&
+          conversationLeft(conversation, userId) ? (
+            <SavedDenHistory
+              key={JSON.stringify([conversation.id, userId])}
+              actor={userId}
+              room={conversation.id}
+              client={secureMessaging}
+            />
+          ) : null}
+          {secureMessaging && !conversationLeft(conversation, userId) ? (
+            <PrivateDevices
+              membershipSeq={conversation.membershipSeq ?? 0}
+              den={
+                isDen &&
+                conversation.ownerId &&
+                conversation.membershipSeq !== undefined
+                  ? {
+                      owner: conversation.ownerId,
+                      version: conversation.membershipSeq,
+                      members: activeMembers.map((member) => member.userId),
+                    }
+                  : undefined
+              }
+              peer={isDen ? undefined : peer?.id}
+              key={JSON.stringify([
+                conversation.id,
+                userId,
+                conversation.membershipSeq,
+                conversation.ownerId,
+                peer?.id,
+              ])}
+              actor={userId}
+              room={conversation.id}
+            />
+          ) : null}
           <Pressable
             disabled={busy || conversationLeft(conversation, userId)}
             accessibilityRole="switch"

@@ -199,3 +199,34 @@ export async function reserveAccountDeletionIdentities(
     transaction
   );
 }
+
+export async function accountDeletionProgress(receiptDigest: string) {
+  if (!/^[a-f0-9]{64}$/u.test(receiptDigest)) {
+    return null;
+  }
+  const { rows } = await rawQuery<{
+    acceptedAt: Date;
+    purgeAt: Date;
+    pending: boolean;
+    due: boolean;
+  }>(deletionSql.purge.progress, [receiptDigest], {
+    acceptedAt: "pg/timestamp-temporal@1",
+    purgeAt: "pg/timestamp-temporal@1",
+    pending: "pg/bool@1",
+    due: "pg/bool@1",
+  });
+  const [request] = rows;
+  if (request) {
+    const { acceptedAt, purgeAt, pending, due } = request;
+    return {
+      acceptedAt,
+      purgeAt,
+      pending,
+      status: due ? "finalizing" : "scheduled",
+    };
+  }
+  const confirmed = await hasAccountDeletionReservation([
+    `complete:${receiptDigest}`,
+  ]);
+  return confirmed ? { status: "completed" } : null;
+}

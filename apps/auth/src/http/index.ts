@@ -4,7 +4,7 @@ import type {
   fetchRequestHandler,
 } from "@trpc/server/adapters/fetch";
 
-import type { Security } from "../security";
+import type { Security, SecurityDecision } from "../security";
 import { securityHeaders } from "../security";
 
 export interface AuthInstance {
@@ -69,6 +69,7 @@ function isRoutineSessionCheck(
 // Local-only origins are explicitly dev-only and never accepted in production.
 const DEV_ONLY_ORIGINS = [
   "http://localhost:3000",
+  "http://127.0.0.1:3000",
   "http://localhost:3001",
 ] as const;
 
@@ -383,10 +384,11 @@ export function createHttpHandler(deps: HttpHandlerDeps) {
     const startedAt = Date.now();
 
     let response: Response;
+    let decision: SecurityDecision | undefined;
     try {
       if (security) {
         const ip = getClientIp(request);
-        const decision = await security.check(request, ip);
+        decision = await security.check(request, ip);
         if (!decision.allowed) {
           return addSecurityHeaders(
             addCorsHeaders(
@@ -398,6 +400,7 @@ export function createHttpHandler(deps: HttpHandlerDeps) {
       }
 
       response = await route(request, pathname);
+      await decision?.recordResponse?.(response.status);
     } catch (error) {
       flushSessionBatch();
       const message = error instanceof Error ? error.message : String(error);

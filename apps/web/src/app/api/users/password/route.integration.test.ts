@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 
-import { verifyPasswordWithScrypt } from "@asm/auth/core";
+import { verifyPasswordHash } from "@asm/auth/core";
 import { closePrisma, prisma } from "@asm/db";
 
 import { disposableUsers } from "@/lib/test-support/disposable-users";
@@ -84,7 +84,7 @@ test("requires a session and a verified recovery email before checking a passwor
   expect(await credentials()).toEqual([]);
 });
 
-test("creates the canonical credential and mirrors a verifiable scrypt hash", async () => {
+test("creates the canonical credential and mirrors a verifiable password hash", async () => {
   const response = await submit();
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ success: true });
@@ -101,7 +101,7 @@ test("creates the canonical credential and mirrors a verifiable scrypt hash", as
   if (!stored) {
     throw new Error("Expected a stored password hash");
   }
-  expect(await verifyPasswordWithScrypt(password, stored)).toBe(true);
+  expect(await verifyPasswordHash(password, stored)).toBe(true);
   expect(await tables.Users.where({ id: userId }).first()).toMatchObject({
     passwordHash: stored,
   });

@@ -37,6 +37,7 @@ import {
   Smile,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -174,6 +175,60 @@ function chatIsForeground() {
 
 function chatServerForeground() {
   return false;
+}
+
+const ThreadDevices =
+  (process.env.NODE_ENV !== "production" &&
+    process.env.NEXT_PUBLIC_SECURE_DELIVERY === "1") ||
+  (process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PUBLIC_SECURE_DELIVERY === "pilot" &&
+    Boolean(process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY))
+    ? dynamic(() => import("@/components/messages/secure-devices"), {
+        ssr: false,
+      })
+    : null;
+
+function PrivateThreadDelivery({
+  room,
+  actor,
+}: {
+  room: string;
+  actor: string;
+}) {
+  const { data, isError } = useQuery({
+    queryKey: ["community-private-delivery", actor, room],
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({
+      signal,
+    }): Promise<
+      import("@/lib/messages/secure/roster").DenMembership | null
+    > => {
+      const response = await fetch(
+        `/api/messages/conversations/${encodeURIComponent(room)}/secure`,
+        { signal, cache: "no-store", redirect: "error", mode: "same-origin" }
+      );
+      if (!response.ok) {
+        return null;
+      }
+      return response.json();
+    },
+  });
+  if (isError || !data || !ThreadDevices) {
+    return null;
+  }
+  return (
+    <div className="surface-3d flex items-center gap-3 rounded-xl p-3">
+      <ThreadDevices key={data.version} room={room} actor={actor} den={data} />
+      <div>
+        <p className="text-sm font-medium">Encrypted messages</p>
+        <p className="text-muted-foreground text-xs">
+          Verify invited devices here. The ordinary thread and its starter stay
+          separate.
+        </p>
+      </div>
+    </div>
+  );
 }
 
 export default function CommunityChat(props: CommunityChatProps) {
@@ -2549,6 +2604,15 @@ function CommunityChatTimeline({
                       room={room}
                       slug={slug}
                     />
+                  ) : null}
+                  {ThreadDevices &&
+                  !accessRevoked &&
+                  user?.id &&
+                  room?.kind === "THREAD" &&
+                  room.id === threadId &&
+                  room.visibility === "PRIVATE" &&
+                  permissions?.isMember ? (
+                    <PrivateThreadDelivery room={room.id} actor={user.id} />
                   ) : null}
                   {threadId && permissions?.isMember ? (
                     <Button

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { hashPasswordWithScrypt, hybridSessionStore } from "@asm/auth/core";
+import { measureLatency } from "@asm/config/local-latency";
 import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
 import { SignJWT } from "jose";
 
@@ -204,4 +205,149 @@ test("uses the Better Auth cookie and rejects an invalid bearer", async () => {
   expect(fallback).toEqual({ session: null, user: null });
   expect(await optionalAuth(request())).toEqual({ session: null, user: null });
   await expect(requireAuth(request())).rejects.toThrow("Unauthorized");
+});
+
+test("only successful credential login upgrades a wrapped legacy hash and its mirror", async () => {
+  const previous = process.env.AUTH_ARGON2ID_WRITES;
+  const id = `mw-upgrade-${crypto.randomUUID()}`;
+  const email = `${id}@example.test`;
+  const password = "fixture-upgrade-password";
+  const legacy = JSON.stringify({
+    hash: await hashPasswordWithScrypt(password),
+  });
+  await createUser(id, { emailVerified: true, passwordHash: legacy });
+  await tables.Accounts.create({
+    accountId: id,
+    userId: id,
+    providerId: "credential",
+    password: legacy,
+  });
+  const signIn = (value: string) =>
+    auth.api.signInEmail({
+      asResponse: true,
+      body: { email, password: value },
+    });
+  const stored = async () => {
+    const account = await tables.Accounts.select("password")
+      .where({ userId: id })
+      .first();
+    return account?.password;
+  };
+  try {
+    process.env.AUTH_ARGON2ID_WRITES = "true";
+    expect(await signIn("incorrect-password")).toMatchObject({ ok: false });
+    expect(await stored()).toBe(legacy);
+    expect(await signIn(password)).toMatchObject({ status: 200 });
+    const upgraded = await stored();
+    expect(upgraded).toStartWith("$argon2id$");
+    const user = await tables.Users.select("passwordHash")
+      .where({ id })
+      .first();
+    expect(user?.passwordHash).toBe(upgraded);
+    delete process.env.AUTH_ARGON2ID_WRITES;
+    expect(await signIn(password)).toMatchObject({ status: 200 });
+    expect(await stored()).toBe(upgraded);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.AUTH_ARGON2ID_WRITES;
+    } else {
+      process.env.AUTH_ARGON2ID_WRITES = previous;
+    }
+  }
+});
+
+if (process.env.ASM_BENCH_CHAT === "1") {
+  test("local latency credential login", async () => {
+    const id = `timing-${crypto.randomUUID()}`;
+    const password = "local-login-benchmark";
+    const legacy = await hashPasswordWithScrypt(password);
+    await createUser(id, { emailVerified: true, passwordHash: legacy });
+    await tables.Accounts.create({
+      accountId: id,
+      userId: id,
+      providerId: "credential",
+      password: legacy,
+    });
+    const login = async () => {
+      const response = await auth.api.signInEmail({
+        asResponse: true,
+        body: { email: `${id}@example.test`, password },
+      });
+      expect(response.status).toBe(200);
+    };
+    const previous = process.env.AUTH_ARGON2ID_WRITES;
+    try {
+      process.env.AUTH_ARGON2ID_WRITES = "false";
+      await measureLatency("scrypt login", login);
+      process.env.AUTH_ARGON2ID_WRITES = "true";
+      const start = performance.now();
+      await login();
+      console.log(
+        `[local latency] first upgrade ${(performance.now() - start).toFixed(2)}ms`
+      );
+      const account = await tables.Accounts.select("password")
+        .where({ userId: id })
+        .first();
+      expect(account?.password).toStartWith("$argon2id$");
+      await measureLatency("Argon2id login", login);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.AUTH_ARGON2ID_WRITES;
+      } else {
+        process.env.AUTH_ARGON2ID_WRITES = previous;
+      }
+    }
+  }, 60_000);
+}
+
+test("username upgrade keeps the previous browser session valid and email login usable", async () => {
+  const id = crypto.randomUUID();
+  const username = `user${id.slice(0, 8)}`;
+  const email = `${id}@example.test`;
+  const password = "fixture-username-migration";
+  const legacy = await hashPasswordWithScrypt(password);
+  await createUser(id, { username, emailVerified: true, passwordHash: legacy });
+  await tables.Accounts.create({
+    accountId: id,
+    userId: id,
+    providerId: "credential",
+    password: legacy,
+  });
+  const previous = process.env.AUTH_ARGON2ID_WRITES;
+  try {
+    process.env.AUTH_ARGON2ID_WRITES = "false";
+    const original = await auth.api.signInEmail({
+      asResponse: true,
+      body: { email, password },
+    });
+    const cookie = original.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    expect(cookie).toContain("session_token=");
+    process.env.AUTH_ARGON2ID_WRITES = "true";
+    const upgraded = await auth.api.signInUsername({
+      asResponse: true,
+      body: { username, password },
+    });
+    expect(upgraded.status).toBe(200);
+    const account = await tables.Accounts.select("password")
+      .where({ userId: id })
+      .first();
+    expect(account?.password).toStartWith("$argon2id$");
+    const browser = await requireAuth(request(undefined, cookie));
+    expect(browser.session?.userId).toBe(id);
+    process.env.AUTH_ARGON2ID_WRITES = "false";
+    const returning = await auth.api.signInEmail({
+      asResponse: true,
+      body: { email, password },
+    });
+    expect(returning.status).toBe(200);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.AUTH_ARGON2ID_WRITES;
+    } else {
+      process.env.AUTH_ARGON2ID_WRITES = previous;
+    }
+  }
 });

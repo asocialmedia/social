@@ -48,7 +48,7 @@ concepts/
 .expo/
 re/
 .playwright-mcp/
-*-adminsdk.json
+*-adminsdk*.json
 *service-account*.json
 *serviceAccount*.json
 google-services.json

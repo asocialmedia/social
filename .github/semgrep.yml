@@ -1,0 +1,12 @@
+rules:
+  - id: asm-sensitive-log
+    message: Keep authentication secrets and private message content out of logs.
+    severity: ERROR
+    languages: [typescript]
+    patterns:
+      - pattern-either:
+          - pattern: console.$METHOD(..., $OBJECT.$FIELD, ...)
+          - pattern: logger.$METHOD(..., $OBJECT.$FIELD, ...)
+      - metavariable-regex:
+          metavariable: $FIELD
+          regex: "^(password|passwordHash|authorization|recoveryCode|sessionToken|privateKey|plaintext)$"

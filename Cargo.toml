@@ -48,6 +48,7 @@ fast_image_resize = "6.2.0"
 turbojpeg = { version = "1.6.0", default-features = false, features = [
   "cmake",
 ] }
+credentials = { package = "asm-credentials", path = "crates/credentials" }
 common = { package = "asm-common", path = "crates/common" }
 telemetry = { package = "asm-telemetry", path = "crates/telemetry" }
 contracts = { package = "asm-contracts", path = "crates/contracts" }

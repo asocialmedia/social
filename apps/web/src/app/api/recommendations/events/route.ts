@@ -1,4 +1,5 @@
 import {
+  and,
   consumeRateLimit,
   invalidateFypProfile,
   prisma,
@@ -9,7 +10,9 @@ import {
 import { createLogger } from "@asm/logger";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { passiveSignals } from "@/lib/privacy-preferences";
 import { reportFeedFeedback } from "@/lib/recommendations/feed-authority";
+import { isTrustedMutationOrigin } from "@/lib/security/request-origin";
 
 const MAX_EVENTS_PER_REQUEST = 50;
 const MAX_DURATION_MS = 30 * 60 * 1000;
@@ -301,4 +304,29 @@ export async function POST(request: Request) {
   }
 
   return Response.json({ accepted: acceptedEvents.length });
+}
+
+export async function DELETE(request: Request) {
+  const session = await getSessionFromApi();
+  const userId = session?.user?.id;
+  if (!userId) {
+    return new Response(null, { status: 401 });
+  }
+  if (!isTrustedMutationOrigin(request)) {
+    return new Response(null, { status: 403 });
+  }
+  const rate = await consumeRateLimit({
+    bucket: "clear-recommendation-history",
+    identifier: userId,
+    limit: 5,
+    windowSeconds: 60,
+  });
+  if (!rate.allowed) {
+    return new Response(null, { status: 429 });
+  }
+  await prisma.orm.public.RecommendationEvents.where((row) =>
+    and(row.userId.eq(userId), row.eventType.in(passiveSignals))
+  ).deleteAndCount();
+  await invalidateFypProfile(userId);
+  return new Response(null, { status: 204 });
 }

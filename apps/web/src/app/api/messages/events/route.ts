@@ -110,8 +110,8 @@ export async function GET(request: Request): Promise<Response> {
       try {
         subscription = await subscribeToChannel(channel, onMessage);
         controller.enqueue(encoder.encode("event: connected\ndata: {}\n\n"));
-      } catch (error) {
-        console.error("Failed to subscribe to the activity channel:", error);
+      } catch {
+        console.error("Failed to subscribe to the activity channel");
         await close();
       }
     },

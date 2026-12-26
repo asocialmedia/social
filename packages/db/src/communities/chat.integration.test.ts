@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 
+import { measureLatency } from "@asm/config/local-latency";
 import {
   createCommunityChatChannel,
+  communityDeliveryAccess,
+  updateCommunityChatThreadInvitations,
   createCommunityChatThread,
   getCommunityChatMessage,
   getCommunityChatMessages,
@@ -340,6 +343,58 @@ describe("community channel messaging", () => {
     ).rejects.toMatchObject({ code: "INVALID" });
   });
 
+  test("MLS delivery requires explicit invitations and a fresh roster after rejoining", async () => {
+    const thread = await createCommunityChatThread({
+      channelId,
+      clientId: randomUUID(),
+      creatorId: member,
+      inviteeUserIds: [slowSender],
+      name: "Verified membership",
+      starterContent: "Ordinary starter",
+      visibility: "PRIVATE",
+    });
+    const access = (actor: string) => communityDeliveryAccess(thread.id, actor);
+    const first = await access(member);
+    expect(first?.canSend).toBe(true);
+    expect(first?.roster.owner).toBe(member);
+    expect(first?.roster.members.toSorted()).toEqual(
+      [member, slowSender].toSorted()
+    );
+    expect(await access(slowSender)).toEqual(first);
+    expect(await access(moderator)).toBeNull();
+    expect(await access(outsider)).toBeNull();
+    expect(await communityDeliveryAccess(channelId, member)).toBeNull();
+    await send(member, "Unencrypted history", thread.id);
+    expect(await access(member)).toEqual(first);
+    await updateCommunityChatThreadInvitations({
+      actorId: member,
+      roomId: thread.id,
+      removeUserIds: [slowSender],
+    });
+    expect(await access(slowSender)).toBeNull();
+    expect(await access(member)).toBeNull();
+    await updateCommunityChatThreadInvitations({
+      actorId: member,
+      roomId: thread.id,
+      addUserIds: [slowSender],
+    });
+    const second = await access(slowSender);
+    if (!first || !second) {
+      throw new Error("Expected access before and after reinvitation");
+    }
+    expect(second.roster.members).toEqual(first.roster.members);
+    expect(second.generation).not.toBe(first.generation);
+    expect(second.roster.version).not.toBe(first.roster.version);
+    await prisma.orm.public.CommunityChatRooms.where({
+      id: thread.id,
+    }).updateFirst({ locked: true });
+    expect(await access(slowSender)).toEqual({ ...second, canSend: false });
+    const page = await getCommunityChatMessages({
+      roomId: thread.id,
+      userId: slowSender,
+    });
+    expect(page.messages).toHaveLength(2);
+  });
   test("keeps private threads absent from unauthorized listings, changes, and history", async () => {
     const request = {
       channelId,
@@ -573,3 +628,29 @@ test("mature rooms reject guests and active members without eligibility", async 
     await community.updateFirst({ mature: false });
   }
 });
+
+if (process.env.ASM_BENCH_CHAT === "1") {
+  test("local latency community channel", async () => {
+    const room = await createCommunityChatChannel({
+      channelType: "TEXT",
+      communityId: publicCommunityId,
+      creatorId: owner,
+      name: "timings",
+    });
+    const anchor = (await send(owner, "original message", room.id)).message;
+    await measureLatency("community send", async (index) => {
+      const content = `Local message ${index}`;
+      const sent = await send(owner, content, room.id);
+      expect(sent.message.payload).toMatchObject({ content });
+    });
+    await measureLatency("community anchored history", async () => {
+      const page = await getCommunityChatMessages({
+        roomId: room.id,
+        userId: member,
+        aroundMessageId: anchor.id,
+        limit: 20,
+      });
+      expect(page.messages.some((entry) => entry.id === anchor.id)).toBe(true);
+    });
+  });
+}

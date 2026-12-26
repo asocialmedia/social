@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHmac, createHash, timingSafeEqual } from "node:crypto";
 
 const TRAILING_SLASH_REGEX = /\/+$/;
 
@@ -27,6 +27,7 @@ export interface SecurityConfig {
 
 export interface SecurityDecision {
   allowed: boolean;
+  recordResponse?: (status: number) => Promise<void>;
   reason?: string;
   response?: Response;
 }
@@ -47,6 +48,12 @@ export interface RateLimitHit {
 // their budget by forcing a rollout. Implementations may be synchronous
 // (in-memory) or asynchronous (Redis); callers always await the result.
 export interface AsyncRateLimitStore {
+  inspect?: (
+    key: string,
+    windowMs: number,
+    max: number,
+    now: number
+  ) => RateLimitHit | Promise<RateLimitHit>;
   hit: (
     key: string,
     windowMs: number,
@@ -61,6 +68,22 @@ class InMemoryRateLimitStore implements AsyncRateLimitStore {
     { count: number; resetAt: number }
   >();
   private lastPrune = Date.now();
+
+  inspect(
+    key: string,
+    _windowMs: number,
+    max: number,
+    now: number
+  ): RateLimitHit {
+    const entry = this.entries.get(key);
+    if (!entry || entry.resetAt <= now || entry.count < max) {
+      return { hit: false, retryAfterSeconds: 0 };
+    }
+    return {
+      hit: true,
+      retryAfterSeconds: Math.ceil((entry.resetAt - now) / 1000),
+    };
+  }
 
   hit(key: string, windowMs: number, max: number, now: number): RateLimitHit {
     if (now - this.lastPrune > 60_000) {
@@ -217,7 +240,10 @@ function isOtpPath(pathname: string): boolean {
 const OTP_PER_EMAIL_WINDOW_MS = 10 * 60 * 1000;
 const OTP_PER_EMAIL_MAX = 5;
 
-async function otpTargetEmail(request: Request): Promise<string | undefined> {
+async function requestTarget(
+  request: Request,
+  field: "email" | "username"
+): Promise<string | undefined> {
   try {
     const contentType = request.headers.get("content-type") ?? "";
     if (!contentType.includes("application/json")) {
@@ -225,9 +251,10 @@ async function otpTargetEmail(request: Request): Promise<string | undefined> {
     }
     const body = (await request.clone().json()) as {
       email?: unknown;
+      username?: unknown;
     };
-    const email = typeof body?.email === "string" ? body.email.trim() : "";
-    return email ? email.toLowerCase() : undefined;
+    const value = body?.[field];
+    return typeof value === "string" ? value.trim().toLowerCase() : undefined;
   } catch {
     return undefined;
   }
@@ -324,6 +351,11 @@ export function createSecurity(
   config: SecurityConfig,
   store: AsyncRateLimitStore = new InMemoryRateLimitStore()
 ): Security {
+  const limiterSecret = config.internalSecret || crypto.randomUUID();
+  const opaqueTarget = (...values: string[]) =>
+    createHmac("sha256", limiterSecret)
+      .update(JSON.stringify(values))
+      .digest("hex");
   // Browser cross-origin calls carry an Origin header. Server-to-server calls
   // from the web app do not, so they must present the internal secret. OAuth
   // callbacks are browser redirects (GET, no Origin) and are allowed through
@@ -422,10 +454,10 @@ export function createSecurity(
     // Per-account OTP budget, keyed on the target email so rotating source
     // IPs cannot reset it. Counts sends and verify attempts together.
     if (isOtpPath(pathname)) {
-      const email = await otpTargetEmail(request);
+      const email = await requestTarget(request, "email");
       if (email) {
         const otpBudget = await store.hit(
-          `otp:${email}`,
+          `otp:${opaqueTarget("otp", email)}`,
           OTP_PER_EMAIL_WINDOW_MS,
           OTP_PER_EMAIL_MAX,
           now
@@ -445,6 +477,35 @@ export function createSecurity(
       );
       if (strict.hit) {
         return rejectRateLimited(strict.retryAfterSeconds);
+      }
+      // Narrow the budget only for repeated credential failures from the same
+      // source and target. A shared proxy must not lock out unrelated users.
+      const path = pathname.replace(TRAILING_SLASH_REGEX, "");
+      if (
+        request.method === "POST" &&
+        store.inspect &&
+        (path === "/api/auth/sign-in/email" ||
+          path === "/api/auth/sign-in/username")
+      ) {
+        const field = path.endsWith("/email") ? "email" : "username";
+        const target = await requestTarget(request, field);
+        if (target) {
+          const key = `credential-failure:${opaqueTarget(field, ip, target)}`;
+          const windowMs = 60_000;
+          const max = 6;
+          const failures = await store.inspect(key, windowMs, max, now);
+          if (failures.hit) {
+            return rejectRateLimited(failures.retryAfterSeconds);
+          }
+          return {
+            allowed: true,
+            recordResponse: async (status) => {
+              if (status === 401) {
+                await store.hit(key, windowMs, max, Date.now());
+              }
+            },
+          };
+        }
       }
       return { allowed: true };
     }

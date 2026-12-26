@@ -1,4 +1,9 @@
 import {
+  encryptWithMasterKey,
+  decryptWithMasterKey,
+} from "@asm/messages/crypto";
+
+import {
   closeOnVersionChange,
   ensureMessagesSchema,
   IDENTITY_STORE,
@@ -131,6 +136,7 @@ export async function clearStoredPrivateKey(userId: string): Promise<void> {
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, "readwrite");
         tx.objectStore(IDB_STORE).delete(userId);
+        tx.objectStore(IDB_STORE).delete([userId, "verifier"]);
         tx.addEventListener("complete", () => resolve());
         tx.addEventListener("error", () => reject(tx.error));
       });
@@ -148,12 +154,94 @@ export async function clearStoredPrivateKey(userId: string): Promise<void> {
 // holds a verifier-row secret unlock it instead of needing a reset.
 const LS_SECRET_PREFIX = "asm_msg_secret_";
 
-export function getStoredAccountSecret(userId: string): string | null {
+interface LegacyRecord {
+  key: CryptoKey;
+  blob: { iv: string; ciphertext: string };
+}
+
+async function verifierRecord(actor: string, change?: LegacyRecord | null) {
+  const db = await openStore();
+  try {
+    const done = Promise.withResolvers<LegacyRecord | undefined>();
+    const tx = db.transaction(
+      IDB_STORE,
+      change === undefined ? "readonly" : "readwrite",
+      { durability: "strict" }
+    );
+    const store = tx.objectStore(IDB_STORE);
+    const index = [actor, "verifier"];
+    if (change === null) {
+      store.delete(index);
+    } else if (change) {
+      store.put(change, index);
+    }
+    const read = store.get(index);
+    tx.addEventListener("complete", () => done.resolve(read.result));
+    tx.addEventListener("abort", () => done.reject(tx.error));
+    return await done.promise;
+  } finally {
+    db.close();
+  }
+}
+
+async function unseal(actor: string, record: LegacyRecord) {
+  const value: unknown = JSON.parse(
+    await decryptWithMasterKey(record.key, record.blob)
+  );
+  if (
+    !Array.isArray(value) ||
+    value[0] !== actor ||
+    typeof value[1] !== "string"
+  ) {
+    throw new Error("Invalid verifier scope");
+  }
+  return value[1];
+}
+
+// Only move verifier-era secrets that already exist. Modern identities never create one.
+export async function preserveLegacyVerifier(actor: string, secret: string) {
+  const key = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+  const blob = await encryptWithMasterKey(key, JSON.stringify([actor, secret]));
+  const saved = await verifierRecord(actor, { key, blob });
+  if (!saved || (await unseal(actor, saved)) !== secret) {
+    throw new Error("Unable to save recovery material");
+  }
+  const name = LS_SECRET_PREFIX + actor;
+  if (localStorage.getItem(name) === secret) {
+    localStorage.removeItem(name);
+  }
+}
+
+export async function discardLegacyVerifier(actor: string) {
+  try {
+    localStorage.removeItem(LS_SECRET_PREFIX + actor);
+  } catch {
+    // The IndexedDB copy can still be removed.
+  }
+  await verifierRecord(actor, null).catch(() => null);
+}
+
+export async function getStoredAccountSecret(
+  userId: string
+): Promise<string | null> {
   if (typeof window === "undefined") {
     return null;
   }
   try {
-    return localStorage.getItem(`${LS_SECRET_PREFIX}${userId}`);
+    const secret = localStorage.getItem(LS_SECRET_PREFIX + userId);
+    if (secret) {
+      return secret;
+    }
+  } catch {
+    // Restricted browsers may still support IndexedDB.
+  }
+  try {
+    const saved = await verifierRecord(userId);
+    return saved ? await unseal(userId, saved) : null;
   } catch {
     return null;
   }

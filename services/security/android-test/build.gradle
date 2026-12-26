@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application' version '9.2.1'
+}
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = uri("https://maven.wire.com") } }
+        filter { includeModule("com.wire", "core-crypto-android") }
+    }
+    google()
+    mavenCentral()
+}
+
+android {
+    namespace 'org.asocialmedia.interop'
+    compileSdk = 37
+    defaultConfig {
+        minSdk = 28
+        targetSdk = 37
+    }
+    sourceSets {
+        main.jniLibs.srcDir "../../../apps/mobile/modules/secure-messaging/android/build/native"
+        main.kotlin.srcDir "../../../apps/mobile/modules/secure-messaging/shared"
+        main.kotlin.srcDir "build/signing"
+    }
+}
+
+tasks.register("copySigningKeys", Copy) {
+    from "../../../apps/mobile/modules/secure-messaging/android/src/enabled/SigningKeys.kt"
+    into layout.buildDirectory.dir("signing")
+}
+tasks.named("preBuild").configure { dependsOn "copySigningKeys" }
+
+dependencies {
+    implementation 'com.wire:core-crypto-android:12.0.0'
+    implementation 'com.nimbusds:nimbus-jose-jwt:10.11.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+}

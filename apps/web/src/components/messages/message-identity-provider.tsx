@@ -23,6 +23,7 @@ import {
   KDF_ITERATIONS,
   clearStoredPrivateKey,
   deriveMasterKey,
+  discardLegacyVerifier,
   encryptWithMasterKey,
   exportPrivateKeyJwk,
   exportPublicKeyJwk,
@@ -291,7 +292,7 @@ export function MessageIdentityProvider({
       try {
         unlocked = await unlockAndMigrateIdentityBackup(
           identityToUnlock,
-          getStoredAccountSecret(user.id),
+          await getStoredAccountSecret(user.id),
           {
             persist: (key, privateKeyJwk) =>
               persistUnlockedKey(user.id, key, privateKeyJwk),
@@ -305,6 +306,7 @@ export function MessageIdentityProvider({
       }
       setStatus("ready");
       if (unlocked.refreshedIdentity && activeUserIdRef.current === user.id) {
+        void discardLegacyVerifier(user.id);
         acceptRecoveryGeneration(unlocked.refreshedIdentity.recoveryGeneration);
         setIdentity((current) =>
           current?.publicKey === identityToUnlock.publicKey &&
@@ -354,11 +356,12 @@ export function MessageIdentityProvider({
           if (data.identity) {
             const refreshedIdentity = await refreshLegacyIdentityBackup(
               data.identity,
-              getStoredAccountSecret(user.id),
+              await getStoredAccountSecret(user.id),
               stored,
               refreshIdentityBackup
             );
             if (refreshedIdentity) {
+              void discardLegacyVerifier(user.id);
               acceptRecoveryGeneration(refreshedIdentity.recoveryGeneration);
             }
           }

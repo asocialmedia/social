@@ -1,3 +1,4 @@
+import { storageCredentials } from "@asm/config/storage-credentials";
 import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 
@@ -25,10 +26,7 @@ const asmobEndpoint = normalizeEndpoint(
 );
 
 export const asmobClient = new S3Client({
-  credentials: {
-    accessKeyId: env("ASMOB_ROOT_USER", "asmob-admin"),
-    secretAccessKey: env("ASMOB_ROOT_PASSWORD", "asmob-admin"),
-  },
+  credentials: storageCredentials(process.env),
   endpoint: asmobEndpoint,
   forcePathStyle: true,
   maxAttempts: 3,

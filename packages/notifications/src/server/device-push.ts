@@ -63,33 +63,33 @@ export async function sendDevicePush(
   if (targets.length === 0) {
     return { failed: 0, sent: 0, unregistered: [] };
   }
+  const serviceAccount = resolveFcmServiceAccount();
+  if (
+    cachedAccount?.clientEmail !== serviceAccount?.clientEmail ||
+    cachedAccount?.projectId !== serviceAccount?.projectId ||
+    cachedAccount?.privateKey !== serviceAccount?.privateKey
+  ) {
+    cachedAccessToken = null;
+    cachedAccount = serviceAccount;
+  }
+  const generation = cachedAccount;
   return await sendFcmPush(notification, targets, {
     cache: options.cache === undefined ? cachedAccessToken : options.cache,
     fetchImpl: options.fetchImpl,
     logger: options.logger,
     now: options.now,
     onAccessToken: (cache) => {
-      cachedAccessToken = cache;
+      // A delayed response from the previous account must not repopulate the cache.
+      if (generation === cachedAccount) {
+        cachedAccessToken = cache;
+      }
     },
-    serviceAccount: resolveFcmServiceAccountCached(),
+    serviceAccount,
   });
 }
 
-// Env is read per call rather than at module load so a test (or a late env
-// injection) sees the current value, but the parsed account is memoized by the
-// raw JSON string so repeated sends do not re-parse the PEM.
-let cachedRaw: string | null | undefined;
-let cachedAccount: ReturnType<typeof resolveFcmServiceAccount> | null = null;
+let cachedAccount: ReturnType<typeof resolveFcmServiceAccount> = null;
 let cachedAccessToken: FcmAccessTokenCache | null = null;
-
-function resolveFcmServiceAccountCached() {
-  const raw = process.env.FCM_SERVICE_ACCOUNT_JSON ?? null;
-  if (cachedRaw !== raw || cachedAccount === null) {
-    cachedRaw = raw;
-    cachedAccount = resolveFcmServiceAccount();
-  }
-  return cachedAccount;
-}
 
 // True when native push is configured. The worker checks this to skip the
 // database reads entirely on deployments without a service account.

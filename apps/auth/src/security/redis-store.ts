@@ -70,6 +70,23 @@ export function createRedisRateLimitStore(
   getClient: () => IoRedis
 ): AsyncRateLimitStore {
   return {
+    async inspect(key, windowMs, max, now) {
+      const bucket = Math.floor(now / windowMs);
+      try {
+        const value = await withRateLimitTimeout(
+          getClient().get(`authsec:${key}:${bucket}`)
+        );
+        if (Number(value) >= max) {
+          return {
+            hit: true,
+            retryAfterSeconds: Math.ceil((windowMs - (now % windowMs)) / 1000),
+          };
+        }
+      } catch {
+        recordRateLimitTimeout("credential-failure");
+      }
+      return { hit: false, retryAfterSeconds: 0 };
+    },
     async hit(
       key: string,
       windowMs: number,

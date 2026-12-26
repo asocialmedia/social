@@ -1,0 +1,16 @@
+[package]
+name = "asm-mobile-files"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+age = { version = "0.13", default-features = false, features = ["legacy"] }
+jni = "0.22.5"
+zeroize = "1.8"
+
+[lints]
+workspace = true

@@ -47,3 +47,7 @@
 
 # Keep packages directory (relative to app directory)
 !../packages/
+
+**/*-adminsdk*.json
+**/*service-account*.json
+**/*serviceAccount*.json

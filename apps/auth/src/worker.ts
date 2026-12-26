@@ -55,6 +55,8 @@ if (import.meta.main) {
     MESSAGE_SEARCH_WORKER_ONLY: process.env.MESSAGE_SEARCH_WORKER_ONLY,
   });
   const messageSearchFeatures = readMessageSearchWorkerFeatures({
+    MESSAGE_SEARCH_INDEXING_ENABLED:
+      process.env.MESSAGE_SEARCH_INDEXING_ENABLED,
     MESSAGE_SEARCH_BACKFILL_ENABLED:
       process.env.MESSAGE_SEARCH_BACKFILL_ENABLED,
     MESSAGE_SEARCH_COUNT_ENABLED: process.env.MESSAGE_SEARCH_COUNT_ENABLED,
@@ -302,20 +304,22 @@ if (import.meta.main) {
           void recordOutboxFailure(outboxId);
         });
       };
-      const liveSearchWorker = new QueueWorker(
-        "message-search-live",
-        (job) =>
-          runMessageSearchJob(() =>
-            processMessageSearchOutbox(
-              job.data.outboxId,
-              logger,
-              messageSearchMetrics
-            )
-          ),
-        { concurrency: 2, connection }
-      );
-      trackOutboxFailures(liveSearchWorker);
-      registerQueueWorker(liveSearchWorker);
+      if (messageSearchFeatures.indexing !== false) {
+        const liveSearchWorker = new QueueWorker(
+          "message-search-live",
+          (job) =>
+            runMessageSearchJob(() =>
+              processMessageSearchOutbox(
+                job.data.outboxId,
+                logger,
+                messageSearchMetrics
+              )
+            ),
+          { concurrency: 2, connection }
+        );
+        trackOutboxFailures(liveSearchWorker);
+        registerQueueWorker(liveSearchWorker);
+      }
       if (messageSearchFeatures.backfill) {
         const backfillSearchWorker = new QueueWorker(
           "message-search-backfill",

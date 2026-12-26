@@ -105,8 +105,8 @@ export async function POST(
       messageIds,
       userId: user.id,
     });
-  } catch (error) {
-    console.error("Failed to hide DM messages", error);
+  } catch {
+    console.error("Failed to hide DM messages");
     return Response.json(
       { error: "Messages could not be hidden. Please try again." },
       { status: 503 }
@@ -119,8 +119,8 @@ export async function POST(
   if (result.unreadDecrement > 0) {
     try {
       await unreadMessageCache.decrement(user.id, result.unreadDecrement);
-    } catch (error) {
-      console.error("Failed to decrement unread count after hide:", error);
+    } catch {
+      console.error("Failed to decrement unread count after hide");
     }
   }
 

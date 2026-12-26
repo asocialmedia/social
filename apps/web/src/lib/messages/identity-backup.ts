@@ -30,7 +30,7 @@ export type RefreshIdentityBackup = (
   input: IdentityBackupRefreshInput
 ) => Promise<{ recoveryGeneration: number; updatedAt: string }>;
 
-function isPrivateKeyJwk(value: unknown): value is JsonWebKey {
+export function isPrivateKeyJwk(value: unknown): value is JsonWebKey {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
@@ -49,7 +49,7 @@ function decodeSalt(encoded: string): Uint8Array {
   return Uint8Array.from(binary, (character) => character.codePointAt(0) ?? 0);
 }
 
-async function importMatchingPrivateKey(
+export async function importMatchingPrivateKey(
   privateKeyJwk: JsonWebKey,
   expectedPublicKey: string
 ): Promise<CryptoKey> {

@@ -1,7 +1,23 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import { assertDirectoryPin } from "@asm/config/directory-pin.cjs";
+
 import appJson from "./app.json";
+
+const pilotBuild = process.env.ASM_ANDROID_SECURE_DELIVERY === "pilot";
+assertDirectoryPin(process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY, pilotBuild);
+if (pilotBuild) {
+  const base = process.env.EXPO_PUBLIC_API_URL;
+  if (
+    !base ||
+    !URL.canParse(base) ||
+    new URL(base).origin !== base ||
+    !base.startsWith("https://")
+  ) {
+    throw new Error("Set EXPO_PUBLIC_API_URL to the exact HTTPS pilot origin.");
+  }
+}
 
 type AppConfig = Record<string, unknown> & {
   android?: Record<string, unknown>;
@@ -57,6 +73,31 @@ const hasGoogleServices = existsSync(
 
 const appConfig = ({ config }: { config: AppConfig }): AppConfig => ({
   ...config,
+  ...((process.env.ASM_ANDROID_SECURE_DELIVERY === "1" ||
+    process.env.ASM_ANDROID_SECURE_DELIVERY === "pilot") &&
+  Array.isArray(config.plugins)
+    ? {
+        plugins: config.plugins.map((plugin: unknown) => {
+          if (!Array.isArray(plugin) || plugin[0] !== "expo-build-properties") {
+            return plugin;
+          }
+          const [name, options] = plugin;
+          return [
+            name,
+            {
+              ...options,
+              android: {
+                ...options.android,
+                minSdkVersion: Math.max(
+                  options.android.minSdkVersion ?? 24,
+                  26
+                ),
+              },
+            },
+          ];
+        }),
+      }
+    : {}),
   android: {
     ...config.android,
     versionCode: androidVersionCode(

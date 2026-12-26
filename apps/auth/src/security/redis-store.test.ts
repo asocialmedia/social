@@ -30,6 +30,9 @@ class FakePipeline {
 let failing = false;
 
 const fakeClient = {
+  get(key: string) {
+    return Promise.resolve(counters.get(key)?.toString() ?? null);
+  },
   pipeline() {
     if (failing) {
       throw new Error("connection refused");
@@ -125,4 +128,15 @@ describe("createRedisRateLimitStore", () => {
       REDIS_RATE_LIMIT_TIMEOUT_MS * 2
     );
   });
+});
+
+test("credential inspections preserve the failure budget and expire with the Redis bucket", async () => {
+  const store = createRedisRateLimitStore(() => fakeClient as never);
+  const inspect = (now: number) =>
+    store.inspect?.("credential-failure:fixture", 60_000, 1, now);
+  expect(await inspect(100)).toMatchObject({ hit: false });
+  expect(await inspect(200)).toMatchObject({ hit: false });
+  await store.hit("credential-failure:fixture", 60_000, 1, 300);
+  expect(await inspect(59_000)).toEqual({ hit: true, retryAfterSeconds: 1 });
+  expect(await inspect(60_000)).toMatchObject({ hit: false });
 });

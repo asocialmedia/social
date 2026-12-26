@@ -1,7 +1,7 @@
 import {
   accountResolutionStore,
   assertPasswordNotPwned,
-  hashPasswordWithScrypt,
+  hashPassword,
   hybridSessionStore,
 } from "@asm/auth/core";
 import type { AccountResolutionState } from "@asm/auth/core";
@@ -298,7 +298,7 @@ export async function setupAccountForResolution(
   if (password) {
     await assertPasswordNotPwned(password);
   }
-  const hash = password ? await hashPasswordWithScrypt(password) : null;
+  const hash = password ? await hashPassword(password) : null;
   const next = { ...state, setupEmails: { ...state.setupEmails } };
   next.setupEmails = Object.fromEntries(
     Object.entries(next.setupEmails).filter(([key]) => key !== side)

@@ -53,7 +53,7 @@ COPY docker/prisma-package.json ./package.json
 COPY docker/prisma.lock ./bun.lock
 RUN bun install --frozen-lockfile
 
-COPY packages/db/prisma ./packages/db/prisma
+COPY --chown=bun:bun packages/db/prisma ./packages/db/prisma
 COPY --from=build /app/packages/db/generated/prisma ./packages/db/generated/prisma
 COPY packages/db/prisma.config.ts ./packages/db/prisma.config.ts
 COPY --from=build /app/dist/sync-scores.js /app/sync-scores.js
@@ -61,5 +61,6 @@ COPY --from=build /app/dist/prebuild-dm-indexes.js /app/prebuild-dm-indexes.js
 COPY --from=build /app/dist/prisma-checkpoint-upgrade.js /app/prisma-checkpoint-upgrade.js
 COPY docker/prisma-sync.sh /usr/local/bin/prisma-sync.sh
 RUN chmod +x /usr/local/bin/prisma-sync.sh
+USER bun
 
 ENTRYPOINT ["/usr/local/bin/prisma-sync.sh"]

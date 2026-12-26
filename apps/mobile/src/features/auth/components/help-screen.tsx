@@ -264,6 +264,16 @@ export default function HelpScreen() {
         any issues.
       </Text>
 
+      <Pressable
+        className="mb-4 items-center"
+        accessibilityRole="link"
+        onPress={() => router.push("/deletion-status")}
+      >
+        <Text style={{ color: theme.auxLink, fontFamily: "SofiaProMed" }}>
+          Check account deletion status
+        </Text>
+      </Pressable>
+
       {notice ? (
         <View
           className="mb-3 flex-row items-center justify-center gap-2 rounded-xl px-3 py-2"

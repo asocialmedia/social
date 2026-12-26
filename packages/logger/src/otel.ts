@@ -44,6 +44,7 @@ import {
   readOtelConfig,
 } from "./otel-config";
 import type { OtelConfig } from "./otel-config";
+import { sanitizeSpan } from "./redaction";
 import { bindTelemetryExport } from "./telemetry-context";
 
 // Container health probes hit /api/health, /health, and /ready repeatedly.
@@ -150,7 +151,7 @@ class DroppingSpanProcessor implements SpanProcessor {
 
   onEnd(span: ReadableSpan): void {
     if (!shouldDropSpan(span, this.#patterns) && !this.#shouldDrop?.(span)) {
-      this.#inner.onEnd(span);
+      this.#inner.onEnd(sanitizeSpan(span));
     }
   }
 

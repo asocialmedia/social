@@ -5,6 +5,7 @@ export const MESSAGE_SEARCH_TERM_CHUNK_OVERLAP = 255;
 export const MESSAGE_SEARCH_NORMALIZATION_VERSION = 1;
 
 export interface MessageSearchFeatureFlagEnvironment {
+  MESSAGE_SEARCH_INDEXING_ENABLED?: string;
   MESSAGE_SEARCH_BACKFILL_ENABLED?: string;
   MESSAGE_SEARCH_COUNT_ENABLED?: string;
   MESSAGE_SEARCH_GLOBAL_ENABLED?: string;
@@ -32,9 +33,26 @@ function isMessageSearchFeatureEnabled(value: string | undefined): boolean {
   return true;
 }
 
+export function messageSearchIndexingEnabled(value: string | undefined) {
+  return (
+    value === undefined ||
+    ["1", "true", "on", "yes", "enabled"].includes(value.trim().toLowerCase())
+  );
+}
+
 export function readMessageSearchFeatureFlags(
   environment: MessageSearchFeatureFlagEnvironment
 ): MessageSearchFeatureFlags {
+  if (
+    !messageSearchIndexingEnabled(environment.MESSAGE_SEARCH_INDEXING_ENABLED)
+  ) {
+    return {
+      backfill: false,
+      counts: false,
+      globalSearch: false,
+      serverSearch: false,
+    };
+  }
   return {
     backfill: isMessageSearchFeatureEnabled(
       environment.MESSAGE_SEARCH_BACKFILL_ENABLED

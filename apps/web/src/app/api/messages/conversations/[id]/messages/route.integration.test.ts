@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 
+import { measureLatency } from "@asm/config/local-latency";
 import {
   toPrismaDateTime,
   and,
@@ -24,6 +25,7 @@ import {
   rawExecute,
   consumeRateLimitSliding,
   prisma,
+  privateDeliveryConsent,
   redis,
   unreadMessageCache,
 } from "@asm/db";
@@ -804,3 +806,149 @@ test.each(["asm", "bluesky"])(
     expect(opened).toEqual(payload);
   }
 );
+
+test.each(["DM", "Den"])(
+  "%s preserves decryptable history and rejects stale clients after private activation",
+  async (kind) => {
+    const den = kind === "Den";
+    if (den) {
+      await makeDen();
+    }
+    const key = crypto.getRandomValues(new Uint8Array(32));
+    const payload = { type: "text" as const, content: "Before migration" };
+    const sealed = await encryptMessage(
+      key,
+      sender,
+      0,
+      conversationId,
+      payload
+    );
+    const sent = await validSend({ ...sealed });
+    expect(sent.status).toBe(201);
+    const approve = (userId: string) =>
+      privateDeliveryConsent({
+        conversationId,
+        userId,
+        action: "approve",
+        version: den ? 2 : 1,
+        membershipSeq: den ? 7 : 0,
+        groupRoom: den ? `mls_${"a".repeat(43)}` : undefined,
+      });
+    const first = await approve(sender);
+    expect(first.version).toBe(0);
+    const second = await approve(peer);
+    expect(second.version).toBe(den ? 2 : 1);
+    const blocked = await validSend({ ratchetIndex: 1 });
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({
+      code: "PRIVATE_DELIVERY_REQUIRED",
+    });
+    viewer = peer;
+    const response = await read();
+    expect(response.status).toBe(200);
+    const page = await response.json();
+    expect(page.messages).toHaveLength(1);
+    expect(
+      await decryptMessage(key, sender, conversationId, page.messages[0])
+    ).toEqual(payload);
+  }
+);
+
+if (process.env.ASM_BENCH_CHAT === "1") {
+  const registerLatencyTests = (kind: "DM" | "Den") => {
+    test(`local latency ${kind} encrypted sends and recipient reads`, async () => {
+      if (kind === "Den") {
+        await makeDen();
+        await addReaders(8);
+      }
+      const root = crypto.getRandomValues(new Uint8Array(32));
+      const payload = {
+        type: "text" as const,
+        content: "local timing fixture",
+      };
+      await measureLatency(
+        `${kind} encrypt + send`,
+        async (index) => {
+          const sealed = await encryptMessage(
+            root,
+            sender,
+            index,
+            conversationId,
+            payload
+          );
+          const response = await validSend({ ...sealed });
+          expect(response.status).toBe(201);
+        },
+        18
+      );
+      viewer = peer;
+      const result = await read();
+      const page = await result.json();
+      expect(page.messages).toHaveLength(20);
+      for (const row of page.messages) {
+        // oxlint-disable-next-line no-await-in-loop
+        expect(await decryptMessage(root, sender, conversationId, row)).toEqual(
+          payload
+        );
+      }
+    });
+    test(`local latency ${kind} old history`, async () => {
+      if (kind === "Den") {
+        await makeDen();
+        await addReaders(8);
+      }
+      await tables.MessageConversationMembers.where({
+        conversationId,
+        userId: sender,
+      }).updateFirst({
+        createdAt: toPrismaDateTime(new Date(Date.now() - 2_000_000)),
+      });
+      const rows = await seedTranscript(1000, 512);
+      const anchor = rows.at(100);
+      if (!anchor) {
+        throw new Error("Missing history fixture");
+      }
+      await measureLatency(`${kind} anchored history`, async () => {
+        const result = await read(`around=${anchor.id}&limit=50`);
+        expect(result.status).toBe(200);
+        const page = await result.json();
+        expect(page.messages[page.anchorIndex].id).toBe(anchor.id);
+      });
+    });
+  };
+  registerLatencyTests("DM");
+  registerLatencyTests("Den");
+}
+
+test("pausing indexing preserves delivery, unread counts and durable work without publishing search jobs", async () => {
+  const previous = process.env.MESSAGE_SEARCH_INDEXING_ENABLED;
+  try {
+    process.env.MESSAGE_SEARCH_INDEXING_ENABLED = "0";
+    const sent = await validSend();
+    expect(sent.status).toBe(201);
+    const pending = await tables.MessageSearchOutbox.where({
+      conversationId,
+    }).all();
+    expect(pending).toHaveLength(1);
+    const [task] = pending;
+    if (!task) {
+      throw new Error("Missing search outbox");
+    }
+    const job = await getQueue(MESSAGE_SEARCH_LIVE_QUEUE).getJob(
+      `dm-search-${task.id}`
+    );
+    expect(job).toBeUndefined();
+    expect(await unreadMessageCache.get(peer)).toBe(1);
+    viewer = peer;
+    const result = await read();
+    expect(await result.json()).toMatchObject({
+      messages: [{ ciphertext: "sealed" }],
+    });
+  } finally {
+    if (previous === undefined) {
+      delete process.env.MESSAGE_SEARCH_INDEXING_ENABLED;
+    } else {
+      process.env.MESSAGE_SEARCH_INDEXING_ENABLED = previous;
+    }
+  }
+});

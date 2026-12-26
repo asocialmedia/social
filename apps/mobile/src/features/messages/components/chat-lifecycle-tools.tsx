@@ -334,7 +334,8 @@ export function NativeChatLifecycleTools({
           </Text>
         </Pressable>
       ) : null}
-      {conversation?.type === "DEN" ? null : (
+      {conversation?.type === "DEN" ||
+      snapshot?.privateDeliveryVersion ? null : (
         <Pressable
           accessibilityRole="button"
           disabled={busy}
@@ -356,7 +357,11 @@ export function NativeChatLifecycleTools({
       )}
       <Pressable
         accessibilityRole="button"
-        disabled={busy || !canManage || Boolean(snapshot?.activeSession)}
+        disabled={
+          busy ||
+          !canManage ||
+          Boolean(snapshot?.activeSession || snapshot?.privateDeliveryVersion)
+        }
         onPress={() => confirm("retention")}
         style={{
           alignItems: "center",

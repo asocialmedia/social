@@ -33,11 +33,15 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { linkProvider } from "@/features/auth/lib/link-provider";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
+import { sleep } from "@/features/media-upload/lib/retry";
+import { secureMessageKeyStore } from "@/features/messages/lib/secure-key-store";
 import { BlueskyConnectCard } from "@/features/network/components/bluesky-connect-card";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { forgetPrivateIdentity } from "../../../../modules/secure-messaging/src";
+import { deletionOwner, reviewDeletion } from "../lib/deletion-receipt";
 import {
   changeUsername,
   mutateSettings,
@@ -865,7 +869,7 @@ export function AccountTab({
         </SectionAnchor>
       )}
       <SectionAnchor id="settings-delete-account" tab="account">
-        <DeleteAccount username={facts.username} />
+        <DeleteAccount key={user?.id} username={facts.username} />
       </SectionAnchor>
       <MotionModal
         animationType="fade"
@@ -1171,7 +1175,8 @@ const styles = StyleSheet.create({
 });
 
 function DeleteAccount({ username }: { username: string }) {
-  const { signOut } = useSessionContext();
+  const { user, signOut } = useSessionContext();
+  const [review, setReview] = useState<ReturnType<typeof reviewDeletion>>(null);
   const { theme } = useAppTheme();
   const [communities, setCommunities] = useState<
     { id: string; slug: string }[]
@@ -1221,6 +1226,7 @@ function DeleteAccount({ username }: { username: string }) {
         const data = objectOf(result.data);
         const token = textOf(data?.proof);
         if (token) {
+          setReview(reviewDeletion(data, user?.id));
           setProof(token);
           setSuccessors({});
           setCommunities(
@@ -1256,6 +1262,14 @@ function DeleteAccount({ username }: { username: string }) {
         result.kind === "success" &&
         objectOf(result.data)?.status === "accepted"
       ) {
+        const actor = deletionOwner(review, result.data, user?.id);
+        if (actor) {
+          const cleanup = Promise.allSettled([
+            secureMessageKeyStore.clear(actor),
+            forgetPrivateIdentity(actor),
+          ]);
+          await Promise.race([cleanup, sleep(5000)]);
+        }
         await signOut();
       } else {
         setError(
@@ -1311,8 +1325,8 @@ function DeleteAccount({ username }: { username: string }) {
         <SettingsCard style={{ padding: 14 }}>
           <Text style={[styles.note, { color: theme.dividerText }]}>
             You’ll be signed out everywhere. Your posts and profile disappear.
-            Anonymous placeholders keep replies intact. Your messages are erased
-            and others see read-only chats with “Deleted account” for 30 days.
+            Anonymous placeholders keep replies intact. Standard chats become
+            read-only for 30 days. Copies saved by other people may remain.
           </Text>
           <Text style={[styles.note, { color: theme.dividerText }]}>
             Your username, email and connected sign-ins are reserved for 30
@@ -1320,6 +1334,27 @@ function DeleteAccount({ username }: { username: string }) {
             that time. Connected services keep their own accounts. You cannot
             undo deletion.
           </Text>
+          {review ? (
+            <>
+              <Text style={[styles.note, { color: theme.dividerText }]}>
+                Save any private chat history you need before deleting your
+                local keys. Save this private receipt code to check deletion
+                progress after sign-out.
+              </Text>
+              <Text
+                selectable
+                style={[styles.note, { color: theme.dividerText }]}
+              >
+                {getApiBaseUrl()}/deletion-status
+              </Text>
+              <Text
+                selectable
+                style={[styles.note, { color: theme.dividerText }]}
+              >
+                {review.code}
+              </Text>
+            </>
+          ) : null}
           {communities.map((space) => (
             <SettingsInput
               key={space.id}
@@ -1350,6 +1385,7 @@ function DeleteAccount({ username }: { username: string }) {
             disabled={busy}
             onPress={() => {
               setProof("");
+              setReview(null);
               setName("");
               setPhrase("");
               setError("");

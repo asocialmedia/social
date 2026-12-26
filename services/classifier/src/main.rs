@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use common::{Permit, error, number, protected, serve, token};
+use common::{BearerTokens, Permit, error, number, protected, serve};
 use inference::{AREA, Preprocessor};
 use ort::{session::Session, value::TensorRef};
 use serde_json::{Value, json};
@@ -242,7 +242,7 @@ fn verdicts_bound_memory_and_require_exact_bytes() {
 }
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    let secret = token("CLASSIFIER_API_TOKEN")?;
+    let secret = BearerTokens::load("CLASSIFIER_API_TOKEN")?;
     let limit = number("CLASSIFIER_QUEUE_LIMIT", 8, 16)?;
     let threads = number("CLASSIFIER_THREADS", 1, 2)?.min(common::cpu_budget());
     let timeout = number("CLASSIFIER_REQUEST_TIMEOUT_MS", 15000, 30000)?;

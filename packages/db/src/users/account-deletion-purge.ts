@@ -11,6 +11,7 @@ import { asmobClient, ASMOB_BUCKET, deleteObject } from "../storage";
 import { redactAccountContent } from "./account-deletion-content";
 import { deletionSql } from "./account-deletion-queries";
 import { accountDeletionOwnership } from "./account-deletion-request";
+import { eraseRelayAccount, relayErasureConfigured } from "./relay-erasure";
 
 const Bucket = ASMOB_BUCKET;
 interface ObjectEntry {
@@ -85,8 +86,8 @@ async function sharedKey(key: string) {
   return rows[0]?.used;
 }
 
-async function finalize(userId: string) {
-  await prisma.transaction(async (tx) => {
+function finalize(userId: string, relayPending: boolean) {
+  return prisma.transaction(async (tx) => {
     const run = (sql: string) => rawExecute(sql, [userId], tx);
     const { rows } = await rawQuery<{ purgeAt: Date; due: boolean }>(
       deletionSql.purge.lockRequest,
@@ -102,6 +103,9 @@ async function finalize(userId: string) {
       const ownership = await accountDeletionOwnership(userId, tx.orm);
       if (ownership.ownsCommunity || ownership.ownsDen) {
         throw new Error("Account still owns a shared space");
+      }
+      if (relayPending) {
+        return "erase-relay";
       }
       await redactAccountContent(tx, userId, request.purgeAt);
       await run(deletionSql.content.removeMedia);
@@ -126,6 +130,8 @@ async function finalize(userId: string) {
     await run(deletionSql.purge.forgetAuraTarget);
     await run(deletionSql.purge.removeChatAudit);
     await run(deletionSql.purge.removeEmptyChats);
+    // A missing request alone cannot establish that finalization succeeded.
+    await run(deletionSql.purge.confirmCompletion);
     await tx.orm.public.AccountDeletionRequests.where({ userId }).deleteFirst();
     await tx.orm.public.Users.where({ id: userId }).deleteFirst();
   });
@@ -154,7 +160,11 @@ export async function processAccountDeletion(
   if (results.some((result) => result.status === "rejected")) {
     throw new Error("Account object cleanup failed");
   }
-  await finalize(userId);
+  if ((await finalize(userId, relayErasureConfigured())) === "erase-relay") {
+    // Release the row lock during network I/O and recheck eligibility before final deletion.
+    await eraseRelayAccount(userId);
+    await finalize(userId, false);
+  }
 }
 
 export async function sweepAccountDeletions() {

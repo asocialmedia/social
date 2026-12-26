@@ -13,9 +13,11 @@ import {
 import { Button } from "@asm/ui/shadui/button";
 import { useCallback, useState } from "react";
 
+import { useSession } from "@/app/(main)/session-provider";
 import { toast } from "@/lib/gooey-toast";
 
 import { MessagesErrorState } from "./messages-error-state";
+import { PortableIdentity } from "./portable-identity";
 
 // Confirmation for the destructive "start over" path. Shared by the locked
 // screen and the settings recovery card so the warning copy cannot drift
@@ -86,20 +88,18 @@ export function ResetIdentityDialog({
   );
 }
 
-// Shown when the server holds an identity this device cannot read: the row is
-// corrupt, or it belongs to the abandoned verifier scheme. Recovery on a new
-// device is automatic, so this is not a "provide a secret" state — the only way
-// forward is an accountable reset. Mirrors the locked status from
-// MessageIdentityProvider.
+// Try a matching offline backup before offering a destructive reset.
 export function MessageIdentityLocked({
   onReset,
 }: {
   onReset: () => Promise<void>;
 }) {
+  const { user } = useSession();
   const [resetOpen, setResetOpen] = useState(false);
 
   return (
     <div className="border-border/60 flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x">
+      {user?.id ? <PortableIdentity userId={user.id} restoreOnly /> : null}
       <MessagesErrorState
         message="This device couldn't read your messages key. Starting over creates a new key — messages from before will no longer be readable to you, but they remain readable to the other person."
         action={

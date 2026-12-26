@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { hashPasswordWithScrypt } from "@asm/auth/core";
+import { hashPassword } from "@asm/auth/core";
 import { recoveryEmail } from "@asm/auth/validation";
 import { debugLog } from "@asm/config/debug";
 import {
@@ -203,7 +203,7 @@ export const resetPasswordRouter = router({
           };
         }
 
-        const hashedPassword = await hashPasswordWithScrypt(newPassword);
+        const hashedPassword = await hashPassword(newPassword);
 
         const { userId } = verification;
         await prisma.transaction(async (tx) => {

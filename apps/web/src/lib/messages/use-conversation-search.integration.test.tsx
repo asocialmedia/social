@@ -389,6 +389,27 @@ describe("conversation search hook cutover", () => {
     expect(currentSearch().serverCoverageIncomplete).toBe(false);
   });
 
+  test("re-enabling browser search never sends an active local query, including after reconnection", async () => {
+    dom.localStorage.setItem("asm:privacy:onlineChatSearch", "off");
+    await render();
+    await act(() => currentSearch().setQuery("private phrase"));
+    await settle(() => currentSearch().savedHistorySearch);
+    expect(currentSearch().onlineSearchAllowed).toBe(false);
+    await act(() => {
+      dom.localStorage.setItem("asm:privacy:onlineChatSearch", "on");
+      dom.dispatchEvent(new dom.Event("storage"));
+      dom.dispatchEvent(new dom.Event("online"));
+    });
+    await settle(() => currentSearch().savedHistorySearch);
+    expect(currentSearch().onlineSearchAllowed).toBe(false);
+    expect(fetchCalls).toHaveLength(0);
+    await act(() => currentSearch().setQuery(""));
+    await settle(() => currentSearch().onlineSearchAllowed);
+    await act(() => currentSearch().setQuery("needle"));
+    await settle(() => fetchCalls.length > 0);
+    expect(fetchCalls.map((call) => call.body.query)).toEqual(["needle"]);
+  });
+
   test("offline searches use saved history and reconnect automatically returns to the full-history server", async () => {
     Object.defineProperty(dom.navigator, "onLine", {
       configurable: true,
