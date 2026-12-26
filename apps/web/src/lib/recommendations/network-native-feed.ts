@@ -765,6 +765,7 @@ async function buildNetworkNativeFeed(
     stopInference();
     const stopRanking = timing.start("ranking");
     const followedAuthorIds = new Set(social.followedIds);
+    const freshSince = Date.now() - 6 * 3_600_000;
     const enriched = posts.map((post) => {
       const topics = inferredTopics.get(post.id) ?? [];
       let fit: number;
@@ -831,6 +832,16 @@ async function buildNetworkNativeFeed(
       return {
         authorId: post.userId,
         fit,
+        sourceMask:
+          process.env.ASM_FEED_MIX === "1" && mode === "personalized"
+            ? (fit > 0 ? 1 : 0) +
+              (followedAuthorIds.has(post.userId) ? 2 : 0) +
+              (post.createdAt.getTime() >= freshSince ? 4 : 0) +
+              (trend > 0 ? 8 : 0) +
+              ((socialById.get(post.id)?.weight ?? 0) > 0 ? 16 : 0) +
+              (fit <= 0 && topics.length ? 32 : 0) +
+              (fit <= 0 && !followedAuthorIds.has(post.userId) ? 64 : 0)
+            : undefined,
         id: post.id,
         mediaKeys: post.attachments.map((media) => media.id),
         post,
@@ -876,7 +887,11 @@ async function buildNetworkNativeFeed(
       mode === "latest"
         ? eligible
         : await scheduleRanking(
-            eligible.map((item) => ({ post: item, score: item.score })),
+            eligible.map((item) => ({
+              post: item,
+              score: item.score,
+              sourceMask: item.sourceMask,
+            })),
             {
               // Guests keep the stricter mix: no follow graph exists to explain
               // a repeated author, so an unfamiliar reader sees more variety.

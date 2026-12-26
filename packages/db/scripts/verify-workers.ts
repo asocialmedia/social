@@ -41,7 +41,10 @@ const candidates = Array.from({ length: 500 }, (_, index) => {
   };
   const entry = prepareCandidate(post, profile, options);
   assert.equal(entry.score, scoreCandidate(post, profile, options));
-  return entry;
+  return {
+    ...entry,
+    sourceMask: index % 11 === 0 ? 3 : 2 ** (index % 7),
+  };
 });
 const { payload, sorted } = encodeRankTask(candidates, config);
 assert.ok(!payload.includes("private:"));

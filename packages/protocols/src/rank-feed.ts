@@ -219,11 +219,56 @@ function fillSnapshot<T extends RankablePost>(
   return ranked;
 }
 
+// Mirror crates/ranking. Charge the winning pool only once for overlapping rows.
+function mixSources<T>(rows: ScoredCandidate<T>[]) {
+  if (!rows.some((row) => row.sourceMask)) {
+    return rows;
+  }
+  const pools = sourceWeights().map((weight, index) => ({
+    weight,
+    deficit: 0,
+    cursor: 0,
+    rows: rows.filter(
+      (row) => Math.floor((row.sourceMask ?? 0) / 2 ** index) % 2 === 1
+    ),
+  }));
+  const used = new Set<ScoredCandidate<T>>();
+  for (;;) {
+    let best: (typeof pools)[number] | undefined;
+    let total = 0;
+    for (const pool of pools) {
+      let row = pool.rows[pool.cursor];
+      while (row && used.has(row)) {
+        pool.cursor += 1;
+        row = pool.rows[pool.cursor];
+      }
+      if (!pool.weight || pool.cursor === pool.rows.length) {
+        continue;
+      }
+      pool.deficit += pool.weight;
+      total += pool.weight;
+      if (!best || pool.deficit > best.deficit) {
+        best = pool;
+      }
+    }
+    if (!best) {
+      break;
+    }
+    best.deficit -= total;
+    const selected = best.rows[best.cursor];
+    if (selected) {
+      used.add(selected);
+    }
+    best.cursor += 1;
+  }
+  return [...used, ...rows.filter((row) => !used.has(row))];
+}
+
 export function rankSnapshot<T extends RankablePost>(
   candidates: ScoredCandidate<T>[],
   config: FeedDiversityConfig
 ) {
-  return fillSnapshot(ordered(candidates), config);
+  return fillSnapshot(mixSources(ordered(candidates)), config);
 }
 
 const labels = () => {
