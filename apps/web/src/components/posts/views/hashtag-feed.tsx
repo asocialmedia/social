@@ -155,7 +155,8 @@ export default function HashtagFeed({
         posts={posts}
         externalPosts={external}
         source={source}
-        sourcesPending={pending}
+        // Render the public snapshot while the optional remote feed starts.
+        sourcesPending={pending && !native.isPlaceholderData}
         cacheKey={key}
         sortBy="newest"
         showEmpty={false}
