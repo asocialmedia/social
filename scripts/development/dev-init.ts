@@ -32,7 +32,6 @@ import {
   REQUIRED_EXTENSIONS,
   shouldEmitContract,
   shouldInstallExtensions,
-  shouldSyncSkills,
   shouldUpdateDatabase,
 } from "./dev-init-lib";
 import type { ContainerInfo, StepDecision } from "./dev-init-lib";
@@ -45,9 +44,6 @@ const DB_DIR = path.join(ROOT, "packages", "db");
 const CONTRACT_SOURCE = path.join(DB_DIR, "prisma", "contract.prisma");
 const CONTRACT_JSON = path.join(DB_DIR, "generated", "prisma", "contract.json");
 const CONTRACT_DTS = path.join(DB_DIR, "generated", "prisma", "contract.d.ts");
-// Prisma discovers the workspace root when syncing skills from packages/db.
-const SKILL_FILE = path.join(ROOT, ".claude", "skills", "prisma-8", "SKILL.md");
-
 // Display order for `docker compose ps`. Init containers are one-shot (they
 // exit 0 after creating extensions/buckets) so they sort last.
 const SERVICE_ORDER = [
@@ -62,7 +58,6 @@ const SERVICE_ORDER = [
 ];
 
 const progress = spinner();
-let failures = 0;
 
 function start(message: string) {
   if (process.stdout.isTTY) {
@@ -148,7 +143,10 @@ async function reportContainers(stage: string): Promise<void> {
 // a pointless `db update` on every start.
 async function prisma(args: string[], envFile?: string) {
   const envFlag = envFile ? ["--env-file", envFile] : [];
-  return runCmd(["bun", "run", ...envFlag, "prisma", ...args], DB_DIR);
+  return runCmd(
+    ["bun", "run", ...envFlag, "prisma", ...args, "--json"],
+    DB_DIR
+  );
 }
 
 function compose(args: string[]) {
@@ -161,27 +159,6 @@ async function mtimeMs(filePath: string): Promise<number> {
     return info.mtimeMs;
   } catch {
     return 0;
-  }
-}
-
-async function readInstalledOrmVersion(): Promise<string> {
-  const pkg = JSON.parse(
-    await readFile(path.join(DB_DIR, "package.json"), "utf-8")
-  ) as { dependencies?: Record<string, string> };
-  return pkg.dependencies?.["@prisma/orm-postgres"] ?? "unknown";
-}
-
-// The skill frontmatter carries the Prisma version it was published with, which
-// is exactly the comparison `prisma skills sync` cares about: the copy only goes
-// stale when the installed package changes. Read the managed copy under
-// packages/db (see SKILL_FILE), not the orphaned repo-root copy.
-async function readSyncedSkillVersion(): Promise<string | null> {
-  try {
-    const raw = await readFile(SKILL_FILE, "utf-8");
-    const match = raw.match(/^\s*library_version:\s*["']?([^"'\n]+)["']?\s*$/m);
-    return match?.[1]?.trim() ?? null;
-  } catch {
-    return null;
   }
 }
 
@@ -307,28 +284,7 @@ async function main() {
     await reportContainers("after extension install");
   }
 
-  // 2. Agent skills. Only stale on a Prisma dependency bump.
-  const installedVersion = await readInstalledOrmVersion();
-  const skills = shouldSyncSkills(
-    installedVersion,
-    await readSyncedSkillVersion()
-  );
-  report("skills", skills);
-  if (skills.run) {
-    start("syncing prisma skills");
-    const sync = await prisma(["skills", "sync"]);
-    if (sync.exitCode !== 0) {
-      // Not fatal. The skills are agent instructions, not build input, and
-      // `postinstall` re-syncs them anyway.
-      failures += 1;
-      stop("! skills sync failed, run `bun run db:gen` to retry");
-      log.warn(formatPrismaFailure(sync.stdout, sync.stderr, sync.exitCode));
-    } else {
-      stop("· skills synced");
-    }
-  }
-
-  // 3. Emit the contract. Derivable output, gated on the source mtime.
+  // 2. Emit the contract. Derivable output, gated on the source mtime.
   const emit = shouldEmitContract({
     contractDTsMtimeMs: await mtimeMs(CONTRACT_DTS),
     contractJsonMtimeMs: await mtimeMs(CONTRACT_JSON),
@@ -347,7 +303,7 @@ async function main() {
     stop("· contract emitted");
   }
 
-  // 4. Apply the schema. Two independent signals have to agree before skipping:
+  // 3. Apply the schema. Two independent signals have to agree before skipping:
   // the marker fingerprint (cheap) and `db verify` against the live database.
   // Verify exit codes are load-bearing: 0 = matches, 4 = drift/marker finding,
   // 2 = could not run (DB unreachable, missing contract). Only 0 may skip.
@@ -382,10 +338,10 @@ async function main() {
     // Prefer the formal path when an authored migration is already waiting:
     // `db update` re-plans from the contract diff and fails on planner
     // conflicts (FK rewrites, data transforms), while `db migrate` applies the
-    // reviewed package that already resolves them. `db migrate --show` is
+    // reviewed package that already resolves them. `db migrate --dry-run` is
     // read-only, so checking it first costs nothing.
     const show = await prisma(
-      ["db", "migrate", "--show", "--json"],
+      ["db", "migrate", "--dry-run"],
       "../../.env.test"
     );
     const pending = parsePendingMigrations(show.stdout);
@@ -443,11 +399,7 @@ async function main() {
     )}\n`
   );
 
-  outro(
-    failures > 0
-      ? "Infra ready, with warnings above"
-      : "Infra ready. `bun run dev` next."
-  );
+  outro("Infra ready. `bun run dev` next.");
 }
 
 (async () => {

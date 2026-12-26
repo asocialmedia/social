@@ -262,13 +262,13 @@ describe("chat lifecycle persistence and concurrency", () => {
     }
     await prisma.orm.public.MessageIncognitoMessages.where({
       id: oldestId,
-    }).update({
+    }).updateFirst({
       createdAt: toPrismaDateTime(new Date(Date.now() - CHAT_DAY_MS - 1000)),
     });
     // An old session deadline from a previous client must no longer end the mode.
     await prisma.orm.public.MessageIncognitoSessions.where({
       id: session.id,
-    }).update({ expiresAt: toPrismaDateTime(new Date(Date.now() - 1)) });
+    }).updateFirst({ expiresAt: toPrismaDateTime(new Date(Date.now() - 1)) });
     const retained = await listIncognitoMessages(dm, peer, session.id);
     expect(retained.messages.map((m) => m.id)).toEqual([recentId]);
     const activeBeforeCleanup = await chatLifecycleSnapshot(dm, peer);

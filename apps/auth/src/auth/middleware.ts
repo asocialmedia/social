@@ -80,7 +80,7 @@ async function enforceBan(
     const isExpired = userData.banExpires && userData.banExpires <= now;
 
     if (isExpired) {
-      await prisma.orm.public.Users.where({ id: userId }).update({
+      await prisma.orm.public.Users.where({ id: userId }).updateFirst({
         banExpires: null,
         banReason: null,
         banned: false,

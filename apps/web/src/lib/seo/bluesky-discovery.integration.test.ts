@@ -52,11 +52,11 @@ function post(id: string, overrides: Partial<ExternalPost> = {}): ExternalPost {
 afterEach(async () => {
   const ids = externalIds.splice(0);
   if (userId) {
-    await tables.Users.where({ id: userId }).delete();
+    await tables.Users.where({ id: userId }).deleteFirst();
     userId = "";
   }
   if (ids.length > 0) {
-    await tables.ExternalPosts.where((row) => row.id.in(ids)).delete();
+    await tables.ExternalPosts.where((row) => row.id.in(ids)).deleteAndCount();
   }
 });
 
@@ -98,12 +98,12 @@ test("keeps readable retained snapshots and rejects restricted or invalid stored
         userId,
       });
       if (snapshot === malformed) {
-        await tables.ExternalPosts.where({ id }).update({
+        await tables.ExternalPosts.where({ id }).updateFirst({
           snapshot: { text: "Incomplete source" },
         });
       }
       if (snapshot === wrongUri) {
-        await tables.ExternalPosts.where({ id }).update({
+        await tables.ExternalPosts.where({ id }).updateFirst({
           snapshot: { ...wrongUri, id: makeUri("mismatch") },
         });
       }

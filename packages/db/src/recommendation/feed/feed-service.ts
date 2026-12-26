@@ -24,9 +24,9 @@ import {
 } from "../experiments/attribution";
 import { buildUserProfile } from "../persona/profile";
 import type { ProfileSignal, UserProfile } from "../persona/profile";
-import { rankFeed } from "../ranking/rank-feed";
 import type { ScoredCandidate } from "../ranking/rank-feed";
-import { scoreCandidate } from "../ranking/score-candidate";
+import { scheduleRanking } from "../ranking/scheduler";
+import { prepareCandidate } from "../ranking/score-candidate";
 import type { CandidatePost } from "../ranking/score-candidate";
 import { retrieveSemanticCandidates } from "../semantic/semantic-index";
 import { loadSharedTopicGraph } from "../topics/shared-topic-graph";
@@ -835,9 +835,88 @@ export async function invalidateFypProfile(userId: string): Promise<void> {
   }
 }
 
-// Fetches a personalized feed page with media feature extraction and continuous ranking.
+export function preparationKey(options: GetPersonalizedFeedOptions) {
+  const scope = JSON.stringify([
+    options.userId,
+    options.networkScope ?? "legacy",
+    options.contentKind ?? "post",
+    options.pageSize,
+    Boolean(options.includeVisited),
+    Boolean(options.excludeModerated),
+    Boolean(options.excludeExplicit),
+    rankingAssignment(options.userId).variant,
+  ]);
+  return `rec:prepared:v1:${createHash("sha256").update(scope).digest("hex")}`;
+}
+
+// Only active readers trigger preparation. Expiry bounds both the work rate and the age of the next snapshot.
+export async function preparePersonalizedFeed(
+  options: GetPersonalizedFeedOptions
+) {
+  if (options.networkProfile && !options.networkScope) {
+    return false;
+  }
+  const key = preparationKey(options);
+  const lease = crypto.randomUUID();
+  if (!(await redis.set(`${key}:lease`, lease, "EX", 20, "NX"))) {
+    return false;
+  }
+  const timestamp = Date.now();
+  const result = await buildPersonalizedFeed(
+    { ...options, cursor: undefined },
+    timestamp
+  );
+  if (!result.anchorCursor) {
+    return false;
+  }
+  return (
+    (await redis.eval(
+      `
+ if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+ redis.call('SET',KEYS[2],ARGV[2],'EX',30)
+ return 1`,
+      2,
+      `${key}:lease`,
+      key,
+      lease,
+      String(timestamp)
+    )) === 1
+  );
+}
+
 export async function getPersonalizedFeedPage(
   options: GetPersonalizedFeedOptions
+): Promise<PersonalizedFeedPage> {
+  if (
+    !options.cursor &&
+    process.env.ASM_SCHEDULER_URL &&
+    (!options.networkProfile || options.networkScope)
+  ) {
+    const stamp = Number(
+      await (
+        process.env.ASM_FEED_REFRESH === "1"
+          ? redis.get(preparationKey(options))
+          : redis.getdel(preparationKey(options))
+      ).catch(() => null)
+    );
+    if (
+      Number.isSafeInteger(stamp) &&
+      stamp > Date.now() - 50_000 &&
+      stamp <= Date.now()
+    ) {
+      // Consume once and reapply the same current visibility, block and dismissal checks as every continuation.
+      return buildPersonalizedFeed({
+        ...options,
+        cursor: `fyp.${options.contentKind ?? "post"}.0.${stamp}`,
+      });
+    }
+  }
+  return buildPersonalizedFeed(options);
+}
+
+async function buildPersonalizedFeed(
+  options: GetPersonalizedFeedOptions,
+  preparingAt?: number
 ): Promise<PersonalizedFeedPage> {
   const {
     cursor,
@@ -848,7 +927,7 @@ export async function getPersonalizedFeedPage(
   } = options;
 
   let offset = 0;
-  let timestamp = Date.now();
+  let timestamp = preparingAt ?? Date.now();
 
   if (cursor && cursor.startsWith("fyp.")) {
     const parts = cursor.split(".");
@@ -877,23 +956,45 @@ export async function getPersonalizedFeedPage(
   const contentKind = options.contentKind ?? "post";
   const { networkProfile } = options;
   const visibilityPredicate = communityVisibilityWhere(userId);
-  const [profile, viewerSession, blocks] = await Promise.all([
-    networkProfile
-      ? fetchFollowedAuthorIds(userId).then((followedAuthorIds) => ({
-          ...networkProfile,
-          followedAuthorIds,
-        }))
-      : getRecommendationProfile(userId),
-    prisma.orm.public.Sessions.select("country")
-      .where({ userId })
-      .orderBy((session) => session.updatedAt.desc())
-      .first(),
-    prisma.orm.public.Blocks.select("blockerId", "blockedId")
-      .where((block) =>
-        or(block.blockerId.eq(userId), block.blockedId.eq(userId))
-      )
-      .all(),
-  ]);
+  const blocks = await prisma.orm.public.Blocks.select("blockerId", "blockedId")
+    .where((block) =>
+      or(block.blockerId.eq(userId), block.blockedId.eq(userId))
+    )
+    .all();
+
+  const eligiblePost: typeof visibilityPredicate = (post) => {
+    const predicates = [
+      post.createdAt.lte(toPrismaDateTime(now)),
+      post.isGust.eq(contentKind === "gust"),
+      post.userId.neq(userId),
+      visibilityPredicate(post),
+      ...(blocks.length
+        ? [
+            post.userId.notIn(
+              blocks.map((block) =>
+                block.blockerId === userId ? block.blockedId : block.blockerId
+              )
+            ),
+          ]
+        : []),
+    ];
+    if (options.excludeExplicit) {
+      predicates.push(post.explicitContent.eq(false));
+    }
+    if (excludeModerated) {
+      predicates.push(post.moderated.eq(false));
+    }
+    if (contentKind === "gust") {
+      predicates.push(post.postMedias.some((media) => media._type.eq("VIDEO")));
+    }
+    if (!includeVisited) {
+      predicates.push(post.postVisits.none((visit) => visit.userId.eq(userId)));
+    }
+    if (notInterestedPostIds.length > 0) {
+      predicates.push(post.id.notIn(notInterestedPostIds));
+    }
+    return and(...predicates);
+  };
   const candidateQuery = () =>
     prisma.orm.public.Posts.select(
       "aura",
@@ -929,45 +1030,7 @@ export async function getPersonalizedFeedPage(
           .where((visit) => visit.userId.eq(userId))
           .limit(1)
       )
-      .where((post) => {
-        const predicates = [
-          post.createdAt.lte(toPrismaDateTime(now)),
-          post.isGust.eq(contentKind === "gust"),
-          post.userId.neq(userId),
-          visibilityPredicate(post),
-          ...(blocks.length
-            ? [
-                post.userId.notIn(
-                  blocks.map((block) =>
-                    block.blockerId === userId
-                      ? block.blockedId
-                      : block.blockerId
-                  )
-                ),
-              ]
-            : []),
-        ];
-        if (options.excludeExplicit) {
-          predicates.push(post.explicitContent.eq(false));
-        }
-        if (excludeModerated) {
-          predicates.push(post.moderated.eq(false));
-        }
-        if (contentKind === "gust") {
-          predicates.push(
-            post.postMedias.some((media) => media._type.eq("VIDEO"))
-          );
-        }
-        if (!includeVisited) {
-          predicates.push(
-            post.postVisits.none((visit) => visit.userId.eq(userId))
-          );
-        }
-        if (notInterestedPostIds.length > 0) {
-          predicates.push(post.id.notIn(notInterestedPostIds));
-        }
-        return and(...predicates);
-      });
+      .where(eligiblePost);
   const snapshotKey = `rec:fyp:v3:${rankingAssignment(userId).variant}:${userId}:${contentKind}:${timestamp}:${excludeModerated}:${Boolean(options.excludeExplicit)}:${includeVisited}:${options.networkScope ?? "legacy"}`;
   if (cursor) {
     const cached = await redis.get(snapshotKey).catch(() => null);
@@ -985,7 +1048,8 @@ export async function getPersonalizedFeedPage(
           typeof snapshot.anchor === "string"
         ) {
           const ids: string[] = snapshot.ids;
-          const visible = await candidateQuery()
+          const visible = await prisma.orm.public.Posts.select("id")
+            .where(eligiblePost)
             .where((post) => post.id.in(ids.slice(offset)))
             .limit(1200)
             .all();
@@ -1034,10 +1098,18 @@ export async function getPersonalizedFeedPage(
       }
     }
   }
-  const semanticIds = await retrieveSemanticCandidates(
-    profile.embeddingModel,
-    profile.tasteVector
-  ).catch(() => []);
+  const [profile, viewerSession] = await Promise.all([
+    networkProfile
+      ? fetchFollowedAuthorIds(userId).then((followedAuthorIds) => ({
+          ...networkProfile,
+          followedAuthorIds,
+        }))
+      : getRecommendationProfile(userId),
+    prisma.orm.public.Sessions.select("country")
+      .where({ userId })
+      .orderBy((session) => session.updatedAt.desc())
+      .first(),
+  ]);
   const topTags = Object.entries({
     ...profile.tagWeights,
     ...profile.sessionTagWeights,
@@ -1045,56 +1117,62 @@ export async function getPersonalizedFeedPage(
     .toSorted((a, b) => b[1] - a[1])
     .slice(0, 8)
     .map(([tag]) => tag);
-  const topicResult = topTags.length
-    ? await rawQuery<{ id: string }>(
-        retrieval.topics,
-        [topTags, contentKind === "gust"],
-        { id: "pg/text@1" }
-      )
-    : { rows: [] };
+  // Resolve independent sources concurrently, then hydrate each retrieved ID once.
+  const [semanticIds, topicResult, collaborativeResult] = await Promise.all([
+    retrieveSemanticCandidates(
+      profile.embeddingModel,
+      profile.tasteVector
+    ).catch(() => []),
+    topTags.length
+      ? rawQuery<{ id: string }>(
+          retrieval.topics,
+          [topTags, contentKind === "gust"],
+          { id: "pg/text@1" }
+        )
+      : { rows: [] },
+    rawQuery<{ id: string }>(retrieval.collaborative, [userId], {
+      id: "pg/text@1",
+    }),
+  ]);
   const topicIds = topicResult.rows.map((row) => row.id);
-  const collaborativeResult = await rawQuery<{ id: string }>(
-    retrieval.collaborative,
-    [userId],
-    { id: "pg/text@1" }
-  );
   const collaborativeIds = collaborativeResult.rows.map((row) => row.id);
-  const [recent, followed, semantic, topical, exploration, collaborative] =
-    await Promise.all([
-      candidateQuery()
-        .orderBy([(post) => post.createdAt.desc(), (post) => post.id.desc()])
-        .limit(CANDIDATE_POOL_SIZE)
-        .all(),
-      profile.followedAuthorIds.length
-        ? candidateQuery()
-            .where((post) => post.userId.in(profile.followedAuthorIds))
-            .orderBy((post) => post.createdAt.desc())
-            .limit(100)
-            .all()
-        : [],
-      semanticIds.length
-        ? candidateQuery()
-            .where((post) => post.id.in(semanticIds))
-            .limit(200)
-            .all()
-        : [],
-      topicIds.length
-        ? candidateQuery()
-            .where((post) => post.id.in(topicIds))
-            .limit(150)
-            .all()
-        : [],
-      candidateQuery()
-        .orderBy([(post) => post.trendingScore.desc(), (post) => post.id.asc()])
-        .limit(50)
-        .all(),
-      collaborativeIds.length
-        ? candidateQuery()
-            .where((post) => post.id.in(collaborativeIds))
-            .limit(100)
-            .all()
-        : [],
-    ]);
+  const retrievedIds = [
+    ...new Set([...semanticIds, ...topicIds, ...collaborativeIds]),
+  ];
+  const [recent, followed, exploration, retrieved] = await Promise.all([
+    candidateQuery()
+      .orderBy([(post) => post.createdAt.desc(), (post) => post.id.desc()])
+      .limit(CANDIDATE_POOL_SIZE)
+      .all(),
+    profile.followedAuthorIds.length
+      ? candidateQuery()
+          .where((post) => post.userId.in(profile.followedAuthorIds))
+          .orderBy((post) => post.createdAt.desc())
+          .limit(100)
+          .all()
+      : [],
+    candidateQuery()
+      .orderBy([(post) => post.trendingScore.desc(), (post) => post.id.asc()])
+      .limit(50)
+      .all(),
+    retrievedIds.length
+      ? candidateQuery()
+          .where((post) => post.id.in(retrievedIds))
+          .limit(450)
+          .all()
+      : [],
+  ]);
+  const retrievedById = new Map(retrieved.map((post) => [post.id, post]));
+  const fromSource = (ids: string[], limit: number) =>
+    [...new Set(ids)]
+      .flatMap((id) => {
+        const post = retrievedById.get(id);
+        return post ? [post] : [];
+      })
+      .slice(0, limit);
+  const semantic = fromSource(semanticIds, 200);
+  const topical = fromSource(topicIds, 150);
+  const collaborative = fromSource(collaborativeIds, 100);
   const candidateSources = new Map<string, string[]>();
   for (const [source, candidates] of Object.entries({
     collaborative,
@@ -1181,38 +1259,59 @@ export async function getPersonalizedFeedPage(
         postTag.tag ? [postTag.tag.name] : []
       ),
     };
-    return {
-      post: candidate,
-      score: scoreCandidate(candidate, profile, {
-        authorVisibilityWeight:
-          authorSignals.get(post.userId)?.visibilityWeight ?? 1,
-        collaborativeAffinity: collaborativeWeights.get(post.id),
-        explorationAffinity: explorationAffinities.get(post.id),
-        followedAuthorIds,
-        geographicAffinity,
-        now,
-        socialProofAffinity: socialProofWeights.get(post.id),
-      }),
-    };
+    const prepared = prepareCandidate(candidate, profile, {
+      authorVisibilityWeight:
+        authorSignals.get(post.userId)?.visibilityWeight ?? 1,
+      collaborativeAffinity: collaborativeWeights.get(post.id),
+      explorationAffinity: explorationAffinities.get(post.id),
+      followedAuthorIds,
+      geographicAffinity,
+      now,
+      socialProofAffinity: socialProofWeights.get(post.id),
+    });
+    if (process.env.ASM_FEED_MIX !== "1") {
+      return prepared;
+    }
+    const sources = candidateSources.get(post.id) ?? [];
+    const surprising =
+      !followedAuthorIds.has(post.userId) &&
+      !sources.includes("semantic") &&
+      createHash("sha256")
+        .update(userId)
+        .update(post.id)
+        .update(String(Math.floor(timestamp / 86_400_000)))
+        .digest()
+        .readUInt8(0) < 32;
+    const pools = [
+      "semantic",
+      "followed",
+      "recent",
+      "exploration",
+      "collaborative",
+      "topical",
+    ];
+    let mask = surprising ? 64 : 0;
+    for (const [index, source] of pools.entries()) {
+      if (sources.includes(source)) {
+        mask += 2 ** index;
+      }
+    }
+    return Object.assign(prepared, { sourceMask: mask });
   });
 
-  const ranked: CandidatePost[] = [];
-  let remaining = scored;
-  while (remaining.length) {
-    const page = rankFeed(remaining, {
+  const ranked = await scheduleRanking(
+    scored,
+    {
       maxSingleTopicShare:
         rankingAssignment(userId).variant === "balanced" ? 0.45 : 0.6,
       pageSize,
-    });
-    if (!page.length) {
-      break;
-    }
-    ranked.push(...page);
-    const chosen = new Set(page.map((post) => post.id));
-    remaining = remaining.filter((item) => !chosen.has(item.post.id));
-  }
+    },
+    undefined,
+    preparingAt !== undefined,
+    userId
+  );
   if (!cursor) {
-    await redis
+    const written = await redis
       .set(
         snapshotKey,
         JSON.stringify({
@@ -1224,19 +1323,17 @@ export async function getPersonalizedFeedPage(
         1800
       )
       .catch(() => null);
+    if (preparingAt !== undefined) {
+      return {
+        anchorCursor: written ? (recent.at(-1)?.id ?? null) : null,
+        nextCursor: null,
+        posts: [],
+      };
+    }
   }
   const sliceStart = offset;
   const sliceEnd = offset + pageSize;
-  let pageRanked = ranked.slice(sliceStart, sliceEnd);
-  // Second diversity pass ensures each visible page respects author share cap based on pageSize
-  if (pageRanked.length > 1) {
-    const pageScored = pageRanked.map((post) => {
-      const found = scored.find((s) => s.post.id === post.id);
-      return found ?? { post, score: 0 };
-    });
-    pageRanked = rankFeed(pageScored, { pageSize });
-  }
-
+  const pageRanked = ranked.slice(sliceStart, sliceEnd);
   const rankedIds = pageRanked.map((post) => post.id);
   const fullPosts = await getPostDataQuery(prisma.orm, userId)
     .where((post) => post.id.in(rankedIds))

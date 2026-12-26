@@ -51,7 +51,7 @@ try {
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- see above
-    await prisma.orm.public.Users.where({ id: row.id }).update({
+    await prisma.orm.public.Users.where({ id: row.id }).updateFirst({
       emailVerified: true,
     });
     console.log(`${username}: verified (${row.id})`);

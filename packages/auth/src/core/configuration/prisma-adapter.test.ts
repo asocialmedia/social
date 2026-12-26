@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { and } from "@asm/db";
 import type { PrismaClient } from "@asm/db";
 import { passkey } from "@better-auth/passkey";
 import type { BetterAuthOptions } from "better-auth";
@@ -69,6 +70,7 @@ let probeCalls: ProbeCalls = { email: [], username: [] };
 function probeField(field: keyof ProbeCalls) {
   const record = (method: string, value: unknown) => {
     probeCalls[field].push(`${method}:${String(value)}`);
+    return and();
   };
   return {
     eq: (value: unknown) => record("eq", value),

@@ -80,7 +80,9 @@ test("deletion requires a fresh, session-bound confirmation, rejects cross-origi
     expect(crossOrigin.status).toBe(403);
     const forged = await submit(proof.slice(0, -64) + "0".repeat(64));
     expect(forged.status).toBe(403);
-    await tables.Users.where({ id: userId }).update({ emailVerified: true });
+    await tables.Users.where({ id: userId }).updateFirst({
+      emailVerified: true,
+    });
     const changed = await submit(proof);
     expect(changed.status).toBe(403);
     const retry = await GET();

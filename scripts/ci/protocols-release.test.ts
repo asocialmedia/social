@@ -36,14 +36,22 @@ async function runMetadataScript(
   }
 }
 
-test("protocols image tags follow the app manifest version", async () => {
-  const manifest: { version: string } = await Bun.file(
-    path.join(repositoryRoot, "apps/protocols/package.json")
-  ).json();
-  const outputs = await runMetadataScript("scripts/ci/app-version.sh", {});
-  expect(outputs.app_version).toBe(manifest.version);
-  expect(outputs.tag_name).toBe(`protocols-v${manifest.version}`);
-});
+test.each([
+  ["protocols", "apps"],
+  ["classifier", "services"],
+])(
+  "%s image tags follow the workspace manifest version",
+  async (app, directory) => {
+    const manifest: { version: string } = await Bun.file(
+      path.join(repositoryRoot, directory, app, "package.json")
+    ).json();
+    const outputs = await runMetadataScript("scripts/ci/app-version.sh", {}, [
+      app,
+    ]);
+    expect(outputs.app_version).toBe(manifest.version);
+    expect(outputs.tag_name).toBe(`${app}-v${manifest.version}`);
+  }
+);
 
 test("configured protocols deployments use their own Dokploy target", async () => {
   const outputs = await runMetadataScript(
@@ -83,7 +91,7 @@ test.each([
   ["protocols", "us-east", "false", "DOKPLOY_US_EAST"],
   ["protocols", "us-east", "true", "DOKPLOY_US_EAST"],
   ["auth", "primary", "true", "DOKPLOY"],
-  ["media-processing", "primary", "true", "DOKPLOY"],
+  ["media", "primary", "true", "DOKPLOY"],
 ])(
   "routes %s (%s) with Linode set to %s",
   async (app, region, enabled, site) => {

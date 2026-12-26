@@ -76,7 +76,9 @@ async function updateInPostgreSQL(
   updates: Partial<HybridSession>
 ): Promise<HybridSession | null> {
   try {
-    const dbSession = await prisma.orm.public.Sessions.where({ id }).update({
+    const dbSession = await prisma.orm.public.Sessions.where({
+      id,
+    }).updateFirst({
       ...(updates.country !== undefined && { country: updates.country }),
       ...(updates.token && { token: updates.token }),
       ...(updates.expiresAt && {

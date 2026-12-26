@@ -439,7 +439,7 @@ describe("indexed DM search candidates", () => {
       // Estimates exercise selective, general and broad ordered plans using the same owned fixture.
       await prisma.orm.public.MessageSearchTerms.where({
         conversationId: CONVERSATION_ID,
-      }).update({ documentFrequency: estimate });
+      }).updateFirst({ documentFrequency: estimate });
       try {
         const anchor = { createdAt: baseTime, messageId: "anchor" };
         expect(await searchIds("needle", { after: anchor, limit: 1 })).toEqual([
@@ -490,7 +490,7 @@ describe("indexed DM search candidates", () => {
       } finally {
         await prisma.orm.public.MessageSearchTerms.where({
           conversationId: CONVERSATION_ID,
-        }).update({ documentFrequency: 1 });
+        }).updateFirst({ documentFrequency: 1 });
       }
     });
   }

@@ -105,7 +105,7 @@ export async function POST(request: Request) {
     const bannerKey = media.publishedKey ?? media.key;
     const bannerUrl = profileProxyUrl("banner", userId, bannerKey);
 
-    await prisma.orm.public.Users.where({ id: userId }).update({
+    await prisma.orm.public.Users.where({ id: userId }).updateFirst({
       bannerKey,
       bannerMediaId: media.id,
       bannerUrl,
@@ -180,7 +180,7 @@ export async function DELETE() {
       .first();
 
     // Clear the references first; if that fails, the banner stays intact.
-    await prisma.orm.public.Users.where({ id: userId }).update({
+    await prisma.orm.public.Users.where({ id: userId }).updateFirst({
       bannerKey: null,
       bannerMediaId: null,
       bannerUrl: null,

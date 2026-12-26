@@ -196,7 +196,7 @@ export async function createComment(
 
     await Promise.all(
       mediaIdsValidated.map((mediaId) =>
-        tx.orm.public.PostMedia.where({ id: mediaId }).update({
+        tx.orm.public.PostMedia.where({ id: mediaId }).updateFirst({
           commentId: createdBase.id,
         })
       )
@@ -286,7 +286,7 @@ export async function createComment(
       receivedAmount !== 0 ||
       postReceivedAmount !== 0
     ) {
-      await tx.orm.public.Comments.where({ id: created.id }).update({
+      await tx.orm.public.Comments.where({ id: created.id }).updateFirst({
         creationAura: creationAmount,
         postReceivedAura: postReceivedAmount,
         receivedAura: receivedAmount,
@@ -417,7 +417,7 @@ export async function softDeleteComment(
 
   const deleteEvents = newNotificationEvents();
   const deletedComment = await prisma.transaction(async (tx) => {
-    await tx.orm.public.Comments.where({ id: commentId }).update({
+    await tx.orm.public.Comments.where({ id: commentId }).updateFirst({
       content: "",
       deleted: true,
     });

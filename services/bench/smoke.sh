@@ -1,0 +1,26 @@
+set -euo pipefail
+TOKEN="$(openssl rand -hex 32)"
+export TOKEN
+export CLASSIFIER_API_TOKEN="$TOKEN" RECSYS_API_TOKEN="$TOKEN" SCHEDULER_API_TOKEN="$TOKEN" SCHEDULER_CLASSIFIER_TOKEN="$TOKEN"
+export CLASSIFIER_WORKERS=http://127.0.0.1:19114 RECSYS_WORKERS=http://127.0.0.1:19999,http://127.0.0.1:19115
+export READER_WORKERS=http://127.0.0.1:19117 READER_API_TOKEN="reader-$TOKEN" SCHEDULER_READER_TOKEN="gateway-$TOKEN"
+export REDIS_URL="redis://127.0.0.1:${ASM_SMOKE_REDIS_PORT:-6379}" BIND_ADDRESS=127.0.0.1
+export ORT_DYLIB_PATH="$PWD/node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime.so.1"
+export CLASSIFIER_MODEL_PATH="$PWD/services/classifier/model.onnx"
+if [[ ${ASM_SMOKE_OTEL:-0} != 1 ]]; then export OTEL_SDK_DISABLED=true; fi
+bun run --cwd services/classifier model:download
+cargo build --locked --release --bins
+pids=()
+cleanup() {
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  wait
+}
+trap cleanup EXIT
+for service in classifier recsys scheduler; do
+  PORT=$((19114+${#pids[@]})) target/release/"$service" &
+  pids+=("$!")
+done
+for port in 19114 19115 19116; do
+  curl --retry 15 --retry-connrefused --retry-delay 1 -fsS "http://127.0.0.1:$port/ready"
+done
+PORT=19116 bun --no-env-file packages/db/scripts/verify-workers.ts

@@ -3,8 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createLogger } from "@asm/logger";
 import type { ResultType } from "@prisma/orm-postgres/components/runtime";
 import { and, not, or } from "@prisma/orm-postgres/orm-client";
-import type { ModelAccessor } from "@prisma/orm-postgres/orm-client";
-import type { AnyExpression } from "@prisma/orm-postgres/relational-core/ast";
+import type { ModelAccessor, Condition } from "@prisma/orm-postgres/orm-client";
 
 import type { Contract } from "../../generated/prisma/contract";
 import {
@@ -113,7 +112,7 @@ function mapCommunityData(row: CommunityQueryData): CommunityData {
 
 type CommunityPredicate = (
   community: ModelAccessor<Contract, "Communities", "public">
-) => AnyExpression;
+) => Condition<Contract>;
 
 async function findCommunityBy(
   predicate: CommunityPredicate
@@ -231,10 +230,7 @@ async function grantCommunityJoinBonus(
 
   const markerId = randomUUID();
   const marker = await transaction.orm.public.CommunityJoinBonuses.upsert({
-    conflictOn: {
-      communityId: input.communityId,
-      userId: input.userId,
-    },
+    conflictOn: ["communityId", "userId"],
     create: {
       communityId: input.communityId,
       id: markerId,
@@ -583,7 +579,7 @@ export async function joinCommunity(
       await assertCommunityRequestRate(communityId, userId);
     }
     const request = await transaction.orm.public.CommunityMembers.upsert({
-      conflictOn: { communityId, userId },
+      conflictOn: ["communityId", "userId"],
       create: {
         communityId,
         role: "PARTICIPANT",
@@ -617,7 +613,9 @@ export async function joinCommunity(
       }
       await transaction.orm.public.Communities.where({
         id: communityId,
-      }).update({ activeMemberCount: communityState.activeMemberCount + 1 });
+      }).updateFirst({
+        activeMemberCount: communityState.activeMemberCount + 1,
+      });
       await grantCommunityJoinBonus(transaction, {
         communityId,
         ownerId: community.ownerId,
@@ -691,7 +689,7 @@ export async function leaveCommunity(
       if (communityState) {
         await transaction.orm.public.Communities.where({
           id: communityId,
-        }).update({
+        }).updateFirst({
           activeMemberCount: Math.max(0, communityState.activeMemberCount - 1),
         });
       }
@@ -742,7 +740,7 @@ export async function subscribeToCommunity(
   }
 
   await prisma.orm.public.CommunitySubscriptions.upsert({
-    conflictOn: { communityId, userId },
+    conflictOn: ["communityId", "userId"],
     create: { communityId, userId },
     update: {},
   });
@@ -789,7 +787,9 @@ async function selectNotifiableSubscriberIds(
     .first();
   const subscriptions = await orm.public.CommunitySubscriptions.select("userId")
     .where((subscription) => {
-      const conditions = [subscription.communityId.eq(communityId)];
+      const conditions: Condition<Contract>[] = [
+        subscription.communityId.eq(communityId),
+      ];
       if (excludeUserId) {
         conditions.push(subscription.userId.neq(excludeUserId));
       }
@@ -1011,7 +1011,9 @@ export async function approveMember(
     if (updated > 0) {
       await transaction.orm.public.Communities.where({
         id: communityId,
-      }).update({ activeMemberCount: communityState.activeMemberCount + 1 });
+      }).updateFirst({
+        activeMemberCount: communityState.activeMemberCount + 1,
+      });
       await transaction.orm.public.Notifications.create({
         _type: "COMMUNITY_JOIN_APPROVED",
         communityId,
@@ -1182,7 +1184,7 @@ async function queryCommunityRows(options: {
     : null;
   const rows = await getCommunitySelect()
     .where((community) => {
-      const conditions = options.includePrivate
+      const conditions: Condition<Contract>[] = options.includePrivate
         ? []
         : [community._type.neq("PRIVATE")];
       if (pattern) {
@@ -1447,7 +1449,7 @@ export async function recordCommunityVisit(
 ): Promise<void> {
   const visitedAt = toPrismaDateTime(new Date());
   await prisma.orm.public.CommunityVisits.upsert({
-    conflictOn: { communityId, userId },
+    conflictOn: ["communityId", "userId"],
     create: { communityId, userId, visitedAt },
     update: { visitedAt },
   });
@@ -1548,7 +1550,7 @@ export async function getCommunityFeedPage(
   const since = communityFeedSince(filters.range);
   const query = getPostDataQuery(prisma.orm, options.loggedInUserId).where(
     (post) => {
-      const predicates = [
+      const predicates: Condition<Contract>[] = [
         post.communityId.eq(options.communityId),
         post.isGust.eq(false),
       ];

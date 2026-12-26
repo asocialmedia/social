@@ -186,7 +186,7 @@ test("paginates verified indexed hits and requests a durable exact count", async
   );
   expect(queued?.data).toMatchObject({ requestId: request?.id });
 
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     changeSeq: 25,
   });
   const next = await call({ cursor: nextCursor, query: "needle" });
@@ -197,7 +197,7 @@ test("paginates verified indexed hits and requests a durable exact count", async
     records.slice(20).map(({ id }) => id)
   );
 
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     membershipSeq: 1,
   });
   const invalid = await call({ cursor: nextCursor, query: "needle" });
@@ -245,7 +245,7 @@ test("coverage can settle without becoming complete, and pending work stays paus
     await users.create(),
     1
   );
-  await tables.MessageSearchCoverage.where({ conversationId }).update({
+  await tables.MessageSearchCoverage.where({ conversationId }).updateFirst({
     hasUnreadableMessages: true,
   });
   const unsettledContent = await call({ query: "needle" });
@@ -256,13 +256,13 @@ test("coverage can settle without becoming complete, and pending work stays paus
   await tables.MessageSearchEpochReadability.where({
     conversationId,
     userId: viewer as string,
-  }).update({ readable: false });
+  }).updateFirst({ readable: false });
   const unavailable = await call({ query: "needle" });
   expect(await unavailable.json()).toMatchObject({
     coverage: { complete: false, settled: true, unrecoverableEpochs: 1 },
   });
   process.env.MESSAGE_SEARCH_BACKFILL_ENABLED = "0";
-  await tables.MessageSearchCoverage.where({ conversationId }).update({
+  await tables.MessageSearchCoverage.where({ conversationId }).updateFirst({
     backfillCompletedAt: null,
   });
   const paused = await call({ query: "needle" });
@@ -280,7 +280,7 @@ test("coverage can settle without becoming complete, and pending work stays paus
 test("refreshes the same snapshot and queues an exact count only after coverage settles", async () => {
   const account = viewer as string;
   await seedSearchIndex(conversationId, account, await users.create(), 21);
-  await tables.MessageSearchCoverage.where({ conversationId }).update({
+  await tables.MessageSearchCoverage.where({ conversationId }).updateFirst({
     backfillCompletedAt: null,
   });
   const response = await call({ query: "needle" });
@@ -288,10 +288,10 @@ test("refreshes the same snapshot and queues an exact count only after coverage 
   expect(response.status).toBe(200);
   expect(first.countToken).toBeNull();
   expect(first.snapshotToken).toBeString();
-  await tables.MessageSearchCoverage.where({ conversationId }).update({
+  await tables.MessageSearchCoverage.where({ conversationId }).updateFirst({
     backfillCompletedAt: toPrismaDateTime(new Date()),
   });
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     changeSeq: 25,
   });
   const refreshed = await call({
@@ -348,7 +348,7 @@ test("reverse cursors restore adjacent pages and refuse a sequence beyond the cu
   expect(previous.hits).toEqual(second.hits);
   const head = await read(previous.previousCursor);
   expect(head.hits).toEqual(first.hits);
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     changeSeq: 60,
   });
   const futureCursor = await call({

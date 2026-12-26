@@ -198,7 +198,7 @@ describe("the badge the send path increments nets against the read path's decrem
     // decrement for the same reason and by the same rule.
     await prisma.orm.public.MessageConversationMembers.where((member) =>
       and(member.conversationId.eq(den.id), member.userId.eq(QUIET_ID))
-    ).update({ mutedAt: toPrismaDateTime(new Date("2026-01-01")) });
+    ).updateFirst({ mutedAt: toPrismaDateTime(new Date("2026-01-01")) });
 
     await sendMessage(den.id, OWNER_ID, 0);
     await sendMessage(den.id, TALKER_A_ID, 0);
@@ -228,7 +228,7 @@ describe("the badge the send path increments nets against the read path's decrem
     denIds.push(den.id);
     await prisma.orm.public.MessageConversationMembers.where((member) =>
       and(member.conversationId.eq(den.id), member.userId.eq(QUIET_ID))
-    ).update({ mutedAt: toPrismaDateTime(new Date("2026-01-01")) });
+    ).updateFirst({ mutedAt: toPrismaDateTime(new Date("2026-01-01")) });
     await sendMessage(den.id, OWNER_ID, 0);
 
     // The conversation is still readable; the mute is about being interrupted.

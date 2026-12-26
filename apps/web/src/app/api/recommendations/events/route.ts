@@ -212,7 +212,7 @@ export async function POST(request: Request) {
       try {
         await (dedupeKey
           ? prisma.orm.public.RecommendationEvents.upsert({
-              conflictOn: { dedupeKey },
+              conflictOn: ["dedupeKey"],
               create: {
                 ...attribution,
                 dedupeKey,

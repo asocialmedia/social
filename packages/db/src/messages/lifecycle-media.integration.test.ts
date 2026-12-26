@@ -99,7 +99,7 @@ describe("lifecycle media binding and erasure", () => {
   });
 
   test("a delayed clear cannot lower the cutoff or hide messages after the snapshot", async () => {
-    await prisma.orm.public.MessageConversations.where({ id: dm }).update({
+    await prisma.orm.public.MessageConversations.where({ id: dm }).updateFirst({
       changeSeq: 3,
     });
     await clearChatHistory(dm, owner, 2);
@@ -412,7 +412,7 @@ describe("lifecycle media binding and erasure", () => {
     expect(await lifecycleMediaAllowed(mediaId, peer)).toBe(true);
     await prisma.orm.public.MessageIncognitoMessages.where({
       id: message.id,
-    }).update({
+    }).updateFirst({
       createdAt: toPrismaDateTime(new Date(Date.now() - CHAT_DAY_MS - 1000)),
     });
     expect(await lifecycleMediaAllowed(mediaId, owner)).toBe(false);
@@ -462,7 +462,7 @@ describe("lifecycle media binding and erasure", () => {
       )
     );
     expect(await lifecycleMediaAllowed(mediaId, peer)).toBe(true);
-    await prisma.orm.public.Messages.where({ id: message.id }).update({
+    await prisma.orm.public.Messages.where({ id: message.id }).updateFirst({
       expiresAt: toPrismaDateTime(new Date(Date.now() - 1)),
     });
     expect(await lifecycleMediaAllowed(mediaId, peer)).toBe(false);

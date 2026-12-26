@@ -125,7 +125,7 @@ test("upserts a single native visit and maintains a bounded Redis history", asyn
   const where = tables.PostVisits.where((row) =>
     and(row.postId.eq(postId), row.userId.eq(visitor))
   );
-  await where.update({ visitedAt: toPrismaDateTime(new Date(0)) });
+  await where.updateFirst({ visitedAt: toPrismaDateTime(new Date(0)) });
   const repeated = await visit({ postId });
   expect(repeated.status).toBe(200);
   const records = await nativeVisits();
@@ -175,7 +175,7 @@ test("stores a verified Bluesky snapshot and engagement from an uncached visit",
 
 test("refuses an unavailable cached Bluesky post without adding engagement", async () => {
   const id = await upsertExternalPostSnapshot(snapshot());
-  await tables.ExternalPosts.where({ id }).update({ available: false });
+  await tables.ExternalPosts.where({ id }).updateFirst({ available: false });
   expect(await findExternalPost(uri)).toMatchObject({ available: false });
   const response = await visit({ postId: uri, uri });
   expect(response.status).toBe(404);

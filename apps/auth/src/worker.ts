@@ -477,7 +477,7 @@ if (import.meta.main) {
         )
       );
 
-      // The "media" queue is consumed by apps/media-processing since the
+      // The "media" queue is consumed by apps/media since the
       // pipeline worker split; auth no longer touches media jobs.
 
       registerQueueWorker(

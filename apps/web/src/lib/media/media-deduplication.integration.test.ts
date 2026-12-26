@@ -169,7 +169,7 @@ test("READY and PROCESSING drafts are reused and keep a delayed cleanup", async 
   });
   const readyCleanup = await cleanupJob(ready.id);
   expect(await readyCleanup?.getState()).toBe("delayed");
-  await tables.PostMedia.where({ id: ready.id }).update({
+  await tables.PostMedia.where({ id: ready.id }).updateFirst({
     publishedKey: null,
     status: "PROCESSING",
   });

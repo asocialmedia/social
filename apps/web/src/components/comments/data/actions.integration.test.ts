@@ -316,7 +316,9 @@ test("deleting a comment on a retained thread never debits the replacement autho
   const post = await fixturePost();
   const comment = await submitComment({ content: "Retained reply", post });
   await rawExecute(ensureDeletedAuthor, []);
-  await tables.Posts.where({ id: postId }).update({ userId: "sys-deleted" });
+  await tables.Posts.where({ id: postId }).updateFirst({
+    userId: "sys-deleted",
+  });
   await deleteComment(comment.id);
   expect(
     await tables.AuraLogs.where({ postId, userId: "sys-deleted" }).all()

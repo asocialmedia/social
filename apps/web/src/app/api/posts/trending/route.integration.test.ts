@@ -97,7 +97,7 @@ test("published ranking pins a Redis generation and filters missing and moderate
       candidates.map(({ id }, index) => ({ id, score: 500 - index }))
     );
     await tables.Posts.where({ id: candidates[0]?.id }).deleteAndCount();
-    await tables.Posts.where({ id: candidates[1]?.id }).update({
+    await tables.Posts.where({ id: candidates[1]?.id }).updateFirst({
       moderated: true,
     });
     const first = await GET(
@@ -111,14 +111,14 @@ test("published ranking pins a Redis generation and filters missing and moderate
     expect(decodeTrendingCursor(nextCursor)?.generation).toBe(
       await redis.get(TRENDING_SNAPSHOT_GEN_KEY)
     );
-    await tables.Users.where({ id: author }).update({ banned: true });
+    await tables.Users.where({ id: author }).updateFirst({ banned: true });
     const hidden = await GET(
       new Request("http://localhost/api/posts/trending?excludeModerated=1")
     );
     expect(hidden.status).toBe(200);
     const hiddenPage = await hidden.json();
     expect(hiddenPage.posts).toEqual([]);
-    await tables.Users.where({ id: author }).update({ banned: false });
+    await tables.Users.where({ id: author }).updateFirst({ banned: false });
     await publishTrendingSnapshot([{ id: postId, score: 900 }]);
     const next = await GET(
       new Request(

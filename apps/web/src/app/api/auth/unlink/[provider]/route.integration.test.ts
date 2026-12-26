@@ -72,7 +72,7 @@ describe("POST /api/auth/unlink/:provider", () => {
         ])
       )
       .mockImplementationOnce(async () => {
-        await prisma.orm.public.Users.where({ id: userId }).update({
+        await prisma.orm.public.Users.where({ id: userId }).updateFirst({
           accountDeletionAcceptedAt: toPrismaDateTime(new Date()),
           googleId: null,
         });

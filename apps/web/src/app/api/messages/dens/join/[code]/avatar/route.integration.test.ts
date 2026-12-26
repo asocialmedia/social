@@ -76,9 +76,11 @@ beforeEach(async () => {
     status: "READY",
     url: "",
   });
-  await prisma.orm.public.MessageConversations.where({ id: denId }).update({
-    avatarMediaId: mediaId,
-  });
+  await prisma.orm.public.MessageConversations.where({ id: denId }).updateFirst(
+    {
+      avatarMediaId: mediaId,
+    }
+  );
   await asmobClient.send(
     new PutObjectCommand({
       Body: avatar,
@@ -124,9 +126,11 @@ test("a live joinable code signs the published object for a short time without c
 });
 
 test("a den with no image returns a null avatar", async () => {
-  await prisma.orm.public.MessageConversations.where({ id: denId }).update({
-    avatarMediaId: null,
-  });
+  await prisma.orm.public.MessageConversations.where({ id: denId }).updateFirst(
+    {
+      avatarMediaId: null,
+    }
+  );
   const response = await request();
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ avatarUrl: null });
@@ -138,9 +142,11 @@ test("retired and unknown codes are refused with identical responses", async () 
     conversationId: denId,
     retiredAt: toPrismaDateTime(new Date()),
   });
-  await prisma.orm.public.MessageConversations.where({ id: denId }).update({
-    inviteCode: null,
-  });
+  await prisma.orm.public.MessageConversations.where({ id: denId }).updateFirst(
+    {
+      inviteCode: null,
+    }
+  );
   const retired = await request();
   const unknown = await request(generateInviteCode());
   expect(retired.status).toBe(404);
@@ -177,7 +183,7 @@ test("a full den serves current members and refuses outsiders and departed membe
   await prisma.orm.public.MessageConversationMembers.where({
     conversationId: denId,
     userId,
-  }).update({ leftAt: toPrismaDateTime(new Date()) });
+  }).updateFirst({ leftAt: toPrismaDateTime(new Date()) });
   expect((await request()).status).toBe(404);
 });
 
@@ -186,21 +192,21 @@ test("an avatar bound to another conversation is refused", async () => {
     _type: "DEN",
   });
   otherDenId = other.id;
-  await prisma.orm.public.PostMedia.where({ id: mediaId }).update({
+  await prisma.orm.public.PostMedia.where({ id: mediaId }).updateFirst({
     messageConversationId: other.id,
   });
   expect((await request()).status).toBe(404);
 });
 
 test("a quarantined object is refused", async () => {
-  await prisma.orm.public.PostMedia.where({ id: mediaId }).update({
+  await prisma.orm.public.PostMedia.where({ id: mediaId }).updateFirst({
     status: "REJECTED",
   });
   expect((await request()).status).toBe(404);
 });
 
 test("a media row without an object key is refused", async () => {
-  await prisma.orm.public.PostMedia.where({ id: mediaId }).update({
+  await prisma.orm.public.PostMedia.where({ id: mediaId }).updateFirst({
     key: "",
     publishedKey: null,
   });

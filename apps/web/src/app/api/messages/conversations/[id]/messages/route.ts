@@ -804,16 +804,16 @@ export async function POST(
       // membership event to every client holding the thread.
       const bumped = await tx.orm.public.MessageConversations.where({
         id,
-      }).update({ updatedAt: toPrismaDateTime(new Date()) });
+      }).updateFirst({ updatedAt: toPrismaDateTime(new Date()) });
       membershipSeq = bumped?.membershipSeq ?? null;
 
       const changeSequence = (bumped?.changeSeq ?? 0) + 1;
       if (bumped) {
-        await tx.orm.public.MessageConversations.where({ id }).update({
+        await tx.orm.public.MessageConversations.where({ id }).updateFirst({
           changeSeq: changeSequence,
         });
       }
-      await tx.orm.public.Messages.where({ id: created.id }).update({
+      await tx.orm.public.Messages.where({ id: created.id }).updateFirst({
         creationSequence: changeSequence,
         keyEpoch,
       });
@@ -852,7 +852,7 @@ export async function POST(
               candidate.conversationId.eq(id),
               candidate.userId.eq(member.userId)
             )
-          ).update({ unreadCount: member.unreadCount + 1 });
+          ).updateFirst({ unreadCount: member.unreadCount + 1 });
         }
       }
       const outbox = await tx.orm.public.MessageSearchOutbox.create({

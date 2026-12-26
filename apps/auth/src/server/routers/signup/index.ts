@@ -1005,7 +1005,9 @@ export const signupRouter = router({
               message: error instanceof Error ? error.message : String(error),
             });
             try {
-              await prisma.orm.public.Users.where({ id: user.id }).delete();
+              await prisma.orm.public.Users.where({
+                id: user.id,
+              }).deleteFirst();
             } catch (rollbackError) {
               logger.error(
                 {
@@ -1108,7 +1110,7 @@ export const signupRouter = router({
           message: error instanceof Error ? error.message : String(error),
         });
         try {
-          await prisma.orm.public.Users.where({ id: user.id }).delete();
+          await prisma.orm.public.Users.where({ id: user.id }).deleteFirst();
         } catch (rollbackError) {
           logger.error(
             {

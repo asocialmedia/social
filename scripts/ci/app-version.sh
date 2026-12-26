@@ -8,7 +8,11 @@ set -euo pipefail
 app="${1:?usage: app-version.sh <app-name>}"
 output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
-app_version="$(jq -r '.version' "apps/${app}/package.json")"
+manifest="apps/${app}/package.json"
+if [[ ! -f "$manifest" ]]; then
+  manifest="services/${app}/package.json"
+fi
+app_version="$(jq -er '.version | strings | select(length > 0)' "$manifest")"
 root_version="$(jq -r '.version' "package.json")"
 
 {

@@ -336,7 +336,7 @@ export async function deletePost(id: string) {
       throw new Error("Post not found");
     }
     const mappedDeletedPost = mapPostData(deletedRow);
-    await tx.orm.public.Posts.where({ id }).delete();
+    await tx.orm.public.Posts.where({ id }).deleteFirst();
     return mappedDeletedPost;
   });
 

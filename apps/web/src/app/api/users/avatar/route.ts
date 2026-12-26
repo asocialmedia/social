@@ -106,7 +106,7 @@ export async function POST(request: Request) {
     const avatarKey = media.publishedKey ?? media.key;
     const avatarUrl = profileProxyUrl("avatar", userId, avatarKey);
 
-    await prisma.orm.public.Users.where({ id: userId }).update({
+    await prisma.orm.public.Users.where({ id: userId }).updateFirst({
       avatarKey,
       avatarMediaId: media.id,
       avatarUrl,
@@ -186,7 +186,7 @@ export async function DELETE() {
       .first();
 
     // Clear the references first; if that fails, the avatar stays intact.
-    await prisma.orm.public.Users.where({ id: userId }).update({
+    await prisma.orm.public.Users.where({ id: userId }).updateFirst({
       avatarKey: null,
       avatarMediaId: null,
       avatarUrl: null,

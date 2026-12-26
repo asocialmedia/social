@@ -126,8 +126,8 @@ async function finalize(userId: string) {
     await run(deletionSql.purge.forgetAuraTarget);
     await run(deletionSql.purge.removeChatAudit);
     await run(deletionSql.purge.removeEmptyChats);
-    await tx.orm.public.AccountDeletionRequests.where({ userId }).delete();
-    await tx.orm.public.Users.where({ id: userId }).delete();
+    await tx.orm.public.AccountDeletionRequests.where({ userId }).deleteFirst();
+    await tx.orm.public.Users.where({ id: userId }).deleteFirst();
   });
 }
 

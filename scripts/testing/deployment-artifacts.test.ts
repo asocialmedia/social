@@ -119,7 +119,7 @@ describe("Prisma sync deployment artifact", () => {
 
   test.each([
     "apps/auth/Dockerfile",
-    "apps/media-processing/Dockerfile",
+    "apps/media/Dockerfile",
     "apps/web/Dockerfile",
     "docker/prisma-sync.dockerfile",
   ])("uses the workspace Prisma CLI and linker in %s", async (filename) => {

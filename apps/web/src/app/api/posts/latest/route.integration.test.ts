@@ -99,7 +99,7 @@ test("archive excludes durable dismissals, bans and blocks in either direction",
       { blockedId: blocked, blockerId: reader },
       { blockedId: reader, blockerId: blocker },
     ]),
-    tables.Users.where({ id: banned }).update({ banned: true }),
+    tables.Users.where({ id: banned }).updateFirst({ banned: true }),
   ]);
   const [allowed, dismissed, byBlocked, byBlocker, byBanned] =
     await tables.Posts.createAll(

@@ -112,7 +112,7 @@ export async function purgeSupersededCommunityMedia(
     );
   }
 
-  await prisma.orm.public.PostMedia.where({ id: mediaId }).delete();
+  await prisma.orm.public.PostMedia.where({ id: mediaId }).deleteFirst();
 }
 
 export interface CommunityPromotionResult {

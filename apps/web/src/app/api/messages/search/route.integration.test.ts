@@ -27,19 +27,19 @@ beforeAll(async () => {
     Array.from({ length: 5 }, () => users.create())
   );
   await Promise.all([
-    tables.Users.where({ id: open }).update({
+    tables.Users.where({ id: open }).updateFirst({
       displayName: `${keyword} open`,
       groupAddPolicy: "EVERYONE",
     }),
-    tables.Users.where({ id: guarded }).update({
+    tables.Users.where({ id: guarded }).updateFirst({
       displayName: `${keyword} guarded`,
       groupAddPolicy: "FOLLOWING_ONLY",
     }),
-    tables.Users.where({ id: closed }).update({
+    tables.Users.where({ id: closed }).updateFirst({
       displayName: `${keyword} closed`,
       groupAddPolicy: "NO_DIRECT_ADDS",
     }),
-    tables.Users.where({ id: followsViewer }).update({
+    tables.Users.where({ id: followsViewer }).updateFirst({
       displayName: `${keyword} follows`,
       groupAddPolicy: "FOLLOWING_ONLY",
     }),

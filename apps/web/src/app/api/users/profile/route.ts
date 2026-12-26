@@ -48,7 +48,7 @@ export async function POST(request: Request) {
       );
     }
 
-    await prisma.orm.public.Users.where({ id: userId }).update({
+    await prisma.orm.public.Users.where({ id: userId }).updateFirst({
       bio: parsedValues.bio,
       customDomain: parsedValues.customDomain || null,
       // Left untouched when the form did not send the field.

@@ -279,12 +279,12 @@ describe("global message search readers", () => {
   test("uses the message identifier to continue when conversations share a timestamp", async () => {
     const input = await fixtureInput();
     const tiedTimestamp = toPrismaDateTime(timestamp);
-    await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).update({
+    await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).updateFirst({
       createdAt: tiedTimestamp,
     });
     await prisma.orm.public.MessageSearchDocuments.where({
       messageId: DEN_BOTH_ID,
-    }).update({ createdAt: tiedTimestamp });
+    }).updateFirst({ createdAt: tiedTimestamp });
     try {
       const expected = [DEN_BOTH_ID, DM_A_BOTH_ID].toSorted().toReversed();
       const [first] = await searchGlobalMessageCandidates(input);
@@ -303,12 +303,12 @@ describe("global message search readers", () => {
       expect(second?.id).toBe(expected[1]);
     } finally {
       const restored = toPrismaDateTime(new Date(timestamp.getTime() + 5000));
-      await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).update({
+      await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).updateFirst({
         createdAt: restored,
       });
       await prisma.orm.public.MessageSearchDocuments.where({
         messageId: DEN_BOTH_ID,
-      }).update({ createdAt: restored });
+      }).updateFirst({ createdAt: restored });
     }
   });
 
@@ -330,25 +330,25 @@ describe("global message search readers", () => {
 
   test("excludes expired and revised source rows while leaving other conversations searchable", async () => {
     const input = await fixtureInput();
-    await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).update({
+    await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).updateFirst({
       expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
     });
     try {
       const hits = await searchGlobalMessageCandidates(input);
       expect(hits.map((hit) => hit.id)).toEqual([DM_A_BOTH_ID]);
     } finally {
-      await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).update({
+      await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).updateFirst({
         expiresAt: null,
       });
     }
-    await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).update({
+    await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).updateFirst({
       revision: 2,
     });
     try {
       const hits = await searchGlobalMessageCandidates(input);
       expect(hits.map((hit) => hit.id)).toEqual([DM_A_BOTH_ID]);
     } finally {
-      await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).update({
+      await prisma.orm.public.Messages.where({ id: DEN_BOTH_ID }).updateFirst({
         revision: 1,
       });
     }
@@ -363,7 +363,9 @@ describe("global message search readers", () => {
       messageId: DEN_BOTH_ID,
       revision: 2,
     });
-    await prisma.orm.public.MessageConversations.where({ id: DEN_ID }).update({
+    await prisma.orm.public.MessageConversations.where({
+      id: DEN_ID,
+    }).updateFirst({
       changeSeq: 11,
     });
     try {
@@ -373,9 +375,9 @@ describe("global message search readers", () => {
       await prisma.orm.public.MessageSearchOutbox.where({
         id: outbox.id,
       }).deleteAndCount();
-      await prisma.orm.public.MessageConversations.where({ id: DEN_ID }).update(
-        { changeSeq: 10 }
-      );
+      await prisma.orm.public.MessageConversations.where({
+        id: DEN_ID,
+      }).updateFirst({ changeSeq: 10 });
     }
   });
 
@@ -400,14 +402,14 @@ describe("global message search readers", () => {
     await prisma.orm.public.MessageConversationMembers.where({
       conversationId: DM_A_ID,
       userId: OWNER_ID,
-    }).update({ clearedThroughSequence: 10 });
+    }).updateFirst({ clearedThroughSequence: 10 });
     try {
       expect(await searchGlobalMessageCandidates(input)).toHaveLength(0);
     } finally {
       await prisma.orm.public.MessageConversationMembers.where({
         conversationId: DM_A_ID,
         userId: OWNER_ID,
-      }).update({ clearedThroughSequence: 0 });
+      }).updateFirst({ clearedThroughSequence: 0 });
     }
   });
 
@@ -421,7 +423,7 @@ describe("global message search readers", () => {
       conversationId: DM_A_ID,
       ownerUserId: OWNER_ID,
       version: 1,
-    }).update({ encryptedKey: "changed-owner-wrap" });
+    }).updateFirst({ encryptedKey: "changed-owner-wrap" });
     try {
       expect(await searchGlobalMessageCandidates(input)).toHaveLength(0);
     } finally {
@@ -429,7 +431,7 @@ describe("global message search readers", () => {
         conversationId: DM_A_ID,
         ownerUserId: OWNER_ID,
         version: 1,
-      }).update({ encryptedKey: `owner-wrap-${DM_A_ID}` });
+      }).updateFirst({ encryptedKey: `owner-wrap-${DM_A_ID}` });
     }
   });
 

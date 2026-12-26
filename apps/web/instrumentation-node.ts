@@ -9,6 +9,22 @@ export async function registerNodeInstrumentation() {
   // do not fail with ENETUNREACH/ETIMEDOUT before falling back.
   dns.setDefaultResultOrder("ipv4first");
   loadRootEnv();
+  if (
+    process.env.ASM_FEED_REFRESH === "1" &&
+    process.env.ASM_SCHEDULER_URL &&
+    process.env.ASM_SCHEDULER_TOKEN
+  ) {
+    const { startFeedRefreshWorker, preparePersonalizedFeed } =
+      await import("@asm/db");
+    startFeedRefreshWorker(async (options) => {
+      if (options.nativeQuery !== undefined) {
+        const { prepareNetworkHead } =
+          await import("./src/lib/recommendations/network-native-feed");
+        return prepareNetworkHead(options);
+      }
+      return preparePersonalizedFeed(options);
+    });
+  }
   if (process.env.NODE_ENV === "production") {
     startRuntimeMetrics();
   }

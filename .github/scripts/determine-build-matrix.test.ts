@@ -88,7 +88,7 @@ test.each(["pr", "push", "initial"])(
     expect(outputs["selected-apps"]?.split(",")).toEqual([
       "web",
       "auth",
-      "media-processing",
+      "media",
       "protocols",
     ]);
   }
@@ -156,7 +156,7 @@ test("shared protocol changes rebuild all service images", async () => {
   expect(outputs["selected-apps"]?.split(",")).toEqual([
     "web",
     "auth",
-    "media-processing",
+    "media",
     "protocols",
   ]);
   expect(outputs["has-web-changes"]).toBe("true");
@@ -179,30 +179,30 @@ test("unrelated docs do not publish service images", async () => {
   expect(outputs["selected-apps"]).toBe("");
 });
 
-test("classifier code publishes its standalone context without other service images", async () => {
+test("classifier code publishes from the workspace root without other service images", async () => {
   const outputs = await select([
-    "apps/classifier/src/inference/inference.ts",
+    "services/classifier/src/main.rs",
     rootVersion,
     workspaceVersions,
   ]);
   const matrix = JSON.parse(outputs.matrix ?? "{}");
   expect(matrix.include).toContainEqual({
     app: "classifier",
-    context: "./apps/classifier",
-    dockerfile: "./apps/classifier/Dockerfile",
+    context: ".",
+    dockerfile: "./services/classifier/Dockerfile",
     image: "asm-classifier",
   });
   expect(outputs["selected-apps"]).toBe("classifier");
-  const isolated = await select(["apps/classifier/src/inference/inference.ts"]);
+  const isolated = await select(["services/classifier/src/main.rs"]);
   expect(isolated["selected-apps"]).toBe("classifier");
   expect(isolated["has-mobile-changes"]).toBe("false");
 });
 
 test.each([
-  "apps/classifier/README.md",
-  "apps/classifier/src/inference/inference.test.ts",
-  "apps/classifier/scripts/benchmark.ts",
-  "apps/classifier/.env.development",
+  "services/classifier/README.md",
+  "services/classifier/src/inference/inference.test.ts",
+  "services/classifier/scripts/benchmark.ts",
+  "services/classifier/.env.development",
   "packages/protocols/src/contracts.ts",
   "bun.lock",
 ])(
@@ -215,7 +215,7 @@ test.each([
 
 test("classifier release-only version stamps do not publish another image", async () => {
   const outputs = await select([
-    { ...rootVersion, filename: "apps/classifier/package.json" },
+    { ...rootVersion, filename: "services/classifier/package.json" },
     rootVersion,
     workspaceVersions,
   ]);
@@ -224,17 +224,14 @@ test("classifier release-only version stamps do not publish another image", asyn
 
 test("each service gets two native builds and one deployment, preserving custom contexts", async () => {
   const outputs = await select([
-    "apps/classifier/Dockerfile",
-    "apps/media-processing/Dockerfile",
+    "services/classifier/Dockerfile",
+    "apps/media/Dockerfile",
     "apps/web/Dockerfile",
   ]);
   const services = JSON.parse(outputs.matrix ?? "{}").include as {
     app: string;
   }[];
-  expect(services.map(({ app }) => app)).toEqual([
-    "media-processing",
-    "classifier",
-  ]);
+  expect(services.map(({ app }) => app)).toEqual(["media", "classifier"]);
   expect(JSON.parse(outputs.platforms ?? "{}").include).toEqual(
     services.flatMap((service) => [
       { ...service, arch: "amd64", runner: "ubuntu-26.04" },

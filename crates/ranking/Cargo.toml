@@ -1,0 +1,15 @@
+[package]
+name = "asm-ranking"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+contracts.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

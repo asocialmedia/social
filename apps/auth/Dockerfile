@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM docker.io/oven/bun:1.4.5 AS build
+FROM docker.io/oven/bun:1.5.0 AS build
 LABEL org.opencontainers.image.title="Asocialmedia Auth Service" \
       org.opencontainers.image.description="Authentication and background worker service for Asocialmedia" \
       org.opencontainers.image.vendor="Asocialmedia"

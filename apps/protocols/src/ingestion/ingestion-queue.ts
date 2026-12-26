@@ -386,13 +386,13 @@ export function createIngestionQueue(options: {
         )
       );
       const data = batchSchema.parse({
-        ids,
+        ids: [...new Set(ids)],
         scheduledAt: Date.now(),
         startedAt,
         trace,
       });
       const jobId = createHash("sha256")
-        .update(JSON.stringify([ids, startedAt]))
+        .update(JSON.stringify([data.ids.toSorted(), startedAt]))
         .digest("hex");
       await queue.add("hydrate", data, { jobId });
       return true;

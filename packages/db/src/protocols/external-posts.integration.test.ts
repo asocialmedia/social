@@ -292,7 +292,9 @@ test("forged source identity and banned accounts cannot retain records", async (
       userId,
     })
   ).rejects.toMatchObject({ status: 400 });
-  await prisma.orm.public.Users.where({ id: otherId }).update({ banned: true });
+  await prisma.orm.public.Users.where({ id: otherId }).updateFirst({
+    banned: true,
+  });
   await expect(
     mutateExternalPost({
       action: "bookmark",
@@ -321,7 +323,7 @@ test("visits, bookmarks, and idempotent retries preserve amplification time; rea
   await prisma.orm.public.ExternalEngagements.where({
     externalPostId: externalPostId(original.id),
     userId,
-  }).update({ amplifiedAt: toPrismaDateTime(oldTime) });
+  }).updateFirst({ amplifiedAt: toPrismaDateTime(oldTime) });
   const time = async () => {
     const row = await prisma.orm.public.ExternalEngagements.where({
       externalPostId: externalPostId(original.id),

@@ -92,7 +92,7 @@ export async function GET(request?: Request): Promise<Response> {
       await prisma.orm.public.Sessions.where({
         id: current.id,
         userId: currentSession.user.id,
-      }).update({ userAgent: deviceAgent });
+      }).updateFirst({ userAgent: deviceAgent });
     }
     const locations = await Promise.all(
       sessions.map(async (session) => {

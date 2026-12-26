@@ -29,7 +29,7 @@ export default defineConfig({
       },
     },
     {
-      files: ["apps/media-processing/**", "packages/media/**"],
+      files: ["apps/media/**", "packages/media/**"],
       rules: {
         "eslint/no-await-in-loop": "off",
         "eslint/no-bitwise": "off",

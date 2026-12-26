@@ -112,7 +112,7 @@ test("rejects unauthenticated mutations and missing posts", async () => {
 });
 
 test("stores a flat curation credit and a weighted author credit exactly once", async () => {
-  await tables.Users.where({ id: bookmarker }).update({
+  await tables.Users.where({ id: bookmarker }).updateFirst({
     aura: 500,
     createdAt: toPrismaDateTime(new Date("2020-01-01T00:00:00.000Z")),
   });
@@ -160,10 +160,12 @@ test("self-bookmarks award no aura and GET is scoped to the viewer", async () =>
 test("concurrent removal reverses exactly the stored positions once", async () => {
   const before = await balances();
   await Promise.all([
-    tables.Users.where({ id: bookmarker }).update({
+    tables.Users.where({ id: bookmarker }).updateFirst({
       aura: Number(before[0]) + 3,
     }),
-    tables.Users.where({ id: author }).update({ aura: Number(before[1]) + 7 }),
+    tables.Users.where({ id: author }).updateFirst({
+      aura: Number(before[1]) + 7,
+    }),
     tables.Bookmarks.create({
       authorAura: 7,
       bookmarkerAura: 3,

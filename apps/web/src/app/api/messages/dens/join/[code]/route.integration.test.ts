@@ -247,7 +247,7 @@ test("429s a saturated join budget from real Redis without writing", async () =>
 
 test("short codes hide the den from guests and join a signed-in reader", async () => {
   const code = crypto.randomUUID().slice(0, 6).toUpperCase();
-  await tables.MessageConversations.where({ id: denId }).update({
+  await tables.MessageConversations.where({ id: denId }).updateFirst({
     inviteShortCode: code,
     inviteShortCodeExpiresAt: toPrismaDateTime(new Date(Date.now() + 60_000)),
   });
@@ -332,7 +332,7 @@ test("live previews expose only the Den image and the four preview facts", async
     userId: owner,
   });
   try {
-    await tables.MessageConversations.where({ id: denId }).update({
+    await tables.MessageConversations.where({ id: denId }).updateFirst({
       avatarMediaId: image.id,
     });
     const result = await previewRequest();
@@ -373,14 +373,14 @@ test("retired previews distinguish active and departed readers without disclosin
   await tables.MessageConversationMembers.where({
     conversationId: denId,
     userId: newcomer,
-  }).update({ leftAt: toPrismaDateTime(new Date()) });
+  }).updateFirst({ leftAt: toPrismaDateTime(new Date()) });
   viewer = newcomer;
   const departed = await previewRequest();
   expect(await departed.json()).toMatchObject({
     den: { memberCount: 1 },
     isMember: false,
   });
-  await tables.MessageConversations.where({ id: denId }).update({
+  await tables.MessageConversations.where({ id: denId }).updateFirst({
     ownerId: null,
   });
   const orphaned = await previewRequest(retired);

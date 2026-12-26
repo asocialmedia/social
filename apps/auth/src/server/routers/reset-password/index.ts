@@ -207,7 +207,7 @@ export const resetPasswordRouter = router({
 
         const { userId } = verification;
         await prisma.transaction(async (tx) => {
-          await tx.orm.public.Users.where({ id: userId }).update({
+          await tx.orm.public.Users.where({ id: userId }).updateFirst({
             passwordHash: hashedPassword,
           });
 
@@ -230,7 +230,7 @@ export const resetPasswordRouter = router({
           await (credential
             ? tx.orm.public.Accounts.where({
                 id: credential.id,
-              }).update({
+              }).updateFirst({
                 issuer: LOCAL_CREDENTIAL_ISSUER,
                 password: hashedPassword,
               })
@@ -244,7 +244,7 @@ export const resetPasswordRouter = router({
 
           await tx.orm.public.Verification.where({
             id: verification.id,
-          }).delete();
+          }).deleteFirst();
 
           await tx.orm.public.Sessions.where({ userId }).deleteAndCount();
         });

@@ -668,7 +668,15 @@ describe("Dokploy deployment authentication", () => {
     ).text();
     const matrixDigestRef =
       "DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}";
-    expect(workflow.split(matrixDigestRef).length - 1).toBe(5);
+    expect(workflow.split(matrixDigestRef).length - 1).toBe(6);
+    const workerDigestRef =
+      "DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}";
+    for (const host of ["BETA", "ALPHA", "DELTA", "TEMP"]) {
+      const step = workflow
+        .split(`- name: Deploy pinned worker on ${host}`)[1]
+        ?.split("\n      - name:")[0];
+      expect(step).toContain(workerDigestRef);
+    }
     expect(workflow).toContain(
       "DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-prisma-sync@${{ steps.build_image.outputs.digest }}"
     );
@@ -778,4 +786,47 @@ describe("Dokploy deployment authentication", () => {
       "bash scripts/ci/deploy-protocols-region.sh --check"
     );
   });
+});
+
+describe("private scheduler router", () => {
+  const script = "scripts/ci/start-ranking-router.sh";
+  const router = {
+    applicationId: "web-app",
+    applicationStatus: "idle",
+    appName: "asm-scheduler-router-beta-abc123",
+    dockerImage: `docker.io/library/haproxy@sha256:${"a".repeat(64)}`,
+    sourceType: "docker",
+    domains: [],
+    ports: [],
+  };
+  test("starts an idle pinned router without updating its image", async () => {
+    const result = await runDeployment(
+      [
+        { body: router, status: 200 },
+        { body: {}, status: 200 },
+      ],
+      { script }
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.calls.map((call) => call.method)).toEqual(["GET", "POST"]);
+    expect(result.calls[1]?.path).toBe("/api/application.deploy");
+  });
+  test.each([
+    [{ applicationStatus: "done" }, 0],
+    [{ sourceType: "github" }, 1],
+    [{ dockerImage: "docker.io/library/haproxy:latest" }, 1],
+    [{ domains: [{ host: "public.example" }] }, 1],
+    [{ ports: [{ publishedPort: 3016 }] }, 1],
+    [{ appName: "asm-web-abc123" }, 1],
+  ] as const)(
+    "validates the target and avoids restarting live routes %j",
+    async (patch, expected) => {
+      const result = await runDeployment(
+        [{ body: { ...router, ...patch }, status: 200 }],
+        { script }
+      );
+      expect(result.calls).toHaveLength(1);
+      expect(result.exitCode).toBe(expected);
+    }
+  );
 });

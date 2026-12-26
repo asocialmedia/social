@@ -506,7 +506,7 @@ export const adminRouter = router({
         : null;
 
       await prisma.transaction(async (tx) => {
-        await tx.orm.public.Users.where({ id: input.userId }).update({
+        await tx.orm.public.Users.where({ id: input.userId }).updateFirst({
           banExpires: banExpires ? toPrismaDateTime(banExpires) : null,
           banReason: input.banReason,
           banned: true,
@@ -1453,7 +1453,7 @@ export const adminRouter = router({
             tx.orm.public.Users
           );
           if (!roleChanged) {
-            await tx.orm.public.Users.where({ id: input.userId }).update({
+            await tx.orm.public.Users.where({ id: input.userId }).updateFirst({
               role: input.role,
             });
           }
@@ -1473,7 +1473,7 @@ export const adminRouter = router({
     .input(z.object({ userId: z.string() }))
     .mutation(async ({ input }) => {
       await prisma.transaction(async (tx) => {
-        await tx.orm.public.Users.where({ id: input.userId }).update({
+        await tx.orm.public.Users.where({ id: input.userId }).updateFirst({
           banExpires: null,
           banReason: null,
           banned: false,
@@ -1521,7 +1521,7 @@ export const adminRouter = router({
             "username"
           )
             .where({ id: userId })
-            .update(data);
+            .updateFirst(data);
         });
       } else {
         user = await prisma.orm.public.Users.select(
@@ -1539,7 +1539,7 @@ export const adminRouter = router({
           "username"
         )
           .where({ id: userId })
-          .update(data);
+          .updateFirst(data);
       }
       if (!user) {
         throw new TRPCError({

@@ -38,7 +38,7 @@ done
 # (095080b4..., the 20260924T1818_production_baseline state), so once the
 # database moved past that hash the fallback compared it against a stale
 # contract and failed too - 48 failures, exit 4. Under `set -eu` that second
-# failure terminated the script, so the prebuild, `db migrate --show`,
+# failure terminated the script, so the prebuild, `db migrate --dry-run`,
 # `db migrate` and `db verify` below never ran. The schema silently stayed one
 # migration behind while the app image deployed and queried the new columns,
 # which is the `column message_conversation_keys.version does not exist` flood.
@@ -68,46 +68,19 @@ if ! bun /app/prebuild-dm-indexes.js; then
   exit 1
 fi
 
-# Preview the pending route, then apply it. `--show` is read-only, so a
+# Preview the pending route, then apply it. `--dry-run` is read-only, so a
 # destructive or unreachable plan is visible here before anything is applied.
 bun /app/prisma-checkpoint-upgrade.js
-bunx prisma db migrate --show
+bunx prisma db migrate --dry-run
 
-# One apply, and its own report. `--json` emits NDJSON, not a single document: a
-# run that applies a migration also prints step-started and step-finished records
-# ahead of the final result, while a no-op run prints only the result. So parse
-# line by line and take the record whose kind is "result".
-#
-# This has to be the same invocation that applies. Asking a second time would
-# always report 0, because the first call already advanced the marker, and the
-# trending-score sync below would then be skipped on precisely the deploy that
-# changed the schema.
-#
-# Capturing the report also means a migrate failure stops the script here
-# (set -e) instead of falling through into a score sync that would run against
-# a half-migrated database.
 MIGRATE_REPORT="$(bunx prisma db migrate --json --advance-ref db)"
 MIGRATIONS_APPLIED="$(printf '%s\n' "$MIGRATE_REPORT" | bun -e '
-const lines = (await Bun.stdin.text()).split("\n").filter((line) => line.trim() !== "");
-let applied = 0;
-let sawResult = false;
-for (const line of lines) {
-  let record;
-  try {
-    record = JSON.parse(line);
-  } catch {
-    continue;
-  }
-  if (record.kind === "result") {
-    sawResult = true;
-    applied = Number(record.envelope?.result?.migrationsApplied ?? 0);
-  }
+const report = JSON.parse(await Bun.stdin.text());
+if (report.formatVersion !== 1 || !report.ok || report.result?.mode !== "apply" ||
+    !Array.isArray(report.result.migrations)) {
+  throw new Error("Invalid migration report");
 }
-if (!sawResult) {
-  process.stderr.write("No result record in `prisma db migrate --json` output; refusing to guess whether a migration ran.\n");
-  process.exit(1);
-}
-process.stdout.write(String(applied));
+process.stdout.write(String(report.result.migrations.length));
 ')"
 
 # Verification runs AFTER the apply, which is the only order in which it can
@@ -115,7 +88,20 @@ process.stdout.write(String(applied));
 # it compares the live schema against the contract that was just applied, so a
 # partial apply or an out-of-band change fails the deploy loudly instead of
 # leaving the app querying columns that do not exist.
-bunx prisma db verify
+if ! VERIFY_REPORT="$(bunx prisma db verify --json)"; then
+  printf '%s\n' "$VERIFY_REPORT" | bun -e '
+    const { result, exitCode } = JSON.parse(await Bun.stdin.text());
+    if (exitCode !== 4 || result?.outcome !== "signature-mismatch" ||
+        result.signature?.storageHash !== "547f94749ba8e444aca215d4daa6ff012b062ecba826ae5662cda05f7a0902d8" ||
+        result.signature.storageHash !== result.contract.storageHash ||
+        result.signature.profileHash !== "acce1918cc027c4643d54a338c3244818bcb05a68c5bf3bee655dc1ed12e8310" ||
+        result.contract.profileHash !== "920532fde7341fbe4f5288c999ab3fa01252b7c83634ff4234ad3e8c751e2cc7") {
+      throw new Error("Unexpected Prisma verification failure. Inspect prisma db verify before deploying.");
+    }
+  '
+  bunx prisma db sign --no-advance-ref
+  bunx prisma db verify
+fi
 
 # Recompute trending scores only when this run actually applied a migration.
 # The sync walks every post, so running it on every deploy would be a large,

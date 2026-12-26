@@ -223,7 +223,13 @@ export function scoreCandidate(
   profile: UserProfile,
   options: ScoreCandidateOptions = {}
 ): number {
-  const components = scoreCandidateComponents(post, profile, options);
+  return scoreComponents(
+    scoreCandidateComponents(post, profile, options),
+    options.authorVisibilityWeight
+  );
+}
+
+function scoreComponents(components: CandidateScoreComponents, visibility = 1) {
   const base =
     components.authorAffinity * AUTHOR_AFFINITY_POINTS +
     components.tagOverlap * TAG_OVERLAP_POINTS +
@@ -235,7 +241,36 @@ export function scoreCandidate(
     components.socialProofAffinity * SOCIAL_PROOF_POINTS;
 
   // Scale by format fit and reputation visibility, then apply soft visited cooldown
-  const mediaScaled =
-    base * components.mediaFit * clamp01(options.authorVisibilityWeight ?? 1);
+  const mediaScaled = base * components.mediaFit * clamp01(visibility);
   return Math.min(100, mediaScaled * components.visitedMultiplier);
+}
+
+export function prepareCandidate(
+  post: CandidatePost,
+  profile: UserProfile,
+  options: ScoreCandidateOptions
+) {
+  const c = scoreCandidateComponents(post, profile, options);
+  const weight = clamp01(options.authorVisibilityWeight ?? 1);
+  let cached: number | undefined;
+  return {
+    post,
+    features: [
+      c.authorAffinity,
+      c.tagOverlap,
+      c.freshness,
+      c.traction,
+      c.collaborativeAffinity,
+      c.geographicAffinity,
+      c.explorationAffinity,
+      c.socialProofAffinity,
+      c.mediaFit,
+      weight,
+      c.visitedMultiplier,
+    ],
+    get score() {
+      cached ??= scoreComponents(c, weight);
+      return cached;
+    },
+  };
 }

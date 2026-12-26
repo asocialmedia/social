@@ -194,7 +194,7 @@ test("refuses a blocked DM edit but admits a den edit over a block", async () =>
     blockedId: peer,
     blockerId: viewer as string,
   }).deleteAndCount();
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     _type: "DEN",
     ownerId: viewer as string,
   });
@@ -246,12 +246,12 @@ test("invalid, oversized, expired and deleted edits keep the original ciphertext
     iv: "iv",
   });
   expect(oversized.status).toBe(413);
-  await tables.Messages.where({ id: messageId }).update({
+  await tables.Messages.where({ id: messageId }).updateFirst({
     createdAt: toPrismaDateTime(new Date(0)),
   });
   const expired = await patch({ ciphertext: "c", iv: "iv" });
   expect(expired.status).toBe(409);
-  await tables.Messages.where({ id: messageId }).update({
+  await tables.Messages.where({ id: messageId }).updateFirst({
     createdAt: toPrismaDateTime(new Date()),
     deletedAt: toPrismaDateTime(new Date()),
   });
@@ -271,7 +271,7 @@ test("a blocked DM cannot be deleted but the same pair can delete in a den", asy
   expect(await tables.Messages.where({ id: messageId }).first()).toMatchObject({
     deletedAt: null,
   });
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     _type: "DEN",
     ownerId: owner,
   });
@@ -290,7 +290,7 @@ test.each(["deleted", "expired"] as const)(
       const time = toPrismaDateTime(
         reason === "deleted" ? new Date() : new Date(0)
       );
-      await tables.Messages.where({ id: messageId }).update(
+      await tables.Messages.where({ id: messageId }).updateFirst(
         reason === "deleted" ? { deletedAt: time } : { createdAt: time }
       );
       return commit(input);

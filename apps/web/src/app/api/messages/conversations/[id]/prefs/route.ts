@@ -218,7 +218,7 @@ export async function PATCH(
   );
   const member =
     Object.keys(memberData).length > 0
-      ? await memberQuery.update(memberData)
+      ? await memberQuery.updateFirst(memberData)
       : await memberQuery.first();
 
   // getConversationForUser already proved the membership exists, so a null here

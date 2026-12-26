@@ -181,7 +181,7 @@ describe("community channel messaging", () => {
         userId: outsider,
       })
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await prisma.orm.public.PostMedia.where({ id: mediaId }).delete();
+    await prisma.orm.public.PostMedia.where({ id: mediaId }).deleteFirst();
   });
 
   test("returns typed validation errors for invalid sends, edits and private starters", async () => {
@@ -523,9 +523,9 @@ describe("community channel messaging", () => {
         })
       )
     );
-    await prisma.orm.public.CommunityChatRooms.where({ id: channel.id }).update(
-      { changeSequence: 100n, nextSequence: 100n }
-    );
+    await prisma.orm.public.CommunityChatRooms.where({
+      id: channel.id,
+    }).updateFirst({ changeSequence: 100n, nextSequence: 100n });
     const page = await getCommunityChatMessages({
       limit: 100,
       roomId: channel.id,
@@ -559,7 +559,7 @@ test("mature rooms reject guests and active members without eligibility", async 
   const community = prisma.orm.public.Communities.where({
     id: publicCommunityId,
   });
-  await community.update({ mature: true });
+  await community.updateFirst({ mature: true });
   try {
     for (const viewer of ["", member, owner]) {
       await expect(
@@ -570,6 +570,6 @@ test("mature rooms reject guests and active members without eligibility", async 
       "Community not found"
     );
   } finally {
-    await community.update({ mature: false });
+    await community.updateFirst({ mature: false });
   }
 });

@@ -310,7 +310,7 @@ export async function POST(request: Request) {
         name: parsed.data.name,
         userId: user.id,
       });
-      await tx.orm.public.PostMedia.where({ id: media.id }).update({
+      await tx.orm.public.PostMedia.where({ id: media.id }).updateFirst({
         visibility: "PRIVATE",
       });
       return entry;

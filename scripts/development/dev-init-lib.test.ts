@@ -8,7 +8,6 @@ import {
   hasSubordinateIdMapping,
   formatPrismaFailure,
   missingExtensions,
-  normalizeSkillVersion,
   parseContainerList,
   parseExtensionList,
   parseMarker,
@@ -18,7 +17,6 @@ import {
   shouldEmitContract,
   shouldInstallExtensions,
   shouldRunInitProfile,
-  shouldSyncSkills,
   shouldUpdateDatabase,
 } from "./dev-init-lib";
 import { MARKER_VERSION } from "./dev-init-lib";
@@ -234,36 +232,6 @@ describe("shouldInstallExtensions", () => {
   });
 });
 
-describe("shouldSyncSkills", () => {
-  test("skips when the synced version matches the installed package", () => {
-    expect(shouldSyncSkills("8.0.0-rc.11", "8.0.0-rc.11").run).toBe(false);
-  });
-
-  test("runs on a dependency bump", () => {
-    const decision = shouldSyncSkills("8.0.0-rc.12", "8.0.0-rc.11");
-
-    expect(decision.run).toBe(true);
-    expect(decision.reason).toContain("8.0.0-rc.12");
-  });
-
-  test("runs when nothing has been synced yet", () => {
-    expect(shouldSyncSkills("8.0.0-rc.11", null).run).toBe(true);
-  });
-
-  test("ignores range prefixes when comparing", () => {
-    expect(shouldSyncSkills("^8.0.0-rc.14", "8.0.0-rc.14").run).toBe(false);
-    expect(shouldSyncSkills("8.0.0-rc.14", "v8.0.0-rc.14").run).toBe(false);
-  });
-});
-
-describe("normalizeSkillVersion", () => {
-  test("strips range prefixes and whitespace", () => {
-    expect(normalizeSkillVersion("^8.0.0-rc.14")).toBe("8.0.0-rc.14");
-    expect(normalizeSkillVersion("  ~8.0.0-rc.14  ")).toBe("8.0.0-rc.14");
-    expect(normalizeSkillVersion("v8.0.0-rc.14")).toBe("8.0.0-rc.14");
-  });
-});
-
 describe("parsePrismaFailure", () => {
   test("extracts code, summary, why and conflicts from the result envelope", () => {
     const stdout = [
@@ -314,6 +282,27 @@ describe("parsePrismaFailure", () => {
 });
 
 describe("parsePendingMigrations", () => {
+  test("reads the Prisma 8 dry run and error envelopes", () => {
+    expect(
+      parsePendingMigrations(
+        JSON.stringify({
+          formatVersion: 1,
+          ok: true,
+          result: { mode: "plan", migrations: [{ dirName: "pending" }] },
+        })
+      )
+    ).toEqual(["pending"]);
+    expect(
+      parsePrismaFailure(
+        JSON.stringify({
+          formatVersion: 1,
+          ok: false,
+          error: { code: "MIGRATION.PLANNING_FAILED" },
+        })
+      ).code
+    ).toBe("MIGRATION.PLANNING_FAILED");
+  });
+
   test("lists pending migration directories from the show envelope", () => {
     const stdout = JSON.stringify({
       commandId: "db.migrate",

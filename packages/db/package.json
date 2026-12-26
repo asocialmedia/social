@@ -1,6 +1,6 @@
 {
   "name": "@asm/db",
-  "version": "1.3.68",
+  "version": "1.3.77",
   "private": true,
   "description": "asocialmedia database & cache package",
   "license": "AGPL-3.0",
@@ -47,11 +47,11 @@
     "@asm/notifications": "workspace:*",
     "@asm/protocols": "workspace:*",
     "@aws-sdk/client-s3": "^3.1189.0",
-    "@prisma/orm-family-sql": "8.0.0-rc.28",
-    "@prisma/orm-framework": "8.0.0-rc.28",
-    "@prisma/orm-postgres": "8.0.0-rc.28",
-    "@prisma/orm-target-postgres": "8.0.0-rc.28",
-    "@prisma/orm-toolchain": "8.0.0-rc.28",
+    "@prisma/orm-family-sql": "8.0.1",
+    "@prisma/orm-framework": "8.0.1",
+    "@prisma/orm-postgres": "8.0.1",
+    "@prisma/orm-target-postgres": "8.0.1",
+    "@prisma/orm-toolchain": "8.0.1",
     "@smithy/node-http-handler": "^4.14.2",
     "@t3-oss/env-nextjs": "^0.13.11",
     "bullmq": "^6.7.14",
@@ -71,7 +71,7 @@
     "@types/bun": "^1.4.5",
     "@types/pg": "^8.23.1",
     "bun-types": "^1.4.5",
-    "prisma": "8.0.0-rc.40",
+    "prisma": "8.0.1",
     "typescript": "^7.0.2"
   }
 }

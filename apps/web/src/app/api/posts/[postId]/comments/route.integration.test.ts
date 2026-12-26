@@ -121,7 +121,9 @@ test.each([
 });
 
 test("an unlabeled explicit anchor stays hidden until the reader opts in", async () => {
-  await tables.Posts.where({ id: postId }).update({ explicitContent: true });
+  await tables.Posts.where({ id: postId }).updateFirst({
+    explicitContent: true,
+  });
   const hidden = await listComments();
   expect(hidden.status).toBe(404);
 
@@ -145,7 +147,7 @@ test("a nonmember cannot read or write comments on a post in a private community
     slug: `comment-fixture-${crypto.randomUUID()}`,
   });
   communityId = community.id;
-  await tables.Posts.where({ id: postId }).update({ communityId });
+  await tables.Posts.where({ id: postId }).updateFirst({ communityId });
 
   const hidden = await listComments();
   expect(hidden.status).toBe(404);

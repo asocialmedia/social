@@ -1,6 +1,6 @@
 {
   "name": "@asm/web",
-  "version": "1.11.32",
+  "version": "1.11.42",
   "private": true,
   "description": "asocialmedia Web App",
   "license": "AGPL-3.0",
@@ -96,7 +96,7 @@
     "bun-types": "^1.4.5",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
-    "prisma": "8.0.0-rc.40",
+    "prisma": "8.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2"
   }

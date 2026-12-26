@@ -175,7 +175,7 @@ export async function POST(
     if (!saved) {
       return NextResponse.json({ error: "Sticker not found" }, { status: 404 });
     }
-    await prisma.orm.public.UserStickers.where({ id: saved.id }).update({
+    await prisma.orm.public.UserStickers.where({ id: saved.id }).updateFirst({
       lastUsedAt: toPrismaDateTime(new Date()),
     });
     const delivery = await prisma.orm.public.PostMedia.select("height", "width")
@@ -329,7 +329,7 @@ export async function POST(
         });
       }
       if (!activeSession) {
-        await tx.orm.public.UserStickers.where({ id: saved.id }).update({
+        await tx.orm.public.UserStickers.where({ id: saved.id }).updateFirst({
           lastUsedAt: toPrismaDateTime(new Date()),
         });
       }

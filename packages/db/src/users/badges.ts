@@ -95,7 +95,7 @@ export async function grantBadge(
       return false;
     }
     try {
-      await prisma.orm.public.Users.where({ id: userId }).update({
+      await prisma.orm.public.Users.where({ id: userId }).updateFirst({
         badge: BADGE_AUTHOR,
         updatedAt: toPrismaDateTime(new Date()),
       });
@@ -120,7 +120,7 @@ export async function grantBadge(
     return false;
   }
 
-  await prisma.orm.public.Users.where({ id: userId }).update({
+  await prisma.orm.public.Users.where({ id: userId }).updateFirst({
     badges: [...current, canonical],
     updatedAt: toPrismaDateTime(new Date()),
   });
@@ -152,7 +152,7 @@ export async function revokeBadge(
     return false;
   }
 
-  await prisma.orm.public.Users.where({ id: userId }).update({
+  await prisma.orm.public.Users.where({ id: userId }).updateFirst({
     badge: user.badge === canonical ? null : user.badge,
     badges: next,
     updatedAt: toPrismaDateTime(new Date()),

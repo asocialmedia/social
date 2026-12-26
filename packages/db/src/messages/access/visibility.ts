@@ -1,6 +1,5 @@
 import { and, or } from "@prisma/orm-postgres/orm-client";
-import type { ModelAccessor } from "@prisma/orm-postgres/orm-client";
-import type { AnyExpression } from "@prisma/orm-postgres/relational-core/ast";
+import type { ModelAccessor, Condition } from "@prisma/orm-postgres/orm-client";
 
 import type { Contract } from "../../../generated/prisma/contract";
 import { toPrismaDateTime } from "../../dates";
@@ -13,7 +12,7 @@ type MessageAccessor = ModelAccessor<Contract, "Messages", "public">;
 // through a query that forgot the join.
 export function visibleToUser(
   userId: string
-): (message: MessageAccessor) => AnyExpression {
+): (message: MessageAccessor) => Condition<Contract> {
   return (message) =>
     and(
       message.hiddenFor.none((hidden) => hidden.userId.eq(userId)),
@@ -73,7 +72,7 @@ export function unreadMessagesWhere(params: {
     lastReadSequence?: number | null;
     windows?: readonly { after: Date | null; before: Date | null }[];
   }[];
-}): (message: MessageAccessor) => AnyExpression {
+}): (message: MessageAccessor) => Condition<Contract> {
   return (message) => {
     const branches = params.watermarks.map((watermark) => {
       const afterReadAt = message.createdAt.gt(
@@ -118,7 +117,7 @@ export function unreadMessagesWhere(params: {
       }
       return branch;
     });
-    let watermarkFilter: AnyExpression;
+    let watermarkFilter: Condition<Contract>;
     if (branches.length === 0) {
       watermarkFilter = message.id.in([]);
     } else if (branches.length === 1) {
@@ -147,7 +146,7 @@ export function unreadMessageWhere(params: {
   lastReadAt: Date | null;
   lastReadSequence?: number | null;
   userId: string;
-}): (message: MessageAccessor) => AnyExpression {
+}): (message: MessageAccessor) => Condition<Contract> {
   return unreadMessagesWhere({
     userId: params.userId,
     watermarks: [

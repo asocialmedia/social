@@ -57,7 +57,7 @@ test("requires a session and conversation membership", async () => {
 });
 
 test("DMs return an empty membership log", async () => {
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     _type: "DM",
   });
   const response = await fetchEvents();
@@ -69,7 +69,7 @@ test("a departed member sees only persisted events through their own departure, 
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: reader,
-  }).update({ leftAt: day(3) });
+  }).updateFirst({ leftAt: day(3) });
   await tables.MessageConversationMembershipEvents.createAll([
     { action: "CREATED", actorId: owner, conversationId, createdAt: day(1) },
     { action: "JOINED", actorId: reader, conversationId, createdAt: day(2) },

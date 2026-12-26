@@ -582,13 +582,13 @@ describe("public content SEO on an isolated local database", () => {
         const before = await fetch(new URL("/sitemaps/tags.xml", base));
         expect(before.status).toBe(200);
         expect(await before.text()).toContain(tag);
-        await prisma.orm.public.Users.where({ id: authorId }).update({
+        await prisma.orm.public.Users.where({ id: authorId }).updateFirst({
           banned: true,
         });
         const banned = await fetch(new URL("/sitemaps/tags.xml", base));
         expect(banned.status).toBe(200);
         expect(await banned.text()).not.toContain(tag);
-        await prisma.orm.public.Users.where({ id: authorId }).update({
+        await prisma.orm.public.Users.where({ id: authorId }).updateFirst({
           banned: false,
         });
         const restored = await fetch(new URL("/sitemaps/tags.xml", base));
@@ -623,7 +623,7 @@ describe("public content SEO on an isolated local database", () => {
         const beforeResponse = await fetch(new URL(`/gusts?id=${id}`, base));
         const before = await beforeResponse.text();
         expect(before).toContain("SocialMediaPosting");
-        await prisma.orm.public.Posts.where({ id }).update({
+        await prisma.orm.public.Posts.where({ id }).updateFirst({
           moderated: true,
         });
         const afterResponse = await fetch(new URL(`/gusts?id=${id}`, base));

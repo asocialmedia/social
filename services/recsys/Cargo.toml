@@ -1,0 +1,21 @@
+[package]
+name = "asm-recsys"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "recsys"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+rayon.workspace = true
+common.workspace = true
+ranking.workspace = true
+contracts.workspace = true
+
+[lints]
+workspace = true

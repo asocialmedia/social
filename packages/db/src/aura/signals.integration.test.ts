@@ -81,7 +81,9 @@ describe("aura signals against PostgreSQL and Redis", () => {
     expect(JSON.parse((await redis.get(key)) ?? "{}")).toEqual(first);
     expect(await redis.ttl(key)).toBeGreaterThan(0);
 
-    await prisma.orm.public.Users.where({ id: userId }).update({ aura: 5100 });
+    await prisma.orm.public.Users.where({ id: userId }).updateFirst({
+      aura: 5100,
+    });
     const cachedSignals = await getAuraSignalsForUsers([userId]);
     expect(cachedSignals.get(userId)).toEqual(first);
 

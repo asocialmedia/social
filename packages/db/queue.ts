@@ -76,7 +76,7 @@ export function getQueue(name: string): Queue {
   return queue;
 }
 
-// The media pipeline is split across two queues so the media-processing
+// The media pipeline is split across two queues so the media
 // worker pools never race for each other's jobs: BullMQ hands any free
 // worker the next available job with no name-based routing, so a shared
 // queue let the ffmpeg-bound pool claim scan/cleanup jobs (and vice versa),

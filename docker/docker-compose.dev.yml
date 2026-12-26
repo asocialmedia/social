@@ -1,22 +1,63 @@
 name: asmdev
 
+x-worker-telemetry: &worker-telemetry
+  OTEL_DEPLOYMENT_ENVIRONMENT: development
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://openobserve-dev:5080/api/${OPENOBSERVE_ORG:-default}
+  OTEL_TRACES_SAMPLER_ARG: "0.01"
+  OPENOBSERVE_ORG: ${OPENOBSERVE_ORG:-default}
+  OPENOBSERVE_USER: ${OPENOBSERVE_USER:-root@example.com}
+  OPENOBSERVE_PASSWORD: ${OPENOBSERVE_PASSWORD:-Complexpass#123}
+
 services:
+  recsys-dev:
+    profiles: ["ranking"]
+    networks: [dev_network]
+    build:
+      context: ..
+      dockerfile: services/classifier/Dockerfile
+      target: recsys
+    environment:
+      <<: *worker-telemetry
+      OTEL_SERVICE_NAME: recsys
+      RECSYS_API_TOKEN: asm-local-ranking-worker-development-token
+    mem_limit: 128m
+    cpus: 2
+  scheduler-dev:
+    profiles: ["ranking"]
+    networks: [dev_network]
+    build:
+      context: ..
+      dockerfile: services/classifier/Dockerfile
+      target: scheduler
+    environment:
+      <<: *worker-telemetry
+      OTEL_SERVICE_NAME: scheduler
+      SCHEDULER_API_TOKEN: asm-local-scheduler-development-token
+      RECSYS_WORKERS: http://recsys-dev:3015
+      RECSYS_API_TOKEN: asm-local-ranking-worker-development-token
+      REDIS_URL: redis://:asmredis@redis-dev:6379
+    depends_on:
+      redis-dev:
+        condition: service_healthy
+      recsys-dev:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3016:3016"
+    mem_limit: 128m
   classifier-dev:
     container_name: asmdev-classifier
     image: asm-classifier:development
     build:
-      context: ../apps/classifier
+      context: ..
+      dockerfile: services/classifier/Dockerfile
+      target: classifier
     pull_policy: build
     environment:
+      <<: *worker-telemetry
+      OTEL_SERVICE_NAME: classifier
       CLASSIFIER_API_TOKEN: asm-local-classifier-development-token-3014
       CLASSIFIER_THREADS: "1"
       PORT: "3014"
-      OTEL_SERVICE_NAME: classifier
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://openobserve-dev:5080/api/${OPENOBSERVE_ORG:-default}
-      OPENOBSERVE_ORG: ${OPENOBSERVE_ORG:-default}
-      OPENOBSERVE_LOG_STREAM: asm_classifier_logs
-      OPENOBSERVE_USER: ${OPENOBSERVE_USER:-root@example.com}
-      OPENOBSERVE_PASSWORD: ${OPENOBSERVE_PASSWORD:-Complexpass#123}
     ports:
       - "127.0.0.1:3014:3014"
     cpus: 1

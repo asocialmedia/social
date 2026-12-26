@@ -81,7 +81,7 @@ test("uses the newest wrap counter, bounded below by the stored sender history",
   if (!wrap) {
     throw new Error("Missing latest wrap");
   }
-  await tables.MessageConversationKeys.where({ id: wrap.id }).update({
+  await tables.MessageConversationKeys.where({ id: wrap.id }).updateFirst({
     ratchetCounter: 12,
   });
   expect(await nextRatchetIndex(conversationId, owner)).toBe(12);
@@ -115,7 +115,7 @@ test("a stored block hides a DM for both members unless the caller opts out", as
 
 test("den details carry persisted roster state across blocks and departures", async () => {
   await tables.Blocks.create({ blockedId: owner, blockerId: peer });
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     _type: "DEN",
     inviteCode: crypto.randomUUID(),
     membershipSeq: 3,
@@ -127,11 +127,11 @@ test("den details carry persisted roster state across blocks and departures", as
     tables.MessageConversationMembers.where({
       conversationId,
       userId: owner,
-    }).update({ role: "OWNER" }),
+    }).updateFirst({ role: "OWNER" }),
     tables.MessageConversationMembers.where({
       conversationId,
       userId: peer,
-    }).update({ role: "ADMIN" }),
+    }).updateFirst({ role: "ADMIN" }),
     tables.MessageConversationMembers.create({
       conversationId,
       userId: stranger,
@@ -153,8 +153,8 @@ test("den details carry persisted roster state across blocks and departures", as
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: owner,
-  }).update({ leftAt: toPrismaDateTime(new Date()) });
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  }).updateFirst({ leftAt: toPrismaDateTime(new Date()) });
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     membershipSeq: 11,
   });
   const departed = await getConversationForUser(conversationId, owner);

@@ -969,7 +969,7 @@ export async function updatePostTags(postId: string, tags: string[]) {
           postTag.a.eq(postId),
           postTag.tag.some((tag) => tag.name.in(tagsToRemove))
         )
-      ).delete();
+      ).deleteFirst();
     }
     await runSequentially(tagsToAdd, async (tagName) => {
       let tag = await tx.orm.public.Tag.select("id")
@@ -1019,7 +1019,7 @@ export async function updatePostMentions(postId: string, mentions: string[]) {
 
     const notificationEvents = newNotificationEvents();
     const updated = await prisma.transaction(async (tx) => {
-      await tx.orm.public.Mentions.where({ postId }).delete();
+      await tx.orm.public.Mentions.where({ postId }).deleteFirst();
 
       if (mentions.length > 0) {
         const allowed = await tx.orm.public.Users.select("id")

@@ -117,7 +117,7 @@ test("matches all six search sources and applies Gust, moderation and visibility
   expect(await postIds(await search(keyword, "gusts", "2"))).toHaveLength(2);
   const before = await getTrendingTopics(true);
   expect(before.some((topic) => topic.hashtag === `#${keyword}`)).toBe(true);
-  await tables.Users.where({ id: userId }).update({ banned: true });
+  await tables.Users.where({ id: userId }).updateFirst({ banned: true });
   const after = await getTrendingTopics(true);
   expect(after.some((topic) => topic.hashtag === `#${keyword}`)).toBe(false);
   expect(await postIds(await search(keyword, "gusts"))).toEqual([]);

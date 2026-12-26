@@ -12,6 +12,7 @@ const IGNORE_DIRS = new Set([
   "coverage",
   "dist",
   "node_modules",
+  "target",
 ]);
 
 const TEST_FILE_PATTERN = /(?:\.test|\.spec|_test_|_spec_)\.(?:[cm]?[jt]sx?)$/;

@@ -58,8 +58,8 @@ const read = (query: string) =>
 
 test("rank the entire active roster before limiting without disclosing pending or private members", async () => {
   const leader = await users.create();
-  await tables.Users.where({ id: leader }).update({ aura: 123 });
-  await tables.Users.where({ id: applicant }).update({ aura: 500 });
+  await tables.Users.where({ id: leader }).updateFirst({ aura: 123 });
+  await tables.Users.where({ id: applicant }).updateFirst({ aura: 500 });
   await tables.CommunityMembers.create({
     communityId,
     role: "PARTICIPANT",

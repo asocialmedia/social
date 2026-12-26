@@ -23,7 +23,7 @@ export async function getModerationSystemUserId(): Promise<string> {
   }
 
   const user = await prisma.orm.public.Users.upsert({
-    conflictOn: { id: MODERATION_SYSTEM_USER.id },
+    conflictOn: ["id"],
     create: {
       ...MODERATION_SYSTEM_USER,
       emailVerified: false,

@@ -231,7 +231,7 @@ export async function POST(
               notification.recipientId.eq(post.userId),
               notification._type.eq("AMPLIFY")
             )
-          ).delete();
+          ).deleteFirst();
           notificationEvents.deleted.push(post.userId);
         }
       }
@@ -380,7 +380,7 @@ export async function DELETE(
             notification.recipientId.eq(post.userId),
             notification._type.eq("AMPLIFY")
           )
-        ).delete();
+        ).deleteFirst();
         notificationEvents.deleted.push(post.userId);
       }
 

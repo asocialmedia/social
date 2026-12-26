@@ -9,9 +9,9 @@ const mediaIds: string[] = [];
 afterAll(async () => {
   for (const id of mediaIds) {
     // oxlint-disable-next-line no-await-in-loop -- Delete each fixture before its owning user.
-    await prisma.orm.public.PostMedia.where({ id }).delete();
+    await prisma.orm.public.PostMedia.where({ id }).deleteFirst();
   }
-  await prisma.orm.public.Users.where({ id: userId }).delete();
+  await prisma.orm.public.Users.where({ id: userId }).deleteFirst();
 });
 
 test("matches canonical and saved copies by origin, scopes to owner, and reflects removal", async () => {
@@ -58,7 +58,7 @@ test("matches canonical and saved copies by origin, scopes to owner, and reflect
     id: saved.id,
   });
   expect(await findStickerLibraryEntry("another-viewer", delivery)).toBeNull();
-  await prisma.orm.public.UserStickers.where({ id: saved.id }).delete();
+  await prisma.orm.public.UserStickers.where({ id: saved.id }).deleteFirst();
   expect(await findStickerLibraryEntry(userId, delivery)).toBeNull();
   const copied = await prisma.orm.public.UserStickers.create({
     animated: false,
@@ -72,7 +72,7 @@ test("matches canonical and saved copies by origin, scopes to owner, and reflect
     favorite: false,
     id: copied.id,
   });
-  await prisma.orm.public.UserStickers.where({ id: copied.id }).update({
+  await prisma.orm.public.UserStickers.where({ id: copied.id }).updateFirst({
     favorite: true,
   });
   expect(await findStickerLibraryEntry(userId, delivery)).toEqual({

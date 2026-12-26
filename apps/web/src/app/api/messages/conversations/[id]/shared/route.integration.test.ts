@@ -214,7 +214,7 @@ test("pages stored references and binds the cursor to the account and roster", a
     ordinal: 0,
     revision: 1,
   });
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     changeSeq: 4,
   });
   const following = await call(
@@ -231,7 +231,7 @@ test("pages stored references and binds the cursor to the account and roster", a
   );
   expect(other.status).toBe(400);
   viewer = account;
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     membershipSeq: 1,
   });
   const stale = await call(
@@ -243,7 +243,7 @@ test("pages stored references and binds the cursor to the account and roster", a
 test("shared coverage distinguishes a completed backfill from readable references", async () => {
   const account = viewer as string;
   await seedSearchIndex(conversationId, account, await users.create(), 1);
-  await tables.MessageSearchCoverage.where({ conversationId }).update({
+  await tables.MessageSearchCoverage.where({ conversationId }).updateFirst({
     hasUnreadableMessages: true,
   });
   const response = await call();
@@ -252,7 +252,7 @@ test("shared coverage distinguishes a completed backfill from readable reference
     coverageComplete: false,
     coverageSettled: true,
   });
-  await tables.MessageSearchCoverage.where({ conversationId }).update({
+  await tables.MessageSearchCoverage.where({ conversationId }).updateFirst({
     hasUnreadableMessages: false,
     unrecoverableEpochs: 1,
   });
@@ -262,7 +262,7 @@ test("shared coverage distinguishes a completed backfill from readable reference
     coverageSettled: true,
   });
   process.env.MESSAGE_SEARCH_BACKFILL_ENABLED = "0";
-  await tables.MessageSearchCoverage.where({ conversationId }).update({
+  await tables.MessageSearchCoverage.where({ conversationId }).updateFirst({
     backfillCompletedAt: null,
   });
   const paused = await call();
@@ -334,7 +334,7 @@ test("finds a stored window around an anchor and continues in both directions", 
 });
 
 test("a departed Den member receives only references recorded inside their membership window", async () => {
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     _type: "DEN",
     pairKey: null,
   });
@@ -347,7 +347,7 @@ test("a departed Den member receives only references recorded inside their membe
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: viewer as string,
-  }).update({
+  }).updateFirst({
     createdAt: toPrismaDateTime(new Date(timestamp - 500)),
     leftAt: toPrismaDateTime(new Date(timestamp + 500)),
   });

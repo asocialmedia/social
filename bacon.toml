@@ -1,0 +1,31 @@
+default_job = "clippy"
+
+[jobs.clippy]
+command = [
+  "cargo",
+  "clippy",
+  "--locked",
+  "--workspace",
+  "--all-targets",
+  "--",
+  "-D",
+  "warnings",
+]
+need_stdout = false
+
+[jobs.test]
+command = ["cargo", "test", "--locked", "--workspace"]
+need_stdout = true
+
+[jobs.toml]
+command = ["taplo", "lint"]
+need_stdout = true
+watch = [
+  "Cargo.toml",
+  "services/*/Cargo.toml",
+  "crates/*/Cargo.toml",
+  ".cargo/config.toml",
+  "rust-toolchain.toml",
+  "bacon.toml",
+  "taplo.toml",
+]

@@ -255,7 +255,7 @@ export async function requestAccountDeletion(input: {
       userId: user.id,
     });
     await redactAccountContent(transaction, user.id, purgeAt);
-    await transaction.orm.public.Users.where({ id: user.id }).update({
+    await transaction.orm.public.Users.where({ id: user.id }).updateFirst({
       accountDeletionAcceptedAt: toPrismaDateTime(acceptedAt),
       avatarUrl: null,
       avatarKey: null,

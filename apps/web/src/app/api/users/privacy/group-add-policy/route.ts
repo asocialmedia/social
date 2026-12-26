@@ -53,7 +53,9 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const updated = await prisma.orm.public.Users.where({ id: userId }).update({
+  const updated = await prisma.orm.public.Users.where({
+    id: userId,
+  }).updateFirst({
     groupAddPolicy: parsed.data.groupAddPolicy,
   });
   // A session can outlive the account it names. Answering with the new value

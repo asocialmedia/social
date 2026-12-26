@@ -89,7 +89,7 @@ test("derives roster windows from stored stints, capping them at the reader's de
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: owner,
-  }).update({ leftAt: day(4) });
+  }).updateFirst({ leftAt: day(4) });
   const departed = await get();
   expect(departed.status).toBe(200);
   expect(await departed.json()).toMatchObject({
@@ -110,13 +110,13 @@ test("derives roster windows from stored stints, capping them at the reader's de
 });
 
 test("a DM omits windows and returns stored wraps, sent count, and the caller's preferences", async () => {
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     _type: "DM",
   });
   await tables.MessageConversationMembers.where({
     conversationId,
     userId: owner,
-  }).update({ themeKey: "ocean" });
+  }).updateFirst({ themeKey: "ocean" });
   await tables.MessageConversationKeys.create({
     conversationId,
     encryptedKey: "fixture-wrap",

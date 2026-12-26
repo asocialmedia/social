@@ -179,7 +179,7 @@ export async function killStaleDevProcesses(
     );
   }
   if (isFullCleanup || ports.includes(3010)) {
-    patterns.push("apps/media-processing/src/index");
+    patterns.push("apps/media/src/index");
   }
   if (isFullCleanup || ports.includes(3012)) {
     patterns.push("apps/protocols/src/index");

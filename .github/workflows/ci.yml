@@ -55,14 +55,23 @@ jobs:
     if: ${{ always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.detect-pr-merge.outputs.quality-already-passed == 'true') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    services:
+      redis:
+        image: redis:8.12.2
+        ports: ["6379:6379"]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-quality
+      - name: Check Rust formatting
+        run: cargo fmt --all --check
       - name: Check lint/format
         run: bun run check
       - name: Check types
         run: bun run check-types
+
+      - name: Exercise Rust services with Redis and the pinned ONNX model
+        run: bun --no-env-file services/bench/otel-smoke.ts
 
   prepare-timings:
     name: Prepare shared test timings
@@ -594,6 +603,8 @@ jobs:
         run: |
           if [ "${{ matrix.app }}" = "protocols" ]; then
             bash scripts/ci/deploy-protocols-region.sh
+          elif [ "${{ matrix.app }}" = "media" ]; then
+            WORKER_SERVICE=media bash scripts/ci/deploy-worker-image.sh
           else
             bash scripts/ci/dokploy-deploy.sh
           fi
@@ -615,6 +626,23 @@ jobs:
           DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_US_EAST_CLASSIFIER_APP_ID }}
           DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
         run: bash scripts/ci/deploy-classifier.sh
+
+      - name: Deploy detachable classifier or protocol worker
+        if: ${{ always() && (matrix.app == 'protocols' || matrix.app == 'classifier') && steps.build_image.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_TEMP_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_TEMP_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.app == 'protocols' && 'DOKPLOY_TEMP_PROTOCOLS_APP_ID' || 'DOKPLOY_TEMP_CLASSIFIER_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build_image.outputs.digest }}
+        run: |
+          if [ -n "$DOKPLOY_APP_ID" ]; then
+            if [ "${{ matrix.app }}" = "protocols" ]; then
+              bash scripts/ci/deploy-protocols-region.sh
+            else
+              bash scripts/ci/deploy-classifier.sh
+            fi
+          fi
 
       - name: Deploy old-primary worker
         if: ${{ always() && (matrix.app == 'protocols' || matrix.app == 'classifier') && steps.build_image.outcome == 'success' }}
@@ -1036,3 +1064,88 @@ jobs:
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish-workers:
+    needs: [quality, detect-pr-merge]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.quality.result == 'success' || needs.detect-pr-merge.outputs.quality-already-passed == 'true')
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [scheduler, recsys]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: publish
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          file: services/classifier/Dockerfile
+          target: ${{ matrix.service }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          sbom: true
+          cache-from: type=gha,scope=rust-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=rust-${{ matrix.service }}
+          tags: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Deploy pinned worker on BETA
+        if: ${{ always() && steps.publish.outcome == 'success' }}
+        continue-on-error: false
+        env:
+          WORKER_SERVICE: ${{ matrix.service }}
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_LINODE_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_LINODE_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.service == 'scheduler' && 'DOKPLOY_BETA_SCHEDULER_APP_ID' || 'DOKPLOY_BETA_RECSYS_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}
+        run: bash scripts/ci/deploy-worker-image.sh
+      - name: Deploy pinned worker on ALPHA
+        if: ${{ always() && steps.publish.outcome == 'success' && matrix.service == 'scheduler' }}
+        continue-on-error: false
+        env:
+          WORKER_SERVICE: ${{ matrix.service }}
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.service == 'scheduler' && 'DOKPLOY_ALPHA_SCHEDULER_APP_ID' || 'DOKPLOY_ALPHA_RECSYS_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}
+        run: bash scripts/ci/deploy-worker-image.sh
+      - name: Deploy pinned worker on DELTA
+        if: ${{ always() && steps.publish.outcome == 'success' && matrix.service == 'recsys' }}
+        continue-on-error: false
+        env:
+          WORKER_SERVICE: ${{ matrix.service }}
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_US_EAST_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_US_EAST_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.service == 'scheduler' && 'DOKPLOY_DELTA_SCHEDULER_APP_ID' || 'DOKPLOY_DELTA_RECSYS_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}
+        run: bash scripts/ci/deploy-worker-image.sh
+      - name: Deploy pinned worker on TEMP
+        if: ${{ always() && steps.publish.outcome == 'success' && matrix.service == 'recsys' }}
+        continue-on-error: true
+        env:
+          WORKER_SERVICE: ${{ matrix.service }}
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_TEMP_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_TEMP_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets[matrix.service == 'scheduler' && 'DOKPLOY_TEMP_SCHEDULER_APP_ID' || 'DOKPLOY_TEMP_RECSYS_APP_ID'] }}
+          DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}
+        run: bash scripts/ci/deploy-worker-image.sh
+      - name: Start the private ranking router after scheduler deployment
+        if: ${{ success() && matrix.service == 'scheduler' }}
+        env:
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_LINODE_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_LINODE_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_BETA_SCHEDULER_ROUTER_APP_ID }}
+        run: bash scripts/ci/start-ranking-router.sh

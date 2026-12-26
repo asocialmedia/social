@@ -160,7 +160,7 @@ test("a depleted account is rejected before lookup or queue work and another acc
 });
 
 test("ordinary Den members cannot link or clear the shared wallpaper", async () => {
-  await tables.MessageConversations.where({ id: conversation }).update({
+  await tables.MessageConversations.where({ id: conversation }).updateFirst({
     _type: "DEN",
     name: "Wallpaper Den",
     ownerId: peer,
@@ -168,7 +168,7 @@ test("ordinary Den members cannot link or clear the shared wallpaper", async () 
   await tables.MessageConversationMembers.where({
     conversationId: conversation,
     userId: peer,
-  }).update({ role: "OWNER" });
+  }).updateFirst({ role: "OWNER" });
   const responses = await Promise.all([link(next), clear()]);
   expect(responses.map(({ status }) => status)).toEqual([403, 403]);
   expect(await membership()).toMatchObject({ wallpaperMediaId: current });

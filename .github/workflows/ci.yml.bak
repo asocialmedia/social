@@ -107,7 +107,7 @@ jobs:
         run: bun run check-types
 
       - name: Install ffmpeg
-        # The media-processing scrub tests drive the real ffmpeg/ffprobe
+        # The media scrub tests drive the real ffmpeg/ffprobe
         # binaries, which the hosted runners do not ship by default.
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
@@ -264,9 +264,9 @@ jobs:
                 image: 'asm-auth',
               },
               {
-                app: 'media-processing',
-                dockerfile: './apps/media-processing/Dockerfile',
-                image: 'asm-media-processing',
+                app: 'media',
+                dockerfile: './apps/media/Dockerfile',
+                image: 'asm-media',
               },
             ]
 
@@ -403,7 +403,7 @@ jobs:
               app_id="${DOKPLOY_AUTH_APP_ID}"
               health_url="${AUTH_HEALTH_URL}"
               ;;
-            media-processing)
+            media)
               app_id="${DOKPLOY_MEDIA_APP_ID}"
               health_url="${MEDIA_HEALTH_URL}"
               ;;

@@ -108,7 +108,7 @@ export async function linkCommunityMedia(
 
   // One update call, branching only the column set: the avatar and banner
   // surfaces share the same shape otherwise.
-  await prisma.orm.public.Communities.where({ id: community.id }).update(
+  await prisma.orm.public.Communities.where({ id: community.id }).updateFirst(
     kind === "avatar"
       ? { avatarKey: servingKey, avatarMediaId: media.id, avatarUrl: url }
       : { bannerKey: servingKey, bannerMediaId: media.id, bannerUrl: url }

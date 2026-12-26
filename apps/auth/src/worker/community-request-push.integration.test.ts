@@ -121,7 +121,7 @@ beforeEach(async () => {
   await prisma.orm.public.CommunityMembers.where({
     communityId,
     userId: moderator,
-  }).update({ role: "MODERATOR" });
+  }).updateFirst({ role: "MODERATOR" });
   await prisma.orm.public.CommunityMembers.where({
     communityId,
     userId: applicant,
@@ -133,10 +133,10 @@ beforeEach(async () => {
     status: "PENDING",
     userId: applicant,
   });
-  await prisma.orm.public.Communities.where({ id: communityId }).update({
+  await prisma.orm.public.Communities.where({ id: communityId }).updateFirst({
     activeMemberCount: 3,
   });
-  await prisma.orm.public.Notifications.where({ communityId }).update({
+  await prisma.orm.public.Notifications.where({ communityId }).updateFirst({
     read: false,
   });
 });
@@ -188,7 +188,7 @@ test("demotion and bans applied after submission suppress delivery", async () =>
   await prisma.orm.public.CommunityMembers.where({
     communityId,
     userId: moderator,
-  }).update({ role: "PARTICIPANT" });
+  }).updateFirst({ role: "PARTICIPANT" });
   await processNotificationCreated({
     notificationId: moderatorNotification,
     recipientId: moderator,
@@ -273,7 +273,7 @@ test("read requests and requests without current private-community context stay 
       processNotificationCreated({ notificationId: id, recipientId: owner })
     )
   );
-  await prisma.orm.public.Communities.where({ id: communityId }).update({
+  await prisma.orm.public.Communities.where({ id: communityId }).updateFirst({
     _type: "RESTRICTED",
   });
   try {
@@ -283,7 +283,7 @@ test("read requests and requests without current private-community context stay 
     });
     expect(delivered).toHaveLength(0);
   } finally {
-    await prisma.orm.public.Communities.where({ id: communityId }).update({
+    await prisma.orm.public.Communities.where({ id: communityId }).updateFirst({
       _type: "PRIVATE",
     });
     await redis.del(...rows.map(({ id }) => `unread:notif:event:${id}`));

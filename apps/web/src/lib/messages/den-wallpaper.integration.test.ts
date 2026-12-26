@@ -87,7 +87,7 @@ test("den backgrounds share across members, enforce roles, and leave DM preferen
     ).toBeNull();
     await prisma.orm.public.MessageConversationMembers.where((row) =>
       and(row.conversationId.eq(denId), row.userId.eq(elder))
-    ).update({ leftAt: toPrismaDateTime(new Date()) });
+    ).updateFirst({ leftAt: toPrismaDateTime(new Date()) });
     expect(
       await updateDenWallpaper(denId, elder, { wallpaperDim: 90 })
     ).toBeNull();

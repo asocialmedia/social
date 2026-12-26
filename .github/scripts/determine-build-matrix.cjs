@@ -2,9 +2,9 @@ const APP_ENTRIES = [
   { app: "web", dockerfile: "./apps/web/Dockerfile", image: "asm-web" },
   { app: "auth", dockerfile: "./apps/auth/Dockerfile", image: "asm-auth" },
   {
-    app: "media-processing",
-    dockerfile: "./apps/media-processing/Dockerfile",
-    image: "asm-media-processing",
+    app: "media",
+    dockerfile: "./apps/media/Dockerfile",
+    image: "asm-media",
   },
   {
     app: "protocols",
@@ -15,22 +15,23 @@ const APP_ENTRIES = [
 
 const CLASSIFIER_ENTRY = {
   app: "classifier",
-  context: "./apps/classifier",
-  dockerfile: "./apps/classifier/Dockerfile",
+  context: ".",
+  dockerfile: "./services/classifier/Dockerfile",
   image: "asm-classifier",
 };
 
-function affectsClassifier(file) {
-  if (file.filename === "apps/classifier/package.json") {
-    return !isVersionOnlyChange(file);
-  }
+function affectsClassifier({ filename }) {
   return (
-    file.filename === "apps/classifier/Dockerfile" ||
-    file.filename === "apps/classifier/.dockerignore" ||
-    file.filename === "apps/classifier/runtime.bun.lock" ||
-    file.filename === "apps/classifier/scripts/download-model.ts" ||
-    (file.filename.startsWith("apps/classifier/src/") &&
-      !file.filename.endsWith(".test.ts"))
+    (filename.startsWith("services/classifier/src/") &&
+      filename.endsWith(".rs")) ||
+    filename === "services/classifier/Cargo.toml" ||
+    /^crates\/(?:common|telemetry|inference)\//u.test(filename) ||
+    [
+      "services/classifier/Dockerfile",
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-toolchain.toml",
+    ].includes(filename)
   );
 }
 
@@ -136,7 +137,7 @@ module.exports = async function determineBuildMatrix({
         changedFiles.some((file) => file.startsWith(`apps/${app}/`))
       );
 
-  // This standalone image uses its own runtime lock and no shared workspaces.
+  // The classifier builds from the Rust workspace with its own pinned model.
   if (truncated || changes.some(affectsClassifier)) {
     selectedApps.push(CLASSIFIER_ENTRY);
   }

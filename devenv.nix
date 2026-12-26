@@ -1,12 +1,12 @@
 { pkgs, ... }:
 
 let
-  bun-1_4 = pkgs.bun.overrideAttrs (oldAttrs: rec {
+  bun-1_5 = pkgs.bun.overrideAttrs (oldAttrs: rec {
     pname = "bun";
-    version = "1.4.0";
+    version = "1.5.0";
     src = pkgs.fetchurl {
       url = "https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-linux-x64.zip";
-      sha256 = "0lp45zljagwcv1l2jv7mi3a1j6hsrsr838m0mikvbj1sp1gzn0rd";
+      sha256 = "13ivad1jr0ms3np8kj3rn61w6l9qfnppf68zyh5xvhqj63a710m8";
     };
   });
 
@@ -55,6 +55,16 @@ in
 
 {
   packages = with pkgs; [
+    rustup
+    pkg-config
+    gnumake
+    rust-analyzer
+    actionlint
+    cmake
+    nasm
+    taplo
+    bacon
+    k6
     git
     curl
     openssl
@@ -69,7 +79,7 @@ in
   languages.javascript = {
     enable = true;
     bun.enable = true;
-    bun.package = bun-1_4;
+    bun.package = bun-1_5;
     bun.install.enable = true;
     lsp.enable = true;
   };
@@ -90,6 +100,10 @@ in
     dev.exec = "bun run dev";
     check.exec = "bun run check";
     check-types.exec = "bun run check-types";
+    rust-watch.exec = "bacon clippy";
+    rust-test.exec = "cargo test --workspace --locked";
+    rust-fmt.exec = "cargo fmt --all && taplo fmt";
+    rust-check.exec = "bash scripts/hooks/rust-config.sh && cargo clippy --locked --workspace --all-targets -- -D warnings";
     mob.exec = "bun run mob";
     mob-emu.exec = "bun run mob:emu";
   };

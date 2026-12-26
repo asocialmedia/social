@@ -77,7 +77,7 @@ describe("HybridSessionStore with Redis and PostgreSQL", () => {
   test("reads the cached session and removes it once expired", async () => {
     const session = await store.create(sessionInput());
 
-    await prisma.orm.public.Sessions.where({ id: session.id }).update({
+    await prisma.orm.public.Sessions.where({ id: session.id }).updateFirst({
       ipAddress: "192.0.2.1",
     });
     const cached = await store.findByToken(session.token);

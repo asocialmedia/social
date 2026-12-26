@@ -589,7 +589,7 @@ export async function linkLifecycleMedia(
     } else if (media.incognitoSessionId !== null) {
       throw new ChatLifecycleError("INVALID_ATTACHMENT", 400);
     }
-    await tx.orm.public.PostMedia.where({ id: mediaId }).update({
+    await tx.orm.public.PostMedia.where({ id: mediaId }).updateFirst({
       incognitoSessionId: hasIncognito
         ? incognitoSessionId
         : media.incognitoSessionId,
@@ -650,7 +650,7 @@ export async function linkLifecycleMedia(
       ) {
         throw new ChatLifecycleError("INVALID_ATTACHMENT", 400);
       }
-      await tx.orm.public.PostMedia.where({ id: mediaId }).update({
+      await tx.orm.public.PostMedia.where({ id: mediaId }).updateFirst({
         messageLifecycleProtected: true,
       });
       const link = await tx.orm.public.MessageMediaLinks.select("id").create({

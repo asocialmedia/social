@@ -71,7 +71,7 @@ async function getWorkspaceVersions(
     path.join(repoRoot, "apps/auth/package.json")
   );
   const mediaProcessing = await readVersionFromPackage(
-    path.join(repoRoot, "apps/media-processing/package.json")
+    path.join(repoRoot, "apps/media/package.json")
   );
   const protocols = await readVersionFromPackage(
     path.join(repoRoot, "apps/protocols/package.json")
@@ -212,9 +212,9 @@ export async function generateReleaseNotesFile(
       app: "Auth Service",
       image: `ghcr.io/${env.GITHUB_REPOSITORY_OWNER || "asocialmedia"}/asm-auth`,
     },
-    "media-processing": {
+    media: {
       app: "Media Processing",
-      image: `ghcr.io/${env.GITHUB_REPOSITORY_OWNER || "asocialmedia"}/asm-media-processing`,
+      image: `ghcr.io/${env.GITHUB_REPOSITORY_OWNER || "asocialmedia"}/asm-media`,
     },
     protocols: {
       app: "Protocols Service",
@@ -231,7 +231,7 @@ export async function generateReleaseNotesFile(
     if (info) {
       const appVersions: Record<string, string | undefined> = {
         auth: versions.auth,
-        "media-processing": versions.mediaProcessing,
+        media: versions.mediaProcessing,
         protocols: versions.protocols,
         web: versions.web,
       };

@@ -300,7 +300,9 @@ test("only an owner can dissolve a den, under the separate Redis quota", async (
 });
 
 test("a DM cannot be dissolved as a den", async () => {
-  await tables.MessageConversations.where({ id: den }).update({ _type: "DM" });
+  await tables.MessageConversations.where({ id: den }).updateFirst({
+    _type: "DM",
+  });
   const response = await invoke(dissolve, "leave");
   expect(response.status).toBe(409);
   expect(await denRow()).not.toBeNull();
@@ -429,7 +431,7 @@ test("a ban removes access, lists current identities and uses the same quota as 
   expect(await banned.json()).toEqual({ ok: true });
   expect(await banRow()).toMatchObject({ bannedById: owner, reason });
   expect(await membership(member)).toMatchObject({ leftAt: expect.anything() });
-  await tables.Users.where({ id: member }).update({
+  await tables.Users.where({ id: member }).updateFirst({
     displayName: "Current display name",
   });
 

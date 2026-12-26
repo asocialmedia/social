@@ -143,7 +143,7 @@ test("exhausting the real Redis rate limit prevents a session update", async () 
 
 test("expired sessions stay expired even with the correct password", async () => {
   await credential();
-  await tables.Sessions.where({ id: sessionId }).update({
+  await tables.Sessions.where({ id: sessionId }).updateFirst({
     expiresAt: toPrismaDateTime(oldTime),
   });
   const response = await authenticate();

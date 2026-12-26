@@ -92,7 +92,7 @@ async function external(day: number, damaged = false) {
   });
   externalIds.push(id);
   if (damaged) {
-    await tables.ExternalPosts.where({ id }).update({
+    await tables.ExternalPosts.where({ id }).updateFirst({
       snapshot: { media: null, source: "bluesky" },
     });
   }

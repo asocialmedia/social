@@ -930,7 +930,11 @@ export function createAuthConfig(config: AuthConfig = {}) {
               if (isExpired) {
                 await prisma.orm.public.Users.where({
                   id: session.userId,
-                }).update({ banExpires: null, banReason: null, banned: false });
+                }).updateFirst({
+                  banExpires: null,
+                  banReason: null,
+                  banned: false,
+                });
               } else {
                 throw new Error(
                   JSON.stringify({

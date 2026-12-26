@@ -651,7 +651,7 @@ describe("authenticated viewer epoch indexing", () => {
   test("immediately excludes a corrupted own wrap from hits, counts, references and hydration", async () => {
     await prisma.orm.public.MessageConversationKeys.where({
       id: originalOwnerWrap.id,
-    }).update({ encryptedKey: "corrupt-wrap" });
+    }).updateFirst({ encryptedKey: "corrupt-wrap" });
     try {
       expect(await searchIds(ownerId)).toEqual([]);
       expect(
@@ -684,7 +684,7 @@ describe("authenticated viewer epoch indexing", () => {
     } finally {
       await prisma.orm.public.MessageConversationKeys.where({
         id: originalOwnerWrap.id,
-      }).update({
+      }).updateFirst({
         encryptedKey: originalOwnerWrap.encryptedKey,
         iv: originalOwnerWrap.iv,
       });
@@ -702,7 +702,7 @@ describe("authenticated viewer epoch indexing", () => {
     );
     await prisma.orm.public.MessageConversationKeys.where({
       id: originalOwnerWrap.id,
-    }).update({ encryptedKey: wrongWrap.ciphertext, iv: wrongWrap.iv });
+    }).updateFirst({ encryptedKey: wrongWrap.ciphertext, iv: wrongWrap.iv });
     try {
       await settleBackfill();
       expect(await searchIds(ownerId)).toEqual([]);
@@ -713,7 +713,7 @@ describe("authenticated viewer epoch indexing", () => {
     } finally {
       await prisma.orm.public.MessageConversationKeys.where({
         id: originalOwnerWrap.id,
-      }).update({
+      }).updateFirst({
         encryptedKey: originalOwnerWrap.encryptedKey,
         iv: originalOwnerWrap.iv,
       });
@@ -757,9 +757,9 @@ describe("authenticated viewer epoch indexing", () => {
   });
 
   test("does not trust a recoverable backup paired with a different stored public key", async () => {
-    await prisma.orm.public.MessageIdentities.where({ userId: ownerId }).update(
-      { publicKey: peer.identity.publicKey }
-    );
+    await prisma.orm.public.MessageIdentities.where({
+      userId: ownerId,
+    }).updateFirst({ publicKey: peer.identity.publicKey });
     try {
       await settleBackfill();
       expect(await searchIds(ownerId)).toEqual([]);
@@ -767,7 +767,7 @@ describe("authenticated viewer epoch indexing", () => {
     } finally {
       await prisma.orm.public.MessageIdentities.where({
         userId: ownerId,
-      }).update({ publicKey: owner.identity.publicKey });
+      }).updateFirst({ publicKey: owner.identity.publicKey });
       await settleBackfill();
     }
   });
@@ -781,7 +781,7 @@ describe("authenticated viewer epoch indexing", () => {
     );
     await prisma.orm.public.MessageConversationKeys.where({
       id: originalOwnerWrap.id,
-    }).update({
+    }).updateFirst({
       encryptedKey: legacyWrap.ciphertext,
       iv: legacyWrap.iv,
       wrapperPublicKey: null,
@@ -796,7 +796,7 @@ describe("authenticated viewer epoch indexing", () => {
     } finally {
       await prisma.orm.public.MessageConversationKeys.where({
         id: originalOwnerWrap.id,
-      }).update({
+      }).updateFirst({
         encryptedKey: originalOwnerWrap.encryptedKey,
         iv: originalOwnerWrap.iv,
         wrapperPublicKey: owner.identity.publicKey,
@@ -807,9 +807,9 @@ describe("authenticated viewer epoch indexing", () => {
   });
 
   test("refreshes a viewer backup even when a peer already completed shared indexing", async () => {
-    await prisma.orm.public.MessageIdentities.where({ userId: ownerId }).update(
-      { masterKeyHash: "f".repeat(64) }
-    );
+    await prisma.orm.public.MessageIdentities.where({
+      userId: ownerId,
+    }).updateFirst({ masterKeyHash: "f".repeat(64) });
     await settleBackfill();
     expect(await searchIds(ownerId)).toEqual([]);
     expect(await searchIds(peerId)).toEqual([messageId]);

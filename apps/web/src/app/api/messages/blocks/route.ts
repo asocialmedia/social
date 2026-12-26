@@ -178,7 +178,7 @@ export async function POST(request: Request) {
           key.conversationId.eq(conversation.id),
           key.ownerUserId.eq(blockedId)
         )
-      ).delete();
+      ).deleteFirst();
     }
   });
   await Promise.allSettled([

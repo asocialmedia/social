@@ -92,6 +92,27 @@ export function createReadWorkerPool(options: {
     blocked.set(key, until);
     return until;
   };
+  const failureDelay = (node: typeof local, failureKey: string) => {
+    for (const [key, failure] of node.operationFailures) {
+      if (now() - failure.at > 5 * 60_000) {
+        node.operationFailures.delete(key);
+      }
+    }
+    const failures = (node.operationFailures.get(failureKey)?.count ?? 0) + 1;
+    if (
+      node.operationFailures.size >= 512 &&
+      !node.operationFailures.has(failureKey)
+    ) {
+      node.operationFailures.delete(
+        node.operationFailures.keys().next().value ?? ""
+      );
+    }
+    node.operationFailures.set(failureKey, {
+      at: now(),
+      count: failures,
+    });
+    return Math.min(120_000, 10_000 * 2 ** Math.min(failures - 1, 4));
+  };
   let next = 0;
   const read: PublicFetch = async (raw, init) => {
     const target = publicReadTarget(raw);
@@ -170,12 +191,17 @@ export function createReadWorkerPool(options: {
         break;
       }
       const ordered = [...readNodes.slice(next), ...readNodes.slice(0, next)];
+      const pressure = (candidate: typeof local) =>
+        candidate.active / (candidate.capacity ?? 8);
       const node =
         (attempt > 0
           ? readNodes.find(
               (candidate) => !candidate.url && available(candidate)
             )
-          : undefined) ?? ordered.find(available);
+          : undefined) ??
+        ordered
+          .filter(available)
+          .toSorted((a, b) => pressure(a) - pressure(b))[0];
       if (!node) {
         break;
       }
@@ -273,6 +299,15 @@ export function createReadWorkerPool(options: {
             upstreamStatus === 503 &&
             (response.headers.get("x-asm-worker-busy") === "1" ||
               (node.url && !suppliedStatus && response.status === 503));
+          if (
+            trusted &&
+            !workerBusy &&
+            upstreamStatus >= 500 &&
+            target.pathname === "/xrpc/app.bsky.feed.getFeed" &&
+            target.searchParams.has("feed")
+          ) {
+            pauseMs = Math.max(pauseMs, failureDelay(node, resource));
+          }
           let cooldownKey = workerBusy || !trusted ? operationKey : resource;
           if (upstreamStatus === 429) {
             cooldownKey = rateLimitScope;
@@ -373,29 +408,7 @@ export function createReadWorkerPool(options: {
         if (!timedOut) {
           node.transportFailures += 1;
         }
-        for (const [key, failure] of node.operationFailures) {
-          if (now() - failure.at > 5 * 60_000) {
-            node.operationFailures.delete(key);
-          }
-        }
-        const failures =
-          (node.operationFailures.get(failureKey)?.count ?? 0) + 1;
-        if (
-          node.operationFailures.size >= 512 &&
-          !node.operationFailures.has(failureKey)
-        ) {
-          node.operationFailures.delete(
-            node.operationFailures.keys().next().value ?? ""
-          );
-        }
-        node.operationFailures.set(failureKey, {
-          at: now(),
-          count: failures,
-        });
-        const operationPauseMs = Math.min(
-          120_000,
-          10_000 * 2 ** Math.min(failures - 1, 4)
-        );
+        const operationPauseMs = failureDelay(node, failureKey);
         block(node.blocked, failureKey, operationPauseMs);
         if (node.url && node.transportFailures >= 3) {
           block(node.blocked, target.origin, 30_000);

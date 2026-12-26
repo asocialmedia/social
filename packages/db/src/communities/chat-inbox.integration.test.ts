@@ -102,9 +102,11 @@ async function hasUnread(communityId: string) {
 test("unread dots follow 64-bit private read watermarks, without marking content read by listing", async () => {
   const { community, room } = await fixture();
   const sequence = 9_007_199_254_740_993n;
-  await prisma.orm.public.CommunityChatRooms.where({ id: room.id }).update({
-    nextSequence: sequence,
-  });
+  await prisma.orm.public.CommunityChatRooms.where({ id: room.id }).updateFirst(
+    {
+      nextSequence: sequence,
+    }
+  );
   await message(room.id, owner, sequence);
   expect(await hasUnread(community.id)).toBe(true);
   expect(await hasUnread(community.id)).toBe(true);
@@ -144,13 +146,17 @@ test("private-thread activity requires an invitation or staff role and respects 
     roomId: thread.id,
   }).deleteAndCount();
   expect(await hasUnread(community.id)).toBe(false);
-  await prisma.orm.public.CommunityMembers.where({ id: membership.id }).update({
+  await prisma.orm.public.CommunityMembers.where({
+    id: membership.id,
+  }).updateFirst({
     role: "MODERATOR",
   });
   expect(await hasUnread(community.id)).toBe(true);
-  await prisma.orm.public.CommunityChatRooms.where({ id: room.id }).update({
-    archived: true,
-  });
+  await prisma.orm.public.CommunityChatRooms.where({ id: room.id }).updateFirst(
+    {
+      archived: true,
+    }
+  );
   expect(await hasUnread(community.id)).toBe(false);
 });
 
@@ -159,12 +165,14 @@ test("own messages and tombstones do not produce unread dots", async () => {
   await message(room.id, viewer);
   expect(await hasUnread(community.id)).toBe(false);
   const deleted = await message(room.id, owner, 2n);
-  await prisma.orm.public.CommunityChatRooms.where({ id: room.id }).update({
-    nextSequence: 2n,
-  });
+  await prisma.orm.public.CommunityChatRooms.where({ id: room.id }).updateFirst(
+    {
+      nextSequence: 2n,
+    }
+  );
   await prisma.orm.public.CommunityChatMessages.where({
     id: deleted.id,
-  }).update({ deletedAt: toPrismaDateTime(new Date()) });
+  }).updateFirst({ deletedAt: toPrismaDateTime(new Date()) });
   expect(await hasUnread(community.id)).toBe(false);
 });
 

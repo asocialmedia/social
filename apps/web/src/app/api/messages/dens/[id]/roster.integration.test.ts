@@ -139,7 +139,9 @@ test("detail and roster reads enforce membership and refuse DMs", async () => {
   viewer = owner;
   const missing = await invoke(details, undefined, crypto.randomUUID());
   expect(missing.status).toBe(404);
-  await tables.MessageConversations.where({ id: den }).update({ _type: "DM" });
+  await tables.MessageConversations.where({ id: den }).updateFirst({
+    _type: "DM",
+  });
   const dms = await Promise.all([invoke(details), invoke(roster)]);
   expect(dms.map(({ status }) => status)).toEqual([409, 409]);
 });
@@ -296,7 +298,7 @@ test("validates candidate existence, identity and their outgoing follow policy",
   const missing = await invoke(add, { memberIds: [crypto.randomUUID()] });
   expect(missing.status).toBe(404);
   const candidate = await users.create();
-  await tables.Users.where({ id: candidate }).update({
+  await tables.Users.where({ id: candidate }).updateFirst({
     groupAddPolicy: "FOLLOWING_ONLY",
   });
   const noIdentity = await invoke(add, { memberIds: [candidate] });
@@ -308,13 +310,13 @@ test("validates candidate existence, identity and their outgoing follow policy",
   expect(await guarded.json()).toMatchObject({ code: "NOT_FOLLOWING_YOU" });
 
   await tables.Follows.create({ followerId: candidate, followingId: owner });
-  await tables.Users.where({ id: candidate }).update({
+  await tables.Users.where({ id: candidate }).updateFirst({
     groupAddPolicy: "NO_DIRECT_ADDS",
   });
   const closed = await invoke(add, { memberIds: [candidate] });
   expect(closed.status).toBe(403);
   expect(await closed.json()).toMatchObject({ code: "NO_DIRECT_ADDS" });
-  await tables.Users.where({ id: candidate }).update({
+  await tables.Users.where({ id: candidate }).updateFirst({
     groupAddPolicy: "FOLLOWING_ONLY",
   });
   const joined = await invoke(add, { memberIds: [candidate] });
@@ -380,9 +382,9 @@ test("only managers learn who is banned and a mixed request never partly adds a 
     conversationId: den,
     userId: banned,
   });
-  await tables.Users.where({ id: banned }).update({ displayName: "" });
+  await tables.Users.where({ id: banned }).updateFirst({ displayName: "" });
   await identity(eligible);
-  await tables.Users.where({ id: eligible }).update({
+  await tables.Users.where({ id: eligible }).updateFirst({
     groupAddPolicy: "EVERYONE",
   });
   viewer = member;
