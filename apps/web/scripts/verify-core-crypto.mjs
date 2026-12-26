@@ -36,6 +36,7 @@ try {
     "device-dialog-fixture",
     "checkpoint",
     "device-proof",
+    "roster",
     "device",
     "direct",
     "group",
@@ -68,6 +69,9 @@ try {
       )
     );
   }
+  const { groupRoom } = await import(
+    `data:text/javascript;base64,${files.get("/roster.js").toString("base64")}`
+  );
   const proofBundle = files.get("/device-proof.js").toString("base64");
   const { verifyCommand } = await import(
     `data:text/javascript;base64,${proofBundle}`
@@ -99,6 +103,7 @@ try {
       relay &&
       [
         "/api/messages/conversations/dialog-room/secure",
+        "/api/messages/conversations/dialog-den/secure",
         "/api/messages/conversations/continuity/secure",
         "/api/messages/conversations/den-fixture/secure",
       ].includes(url.pathname)
@@ -127,7 +132,12 @@ try {
           );
         }
       }
-      const result = await relay.signed(actor, room, verified);
+      const { group: scope, ...signed } = verified;
+      const result = await relay.signed(
+        actor,
+        scope ? await groupRoom(room, scope) : room,
+        signed
+      );
       if (
         room === "continuity" &&
         verified.command.op === "append" &&
@@ -351,6 +361,65 @@ try {
     await primary.context().close();
     console.log(
       "Verified browser DM send, reply, reload and local search passed"
+    );
+    const denBrowser = async (actor) => {
+      signedIn = actor;
+      const tab = await openDialog(`#${actor}`);
+      await tab.getByText("Open private test").click();
+      return tab;
+    };
+    const one = await denBrowser("test-one");
+    const first = await one.getByLabel("My verification code").inputValue();
+    const two = await denBrowser("test-two");
+    const second = await two.getByLabel("My verification code").inputValue();
+    const ownerTab = await denBrowser("test-owner");
+    await verifyDen(ownerTab, `${first}\n${first}`);
+    await ownerTab.getByRole("alert").waitFor();
+    await verifyDen(ownerTab, `${first}\n${second}`);
+    const welcome = await ownerTab.getByLabel("Den invitation").inputValue();
+    await ownerTab
+      .getByLabel("Private message", { exact: true })
+      .fill("encrypted Den greeting");
+    await ownerTab.getByText("Send privately").click();
+    await ownerTab
+      .getByRole("list")
+      .getByText("encrypted Den greeting", { exact: true })
+      .waitFor();
+    const joinDen = async (actor, tab) => {
+      signedIn = actor;
+      await verifyDen(tab, welcome);
+      await tab
+        .getByRole("list")
+        .getByText("encrypted Den greeting", { exact: true })
+        .waitFor();
+    };
+    await joinDen("test-one", one);
+    await joinDen("test-two", two);
+    await two.getByLabel("Private message", { exact: true }).fill("Den reply");
+    await two.getByText("Send privately").click();
+    await two
+      .getByRole("list")
+      .getByText("Den reply", { exact: true })
+      .waitFor();
+    signedIn = "test-one";
+    await one.reload();
+    await one.evaluate(() => import("/device-dialog-fixture.js"));
+    await one.getByRole("button", { name: "Manage encrypted devices" }).click();
+    await one
+      .getByRole("button", { name: "Set up or open this browser" })
+      .click();
+    await one.getByText("Open private test").click();
+    await one
+      .getByRole("list")
+      .getByText("Den reply", { exact: true })
+      .waitFor();
+    await one
+      .getByRole("list")
+      .getByText("encrypted Den greeting", { exact: true })
+      .waitFor();
+    await Promise.all([one, two, ownerTab].map((tab) => tab.context().close()));
+    console.log(
+      "Three verified Den browsers rejected duplicate membership, exchanged MLS messages and reopened local history"
     );
     signedIn = "owner";
     console.log(
@@ -938,4 +1007,9 @@ try {
 } finally {
   await browser.close();
   await relay?.close();
+}
+
+async function verifyDen(tab, value) {
+  await tab.getByLabel("Den verification").fill(value);
+  await tab.getByText("Verify Den", { exact: true }).click();
 }

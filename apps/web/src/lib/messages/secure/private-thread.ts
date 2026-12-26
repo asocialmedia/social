@@ -27,7 +27,7 @@ const message = z.strictObject({
   attachment: attachmentInfo.optional(),
 });
 
-function decode(hex: string) {
+export function decode(hex: string) {
   return Uint8Array.from(hex.match(/../gu) ?? [], (pair) =>
     Number.parseInt(pair, 16)
   );
@@ -87,23 +87,7 @@ export async function privateThread(actor: string, peer: string, room: string) {
     }
     localStorage.setItem(storage, JSON.stringify(pin));
   }
-  async function upload(file: File, messageId: string) {
-    const { prepareUpload } = await import("./attachment");
-    const prepared = await prepareUpload(file);
-    const metadata = attachmentInfo.parse({
-      name: file.name,
-      sizes: {
-        file: prepared.file.size,
-        thumbnail: prepared.thumbnail?.size ?? 0,
-      },
-      descriptor: prepared.descriptor,
-    });
-    await client.upload(messageId, "file", prepared.file);
-    if (prepared.thumbnail) {
-      await client.upload(messageId, "thumbnail", prepared.thumbnail);
-    }
-    return metadata;
-  }
+  const { upload, ...actions } = threadActions(client, history, room);
   async function sync(pin: Pin) {
     await recoverDirect(device, room, client.append, history);
     const session = directSession(device, room, pin.fingerprint);
@@ -150,30 +134,9 @@ export async function privateThread(actor: string, peer: string, room: string) {
   return {
     code,
     verify,
-    search: (query: string, signal: AbortSignal, before?: number) =>
-      searchHistory(history, room, query, signal, before),
-    archive: async (recipient: string) => {
-      const { encryptedHistory } = await import("./archive");
-      return encryptedHistory(history, room, recipient);
-    },
+    ...actions,
     pinned: () => saved() !== null,
     refresh: async () => sync(await check(saved())),
-    async download(line: LocalLine, part: "file" | "thumbnail") {
-      if (line.room !== room || !line.attachment) {
-        throw new Error("Missing file");
-      }
-      const { openAttachment } = await import("./attachment");
-      const blob = await client.download(
-        line.sequence,
-        part,
-        line.attachment.sizes
-      );
-      return openAttachment(
-        new TextEncoder().encode(line.attachment.descriptor),
-        part,
-        blob
-      );
-    },
     async send(text: string, file?: File) {
       const pin = await check(saved());
       const messageId = crypto.randomUUID();
@@ -220,6 +183,55 @@ export async function privateThread(actor: string, peer: string, room: string) {
       );
       await recoverDirect(device, room, client.append, history);
       return history.latest(room);
+    },
+  };
+}
+
+export function threadActions(
+  client: ReturnType<ReturnType<typeof import("./delivery").deliveryClient>>,
+  history: import("./history").LocalHistory,
+  room: string
+) {
+  async function upload(file: File, messageId: string) {
+    const { prepareUpload } = await import("./attachment");
+    const prepared = await prepareUpload(file);
+    const metadata = attachmentInfo.parse({
+      name: file.name,
+      sizes: {
+        file: prepared.file.size,
+        thumbnail: prepared.thumbnail?.size ?? 0,
+      },
+      descriptor: prepared.descriptor,
+    });
+    await client.upload(messageId, "file", prepared.file);
+    if (prepared.thumbnail) {
+      await client.upload(messageId, "thumbnail", prepared.thumbnail);
+    }
+    return metadata;
+  }
+  return {
+    upload,
+    search: (query: string, signal: AbortSignal, before?: number) =>
+      searchHistory(history, room, query, signal, before),
+    archive: async (recipient: string) => {
+      const { encryptedHistory } = await import("./archive");
+      return encryptedHistory(history, room, recipient);
+    },
+    async download(line: LocalLine, part: "file" | "thumbnail") {
+      if (line.room !== room || !line.attachment) {
+        throw new Error("Missing file");
+      }
+      const { openAttachment } = await import("./attachment");
+      const blob = await client.download(
+        line.sequence,
+        part,
+        line.attachment.sizes
+      );
+      return openAttachment(
+        new TextEncoder().encode(line.attachment.descriptor),
+        part,
+        blob
+      );
     },
   };
 }

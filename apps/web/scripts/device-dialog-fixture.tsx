@@ -3,12 +3,22 @@ import { createRoot } from "react-dom/client";
 import SecureDevices from "../src/components/messages/secure-devices";
 
 const other = location.hash === "#peer";
+const actor = location.hash.slice(1);
+const members = ["test-owner", "test-one", "test-two"];
 const container = document.createElement("div");
 document.body.append(container);
 createRoot(container).render(
-  <SecureDevices
-    actor={other ? "dialog-peer" : "dialog-user"}
-    peer={other ? "dialog-user" : "dialog-peer"}
-    room="dialog-room"
-  />
+  members.includes(actor) ? (
+    <SecureDevices
+      actor={actor}
+      room="dialog-den"
+      den={{ members, version: 1, owner: "test-owner" }}
+    />
+  ) : (
+    <SecureDevices
+      actor={other ? "dialog-peer" : "dialog-user"}
+      peer={other ? "dialog-user" : "dialog-peer"}
+      room="dialog-room"
+    />
+  )
 );

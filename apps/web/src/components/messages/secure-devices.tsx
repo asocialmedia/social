@@ -29,10 +29,12 @@ async function openBrowser(actor: string) {
 export default function SecureDevices({
   actor,
   peer,
+  den,
   room,
 }: {
   actor: string;
   peer?: string;
+  den?: import("@/lib/messages/secure/roster").DenMembership;
   room: string;
 }) {
   const [active, setActive] = useState<{
@@ -196,8 +198,8 @@ export default function SecureDevices({
         <Button variant="outline" disabled={busy} onClick={() => run(connect)}>
           {busy ? "Checking…" : label}
         </Button>
-        {peer && active && devices ? (
-          <PrivateDirect actor={actor} peer={peer} room={room} />
+        {(peer || den) && active && devices ? (
+          <PrivateDirect den={den} actor={actor} peer={peer} room={room} />
         ) : null}
       </DialogContent>
     </Dialog>

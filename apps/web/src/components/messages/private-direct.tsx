@@ -12,9 +12,26 @@ import type { LocalLine } from "@/lib/messages/secure/history";
 import type { privateThread } from "@/lib/messages/secure/private-thread";
 import type { HistoryPage } from "@/lib/messages/secure/search";
 
-type Thread = Awaited<ReturnType<typeof privateThread>>;
+type Thread =
+  | Awaited<
+      ReturnType<typeof import("@/lib/messages/secure/den-thread").denThread>
+    >
+  | Awaited<ReturnType<typeof privateThread>>;
 
-async function openThread(actor: string, peer: string, room: string) {
+async function openThread(
+  actor: string,
+  peer: string | undefined,
+  room: string,
+  den?: import("@/lib/messages/secure/roster").DenMembership
+) {
+  if (den) {
+    const { denThread } = await import("@/lib/messages/secure/den-thread");
+    return denThread(actor, room, den);
+  }
+  if (!peer) {
+    throw new Error("Missing conversation");
+  }
+
   const { privateThread: open } =
     await import("@/lib/messages/secure/private-thread");
   return open(actor, peer, room);
@@ -23,10 +40,12 @@ async function openThread(actor: string, peer: string, room: string) {
 export function PrivateDirect({
   actor,
   peer,
+  den,
   room,
 }: {
   actor: string;
-  peer: string;
+  peer?: string;
+  den?: import("@/lib/messages/secure/roster").DenMembership;
   room: string;
 }) {
   const [thread, setThread] = useState<Thread | null>(null);
@@ -54,7 +73,7 @@ export function PrivateDirect({
         );
       } else {
         setError(
-          "Couldn’t finish. Check both devices are verified, then refresh before retrying. Nothing was sent to ordinary chat."
+          "Couldn’t finish. Check the devices are verified, then refresh before retrying. Nothing was sent to ordinary chat."
         );
       }
     }
@@ -73,9 +92,11 @@ export function PrivateDirect({
     >
       <h3 className="text-sm font-medium">Private test messages</h3>
       <p className="text-muted-foreground text-xs">
-        Only the two verified browsers can read these messages. This test keeps
-        local history separate from ordinary chat. Clearing browser data loses
-        your copy.
+        {den
+          ? "Each member uses one verified browser. Membership changes require a new group."
+          : "Only the two verified browsers can read these messages."}{" "}
+        This test keeps local history separate from ordinary chat. Clearing
+        browser data loses your copy.
       </p>
       {error ? (
         <p role="alert" className="text-sm">
@@ -87,7 +108,7 @@ export function PrivateDirect({
           disabled={busy}
           onClick={() =>
             perform(async () => {
-              const opened = await openThread(actor, peer, room);
+              const opened = await openThread(actor, peer, room, den);
               setThread(opened);
               if (opened.pinned()) {
                 await refresh(opened);
@@ -104,24 +125,39 @@ export function PrivateDirect({
             Exchange these verification codes in person. Check who you’re
             talking to before continuing.
           </p>
-          <QRCodeSVG
-            value={thread.code}
-            marginSize={4}
-            size={224}
-            className="mx-auto rounded-lg"
-          />
+          {den ? (
+            <p className="text-sm">
+              {den.owner === actor
+                ? "Collect one code per member, one per line. Check each user ID with that person."
+                : "Give your code directly to the owner. Paste the invitation received in person from the owner."}
+            </p>
+          ) : null}
+          {den ? null : (
+            <QRCodeSVG
+              value={thread.code}
+              marginSize={4}
+              size={224}
+              className="mx-auto rounded-lg"
+            />
+          )}
+          {thread.code ? (
+            <Textarea
+              readOnly
+              value={thread.code}
+              aria-label="My verification code"
+            />
+          ) : null}
           <Textarea
-            readOnly
-            value={thread.code}
-            aria-label="My verification code"
-          />
-          <Textarea
-            maxLength={1024}
+            maxLength={den ? 2_000_000 : 1024}
             disabled={busy}
             value={verification}
             onChange={(event) => setVerification(event.target.value)}
-            aria-label="Peer verification code"
-            placeholder="Paste their verification code"
+            aria-label={den ? "Den verification" : "Peer verification code"}
+            placeholder={
+              den
+                ? "Paste verified codes or invitation"
+                : "Paste their verification code"
+            }
           />
           <Button
             disabled={busy || !verification.trim()}
@@ -133,12 +169,22 @@ export function PrivateDirect({
               })
             }
           >
-            Verify peer device
+            {den ? "Verify Den" : "Verify peer device"}
           </Button>
         </div>
       ) : null}
       {thread && ready ? (
         <div className="space-y-2">
+          {"invitation" in thread && thread.invitation ? (
+            <label>
+              Give this invitation to each verified member in person
+              <Textarea
+                aria-label="Den invitation"
+                readOnly
+                value={thread.invitation}
+              />
+            </label>
+          ) : null}
           <details className="text-sm">
             <summary className="cursor-pointer">
               Export my local history
@@ -187,7 +233,9 @@ export function PrivateDirect({
             disabled={busy}
             maxLength={16_384}
             aria-label="Private message"
-            placeholder="Message this verified browser"
+            placeholder={
+              den ? "Message verified members" : "Message this verified browser"
+            }
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
@@ -225,6 +273,9 @@ export function PrivateDirect({
   );
 }
 
+function senderLabel(thread: Thread, sender: string) {
+  return "invitation" in thread ? sender : "Verified peer";
+}
 function LocalTranscript({
   actor,
   thread,
@@ -297,7 +348,7 @@ function LocalTranscript({
             className="surface-3d rounded-lg px-3 py-2 text-sm"
           >
             <span className="text-muted-foreground block text-xs">
-              {line.sender === actor ? "You" : "Verified peer"}
+              {line.sender === actor ? "You" : senderLabel(thread, line.sender)}
             </span>
             <p className="break-words whitespace-pre-wrap">{line.text}</p>
             {line.attachment ? (

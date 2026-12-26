@@ -6401,7 +6401,22 @@ function ThreadHeader({
 
       {SecureDevices && user && !incognitoActive ? (
         <SecureDevices
-          key={JSON.stringify([user.id, conversation.conversation.id])}
+          key={JSON.stringify([
+            user.id,
+            conversation.conversation.id,
+            conversation.conversation.membershipSeq,
+          ])}
+          den={
+            denIdentity &&
+            conversation.conversation.ownerId &&
+            typeof conversation.conversation.membershipSeq === "number"
+              ? {
+                  owner: conversation.conversation.ownerId,
+                  version: conversation.conversation.membershipSeq,
+                  members: denIdentity.members.map((member) => member.id),
+                }
+              : undefined
+          }
           actor={user.id}
           peer={denIdentity ? undefined : peer?.id}
           room={conversation.conversation.id}

@@ -8,7 +8,7 @@ import {
   Uuid,
   Welcome,
 } from "@wireapp/core-crypto";
-import type { MlsTransport } from "@wireapp/core-crypto";
+import type { CoreCryptoContext, MlsTransport } from "@wireapp/core-crypto";
 
 import type { Device } from "./device";
 
@@ -19,7 +19,18 @@ export async function packageFingerprint(bytes: Uint8Array) {
   return btoa(String.fromCodePoint(...new Uint8Array(digest)));
 }
 
+async function key(entry: ClientId) {
+  const bytes = await entry.copyBytes();
+  return bytes.join(",");
+}
 const suite = CipherSuite.Mls128Dhkemx25519Aes128gcmSha256Ed25519;
+export async function browserClient(uuid: string) {
+  return ClientId.create(
+    await Uuid.create(uuid),
+    await DeviceId.create(1n),
+    "asocialmedia.cc"
+  );
+}
 export async function groupDevice(
   device: Device,
   userUuid: string,
@@ -62,7 +73,44 @@ export async function groupDevice(
       }
       const bytes = new TextEncoder().encode(conversation);
       const id = await ConversationId.create(bytes);
+      async function check(ctx: CoreCryptoContext, expected: ClientId[]) {
+        const actual = await ctx.getClientIds(id);
+
+        const matched = new Set(await Promise.all(expected.map(key)));
+        const received = await Promise.all(actual.map(key));
+        if (
+          actual.length !== expected.length ||
+          matched.size !== actual.length ||
+          !received.every((value) => matched.delete(value))
+        ) {
+          throw new Error("Unexpected MLS roster");
+        }
+      }
       return {
+        validate: (expected: ClientId[]) =>
+          client.transaction((ctx) => check(ctx, expected)),
+        write: (
+          plaintext: Uint8Array,
+          save: (ctx: CoreCryptoContext, bytes: Uint8Array) => Promise<void>
+        ) =>
+          client.transaction(async (ctx) =>
+            save(ctx, await ctx.encryptMessage(id, plaintext))
+          ),
+        read: (
+          ciphertext: Uint8Array,
+          sender: ClientId,
+          save: (ctx: CoreCryptoContext, bytes: Uint8Array) => Promise<void>
+        ) =>
+          client.transaction(async (ctx) => {
+            const result = await ctx.decryptMessage(id, ciphertext);
+            if (
+              !("plaintext" in result.inner) ||
+              !(await sender.equals(result.inner.senderClientId))
+            ) {
+              throw new Error("Unexpected MLS sender or control packet");
+            }
+            await save(ctx, result.inner.plaintext);
+          }),
         create() {
           return client.transaction((ctx) =>
             ctx.createConversation(id, credential)
@@ -92,7 +140,11 @@ export async function groupDevice(
             ctx.addClientsToConversation(id, packages)
           );
         },
-        async join(input: Uint8Array, verifiedFingerprint: string) {
+        async join(
+          input: Uint8Array,
+          verifiedFingerprint: string,
+          expected?: ClientId[]
+        ) {
           const packet = new Uint8Array(input);
           if ((await packageFingerprint(packet)) !== verifiedFingerprint) {
             throw new Error("Unexpected MLS welcome");
@@ -109,6 +161,9 @@ export async function groupDevice(
               !actual.every((value, index) => value === bytes[index])
             ) {
               throw new Error("Wrong group welcome");
+            }
+            if (expected) {
+              await check(ctx, expected);
             }
           });
         },
