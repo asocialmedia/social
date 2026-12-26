@@ -111,7 +111,9 @@ jobs:
           echo "2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/gradle-9.4.1/bin/gradle" -p services/security/interop installDist
-      - name: Exercise browser devices, native Proteus and Rust delivery
+      - name: Compile messaging fixtures against verified Android bindings
+        run: GRADLE="$RUNNER_TEMP/gradle-9.4.1/bin/gradle" bash scripts/testing/secure-android-bindings.sh
+      - name: Exercise browser devices, native Proteus and MLS, and Rust delivery
         env:
           ASM_NATIVE_BINARY: services/security/interop/build/install/asm-interop/bin/asm-interop
         run: bash scripts/testing/secure-browser.sh

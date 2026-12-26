@@ -11,8 +11,18 @@ repositories {
     mavenCentral()
 }
 
+val androidBindings = providers.gradleProperty("androidBindings").orNull
+if (androidBindings != null) {
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/android-bindings"))
+}
+
 dependencies {
-    implementation("com.wire:core-crypto-jvm:12.0.0")
+    if (androidBindings == null) {
+        implementation("com.wire:core-crypto-jvm:12.0.0")
+    } else {
+        implementation(files(androidBindings))
+        implementation("net.java.dev.jna:jna:5.17.0")
+    }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
 }
 
