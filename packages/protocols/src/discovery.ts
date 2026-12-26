@@ -99,6 +99,7 @@ export {
 
 export {
   externalTrendingEngagement,
+  trendingStrength,
   isExternalTrendingPost,
   MIN_BLUESKY_TRENDING_ENGAGEMENT,
 } from "./trending";

@@ -152,7 +152,8 @@ export async function worldPage(
   }
   // Continuations use only previously ranked keys. New arrivals cannot displace a page.
   const now = Date.now();
-  const surface = `world:${context?.selected.id}:${context?.revision}`;
+  const surface = `world:${sort}:${context?.selected.id}:${context?.revision}`;
+  const trending = home && sort === "Trending";
   let filtered: WorldStory[];
   if (previous) {
     filtered = articleWindow(
@@ -165,7 +166,7 @@ export async function worldPage(
     filtered = searchWorld(stories, source, query);
   }
   const [opens, signals, recent] = await Promise.all([
-    cursor || !filtered.length
+    (cursor && !trending) || !filtered.length
       ? (Object.create(null) as Record<string, number>)
       : readOpens(filtered),
     viewer && filtered.length
@@ -173,7 +174,9 @@ export async function worldPage(
           .select("storyKey", "value")
           .all()
       : [],
-    home && !cursor ? readServedIds(viewer, surface, 100) : [],
+    home && sort !== "Latest" && !cursor
+      ? readServedIds(viewer, surface, 100)
+      : [],
   ]);
   const votes = new Map(signals.map((row) => [row.storyKey, row.value]));
   const candidates = scoreArticles(
@@ -183,12 +186,15 @@ export async function worldPage(
     votes,
     now,
     home,
-    new Set(recent)
+    new Set(recent),
+    home ? sort : "Mixed"
   );
   // The current window is authoritative. Only a new mixed head needs a permutation.
   // Rank the bounded head once, then preserve every remaining article for later pages.
   const head =
-    !previous && sort === "Mixed" ? Math.min(1200, candidates.length) : 0;
+    !previous && (sort === "Mixed" || trending)
+      ? Math.min(1200, candidates.length)
+      : 0;
   // Loopback RSS measurements favor local ranking below 512 candidates.
   const pool = candidates.slice(0, head);
   const diversity = articleDiversity(home);
@@ -200,9 +206,8 @@ export async function worldPage(
     ...orderedHead.map((row) => row.item),
     ...candidates.slice(head).map((row) => row.post.item),
   ];
-  const ordered = previous
-    ? ranked
-    : sortWorld(ranked, sort, opens, Date.now());
+  const ordered =
+    previous || trending ? ranked : sortWorld(ranked, sort, opens, Date.now());
   const byKey = new Map(ordered.map((item) => [item.key, item]));
   const keys = previous ?? ordered.map((item) => item.key);
   let end = offset;
@@ -224,7 +229,7 @@ export async function worldPage(
     total: keys.length,
     nextCursor: end < keys.length ? `${id}.${end}` : null,
   };
-  if (home && !opts.live && viewer) {
+  if (home && sort !== "Latest" && !opts.live && viewer) {
     await recordServedIds(
       viewer,
       surface,

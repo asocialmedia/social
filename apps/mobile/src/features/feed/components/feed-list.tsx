@@ -1175,8 +1175,9 @@ export const FeedList = memo(
       Boolean(userId) &&
         isActive &&
         network.ready &&
-        variant === "personalized" &&
-        source === "all"
+        variant !== "following" &&
+        source === "all",
+      variant
     );
     const renderRow = useCallback(
       ({ item }: { item: TimelineRow }) => {

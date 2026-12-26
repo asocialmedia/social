@@ -3,8 +3,11 @@ import {
   matchesAvoidedTopic,
   normalizeInterest,
   rankSnapshot,
+  MIN_BLUESKY_TRENDING_ENGAGEMENT,
+  trendingStrength,
   scopedNetworkPreferences,
 } from "@asm/protocols/discovery";
+import type { WorldSort } from "@asm/ui/lib/world-filters";
 import { uniqueArticles } from "@asm/ui/lib/world-stories";
 import type { WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
 
@@ -236,7 +239,8 @@ export function scoreArticles(
   votes: Map<string, number>,
   now: number,
   home: boolean,
-  recent: ReadonlySet<string> = new Set()
+  recent: ReadonlySet<string> = new Set(),
+  sort: WorldSort = "Mixed"
 ) {
   const topicScope = context?.topicScope;
   const avoided = context
@@ -266,6 +270,24 @@ export function scoreArticles(
     }
     const age = Math.max(0, now - item.published) / 3_600_000;
     if (home && (age > 168 || item.published > now + 300_000)) {
+      continue;
+    }
+    // Publisher views are not interactions. Count independent opens or HN activity,
+    // never the same opening twice, and apply the Trending age limit on continuations.
+    const engagement = Math.max(
+      opens[item.key] ?? 0,
+      item.hnId ? (item.points ?? 0) + (item.comments ?? 0) : 0
+    );
+    if (
+      home &&
+      sort === "Trending" &&
+      (age > 48 ||
+        !Number.isFinite(engagement) ||
+        engagement < MIN_BLUESKY_TRENDING_ENGAGEMENT)
+    ) {
+      continue;
+    }
+    if (home && sort === "Latest" && age > 24) {
       continue;
     }
     const matched = [
@@ -298,10 +320,13 @@ export function scoreArticles(
       0
     );
     const score =
-      (1 +
-        Math.min(4, affinity) * (hasLabel ? 2 : 1) +
-        Math.min(1, Math.log1p(opens[item.key] ?? 0) / 5)) /
-      (1 + age / 36);
+      home && sort === "Trending"
+        ? trendingStrength(engagement, age) +
+          Math.min(2, affinity) / (1 + age / 6)
+        : (1 +
+            Math.min(4, affinity) * (hasLabel ? 2 : 1) +
+            Math.min(1, Math.log1p(opens[item.key] ?? 0) / 5)) /
+          (1 + age / 36);
     ranked.push({
       item: { ...item, matched },
       score: recent.has(item.key) ? score * 0.08 : score,

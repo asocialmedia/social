@@ -361,10 +361,20 @@ export function GET(request: Request) {
     ]);
     const viewer = session?.user.id;
     const historySurface = `bluesky:${exploring ? "explore" : "home"}:${content.data}:${network.selected.id}`;
-    const personalized = mode.data === "personalized" && viewer;
+    const rankedViewer = mode.data !== "latest" && viewer;
+    const servedSurface =
+      mode.data === "trending" ? `${historySurface}:trending` : historySurface;
+    const adjacentMode = mode.data === "trending" ? "trending" : "personalized";
     const adjacentTopics = neighbors.slice(0, 5);
     const readAdjacent = async () => {
-      if (!personalized || !includeSocialCandidates || !adjacentTopics.length) {
+      if (
+        !rankedViewer ||
+        level.data !== 0 ||
+        cursor ||
+        exploring ||
+        sourceStatus ||
+        !adjacentTopics.length
+      ) {
         return [];
       }
       const signal = AbortSignal.any([
@@ -372,7 +382,7 @@ export function GET(request: Request) {
         AbortSignal.timeout(300),
       ]);
       const key = discoveryCacheKey(
-        "personalized",
+        adjacentMode,
         locale.data,
         adjacentTopics,
         includeExplicit,
@@ -387,7 +397,7 @@ export function GET(request: Request) {
         cachedAdjacent?.page ??
         (await abortable(
           readBlueskyDiscovery(
-            "personalized",
+            adjacentMode,
             undefined,
             signal,
             crypto.randomUUID(),
@@ -456,8 +466,8 @@ export function GET(request: Request) {
               ).catch(() => null)
             )
           : null,
-        personalized && !cursor
-          ? readServedIds(personalized, historySurface, 200)
+        rankedViewer && !cursor
+          ? readServedIds(rankedViewer, servedSurface, 200)
           : [],
       ]);
     // A supplemental snapshot must never overwrite a newer primary result.
@@ -718,11 +728,11 @@ export function GET(request: Request) {
       withheld: eligibleCandidates.length - filtered.length,
     });
     // Badge probes can fetch posts that the viewer never opens.
-    if (personalized && !refresh && !sourceStatus) {
+    if (rankedViewer && !refresh && !sourceStatus) {
       after(() =>
         recordServedIds(
-          personalized,
-          historySurface,
+          rankedViewer,
+          servedSurface,
           items.map((post) => post.id)
         )
       );

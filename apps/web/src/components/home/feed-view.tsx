@@ -489,9 +489,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 entry.value.externalLink?.url ?? "",
               ]
             : entry.value.posts.flatMap((post) => articleLinks(post.content)),
-        () => true
+        () => true,
+        sortBy === "newest" ? (entry) => entry.createdAt : undefined
       ),
-    [renderedGroups, worldStories]
+    [renderedGroups, worldStories, sortBy]
   );
   const delivery = useRef({ firstAt: 0, reported: false });
   useEffect(() => {

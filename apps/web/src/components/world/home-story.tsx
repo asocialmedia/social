@@ -3,6 +3,7 @@
 import type { ExternalComment } from "@asm/protocols/discovery";
 import {
   outlets,
+  homeStorySort,
   readWorldPage,
   uniqueArticles,
   worldRevision,
@@ -41,14 +42,16 @@ export function useHomeStories(
   viewer: string,
   scope: string,
   profile: string,
-  count: number
+  count: number,
+  variant = "personalized"
 ) {
-  const queryKey = ["world-home", viewer, scope, profile];
+  const sort = homeStorySort(variant);
+  const queryKey = ["world-home", viewer, scope, profile, sort];
   const updates = useWorldUpdates(
     enabled,
     viewer,
     queryKey,
-    `home=1&profile=${encodeURIComponent(profile)}`
+    `home=1&sort=${sort}&profile=${encodeURIComponent(profile)}`
   );
   const query = useInfiniteQuery({
     queryKey,
@@ -63,6 +66,7 @@ export function useHomeStories(
             throwHttpErrors: false,
             searchParams: {
               home: 1,
+              sort,
               profile,
               ...(cursor ? { cursor } : {}),
             },

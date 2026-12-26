@@ -746,3 +746,24 @@ test("large external reranks send numeric groups only and preserve local order o
   );
   expect(small).toHaveLength(20);
 });
+
+test("Trending gives recent engagement a chance against a day of accumulated reactions", () => {
+  const now = Date.now();
+  const hot = {
+    ...post("hot", "Software editors add new extensions"),
+    createdAt: new Date(now - 1_200_000).toISOString(),
+    upstreamCounts: { likes: 40 },
+  };
+  const old = {
+    ...post("old", "Software packaging report"),
+    createdAt: new Date(now - 86_400_000).toISOString(),
+    upstreamCounts: { likes: 1000 },
+  };
+  const config = { mode: "trending", interests: ["software"], now } as const;
+  expect(
+    rankExternalForViewer([old, hot], profile, {
+      ...config,
+      interests: ["software"],
+    }).map((item) => item.id)
+  ).toEqual(["hot", "old"]);
+});
