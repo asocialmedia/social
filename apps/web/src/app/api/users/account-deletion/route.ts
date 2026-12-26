@@ -1,9 +1,4 @@
-import {
-  createHash,
-  createHmac,
-  randomUUID,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 import { hybridSessionStore } from "@asm/auth/core";
 import {
@@ -22,6 +17,8 @@ import { z } from "zod";
 
 import { resolveAppOrigin } from "@/lib/auth/auth-internal";
 import { getSessionFromApi } from "@/lib/auth/session";
+
+import { digest, privateResponse, receiptCode } from "./receipt";
 
 const confirmation = z.strictObject({
   successors: z
@@ -83,7 +80,12 @@ export async function GET() {
   const nonce = `${Date.now() + 300_000}.${randomUUID()}`;
   const proof = `${nonce}.${sign(secret, userId, session.session.id, fingerprint, nonce)}`;
   return Response.json(
-    { proof, userId, communities: ownership.communities },
+    {
+      proof,
+      userId,
+      receipt: receiptCode(proof),
+      communities: ownership.communities,
+    },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
@@ -142,16 +144,23 @@ export async function POST(request: Request) {
   if (!signature || Number(expiry) + 86_400_000 <= Date.now()) {
     return error(reauthenticate, 403);
   }
-  const receiptDigest = createHash("sha256").update(proof).digest("hex");
+  const receipt = receiptCode(proof);
+  const receiptDigest = digest(receipt);
   const session = await getSessionFromApi();
   if (!session || expired) {
-    const receipt = await prisma.orm.public.AccountDeletionRequests.select(
-      "userId"
-    )
-      .where({ receiptDigest })
+    const requests = prisma.orm.public.AccountDeletionRequests;
+    if (
+      await requests.select("receiptDigest").where({ receiptDigest }).first()
+    ) {
+      return privateResponse({ status: "accepted", receipt });
+    }
+    // Confirm a lost response issued before separate progress codes existed.
+    const legacy = await requests
+      .select("receiptDigest")
+      .where({ receiptDigest: digest(proof) })
       .first();
-    return receipt
-      ? Response.json({ status: "accepted" })
+    return legacy
+      ? privateResponse({ status: "accepted" })
       : error(reauthenticate, expired ? 403 : 401);
   }
   const userId = session.user.id;
@@ -195,7 +204,12 @@ export async function POST(request: Request) {
         reconcileDeletedAccountChats(userId),
         userCache.invalidateAllUserCaches(userId),
       ]);
-      return Response.json(result);
+      const matched = await prisma.orm.public.AccountDeletionRequests.select(
+        "receiptDigest"
+      )
+        .where({ receiptDigest })
+        .first();
+      return privateResponse(matched ? { ...result, receipt } : result);
     }
     case "admin-required": {
       return error(

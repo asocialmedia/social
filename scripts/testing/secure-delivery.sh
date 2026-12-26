@@ -22,3 +22,4 @@ read -r address <"$directory/address"
 export ASM_RELAY_PORT="${address##*:}"
 bun test --env-file=.env.test --isolate --timeout=30000 'apps/web/src/app/api/messages/conversations/[id]/secure/route.integration.test.ts'
 ASM_RELAY_ERASURE_TOKEN_FILE="$directory/erasure" bun test --env-file=.env.test --isolate --timeout=30000 packages/db/src/users/account-deletion.integration.test.ts packages/db/src/users/relay-erasure.integration.test.ts
+bun test --env-file=.env.test --isolate --timeout=30000 apps/web/src/app/api/users/account-deletion/route.integration.test.ts
