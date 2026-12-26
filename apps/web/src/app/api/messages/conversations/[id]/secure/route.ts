@@ -1,4 +1,9 @@
 import { relayCredential } from "@asm/config/relay-credential";
+import {
+  ChatLifecycleError,
+  privateDeliveryConsent,
+  publishChatLifecycleChange,
+} from "@asm/db";
 import { z } from "zod";
 
 import { getSessionCheckFromApi } from "@/lib/auth/session";
@@ -40,6 +45,12 @@ const packet = z.strictObject({
     .regex(/^[a-f0-9]+$/u),
 });
 const schema = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("deliveryConsent"),
+    action: z.enum(["approve", "withdraw", "status"]),
+    version: z.union([z.literal(1), z.literal(2)]),
+    membershipSeq: cursor,
+  }),
   z.strictObject({
     op: z.literal("upload"),
     chunk: z.strictObject({
@@ -188,6 +199,7 @@ export async function POST(
   }
   let target = room;
   const scoped = [
+    "deliveryConsent",
     "read",
     "append",
     "upload",
@@ -239,7 +251,11 @@ export async function POST(
       body: JSON.stringify({
         actor,
         room: target,
-        command,
+        // A self lookup authenticates the enrolled device and consumes the signed nonce.
+        command:
+          command.op === "deliveryConsent"
+            ? { op: "devices", owner: actor }
+            : command,
         proof: verified.proof,
       }),
     });
@@ -249,6 +265,33 @@ export async function POST(
           ? response.status
           : 503
       );
+    }
+    if (command.op === "deliveryConsent") {
+      await response.body?.cancel();
+      try {
+        const result = await privateDeliveryConsent({
+          conversationId: room,
+          userId: actor,
+          action: command.action,
+          version: command.version,
+          membershipSeq: command.membershipSeq,
+          groupRoom: conversation.type === "DEN" ? target : undefined,
+        });
+        if (result.version && result.required > 0) {
+          await publishChatLifecycleChange(room);
+        }
+        return Response.json(result, {
+          headers: { "cache-control": "no-store" },
+        });
+      } catch (error) {
+        if (error instanceof ChatLifecycleError) {
+          return Response.json(
+            { code: error.code },
+            { status: error.status, headers: { "cache-control": "no-store" } }
+          );
+        }
+        throw error;
+      }
     }
     const headers = new Headers({ "cache-control": "no-store" });
     if (command.op === "devices") {

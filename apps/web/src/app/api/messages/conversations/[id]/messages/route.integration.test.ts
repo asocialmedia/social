@@ -25,6 +25,7 @@ import {
   rawExecute,
   consumeRateLimitSliding,
   prisma,
+  privateDeliveryConsent,
   redis,
   unreadMessageCache,
 } from "@asm/db";
@@ -803,6 +804,53 @@ test.each(["asm", "bluesky"])(
     expect(row.ciphertext).not.toContain(url);
     const opened = await decryptMessage(key, sender, conversationId, row);
     expect(opened).toEqual(payload);
+  }
+);
+
+test.each(["DM", "Den"])(
+  "%s preserves decryptable history and rejects stale clients after private activation",
+  async (kind) => {
+    const den = kind === "Den";
+    if (den) {
+      await makeDen();
+    }
+    const key = crypto.getRandomValues(new Uint8Array(32));
+    const payload = { type: "text" as const, content: "Before migration" };
+    const sealed = await encryptMessage(
+      key,
+      sender,
+      0,
+      conversationId,
+      payload
+    );
+    const sent = await validSend({ ...sealed });
+    expect(sent.status).toBe(201);
+    const approve = (userId: string) =>
+      privateDeliveryConsent({
+        conversationId,
+        userId,
+        action: "approve",
+        version: den ? 2 : 1,
+        membershipSeq: den ? 7 : 0,
+        groupRoom: den ? `mls_${"a".repeat(43)}` : undefined,
+      });
+    const first = await approve(sender);
+    expect(first.version).toBe(0);
+    const second = await approve(peer);
+    expect(second.version).toBe(den ? 2 : 1);
+    const blocked = await validSend({ ratchetIndex: 1 });
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({
+      code: "PRIVATE_DELIVERY_REQUIRED",
+    });
+    viewer = peer;
+    const response = await read();
+    expect(response.status).toBe(200);
+    const page = await response.json();
+    expect(page.messages).toHaveLength(1);
+    expect(
+      await decryptMessage(key, sender, conversationId, page.messages[0])
+    ).toEqual(payload);
   }
 );
 

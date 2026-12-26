@@ -452,6 +452,24 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     expect(
       await direct({ op: "enroll", fingerprint: "86".repeat(32) })
     ).toHaveProperty("status", 200);
+    const approval = {
+      op: "deliveryConsent",
+      action: "approve",
+      membershipSeq: 0,
+      version: 1,
+    };
+    const firstApproval = await direct(approval);
+    expect(await firstApproval.json()).toMatchObject({
+      version: 0,
+      approved: 1,
+    });
+    viewer = owner;
+    const activation = await direct(approval);
+    expect(await activation.json()).toMatchObject({
+      version: 1,
+      approved: 2,
+    });
+    viewer = peer;
     const prekey = "a1".repeat(128);
     expect(
       await direct({ op: "publish", device: "phone", prekey })
@@ -483,5 +501,62 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
       id: batch.id,
     });
     expect(await cleared.json()).toEqual({ cleared: 1 });
+  }
+);
+
+test.skipIf(!process.env.ASM_RELAY_TEST)(
+  "only active enrolled devices can consent to a private Den and replay cannot approve twice",
+  async () => {
+    const command = {
+      op: "deliveryConsent",
+      action: "approve",
+      membershipSeq: 0,
+      version: 2,
+    };
+    const sign = (actor: string, keys: CryptoKeyPair) =>
+      signCommand(keys, actor, "phone", conversationId, command, group());
+    expect(await raw(await sign(owner, ownerKeys))).toHaveProperty(
+      "status",
+      403
+    );
+    expect(
+      await post({ op: "enroll", fingerprint: "a1".repeat(32) })
+    ).toHaveProperty("status", 200);
+    expect(await post(command)).toHaveProperty("status", 403);
+    const signed = await sign(owner, ownerKeys);
+    const first = await raw(signed);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({
+      version: 0,
+      mine: true,
+      required: 2,
+      approved: 1,
+    });
+    expect(await raw(signed)).toHaveProperty("status", 409);
+    viewer = peer;
+    expect(
+      await post({ op: "enroll", fingerprint: "b2".repeat(32) })
+    ).toHaveProperty("status", 200);
+    const wrong = await signCommand(
+      peerKeys,
+      peer,
+      "phone",
+      conversationId,
+      { ...command, version: 1 },
+      group()
+    );
+    expect(await raw(wrong)).toHaveProperty("status", 409);
+    const activated = await raw(await sign(peer, peerKeys));
+    expect(activated.status).toBe(200);
+    expect(await activated.json()).toEqual({
+      version: 2,
+      mine: true,
+      required: 2,
+      approved: 2,
+    });
+    const saved = await tables.MessageConversations.where({
+      id: conversationId,
+    }).first();
+    expect(saved?.privateDeliveryVersion).toBe(2);
   }
 );

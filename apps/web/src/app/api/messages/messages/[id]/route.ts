@@ -288,6 +288,15 @@ export async function PATCH(
   if (mutation.status === "not-found") {
     return Response.json({ error: "Message not found" }, { status: 404 });
   }
+  if (mutation.status === "private-delivery") {
+    return Response.json(
+      {
+        code: "PRIVATE_DELIVERY_REQUIRED",
+        error: "Earlier messages in this private chat can no longer be edited.",
+      },
+      { status: 409 }
+    );
+  }
   if (mutation.status === "edit-expired") {
     return Response.json(
       { error: "This message can no longer be edited" },

@@ -895,6 +895,16 @@ export async function POST(
     });
   } catch (error) {
     if (error instanceof ChatLifecycleError) {
+      if (error.code === "PRIVATE_DELIVERY_REQUIRED") {
+        return Response.json(
+          {
+            code: error.code,
+            error:
+              "This chat now uses private delivery. Open encrypted devices to send.",
+          },
+          { status: 409 }
+        );
+      }
       return Response.json(
         {
           code: error.code,
