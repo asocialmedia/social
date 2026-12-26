@@ -1,3 +1,4 @@
+mod fair;
 use anyhow::{Result, ensure};
 use axum::{
     Json, Router,
@@ -9,6 +10,7 @@ use axum::{
 use common::{number, protected, serve, token};
 use contracts::{Task, permutation};
 use database::{CLAIM, FINISH};
+use fair::{Gate, Lane};
 use redis::aio::ConnectionManager;
 use reqwest::{Client, Url};
 use sha2::{Digest, Sha256};
@@ -47,6 +49,8 @@ impl Node {
     }
 }
 struct Pool {
+    gate: Arc<Gate>,
+    hedge: Semaphore,
     nodes: Vec<Node>,
     cursor: AtomicUsize,
     client: Client,
@@ -119,6 +123,8 @@ impl Pool {
             .pool_max_idle_per_host(8)
             .build()?;
         Ok(Arc::new(Self {
+            gate: Gate::new(nodes.iter().map(|n| n.weight).sum()),
+            hedge: Semaphore::new(1),
             nodes,
             cursor: 0.into(),
             client,
@@ -177,15 +183,15 @@ impl Pool {
         reserve_live: bool,
     ) -> Result<Vec<usize>, Code> {
         let deadline = Instant::now() + timeout;
-        let mut skip = None;
-        for _ in 0..2 {
+        let (i, permit) = self.select(None, affinity, reserve_live).ok_or(BUSY)?;
+        let attempt = |index: usize, slot: OwnedSemaphorePermit| async move {
+            let _permit = slot;
             let sent = Instant::now();
             let remaining = deadline
                 .checked_duration_since(sent)
-                .filter(|time| *time > Duration::from_millis(1))
+                .filter(|t| *t > Duration::from_millis(1))
                 .ok_or(BUSY)?;
-            let (i, _permit) = self.select(skip, affinity, reserve_live).ok_or(BUSY)?;
-            let n = &self.nodes[i];
+            let n = &self.nodes[index];
             let request = self
                 .client
                 .post(n.url.join("v1/rank").unwrap())
@@ -202,10 +208,29 @@ impl Pool {
                 n.observed(sent.elapsed());
                 return Ok(order);
             }
-            self.failed(i);
-            skip = Some(i);
+            self.failed(index);
+            Err(BUSY)
+        };
+        let primary = attempt(i, permit);
+        tokio::pin!(primary);
+        // Only race pure scoring when a second worker has spare capacity.
+        tokio::select! {
+            result=&mut primary => {
+                if result.is_ok() { return result; }
+                let (j,slot)=self.select(Some(i),affinity,reserve_live).ok_or(BUSY)?;
+                attempt(j,slot).await
+            }
+            ()=tokio::time::sleep(timeout/2) => {
+                let Ok(_budget)=self.hedge.try_acquire() else {return primary.await};
+                let Some((j,slot))=self.select(Some(i),affinity,true) else {return primary.await};
+                let backup=attempt(j,slot);
+                tokio::pin!(backup);
+                tokio::select! {
+                    r=&mut primary=>if r.is_ok(){r}else{backup.await},
+                    r=&mut backup=>if r.is_ok(){r}else{primary.await},
+                }
+            }
         }
-        Err(BUSY)
     }
 }
 async fn bounded(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, Code> {
@@ -256,16 +281,31 @@ async fn rank(
                 .get("x-asm-affinity")
                 .and_then(|v| v.to_str().ok())
                 .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()));
-            let result = state
-                .pool
-                .order(
-                    &body,
-                    task.rows.len(),
-                    timeout,
-                    affinity,
-                    state.background && state.shared,
-                )
-                .await;
+            let class = if !state.background {
+                Lane::Interactive
+            } else if headers
+                .get("x-asm-workload")
+                .is_some_and(|v| v == "backfill")
+            {
+                Lane::Backfill
+            } else {
+                Lane::Refresh
+            };
+            let result = tokio::time::timeout(timeout, async {
+                let _grant = state.pool.gate.acquire(class).await.ok_or(BUSY)?;
+                state
+                    .pool
+                    .order(
+                        &body,
+                        task.rows.len(),
+                        timeout,
+                        affinity,
+                        state.background && state.shared,
+                    )
+                    .await
+            })
+            .await
+            .unwrap_or(Err(BUSY));
             let output = result
                 .as_ref()
                 .ok()
@@ -297,6 +337,25 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
     let data = axum::body::to_bytes(body, 4 * 1024 * 1024)
         .await
         .map_err(|_| Code::PAYLOAD_TOO_LARGE)?;
+    let _grant = if is_read || path == "/v1/classify" {
+        let lane = if parts
+            .headers
+            .get("x-asm-workload")
+            .is_some_and(|v| v == "backfill")
+        {
+            Lane::Backfill
+        } else {
+            Lane::Interactive
+        };
+        Some(
+            tokio::time::timeout(Duration::from_millis(150), pool.gate.acquire(lane))
+                .await
+                .map_err(|_| BUSY)?
+                .ok_or(BUSY)?,
+        )
+    } else {
+        None
+    };
     let mut skip = None;
     for _ in 0..2 {
         let sent = Instant::now();
@@ -446,6 +505,8 @@ mod tests {
     }
     fn pool() -> Pool {
         Pool {
+            gate: Gate::new(6),
+            hedge: Semaphore::new(1),
             nodes: [2, 4]
                 .map(|weight| Node {
                     url: "http://localhost".parse().unwrap(),
@@ -460,6 +521,41 @@ mod tests {
             cursor: 0.into(),
             client: Client::new(),
         }
+    }
+    #[tokio::test]
+    async fn slow_rank_races_a_spare_worker_and_releases_both_slots() {
+        let mut workers = pool();
+        for (index, node) in workers.nodes.iter_mut().enumerate() {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            node.url = format!("http://{}", listener.local_addr().unwrap())
+                .parse()
+                .unwrap();
+            node.secret = "test".into();
+            let app = Router::new().route(
+                "/v1/rank",
+                post(move || async move {
+                    if index == 0 {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                    }
+                    Json(vec![1, 0])
+                }),
+            );
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        }
+        assert_eq!(
+            workers
+                .order(b"{}", 2, Duration::from_millis(250), None, false)
+                .await
+                .unwrap(),
+            [1, 0]
+        );
+        assert_eq!(workers.hedge.available_permits(), 1);
+        assert!(
+            workers
+                .nodes
+                .iter()
+                .all(|n| n.slots.available_permits() == n.weight)
+        );
     }
     #[tokio::test]
     async fn preserves_reader_capacity_envelopes() {
