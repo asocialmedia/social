@@ -70,3 +70,18 @@ With a shared ranking pool, background work leaves the last slot on each multi-s
 ## Session experiment
 
 Set ASM_FEED_FATIGUE=1 with RECOMMENDATION_EXPERIMENT_PERCENT between 0 and 100 on all web replicas. The session-v1 treatment counts distinct impressions in the last 30 minutes when building a profile. Repeated author and topic exposure reduces visibility by at most 35%. A small exploration adjustment favors relevant unfamiliar authors when no negative preference applies. The existing profile TTL can delay changes. Control and treatment have separate snapshot scopes. Compare paired impressions, skips, comments, dwell time and saves in the experiment report. Leave this flag off until the control sample is large enough.
+
+## PostgreSQL 19 and recovery
+
+Development, integration containers and the recovery drill target PostgreSQL 19.0. The Prisma 8.0.1 adapter exports capability presets through postgres18. That preset describes the contract's required feature set. It does not select the database binary. Retain it until Prisma provides a tested 19 preset.
+
+Run `bash scripts/testing/recovery-drill.sh` in devenv from the root. The drill starts temporary password-protected loopback databases, verifies a physical backup, streams a new row, stops the original writer, promotes the standby and checks a second write. It repeats the handoff with an append-only Redis replica and verifies that an expired Jetstream owner cannot advance the cursor. It uses generated credentials, ignores deployed endpoints and removes only its own data.
+
+Run `psql -X -v ON_ERROR_STOP=1 -f scripts/maintenance/sql/pg19-plan-cost.sql` against a monitored database with pg_stat_statements preloaded and the PostgreSQL 19 extension installed. Review generic and custom plan calls alongside execution cost and temporary writes. The report excludes query text. Counts accumulate until reset. Compare successive samples before investigating a plan change.
+
+### Production prerequisites
+
+- Keep standbys and recoverable backups on permanent storage in a separate failure domain. Restore a backup independently and check replay lag against the accepted loss window before switching writers.
+- Maintain separate replication and stable writer endpoints for PostgreSQL, queue Redis and state Redis. Keep the routing and storage credentials off temporary workers. Fence the old writer before promotion and verify recovery of queued writes, sessions and cursors before admitting traffic. Asynchronous replication can lose acknowledged writes.
+- A standby coordinator must use the same Jetstream endpoint, filters and checkpoint Redis as the primary. Verify a single lease owner and monotonic cursor after failover. Rebuild the old primary from the new writer before reconnecting it.
+- The drill never promotes deployed databases or provisions live replicas. A successful drill does not verify the scheduled production backup.

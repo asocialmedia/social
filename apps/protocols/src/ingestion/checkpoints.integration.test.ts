@@ -132,3 +132,42 @@ test("batched checkpoints advance once while publishing every invalidation", asy
     redis.disconnect();
   }
 });
+
+test("a crashed reader loses write authority when the standby resumes its cursor", async () => {
+  const redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
+  const options = {
+    dids: [`did:web:recovery-${crypto.randomUUID()}.invalid`],
+    leaseMs: 1000,
+  };
+  const first = new RedisCheckpointStore(redis, options);
+  const next = new RedisCheckpointStore(redis, { ...options, leaseMs: 5000 });
+  const event = (seq: number) =>
+    parseJetstreamEvent(
+      JSON.stringify({
+        commit: {
+          collection: "app.bsky.feed.post",
+          operation: "delete",
+          rkey: "example",
+        },
+        did: options.dids[0],
+        kind: "commit",
+        seq,
+        time: "2026-10-16T10:00:00.000Z",
+      })
+    );
+  try {
+    expect(await first.acquire()).toBe(true);
+    await first.commit(event(50));
+    expect(await next.acquire()).toBe(false);
+    await Bun.sleep(1100);
+    expect(await next.acquire()).toBe(true);
+    expect(await next.load()).toBe(50);
+    expect(await first.renew()).toBe(false);
+    await expect(first.commit(event(52))).rejects.toThrow("lease");
+    await next.commit(event(51));
+    expect(await next.load()).toBe(51);
+  } finally {
+    await redis.del(`${next.scope}:lease`, `${next.scope}:cursor`);
+    redis.disconnect();
+  }
+});

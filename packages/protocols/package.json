@@ -1,6 +1,6 @@
 {
   "name": "@asm/protocols",
-  "version": "0.2.41",
+  "version": "0.2.42",
   "private": true,
   "description": "Protocol adapters and safe external-content contracts for asocialmedia",
   "license": "AGPL-3.0",

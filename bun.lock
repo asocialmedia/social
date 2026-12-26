@@ -195,7 +195,7 @@
     },
     "apps/protocols": {
       "name": "@asm/protocols-app",
-      "version": "0.2.41",
+      "version": "0.2.42",
       "dependencies": {
         "@asm/logger": "workspace:*",
         "@asm/protocols": "workspace:*",
@@ -480,7 +480,7 @@
     },
     "packages/protocols": {
       "name": "@asm/protocols",
-      "version": "0.2.41",
+      "version": "0.2.42",
       "dependencies": {
         "@atproto/lex": "0.3.14",
         "@atproto/syntax": "^0.8.0",

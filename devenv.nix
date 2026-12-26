@@ -65,6 +65,8 @@ in
     taplo
     bacon
     k6
+    postgresql_19
+    redis
     git
     curl
     openssl
