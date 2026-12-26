@@ -1,0 +1,146 @@
+import { z } from "zod";
+
+import { getSessionFromApi } from "@/lib/auth/session";
+import { consumeDenRateLimit } from "@/lib/messages/den-rate-limit";
+import {
+  getConversationForUser,
+  hasLeftConversation,
+  parseBoundedJsonBody,
+} from "@/lib/messages/server";
+
+const identifier = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9_-]+$/u);
+const cursor = z.number().int().nonnegative();
+const packet = z.strictObject({
+  recipient: identifier,
+  device: identifier,
+  ciphertext: z
+    .string()
+    .min(32)
+    .max(262_144)
+    .regex(/^[a-f0-9]+$/u),
+});
+const schema = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("read"), device: identifier, after: cursor }),
+  z.strictObject({
+    op: z.literal("append"),
+    id: identifier,
+    expected: cursor,
+    packets: z.array(packet).min(1).max(256),
+  }),
+  z.strictObject({
+    op: z.literal("claim"),
+    owner: identifier,
+    device: identifier,
+    id: identifier,
+  }),
+  z.strictObject({
+    op: z.literal("publish"),
+    device: identifier,
+    prekey: z
+      .string()
+      .min(32)
+      .max(16_384)
+      .regex(/^[a-f0-9]+$/u),
+  }),
+]);
+
+function empty(status: number) {
+  return new Response(null, {
+    status,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+// This development gate cannot enable a production cutover.
+export async function POST(
+  request: Request,
+  ctx: { params: Promise<{ id: string }> }
+) {
+  const token = process.env.ASM_RELAY_TOKEN;
+  const port = Number(process.env.ASM_RELAY_PORT);
+  if (
+    process.env.NODE_ENV === "production" ||
+    !token ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65_535
+  ) {
+    return empty(404);
+  }
+  if (
+    request.headers.get("origin") !== new URL(request.url).origin ||
+    request.headers.get("content-type")?.split(";")[0] !== "application/json"
+  ) {
+    return empty(403);
+  }
+  const session = await getSessionFromApi();
+  const actor = session?.user?.id;
+  if (!actor) {
+    return empty(401);
+  }
+  const limited = await consumeDenRateLimit(
+    {
+      bucket: "secure-delivery",
+      window: "sliding",
+      limit: 120,
+      windowSeconds: 60,
+    },
+    actor
+  );
+  if (limited) {
+    return limited;
+  }
+  const { id: room } = await ctx.params;
+  const conversation = await getConversationForUser(room, actor);
+  if (!conversation || hasLeftConversation(conversation, actor)) {
+    return empty(404);
+  }
+  const body = await parseBoundedJsonBody(request, 1_000_000).catch(() => {});
+  if (body === undefined) {
+    return empty(413);
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    return empty(400);
+  }
+  const command = parsed.data;
+  const members = new Set(
+    conversation.members
+      .filter((member) => !member.leftAt)
+      .map((member) => member.userId)
+  );
+  if (
+    (command.op === "append" &&
+      command.packets.some((item) => !members.has(item.recipient))) ||
+    (command.op === "claim" && !members.has(command.owner))
+  ) {
+    return empty(404);
+  }
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/v1`, {
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ actor, room, command }),
+    });
+    if (!response.ok) {
+      return empty(
+        [400, 404, 409, 413].includes(response.status) ? response.status : 503
+      );
+    }
+    return Response.json(await response.json(), {
+      headers: { "cache-control": "no-store" },
+    });
+  } catch {
+    return empty(503);
+  }
+}
