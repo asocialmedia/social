@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 // Diversity-enforced ranking for the For-You feed. Candidates arrive with
 // scores from scoreCandidate; this orders them deterministically (score desc,
 // id asc tiebreak) and then enforces author diversity while filling the page:
@@ -8,6 +6,7 @@ import { z } from "zod";
 
 export interface ScoredCandidate<T> {
   post: T;
+  features?: readonly number[];
   score: number;
 }
 
@@ -226,20 +225,6 @@ export function rankSnapshot<T extends RankablePost>(
   return fillSnapshot(ordered(candidates), config);
 }
 
-const label = z.number().int().nonnegative().max(65_535);
-export const rankTaskSchema = z.object({
-  config: z.object({
-    pageSize: z.number().int().min(1).max(1200),
-    maxConsecutivePerAuthor: z.number().int().min(1).max(1200).optional(),
-    maxSingleAuthorShare: z.number().min(0).max(1).optional(),
-    maxSingleTopicShare: z.number().min(0).max(1).optional(),
-  }),
-  rows: z
-    .array(z.tuple([label, z.array(label).max(2), z.array(label).max(32)]))
-    .min(1)
-    .max(1200),
-});
-
 const labels = () => {
   const values = new Map<string, number>();
   return (value: string) => {
@@ -253,7 +238,7 @@ const labels = () => {
   };
 };
 
-// Workers see only order and per-request equality groups. No identifiers, scores or content leave the caller.
+// Only equality groups and optional numeric signals leave the caller. Keep raw identities and text local.
 export function encodeRankTask<T extends RankablePost>(
   candidates: ScoredCandidate<T>[],
   config: FeedDiversityConfig
@@ -261,31 +246,19 @@ export function encodeRankTask<T extends RankablePost>(
   const author = labels();
   const topic = labels();
   const media = labels();
-  const sorted = ordered(candidates);
+  const canScore =
+    candidates.every((item) => item.features?.length === 11) &&
+    new Set(candidates.map((item) => item.post.id)).size === candidates.length;
+  const sorted = canScore
+    ? candidates.toSorted((a, b) =>
+        a.post.id < b.post.id ? -1 : Number(a.post.id > b.post.id)
+      )
+    : ordered(candidates);
+  const features = canScore ? sorted.map((item) => item.features) : undefined;
   const rows = sorted.map(({ post }) => [
     author(post.authorId),
     post.semanticTags?.slice(0, 2).map(topic) ?? [],
     post.mediaKeys?.map(media) ?? [],
   ]);
-  return { sorted, payload: JSON.stringify({ config, rows }) };
+  return { sorted, payload: JSON.stringify({ config, rows, features }) };
 }
-
-export function runRankTask(input: unknown) {
-  const { rows, config } = rankTaskSchema.parse(input);
-  const orderedRows = rows.map(([author, tags, media], index) => ({
-    post: {
-      id: String(index),
-      authorId: String(author),
-      semanticTags: tags.map(String),
-      mediaKeys: media.map(String),
-    },
-    score: -index,
-  }));
-  return fillSnapshot(orderedRows, config).map((post) => Number(post.id));
-}
-
-export const rankingKeys = {
-  ready: "asm:{ranking:v1}:ready",
-  waiting: "asm:{ranking:v1}:waiting",
-  prefix: "asm:{ranking:v1}:task:",
-};

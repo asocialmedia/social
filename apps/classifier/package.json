@@ -1,21 +1,15 @@
 {
   "name": "@asm/classifier",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun --no-env-file run src/server.ts",
+    "start": "bun scripts/start.ts",
     "check-types": "tsc --noEmit",
     "model:download": "bun scripts/download-model.ts"
   },
   "dependencies": {
-    "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/api-logs": "^0.223.0",
-    "@opentelemetry/exporter-logs-otlp-http": "^0.302.0",
-    "@opentelemetry/resources": "^3.1.2",
-    "@opentelemetry/sdk-logs": "^3.1.2",
-    "onnxruntime-node": "1.30.0",
-    "sharp": "^0.35.6"
+    "onnxruntime-node": "1.30.0"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5"

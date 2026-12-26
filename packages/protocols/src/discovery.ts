@@ -612,14 +612,7 @@ export {
 } from "./birthday-picker";
 export type { BirthdayField } from "./birthday-picker";
 
-export {
-  rankFeed,
-  rankSnapshot,
-  rankTaskSchema,
-  runRankTask,
-  rankingKeys,
-  encodeRankTask,
-} from "./rank-feed";
+export { rankFeed, rankSnapshot, encodeRankTask } from "./rank-feed";
 export type {
   FeedDiversityConfig,
   ScoredCandidate,

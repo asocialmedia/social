@@ -55,6 +55,12 @@ in
 
 {
   packages = with pkgs; [
+    rustup
+    cmake
+    nasm
+    taplo
+    bacon
+    k6
     git
     curl
     openssl

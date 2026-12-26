@@ -154,3 +154,26 @@ test("worker roster configuration requires a distinct endpoint and a dedicated r
     readConfig({ PROTOCOLS_WORKER_ROSTER_REDIS_URL: valid })
   ).toThrow("requires REDIS_URL");
 });
+
+test("scheduled public readers can rotate without granting storage ownership", async () => {
+  const node = { ...first, url: "https://pool.example/reader" };
+  const discover = createWorkerDiscovery({
+    configured: [node],
+    fetch: async (url) => {
+      await Promise.resolve();
+      expect(url.href).toBe("https://pool.example/reader/ready");
+      return Response.json(
+        {
+          id: "rotating-backend",
+          ingestion: { storageReady: true },
+          mode: "read-worker",
+          version: "test",
+        },
+        { headers: { "x-asm-read-worker": "1" } }
+      );
+    },
+  });
+  const status = await discover();
+  expect(status.readNodes).toEqual([node]);
+  expect(status.hydrationNodes).toEqual([]);
+});

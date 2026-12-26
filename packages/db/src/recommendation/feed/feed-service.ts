@@ -26,7 +26,7 @@ import { buildUserProfile } from "../persona/profile";
 import type { ProfileSignal, UserProfile } from "../persona/profile";
 import type { ScoredCandidate } from "../ranking/rank-feed";
 import { scheduleRanking } from "../ranking/scheduler";
-import { scoreCandidate } from "../ranking/score-candidate";
+import { prepareCandidate } from "../ranking/score-candidate";
 import type { CandidatePost } from "../ranking/score-candidate";
 import { retrieveSemanticCandidates } from "../semantic/semantic-index";
 import { loadSharedTopicGraph } from "../topics/shared-topic-graph";
@@ -835,9 +835,84 @@ export async function invalidateFypProfile(userId: string): Promise<void> {
   }
 }
 
-// Fetches a personalized feed page with media feature extraction and continuous ranking.
+function preparationKey(options: GetPersonalizedFeedOptions) {
+  const scope = JSON.stringify([
+    options.userId,
+    options.networkScope ?? "legacy",
+    options.contentKind ?? "post",
+    options.pageSize,
+    Boolean(options.includeVisited),
+    Boolean(options.excludeModerated),
+    Boolean(options.excludeExplicit),
+    rankingAssignment(options.userId).variant,
+  ]);
+  return `rec:prepared:v1:${createHash("sha256").update(scope).digest("hex")}`;
+}
+
+// Only active readers trigger preparation. Expiry bounds both the work rate and the age of the next snapshot.
+export async function preparePersonalizedFeed(
+  options: GetPersonalizedFeedOptions
+) {
+  if (options.networkProfile && !options.networkScope) {
+    return false;
+  }
+  const key = preparationKey(options);
+  const lease = crypto.randomUUID();
+  if (!(await redis.set(`${key}:lease`, lease, "EX", 20, "NX"))) {
+    return false;
+  }
+  const timestamp = Date.now();
+  const result = await buildPersonalizedFeed(
+    { ...options, cursor: undefined },
+    timestamp
+  );
+  if (!result.anchorCursor) {
+    return false;
+  }
+  return (
+    (await redis.eval(
+      `
+ if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+ redis.call('SET',KEYS[2],ARGV[2],'EX',30)
+ return 1`,
+      2,
+      `${key}:lease`,
+      key,
+      lease,
+      String(timestamp)
+    )) === 1
+  );
+}
+
 export async function getPersonalizedFeedPage(
   options: GetPersonalizedFeedOptions
+): Promise<PersonalizedFeedPage> {
+  if (
+    !options.cursor &&
+    process.env.ASM_SCHEDULER_URL &&
+    (!options.networkProfile || options.networkScope)
+  ) {
+    const stamp = Number(
+      await redis.getdel(preparationKey(options)).catch(() => null)
+    );
+    if (
+      Number.isSafeInteger(stamp) &&
+      stamp > Date.now() - 50_000 &&
+      stamp <= Date.now()
+    ) {
+      // Consume once and reapply the same current visibility, block and dismissal checks as every continuation.
+      return buildPersonalizedFeed({
+        ...options,
+        cursor: `fyp.${options.contentKind ?? "post"}.0.${stamp}`,
+      });
+    }
+  }
+  return buildPersonalizedFeed(options);
+}
+
+async function buildPersonalizedFeed(
+  options: GetPersonalizedFeedOptions,
+  preparingAt?: number
 ): Promise<PersonalizedFeedPage> {
   const {
     cursor,
@@ -848,7 +923,7 @@ export async function getPersonalizedFeedPage(
   } = options;
 
   let offset = 0;
-  let timestamp = Date.now();
+  let timestamp = preparingAt ?? Date.now();
 
   if (cursor && cursor.startsWith("fyp.")) {
     const parts = cursor.split(".");
@@ -1183,28 +1258,30 @@ export async function getPersonalizedFeedPage(
         postTag.tag ? [postTag.tag.name] : []
       ),
     };
-    return {
-      post: candidate,
-      score: scoreCandidate(candidate, profile, {
-        authorVisibilityWeight:
-          authorSignals.get(post.userId)?.visibilityWeight ?? 1,
-        collaborativeAffinity: collaborativeWeights.get(post.id),
-        explorationAffinity: explorationAffinities.get(post.id),
-        followedAuthorIds,
-        geographicAffinity,
-        now,
-        socialProofAffinity: socialProofWeights.get(post.id),
-      }),
-    };
+    return prepareCandidate(candidate, profile, {
+      authorVisibilityWeight:
+        authorSignals.get(post.userId)?.visibilityWeight ?? 1,
+      collaborativeAffinity: collaborativeWeights.get(post.id),
+      explorationAffinity: explorationAffinities.get(post.id),
+      followedAuthorIds,
+      geographicAffinity,
+      now,
+      socialProofAffinity: socialProofWeights.get(post.id),
+    });
   });
 
-  const ranked = await scheduleRanking(scored, {
-    maxSingleTopicShare:
-      rankingAssignment(userId).variant === "balanced" ? 0.45 : 0.6,
-    pageSize,
-  });
+  const ranked = await scheduleRanking(
+    scored,
+    {
+      maxSingleTopicShare:
+        rankingAssignment(userId).variant === "balanced" ? 0.45 : 0.6,
+      pageSize,
+    },
+    undefined,
+    preparingAt !== undefined
+  );
   if (!cursor) {
-    await redis
+    const written = await redis
       .set(
         snapshotKey,
         JSON.stringify({
@@ -1216,6 +1293,13 @@ export async function getPersonalizedFeedPage(
         1800
       )
       .catch(() => null);
+    if (preparingAt !== undefined) {
+      return {
+        anchorCursor: written ? (recent.at(-1)?.id ?? null) : null,
+        nextCursor: null,
+        posts: [],
+      };
+    }
   }
   const sliceStart = offset;
   const sliceEnd = offset + pageSize;

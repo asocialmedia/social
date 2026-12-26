@@ -1,11 +1,44 @@
 name: asmdev
 
 services:
+  recsys-dev:
+    profiles: ["ranking"]
+    networks: [dev_network]
+    build:
+      context: ..
+      dockerfile: apps/classifier/Dockerfile
+      target: recsys
+    environment:
+      RECSYS_API_TOKEN: asm-local-ranking-worker-development-token
+    mem_limit: 128m
+    cpus: 2
+  scheduler-dev:
+    profiles: ["ranking"]
+    networks: [dev_network]
+    build:
+      context: ..
+      dockerfile: apps/classifier/Dockerfile
+      target: scheduler
+    environment:
+      SCHEDULER_API_TOKEN: asm-local-scheduler-development-token
+      RECSYS_WORKERS: http://recsys-dev:3015
+      RECSYS_API_TOKEN: asm-local-ranking-worker-development-token
+      REDIS_URL: redis://:asmredis@redis-dev:6379
+    depends_on:
+      redis-dev:
+        condition: service_healthy
+      recsys-dev:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3016:3016"
+    mem_limit: 128m
   classifier-dev:
     container_name: asmdev-classifier
     image: asm-classifier:development
     build:
-      context: ../apps/classifier
+      context: ..
+      dockerfile: apps/classifier/Dockerfile
+      target: classifier
     pull_policy: build
     environment:
       CLASSIFIER_API_TOKEN: asm-local-classifier-development-token-3014

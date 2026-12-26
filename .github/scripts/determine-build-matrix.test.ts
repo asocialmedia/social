@@ -179,21 +179,21 @@ test("unrelated docs do not publish service images", async () => {
   expect(outputs["selected-apps"]).toBe("");
 });
 
-test("classifier code publishes its standalone context without other service images", async () => {
+test("classifier code publishes from the workspace root without other service images", async () => {
   const outputs = await select([
-    "apps/classifier/src/inference/inference.ts",
+    "services/src/bin/classifier.rs",
     rootVersion,
     workspaceVersions,
   ]);
   const matrix = JSON.parse(outputs.matrix ?? "{}");
   expect(matrix.include).toContainEqual({
     app: "classifier",
-    context: "./apps/classifier",
+    context: ".",
     dockerfile: "./apps/classifier/Dockerfile",
     image: "asm-classifier",
   });
   expect(outputs["selected-apps"]).toBe("classifier");
-  const isolated = await select(["apps/classifier/src/inference/inference.ts"]);
+  const isolated = await select(["services/src/bin/classifier.rs"]);
   expect(isolated["selected-apps"]).toBe("classifier");
   expect(isolated["has-mobile-changes"]).toBe("false");
 });

@@ -1,0 +1,7 @@
+[workspace]
+members = ["services"]
+resolver = "3"
+[profile.release]
+strip = true
+[profile.dev]
+debug = 0

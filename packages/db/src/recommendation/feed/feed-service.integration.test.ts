@@ -7,6 +7,7 @@ import {
   generateLocalEmbedding,
   getSocialProofPostWeights,
   getPersonalizedFeedPage,
+  preparePersonalizedFeed,
   invalidateFypProfile,
   indexPostEmbedding,
   semanticBuckets,
@@ -525,6 +526,41 @@ describe("personalized feed against local Postgres and Redis", () => {
     { retry: 2, timeout: 30_000 }
   );
 
+  test("preparation admits one owner and the next visit consumes the saved snapshot", async () => {
+    const options = {
+      userId: USER_IDS.viewer,
+      includeVisited: true,
+      pageSize: 5,
+      networkScope: "prepare-test",
+    };
+    const before = Date.now();
+    const results = await Promise.all([
+      preparePersonalizedFeed(options),
+      preparePersonalizedFeed(options),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const done = Date.now();
+    const old = process.env.ASM_SCHEDULER_URL;
+    try {
+      process.env.ASM_SCHEDULER_URL = "http://127.0.0.1:1";
+      await Bun.sleep(5);
+      const first = await getPersonalizedFeedPage(options);
+      const stamp = Number(first.nextCursor?.split(".").at(-1));
+      expect(stamp).toBeGreaterThanOrEqual(before);
+      expect(stamp).toBeLessThanOrEqual(done);
+      expect(first.posts).toHaveLength(5);
+      const second = await getPersonalizedFeedPage(options);
+      expect(Number(second.nextCursor?.split(".").at(-1))).toBeGreaterThan(
+        done
+      );
+    } finally {
+      if (old === undefined) {
+        delete process.env.ASM_SCHEDULER_URL;
+      } else {
+        process.env.ASM_SCHEDULER_URL = old;
+      }
+    }
+  });
   test("only applies social proof from people the viewer follows", async () => {
     const candidateIds = [
       socialProofPostId,

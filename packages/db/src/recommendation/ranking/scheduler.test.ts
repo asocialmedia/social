@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { rankSnapshot, runRankTask } from "@asm/protocols/discovery";
+import { rankSnapshot, encodeRankTask } from "@asm/protocols/discovery";
 
 import { scheduleRanking } from "./scheduler";
 
@@ -20,7 +20,11 @@ test("anonymous distributed ranking matches local diversity across pages and col
   let observed = "";
   const result = await scheduleRanking(pool, config, (payload) => {
     observed = payload;
-    return Promise.resolve(runRankTask(JSON.parse(payload)));
+    const { sorted } = encodeRankTask(pool, config);
+    const index = new Map(sorted.map((entry, i) => [entry.post.id, i]));
+    return Promise.resolve(
+      rankSnapshot(pool, config).map((post) => index.get(post.id))
+    );
   });
   expect(observed).not.toBe("");
   expect(observed).not.toMatch(/private-post|author-|topic-|media-/);

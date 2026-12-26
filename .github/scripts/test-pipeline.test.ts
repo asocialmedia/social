@@ -133,7 +133,7 @@ test("each integration shard delegates infrastructure provisioning to the serial
 test("type checks use the available CPU count inside Turbo", async () => {
   const manifest = await Bun.file(path.join(root, "package.json")).json();
   expect(manifest.scripts["check-types"]).toBe(
-    "turbo run check-types check-types:scripts --concurrency=100%"
+    "turbo run check-types check-types:scripts --concurrency=100% && cargo check --locked --workspace --all-targets"
   );
 });
 

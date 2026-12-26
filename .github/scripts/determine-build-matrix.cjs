@@ -15,23 +15,21 @@ const APP_ENTRIES = [
 
 const CLASSIFIER_ENTRY = {
   app: "classifier",
-  context: "./apps/classifier",
+  context: ".",
   dockerfile: "./apps/classifier/Dockerfile",
   image: "asm-classifier",
 };
 
-function affectsClassifier(file) {
-  if (file.filename === "apps/classifier/package.json") {
-    return !isVersionOnlyChange(file);
-  }
-  return (
-    file.filename === "apps/classifier/Dockerfile" ||
-    file.filename === "apps/classifier/.dockerignore" ||
-    file.filename === "apps/classifier/runtime.bun.lock" ||
-    file.filename === "apps/classifier/scripts/download-model.ts" ||
-    (file.filename.startsWith("apps/classifier/src/") &&
-      !file.filename.endsWith(".test.ts"))
-  );
+function affectsClassifier({ filename }) {
+  return [
+    "apps/classifier/Dockerfile",
+    "Cargo.toml",
+    "Cargo.lock",
+    "services/Cargo.toml",
+    "services/src/bin/classifier.rs",
+    "services/src/lib.rs",
+    "services/src/telemetry.rs",
+  ].includes(filename);
 }
 
 // Shared code or build config invalidates every image.
@@ -136,7 +134,7 @@ module.exports = async function determineBuildMatrix({
         changedFiles.some((file) => file.startsWith(`apps/${app}/`))
       );
 
-  // This standalone image uses its own runtime lock and no shared workspaces.
+  // The classifier builds from the Rust workspace with its own pinned model.
   if (truncated || changes.some(affectsClassifier)) {
     selectedApps.push(CLASSIFIER_ENTRY);
   }

@@ -162,3 +162,5 @@ bun.lockb
 .gitlab-ci.yml
 .travis.yml
 .circleci
+target
+**/model.onnx

@@ -104,8 +104,9 @@ export function createWorkerDiscovery(options: {
       desired.map(async (node) => {
         try {
           const signal = AbortSignal.timeout(900);
+          const scheduled = new URL(node.url).pathname === "/reader";
           const response = await (options.fetch ?? fetch)(
-            new URL("/ready", node.url),
+            new URL(scheduled ? "/reader/ready" : "/ready", node.url),
             {
               headers: { authorization: `Bearer ${node.token}` },
               redirect: "error",
@@ -122,6 +123,13 @@ export function createWorkerDiscovery(options: {
           const report = readinessSchema.parse(
             await readJsonBounded(response, 8192, signal)
           );
+          // A pooled reader may report a different backend on every probe. Never assign it a durable queue lease.
+          if (scheduled) {
+            return {
+              node,
+              report: { ...report, id: node.id, ingestion: undefined },
+            };
+          }
           return report.id === node.id ? { node, report } : null;
         } catch {
           return null;

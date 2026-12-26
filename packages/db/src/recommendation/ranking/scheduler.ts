@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   encodeRankTask,
-  rankingKeys,
+  readJsonBounded,
   rankSnapshot,
 } from "@asm/protocols/discovery";
 import type {
@@ -12,72 +11,71 @@ import type {
   ScoredCandidate,
 } from "@asm/protocols/discovery";
 
-import { redis } from "../../redis";
-
-const enqueue = `
-local prior = redis.call("GET", KEYS[1])
-if prior then return prior end
-if redis.call("EXISTS", KEYS[2]) == 0 or redis.call("LLEN", KEYS[3]) >= 32 then return false end
-redis.call("SET", KEYS[1], ARGV[1], "PX", 250)
-redis.call("RPUSH", KEYS[3], ARGV[2])
-redis.call("PEXPIRE", KEYS[3], 500)
-return ARGV[1]
-`;
-
-async function requestOrder(payload: string, signal: AbortSignal) {
-  const id = createHash("sha256").update(payload).digest("hex");
-  const key = rankingKeys.prefix + id;
-  const token = crypto.randomUUID();
-  let answer = await redis.eval(
-    enqueue,
-    3,
-    key,
-    rankingKeys.ready,
-    rankingKeys.waiting,
-    token,
-    JSON.stringify([id, token, payload])
-  );
-  for (const delay of [2, 4, 8, 12]) {
-    if (typeof answer !== "string") {
-      return null;
-    }
-    if (answer.startsWith("[")) {
-      break;
-    }
-    // Each read observes the previous attempt and stays within the caller's deadline.
-    // oxlint-disable-next-line no-await-in-loop
-    await sleep(delay);
-    if (signal.aborted) {
-      return null;
-    }
-    // oxlint-disable-next-line no-await-in-loop
-    answer = await redis.get(key);
-  }
-  if (typeof answer !== "string" || !answer.startsWith("[")) {
+async function requestOrder(
+  payload: string,
+  signal: AbortSignal,
+  background = false
+): Promise<unknown[] | null> {
+  const base = process.env.ASM_SCHEDULER_URL;
+  const token = process.env.ASM_SCHEDULER_TOKEN;
+  if (!base || !token || token.length < 32) {
     return null;
   }
-  const result: unknown = JSON.parse(answer);
-  return Array.isArray(result) ? result : null;
+  const url = new URL(base);
+  const local = ["localhost", "127.0.0.1", "scheduler-dev"].includes(
+    url.hostname
+  );
+  if (
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.search ||
+    (url.protocol !== "https:" && !(local && url.protocol === "http:"))
+  ) {
+    return null;
+  }
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/v1/${background ? "prepare" : "rank"}`;
+  const response = await fetch(url, {
+    method: "POST",
+    body: payload,
+    redirect: "error",
+    signal,
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    return null;
+  }
+  const order = await readJsonBounded(response, 8192, signal);
+  return Array.isArray(order) ? order : null;
 }
 
 export async function scheduleRanking<T extends RankablePost>(
   candidates: ScoredCandidate<T>[],
   config: FeedDiversityConfig,
-  dispatch = requestOrder
+  dispatch = requestOrder,
+  background = false
 ): Promise<T[]> {
   const local = () => rankSnapshot(candidates, config);
-  if (candidates.length < 256 || candidates.length > 1200) {
+  if (
+    (dispatch === requestOrder && !process.env.ASM_SCHEDULER_URL) ||
+    candidates.length < (background ? 32 : 256) ||
+    candidates.length > 1200
+  ) {
     return local();
   }
   const { payload, sorted } = encodeRankTask(candidates, config);
-  if (payload.length > 65_536) {
+  if (payload.length > 524_288) {
     return local();
   }
   const controller = new AbortController();
   try {
     const order = await Promise.race([
-      dispatch(payload, controller.signal),
-      sleep(35, null, { signal: controller.signal }),
+      dispatch(payload, controller.signal, background),
+      sleep(background ? 1200 : 35, null, { signal: controller.signal }),
     ]);
     if (
       order &&

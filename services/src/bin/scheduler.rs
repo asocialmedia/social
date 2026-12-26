@@ -1,0 +1,387 @@
+#![forbid(unsafe_code)]
+use anyhow::{Result, ensure};
+use asm_services::{
+    number, protected,
+    ranking::{Task, permutation},
+    serve, token,
+};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderMap, StatusCode as Code, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
+use reqwest::{Client, Url};
+use sha2::{Digest, Sha256};
+use std::{
+    env,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use uuid::Uuid;
+
+const BUSY: Code = Code::SERVICE_UNAVAILABLE;
+const CLAIM: &str = r#"
+local current=redis.call('GET',KEYS[1])
+if current then return current end
+redis.call('SET',KEYS[1],ARGV[1],'PX',ARGV[2])
+return ARGV[1]
+"#;
+const FINISH: &str = r#"
+if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[2]=='' then return redis.call('DEL',KEYS[1]) end
+redis.call('SET',KEYS[1],ARGV[2],'PX',2000)
+return 1
+"#;
+struct Node {
+    url: Url,
+    secret: String,
+    slots: Arc<Semaphore>,
+    weight: usize,
+    until: Mutex<Instant>,
+}
+struct Pool {
+    nodes: Vec<Node>,
+    cursor: AtomicUsize,
+    client: Client,
+}
+impl Pool {
+    fn new(name: &str) -> Result<Arc<Self>> {
+        let secret = token(&format!("{name}_API_TOKEN"))?;
+        let mut nodes = Vec::new();
+        for (i, item) in env::var(format!("{name}_WORKERS"))?.split(',').enumerate() {
+            let url = Url::parse(item.trim()).map_err(|_| anyhow::anyhow!("invalid worker URL"))?;
+            let local = matches!(
+                url.host_str(),
+                Some("localhost" | "127.0.0.1" | "recsys-dev" | "classifier-dev" | "protocols-dev")
+            );
+            ensure!(
+                (url.scheme() == "https" || url.scheme() == "http" && local)
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.query().is_none()
+                    && url.fragment().is_none()
+                    && url.path() == "/",
+                "invalid worker origin"
+            );
+            let weight = number(&format!("{name}_CAPACITY_{i}"), 4, 64)?;
+            let key = format!("{name}_API_TOKEN_{i}");
+            nodes.push(Node {
+                url,
+                weight,
+                slots: Arc::new(Semaphore::new(weight)),
+                secret: if env::var_os(&key).is_some() {
+                    token(&key)?
+                } else {
+                    secret.clone()
+                },
+                until: Mutex::new(Instant::now()),
+            });
+        }
+        ensure!((1..=16).contains(&nodes.len()), "invalid worker count");
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .connect_timeout(Duration::from_millis(500))
+            .pool_max_idle_per_host(8)
+            .build()?;
+        Ok(Arc::new(Self {
+            nodes,
+            cursor: 0.into(),
+            client,
+        }))
+    }
+    fn pick(&self, skip: Option<usize>) -> Option<(usize, OwnedSemaphorePermit)> {
+        let start = self.cursor.fetch_add(1, Relaxed) % self.nodes.len();
+        let i = (0..self.nodes.len())
+            .map(|offset| (offset + start) % self.nodes.len())
+            .filter(|&i| {
+                Some(i) != skip
+                    && self.nodes[i].slots.available_permits() > 0
+                    && *self.nodes[i].until.lock().unwrap() <= Instant::now()
+            })
+            .min_by_key(|&i| {
+                let n = &self.nodes[i];
+                (n.weight - n.slots.available_permits()) * 1024 / n.weight
+            })?;
+        Some((i, self.nodes[i].slots.clone().try_acquire_owned().ok()?))
+    }
+    fn failed(&self, i: usize) {
+        *self.nodes[i].until.lock().unwrap() = Instant::now() + Duration::from_secs(3);
+        tracing::warn!(worker = i, "worker cooling down");
+    }
+    async fn order(&self, body: &[u8], size: usize, timeout: Duration) -> Result<Vec<usize>, Code> {
+        let mut skip = None;
+        for _ in 0..2 {
+            let (i, _permit) = self.pick(skip).ok_or(BUSY)?;
+            let n = &self.nodes[i];
+            let request = self
+                .client
+                .post(n.url.join("v1/rank").unwrap())
+                .bearer_auth(&n.secret)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body.to_vec())
+                .timeout(timeout);
+            if let Ok(response) = request.send().await
+                && response.status().is_success()
+                && let Ok(bytes) = bounded(response, 8192).await
+                && let Ok(order) = serde_json::from_slice::<Vec<usize>>(&bytes)
+                && permutation(&order, size)
+            {
+                return Ok(order);
+            }
+            self.failed(i);
+            skip = Some(i);
+        }
+        Err(BUSY)
+    }
+}
+async fn bounded(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, Code> {
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| BUSY)? {
+        if data.len() + chunk.len() > max {
+            return Err(Code::BAD_GATEWAY);
+        }
+        data.extend_from_slice(&chunk)
+    }
+    Ok(data)
+}
+#[derive(Clone)]
+struct Scheduler {
+    pool: Arc<Pool>,
+    redis: ConnectionManager,
+    background: bool,
+}
+async fn rank(
+    State(mut state): State<Scheduler>,
+    Json(task): Json<Task>,
+) -> Result<Json<Vec<usize>>, Code> {
+    if !task.valid() {
+        return Err(Code::UNPROCESSABLE_ENTITY);
+    }
+    let body = serde_json::to_vec(&task).map_err(|_| Code::BAD_REQUEST)?;
+    let lane = if state.background { "prepare" } else { "live" };
+    let key = format!("asm:rank:v2:{lane}:{}", hex::encode(Sha256::digest(&body)));
+    let lease = Uuid::new_v4().to_string();
+    for delay in [0, 1, 2, 4, 8] {
+        if delay > 0 {
+            tokio::time::sleep(Duration::from_millis(delay)).await
+        }
+        let value: String = redis::cmd("EVAL")
+            .arg(CLAIM)
+            .arg(1)
+            .arg(&key)
+            .arg(&lease)
+            .arg(if state.background { 1500 } else { 250 })
+            .query_async(&mut state.redis)
+            .await
+            .map_err(|_| BUSY)?;
+        if value == lease {
+            let timeout = Duration::from_millis(if state.background { 500 } else { 15 });
+            let result = state.pool.order(&body, task.rows.len(), timeout).await;
+            let output = result
+                .as_ref()
+                .ok()
+                .and_then(|v| serde_json::to_string(v).ok())
+                .unwrap_or_default();
+            let _: Result<i32, _> = redis::cmd("EVAL")
+                .arg(FINISH)
+                .arg(1)
+                .arg(&key)
+                .arg(&lease)
+                .arg(output)
+                .query_async(&mut state.redis)
+                .await;
+            return result.map(Json);
+        }
+        if value.starts_with('[') {
+            let order: Vec<usize> = serde_json::from_str(&value).map_err(|_| BUSY)?;
+            return permutation(&order, task.rows.len())
+                .then_some(Json(order))
+                .ok_or(BUSY);
+        }
+    }
+    Err(BUSY)
+}
+async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Response, Code> {
+    let (parts, body) = request.into_parts();
+    let path = parts.uri.path().trim_start_matches("/reader");
+    let is_read = path == "/v1/worker/read";
+    let data = axum::body::to_bytes(body, 4 * 1024 * 1024)
+        .await
+        .map_err(|_| Code::PAYLOAD_TOO_LARGE)?;
+    let mut skip = None;
+    for _ in 0..2 {
+        let (i, _permit) = pool.pick(skip).ok_or(BUSY)?;
+        let node = &pool.nodes[i];
+        let mut url = node.url.clone();
+        url.set_path(path);
+        url.set_query(parts.uri.query());
+        let mut builder = pool
+            .client
+            .request(parts.method.clone(), url)
+            .bearer_auth(&node.secret)
+            .timeout(Duration::from_millis(if is_read { 1200 } else { 12500 }))
+            .body(data.clone());
+        for key in ["content-type", "accept-language", "x-asm-worker-envelope"] {
+            if let Some(value) = parts.headers.get(key) {
+                builder = builder.header(key, value)
+            }
+        }
+        if let Ok(response) = builder.send().await {
+            let status = response.status();
+            if !status.is_server_error()
+                && status != Code::TOO_MANY_REQUESTS
+                && status != Code::UNAUTHORIZED
+            {
+                let mut headers = HeaderMap::new();
+                for key in [
+                    "content-type",
+                    "x-asm-upstream-status",
+                    "x-asm-read-worker",
+                    "retry-after",
+                ] {
+                    if let Some(value) = response.headers().get(key) {
+                        headers.insert(key, value.clone());
+                    }
+                }
+                if path == "/v1/model" {
+                    let healthy = pool
+                        .nodes
+                        .iter()
+                        .filter(|n| *n.until.lock().unwrap() <= Instant::now())
+                        .count();
+                    headers.insert("x-asm-classifier-capacity", healthy.into());
+                }
+                return Ok((
+                    status,
+                    headers,
+                    bounded(response, if is_read { 8 * 1024 * 1024 } else { 16384 }).await?,
+                )
+                    .into_response());
+            }
+        }
+        pool.failed(i);
+        skip = Some(i);
+        if parts.method == axum::http::Method::POST {
+            break;
+        }
+    }
+    Err(BUSY)
+}
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<()> {
+    let cfg = ConnectionManagerConfig::new()
+        .set_response_timeout(Some(Duration::from_millis(20)))
+        .set_connection_timeout(Some(Duration::from_secs(2)));
+    let client = redis::Client::open(env::var("REDIS_URL")?)?;
+    let state = Scheduler {
+        background: false,
+        pool: Pool::new("RECSYS")?,
+        redis: ConnectionManager::new_with_config(client, cfg).await?,
+    };
+    // Slow regions have an independent deadline and admission budget. They cannot exhaust live slots.
+    let mut background = state.clone();
+    background.background = true;
+    if env::var_os("PREPARE_WORKERS").is_some() {
+        background.pool = Pool::new("PREPARE")?;
+    }
+    let mut routes = protected(
+        Router::new()
+            .route("/v1/rank", post(rank))
+            .layer(DefaultBodyLimit::max(512 * 1024))
+            .with_state(state),
+        &token("SCHEDULER_API_TOKEN")?,
+        32,
+        70,
+    )
+    .merge(protected(
+        Router::new()
+            .route("/v1/prepare", post(rank))
+            .layer(DefaultBodyLimit::max(512 * 1024))
+            .with_state(background),
+        &token("SCHEDULER_API_TOKEN")?,
+        4,
+        1150,
+    ));
+    if env::var_os("CLASSIFIER_WORKERS").is_some() {
+        let pool = Pool::new("CLASSIFIER")?;
+        let secret = token("SCHEDULER_CLASSIFIER_TOKEN")?;
+        routes = routes
+            .merge(protected(
+                Router::new()
+                    .route("/v1/classify", post(proxy))
+                    .with_state(pool.clone()),
+                &secret,
+                12,
+                14000,
+            ))
+            .merge(protected(
+                Router::new()
+                    .route("/v1/model", get(proxy))
+                    .with_state(pool),
+                &secret,
+                4,
+                850,
+            ));
+    }
+    if env::var_os("READER_WORKERS").is_some() {
+        routes = routes.merge(protected(
+            Router::new()
+                .route("/reader/ready", get(proxy))
+                .route("/reader/v1/worker/read", get(proxy))
+                .with_state(Pool::new("READER")?),
+            &token("SCHEDULER_READER_TOKEN")?,
+            16,
+            1700,
+        ));
+    }
+    serve(routes, 3016, "scheduler").await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn pool() -> Pool {
+        Pool {
+            nodes: [2, 4]
+                .map(|weight| Node {
+                    url: "http://localhost".parse().unwrap(),
+                    secret: String::new(),
+                    weight,
+                    slots: Arc::new(Semaphore::new(weight)),
+                    until: Mutex::new(Instant::now()),
+                })
+                .into(),
+            cursor: 0.into(),
+            client: Client::new(),
+        }
+    }
+    #[test]
+    fn uses_available_capacity_and_reassigns_on_loss() {
+        let pool = pool();
+        let first = pool.pick(None).unwrap();
+        let second = pool.pick(None).unwrap();
+        assert_ne!(first.0, second.0);
+        assert_eq!(pool.pick(None).unwrap().0, 1);
+        pool.failed(1);
+        assert_eq!(pool.pick(None).unwrap().0, 0);
+        assert!(pool.pick(Some(0)).is_none());
+        *pool.nodes[1].until.lock().unwrap() = Instant::now();
+        assert_eq!(pool.pick(Some(0)).unwrap().0, 1);
+    }
+    #[test]
+    fn saturation_is_bounded_and_cancel_releases_slots() {
+        let p = pool();
+        let used: Vec<_> = (0..6).map(|_| p.pick(None).unwrap()).collect();
+        assert!(p.pick(None).is_none());
+        drop(used);
+        assert!(p.pick(None).is_some());
+    }
+}

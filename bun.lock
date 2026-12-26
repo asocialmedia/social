@@ -73,15 +73,9 @@
     },
     "apps/classifier": {
       "name": "@asm/classifier",
-      "version": "0.1.18",
+      "version": "0.1.19",
       "dependencies": {
-        "@opentelemetry/api": "^1.10.0",
-        "@opentelemetry/api-logs": "^0.223.0",
-        "@opentelemetry/exporter-logs-otlp-http": "^0.302.0",
-        "@opentelemetry/resources": "^3.1.2",
-        "@opentelemetry/sdk-logs": "^3.1.2",
         "onnxruntime-node": "1.30.0",
-        "sharp": "^0.35.6",
       },
       "devDependencies": {
         "@types/bun": "^1.4.5",
@@ -211,7 +205,7 @@
     },
     "apps/protocols": {
       "name": "@asm/protocols-app",
-      "version": "0.2.36",
+      "version": "0.2.37",
       "dependencies": {
         "@asm/logger": "workspace:*",
         "@asm/protocols": "workspace:*",
@@ -233,7 +227,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.11.36",
+      "version": "1.11.37",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -379,7 +373,7 @@
     },
     "packages/db": {
       "name": "@asm/db",
-      "version": "1.3.71",
+      "version": "1.3.72",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/logger": "workspace:*",
@@ -496,7 +490,7 @@
     },
     "packages/protocols": {
       "name": "@asm/protocols",
-      "version": "0.2.36",
+      "version": "0.2.37",
       "dependencies": {
         "@atproto/lex": "0.3.14",
         "@atproto/syntax": "^0.8.0",

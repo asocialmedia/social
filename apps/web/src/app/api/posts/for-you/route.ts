@@ -2,12 +2,14 @@ import {
   and,
   communityVisibilityWhere,
   getPersonalizedFeedPage,
+  preparePersonalizedFeed,
   getPostDataQuery,
   hydrateViewCounts,
   mapPostData,
   prisma,
 } from "@asm/db";
 import type { PostsPage } from "@asm/db";
+import { after } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { filterNetworkFeed } from "@/lib/recommendations/filter-network-feed";
@@ -109,7 +111,7 @@ export async function GET(request: Request) {
   // continuing to stream older/expired posts at the bottom so NO posts are hidden.
   let data: PostsPage | null = null;
   if (userId && (!cursor || cursor.startsWith("fyp."))) {
-    const personalized = await getPersonalizedFeedPage({
+    const options = {
       cursor,
       excludeExplicit,
       excludeModerated,
@@ -120,7 +122,18 @@ export async function GET(request: Request) {
         : undefined,
       pageSize,
       userId,
-    });
+    };
+    const personalized = await getPersonalizedFeedPage(options);
+    if (
+      cursor &&
+      personalized.posts.length &&
+      process.env.ASM_SCHEDULER_URL &&
+      process.env.ASM_SCHEDULER_TOKEN
+    ) {
+      after(async () => {
+        await preparePersonalizedFeed(options).catch(() => false);
+      });
+    }
     if (personalized.posts.length > 0) {
       let { posts } = personalized;
       let nextCursor = personalized.nextCursor ?? personalized.anchorCursor;

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-test("all type checks run inside Turbo including the root scripts project", async () => {
+test("TypeScript checks run inside Turbo and Cargo checks all Rust targets", async () => {
   const manifest = await Bun.file(
     new URL("../../package.json", import.meta.url)
   ).json();
@@ -10,7 +10,7 @@ test("all type checks run inside Turbo including the root scripts project", asyn
   ).json();
 
   expect(manifest.scripts["check-types"]).toBe(
-    "turbo run check-types check-types:scripts --concurrency=100%"
+    "turbo run check-types check-types:scripts --concurrency=100% && cargo check --locked --workspace --all-targets"
   );
   expect(manifest.scripts["check-types:scripts"]).toBe(
     "tsc --project scripts/tsconfig.json"

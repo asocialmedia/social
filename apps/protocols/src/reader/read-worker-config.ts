@@ -42,7 +42,7 @@ export function readWorkerNodes(raw: string | undefined): ReadWorkerNode[] {
       url.protocol !== "https:" ||
       url.username ||
       url.password ||
-      url.pathname !== "/" ||
+      (url.pathname !== "/" && url.pathname !== "/reader") ||
       url.search ||
       url.hash ||
       ids.has(node.id) ||
@@ -52,6 +52,10 @@ export function readWorkerNodes(raw: string | undefined): ReadWorkerNode[] {
     }
     ids.add(node.id);
     urls.add(url.origin);
-    return { id: node.id, token: node.token, url: url.origin };
+    return {
+      id: node.id,
+      token: node.token,
+      url: url.pathname === "/reader" ? url.href : url.origin,
+    };
   });
 }

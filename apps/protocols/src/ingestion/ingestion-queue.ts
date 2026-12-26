@@ -17,7 +17,6 @@ import {
   maxRefenceAgeMs,
   resolveRefence,
 } from "./hydration-retry";
-import { createRankingWorker } from "./ranking-worker";
 
 export {
   HydrationLifetimeExpiredError,
@@ -301,16 +300,6 @@ export function createIngestionQueue(options: {
       "Protocol ingestion reclaimed an interrupted batch"
     )
   );
-  const ranking = options.scope
-    ? undefined
-    : createRankingWorker(
-        options.redis,
-        () =>
-          (options.coordinator || permitted) &&
-          !stopped &&
-          options.redis.status === "ready",
-        warn
-      );
   const updateControl = async () => {
     if (stopped) {
       return;
@@ -343,7 +332,6 @@ export function createIngestionQueue(options: {
       if (stopped) {
         return;
       }
-      ranking?.refresh();
       if (permitted) {
         if (started) {
           await worker.resume();
@@ -379,7 +367,6 @@ export function createIngestionQueue(options: {
     async close() {
       stopped = true;
       clearInterval(timer);
-      ranking?.close();
       await worker.close(true);
       await queue.close();
     },
