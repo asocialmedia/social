@@ -114,6 +114,20 @@ try {
   assert.deepEqual(await send({ op: "devices", owner }), { devices: [device] });
   const proof = await get();
   await verifyDirectory(pin, proof, signed, owner, [device]);
+  if (process.env.ASM_NATIVE_BINARY) {
+    const native = spawn(process.env.ASM_NATIVE_BINARY, {
+      env: { ...process.env, ASM_VERIFY_DIRECTORY: "1" },
+      stdio: ["pipe", "inherit", "inherit"],
+    });
+    const done = once(native, "exit");
+    const rows = JSON.stringify([
+      [device.device, device.key, device.fingerprint],
+    ]);
+    native.stdin.end([pin, proof, signed, owner, rows, ""].join("\n"));
+    const [status] = await done;
+    assert.equal(status, 0);
+    console.log("Kotlin verified Rust evidence and rejected substitutions");
+  }
   await assert.rejects(verifyDirectory(pin, proof, signed, "bob", [device]));
   await assert.rejects(verifyDirectory(pin, proof, signed, owner, []));
   await assert.rejects(

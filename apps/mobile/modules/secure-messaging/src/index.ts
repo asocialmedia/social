@@ -7,6 +7,13 @@ import { nativeIdentities } from "./identity";
 import type { Client } from "./identity";
 
 interface Signer {
+  verifyDirectory: (
+    pin: string,
+    token: string,
+    signed: string,
+    owner: string,
+    rows: string
+  ) => Promise<boolean>;
   transfer: (command: string) => Promise<string>;
   thumbprint: (device: string) => Promise<string>;
   sign: (
@@ -30,6 +37,8 @@ const moduleClient = __DEV__
   : null;
 export const secureMessaging = moduleClient?.available
   ? {
+      verifyDirectory: (...args: Parameters<Signer["verifyDirectory"]>) =>
+        moduleClient.verifyDirectory(...args),
       ...nativeIdentities(SecureStore, moduleClient, Crypto),
       transfer: async (command: object) =>
         JSON.parse(

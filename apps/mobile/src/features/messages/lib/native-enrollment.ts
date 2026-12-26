@@ -26,6 +26,13 @@ export interface LocalDevice {
   fingerprint: string;
 }
 interface NativeClient {
+  verifyDirectory?: (
+    pin: string,
+    token: string,
+    signed: string,
+    owner: string,
+    rows: string
+  ) => Promise<boolean>;
   open: (actor: string) => Promise<LocalDevice>;
   thumbprint: (device: string) => Promise<string>;
   sign: (
@@ -116,7 +123,35 @@ export async function nativeEnrollment(
         }
         throw new Error("Device request failed");
       }
-      return (await response.json()) as unknown;
+      const result: unknown = await response.json();
+      if ("op" in command && command.op === "devices") {
+        const pin = process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
+        const token = response.headers.get("x-asm-directory");
+        if (pin !== undefined || token !== null) {
+          const { owner } = z.object({ owner: identifier }).parse(command);
+          const { devices } = directory.parse(result);
+          const rows = devices
+            .toSorted((a, b) =>
+              a.device < b.device ? -1 : Number(a.device > b.device)
+            )
+            .map((row) => [row.device, row.key, row.fingerprint]);
+          if (
+            !pin ||
+            !token ||
+            new Set(rows.map((row) => row[0])).size !== rows.length ||
+            !(await client.verifyDirectory?.(
+              pin,
+              token,
+              signed,
+              owner,
+              JSON.stringify(rows)
+            ))
+          ) {
+            throw new Error("Device directory mismatch");
+          }
+        }
+      }
+      return result;
     } finally {
       clearTimeout(timeout);
     }

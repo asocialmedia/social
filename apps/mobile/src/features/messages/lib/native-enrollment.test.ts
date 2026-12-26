@@ -7,7 +7,7 @@ const local = {
   fingerprint: "ab".repeat(32),
   key: "k".repeat(43),
 };
-function setup() {
+function setup(proof?: string) {
   let allowed = false;
   let substituted = false;
   const requests: unknown[] = [];
@@ -40,9 +40,14 @@ function setup() {
       "op" in command &&
       command.op === "devices"
     ) {
-      return Response.json({
-        devices: [{ ...local, key: substituted ? "s".repeat(43) : local.key }],
-      });
+      return Response.json(
+        {
+          devices: [
+            { ...local, key: substituted ? "s".repeat(43) : local.key },
+          ],
+        },
+        { headers: proof ? { "x-asm-directory": proof } : {} }
+      );
     }
     return Response.json({ ok: true });
   };
@@ -174,4 +179,59 @@ test("a session burst limit retries the identical signed command within its orig
   ]);
   expect(signals[0]).toBeDefined();
   expect(signals[1]).toBe(signals[0]);
+});
+
+test("pinned lookups require the native verifier and bind the outbound command", async () => {
+  const before = process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
+  try {
+    process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY = "pin";
+    const state = setup("evidence");
+    state.allow();
+    const missing = await nativeEnrollment(
+      state.client,
+      "alice",
+      "room",
+      state.options
+    );
+    await expect(missing.refresh()).rejects.toThrow(
+      "Device directory mismatch"
+    );
+    const client = {
+      ...state.client,
+      verifyDirectory: (...args: string[]) => {
+        expect(args).toEqual([
+          "pin",
+          "evidence",
+          "signed-command",
+          "alice",
+          JSON.stringify([[local.device, local.key, local.fingerprint]]),
+        ]);
+        return Promise.resolve(true);
+      },
+    };
+    const valid = await nativeEnrollment(
+      client,
+      "alice",
+      "room",
+      state.options
+    );
+    expect(await valid.refresh()).toEqual([local]);
+    const stripped = setup();
+    stripped.allow();
+    const session = await nativeEnrollment(
+      { ...stripped.client, verifyDirectory: client.verifyDirectory },
+      "alice",
+      "room",
+      stripped.options
+    );
+    await expect(session.refresh()).rejects.toThrow(
+      "Device directory mismatch"
+    );
+  } finally {
+    if (before === undefined) {
+      delete process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
+    } else {
+      process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY = before;
+    }
+  }
 });

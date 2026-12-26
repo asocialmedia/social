@@ -16,6 +16,17 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 
 fun main() = runBlocking {
+    if (System.getenv("ASM_VERIFY_DIRECTORY") == "1") {
+        val pin = readln()
+        val token = readln()
+        val signed = readln()
+        val owner = readln()
+        val rows = readln()
+        check(expo.modules.securemessaging.DirectoryVerifier.verify(pin, token, signed, owner, rows))
+        check(runCatching { expo.modules.securemessaging.DirectoryVerifier.verify(pin, token, signed, owner, "[]") }.isFailure)
+        check(runCatching { expo.modules.securemessaging.DirectoryVerifier.verify(pin, token, signed, "wrong", rows) }.isFailure)
+        return@runBlocking
+    }
     val directory = Files.createTempDirectory("asm-native-").toFile()
     val id = UUID.randomUUID().toString()
     val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }

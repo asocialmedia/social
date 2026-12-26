@@ -54,6 +54,11 @@ class SecureMessagingModule : Module() {
             SigningKeys.load(device).thumbprint
         }
 
+        AsyncFunction("verifyDirectory") { pin: String, token: String, signed: String, owner: String, rows: String ->
+            check(enabled)
+            DirectoryVerifier.verify(pin, token, signed, owner, rows)
+        }
+
         AsyncFunction("sign") { actor: String, device: String, room: String, command: String ->
             check(enabled)
             SigningKeys.load(device).sign(actor, device, room, command)
