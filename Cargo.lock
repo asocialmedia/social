@@ -119,13 +119,12 @@ name = "asm-common"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "asm-credentials",
  "asm-telemetry",
  "axum",
  "mimalloc",
  "reqwest",
  "serde_json",
- "sha2",
- "subtle",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -143,6 +142,15 @@ name = "asm-coordination"
 version = "0.1.0"
 dependencies = [
  "sha2",
+]
+
+[[package]]
+name = "asm-credentials"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "sha2",
+ "subtle",
 ]
 
 [[package]]
