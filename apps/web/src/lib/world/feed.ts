@@ -213,9 +213,13 @@ async function sharedRefresh(
     return refresh(source, previous, request, url);
   }
   const next = await refresh(source, previous, request, url);
-  await bounded(store.commit(key, owner, JSON.stringify(next), 31 * day)).catch(
-    () => false
-  );
+  const published = await bounded(
+    store.commit(key, owner, JSON.stringify(next), 31 * day)
+  ).catch(() => null);
+  if (published === false) {
+    const winner = await bounded(store.get(key)).catch(() => null);
+    return winner ? (JSON.parse(winner) as Snapshot) : previous;
+  }
   return next;
 }
 
@@ -378,15 +382,23 @@ function edition(source: Outlet, main: Snapshot, extra?: Snapshot[]) {
   merged.set(source, { main, extra, stories, expires: now + 60_000 });
   return stories;
 }
+let combined: { editions: WorldStory[][]; stories: WorldStory[] } | undefined;
 export async function worldFeed(schedule?: Schedule, wait = false) {
   const snapshots = await Promise.all(
     sources.map((source) => read(source, schedule))
   );
   const extra = await supplement(schedule, wait);
+  const editions = snapshots.map((snapshot, index) =>
+    edition(sources[index], snapshot, extra.get(sources[index]))
+  );
+  if (
+    !combined ||
+    editions.some((items, i) => combined?.editions[i] !== items)
+  ) {
+    combined = { editions, stories: editions.flat() };
+  }
   return {
-    stories: snapshots.flatMap((snapshot, index) =>
-      edition(sources[index], snapshot, extra.get(sources[index]))
-    ),
+    stories: combined.stories,
     delayed: sources.filter((_, index) => snapshots[index].failures > 0),
   };
 }

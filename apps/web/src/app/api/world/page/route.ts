@@ -42,10 +42,9 @@ export async function GET(request: Request) {
   if (limited) {
     return limited;
   }
+  const live = params.get("live") === "1" && !cursor;
   const [feed, context] = await Promise.all([
-    params.get("live") === "1" && !cursor
-      ? worldFeed(undefined, true)
-      : worldFeed(after),
+    worldFeed(after),
     viewer ? networkFeedContext(viewer) : undefined,
   ]);
   if (!feed.stories.length) {
@@ -56,7 +55,7 @@ export async function GET(request: Request) {
   }
   const data = await worldPage(
     feed.stories,
-    { source, sort, home, query, viewer, context },
+    { source, sort, home, query, viewer, context, live },
     cursor
   );
   return Response.json(data, { status: data ? 200 : 410, headers });

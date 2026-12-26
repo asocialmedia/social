@@ -168,3 +168,32 @@ test("a signed-in profile only sees matching RSS tags and its own saved state", 
     { key: story.key, saved: true, vote: 0 },
   ]);
 });
+
+test("World learns only a matching action in the issuing profile revision and forgets an undone mute", async () => {
+  const { learnWorldAction } = await import("@/lib/world/feedback");
+  const { getNetworkPersona, saveNetworkPreferences } = await import("@asm/db");
+  const id = await users.create();
+  const preferences = defaultNetworkPreferences();
+  preferences.profiles[0].interests = ["software"];
+  await saveNetworkPreferences(id, preferences, 0);
+  const candidate = {
+    ...story,
+    published: Date.now(),
+    tags: ["software", "politics"],
+  };
+  expect(await learnWorldAction(id, candidate, "0", "bookmark")).toBe(false);
+  expect(
+    await learnWorldAction(
+      id,
+      { ...candidate, tags: ["politics"] },
+      "1",
+      "bookmark"
+    )
+  ).toBe(false);
+  expect(await learnWorldAction(id, candidate, "1", -1)).toBe(true);
+  expect(await learnWorldAction(id, candidate, "1", 0)).toBe(true);
+  expect(await learnWorldAction(id, candidate, "1", "bookmark")).toBe(true);
+  const context = await getNetworkPersona(id);
+  expect(context.profile.tagWeights.politics).toBeUndefined();
+  expect(context.persona.signalCount).toBeGreaterThan(0);
+});

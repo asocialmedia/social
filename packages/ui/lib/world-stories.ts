@@ -60,12 +60,19 @@ export function mixStories(stories: WorldStory[]) {
 }
 
 export interface WorldEntry extends WorldStory {
+  profileRevision?: number;
   vote?: number;
   amplifications?: number;
   eddies?: number;
   saved?: boolean;
   matched?: string[];
 }
+export function worldRevision(story: WorldEntry) {
+  return story.profileRevision === undefined
+    ? ""
+    : `&revision=${story.profileRevision}`;
+}
+
 export interface WorldPage {
   stories: WorldEntry[];
   opens: Record<string, number>;

@@ -144,7 +144,7 @@ function WorldDiscussion({
   ) {
     setPending(true);
     try {
-      const result = await worldAction(await worldOptions(), key, input);
+      const result = await worldAction(await worldOptions(), key, input, story);
       patch({ eddies: result?.eddies ?? Math.max(0, (story.eddies ?? 0) - 1) });
       setPending(false);
       return true;
@@ -265,10 +265,15 @@ export function HomeStory({
   function vote(value: number) {
     setAnchor(null);
     void run(async () => {
-      const result = await worldAction(await worldOptions(), key, {
-        action: "vote",
-        value: story.vote === value ? 0 : value,
-      });
+      const result = await worldAction(
+        await worldOptions(),
+        key,
+        {
+          action: "vote",
+          value: story.vote === value ? 0 : value,
+        },
+        story
+      );
       if (result) {
         patch({ vote: result.vote, amplifications: result.amplifications });
       }

@@ -1,3 +1,4 @@
+import { worldRevision } from "@asm/ui/lib/world-stories";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useSession } from "@/app/(main)/session-provider";
@@ -32,7 +33,7 @@ export function useSaveStory(story: WorldStory, saved: boolean) {
     mutationFn: async () => {
       const endpoint = story.hnId
         ? `/api/hackernews/${story.hnId}/bookmark`
-        : `/api/world/bookmarks?key=${story.key}`;
+        : `/api/world/bookmarks?key=${story.key}${worldRevision(story)}`;
       const response = await fetch(endpoint, {
         method: saved ? "DELETE" : "POST",
       });

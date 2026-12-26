@@ -8,7 +8,7 @@ import {
 } from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
-import { rankArticles } from "./ranking";
+import { homeCandidates, rankArticles } from "./ranking";
 
 const now = Date.UTC(2026, 11, 27, 12);
 function article(
@@ -109,6 +109,13 @@ test("publisher tag aliases, hierarchical categories and avoided synonyms work t
   const custom = {
     ...context,
     preferences: { ...context.preferences, avoidedTopics: ["gaming"] },
+    topicScope: {
+      version: "fixture",
+      aliases: { technology: ["Tech"], AI: ["Artificial Intelligence"] },
+      avoided: { gaming: ["gaming", "games"] },
+      interests: {},
+      related: {},
+    },
     selected: { ...context.selected, interests: ["technology", "AI"] },
   };
   const results = rankArticles(data, custom, {}, new Map(), now, true);
@@ -130,4 +137,20 @@ test("live changes ignore reordering and tracking variants from previously loade
     next,
   ]);
   expect(freshWorldStories([first, second], [second, first])).toEqual([]);
+});
+
+test("the publisher index samples sparse topics and excludes unrelated, stale and future posts", () => {
+  const stories = [
+    ...Array.from({ length: 600 }, (_, i) => article(String(i), ["anime"])),
+    article("rare", ["space"], "nasa"),
+    article("politics", ["politics"]),
+    { ...article("future", ["anime"]), published: now + 600_000 },
+  ];
+  const pool = homeCandidates(stories, context, now);
+  expect(pool).toHaveLength(512);
+  expect(pool.some((item) => item.key === "rare")).toBe(true);
+  expect(pool.some((item) => ["politics", "future"].includes(item.key))).toBe(
+    false
+  );
+  expect(homeCandidates(stories, undefined, now)).toEqual([]);
 });

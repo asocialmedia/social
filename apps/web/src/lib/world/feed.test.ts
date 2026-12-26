@@ -278,3 +278,35 @@ test("publisher views come only from explicit entry counters, including zero", (
   );
   expect(entry.viewCount).toBe(47);
 });
+
+test("publisher keywords qualify without deriving categories from prose or outlet names", () => {
+  const [story] = parseFeed(
+    "bbc",
+    xml.replace(
+      "<description>",
+      "<media:keywords>Space, Science</media:keywords><description>"
+    )
+  );
+  expect(story.tags).toEqual(["Space", "Science"]);
+  expect(() =>
+    parseFeed("bbc", xml.replace("<channel>", "<!DOCTYPE rss><channel>"))
+  ).toThrow();
+});
+
+test("a publisher lease lost during the fetch cannot overwrite the winning edition locally", async () => {
+  const first = await createReader(() => new Response(xml))("nasa");
+  let finished = false;
+  const read = createReader(
+    () => new Response(xml.replace("First", "Obsolete")),
+    {
+      get: () => Promise.resolve(finished ? JSON.stringify(first) : null),
+      claim: () => Promise.resolve(true),
+      commit: () => {
+        finished = true;
+        return Promise.resolve(false);
+      },
+      release: () => Promise.resolve(),
+    }
+  );
+  expect(await read("nasa")).toEqual(first);
+});

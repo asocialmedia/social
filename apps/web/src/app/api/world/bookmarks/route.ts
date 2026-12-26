@@ -2,6 +2,7 @@ import { prisma } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { worldFeed } from "@/lib/world/feed";
+import { learnWorldAction } from "@/lib/world/feedback";
 import { worldLimit } from "@/lib/world/rate-limit";
 import type { WorldStory } from "@/lib/world/stories";
 
@@ -61,6 +62,12 @@ async function changeBookmark(request: Request) {
       create: { ...where, snapshot },
       update: { snapshot },
     });
+    await learnWorldAction(
+      user.id,
+      story,
+      new URL(request.url).searchParams.get("revision"),
+      "bookmark"
+    ).catch(() => false);
   }
   return new Response(null, { status: 204 });
 }

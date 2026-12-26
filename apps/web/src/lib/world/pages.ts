@@ -12,9 +12,13 @@ import type {
 } from "@asm/ui/lib/world-stories";
 
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
+import {
+  readServedIds,
+  recordServedIds,
+} from "@/lib/recommendations/served-set";
 
 import { readOpens } from "./opens";
-import { rankArticles } from "./ranking";
+import { articleWindow, homeCandidates, rankArticles } from "./ranking";
 
 interface Options {
   source: Outlet | "all";
@@ -23,6 +27,7 @@ interface Options {
   home: boolean;
   viewer: string;
   context?: NetworkFeedContext;
+  live?: boolean;
 }
 interface Window {
   keys: string[];
@@ -42,13 +47,7 @@ async function remember(scope: string, keys: string[]) {
   }
   windows.set(id, entry);
   await abortable(
-    cacheRedis.set(
-      `asm:world:order:${id}`,
-      JSON.stringify(entry),
-      "EX",
-      ttl,
-      "NX"
-    ),
+    cacheRedis.set(`asm:world:order:${id}`, JSON.stringify(entry), "EX", ttl),
     AbortSignal.timeout(300)
   ).catch(() => null);
   return id;
@@ -61,7 +60,20 @@ async function resume(id: string, scope: string) {
       AbortSignal.timeout(300)
     ).catch(() => null);
     if (value) {
-      entry = JSON.parse(value) as Window;
+      try {
+        const parsed: Window = JSON.parse(value);
+        if (
+          Array.isArray(parsed?.keys) &&
+          parsed.keys.length <= 24_000 &&
+          parsed.keys.every(
+            (key) => typeof key === "string" && /^[a-f0-9]{64}$/u.test(key)
+          )
+        ) {
+          entry = parsed;
+        }
+      } catch {
+        return null;
+      }
     }
   }
   return entry && entry.expires > Date.now() && hash([scope, entry.keys]) === id
@@ -127,6 +139,7 @@ export async function worldPage(
     viewer,
     context?.revision,
     context?.selected.id,
+    context?.selected.interests,
     source,
     sort,
     query,
@@ -140,16 +153,20 @@ export async function worldPage(
     return null;
   }
   // Continuations use only previously ranked keys. New arrivals cannot displace a page.
-  const remaining = previous
-    ? new Set(previous.slice(offset, offset + size))
-    : null;
-  let filtered = stories;
-  if (remaining) {
-    filtered = stories.filter((item) => remaining.has(item.key));
-  } else if (!home) {
+  const now = Date.now();
+  const surface = `world:${context?.selected.id}:${context?.revision}`;
+  let filtered: WorldStory[];
+  if (previous) {
+    filtered = articleWindow(
+      stories,
+      previous.slice(offset, offset + size * 4)
+    );
+  } else if (home) {
+    filtered = homeCandidates(stories, context, now);
+  } else {
     filtered = searchWorld(stories, source, query);
   }
-  const [opens, signals] = await Promise.all([
+  const [opens, signals, recent] = await Promise.all([
     cursor || !filtered.length
       ? (Object.create(null) as Record<string, number>)
       : readOpens(filtered),
@@ -159,12 +176,18 @@ export async function worldPage(
           .select("storyKey", "value")
           .all()
       : [],
+    home && !cursor ? readServedIds(viewer, surface, 100) : [],
   ]);
   const votes = new Map(signals.map((row) => [row.storyKey, row.value]));
-  const ranked =
-    previous && !home
-      ? filtered.filter((item) => votes.get(item.key) !== -1)
-      : rankArticles(filtered, context, opens, votes, Date.now(), home);
+  const ranked = rankArticles(
+    filtered,
+    context,
+    opens,
+    votes,
+    now,
+    home,
+    new Set(recent)
+  );
   const ordered = previous
     ? ranked
     : sortWorld(ranked, sort, opens, Date.now());
@@ -172,7 +195,7 @@ export async function worldPage(
   const keys = previous ?? ordered.map((item) => item.key);
   let end = offset;
   const page: WorldEntry[] = [];
-  while (end < keys.length && end < offset + size) {
+  while (end < keys.length && page.length < size && end < offset + size * 4) {
     const item = byKey.get(keys[end]);
     end += 1;
     if (item) {
@@ -181,11 +204,21 @@ export async function worldPage(
   }
   const id = token || (end < keys.length ? await remember(scope, keys) : "");
   const result: WorldPage = {
-    stories: home ? await enrich(page, viewer) : page,
+    stories: (home ? await enrich(page, viewer) : page).map((item) => ({
+      ...item,
+      profileRevision: context?.revision,
+    })),
     opens: {},
     total: keys.length,
     nextCursor: end < keys.length ? `${id}.${end}` : null,
   };
+  if (home && !opts.live && viewer) {
+    await recordServedIds(
+      viewer,
+      surface,
+      result.stories.map((item) => item.key)
+    );
+  }
   if (!home && !cursor) {
     const {
       stats,

@@ -234,7 +234,15 @@ function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
       summary.length > 1000
         ? `${summary.slice(0, 1000).replace(/\s+\S*$/, "")}…`
         : summary,
-    tags: [item.category, item["dc:subject"]]
+    tags: [
+      item.category,
+      item["dc:subject"],
+      ...["media:keywords", "itunes:keywords", "keywords"].flatMap((field) =>
+        plain(item[field])
+          .split(",")
+          .map((value) => value.trim())
+      ),
+    ]
       .flatMap((value) => list<string | Element>(value))
       .map((value) =>
         plain(typeof value === "object" ? (value["@_term"] ?? value) : value)
@@ -248,7 +256,7 @@ function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
 }
 
 export function parseFeed(source: Outlet, xml: string) {
-  if (/<!DOCTYPE/i.test(xml.split(/<(?:rss|feed)\b/, 1)[0])) {
+  if (/<!DOCTYPE|<!ENTITY/iu.test(xml)) {
     throw new Error("Unexpected document type");
   }
   const parsed: {
@@ -257,6 +265,7 @@ export function parseFeed(source: Outlet, xml: string) {
   } = new XMLParser({
     ignoreAttributes: false,
     parseTagValue: false,
+    processEntities: { maxTotalExpansions: 50_000, maxExpansionDepth: 4 },
     isArray: (name) => name === "item" || name === "entry",
   }).parse(xml);
   const entries = parsed.rss?.channel?.item ?? parsed.feed?.entry ?? [];

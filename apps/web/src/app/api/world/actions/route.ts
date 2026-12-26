@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { eddieKey, eddieScores } from "@/lib/world/eddie-votes";
 import { worldFeed } from "@/lib/world/feed";
+import { learnWorldAction } from "@/lib/world/feedback";
 import { enrich } from "@/lib/world/pages";
 import { worldLimit } from "@/lib/world/rate-limit";
 
@@ -161,6 +162,12 @@ async function handle(request: Request) {
       return new Response(null, { status: 409, headers });
     }
   }
+  await learnWorldAction(
+    userId,
+    story,
+    params.get("revision"),
+    input.action === "vote" ? input.value : "comment"
+  ).catch(() => false);
   const [state] = await enrich([story], userId);
   return Response.json(state, { headers });
 }

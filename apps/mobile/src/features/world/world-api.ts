@@ -1,5 +1,5 @@
 import type { ExternalComment } from "@asm/protocols/discovery";
-import { sources } from "@asm/ui/lib/world-stories";
+import { sources, worldRevision } from "@asm/ui/lib/world-stories";
 import type {
   WorldStory,
   WorldPage,
@@ -92,10 +92,11 @@ export async function fetchWorld(
 export async function worldAction(
   options: ApiCallOptions,
   key: string,
-  body: object
+  body: object,
+  story: WorldEntry
 ): Promise<WorldEntry | null> {
   const response = await (options.baseFetch ?? fetch)(
-    `${options.apiBase}/api/world/actions?key=${key}`,
+    `${options.apiBase}/api/world/actions?key=${key}${worldRevision(story)}`,
     {
       method: "POST",
       headers: withAuthHeaders(
@@ -156,7 +157,7 @@ export async function setWorldBookmark(
     return setHnBookmark(story.hnId, save, options);
   }
   const response = await (options.baseFetch ?? fetch)(
-    `${options.apiBase}/api/world/bookmarks?key=${encodeURIComponent(story.key)}`,
+    `${options.apiBase}/api/world/bookmarks?key=${encodeURIComponent(story.key)}${worldRevision(story)}`,
     {
       headers: withAuthHeaders({}, options.cookie),
       method: save ? "POST" : "DELETE",

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ExternalComment } from "@asm/protocols/discovery";
-import { outlets } from "@asm/ui/lib/world-stories";
+import { outlets, worldRevision } from "@asm/ui/lib/world-stories";
 import type { WorldEntry, WorldPage } from "@asm/ui/lib/world-stories";
 import { DropdownMenuItem } from "@asm/ui/shadui/dropdown-menu";
 import { Separator } from "@asm/ui/shadui/separator";
@@ -149,7 +149,7 @@ export function HomeStory({ story }: { story: WorldEntry }) {
 
   const { key, url, source, summary, title } = story;
   const name = outlets[source];
-  const endpoint = `/api/world/actions?key=${key}`;
+  const endpoint = `/api/world/actions?key=${key}${worldRevision(story)}`;
   const queryKey = ["world-eddies", user?.id ?? "guest", key];
   const action = useMutation({
     mutationFn: async (
