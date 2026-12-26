@@ -1,7 +1,23 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import { assertDirectoryPin } from "@asm/config/directory-pin.cjs";
+
 import appJson from "./app.json";
+
+const pilotBuild = process.env.ASM_ANDROID_SECURE_DELIVERY === "pilot";
+assertDirectoryPin(process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY, pilotBuild);
+if (pilotBuild) {
+  const base = process.env.EXPO_PUBLIC_API_URL;
+  if (
+    !base ||
+    !URL.canParse(base) ||
+    new URL(base).origin !== base ||
+    !base.startsWith("https://")
+  ) {
+    throw new Error("Set EXPO_PUBLIC_API_URL to the exact HTTPS pilot origin.");
+  }
+}
 
 type AppConfig = Record<string, unknown> & {
   android?: Record<string, unknown>;
