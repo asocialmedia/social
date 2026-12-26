@@ -64,6 +64,7 @@ export function PrivateDevices({
     directCode?: string;
     device: string;
     devices: Directory;
+    checkpoint?: string;
   }>();
   const [transcript, setTranscript] =
     useState<Awaited<ReturnType<ReturnType<typeof nativeThread>["refresh"]>>>();
@@ -415,6 +416,7 @@ export function PrivateDevices({
         setResults(undefined);
         setQuery("");
         setState({
+          checkpoint: session.checkpoint,
           code: session.code,
           directCode,
           device: session.device,
@@ -480,6 +482,18 @@ export function PrivateDevices({
       ) : null}
       {state?.devices ? (
         <View style={{ gap: 12 }}>
+          {state.checkpoint ? (
+            <View style={{ gap: 4 }}>
+              <Text style={label}>Verified directory checkpoint</Text>
+              <Text selectable style={{ color: theme.dividerText }}>
+                {state.checkpoint}
+              </Text>
+              <Text style={{ color: theme.dividerText }}>
+                Matching versions must have the same code. Use the offline
+                auditor for different versions.
+              </Text>
+            </View>
+          ) : null}
           {state.devices.map((entry) => (
             <View key={entry.device} style={{ gap: 4 }}>
               <Text selectable style={label}>

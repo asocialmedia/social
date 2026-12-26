@@ -128,7 +128,7 @@ try {
     const rows = JSON.stringify([
       [device.device, device.key, device.fingerprint],
     ]);
-    native.stdin.end([pin, proof, signed, owner, rows, ""].join("\n"));
+    native.stdin.end([pin, proof, signed, owner, rows, first, ""].join("\n"));
     const [status] = await done;
     assert.equal(status, 0);
     console.log("Kotlin verified Rust evidence and rejected substitutions");

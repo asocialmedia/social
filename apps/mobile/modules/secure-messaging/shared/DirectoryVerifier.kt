@@ -11,7 +11,7 @@ object DirectoryVerifier {
     private fun digest(value: String) =
         MessageDigest.getInstance("SHA-256").digest(value.encodeToByteArray()).toHexString()
 
-    fun verify(pin: String, token: String, signed: String, owner: String, rows: String): Boolean {
+    fun verify(pin: String, token: String, signed: String, owner: String, rows: String): String {
         require(token.length in 1..2048)
         val key = ECKey.parse(pin)
         require(!key.isPrivate && key.curve == Curve.P_256)
@@ -28,6 +28,6 @@ object DirectoryVerifier {
         require(claims.getLongClaim("version") in 1L..claims.getLongClaim("epoch"))
         require(claims.getStringClaim("root").matches(Regex("[a-f0-9]{64}")))
         require(claims.getStringClaim("roster") == digest(rows))
-        return true
+        return "${claims.getLongClaim("epoch")}:${claims.getStringClaim("root")}"
     }
 }

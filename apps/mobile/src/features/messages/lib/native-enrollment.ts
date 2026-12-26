@@ -32,7 +32,7 @@ interface NativeClient {
     signed: string,
     owner: string,
     rows: string
-  ) => Promise<boolean>;
+  ) => Promise<string>;
   open: (actor: string) => Promise<LocalDevice>;
   thumbprint: (device: string) => Promise<string>;
   sign: (
@@ -84,6 +84,7 @@ export async function nativeEnrollment(
       fingerprint,
     })
   );
+  let checkpoint: string | undefined;
   const request = async (command: object, group?: object) => {
     const signed = await client.sign(
       actor,
@@ -138,16 +139,25 @@ export async function nativeEnrollment(
           if (
             !pin ||
             !token ||
-            new Set(rows.map((row) => row[0])).size !== rows.length ||
-            !(await client.verifyDirectory?.(
-              pin,
-              token,
-              signed,
-              owner,
-              JSON.stringify(rows)
-            ))
+            new Set(rows.map((row) => row[0])).size !== rows.length
           ) {
             throw new Error("Device directory mismatch");
+          }
+          const verified = await client.verifyDirectory?.(
+            pin,
+            token,
+            signed,
+            owner,
+            JSON.stringify(rows)
+          );
+          if (
+            typeof verified !== "string" ||
+            !/^[1-9]\d{0,18}:[0-9a-f]{64}$/u.test(verified)
+          ) {
+            throw new Error("Device directory mismatch");
+          }
+          if (owner === actor) {
+            checkpoint = verified;
           }
         }
       }
@@ -180,6 +190,9 @@ export async function nativeEnrollment(
   }
   return {
     code,
+    get checkpoint() {
+      return checkpoint;
+    },
     current,
     room,
     request,

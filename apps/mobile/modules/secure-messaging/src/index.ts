@@ -13,7 +13,7 @@ interface Signer {
     signed: string,
     owner: string,
     rows: string
-  ) => Promise<boolean>;
+  ) => Promise<string>;
   transfer: (command: string) => Promise<string>;
   thumbprint: (device: string) => Promise<string>;
   sign: (

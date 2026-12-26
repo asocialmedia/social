@@ -22,7 +22,7 @@ fun main() = runBlocking {
         val signed = readln()
         val owner = readln()
         val rows = readln()
-        check(expo.modules.securemessaging.DirectoryVerifier.verify(pin, token, signed, owner, rows))
+        check(expo.modules.securemessaging.DirectoryVerifier.verify(pin, token, signed, owner, rows) == readln())
         check(runCatching { expo.modules.securemessaging.DirectoryVerifier.verify(pin, token, signed, owner, "[]") }.isFailure)
         check(runCatching { expo.modules.securemessaging.DirectoryVerifier.verify(pin, token, signed, "wrong", rows) }.isFailure)
         return@runBlocking

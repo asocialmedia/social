@@ -206,7 +206,7 @@ test("pinned lookups require the native verifier and bind the outbound command",
           "alice",
           JSON.stringify([[local.device, local.key, local.fingerprint]]),
         ]);
-        return Promise.resolve(true);
+        return Promise.resolve(`7:${"a".repeat(64)}`);
       },
     };
     const valid = await nativeEnrollment(
@@ -216,6 +216,7 @@ test("pinned lookups require the native verifier and bind the outbound command",
       state.options
     );
     expect(await valid.refresh()).toEqual([local]);
+    expect(valid.checkpoint).toBe(`7:${"a".repeat(64)}`);
     const stripped = setup();
     stripped.allow();
     const session = await nativeEnrollment(
