@@ -38,10 +38,12 @@ On a successful main push the worker workflow builds multi-architecture GHCR man
 
 | Host | Credential prefix for _API_URL and _API_TOKEN | Application ID secrets |
 | --- | --- | --- |
-| Beta | DOKPLOY_LINODE | DOKPLOY_BETA_RECSYS_APP_ID and DOKPLOY_BETA_SCHEDULER_APP_ID |
+| Beta | DOKPLOY_LINODE | DOKPLOY_BETA_RECSYS_APP_ID, DOKPLOY_BETA_SCHEDULER_APP_ID and DOKPLOY_BETA_SCHEDULER_ROUTER_APP_ID |
 | Alpha | DOKPLOY | DOKPLOY_ALPHA_SCHEDULER_APP_ID and existing old-primary worker IDs |
 | Delta | DOKPLOY_US_EAST | DOKPLOY_DELTA_RECSYS_APP_ID and existing US East worker IDs |
 | Temporary | DOKPLOY_TEMP | DOKPLOY_TEMP_RECSYS_APP_ID, DOKPLOY_TEMP_CLASSIFIER_APP_ID and DOKPLOY_TEMP_PROTOCOLS_APP_ID |
+
+The Beta router is a private, digest-pinned HAProxy application with no domains or published ports. CI starts it when idle after submitting both scheduler deployments. It checks /ready on Beta and uses Alpha over the pinned link as backup. A running router stays in service. Remove its ID from Actions to keep it offline during maintenance. Use the internal router name on port 3016 only after an authenticated rank request succeeds.
 
 Temporary deployment failures do not block permanent deployments. Remove the temporary IDs and worker pool entries before expiry. CI triggers deployment asynchronously. Verify readiness and authenticated inference separately.
 

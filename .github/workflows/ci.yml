@@ -1142,3 +1142,10 @@ jobs:
           DOKPLOY_APP_ID: ${{ secrets[matrix.service == 'scheduler' && 'DOKPLOY_TEMP_SCHEDULER_APP_ID' || 'DOKPLOY_TEMP_RECSYS_APP_ID'] }}
           DOKPLOY_DOCKER_IMAGE: ghcr.io/${{ github.repository_owner }}/asm-${{ matrix.service }}@${{ steps.publish.outputs.digest }}
         run: bash scripts/ci/deploy-worker-image.sh
+      - name: Start the private ranking router after scheduler deployment
+        if: ${{ success() && matrix.service == 'scheduler' }}
+        env:
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_LINODE_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_LINODE_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_BETA_SCHEDULER_ROUTER_APP_ID }}
+        run: bash scripts/ci/start-ranking-router.sh

@@ -787,3 +787,46 @@ describe("Dokploy deployment authentication", () => {
     );
   });
 });
+
+describe("private scheduler router", () => {
+  const script = "scripts/ci/start-ranking-router.sh";
+  const router = {
+    applicationId: "web-app",
+    applicationStatus: "idle",
+    appName: "asm-scheduler-router-beta-abc123",
+    dockerImage: `docker.io/library/haproxy@sha256:${"a".repeat(64)}`,
+    sourceType: "docker",
+    domains: [],
+    ports: [],
+  };
+  test("starts an idle pinned router without updating its image", async () => {
+    const result = await runDeployment(
+      [
+        { body: router, status: 200 },
+        { body: {}, status: 200 },
+      ],
+      { script }
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.calls.map((call) => call.method)).toEqual(["GET", "POST"]);
+    expect(result.calls[1]?.path).toBe("/api/application.deploy");
+  });
+  test.each([
+    [{ applicationStatus: "done" }, 0],
+    [{ sourceType: "github" }, 1],
+    [{ dockerImage: "docker.io/library/haproxy:latest" }, 1],
+    [{ domains: [{ host: "public.example" }] }, 1],
+    [{ ports: [{ publishedPort: 3016 }] }, 1],
+    [{ appName: "asm-web-abc123" }, 1],
+  ] as const)(
+    "validates the target and avoids restarting live routes %j",
+    async (patch, expected) => {
+      const result = await runDeployment(
+        [{ body: { ...router, ...patch }, status: 200 }],
+        { script }
+      );
+      expect(result.calls).toHaveLength(1);
+      expect(result.exitCode).toBe(expected);
+    }
+  );
+});
