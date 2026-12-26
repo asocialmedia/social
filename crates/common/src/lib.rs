@@ -25,17 +25,101 @@ pub fn number(key: &str, default: usize, max: usize) -> Result<usize> {
     ensure!((1..=max).contains(&n), "invalid {key}");
     Ok(n)
 }
+pub fn token_configured(key: &str) -> bool {
+    env::var_os(key).is_some() || env::var_os(format!("{key}_FILE")).is_some()
+}
+
 pub fn token(key: &str) -> Result<String> {
-    let value = env::var(key).map_err(|_| anyhow::anyhow!("missing {key}"))?;
+    let file = env::var_os(format!("{key}_FILE"));
+    let inline = env::var_os(key);
+    let value = match (inline, file) {
+        (Some(value), None) => value
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("invalid {key}"))?,
+        (None, Some(path)) => {
+            use std::io::Read;
+            let mut data = String::new();
+            std::fs::File::open(path)?
+                .take(515)
+                .read_to_string(&mut data)?;
+            data.strip_suffix("\r\n")
+                .or_else(|| data.strip_suffix('\n'))
+                .unwrap_or(&data)
+                .to_owned()
+        }
+        (None, None) => anyhow::bail!("missing {key}"),
+        _ => anyhow::bail!("conflicting sources for {key}"),
+    };
+    validate_token(key, &value)?;
+    Ok(value)
+}
+
+fn validate_token(key: &str, value: &str) -> Result<()> {
     ensure!(
         (32..=512).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic()),
         "invalid {key}"
     );
-    Ok(value)
+    Ok(())
+}
+
+#[derive(Clone)]
+pub struct BearerTokens {
+    current: [u8; 32],
+    previous: Option<([u8; 32], u64)>,
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(u64::MAX, |value| value.as_secs())
+}
+
+impl BearerTokens {
+    pub fn load(key: &str) -> Result<Self> {
+        let previous_key = format!("{key}_PREVIOUS");
+        let previous = if token_configured(&previous_key) {
+            let until = env::var(format!("{previous_key}_UNTIL"))?.parse::<u64>()?;
+            ensure!(
+                until <= now_seconds().saturating_add(86400),
+                "overlap exceeds one day for {key}"
+            );
+            Some((token(&previous_key)?, until))
+        } else {
+            None
+        };
+        Self::new(
+            &token(key)?,
+            previous
+                .as_ref()
+                .map(|(value, until)| (value.as_str(), *until)),
+        )
+    }
+
+    pub fn new(current: &str, previous: Option<(&str, u64)>) -> Result<Self> {
+        validate_token("current token", current)?;
+        if let Some((old, _)) = previous {
+            validate_token("previous token", old)?;
+        }
+        let digest = |value: &str| -> [u8; 32] { Sha256::digest(format!("Bearer {value}")).into() };
+        Ok(Self {
+            current: digest(current),
+            previous: previous.map(|(value, until)| (digest(value), until)),
+        })
+    }
+
+    fn accepts(&self, actual: &[u8; 32]) -> bool {
+        let current = self.current.ct_eq(actual);
+        if let Some((old, until)) = &self.previous
+            && now_seconds() < *until
+        {
+            return bool::from(current | old.ct_eq(actual));
+        }
+        bool::from(current)
+    }
 }
 #[derive(Clone)]
 struct Guard {
-    expected: [u8; 32],
+    expected: BearerTokens,
     slots: Arc<Semaphore>,
     timeout: Duration,
 }
@@ -54,7 +138,7 @@ async fn protect(State(guard): State<Guard>, mut req: Request, next: Next) -> Re
         .get(header::AUTHORIZATION)
         .map_or(&[][..], |h| h.as_bytes());
     let actual: [u8; 32] = Sha256::digest(auth).into();
-    if !bool::from(guard.expected.ct_eq(&actual)) {
+    if !guard.expected.accepts(&actual) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     let Ok(slot) = guard.slots.try_acquire_owned() else {
@@ -76,12 +160,12 @@ async fn protect(State(guard): State<Guard>, mut req: Request, next: Next) -> Re
 pub type Permit = Arc<tokio::sync::OwnedSemaphorePermit>;
 pub fn protected<S: Clone + Send + Sync + 'static>(
     routes: Router<S>,
-    secret: &str,
+    secret: &BearerTokens,
     capacity: usize,
     ms: usize,
 ) -> Router<S> {
     let guard = Guard {
-        expected: Sha256::digest(format!("Bearer {secret}")).into(),
+        expected: secret.clone(),
         slots: Arc::new(Semaphore::new(capacity)),
         timeout: Duration::from_millis(ms as u64),
     };

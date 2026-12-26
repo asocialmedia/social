@@ -1,5 +1,5 @@
 use axum::{Extension, Json, Router, extract::DefaultBodyLimit, http::StatusCode, routing::post};
-use common::{Permit, number, protected, serve, token};
+use common::{BearerTokens, Permit, number, protected, serve};
 use contracts::Task;
 use ranking::Rank;
 async fn rank(
@@ -37,7 +37,7 @@ async fn main() -> anyhow::Result<()> {
             Router::new()
                 .route("/v1/rank", post(rank))
                 .layer(DefaultBodyLimit::max(512 * 1024)),
-            &token("RECSYS_API_TOKEN")?,
+            &BearerTokens::load("RECSYS_API_TOKEN")?,
             threads * 2,
             500,
         ),

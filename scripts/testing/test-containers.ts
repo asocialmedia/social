@@ -66,6 +66,28 @@ export async function withIntegrationContainers<T>(
     );
   }
 
+  // Verify the optional role grants on the disposable migrated schema only.
+  const permissions = await Promise.all(
+    ["services/security/roles.sql", "scripts/testing/service-roles.sql"].map(
+      (file) => Bun.file(path.join(rootDir, file)).text()
+    )
+  );
+  const roleCheck = await postgres.exec([
+    "psql",
+    "-X",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-U",
+    postgres.getUsername(),
+    "-d",
+    postgres.getDatabase(),
+    "-c",
+    permissions.join("\n"),
+  ]);
+  if (roleCheck.exitCode !== 0) {
+    throw new Error(`Service permission check failed: ${roleCheck.output}`);
+  }
+
   await using redis = await new RedisContainer(REDIS_IMAGE).start();
   const redisUrl = redis.getConnectionUrl();
 

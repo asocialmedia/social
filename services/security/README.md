@@ -1,0 +1,89 @@
+# Security rollout and rollback
+
+This checkout makes no production changes. The existing authentication endpoints, chat keys, ciphertext, wraps, recovery policy and search database remain in place. No new database migration is required.
+
+## Login
+
+1. Deploy the dual readers to every auth, web and standby instance with `AUTH_ARGON2ID_WRITES` unset. Retain a release containing these readers as the rollback target. Check login, session revocation, second factors, password reset and an email verification link on the deployed runtimes.
+2. Benchmark login latency and memory at the expected concurrency on Alpha. A local Bun test pinned to two logical CPUs measured about 20 ms per hash in isolation. A legacy migration also pays for password verification. The writer uses the [OWASP Argon2id baseline](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) of 19 MiB, two passes and one lane.
+3. Set `AUTH_ARGON2ID_WRITES=true` on a canary after every reader passes. Exercise a disposable old account, sign back in on another instance, then enable remaining writers. Monitor failed logins, memory pressure, latency and deferred upgrades. Only a password sign-in with a new session and a matching canonical credential can upgrade. Passkey, OAuth and separate second-factor completion requests do not carry the password.
+4. To stop upgrades, unset the flag. Keep the dual readers. Older scrypt-only releases cannot authenticate upgraded accounts. Keep prior Better Auth secret versions available through pending signup expiry when rotating. A missing key can require manual login after link verification.
+
+Email and username sign-in share the existing IP budgets. Six HTTP 401 responses for the same IP and normalized identifier temporarily limit that pair. Redis uses one-minute buckets, so the wait depends on the bucket boundary. Other identifiers retain their own budgets. Counters use a keyed digest of the target. A Redis outage still permits login.
+
+Run `bun scripts/testing/chat-login-latency.ts` on a machine with the repository's integration containers available. The runner uses disposable accounts, compares legacy login with the first upgrade and subsequent logins, and checks encrypted sends and historical reads. It measures service calls with warm pools. Use a separate load test for capacity planning.
+
+## Conversation privacy
+
+The QR code represents a pair of account public keys. Compare the full text on both devices through a trusted channel. A change to a pinned key prompts re-verification. This does not authenticate individual devices or protect against a compromised server. The verification link between accounts is local to that browser.
+
+In conversation search, choose **This device only** before entering a query. Clear the field before switching scopes. This mode uses saved history and cannot return unsaved messages. The global search, server index, exports and legacy recovery continue to work as before. Push notifications now open the inbox. Privacy settings separately control this browser's passive recommendation signals and chat search performance reporting. Clearing native viewing history removes passive recommendation events for the signed-in account and invalidates its profile cache. Explicit actions, network profiles, backups and other stores have separate lifecycles.
+
+When a web chat export is ready, choose **Save an encrypted copy** and paste an age public recipient. Keep the matching private identity offline. Decrypt locally with `age -d -i "$IDENTITY_FILE" -o chat.zip chat.zip.age`. The server prepares the original ZIP and the browser encrypts the download. Browsers without a streaming file picker cap encrypted downloads at 64 MiB. A failure never retries the download in plaintext.
+
+A future E2EE migration needs separate device identities and an explicit per-conversation protocol version. Keep legacy history readable through its original reader. Require all participants to support the new protocol before cutover. Reject unsupported writes after cutover, including automatic fallback to server-recoverable keys. Exclude the new format from server search, previews, exports, attachment processing and recovery. Test multi-device delivery, group changes, offline peers, key loss, restores and rollback before enabling it. No such cutover is implemented here.
+
+## Credentials and object storage
+
+Provision separate workload identities in the secret manager. Inject a complete `ASMOB_ACCESS_KEY_ID` and `ASMOB_SECRET_ACCESS_KEY` pair per process. An incomplete pair fails configuration. After checking web upload, multipart completion, downloads, deletion and worker cleanup with scoped identities, set `ASMOB_REQUIRE_SCOPED_CREDENTIALS=true`, remove both legacy root variables and revoke superseded credentials. The flag checks configuration, not the permissions of the supplied keys. Confirm actual permissions with the storage provider. Keep temporary and inference hosts free of storage, database and session secrets.
+
+Use a separate token for each deployment target. Stage replacement values, validate new access, revoke old tokens at their issuer, and confirm the old credentials no longer work. Retire disposable host access when its job ends. Preserve recovery keys outside the deployment system.
+
+## PostgreSQL backups
+
+Generate an age identity on the recovery host and escrow it separately. Only its public recipient belongs on the backup host. Supply libpq connection variables including `PGDATABASE`, a protected password file, a matching pg_dump client, `BACKUP_RECIPIENT` and an upload credential restricted to the backup prefix. Set the AWS CLI endpoint for the intended S3-compatible provider. Schedule `bash scripts/security/backup.sh s3://BUCKET/PREFIX` on a controlled backup host. A local directory also works. Only encrypted bytes are staged and a failed dump stops the upload.
+
+The archive contains a single database. Provision roles, permissions and extensions separately. Restore into an empty isolated database with `set -o pipefail` and `age -d -i "$IDENTITY_FILE" "$ARCHIVE" | pg_restore --single-transaction --no-owner --no-privileges -d "$RESTORE_DATABASE"`. Verify account, message, key and attachment references against known fixtures. Record recovery duration and the latest restored timestamp. Keep the current schedule until an encrypted remote object passes restore and retention checks. Existing backups remain unchanged.
+
+The workflow runs `bash scripts/testing/encrypted-restore.sh` with generated keys and synthetic data on disposable PostgreSQL. It also checks wrong-key and truncated-archive failures. Never run this drill against production. Run the existing replication and promotion drill separately with `bash scripts/testing/recovery-drill.sh`.
+
+## Media and classifier mTLS
+
+Run one HAProxy process alongside each workload in its own network namespace. Use a dedicated workload CA bundle in `TRUST_BUNDLE`. Mount only each workload's leaf certificate chain and private key in its own PEM. Restrict the listener to the intended private interface using the same private host and port in `CLASSIFIER_PRIVATE_ADDRESS` on both ends.
+
+- Start the classifier ingress with `haproxy -db -f services/security/classifier-ingress.cfg`, `CLASSIFIER_PEM` with DNS SAN `classifier.internal`, and `CLASSIFIER_LOCAL_PORT=3014`. Block direct network access to the classifier port.
+- Start media egress with `haproxy -db -f services/security/media-egress.cfg`, `MEDIA_PEM` with client CN `media.internal`, and a free `MEDIA_PROXY_PORT`. Set `MEDIA_CLASSIFIER_URL` to the corresponding loopback HTTP address. Retain the classifier-specific bearer token.
+- Verify the model health read and JPEG classification before shifting traffic. The local drill runs with `bash scripts/testing/mtls.sh`. It uses ephemeral certificates and a synthetic classifier. This pair does not provision WireGuard, manage certificate rotation or isolate the other services.
+
+## Release checks
+
+The security workflow runs on pull requests, main and dev pushes, manual dispatch and a weekly schedule. CodeQL needs repository code scanning enabled. Renovate needs its app installed. Review the initial findings before making these jobs required. The existing web and service image index jobs support `SCAN_RELEASE_IMAGES=true` for Syft and Trivy and `SIGN_RELEASE_IMAGES=true` for keyless Cosign on main. Check registry visibility and transparency-log disclosure before signing private images. Signing does not enforce verification at deployment. Neither flag changes production until explicitly enabled.
+
+## Optional message backups and device transfer
+
+In web Settings → Security → Message recovery, create a backup only on a trusted device where Messages has already unlocked. Save the generated recovery key in a password manager before downloading the encrypted file. The age file contains the current account identity key and account ID. Store it separately from the recovery key. Restoring requires the signed-in account and matching current public key. A detected change of identity or recovery generation during validation cancels the write. Restore does not change server keys, conversation wraps, or other devices. It cannot undo an identity reset. Protect both items as sensitive account material.
+
+To move an exported conversation, choose **Receive an encrypted chat archive** on the receiving web browser. Leave that panel open. Scan the temporary public key or copy it to the sending device and compare the complete value through a trusted channel. Use it as the age recipient for an encrypted chat export. Transfer the encrypted file, then select it in the receiving panel. The result is a plaintext ZIP on that device. The import limit is 64 MiB. The browser discards its temporary key after success or when the panel closes. The key is specific to this transfer and does not verify the device for future messaging. The ZIP is independent of the live conversation.
+
+## Database role rehearsal
+
+Run `psql -X -v ON_ERROR_STOP=1 -f services/security/roles.sql` once against a freshly migrated staging database, followed by `psql -X -v ON_ERROR_STOP=1 -f scripts/testing/service-roles.sql`. These group roles cannot log in. PostgreSQL roles are cluster-wide. Existing names cause the transaction to abort. Use dedicated non-owner logins without other memberships and assign only the relevant role. Review inherited and PUBLIC grants separately.
+
+- `asm_auth_runtime` covers credentials, sessions, signup and identity records. Keep web and background worker connections separate. Test provider-specific flows before switching an auth deployment.
+- `asm_message_index` is a sensitive legacy indexing role. It can read recovery material and encrypted chats. Keep this job on a trusted host. Exercise each queue operation in staging before switching workers.
+- `asm_media_metrics` reads three event columns for aggregate reporting. The full media service needs separate access.
+- `asm_backup_reader` reads existing tables and sequences in public and prisma. Recheck grants after migrations. Treat the backup login as sensitive and keep the age private key off the database host.
+
+Keep current runtime logins until each service passes staging tests. No application URL is rewritten by the role script.
+
+## Private ranking workers
+
+Use a dedicated network namespace for each workload. The sample overlay reserves 10.77.42.1–4 for Alpha, Beta, Delta and Temporary. Check for route conflicts first. On each host run `umask 077`, `wg genkey > host.key`, and `wg pubkey < host.key > host.pub`. Exchange only public keys through a trusted administrative channel. The peer inventory for a spoke has this shape.
+
+```json
+{
+  "beta": { "public": "REPLACE_WITH_BETA_PUBLIC_KEY", "endpoint": "192.0.2.10" }
+}
+```
+
+On Beta supply the desired spoke names as keys with their own public values. Spoke endpoints can be omitted there. Run `python3 scripts/security/private-network.py delta host.key peers.json staging` with the appropriate hostname and a new output directory. Review the port allowlist in the generated rules. Only Beta can initiate ranking requests to the compute peers. Forwarding is blocked. Install asm.conf and asm.nft with mode 0600 under /etc/wireguard on the staging host. The interface must be named asm. Allow UDP 51820 to Beta. Bring up with `wg-quick up asm` and revert with `wg-quick down asm`. The rules cover this interface only. Block public application listeners independently. Test the isolated namespace drill with `bash scripts/testing/private-network.sh` on Linux with WireGuard, iproute2, nftables and user namespaces.
+
+Run `bash scripts/security/run-ranking-worker.sh /path/to/recsys` as a dedicated unprivileged user. Give that account access only to its own mounted token file via `RECSYS_API_TOKEN_FILE`. The launcher clears the inherited environment and binds to loopback. Do not mount database, media, telemetry or authentication secrets on these hosts.
+
+Rust service tokens accept the original variable or a file with the same name plus `_FILE`. Choose just one source. For rotation, deploy the new incoming credential and the prior credential with suffix `_PREVIOUS_FILE` and absolute Unix seconds in `_PREVIOUS_UNTIL`, at most one day ahead. Restart receivers first, switch senders, verify requests, then remove the previous credential. The old value expires without a restart. Secret issuance and deployment still require an external manager. Scheduler per-node settings such as `PREPARE_API_TOKEN_0_FILE` allow separate credentials without a pool-wide token.
+
+Run HAProxy with `services/security/ranking-ingress.cfg` on each worker. Use `RANK_PRIVATE_ADDRESS` set to its overlay IP and port 13015, `RANK_LOCAL_PORT` pointing at recsys or its local rollout proxy, and `RANK_PEM` with a unique DNS SAN. On Beta run a separate `scheduler-egress.cfg` proxy per peer with that same private address, matching `RANK_DNS`, a distinct `RANK_PROXY_PORT` and `SCHEDULER_PEM` with CN scheduler.internal. Set `TRUST_BUNDLE` on both ends to the workload CA file. Point the corresponding scheduler PREPARE_WORKERS origin at the loopback proxy. A worker accepts only the ranking route. Keep real-time work close to Beta.
+
+## Ranking canary
+
+For two local recsys instances on distinct `STABLE_PORT` and `CANDIDATE_PORT`, set `ROLLOUT_PORT` to a third loopback port and `ROLLOUT_SOCKET` to a path inside a dedicated mode 0700 directory. Start HAProxy with `services/security/ranking-rollout.cfg`. The proxy starts on stable. Set `ROLLOUT_TOKEN_FILE` to a mounted token that both instances accept. Run `python3 scripts/security/ranking-rollout.py` on the same host. It checks authenticated synthetic ranks before and during the 5%, 25%, 50% and 100% stages. A failed probe or termination during the rollout restores stable weights if the control socket is available. Manual rollback uses `--rollback` after the controller stops. Proxy restart returns to stable. After acceptance, promote the tested build in deployment configuration. This controller only handles ranking traffic. Run `cargo build --locked -p asm-recsys` then `bash scripts/testing/ranking-rollout.sh` to exercise the failure path locally.
