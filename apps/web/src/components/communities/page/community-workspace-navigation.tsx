@@ -396,6 +396,7 @@ export default function CommunityWorkspaceNavigation({
                   {identity}
                   {communityLabel}
                 </div>
+                {sectionLinks(false)}
                 {navigationContent}
               </div>
               <MobileBottomNav

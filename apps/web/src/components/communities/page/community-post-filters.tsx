@@ -47,22 +47,25 @@ import { useId, useState } from "react";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
-const POST_TYPE_ICONS: Record<string, typeof LayoutGrid> = {
+const POST_TYPE_ICONS: Record<
+  CommunityFeedSelection["type"],
+  typeof LayoutGrid
+> = {
   all: LayoutGrid,
   audio: Volume2,
-  image: ImageIcon,
-  link: Link2,
+  images: ImageIcon,
+  links: Link2,
   text: FileText,
-  video: Video,
+  videos: Video,
 };
 
-const SHORT_TYPE_LABELS: Record<string, string> = {
+const SHORT_TYPE_LABELS: Record<CommunityFeedSelection["type"], string> = {
   all: "All",
   audio: "Audio",
-  image: "Images",
-  link: "Links",
+  images: "Images",
+  links: "Links",
   text: "Text",
-  video: "Video",
+  videos: "Videos",
 };
 
 export function formatCombinedSearch(query: string, author: string) {
@@ -256,7 +259,7 @@ export default function CommunityPostFilters({
         <legend className="sr-only">Post type</legend>
         <div className="segmented-3d grid grid-cols-3 gap-1 rounded-xl! p-1">
           {COMMUNITY_POST_TYPES.map((item) => {
-            const Icon = POST_TYPE_ICONS[item.value] ?? LayoutGrid;
+            const Icon = POST_TYPE_ICONS[item.value];
             const active = draft.type === item.value;
             return (
               <button
@@ -274,7 +277,7 @@ export default function CommunityPostFilters({
                 onClick={() => setDraft({ ...draft, type: item.value })}
               >
                 <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-                <span>{SHORT_TYPE_LABELS[item.value] ?? item.label}</span>
+                <span>{SHORT_TYPE_LABELS[item.value]}</span>
               </button>
             );
           })}
@@ -364,7 +367,7 @@ export default function CommunityPostFilters({
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogTrigger asChild>{trigger}</DialogTrigger>
         <DialogContent
-          className="max-h-[90dvh] rounded-2xl! p-4"
+          className="max-h-[90dvh] overflow-y-auto rounded-2xl! p-4"
           showCloseButton={false}
         >
           <DialogTitle className="sr-only">Community post filters</DialogTitle>
@@ -382,7 +385,7 @@ export default function CommunityPostFilters({
       <PopoverContent
         align="end"
         collisionPadding={12}
-        className="w-[min(23.5rem,calc(100vw-1.5rem))] rounded-2xl! p-3.5"
+        className="max-h-[var(--radix-popover-content-available-height)] w-[min(23.5rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl! p-3.5"
         aria-label="Community post filters"
       >
         {form}

@@ -157,6 +157,7 @@ export async function savedLibrary(
     }
   }
 
+  let unavailableBluesky = 0;
   const bskyItems: { post: PresentedPost; timestamp: number }[] = [];
   if (externalEngagements.length > 0) {
     const externalUris = externalEngagements
@@ -190,6 +191,7 @@ export async function savedLibrary(
       }
     }
     const recovered = await recoverSavedPosts(missing, user.id, request.signal);
+    unavailableBluesky = missing.filter((uri) => !recovered.has(uri)).length;
     const visibleUris = [...saved.keys(), ...recovered.keys()];
     const statePages = await Promise.all(
       Array.from({ length: Math.ceil(visibleUris.length / 50) }, (_, index) =>
@@ -238,9 +240,6 @@ export async function savedLibrary(
       networkPostAllowed(post, preferences) &&
       (!post.external || safe.has(post.external.id))
   );
-  const unavailableBluesky =
-    externalEngagements.length -
-    hydrated.filter((post) => post.external).length;
   const data = {
     ...(unavailableBluesky ? { unavailableBluesky } : {}),
     nextCursor: null,

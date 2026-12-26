@@ -207,5 +207,6 @@ test("blocked authors cannot be restored by the bookmark repair path", async () 
   const next = await feed();
   const page = await next.json();
   expect(page.posts).toEqual([]);
+  expect(page).not.toHaveProperty("unavailableBluesky");
   expect(lookup).not.toHaveBeenCalled();
 });
