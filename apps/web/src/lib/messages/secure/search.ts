@@ -31,7 +31,9 @@ export async function searchHistory(
     const page = await history.latest(room, cursor);
     signal.throwIfAborted();
     for (const item of page.toReversed()) {
-      const text = normalizeMessageSearchText(item.text);
+      const text = normalizeMessageSearchText(
+        [item.text, item.attachment?.name].join(" ")
+      );
       if (tokens.every((token) => text.includes(token))) {
         if (lines.length === 50) {
           return { lines, before: lines.at(-1)?.sequence ?? null };

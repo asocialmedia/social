@@ -83,6 +83,8 @@ try {
   }
   let signedIn = "owner";
   let loseAcknowledgment = true;
+  const uploaded = [];
+  const filename = "private-fixture-image.png";
   if (relay) {
     await page.exposeFunction("switchAccount", (actor) => {
       signedIn = actor;
@@ -110,6 +112,20 @@ try {
       );
       if (!verified) {
         return route.fulfill({ status: 403 });
+      }
+      if (room === "dialog-room") {
+        assert.equal(JSON.stringify(verified).includes(filename), false);
+        if (verified.command.op === "upload") {
+          const { part, index, data } = verified.command.chunk;
+          uploaded.push({ part, index });
+          assert.equal(
+            Buffer.from(data, "base64url")
+              .subarray(1, 4)
+              .equals(Buffer.from("PNG")),
+            false,
+            "unexpected image header"
+          );
+        }
       }
       const result = await relay.signed(actor, room, verified);
       if (
@@ -204,6 +220,25 @@ try {
     await primary
       .getByLabel("Private message", { exact: true })
       .fill("first private message");
+    const source = await primary.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext("2d");
+      const pixels = ctx.createImageData(512, 512);
+      for (let offset = 0; offset < pixels.data.length; offset += 65_536) {
+        crypto.getRandomValues(pixels.data.subarray(offset, offset + 65_536));
+      }
+      ctx.putImageData(pixels, 0, 0);
+      return canvas.toDataURL("image/png").split(",").at(-1);
+    });
+    const original = Buffer.from(source, "base64");
+    assert.ok(original.length > 524_288);
+    await primary.getByLabel(/Attach a private file/u).setInputFiles({
+      name: filename,
+      mimeType: "image/png",
+      buffer: original,
+    });
     await primary.getByRole("button", { name: "Send privately" }).click();
     await primary
       .getByRole("list")
@@ -215,6 +250,22 @@ try {
       .getByRole("list")
       .getByText("first private message", { exact: true })
       .waitFor();
+    assert.ok(
+      uploaded.some((chunk) => chunk.part === "file" && chunk.index === 1)
+    );
+    assert.ok(uploaded.some((chunk) => chunk.part === "thumbnail"));
+    const checkAttachment = async (tab) => {
+      await tab.getByRole("button", { name: "Show preview" }).click();
+      await tab.getByLabel("Decrypted preview").waitFor();
+      const download = tab.waitForEvent("download");
+      await tab.getByRole("button", { name: `Download ${filename}` }).click();
+      const saved = await download;
+      assert.equal(saved.suggestedFilename(), filename);
+      const actual = await readFile(await saved.path());
+      assert.ok(actual.equals(original));
+      await saved.delete();
+    };
+    await checkAttachment(partner);
     await partner
       .getByLabel("Private message", { exact: true })
       .fill("private reply");
@@ -241,6 +292,10 @@ try {
       .getByRole("list")
       .getByText("first private message", { exact: true })
       .waitFor();
+    await checkAttachment(primary);
+    console.log(
+      "Private multi-chunk image and separately encrypted preview passed on recipient and reloaded sender"
+    );
     await primary.getByLabel("Search this device").fill("reply");
     await primary
       .getByRole("list")

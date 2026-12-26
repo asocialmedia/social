@@ -3,6 +3,8 @@ import { z } from "zod";
 import { recoverDirect } from "./checkpoint";
 import { directSession, issuePrekey } from "./direct";
 import { currentBrowser } from "./enrollment";
+import { attachmentInfo } from "./file-transfer";
+import type { LocalLine } from "./history";
 import { searchHistory } from "./search";
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
@@ -22,6 +24,7 @@ const message = z.strictObject({
   senderDevice: identifier,
   id: identifier,
   text: z.string().min(1).max(16_384),
+  attachment: attachmentInfo.optional(),
 });
 
 function decode(hex: string) {
@@ -84,6 +87,23 @@ export async function privateThread(actor: string, peer: string, room: string) {
     }
     localStorage.setItem(storage, JSON.stringify(pin));
   }
+  async function upload(file: File, messageId: string) {
+    const { prepareUpload } = await import("./attachment");
+    const prepared = await prepareUpload(file);
+    const metadata = attachmentInfo.parse({
+      name: file.name,
+      sizes: {
+        file: prepared.file.size,
+        thumbnail: prepared.thumbnail?.size ?? 0,
+      },
+      descriptor: prepared.descriptor,
+    });
+    await client.upload(messageId, "file", prepared.file);
+    if (prepared.thumbnail) {
+      await client.upload(messageId, "thumbnail", prepared.thumbnail);
+    }
+    return metadata;
+  }
   async function sync(pin: Pin) {
     await recoverDirect(device, room, client.append, history);
     const session = directSession(device, room, pin.fingerprint);
@@ -115,6 +135,7 @@ export async function privateThread(actor: string, peer: string, room: string) {
           sender: peer,
           senderDevice: pin.device,
           text: payload.text,
+          attachment: payload.attachment,
         });
       });
       // oxlint-disable-next-line no-await-in-loop -- Persist each received line before advancing the next session.
@@ -137,8 +158,26 @@ export async function privateThread(actor: string, peer: string, room: string) {
     },
     pinned: () => saved() !== null,
     refresh: async () => sync(await check(saved())),
-    async send(text: string) {
+    async download(line: LocalLine, part: "file" | "thumbnail") {
+      if (line.room !== room || !line.attachment) {
+        throw new Error("Missing file");
+      }
+      const { openAttachment } = await import("./attachment");
+      const blob = await client.download(
+        line.sequence,
+        part,
+        line.attachment.sizes
+      );
+      return openAttachment(
+        new TextEncoder().encode(line.attachment.descriptor),
+        part,
+        blob
+      );
+    },
+    async send(text: string, file?: File) {
       const pin = await check(saved());
+      const messageId = crypto.randomUUID();
+      const attachment = file ? await upload(file, messageId) : undefined;
       const page = await sync(pin);
       if (page.more) {
         throw new Error("Read pending messages before sending");
@@ -148,8 +187,9 @@ export async function privateThread(actor: string, peer: string, room: string) {
         format: "asm-direct-text-v1",
         sender: actor,
         senderDevice: id,
-        id: crypto.randomUUID(),
-        text,
+        id: messageId,
+        text: text.trim() ? text : file?.name,
+        attachment,
       });
       let prekey: Uint8Array | undefined;
       if (!(await session.established())) {
@@ -163,7 +203,8 @@ export async function privateThread(actor: string, peer: string, room: string) {
         sender: actor,
         senderDevice: id,
         peerFingerprint: pin.fingerprint,
-        text,
+        text: payload.text,
+        attachment,
       });
       await session.stage(
         new TextEncoder().encode(JSON.stringify(payload)),
@@ -173,6 +214,7 @@ export async function privateThread(actor: string, peer: string, room: string) {
           id: payload.id,
           expected: page.head,
           copy,
+          files: attachment?.sizes,
         },
         prekey
       );

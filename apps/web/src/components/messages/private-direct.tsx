@@ -5,7 +5,7 @@ import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
 import { Textarea } from "@asm/ui/shadui/textarea";
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { saveEncryptedStream } from "@/lib/messages/save-encrypted-stream";
 import type { LocalLine } from "@/lib/messages/secure/history";
@@ -36,6 +36,8 @@ export function PrivateDirect({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [verification, setVerification] = useState("");
+  const [file, setFile] = useState<File>();
+  const [fileVersion, setFileVersion] = useState(0);
   const [recipient, setRecipient] = useState("");
   const [text, setText] = useState("");
 
@@ -169,6 +171,18 @@ export function PrivateDirect({
             </Button>
           </details>
           <LocalTranscript actor={actor} thread={thread} lines={lines} />
+          <label className="block text-xs">
+            Attach a private file (up to 32 MiB)
+            <Input
+              key={fileVersion}
+              type="file"
+              disabled={busy}
+              onChange={(event) => setFile(event.target.files?.[0])}
+            />
+          </label>
+          {file && (!file.size || file.size > 32 * 1024 * 1024) ? (
+            <output>Choose a non-empty file up to 32 MiB.</output>
+          ) : null}
           <Textarea
             disabled={busy}
             maxLength={16_384}
@@ -186,10 +200,17 @@ export function PrivateDirect({
               {more ? "Read next messages" : "Refresh messages"}
             </Button>
             <Button
-              disabled={busy || !text.trim() || more}
+              disabled={
+                busy ||
+                (!text.trim() && !file) ||
+                more ||
+                Boolean(file && (!file.size || file.size > 32 * 1024 * 1024))
+              }
               onClick={() =>
                 perform(async () => {
-                  const sent = await thread.send(text);
+                  const sent = await thread.send(text, file);
+                  setFile(undefined);
+                  setFileVersion((version) => version + 1);
                   setLines(sent);
                   setText("");
                 })
@@ -279,6 +300,9 @@ function LocalTranscript({
               {line.sender === actor ? "You" : "Verified peer"}
             </span>
             <p className="break-words whitespace-pre-wrap">{line.text}</p>
+            {line.attachment ? (
+              <PrivateFile thread={thread} line={line} />
+            ) : null}
           </li>
         ))}
       </ol>
@@ -307,5 +331,88 @@ function LocalTranscript({
         </Button>
       ) : null}
     </>
+  );
+}
+
+async function displayPreview(data: Blob, target: HTMLCanvasElement | null) {
+  const image = await createImageBitmap(
+    new Blob([data], { type: "image/jpeg" })
+  );
+
+  const context = target?.getContext("bitmaprenderer");
+  if (!target || !context || image.width > 256 || image.height > 256) {
+    image.close();
+    throw new Error("Invalid thumbnail");
+  }
+  target.width = image.width;
+  target.height = image.height;
+  context.transferFromImageBitmap(image);
+}
+
+function PrivateFile({ thread, line }: { thread: Thread; line: LocalLine }) {
+  const [shown, setShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const { attachment } = line;
+  if (!attachment) {
+    return null;
+  }
+  async function retrieve(part: "file" | "thumbnail") {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const data = await thread.download(line, part);
+      if (part === "thumbnail") {
+        await displayPreview(data, canvas.current);
+        setShown(true);
+      } else {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(data);
+        link.download =
+          line.attachment?.name.replaceAll(/[\\/\p{C}]/gu, "_") ||
+          "attachment.bin";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      }
+    } catch {
+      setFailed(true);
+    }
+    setBusy(false);
+  }
+  return (
+    <div className="space-y-2">
+      <canvas
+        hidden={!shown}
+        ref={canvas}
+        className="max-h-36 max-w-full rounded-lg"
+        aria-label="Decrypted preview"
+      />
+      <p className="text-muted-foreground text-xs">
+        Files expire after seven days. Only open downloads you trust.
+      </p>
+      {failed ? (
+        <output>File unavailable, expired or failed verification.</output>
+      ) : null}
+      {attachment.sizes.thumbnail > 0 && !shown ? (
+        <Button
+          disabled={busy}
+          variant="outline"
+          onClick={() => retrieve("thumbnail")}
+        >
+          Show preview
+        </Button>
+      ) : null}
+      <Button
+        className="max-w-full"
+        variant="outline"
+        disabled={busy}
+        onClick={() => retrieve("file")}
+      >
+        <span className="truncate">
+          Download <bdi>{attachment.name}</bdi>
+        </span>
+      </Button>
+    </div>
   );
 }

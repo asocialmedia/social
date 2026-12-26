@@ -4,6 +4,8 @@ import {
 } from "@asm/messages/crypto";
 import { z } from "zod";
 
+import { attachmentInfo } from "./file-transfer";
+
 const line = z.strictObject({
   room: z.string(),
   sequence: z.number().int().positive(),
@@ -11,6 +13,7 @@ const line = z.strictObject({
   sender: z.string(),
   senderDevice: z.string(),
   peerFingerprint: z.string(),
+  attachment: attachmentInfo.optional(),
   text: z.string().min(1).max(16_384),
 });
 export type LocalLine = z.infer<typeof line>;

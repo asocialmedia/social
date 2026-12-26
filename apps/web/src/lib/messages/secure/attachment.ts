@@ -37,25 +37,55 @@ export async function sealAttachment(
   thumbnail: Blob | null,
   protect: (plaintext: Uint8Array) => Promise<Uint8Array>
 ) {
+  const { descriptor, ...blobs } = await prepareAttachment(file, thumbnail);
+  return { ...blobs, message: await protect(encoder.encode(descriptor)) };
+}
+
+export async function prepareAttachment(file: Blob, thumbnail: Blob | null) {
   if (thumbnail && thumbnail.size > 1024 * 1024) {
     throw new Error("Thumbnail too large");
   }
   const original = await seal(file);
   const preview = thumbnail ? await seal(thumbnail) : null;
-  const message = await protect(
-    encoder.encode(
-      JSON.stringify({
-        format,
-        file: original.descriptor,
-        thumbnail: preview?.descriptor ?? null,
-      })
-    )
-  );
   return {
-    message,
+    descriptor: JSON.stringify({
+      format,
+      file: original.descriptor,
+      thumbnail: preview?.descriptor ?? null,
+    }),
     file: original.ciphertext,
     thumbnail: preview?.ciphertext ?? null,
   };
+}
+
+export async function prepareUpload(file: File) {
+  if (!file.size || file.size > maxBytes) {
+    throw new Error("Unsupported attachment size");
+  }
+  const preview = await imagePreview(file).catch(() => null);
+  return prepareAttachment(file, preview);
+}
+
+async function imagePreview(file: File) {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    return null;
+  }
+  const image = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 256 / Math.max(image.width, image.height));
+    const canvas = new OffscreenCanvas(
+      Math.max(1, Math.round(image.width * scale)),
+      Math.max(1, Math.round(image.height * scale))
+    );
+    const context = canvas.getContext("2d");
+    if (!context) {
+      return null;
+    }
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await canvas.convertToBlob({ type: "image/jpeg", quality: 0.82 });
+  } finally {
+    image.close();
+  }
 }
 
 export async function openAttachment(
