@@ -15,7 +15,8 @@ class DeviceCheck : Instrumentation() {
     override fun onStart() {
         val result = runCatching { runBlocking { testDevice() } }
         finish(if (result.isSuccess) -1 else 0, Bundle().apply {
-            putString("check", result.exceptionOrNull()?.javaClass?.name ?: "passed")
+            val failure = result.exceptionOrNull()
+            putString("check", if (failure == null) "passed" else failure.javaClass.name + " " + failure.stackTrace.take(4).joinToString())
         })
     }
 
@@ -86,6 +87,33 @@ class DeviceCheck : Instrumentation() {
         check(runCatching { receive(item) }.isFailure)
         send("""{"op":"confirm","id":"one","sequence":1}""")
         check("hello" in send(read))
+        suspend fun den(uuid: String, privateKey: ByteArray, expected: String, command: String) =
+            DeviceStore.access(directory, uuid, privateKey, expected) { client, _ ->
+                DenSession.execute(client, uuid, "test-den", Json.parseToJsonElement(command).jsonObject)
+            }
+        suspend fun owner(command: String) = den(id, key, fingerprint, command)
+        suspend fun guest(command: String) = den(other, second, peer, command)
+        val roster = """{"format":"asm-den-mls-v1","id":"${UUID.randomUUID()}","version":3,"owner":"phone","members":[{"user":"phone","device":"$id"},{"user":"tablet","device":"$other"}]}"""
+        val offer = guest("""{"op":"offer"}""")
+        val welcome = owner("""{"op":"create","group":$roster,"packages":[$offer]}""")
+        val join = """{"op":"join","group":$roster,"welcome":$welcome}"""
+        check(runCatching { guest(join.replace("tablet","wrong")) }.isFailure)
+        guest(join)
+        check(runCatching { guest(join) }.isFailure)
+        val readDen = """{"op":"read","group":$roster}"""
+        val messageId = UUID.randomUUID()
+        guest("""{"op":"stage","group":$roster,"expected":0,"payload":{"format":"asm-den-text-v1","id":"$messageId","sender":"tablet","senderDevice":"$other","text":"den message"}}""")
+        val outgoing = guest(readDen)
+        check(guest(readDen) == outgoing)
+        val packets = Json.parseToJsonElement(outgoing).jsonObject.getValue("batch").jsonObject.getValue("packets").jsonArray
+        val encrypted = packets.single().jsonObject.getValue("ciphertext")
+        val delivered = """{"op":"receive","group":$roster,"item":{"seq":1,"sender":"tablet","senderDevice":"$other","id":"$messageId","ciphertext":$encrypted}}"""
+        check(runCatching { owner(delivered.replace("tablet\",\"senderDevice", "unknown\",\"senderDevice")) }.isFailure)
+        owner(delivered)
+        check(runCatching { owner(delivered) }.isFailure)
+        guest("""{"op":"confirm","group":$roster,"id":"$messageId","sequence":1}""")
+        check("den message" in guest(readDen) && "den message" in owner(readDen))
+        check("Café" in send(read))
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         store.deleteEntry("asm.private.v1.$id")
         check(runCatching { SigningKeys.load(id) }.isFailure)

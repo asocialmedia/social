@@ -1,4 +1,5 @@
 import expo.modules.securemessaging.DeviceStore
+import expo.modules.securemessaging.DenSession
 import expo.modules.securemessaging.DeliverySigner
 import java.security.KeyPairGenerator
 import java.security.interfaces.ECPublicKey
@@ -51,7 +52,7 @@ fun main() = runBlocking {
             val initiated = DirectSession(client, "native-first", peer)
             val first = initiated.send(byteArrayOf(42), prekey)
             println(Base64.getEncoder().encodeToString(first))
-            verifyGroup(client)
+            verifyGroup(client, id)
         }
         suspend fun mailbox(command: String) = DeviceStore.access(directory, id, secret, fingerprint) { client, _ ->
             DirectMailbox(client, "mobile-dm").execute(command)
@@ -85,6 +86,22 @@ fun main() = runBlocking {
         println(sealed.descriptor)
         println(Base64.getEncoder().encodeToString(sealed.file))
         println(Base64.getEncoder().encodeToString(sealed.thumbnail))
+        suspend fun den(command: String) = DeviceStore.access(directory, id, secret, fingerprint) { client, _ ->
+            DenSession.execute(client, id, "interop", Json.parseToJsonElement(command).jsonObject)
+        }
+        val group = readln()
+        val offer = readln()
+        val invitation = den("""{"op":"create","group":$group,"packages":[$offer]}""")
+        println(invitation)
+        val messageId = UUID.randomUUID()
+        den("""{"op":"stage","group":$group,"expected":0,"payload":{"format":"asm-den-text-v1","id":"$messageId","sender":"native","senderDevice":"$id","text":"native owner"}}""")
+        val readDen = """{"op":"read","group":$group}"""
+        val batch = Json.parseToJsonElement(den(readDen)).jsonObject.getValue("batch")
+        println(signer.sign("native", id, "interop", batch.toString(), group))
+        den("""{"op":"confirm","group":$group,"id":"$messageId","sequence":1}""")
+        val reply = readln()
+        den("""{"op":"receive","group":$group,"item":$reply}""")
+        check("browser member" in den(readDen))
     } finally {
         secret.fill(0)
         directory.deleteRecursively()

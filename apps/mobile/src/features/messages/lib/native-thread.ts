@@ -64,15 +64,15 @@ const state = z.strictObject({
         })
         .array()
         .min(1)
-        .max(31),
+        .max(255),
     })
     .optional(),
 });
-interface Store {
+export interface Store {
   getItemAsync: (key: string) => Promise<string | null>;
   setItemAsync: (key: string, value: string) => Promise<void>;
 }
-interface Client {
+export interface Client {
   transfer: (input: object) => Promise<unknown>;
   mailbox: (
     identity: LocalDevice,
@@ -81,7 +81,7 @@ interface Client {
   ) => Promise<unknown>;
   prekey: (identity: LocalDevice) => Promise<Uint8Array>;
 }
-type Enrollment = Pick<
+export type Enrollment = Pick<
   Awaited<ReturnType<typeof nativeEnrollment>>,
   "current" | "room" | "request" | "code"
 >;
@@ -94,7 +94,6 @@ export function nativeThread(
 ) {
   const { current, room, request } = session;
   const { actor, device } = current;
-  const files = nativeFiles(client.transfer, request);
   if (actor === peer) {
     throw new Error("Invalid peer");
   }
@@ -108,7 +107,6 @@ export function nativeThread(
   );
   const storageKey = ["asm.direct.v1", actor, device, room, peer].join(".");
   const mailbox = (command: object) => client.mailbox(current, room, command);
-  const read = async () => state.parse(await mailbox({ op: "read" }));
   const established = async (fingerprint: string) =>
     z.boolean().parse(await mailbox({ op: "established", fingerprint }));
   async function check(pins: Pins) {
@@ -178,6 +176,58 @@ export function nativeThread(
     }
     await storage.setItemAsync(storageKey, JSON.stringify(pins));
   }
+  function prepare(pins: Pins, id: string) {
+    return Promise.all(
+      pins.map(async (pin) => {
+        const target = {
+          recipient: pin.owner,
+          device: pin.device,
+          fingerprint: pin.fingerprint,
+        };
+        if (await established(pin.fingerprint)) {
+          return target;
+        }
+        const { prekey } = z
+          .strictObject({ prekey: encrypted.max(16_384) })
+          .parse(
+            await request({
+              op: "claim",
+              owner: pin.owner,
+              device: pin.device,
+              id,
+            })
+          );
+        return { ...target, prekey };
+      })
+    );
+  }
+  return {
+    code,
+    verify,
+    ...nativeConversation(client, session, uuid, saved, prepare),
+  };
+}
+
+interface Recipient {
+  owner: string;
+  device: string;
+  fingerprint?: string;
+}
+export function nativeConversation<T extends Recipient[]>(
+  client: Client,
+  session: Enrollment,
+  uuid: () => string,
+  saved: () => Promise<T>,
+  prepare?: (pins: T, id: string) => Promise<object[]>,
+  group?: object
+) {
+  const { current, room } = session;
+  const { actor, device } = current;
+  const request = (command: object) => session.request(command, group);
+  const files = nativeFiles(client.transfer, request);
+  const mailbox = (command: object) =>
+    client.mailbox(current, room, group ? { ...command, group } : command);
+  const read = async () => state.parse(await mailbox({ op: "read" }));
   async function recover() {
     const snapshot = await read();
     const { batch } = snapshot;
@@ -198,7 +248,7 @@ export function nativeThread(
     await mailbox({ op: "confirm", id: batch.id, sequence: seq });
     return read();
   }
-  async function sync(pins: Pins) {
+  async function sync(pins: T) {
     const { lines } = await recover();
     const after = lines.at(-1)?.sequence ?? 0;
     const { items, head, more } = page.parse(
@@ -221,8 +271,6 @@ export function nativeThread(
     return { head, more, lines: latest.lines };
   }
   return {
-    code,
-    verify,
     async search(query: string, before?: number) {
       const { valid, tokens } = normalizeMessageSearchQuery(query);
       if (!valid || !tokens.length) {
@@ -260,35 +308,13 @@ export function nativeThread(
       }
       const id = identifier.parse(uuid());
       const attachment = file ? await files.upload(id, file) : undefined;
-      const targets = await Promise.all(
-        pins.map(async (pin) => {
-          const target = {
-            recipient: pin.owner,
-            device: pin.device,
-            fingerprint: pin.fingerprint,
-          };
-          if (await established(pin.fingerprint)) {
-            return target;
-          }
-          const { prekey } = z
-            .strictObject({ prekey: encrypted.max(16_384) })
-            .parse(
-              await request({
-                op: "claim",
-                owner: pin.owner,
-                device: pin.device,
-                id,
-              })
-            );
-          return { ...target, prekey };
-        })
-      );
+      const targets = await prepare?.(pins, id);
       await mailbox({
         op: "stage",
         expected: head,
         targets,
         payload: {
-          format: "asm-direct-text-v1",
+          format: group ? "asm-den-text-v1" : "asm-direct-text-v1",
           id,
           sender: actor,
           senderDevice: device,

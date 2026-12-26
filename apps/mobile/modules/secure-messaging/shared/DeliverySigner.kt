@@ -18,10 +18,10 @@ class DeliverySigner(publicKey: ECPublicKey, private val signingKey: PrivateKey)
     private val publicJwk = ECKey.Builder(Curve.P_256, publicKey).build()
     val thumbprint: String get() = publicJwk.computeThumbprint().toString()
 
-    fun sign(actor: String, device: String, room: String, command: String): String {
+    fun sign(actor: String, device: String, room: String, command: String, group: String? = null): String {
         val valid = Regex("[a-zA-Z0-9_-]{1,128}")
         require(actor.matches(valid) && device.matches(valid) && room.matches(valid))
-        require(command.length in 1..745_000)
+        require(command.length in 1..745_000 && (group == null || group.length in 1..64000))
         val header = JWSHeader.Builder(JWSAlgorithm.ES256)
             .type(JOSEObjectType("asm-device-command+jwt"))
             .jwk(publicJwk)
@@ -35,9 +35,10 @@ class DeliverySigner(publicKey: ECPublicKey, private val signingKey: PrivateKey)
             .issueTime(now)
             .expirationTime(Date(now.time + 60_000))
             .claim("command", JSONObjectUtils.parse(command))
+            .apply { if (group != null) claim("group", JSONObjectUtils.parse(group)) }
             .build()
         val token = SignedJWT(header, claims)
         token.sign(ECDSASigner(signingKey, Curve.P_256))
-        return token.serialize()
+        return token.serialize().also { require(it.length <= 999998) }
     }
 }

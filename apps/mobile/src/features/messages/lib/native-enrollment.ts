@@ -27,7 +27,8 @@ interface NativeClient {
     actor: string,
     device: string,
     room: string,
-    command: string
+    command: string,
+    group?: string
   ) => Promise<string>;
 }
 
@@ -71,12 +72,13 @@ export async function nativeEnrollment(
       fingerprint,
     })
   );
-  const request = async (command: object) => {
+  const request = async (command: object, group?: object) => {
     const signed = await client.sign(
       actor,
       device,
       room,
-      JSON.stringify(command)
+      JSON.stringify(command),
+      group ? JSON.stringify(group) : undefined
     );
     const transport = options.baseFetch ?? fetch;
     const controller = new AbortController();

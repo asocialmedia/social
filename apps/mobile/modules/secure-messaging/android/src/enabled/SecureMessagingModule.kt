@@ -5,6 +5,7 @@ import com.wire.crypto.CoreCrypto
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.serialization.json.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -48,6 +49,11 @@ class SecureMessagingModule : Module() {
             SigningKeys.load(device).sign(actor, device, room, command)
         }
 
+        AsyncFunction("signGroup") { actor: String, device: String, room: String, command: String, group: String ->
+            check(enabled)
+            SigningKeys.load(device).sign(actor, device, room, command, group)
+        }
+
         AsyncFunction("prekey") Coroutine { device: String, key: ByteArray, expected: String ->
             access(device, key, expected) { client, _ ->
                 client.transaction { ctx -> ctx.proteusNewPrekeyAuto().pkb }
@@ -66,9 +72,14 @@ class SecureMessagingModule : Module() {
         }
 
         AsyncFunction("mailbox") Coroutine { device: String, key: ByteArray, expected: String, room: String, command: String ->
-            require(command.length in 1..1_048_576)
+            require(command.length in 1..2_100_000)
             access(device, key, expected) { client, _ ->
-                DirectMailbox(client, room).execute(command)
+                val request = Json.parseToJsonElement(command).jsonObject
+                if ("group" in request || request["op"]?.jsonPrimitive?.content == "offer") {
+                    DenSession.execute(client, device, room, request)
+                } else {
+                    DirectMailbox(client, room).execute(command)
+                }
             }
         }
     }

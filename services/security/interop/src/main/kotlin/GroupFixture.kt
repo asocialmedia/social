@@ -11,7 +11,6 @@ import com.wire.crypto.MlsTransport
 import com.wire.crypto.Uuid
 import com.wire.crypto.Welcome
 import java.util.Base64
-import java.util.UUID
 
 private object LocalTransport : MlsTransport {
     override suspend fun sendCommitBundle(commitBundle: CommitBundle) = error("Unexpected commit")
@@ -20,8 +19,7 @@ private object LocalTransport : MlsTransport {
 
 private fun member(uuid: String) = ClientId(Uuid(uuid), DeviceId(1uL), "asocialmedia.cc")
 
-suspend fun verifyGroup(client: CoreCrypto) {
-    val uuid = UUID.randomUUID().toString()
+suspend fun verifyGroup(client: CoreCrypto, uuid: String) {
     val local = member(uuid)
     val suite = CipherSuite.MLS_128_DHKEMX25519_AES128GCM_SHA256_ED25519
     client.transaction { ctx -> ctx.mlsInit(local, LocalTransport) }

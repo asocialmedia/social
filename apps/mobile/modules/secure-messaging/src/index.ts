@@ -15,6 +15,13 @@ interface Signer {
     room: string,
     command: string
   ) => Promise<string>;
+  signGroup: (
+    actor: string,
+    device: string,
+    room: string,
+    command: string,
+    group: string
+  ) => Promise<string>;
 }
 const moduleClient = __DEV__
   ? requireOptionalNativeModule<
@@ -29,7 +36,15 @@ export const secureMessaging = moduleClient?.available
           await moduleClient.transfer(JSON.stringify(command))
         ) as unknown,
       thumbprint: (device: string) => moduleClient.thumbprint(device),
-      sign: (actor: string, device: string, room: string, command: string) =>
-        moduleClient.sign(actor, device, room, command),
+      sign: (
+        actor: string,
+        device: string,
+        room: string,
+        command: string,
+        group?: string
+      ) =>
+        group
+          ? moduleClient.signGroup(actor, device, room, command, group)
+          : moduleClient.sign(actor, device, room, command),
     }
   : null;

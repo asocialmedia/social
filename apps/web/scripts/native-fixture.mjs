@@ -96,6 +96,7 @@ export async function verifyNative(page, binary, verifyCommand, relay) {
             throw new Error("Unexpected history");
           },
         });
+        window.nativeManager = manager;
         const room = await manager.room("native-den");
         await room.create();
         const key = Uint8Array.fromBase64(serialized);
@@ -189,7 +190,7 @@ export async function verifyNative(page, binary, verifyCommand, relay) {
         new Uint8Array(await sealed.thumbnail.arrayBuffer()).toBase64(),
       ];
     });
-    child.stdin.end([...parts, ""].join("\n"));
+    child.stdin.write([...parts, ""].join("\n"));
     const attachment = [await readLine(), await readLine(), await readLine()];
     const result = await page.evaluate(async ([descriptor, file, preview]) => {
       const { openAttachment } = await import("/attachment.js");
@@ -212,6 +213,92 @@ export async function verifyNative(page, binary, verifyCommand, relay) {
     console.log(
       "Browser and native Rust age files and previews verified in both directions"
     );
+    const setup = await page.evaluate(
+      async ({ owner, member }) => {
+        const { groupRoom } = await import("/roster.js");
+        const { browserClient, packageFingerprint } = await import("/group.js");
+        const roster = {
+          format: "asm-den-mls-v1",
+          id: crypto.randomUUID(),
+          version: 2,
+          owner: "native",
+          members: [
+            { user: "native", device: owner },
+            { user: "browser", device: member },
+          ],
+        };
+        const manager = window.nativeManager;
+        const offered = await manager.issuePackage();
+        const room = await manager.room(await groupRoom("interop", roster));
+        const sender = await browserClient(owner);
+        window.openOwnedDen = async (welcome, command) => {
+          const bytes = Uint8Array.fromBase64(welcome.bytes, {
+            alphabet: "base64url",
+          });
+          if ((await packageFingerprint(bytes)) !== welcome.fingerprint) {
+            throw new Error("Wrong invitation");
+          }
+          await room.join(bytes, welcome.fingerprint, [
+            sender,
+            manager.clientId,
+          ]);
+          let plaintext;
+          await room.read(
+            Uint8Array.fromHex(command.packets[0].ciphertext),
+            sender,
+            (_ctx, content) => {
+              plaintext = JSON.parse(new TextDecoder().decode(content));
+              return Promise.resolve();
+            }
+          );
+          if (
+            plaintext.text !== "native owner" ||
+            plaintext.id !== command.id
+          ) {
+            throw new Error("Wrong Den message");
+          }
+          const id = crypto.randomUUID();
+          const ciphertext = await room.send(
+            new TextEncoder().encode(
+              JSON.stringify({
+                format: "asm-den-text-v1",
+                id,
+                text: "browser member",
+              })
+            )
+          );
+          return {
+            sender: "browser",
+            senderDevice: member,
+            seq: 2,
+            ciphertext: ciphertext.toHex(),
+            id,
+          };
+        };
+        return {
+          roster,
+          offer: {
+            bytes: offered.bytes.toBase64({
+              alphabet: "base64url",
+              omitPadding: true,
+            }),
+            fingerprint: offered.fingerprint,
+          },
+        };
+      },
+      { owner: deviceId, member: group.uuid }
+    );
+    child.stdin.write(
+      [JSON.stringify(setup.roster), JSON.stringify(setup.offer), ""].join("\n")
+    );
+    const welcome = JSON.parse(await readLine());
+    const signed = await verifyCommand(await readLine(), "native", "interop");
+    assert.deepEqual(signed?.group, setup.roster);
+    const denReply = await page.evaluate(
+      ({ invitation, command }) => window.openOwnedDen(invitation, command),
+      { invitation: welcome, command: signed.command }
+    );
+    child.stdin.end(`${JSON.stringify(denReply)}\n`);
     const [code] = await exit;
     assert.equal(code, 0);
     console.log(

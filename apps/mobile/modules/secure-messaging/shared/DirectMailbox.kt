@@ -21,11 +21,11 @@ private fun decodeObject(input: String) = Json.parseToJsonElement(input).jsonObj
 
 // CoreCrypto stores the local copy and outgoing batch with the corresponding
 // ratchet changes. No transport operation runs inside the transaction.
-class DirectMailbox(private val client: CoreCrypto, private val room: String) {
+class DirectMailbox(private val client: CoreCrypto, private val room: String, private val den: DenSession? = null) {
     private fun session(input: JsonObject) = DirectSession(client, room, input.text("fingerprint"))
 
     private fun line(payload: JsonObject, sequence: Long): JsonObject = buildJsonObject {
-        require(payload.text("format") == "asm-direct-text-v1")
+        require(payload.text("format") == (if (den == null) "asm-direct-text-v1" else "asm-den-text-v1"))
         require(payload.text("text").length in 1..16384)
         put("sequence", sequence)
         put("id", payload.text("id"))
@@ -45,16 +45,18 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String) {
 
     private suspend fun encrypt(ctx: CoreCryptoContext, input: JsonObject): JsonObject {
         val payload = input.getValue("payload").jsonObject
-        val targets = input.getValue("targets").jsonArray.map { it.jsonObject }
-        require(targets.size in 1..31 && targets.distinctBy { it.text("fingerprint") }.size == targets.size)
-        val bytes = payload.toString().encodeToByteArray()
-        val packets = targets.map { target ->
-            val prekey = target["prekey"]?.jsonPrimitive?.content?.hexToByteArray()
-            val ciphertext = session(target).send(ctx, bytes, prekey)
-            buildJsonObject {
-                put("recipient", target.text("recipient"))
-                put("device", target.text("device"))
-                put("ciphertext", ciphertext.toHexString())
+        val packets = den?.encrypt(ctx, payload) ?: run {
+            val targets = input.getValue("targets").jsonArray.map { it.jsonObject }
+            require(targets.size in 1..31 && targets.distinctBy { it.text("fingerprint") }.size == targets.size)
+            val bytes = payload.toString().encodeToByteArray()
+            targets.map { target ->
+                val prekey = target["prekey"]?.jsonPrimitive?.content?.hexToByteArray()
+                val ciphertext = session(target).send(ctx, bytes, prekey)
+                buildJsonObject {
+                    put("recipient", target.text("recipient"))
+                    put("device", target.text("device"))
+                    put("ciphertext", ciphertext.toHexString())
+                }
             }
         }
         val expected = input.number("expected")
@@ -75,6 +77,7 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String) {
     suspend fun execute(command: String): String = client.transaction { ctx ->
         require(room.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
         val request = decodeObject(command)
+        den?.validate(ctx)
         val data = ctx.getData()
         val all = if (data == null || data.isEmpty()) {
             emptyMap()
@@ -129,8 +132,10 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String) {
             "receive" -> {
                 val item = request.getValue("item").jsonObject
                 check(pending == null && item.number("seq") > last)
-                val plaintext = session(request).receive(ctx, item.text("ciphertext").hexToByteArray())
-                val payload = decodeObject(plaintext.decodeToString(throwOnInvalidSequence = true))
+                val payload = den?.receive(ctx, item) ?: run {
+                    val plaintext = session(request).receive(ctx, item.text("ciphertext").hexToByteArray())
+                    decodeObject(plaintext.decodeToString(throwOnInvalidSequence = true))
+                }
                 for (key in listOf("id", "sender", "senderDevice")) check(payload.text(key) == item.text(key))
                 incoming = line(payload, item.number("seq"))
             }
