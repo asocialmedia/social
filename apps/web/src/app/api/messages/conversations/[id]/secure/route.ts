@@ -9,6 +9,7 @@ import {
   encryptedSizes,
   filePart,
 } from "@/lib/messages/secure/file-transfer";
+import { matchesDeliveryOrigin } from "@/lib/messages/secure/origin";
 import {
   groupRoom,
   matchesRoster,
@@ -113,7 +114,7 @@ export async function POST(
     return empty(404);
   }
   if (
-    request.headers.get("origin") !== new URL(request.url).origin ||
+    !matchesDeliveryOrigin(request) ||
     request.headers.get("content-type")?.split(";")[0] !== "application/json"
   ) {
     return empty(403);
