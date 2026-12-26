@@ -1,0 +1,258 @@
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, State},
+    http::{HeaderMap, StatusCode},
+    routing::post,
+};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use subtle::ConstantTimeEq;
+
+type Result<T> = std::result::Result<T, StatusCode>;
+const INVALID: StatusCode = StatusCode::BAD_REQUEST;
+const FAILED: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
+const CONFLICT: StatusCode = StatusCode::CONFLICT;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    room: String,
+    actor: String,
+    command: Command,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+enum Command {
+    Append {
+        id: String,
+        expected: i64,
+        packets: Vec<Packet>,
+    },
+    Read {
+        after: i64,
+        device: String,
+    },
+    Publish {
+        device: String,
+        prekey: String,
+    },
+    Claim {
+        owner: String,
+        device: String,
+        id: String,
+    },
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Packet {
+    recipient: String,
+    device: String,
+    ciphertext: String,
+}
+
+fn valid(s: &str) -> bool {
+    (1..=128).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
+}
+fn encoded(s: &str) -> bool {
+    (32..=262144).contains(&s.len())
+        && s.len().is_multiple_of(2)
+        && s.bytes()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+}
+
+fn initialize(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "
+    PRAGMA journal_mode=WAL;
+    PRAGMA synchronous=FULL;
+    CREATE TABLE IF NOT EXISTS events(
+        room TEXT, seq INTEGER, actor TEXT, id TEXT, digest TEXT,
+        PRIMARY KEY(room,seq), UNIQUE(room,actor,id));
+    CREATE TABLE IF NOT EXISTS inbox(
+        room TEXT, recipient TEXT, device TEXT, seq INTEGER, ciphertext TEXT,
+        PRIMARY KEY(room,recipient,device,seq));
+    CREATE TABLE IF NOT EXISTS prekeys(
+        room TEXT, owner TEXT, device TEXT, prekey TEXT UNIQUE, claimant TEXT, request TEXT,
+        UNIQUE(room,owner,device,claimant,request));
+    CREATE INDEX IF NOT EXISTS pending ON prekeys(room,owner,device,claimant);",
+    )
+}
+
+fn execute(db: &mut Connection, request: Request) -> Result<Value> {
+    let Request {
+        room,
+        actor,
+        command,
+    } = request;
+    if !valid(&room) || !valid(&actor) {
+        return Err(INVALID);
+    }
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| FAILED)?;
+    let output = match command {
+        Command::Append {
+            id,
+            expected,
+            packets,
+        } => {
+            if !valid(&id) || expected < 0 || packets.is_empty() || packets.len() > 256 {
+                return Err(INVALID);
+            }
+            use sha2::{Digest, Sha256};
+            let digest = hex::encode(Sha256::digest(
+                serde_json::to_vec(&(expected, &packets)).map_err(|_| INVALID)?,
+            ));
+            let previous = tx
+                .query_row(
+                    "SELECT seq,digest FROM events WHERE room=? AND actor=? AND id=?",
+                    params![room, actor, id],
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+                )
+                .optional()
+                .map_err(|_| FAILED)?;
+            if let Some((seq, stored)) = previous {
+                if digest != stored {
+                    return Err(CONFLICT);
+                }
+                return Ok(json!({"seq":seq}));
+            }
+            let head: i64 = tx
+                .query_row(
+                    "SELECT coalesce(max(seq),0) FROM events WHERE room=?",
+                    [&room],
+                    |r| r.get(0),
+                )
+                .map_err(|_| FAILED)?;
+            if expected != head {
+                return Err(CONFLICT);
+            }
+            let seq = head + 1;
+            tx.execute(
+                "INSERT INTO events VALUES(?,?,?,?,?)",
+                params![room, seq, actor, id, digest],
+            )
+            .map_err(|_| FAILED)?;
+            let mut seen = std::collections::HashSet::new();
+            for p in &packets {
+                if !valid(&p.recipient)
+                    || !valid(&p.device)
+                    || !encoded(&p.ciphertext)
+                    || !seen.insert((&p.recipient, &p.device))
+                {
+                    return Err(INVALID);
+                }
+                tx.execute(
+                    "INSERT INTO inbox VALUES(?,?,?,?,?)",
+                    params![room, p.recipient, p.device, seq, p.ciphertext],
+                )
+                .map_err(|_| FAILED)?;
+            }
+            json!({"seq":seq})
+        }
+        Command::Read { after, device } => {
+            if after < 0 || !valid(&device) {
+                return Err(INVALID);
+            }
+            let mut query=tx.prepare("SELECT seq,actor,id,ciphertext FROM inbox JOIN events USING(room,seq) WHERE room=? AND recipient=? AND device=? AND seq>? ORDER BY seq LIMIT 9").map_err(|_|FAILED)?;
+            let mut items=query.query_map(params![room,actor,device,after],|r|Ok(json!({"seq":r.get::<_,i64>(0)?,"sender":r.get::<_,String>(1)?,"id":r.get::<_,String>(2)?,"ciphertext":r.get::<_,String>(3)?}))).map_err(|_|FAILED)?.collect::<rusqlite::Result<Vec<_>>>().map_err(|_|FAILED)?;
+            let more = items.len() > 8;
+            items.truncate(8);
+            let head: i64 = tx
+                .query_row(
+                    "SELECT coalesce(max(seq),0) FROM events WHERE room=?",
+                    [room],
+                    |r| r.get(0),
+                )
+                .map_err(|_| FAILED)?;
+            json!({"items":items,"head":head,"more":more})
+        }
+        Command::Publish { device, prekey } => {
+            if !valid(&device) || !encoded(&prekey) || prekey.len() > 16384 {
+                return Err(INVALID);
+            }
+            tx.execute("INSERT INTO prekeys(room,owner,device,prekey) VALUES(?,?,?,?) ON CONFLICT(prekey) DO NOTHING",params![room,actor,device,prekey]).map_err(|_|FAILED)?;
+            json!({"ok":true})
+        }
+        Command::Claim { owner, device, id } => {
+            if !valid(&owner) || !valid(&device) || !valid(&id) || owner == actor {
+                return Err(INVALID);
+            }
+            let prekey = tx
+                .query_row(
+                    "UPDATE prekeys SET claimant=?4, request=?5 WHERE rowid=(
+              SELECT rowid FROM prekeys WHERE room=?1 AND owner=?2 AND device=?3
+              AND (claimant IS NULL OR (claimant=?4 AND request=?5))
+              ORDER BY claimant IS NULL,rowid LIMIT 1) RETURNING prekey",
+                    params![room, owner, device, actor, id],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+                .map_err(|_| FAILED)?
+                .ok_or(StatusCode::NOT_FOUND)?;
+            json!({"prekey":prekey})
+        }
+    };
+    tx.commit().map_err(|_| FAILED)?;
+    Ok(output)
+}
+
+#[derive(Clone)]
+struct Store {
+    db: Arc<Mutex<Connection>>,
+    token: Arc<String>,
+}
+
+async fn relay(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>> {
+    let auth = headers
+        .get("authorization")
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    if !bool::from(auth.as_bytes().ct_eq(store.token.as_bytes())) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let request = serde_json::from_slice(&body).map_err(|_| INVALID)?;
+    tokio::task::spawn_blocking(move || {
+        let mut db = store.db.lock().map_err(|_| FAILED)?;
+        execute(&mut db, request).map(Json)
+    })
+    .await
+    .map_err(|_| FAILED)?
+}
+
+#[tokio::main]
+async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let secret = std::env::var("ASM_RELAY_TOKEN")?;
+    if secret.len() < 32 || !valid(&secret) {
+        return Err("Invalid relay credential".into());
+    }
+    let db = Connection::open(std::env::var("ASM_RELAY_DB")?)?;
+    initialize(&db)?;
+    let state = Store {
+        db: Arc::new(Mutex::new(db)),
+        token: Arc::new(format!("Bearer {secret}")),
+    };
+    let router = Router::new()
+        .route("/v1", post(relay))
+        .layer(DefaultBodyLimit::max(1048576))
+        .with_state(state);
+    let port = std::env::var("ASM_RELAY_PORT")
+        .unwrap_or_else(|_| "9781".into())
+        .parse::<u16>()?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    println!("{}", listener.local_addr()?);
+    axum::serve(listener, router).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

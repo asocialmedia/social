@@ -1,0 +1,18 @@
+[package]
+name = "asm-relay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rusqlite = { version = "0.43", features = ["bundled"] }
+
+[lints]
+workspace = true
