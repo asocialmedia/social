@@ -320,3 +320,27 @@ test("a safe inventory rechecks unlabeled media cues and a separate opt-in inven
   const enabled = await opted.read("latest", undefined, "en", [topic], "all");
   expect(enabled?.items.some((post) => post.id === adultPost.id)).toBe(true);
 });
+
+test("overlapping full reads share validation but never cross a write or invalidation", async () => {
+  const post = inventoryPost(983, "concurrency");
+  const before = store.read();
+  const put = store.put([post], Date.now());
+  const after = store.read();
+  const duplicate = store.read();
+  const remove = store.invalidate(post.id);
+  const current = store.read();
+  const [old, added, shared, removed] = await Promise.all([
+    before,
+    after,
+    duplicate,
+    current,
+    put,
+    remove,
+  ]);
+  expect(old.some((item) => item.id === post.id)).toBe(false);
+  const entry = added.find((item) => item.id === post.id);
+  expect(entry).toEqual(post);
+  expect(shared.find((item) => item.id === post.id)).toBe(entry);
+  expect(removed.some((item) => item.id === post.id)).toBe(false);
+  expect(await store.read([])).toEqual([]);
+});
