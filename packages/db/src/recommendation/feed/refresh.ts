@@ -29,6 +29,7 @@ function connection() {
   return { url, maxRetriesPerRequest: null };
 }
 interface Refresh {
+  dueAt?: number;
   scope: string;
 }
 let producer: Queue<Refresh> | undefined;
@@ -107,8 +108,25 @@ export function startFeedRefreshWorker(
       if (preparationKey(options).slice(-64) !== scope) {
         return;
       }
-      await prepare(options);
-      await job.moveToDelayed(Date.now() + refreshMs, job.token);
+      const started = Date.now();
+      const published = await prepare(options);
+      logger.info(
+        {
+          event: "feed.refresh.completed",
+          queue_lag_ms: Math.max(
+            0,
+            started - (job.data.dueAt ?? job.timestamp)
+          ),
+          duration_ms: Date.now() - started,
+          surface:
+            options.nativeQuery === undefined ? "personalized" : "native",
+          published,
+        },
+        "Feed preparation completed"
+      );
+      const dueAt = Date.now() + refreshMs;
+      await job.updateData({ scope, dueAt });
+      await job.moveToDelayed(dueAt, job.token);
       throw new DelayedError();
     },
     {

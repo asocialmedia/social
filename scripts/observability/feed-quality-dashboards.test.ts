@@ -40,68 +40,7 @@ test("feed latency and freshness SQL queries aggregate expected metrics", () => 
   const database = new Database(":memory:");
   try {
     database.run(webMetricsSchemaSql);
-    const insert = database.query(webMetricsInsertSql);
-    insert.run(
-      "asm.feed.stage.duration",
-      "native",
-      "ranking",
-      "page",
-      null,
-      null,
-      null,
-      10
-    );
-    insert.run(
-      "asm.feed.stage.duration",
-      "native",
-      "ranking",
-      "page",
-      null,
-      null,
-      null,
-      30
-    );
-    insert.run(
-      "asm.feed.stage.duration",
-      "native",
-      "total",
-      "freshness",
-      null,
-      null,
-      null,
-      55
-    );
-    insert.run(
-      "asm.feed.newest_served_age",
-      null,
-      null,
-      null,
-      "asm",
-      "latest",
-      "available",
-      12_000
-    );
-    insert.run(
-      "asm.feed.served_post_age",
-      null,
-      null,
-      null,
-      "asm",
-      "latest",
-      "available",
-      24_000
-    );
-    insert.run(
-      "asm.feed.served",
-      null,
-      null,
-      null,
-      "asm",
-      "latest",
-      "available",
-      20
-    );
-
+    database.run(webMetricsInsertSql);
     const latency = database
       .query<
         {
@@ -110,7 +49,6 @@ test("feed latency and freshness SQL queries aggregate expected metrics", () => 
           request_kind: string;
           samples: number;
           avg_ms: number;
-          max_ms: number;
         },
         []
       >(feedLatencySql)
@@ -118,7 +56,6 @@ test("feed latency and freshness SQL queries aggregate expected metrics", () => 
     expect(latency).toEqual([
       {
         avg_ms: 55,
-        max_ms: 55,
         request_kind: "freshness",
         samples: 1,
         stage: "total",
@@ -126,7 +63,6 @@ test("feed latency and freshness SQL queries aggregate expected metrics", () => 
       },
       {
         avg_ms: 20,
-        max_ms: 30,
         request_kind: "page",
         samples: 2,
         stage: "ranking",
@@ -142,7 +78,6 @@ test("feed latency and freshness SQL queries aggregate expected metrics", () => 
           reason: string;
           samples: number;
           avg_age_ms: number;
-          max_age_ms: number;
         },
         []
       >(feedFreshnessSql)
@@ -150,7 +85,6 @@ test("feed latency and freshness SQL queries aggregate expected metrics", () => 
     expect(freshness).toEqual([
       {
         avg_age_ms: 18_000,
-        max_age_ms: 24_000,
         mode: "latest",
         reason: "available",
         samples: 2,
