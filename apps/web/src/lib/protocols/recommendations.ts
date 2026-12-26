@@ -82,9 +82,9 @@ export function relatedFeedTopics(context: NetworkFeedContext) {
       observed
     );
   const topics = choose(direct ?? []);
-  return topics.length || !persona?.relatedInterests.length
-    ? topics
-    : choose(persona.relatedInterests);
+  const scoped =
+    "scopedNeighbors" in context ? context.scopedNeighbors : undefined;
+  return topics.length || !scoped?.length ? topics : choose(scoped);
 }
 
 export function viewerDiscoveryTopics(

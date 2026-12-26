@@ -380,11 +380,12 @@ test.each(["graph", "persona", "deep"])(
         source === "deep"
           ? ["ceramics", "drawing", "fashion", "music", "theater", ...neighbors]
           : direct,
+      scopedNeighbors: source === "persona" ? neighbors : [],
       topicScope: undefined,
       profile: { authorWeights: {}, tagWeights: {} },
       persona: {
         ...viewerContext.persona,
-        relatedInterests: source === "persona" ? neighbors : [],
+        relatedInterests: ["politics"],
       },
     });
     try {

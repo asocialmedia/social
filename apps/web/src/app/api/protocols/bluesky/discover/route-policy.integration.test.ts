@@ -1,12 +1,4 @@
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
   closePrisma,
@@ -15,6 +7,7 @@ import {
   externalMediaSafetyInput,
   getQueue,
   recordSharedTopicRelations,
+  recordNetworkSignal,
   readNetworkPreferences,
   redis,
   releaseExternalMediaSafetyClaim,
@@ -40,7 +33,6 @@ import {
 } from "@/lib/protocols/discovery-cache";
 import { discoveryTopics } from "@/lib/protocols/recommendations";
 import type { readBlueskyDiscovery } from "@/lib/protocols/service";
-import * as network from "@/lib/recommendations/network-context";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 import {
   recordServedIds,
@@ -696,53 +688,57 @@ test("graph neighbors admit gaming but reject avoided and unrelated posts", asyn
 });
 
 test("a graphless profile blends learned inventory while keeping exact pagination and safety", async () => {
+  await Promise.all(
+    [
+      ["software", "robotics"],
+      ["politics", "elections"],
+    ].map((tags, index) =>
+      recordNetworkSignal(
+        viewerId,
+        "default",
+        {
+          authorId: viewerId,
+          createdAt: Date.now(),
+          kind: "bookmark",
+          tags,
+        },
+        `scope-test-${index}`
+      )
+    )
+  );
   const context = await networkFeedContext(viewerId);
-  if (!("persona" in context)) {
-    throw new Error("Missing viewer");
-  }
-  const readContext = spyOn(network, "networkFeedContext").mockResolvedValue({
-    ...context,
-    topicScope: undefined,
-    directNeighbors: [],
-    persona: {
-      ...context.persona,
-      relatedInterests: ["robotics", "blockedtopic"],
-      avoidedTopics: ["blockedtopic"],
-    },
+  expect("scopedNeighbors" in context && context.scopedNeighbors).toEqual([
+    "robotics",
+  ]);
+  const first = post("direct", "Software development");
+  const related = post("neighbor", "Robotics workshop");
+  const key = discoveryCacheKey("personalized", "en", ["robotics"]);
+  keys.add(key);
+  await saveDiscoveryHead(key, {
+    cursor: null,
+    partial: false,
+    items: [
+      first,
+      related,
+      post("unknown", "Gardening"),
+      { ...post("unsafe", "Robotics"), labels: ["!hide"] },
+    ],
   });
-  try {
-    const first = post("direct", "Software development");
-    const related = post("neighbor", "Robotics workshop");
-    const key = discoveryCacheKey("personalized", "en", ["robotics"]);
-    keys.add(key);
-    await saveDiscoveryHead(key, {
-      cursor: null,
-      partial: false,
-      items: [
-        first,
-        related,
-        post("unknown", "Gardening"),
-        { ...post("unsafe", "Robotics"), labels: ["!hide"] },
-      ],
-    });
-    upstream.items = [first];
-    const response = await GET(
-      new Request(
-        "http://localhost/api/protocols/bluesky/discover?mode=personalized"
-      )
-    );
-    const result: DiscoveryPage = await response.json();
-    expect(result.items.map((item) => item.id)).toEqual([first.id, related.id]);
-    expect(result.items[1]?.discoveryContext?.level).toBe(1);
-    expect(result.cursor).toBe(upstream.cursor);
-    const next = await GET(
-      new Request(
-        "http://localhost/api/protocols/bluesky/discover?mode=personalized&level=1"
-      )
-    );
-    const page: DiscoveryPage = await next.json();
-    expect(page.items.map((item) => item.id)).toEqual([related.id]);
-  } finally {
-    readContext.mockRestore();
-  }
+  upstream.items = [first];
+  const response = await GET(
+    new Request(
+      "http://localhost/api/protocols/bluesky/discover?mode=personalized"
+    )
+  );
+  const result: DiscoveryPage = await response.json();
+  expect(result.items.map((item) => item.id)).toEqual([first.id, related.id]);
+  expect(result.items[1]?.discoveryContext?.level).toBe(1);
+  expect(result.cursor).toBe(upstream.cursor);
+  const next = await GET(
+    new Request(
+      "http://localhost/api/protocols/bluesky/discover?mode=personalized&level=1"
+    )
+  );
+  const page: DiscoveryPage = await next.json();
+  expect(page.items.map((item) => item.id)).toEqual([related.id]);
 });

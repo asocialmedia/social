@@ -35,7 +35,7 @@ import {
 import { observeAudience, topicOrders } from "../topics/topic-learning";
 import { readAccountPolicy, readNetworkPreferences } from "./account-policy";
 import { adult, correctBirthday } from "./age";
-import { buildUserProfile } from "./profile";
+import { buildUserProfile, SIGNAL_WEIGHTS } from "./profile";
 import type { ProfileSignal, UserProfile } from "./profile";
 
 export const networkSql = readSqlBundle(source, {
@@ -345,6 +345,7 @@ export async function recordNetworkSignal(
 
 const weightsSchema = z.record(z.string(), z.number().finite());
 const personaSnapshotSchema = z.object({
+  scopedNeighbors: z.array(z.string()).max(24).optional(),
   directNeighbors: z.array(z.string()).max(24).optional(),
   persona: z.object({
     avoidedTopics: z.array(z.string()),
@@ -470,7 +471,7 @@ export async function getNetworkPersona(
     .get(`rec:suggestions:version:${userId}`)
     .catch(() => null);
   const treatment = rankingAssignment(userId).variant === "session";
-  const key = `rec:persona:v4:{${createHash("sha256")
+  const key = `rec:persona:v5:{${createHash("sha256")
     .update(
       JSON.stringify([
         userId,
@@ -673,6 +674,28 @@ async function buildNetworkPersona(
       ),
     };
   }
+  // Activity elsewhere in this profile may influence ranking, but cannot widen the selected scope.
+  const roots = new Set(selected.interests.map(normalizeInterest));
+  const support = new Map<string, number>();
+  for (const signal of signals) {
+    const weight = SIGNAL_WEIGHTS[signal.kind];
+    if (weight <= 0 || signal.kind === "search" || !roots.size) {
+      continue;
+    }
+    const tags = new Set(signal.tags.map(normalizeInterest));
+    if (![...tags].some((tag) => roots.has(tag))) {
+      continue;
+    }
+    for (const tag of tags) {
+      if (!roots.has(tag)) {
+        support.set(tag, (support.get(tag) ?? 0) + weight / tags.size);
+      }
+    }
+  }
+  const scopedNeighbors = [...support]
+    .toSorted((a, b) => b[1] - a[1])
+    .slice(0, 24)
+    .map(([topic]) => topic);
   const learned = buildUserProfile(signals, { now });
   const relatedInterests = Object.entries(profile.expandedEntityWeights ?? {})
     .filter(
@@ -783,6 +806,7 @@ async function buildNetworkPersona(
     ),
   };
   return {
+    scopedNeighbors,
     directNeighbors: directTopicNeighbors(graph, selected.interests, orders),
     persona: {
       avoidedTopics,
