@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { networkSql, rawQuery, cacheRedis } from "@asm/db";
 import {
+  abortable,
   BoundedReadQueue,
   SharedReadCache,
   createRedisReadStore,
@@ -40,24 +41,28 @@ const candidates = new SharedReadCache({
 });
 
 // Only candidate IDs are shared. Hydration must still apply current per-viewer visibility and feedback.
-export async function nativeCandidateIds(options: {
-  seeds: string[];
-  explicit: boolean;
-  mode: "personalized" | "trending" | "latest";
-  gust: boolean;
-  offset: number;
-  anchor: string;
-  notBefore: string | null;
-  continuation: boolean;
-  preparationScope?: string;
-  // Recently served ids for this viewer. When present the read is per-viewer, so
-  // it must not reuse the shared cache: the cached window is viewer-independent.
-  served?: string[];
-  signal: AbortSignal;
-}) {
+export async function nativeCandidateIds(
+  options: {
+    seeds: string[];
+    explicit: boolean;
+    mode: "personalized" | "trending" | "latest";
+    gust: boolean;
+    offset: number;
+    anchor: string;
+    notBefore: string | null;
+    continuation: boolean;
+    preparationScope?: string;
+    // Recently served ids for this viewer. When present the read is per-viewer, so
+    // it must not reuse the shared cache: the cached window is viewer-independent.
+    served?: string[];
+    signal: AbortSignal;
+  },
+  query = rawQuery
+) {
+  options.signal.throwIfAborted();
   const served = options.served ?? [];
   const read = async (since = options.notBefore) => {
-    const result = await rawQuery<{ id: string }>(
+    const result = await query<{ id: string }>(
       networkSql.pagedCandidates,
       [
         options.seeds,
@@ -93,7 +98,12 @@ export async function nativeCandidateIds(options: {
         ])
       )
       .digest("hex")}`;
-    const raw = await cacheRedis.get(key).catch(() => null);
+    const signal = AbortSignal.any([options.signal, AbortSignal.timeout(5000)]);
+    const raw = await abortable(
+      cacheRedis.get(key),
+      AbortSignal.any([signal, AbortSignal.timeout(15)])
+    ).catch(() => null);
+    signal.throwIfAborted();
     const base =
       raw && raw.length <= 65_536
         ? baseWindow.safeParse(parseWindow(raw))
@@ -103,7 +113,7 @@ export async function nativeCandidateIds(options: {
       base.data.anchor < options.anchor &&
       (!options.notBefore || base.data.anchor > options.notBefore)
     ) {
-      const fresh = await read(base.data.anchor);
+      const fresh = await abortable(read(base.data.anchor), signal);
       const ids = [
         ...new Set([...fresh.map((row) => row.id), ...base.data.ids]),
       ];
@@ -113,9 +123,9 @@ export async function nativeCandidateIds(options: {
       );
       return { rows: ids.slice(0, 180).map((id) => ({ id })) };
     }
-    const rows = await read();
+    const rows = await abortable(read(), signal);
     if (rows.length) {
-      await cacheRedis
+      void cacheRedis
         .set(
           key,
           JSON.stringify({

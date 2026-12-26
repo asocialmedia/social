@@ -5,6 +5,7 @@ import { redis } from "../../redis";
 
 export interface RankingContext {
   contentKind?: string;
+  networkScope?: string;
   requestId: string;
   position: number;
   rankerVersion: string;
@@ -41,7 +42,8 @@ export async function attributeFeedPage(
   userId: string,
   posts: PostData[],
   sources: ReadonlyMap<string, string[]>,
-  offset = 0
+  offset = 0,
+  networkScope?: string
 ): Promise<PostData[]> {
   if (!posts.length) {
     return posts;
@@ -52,6 +54,7 @@ export async function attributeFeedPage(
     post.id,
     JSON.stringify({
       ...assignment,
+      networkScope,
       contentKind: post.attachments.some(
         (attachment) => attachment.type === "VIDEO"
       )
@@ -120,6 +123,9 @@ export async function resolveRankingContext(
   return {
     ...("contentKind" in value && typeof value.contentKind === "string"
       ? { contentKind: value.contentKind }
+      : {}),
+    ...("networkScope" in value && typeof value.networkScope === "string"
+      ? { networkScope: value.networkScope }
       : {}),
     experiment: value.experiment,
     position: Number(value.position),

@@ -140,7 +140,8 @@ impl Pool {
         reserve_live: bool,
     ) -> Option<(usize, OwnedSemaphorePermit)> {
         let turn = self.cursor.fetch_add(1, Relaxed);
-        let start = turn % self.nodes.len();
+        let exploring = turn.is_multiple_of(16);
+        let start = (if exploring { turn / 16 } else { turn }) % self.nodes.len();
         // With at most sixteen workers scan every eligible target. Bucket latency to preserve affinity.
         let i = (0..self.nodes.len())
             .map(|offset| (offset + start) % self.nodes.len())
@@ -158,7 +159,7 @@ impl Pool {
                 let cap = n.window.limit();
                 (
                     (n.weight - n.slots.available_permits()) * 1024 / cap,
-                    if turn.is_multiple_of(16) {
+                    if exploring {
                         0
                     } else {
                         n.latency.load(Relaxed) / 5000
@@ -642,6 +643,15 @@ mod tests {
         let _first = p.select(None, None, true).unwrap();
         assert!(p.select(None, None, true).is_none());
         assert!(p.pick(None).is_some());
+    }
+    #[test]
+    fn exploration_revisits_the_slower_worker() {
+        let pool = pool();
+        pool.nodes[1].latency.store(100_000, Relaxed);
+        for _ in 0..16 {
+            assert_eq!(pool.pick(None).unwrap().0, 0);
+        }
+        assert_eq!(pool.pick(None).unwrap().0, 1);
     }
     #[test]
     fn latency_decays_and_breaks_load_ties() {

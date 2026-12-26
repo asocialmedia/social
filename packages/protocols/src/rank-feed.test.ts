@@ -34,24 +34,32 @@ test.each([
 });
 
 test("snapshot fallback shares the seven pool allocation and redistributes exhausted pools", () => {
-  const candidates = Array.from({ length: 140 }, (_, index) => ({
-    post: { id: String(index), authorId: String(index), pool: index % 7 },
-    score: 140 - index,
-    sourceMask: 2 ** (index % 7),
-  }));
-  const ranked = rankSnapshot(candidates, { pageSize: 20 });
-  expect(
-    defaults.map(
-      (_, i) => ranked.slice(0, 20).filter((item) => item.pool === i).length
-    )
-  ).toEqual([6, 4, 3, 2, 2, 2, 1]);
-  const sparse = candidates.map((entry, i) => ({
-    ...entry,
-    sourceMask: i === 0 ? 127 : i % 2,
-  }));
-  const ids = rankSnapshot(sparse, { pageSize: 20 }).map((item) => item.id);
-  expect(new Set(ids).size).toBe(140);
-  expect(ids.slice(0, 4)).toEqual(["0", "1", "3", "5"]);
+  const saved = process.env.ASM_FEED_WEIGHTS;
+  try {
+    delete process.env.ASM_FEED_WEIGHTS;
+    const candidates = Array.from({ length: 140 }, (_, index) => ({
+      post: { id: String(index), authorId: String(index), pool: index % 7 },
+      score: 140 - index,
+      sourceMask: 2 ** (index % 7),
+    }));
+    const ranked = rankSnapshot(candidates, { pageSize: 20 });
+    expect(
+      defaults.map(
+        (_, i) => ranked.slice(0, 20).filter((item) => item.pool === i).length
+      )
+    ).toEqual([6, 4, 3, 2, 2, 2, 1]);
+    const sparse = candidates.map((entry, i) => ({
+      ...entry,
+      sourceMask: i === 0 ? 127 : i % 2,
+    }));
+    const ids = rankSnapshot(sparse, { pageSize: 20 }).map((item) => item.id);
+    expect(new Set(ids).size).toBe(140);
+    expect(ids.slice(0, 4)).toEqual(["0", "1", "3", "5"]);
+  } finally {
+    if (saved !== undefined) {
+      process.env.ASM_FEED_WEIGHTS = saved;
+    }
+  }
 });
 
 test("native dispatch defers local scoring and preserves row alignment without identifiers", () => {

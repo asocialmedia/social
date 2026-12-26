@@ -18,8 +18,10 @@ import { z } from "zod";
 import source from "../../../sql/recommendation/network.sql" with { type: "text" };
 import { rawQuery } from "../../messages/infrastructure/raw-sql";
 import { readSqlBundle } from "../../messages/infrastructure/sql-template";
-import prisma from "../../prisma";
+import prisma, { fromPrismaDateTime, toPrismaDateTime } from "../../prisma";
 import { redis } from "../../redis";
+import { rankingAssignment } from "../experiments/attribution";
+import { sessionExposure } from "../experiments/session-quality";
 import { getRecommendationProfile } from "../feed/feed-service";
 import {
   networkTopicCatalog,
@@ -358,6 +360,13 @@ const personaSnapshotSchema = z.object({
       .optional(),
     negativeAuthorWeights: weightsSchema.optional(),
     negativeTagWeights: weightsSchema.optional(),
+    sessionExposure: z
+      .object({
+        authors: weightsSchema,
+        topics: weightsSchema,
+        expiresAt: z.number(),
+      })
+      .optional(),
     sessionTagWeights: weightsSchema.optional(),
     signalCount: z.number().optional(),
     summary: z
@@ -452,12 +461,14 @@ export async function getNetworkPersona(
   const version = await redis
     .get(`rec:suggestions:version:${userId}`)
     .catch(() => null);
-  const key = `rec:persona:v3:{${createHash("sha256")
+  const treatment = rankingAssignment(userId).variant === "session";
+  const key = `rec:persona:v4:{${createHash("sha256")
     .update(
       JSON.stringify([
         userId,
         selected.id,
         settings.revision,
+        treatment,
         version,
         options.graphNamespace ?? "",
       ])
@@ -469,7 +480,8 @@ export async function getNetworkPersona(
         userId,
         selected,
         options,
-        settings.preferences.profiles.length === 1
+        settings.preferences.profiles.length === 1,
+        treatment ? `${selected.id}:${settings.revision}` : undefined
       )
     ),
     networkTopicScope(selected.interests, settings.preferences.avoidedTopics),
@@ -482,14 +494,65 @@ export async function getNetworkPersona(
   };
 }
 
+async function networkExposure(userId: string, scope: string, resetAt = 0) {
+  const now = Date.now();
+  const events = await prisma.orm.public.RecommendationEvents.select(
+    "createdAt",
+    "eventType",
+    "rankingContext"
+  )
+    .include("post", (post) => post.select("id", "userId", "semanticTags"))
+    .where((event) =>
+      and(
+        event.userId.eq(userId),
+        event.eventType.eq("IMPRESSION"),
+        event.createdAt.gte(
+          toPrismaDateTime(new Date(Math.max(resetAt, now - 30 * 60_000)))
+        )
+      )
+    )
+    .orderBy((event) => event.createdAt.desc())
+    .limit(200)
+    .all();
+  return sessionExposure(
+    events.flatMap((event) => {
+      const context = event.rankingContext;
+      if (
+        !event.post ||
+        !context ||
+        typeof context !== "object" ||
+        !("networkScope" in context) ||
+        context.networkScope !== scope
+      ) {
+        return [];
+      }
+      return [
+        {
+          id: event.post.id,
+          author: event.post.userId,
+          topics: event.post.semanticTags ?? [],
+          createdAt: fromPrismaDateTime(event.createdAt),
+          eventType: event.eventType,
+        },
+      ];
+    }),
+    now
+  );
+}
 async function buildNetworkPersona(
   userId: string,
   selected: NetworkPreferences["profiles"][number],
   options: { graphNamespace?: string },
-  allowLiveLegacy: boolean
+  allowLiveLegacy: boolean,
+  treatmentScope?: string
 ) {
   const prefix = signalPrefix(userId, selected.id, selected.activityResetAt);
-  const saved = await redis.hvals(`${prefix}:signals`).catch(() => []);
+  const [saved, exposure] = await Promise.all([
+    redis.hvals(`${prefix}:signals`).catch(() => []),
+    treatmentScope
+      ? networkExposure(userId, treatmentScope, selected.activityResetAt)
+      : undefined,
+  ]);
   const now = new Date();
   const signals: ProfileSignal[] = saved.flatMap((value) => {
     let decoded: unknown;
@@ -714,6 +777,7 @@ async function buildNetworkPersona(
   );
   const result: UserProfile = {
     ...profile,
+    sessionExposure: exposure,
     authorWeights: nativeAuthorAliases(
       strongestWeights(profile.authorWeights, {
         ...weakPrior(followedProfile.authorWeights),

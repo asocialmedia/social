@@ -6,11 +6,16 @@ done
 dir=$(mktemp -d)
 pids=()
 cleanup() {
+  local failed=0
   for pg in "$dir/source" "$dir/standby"; do
-    if [[ -f "$pg/postmaster.pid" ]]; then pg_ctl -D "$pg" -m fast -w stop; fi
+    if [[ -f "$pg/postmaster.pid" ]]; then pg_ctl -D "$pg" -m fast -w stop || failed=1; fi
   done
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
-  wait || true
+  for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+  if (( failed )); then
+    echo "PostgreSQL shutdown failed. Retained $dir to avoid deleting a live data directory." >&2
+    return 1
+  fi
   rm -rf -- "$dir"
 }
 trap cleanup EXIT
@@ -61,10 +66,10 @@ pg_ctl -D "$dir/standby" -w promote
 sql "$standby" 'INSERT INTO recovery_probe VALUES(2)'
 [[ $(sql "$standby" 'SELECT count(*) FROM recovery_probe') == 2 ]]
 echo "Verified PostgreSQL backup, streamed write and fenced promotion"
-export REDISCLI_AUTH=$(openssl rand -hex 32)
+export REDISCLI_AUTH="$(openssl rand -hex 32)"' two "words" \ $'
 start_redis() {
   mkdir "$dir/$1"
-  printf 'requirepass %s\nmasterauth %s\n' "$REDISCLI_AUTH" "$REDISCLI_AUTH" > "$dir/$1.conf"
+  printf 'requirepass "%s"\n' "$(printf '%s' "$REDISCLI_AUTH" | od -An -v -tx1 | tr -d '[:space:]' | sed 's/../\\x&/g')" > "$dir/$1.conf"
   redis-server "$dir/$1.conf" --port "$2" --bind 127.0.0.1 --dir "$dir/$1" --appendonly yes --repl-diskless-sync-delay 0 > "$dir/$1.log" 2>&1 &
   pids+=("$!")
   for ((i=0;i<100;i++)); do

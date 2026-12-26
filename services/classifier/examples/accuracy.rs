@@ -9,6 +9,14 @@ use std::{
     time::Instant,
 };
 
+fn safe(scores: &[f32]) -> bool {
+    f64::from(scores[2]) >= 0.9 && f64::from(scores[1]) <= 0.06 && f64::from(scores[0]) <= 0.04
+}
+#[test]
+fn matches_javascript_thresholds() {
+    assert!(!safe(&[0.04, 0.06, 0.9]));
+    assert!(safe(&[0.03, 0.05, 0.92]));
+}
 fn predict(session: &mut Session, pixels: &[f32]) -> Result<(&'static str, bool)> {
     let tensor = TensorRef::from_array_view(([1, 3, 224, 224], pixels))?;
     let output = session.run(ort::inputs![tensor])?;
@@ -20,10 +28,7 @@ fn predict(session: &mut Session, pixels: &[f32]) -> Result<(&'static str, bool)
         "invalid scores"
     );
     let i = (1..3).fold(0, |best, i| if scores[i] > scores[best] { i } else { best });
-    Ok((
-        ["NSFL", "NSFW", "SFW"][i],
-        i == 2 && scores[2] >= 0.9 && scores[1] <= 0.06 && scores[0] <= 0.04,
-    ))
+    Ok((["NSFL", "NSFW", "SFW"][i], i == 2 && safe(scores)))
 }
 fn main() -> Result<()> {
     let environment = ort::init_from(env::var("ORT_DYLIB_PATH")?)?.build()?;

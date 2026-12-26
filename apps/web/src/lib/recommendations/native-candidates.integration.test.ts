@@ -135,6 +135,30 @@ test("shares cached candidate IDs while isolating topics, policy, formats, order
       served: [trending.id],
     };
     expect(await candidateIds(past)).toEqual([trending.id]);
+    const empty = { ...past, served: [] };
+    expect(await candidateIds(empty)).toEqual([trending.id]);
+    await Promise.all(
+      [preparationScope, crypto.randomUUID()].map(async (scope) => {
+        const controller = new AbortController();
+        const reason = new Error("cancel preparation");
+        const result = nativeCandidateIds(
+          {
+            ...options,
+            preparationScope: scope,
+            served: [],
+            signal: controller.signal,
+          },
+          (_sql, params) => {
+            expect(params[7]).toBe(
+              scope === preparationScope ? past.anchor : options.notBefore
+            );
+            controller.abort(reason);
+            return Promise.withResolvers<never>().promise;
+          }
+        );
+        await expect(result).rejects.toThrow("cancel preparation");
+      })
+    );
     expect(await candidateIds({ ...past, anchor: options.anchor })).toEqual(
       head
     );

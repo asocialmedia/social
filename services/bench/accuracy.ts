@@ -4,8 +4,8 @@ interface Evidence {
   truth: string;
   reference: string;
   candidate: string;
-  referenceSafe?: boolean;
-  candidateSafe?: boolean;
+  referenceSafe: boolean;
+  candidateSafe: boolean;
 }
 
 export function evaluateVerdicts(rows: unknown[], minimum = 100) {
@@ -39,10 +39,10 @@ export function evaluateVerdicts(rows: unknown[], minimum = 100) {
     total.baselineErrors += Number(reference !== truth);
     total.candidateErrors += Number(candidate !== truth);
     if (
-      (referenceSafe !== undefined || candidateSafe !== undefined) &&
-      (typeof referenceSafe !== "boolean" || typeof candidateSafe !== "boolean")
+      typeof referenceSafe !== "boolean" ||
+      typeof candidateSafe !== "boolean"
     ) {
-      throw new Error("Missing safety decision");
+      throw new TypeError("Missing safety decision");
     }
     if (
       truth !== "SFW" &&
