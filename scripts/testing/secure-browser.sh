@@ -1,6 +1,10 @@
 set -euo pipefail
 mkdir -p .cache
 root=$PWD
+if [[ -n "${ASM_NATIVE_BINARY:-}" ]]; then
+  cargo build --locked -p asm-mobile-files
+  export LD_LIBRARY_PATH="$root/.cache/cargo/debug:${LD_LIBRARY_PATH:-}"
+fi
 dir=$(mktemp -d "$root/.cache/devices.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 cd "$dir"

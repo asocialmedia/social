@@ -176,7 +176,42 @@ export async function verifyNative(page, binary, verifyCommand, relay) {
       senderDevice: deviceId,
       text: "from Android",
     });
-    child.stdin.end(`${response.packet}\n`);
+    child.stdin.write(`${response.packet}\n`);
+    const parts = await page.evaluate(async () => {
+      const { prepareAttachment } = await import("/attachment.js");
+      const sealed = await prepareAttachment(
+        new Blob([new Uint8Array(65_537).fill(81)]),
+        new Blob([Uint8Array.of(1, 2, 3)])
+      );
+      return [
+        sealed.descriptor,
+        new Uint8Array(await sealed.file.arrayBuffer()).toBase64(),
+        new Uint8Array(await sealed.thumbnail.arrayBuffer()).toBase64(),
+      ];
+    });
+    child.stdin.end([...parts, ""].join("\n"));
+    const attachment = [await readLine(), await readLine(), await readLine()];
+    const result = await page.evaluate(async ([descriptor, file, preview]) => {
+      const { openAttachment } = await import("/attachment.js");
+      const open = async (kind, bytes) => {
+        const value = await openAttachment(
+          new TextEncoder().encode(descriptor),
+          kind,
+          new Blob([Uint8Array.fromBase64(bytes)])
+        );
+        return new Uint8Array(await value.arrayBuffer());
+      };
+      const body = await open("file", file);
+      return [
+        body.length,
+        body.every((value) => value === 81),
+        ...(await open("thumbnail", preview)),
+      ];
+    }, attachment);
+    assert.deepEqual(result, [65_537, true, 1, 2, 3]);
+    console.log(
+      "Browser and native Rust age files and previews verified in both directions"
+    );
     const [code] = await exit;
     assert.equal(code, 0);
     console.log(

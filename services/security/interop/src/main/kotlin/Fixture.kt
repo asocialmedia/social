@@ -5,6 +5,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import expo.modules.securemessaging.DirectSession
 import expo.modules.securemessaging.DirectMailbox
+import expo.modules.securemessaging.NativeAge
 import kotlinx.serialization.json.*
 import java.nio.file.Files
 import java.security.SecureRandom
@@ -73,6 +74,17 @@ fun main() = runBlocking {
         val history = Json.parseToJsonElement(mailbox(read)).jsonObject
         check("batch" !in history)
         check(history.getValue("lines").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content } == listOf("from Android", "from Chromium"))
+        val descriptor = readln()
+        val file = Base64.getDecoder().decode(readln())
+        val preview = Base64.getDecoder().decode(readln())
+        check(runCatching { NativeAge.open(descriptor,"file",preview) }.isFailure)
+        val clear = NativeAge.open(descriptor,"file",file)
+        val image = NativeAge.open(descriptor,"thumbnail",preview)
+        check(clear.contentEquals(ByteArray(65537) { 81 }) && image.contentEquals(byteArrayOf(1,2,3)))
+        val sealed = NativeAge.prepare(clear, image)
+        println(sealed.descriptor)
+        println(Base64.getEncoder().encodeToString(sealed.file))
+        println(Base64.getEncoder().encodeToString(sealed.thumbnail))
     } finally {
         secret.fill(0)
         directory.deleteRecursively()
