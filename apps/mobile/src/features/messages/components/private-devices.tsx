@@ -3,7 +3,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { Directory as FileDirectory } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { fetch as privateFetch } from "expo/fetch";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
@@ -95,6 +95,7 @@ export function PrivateDevices({
     lines: NonNullable<typeof transcript>["lines"];
   }>();
   const [file, setFile] = useState<PrivateFile>();
+  const pendingDraft = useRef<string | undefined>(undefined);
   const [draft, setDraft] = useState("");
   const [codes, setCodes] = useState("");
   const [value, setValue] = useState("");
@@ -314,13 +315,28 @@ export function PrivateDevices({
         action === "send"
           ? await thread.send(
               draft,
-              () => {
-                setDraft("");
-                setFile(undefined);
+              (id) => {
+                pendingDraft.current = id;
               },
               file
             )
           : await thread.refresh();
+      // A timeout can be confirmed by a later refresh. A rejection keeps both inputs.
+      const pending = pendingDraft.current;
+      if (
+        pending &&
+        (page.confirmedId === pending ||
+          page.lines.some(
+            (line) =>
+              line.id === pending &&
+              line.sender === actor &&
+              line.senderDevice === state.device
+          ))
+      ) {
+        pendingDraft.current = undefined;
+        setDraft("");
+        setFile(undefined);
+      }
       setTranscript(page);
       if (page.more) {
         setNotice("Refresh to read more before sending.");

@@ -237,7 +237,7 @@ export function nativeConversation<T extends Recipient[]>(
     const snapshot = await read();
     const { batch } = snapshot;
     if (!batch) {
-      return snapshot;
+      return { ...snapshot, confirmedId: undefined };
     }
     const { seq } = z.strictObject({ seq: sequence }).parse(
       await request(batch).catch(async (error: unknown) => {
@@ -251,10 +251,10 @@ export function nativeConversation<T extends Recipient[]>(
       throw new Error("Wrong sequence");
     }
     await mailbox({ op: "confirm", id: batch.id, sequence: seq });
-    return read();
+    return { ...(await read()), confirmedId: batch.id };
   }
   async function sync(pins: T) {
-    const { lines } = await recover();
+    const { lines, confirmedId } = await recover();
     const after = lines.at(-1)?.sequence ?? 0;
     const { items, head, more } = page.parse(
       await request({ op: "read", device, after })
@@ -276,7 +276,7 @@ export function nativeConversation<T extends Recipient[]>(
       await mailbox({ op: "receive", fingerprint: pin.fingerprint, item });
     }
     const latest = await read();
-    return { head, more, lines: latest.lines };
+    return { head, more, lines: latest.lines, confirmedId };
   }
   return {
     async clearDelivered() {
@@ -373,7 +373,11 @@ export function nativeConversation<T extends Recipient[]>(
       await saved();
       await files.download(line.sequence, line.attachment, part, destination);
     },
-    async send(body: string, onStaged?: () => void, file?: PrivateFile) {
+    async send(
+      body: string,
+      onStaged?: (id: string) => void,
+      file?: PrivateFile
+    ) {
       const text = body.trim() ? body : (file?.name ?? "");
       if (!text.trim() || text.length > 16_384) {
         throw new Error("Invalid message");
@@ -399,9 +403,9 @@ export function nativeConversation<T extends Recipient[]>(
           attachment,
         },
       });
-      onStaged?.();
-      const { lines } = await recover();
-      return { lines, more: false, head: head + 1 };
+      onStaged?.(id);
+      const { lines, confirmedId } = await recover();
+      return { lines, more: false, head: head + 1, confirmedId };
     },
   };
 }

@@ -220,10 +220,17 @@ test("send timeout retries identical ciphertext after restart without another en
   const { thread, config, calls } = setup();
   await thread().verify(code);
   config.fail = "timeout";
-  await expect(thread().send("hello")).rejects.toThrow("timeout");
+  let pending = "";
+  await expect(
+    thread().send("hello", (id) => {
+      pending = id;
+    })
+  ).rejects.toThrow("timeout");
+  expect(pending).toBe(batch.id);
   expect(config.pending).toBe(true);
   config.fail = "";
-  await thread().refresh();
+  const recovered = await thread().refresh();
+  expect(recovered.confirmedId).toBe(pending);
   expect(config.pending).toBe(false);
   expect(calls.filter((item) => "op" in item && item.op === "append")).toEqual([
     batch,
@@ -240,6 +247,11 @@ test("an explicitly rejected batch is removed", async () => {
   await expect(thread().send("hello")).rejects.toThrow();
   expect(config.pending).toBe(false);
   expect(calls.at(-1)).toEqual({ op: "reject", id: "id" });
+  config.fail = "";
+  const refreshed = await thread().refresh();
+  expect(refreshed.confirmedId).toBeUndefined();
+  const retried = await thread().send("hello");
+  expect(retried.confirmedId).toBe(batch.id);
 });
 
 test("native text search only opens the local mailbox and does not publish the query", async () => {
