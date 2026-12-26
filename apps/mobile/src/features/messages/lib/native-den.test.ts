@@ -166,3 +166,14 @@ test("only the selected previous group can be exported without connecting to the
   ]);
   expect(signed).toHaveLength(count);
 });
+
+test("a revoked Den participant prevents private approval even after verification", async () => {
+  const { open, config } = setup();
+  const alice = await open("alice");
+  await alice.verify(offer);
+  const owner = await open("alice");
+  config.revoked = true;
+  await expect(
+    owner.currentThread().deliveryConsent("approve", other.version)
+  ).rejects.toThrow("Inactive");
+});

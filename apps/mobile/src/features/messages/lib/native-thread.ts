@@ -222,7 +222,7 @@ export function nativeConversation<T extends Recipient[]>(
   client: Client,
   session: Enrollment,
   uuid: () => string,
-  saved: () => Promise<T>,
+  saved: (approving?: boolean) => Promise<T>,
   prepare?: (pins: T, id: string) => Promise<object[]>,
   group?: object
 ) {
@@ -337,6 +337,29 @@ export function nativeConversation<T extends Recipient[]>(
         lines: matches.lines,
         before: matches.more ? matches.lines.at(-1)?.sequence : undefined,
       };
+    },
+    async deliveryConsent(
+      action: "approve" | "withdraw" | "status",
+      membershipSeq: number
+    ) {
+      if (action === "approve") {
+        await sync(await saved(true));
+      }
+      return z
+        .strictObject({
+          version: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+          approved: sequence,
+          required: sequence,
+          mine: z.boolean(),
+        })
+        .parse(
+          await request({
+            op: "deliveryConsent",
+            action,
+            version: group ? 2 : 1,
+            membershipSeq,
+          })
+        );
     },
     refresh: async () => sync(await saved()),
     async download(

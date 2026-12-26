@@ -108,14 +108,32 @@ export async function nativeDen(
       })
     );
   }
+  async function checkDevices(group: Group) {
+    for (const user of users) {
+      const listed = directory.parse(
+        // oxlint-disable-next-line no-await-in-loop -- Stop at the first inactive roster member.
+        await request({ op: "devices", owner: user })
+      );
+      const devices = new Set(listed.devices.map((d) => d.device));
+      if (
+        group.members.some((m) => m.user === user && !devices.has(m.device))
+      ) {
+        throw new ChangedDeviceError("Inactive device");
+      }
+    }
+  }
   function thread(group: Group) {
     return nativeConversation(
       client,
       session,
       uuid,
-      async () => {
+      async (approving) => {
         await unchanged();
         validate(group);
+        if (approving) {
+          await checkDevices(group);
+          await unchanged();
+        }
         return group.members
           .filter((m) => m.device !== device)
           .map((m) => ({ owner: m.user, device: m.device }));
@@ -178,18 +196,7 @@ export async function nativeDen(
     z.object({ head: version }).parse(
       await request({ op: "read", device, after: 0 }, group)
     );
-    for (const user of users) {
-      const listed = directory.parse(
-        // oxlint-disable-next-line no-await-in-loop -- Stop at the first inactive roster member.
-        await request({ op: "devices", owner: user })
-      );
-      const devices = new Set(listed.devices.map((d) => d.device));
-      if (
-        group.members.some((m) => m.user === user && !devices.has(m.device))
-      ) {
-        throw new ChangedDeviceError("Inactive device");
-      }
-    }
+    await checkDevices(group);
     await unchanged();
     let welcome;
     if (invite) {

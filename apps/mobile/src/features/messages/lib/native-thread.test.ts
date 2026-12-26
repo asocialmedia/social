@@ -43,6 +43,9 @@ function setup() {
       throw new Error("Unexpected command");
     }
     switch (input.op) {
+      case "deliveryConsent": {
+        return { version: 0, approved: 1, required: 2, mine: true };
+      }
       case "clearDelivered": {
         return { cleared: 2 };
       }
@@ -325,4 +328,28 @@ test("saved history pages never send a pending batch or consult an unverified de
     "history",
     "history",
   ]);
+});
+
+test("approving private delivery checks pins again and signs the current DM generation", async () => {
+  const { thread, config, calls } = setup();
+  await expect(thread().deliveryConsent("approve", 3)).rejects.toThrow();
+  await thread().verify(code);
+  config.changed = true;
+  await expect(thread().deliveryConsent("approve", 3)).rejects.toThrow(
+    ChangedDeviceError
+  );
+  expect(calls).not.toContainEqual(
+    expect.objectContaining({ op: "deliveryConsent" })
+  );
+  config.changed = false;
+  expect(await thread().deliveryConsent("approve", 3)).toMatchObject({
+    mine: true,
+    approved: 1,
+  });
+  expect(calls.at(-1)).toEqual({
+    op: "deliveryConsent",
+    action: "approve",
+    membershipSeq: 3,
+    version: 1,
+  });
 });

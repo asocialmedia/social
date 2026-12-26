@@ -1256,6 +1256,9 @@ function NormalMessageThreadScreen({
   const hasLeft = currentConversation
     ? conversationLeft(currentConversation, userId)
     : false;
+  const readOnlyNotice = hasLeft
+    ? "You left this den. Your history remains available."
+    : "This history is read-only. Open private messages on a verified device to send.";
   const headerName = currentConversation
     ? conversationName(currentConversation, userId)
     : (peer?.displayName ?? "Chat");
@@ -1754,7 +1757,9 @@ function NormalMessageThreadScreen({
             · Waiting to sync
           </Text>
         ) : null}
-        {hasLeft || peer?.username === "~deleted" ? (
+        {hasLeft ||
+        peer?.username === "~deleted" ||
+        lifecycle?.privateDeliveryVersion ? (
           <View style={{ padding: 16 }}>
             <Text
               style={{
@@ -1765,7 +1770,7 @@ function NormalMessageThreadScreen({
             >
               {peer?.username === "~deleted"
                 ? "This account was deleted. This chat is read-only for 30 days after deletion."
-                : "You left this den. Your history remains available."}
+                : readOnlyNotice}
             </Text>
           </View>
         ) : (

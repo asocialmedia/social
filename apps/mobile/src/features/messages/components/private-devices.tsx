@@ -51,13 +51,15 @@ export function PrivateDevices({
   den,
   peer,
   room,
+  membershipSeq = 0,
 }: {
+  membershipSeq?: number;
   actor: string;
   den?: Membership;
   peer?: string;
   room: string;
 }) {
-  const { options, snapshot, fresh } = useNativeChatLifecycle();
+  const { options, snapshot, fresh, refresh } = useNativeChatLifecycle();
   const { theme, isDark } = useAppTheme();
   const [state, setState] = useState<{
     code: string;
@@ -66,6 +68,11 @@ export function PrivateDevices({
     devices: Directory;
     checkpoint?: string;
   }>();
+  const [delivery, setDelivery] =
+    useState<
+      Awaited<ReturnType<ReturnType<typeof nativeThread>["deliveryConsent"]>>
+    >();
+  const [confirmDelivery, setConfirmDelivery] = useState(false);
   const [transcript, setTranscript] =
     useState<Awaited<ReturnType<ReturnType<typeof nativeThread>["refresh"]>>>();
   const [savedPage, setSavedPage] =
@@ -139,6 +146,7 @@ export function PrivateDevices({
       | "send"
       | "search"
       | "older"
+      | { consent: "status" | "approve" | "withdraw" }
       | "clearDelivered"
       | "prepare"
       | { archiveId: string; recipient?: string; before?: number }
@@ -207,6 +215,8 @@ export function PrivateDevices({
         setSavedPage(undefined);
       }
       if (action === "prepare" && manager) {
+        setDelivery(undefined);
+        setConfirmDelivery(false);
         const code = await manager.setupCode();
         setGroup({ code, previous: manager.previous, active: false });
         setTranscript(undefined);
@@ -240,6 +250,19 @@ export function PrivateDevices({
         setTranscript(undefined);
         setResults(undefined);
         setQuery("");
+        setBusy(false);
+        return;
+      }
+      if (typeof action === "object" && "consent" in action) {
+        setConfirmDelivery(false);
+        const result = await thread.deliveryConsent(
+          action.consent,
+          den?.version ?? membershipSeq
+        );
+        setDelivery(result);
+        if (result.version) {
+          refresh();
+        }
         setBusy(false);
         return;
       }
@@ -321,6 +344,15 @@ export function PrivateDevices({
         ("saved" in action || ("archiveId" in action && !action.recipient))
       ) {
         setNotice("Couldn’t read saved text on this device.");
+        setBusy(false);
+        return;
+      }
+      if (typeof action === "object" && "consent" in action) {
+        setConfirmDelivery(false);
+        setDelivery(undefined);
+        setNotice(
+          "Couldn’t confirm delivery mode. Check the current group, auto-delete and incognito settings, then refresh."
+        );
         setBusy(false);
         return;
       }
@@ -763,6 +795,75 @@ export function PrivateDevices({
                   </Pressable>
                 </View>
               ) : null}
+            </View>
+          ) : null}
+          {transcript && !archive ? (
+            <View style={{ gap: 10 }}>
+              {delivery?.version || snapshot?.privateDeliveryVersion ? (
+                <Text style={{ color: theme.dividerText }}>
+                  Private delivery only. Earlier history stays readable.
+                </Text>
+              ) : (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => exchange({ consent: "status" })}
+                  >
+                    <Text style={label}>
+                      {delivery ? "Refresh approvals" : "Check delivery mode"}
+                    </Text>
+                  </Pressable>
+                  {delivery ? (
+                    <>
+                      <Text style={{ color: theme.dividerText }}>
+                        {delivery.approved} of {delivery.required} approved.
+                        Each approval lasts five minutes. Once everyone agrees,
+                        this chat permanently switches to private delivery.
+                        Earlier history stays readable. Older clients can no
+                        longer send. Auto-delete and incognito will be
+                        unavailable.
+                      </Text>
+                      {delivery.mine ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={busy}
+                          onPress={() => exchange({ consent: "withdraw" })}
+                        >
+                          <Text style={label}>Withdraw approval</Text>
+                        </Pressable>
+                      ) : null}
+                      {!delivery.mine && confirmDelivery ? (
+                        <>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={busy}
+                            onPress={() => exchange({ consent: "approve" })}
+                          >
+                            <Text style={label}>Confirm permanent switch</Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={busy}
+                            onPress={() => setConfirmDelivery(false)}
+                          >
+                            <Text style={label}>Cancel</Text>
+                          </Pressable>
+                        </>
+                      ) : null}
+                      {!delivery.mine && !confirmDelivery && (
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={busy}
+                          onPress={() => setConfirmDelivery(true)}
+                        >
+                          <Text style={label}>Allow private delivery only</Text>
+                        </Pressable>
+                      )}
+                    </>
+                  ) : null}
+                </>
+              )}
             </View>
           ) : null}
           {visiblePage && !archive ? (

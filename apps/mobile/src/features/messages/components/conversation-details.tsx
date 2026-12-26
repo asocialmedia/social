@@ -732,6 +732,7 @@ export function ConversationDetails({
         <>
           {__DEV__ && !conversationLeft(conversation, userId) ? (
             <PrivateDevices
+              membershipSeq={conversation.membershipSeq ?? 0}
               den={
                 isDen &&
                 conversation.ownerId &&
