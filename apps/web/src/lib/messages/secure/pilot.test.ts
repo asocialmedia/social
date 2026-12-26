@@ -13,7 +13,7 @@ const env = {
   ASM_DIRECTORY_TOKEN_FILE: "/run/secrets/directory",
 };
 
-test("production requires a deliberate build, one exact room and valid independent directory settings", async () => {
+test("production requires a deliberate build, exact room IDs and valid independent directory settings", async () => {
   const keys = await createSigningKey();
   const { x, y, kty, crv } = await crypto.subtle.exportKey(
     "jwk",
@@ -71,4 +71,43 @@ test("pilot requires the canonical host and origin even behind a proxy", () => {
   expect(matches({ origin: "https://attacker.invalid" })).toBe(false);
   expect(matches({ origin: "null" })).toBe(false);
   expect(matches({ "sec-fetch-site": "cross-site" })).toBe(false);
+});
+
+test("an explicit list retains the first room and rejects the entire list on configuration errors", async () => {
+  const keys = await createSigningKey();
+  const { x, y, kty, crv } = await crypto.subtle.exportKey(
+    "jwk",
+    keys.publicKey
+  );
+  const pin = JSON.stringify({ x, y, kty, crv });
+  const second = crypto.randomUUID();
+  const list = [room, second].join(",");
+  const check = (target: string, value: string, single?: string) =>
+    pilotOrigin(
+      target,
+      {
+        ...env,
+        ASM_DELIVERY_PILOT_ROOM: single,
+        ASM_DELIVERY_PILOT_ROOMS: value,
+      },
+      "pilot",
+      pin
+    );
+  expect(await check(room, list)).toEqual(new URL(env.APP_URL));
+  expect(await check(second, list)).toEqual(new URL(env.APP_URL));
+  const rejected = await Promise.all([
+    check(crypto.randomUUID(), list),
+    check(room, list, room),
+    ...[
+      "",
+      `${room},`,
+      `${room},*`,
+      `${room},${room}`,
+      `${room}, ${second}`,
+      [room, ...Array.from({ length: 256 }, () => crypto.randomUUID())].join(
+        ","
+      ),
+    ].map((value) => check(room, value)),
+  ]);
+  expect(rejected.every((origin) => origin === null)).toBe(true);
 });

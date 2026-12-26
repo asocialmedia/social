@@ -2,6 +2,24 @@ import { isUuid } from "@asm/messages";
 
 import { directoryKey } from "./directory";
 
+function includesRoom(
+  room: string,
+  env: Readonly<Record<string, string | undefined>>
+) {
+  const single = env.ASM_DELIVERY_PILOT_ROOM;
+  const list = env.ASM_DELIVERY_PILOT_ROOMS;
+  if (list === undefined) {
+    return single === room;
+  }
+  if (single !== undefined || list.length > 256 * 37 - 1) {
+    return false;
+  }
+  const ids = list.split(",");
+  return (
+    ids.every(isUuid) && new Set(ids).size === ids.length && ids.includes(room)
+  );
+}
+
 export async function pilotOrigin(
   room: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -12,7 +30,7 @@ export async function pilotOrigin(
     mode !== "pilot" ||
     !pin ||
     !isUuid(room) ||
-    room !== env.ASM_DELIVERY_PILOT_ROOM ||
+    !includesRoom(room, env) ||
     !env.APP_URL ||
     !env.ASM_RELAY_TOKEN_FILE ||
     !env.ASM_DIRECTORY_TOKEN_FILE ||

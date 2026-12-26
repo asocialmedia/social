@@ -15,6 +15,7 @@ import {
   directory,
   verifyDirectory,
 } from "../src/lib/messages/secure/directory";
+import type { Roster } from "../src/lib/messages/secure/roster";
 import { disposableUsers } from "../src/lib/test-support/disposable-users";
 
 assert.equal(process.env.ASM_TEST_PILOT, "1");
@@ -28,6 +29,7 @@ assert.ok(
 const users = disposableUsers("Delivery pilot");
 const tables = prisma.orm.public;
 const room = crypto.randomUUID();
+const den = crypto.randomUUID();
 const other = crypto.randomUUID();
 const sessions = new Map<string, string>();
 async function listen(server: ReturnType<typeof createServer>) {
@@ -69,7 +71,8 @@ const server = spawn(
       NODE_ENV: "production",
       APP_URL: origin,
       AUTH_INTERNAL_URL: `http://127.0.0.1:${authPort}`,
-      ASM_DELIVERY_PILOT_ROOM: room,
+      ASM_DELIVERY_PILOT_ROOM: undefined,
+      ASM_DELIVERY_PILOT_ROOMS: [room, den].join(","),
     },
     stdio: "inherit",
   }
@@ -89,11 +92,25 @@ async function participant() {
   const authorization = `Bearer ${crypto.randomUUID()}`;
   sessions.set(authorization, id);
   const keys = await createSigningKey();
+  const device = crypto.randomUUID();
   return {
     id,
+    device,
     authorization,
-    async post(command: object, target = room, source = origin) {
-      const signed = await signCommand(keys, id, "browser", target, command);
+    async post(
+      command: object,
+      target: string = room,
+      source = origin,
+      group?: Roster
+    ) {
+      const signed = await signCommand(
+        keys,
+        id,
+        device,
+        target,
+        command,
+        group
+      );
       const response = await fetch(`${url(target)}/secure`, {
         method: "POST",
         headers: {
@@ -114,9 +131,13 @@ try {
     participant(),
     participant(),
   ]);
-  await tables.MessageConversations.createAll([{ id: room }, { id: other }]);
+  await tables.MessageConversations.createAll([
+    { id: room },
+    { id: other },
+    { id: den, _type: "DEN", ownerId: a.id },
+  ]);
   await tables.MessageConversationMembers.createAll(
-    [room, other].flatMap((conversationId) =>
+    [room, den, other].flatMap((conversationId) =>
       [a, b].map((user) => ({ conversationId, userId: user.id }))
     )
   );
@@ -215,19 +236,47 @@ try {
     op: "append",
     id: "first",
     expected: 0,
-    packets: [{ recipient: b.id, device: "browser", ciphertext }],
+    packets: [{ recipient: b.id, device: b.device, ciphertext }],
   };
   assert.equal(await status(a.post(batch)), 200);
-  const inbox = await b.post({ op: "read", device: "browser", after: 0 });
+  const inbox = await b.post({ op: "read", device: b.device, after: 0 });
   assert.equal(inbox.response.status, 200);
   const delivered = await inbox.response.json();
   assert.equal(delivered.items.length, 1);
   assert.equal(delivered.items[0].ciphertext, ciphertext);
   assert.equal(delivered.items[0].sender, a.id);
+  const group: Roster = {
+    format: "asm-den-mls-v1",
+    id: crypto.randomUUID(),
+    owner: a.id,
+    version: 0,
+    members: [a, b].map(({ id, device }) => ({ user: id, device })),
+  };
+  const denApproval = { ...approve, version: 2 };
+  assert.equal(await status(a.post(denApproval, den, origin, group)), 200);
+  const switched = await b.post(denApproval, den, origin, group);
+  assert.equal(switched.response.status, 200);
+  const denState = await switched.response.json();
+  assert.equal(denState.version, 2);
+  const denText = "b4".repeat(48);
+  const denBatch = {
+    ...batch,
+    packets: [{ recipient: b.id, device: b.device, ciphertext: denText }],
+  };
+  assert.equal(await status(a.post(denBatch, den, origin, group)), 200);
+  const read = { op: "read", device: b.device, after: 0 };
+  assert.equal(await status(b.post(read, den)), 403);
+  const denInbox = await b.post(read, den, origin, group);
+  const denDelivery = await denInbox.response.json();
+  assert.equal(denDelivery.items.length, 1);
+  assert.equal(denDelivery.items[0].ciphertext, denText);
+  const original = await b.post(read);
+  assert.deepEqual(await original.response.json(), delivered);
+  assert.equal(await status(a.post(list, other)), 404);
   sessions.delete(a.authorization);
   assert.equal(await status(a.post(list)), 401);
   console.log(
-    "Production pilot verified room isolation, origin, membership, signed directory, unanimous activation, legacy decryption, delivery and session revocation"
+    "Production pilot verified simultaneous DM and Den isolation, origin, membership, signed directory, unanimous activation, legacy decryption, delivery and session revocation"
   );
 } finally {
   if (server.exitCode === null && server.signalCode === null) {
@@ -238,7 +287,7 @@ try {
   auth.close();
   auth.closeAllConnections();
   await tables.MessageConversations.where((row) =>
-    row.id.in([room, other])
+    row.id.in([room, den, other])
   ).deleteAndCount();
   await users.clean();
   await closePrisma();
