@@ -10,6 +10,7 @@ export CLASSIFIER_MODEL_PATH="$PWD/services/classifier/model.onnx"
 if [[ ${ASM_SMOKE_OTEL:-0} != 1 ]]; then export OTEL_SDK_DISABLED=true; fi
 bun run --cwd services/classifier model:download
 cargo build --locked --release --bins
+target_dir=$(cargo metadata --no-deps --format-version 1 --locked | bun --no-env-file -e 'console.log((await Bun.stdin.json()).target_directory)')
 pids=()
 cleanup() {
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
@@ -17,7 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT
 for service in classifier recsys scheduler; do
-  PORT=$((19114+${#pids[@]})) target/release/"$service" &
+  PORT=$((19114+${#pids[@]})) "$target_dir/release/$service" &
   pids+=("$!")
 done
 for port in 19114 19115 19116; do

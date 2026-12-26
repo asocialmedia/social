@@ -18,7 +18,7 @@ command = ["cargo", "test", "--locked", "--workspace"]
 need_stdout = true
 
 [jobs.toml]
-command = ["taplo", "lint"]
+command = ["taplo", "lint", "--config", "config/rust/taplo.toml"]
 need_stdout = true
 watch = [
   "Cargo.toml",
@@ -26,6 +26,6 @@ watch = [
   "crates/*/Cargo.toml",
   ".cargo/config.toml",
   "rust-toolchain.toml",
-  "bacon.toml",
-  "taplo.toml",
+  "config/rust/bacon.toml",
+  "config/rust/taplo.toml",
 ]

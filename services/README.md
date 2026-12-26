@@ -28,7 +28,7 @@ For interactive development use `docker compose -f docker/docker-compose.dev.yml
 
 ## Local Rust checks
 
-Enter the development shell and run `bunx lefthook install` once. For Rust changes the commit hook checks TOML formatting and syntax with Taplo and loads the Bacon jobs. Run `taplo fmt` to fix formatting. The repository check runs rustfmt and Clippy with warnings denied. The type check includes all Cargo targets. The push hook runs the locked Rust tests for affected files. Run `bacon clippy`, `bacon test` or `bacon toml` for interactive feedback. Install NASM before compiling for SIMD-enabled JPEG decoding.
+Enter the development shell and run `bunx lefthook install` once. For Rust changes the commit hook checks TOML formatting and syntax with Taplo and loads the Bacon jobs. Run `rust-fmt` to format the workspace using `config/rust/taplo.toml`. The repository check runs rustfmt and Clippy with warnings denied. The type check includes all Cargo targets. The push hook runs the locked Rust tests for affected files. Run `rust-watch`, `rust-watch test` or `rust-watch toml` for interactive feedback using `config/rust/bacon.toml`. Local Cargo output lives in `.cache/cargo`. The smoke runner asks Cargo for the target directory so custom target paths also work. Install NASM before compiling for SIMD-enabled JPEG decoding.
 
 ## Build and deployment
 

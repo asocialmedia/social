@@ -385,7 +385,7 @@ export async function runCoverageForScope(
   const sourceLcovPath = await getSourceLcovPath(deps);
 
   const coverageArgs = [
-    "--timings=test-timings.json",
+    "--timings=.cache/testing/test-timings.json",
     "--coverage",
     "--coverage-reporter=text",
     "--coverage-reporter=lcov",

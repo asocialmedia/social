@@ -24,7 +24,7 @@ test("TypeScript checks run inside Turbo and Cargo checks all Rust targets", asy
     "^typecheck-inputs"
   );
   expect(config.tasks["check-types"].inputs).toContain(
-    "$TURBO_ROOT$/tsconfig.json"
+    "$TURBO_ROOT$/config/typescript/tsconfig.base.json"
   );
   expect(config.tasks["check-types"].inputs).toContain(
     "$TURBO_ROOT$/packages/db/generated/**"
@@ -33,7 +33,7 @@ test("TypeScript checks run inside Turbo and Cargo checks all Rust targets", asy
 
 test("shared TypeScript projects retain compiler state across Turbo cache misses", async () => {
   for (const file of [
-    "../../tsconfig.json",
+    "../../config/typescript/tsconfig.base.json",
     "../../packages/config/base.tsconfig.json",
     "../../apps/mobile/tsconfig.json",
     "../../apps/mobile/scripts/tsconfig.json",

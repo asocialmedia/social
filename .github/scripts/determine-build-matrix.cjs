@@ -41,7 +41,7 @@ const TRIGGER_ALL_FILES = new Set([
   "bun.lock",
   "package.json",
   "turbo.json",
-  "tsconfig.json",
+  "config/typescript/tsconfig.base.json",
 ]);
 
 // Root dependency changes can affect mobile; release-only version stamps cannot.

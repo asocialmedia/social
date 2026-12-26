@@ -1,2 +1,5 @@
+[build]
+target-dir = ".cache/cargo"
+
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "linker-features=-lld"]
