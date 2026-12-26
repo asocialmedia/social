@@ -61,7 +61,7 @@ async function unlock(
 }
 
 // Enrollment is explicit. Never silently replace an existing or missing device.
-export async function enrollBrowser(
+async function enroll(
   userId: string,
   onFatal: (error: Error) => Promise<void>
 ) {
@@ -81,7 +81,7 @@ export async function enrollBrowser(
   return { device, id };
 }
 
-export async function resumeBrowser(
+async function resume(
   userId: string,
   expectedId: string,
   onFatal: (error: Error) => Promise<void>
@@ -100,4 +100,40 @@ export async function resumeBrowser(
     throw new Error("Device identity changed");
   }
   return { device, id: saved.id };
+}
+
+// CoreCrypto holds state in a worker. Keep the lock until the document and
+// worker go away so another tab cannot advance a stale copy of the ratchet.
+function singleWriter<T>(userId: string, open: () => Promise<T>): Promise<T> {
+  const ready = Promise.withResolvers<T>();
+  const lifetime = Promise.withResolvers<never>();
+  navigator.locks
+    .request(
+      `asm-secure-device:${userId}`,
+      { ifAvailable: true },
+      async (lock) => {
+        if (!lock) {
+          throw new Error("Device open in another context");
+        }
+        ready.resolve(await open());
+        await lifetime.promise;
+      }
+    )
+    .catch(ready.reject);
+  return ready.promise;
+}
+
+export function enrollBrowser(
+  userId: string,
+  onFatal: (error: Error) => Promise<void>
+) {
+  return singleWriter(userId, () => enroll(userId, onFatal));
+}
+
+export function resumeBrowser(
+  userId: string,
+  expectedId: string,
+  onFatal: (error: Error) => Promise<void>
+) {
+  return singleWriter(userId, () => resume(userId, expectedId, onFatal));
 }

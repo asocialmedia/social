@@ -13,7 +13,8 @@ const browser = await chromium.launch({
 });
 let relay;
 try {
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   if (process.env.ASM_RELAY_BINARY) {
     relay = await startRelay(process.env.ASM_RELAY_BINARY);
     await page.exposeFunction("relayPrekey", relay.prekey);
@@ -53,7 +54,7 @@ try {
       )
     );
   }
-  await page.route("**/*", (route) => {
+  await page.context().route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== "https://fixture.invalid") {
       return route.abort();
@@ -113,6 +114,21 @@ try {
     };
   });
   assert.equal(identity.duplicate, false);
+  const competing = await page.context().newPage();
+  await competing.goto("https://fixture.invalid/");
+  const conflict = await competing.evaluate(async (id) => {
+    const { resumeBrowser } = await import("/enrollment.js");
+    try {
+      await resumeBrowser("owner", id, () => {
+        throw new Error("Worker failed");
+      });
+      return "Opened concurrent writer";
+    } catch (error) {
+      return error.message;
+    }
+  }, identity.id);
+  assert.equal(conflict, "Device open in another context");
+  await competing.close();
   await page.reload();
   const resumed = await page.evaluate(
     async ({ id, peerId, pending, first }) => {
