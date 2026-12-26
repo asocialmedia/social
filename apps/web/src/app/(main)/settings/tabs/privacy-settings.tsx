@@ -7,6 +7,7 @@ import { ShieldCheck, Users } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { SafetyCenter } from "@/components/safety-dialog";
+import { ActivityPrivacyCard } from "@/components/settings/activity-privacy-card";
 import { LegalSettingsCard } from "@/components/settings/legal-settings-card";
 import SettingsFooterArt from "@/components/settings/settings-footer-art";
 import {
@@ -169,6 +170,7 @@ export default function PrivacySettings({ user }: PrivacySettingsProps) {
           theirs.
         </p>
       </SettingsCard>
+      <ActivityPrivacyCard />
       <SafetyCenter />
       <LegalSettingsCard />
       <SettingsFooterArt className="-mx-4 mt-auto sm:-mx-6" tab="privacy" />

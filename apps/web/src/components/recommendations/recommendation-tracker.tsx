@@ -14,6 +14,7 @@ import {
   FEED_POST_VISIBLE_EVENT,
   isRecommendationVisible,
 } from "@/lib/posts/recommendation-visibility";
+import { allowRecommendationEvent } from "@/lib/privacy-preferences";
 import { recordFeedRenderTiming } from "@/lib/recommendations/feed-render-timing";
 
 type RecommendationEventType =
@@ -57,6 +58,10 @@ let flushInFlight = false;
 
 async function flushEvents(): Promise<void> {
   if (flushInFlight || eventQueue.length === 0) {
+    return;
+  }
+  eventQueue = eventQueue.filter(allowRecommendationEvent);
+  if (eventQueue.length === 0) {
     return;
   }
   flushInFlight = true;
@@ -129,6 +134,9 @@ function scheduleFlush(): void {
 }
 
 export function trackRecommendationEvent(event: RecommendationEvent): void {
+  if (!allowRecommendationEvent(event)) {
+    return;
+  }
   eventQueue.push({ ...event, eventId: event.eventId ?? crypto.randomUUID() });
   if (eventQueue.length >= MAX_QUEUE_SIZE) {
     void flushEvents();
@@ -169,6 +177,9 @@ export function clearRecommendationNotInterested(postId: string): void {
 }
 
 if (typeof window !== "undefined") {
+  window.addEventListener("asm:privacy-changed", () => {
+    eventQueue = eventQueue.filter(allowRecommendationEvent);
+  });
   window.addEventListener("pagehide", () => {
     void flushEvents();
   });

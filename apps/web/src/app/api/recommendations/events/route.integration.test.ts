@@ -29,7 +29,7 @@ const rateKey = (id: string) => {
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));
-const { POST } = await import("./route");
+const { DELETE, POST } = await import("./route");
 
 async function createUser(id: string): Promise<void> {
   await tables.Users.create({
@@ -265,4 +265,57 @@ test("429s a saturated account from real Redis", async () => {
     events: [{ eventType: "IMPRESSION", postId }],
   });
   expect(response.status).toBe(429);
+});
+
+const reset = (origin: string) =>
+  DELETE(
+    new Request("http://localhost/api/recommendations/events", {
+      method: "DELETE",
+      headers: { origin },
+    })
+  );
+
+test("clearing viewing activity preserves other users and explicit dismissals", async () => {
+  const other = crypto.randomUUID();
+  await createUser(other);
+  try {
+    await tables.RecommendationEvents.create({
+      userId: other,
+      postId,
+      eventType: "DWELL",
+    });
+    await tables.RecommendationEvents.create({
+      userId: fixtureViewer,
+      postId,
+      eventType: "DWELL",
+    });
+    await tables.RecommendationEvents.create({
+      userId: fixtureViewer,
+      postId,
+      eventType: "NOT_INTERESTED",
+    });
+    expect(await reset("https://other.invalid")).toMatchObject({ status: 403 });
+    viewer = null;
+    expect(await reset("http://localhost")).toMatchObject({ status: 401 });
+    viewer = fixtureViewer;
+    expect(await reset("http://localhost")).toMatchObject({ status: 204 });
+    expect(
+      await tables.RecommendationEvents.select("userId", "eventType")
+        .where({ postId })
+        .all()
+    ).toEqual(
+      expect.arrayContaining([
+        { userId: other, eventType: "DWELL" },
+        { userId: viewer, eventType: "NOT_INTERESTED" },
+      ])
+    );
+    expect(
+      await tables.RecommendationEvents.where({
+        userId: viewer,
+        eventType: "DWELL",
+      }).all()
+    ).toEqual([]);
+  } finally {
+    await tables.Users.where({ id: other }).deleteAndCount();
+  }
 });
