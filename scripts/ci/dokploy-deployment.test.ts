@@ -413,6 +413,40 @@ describe("Dokploy deployment authentication", () => {
     sourceType: "docker",
   };
 
+  test("standby releases reject primary or public web targets", async () => {
+    for (const [name, domains, allowed] of [
+      ["ASM Web", [], false],
+      ["ASM Web Standby", ["example.org"], false],
+      ["ASM Web Standby", [], true],
+    ] as const) {
+      const result = await runDeployment(
+        [
+          {
+            status: 200,
+            body: {
+              applicationId: "web-app",
+              name,
+              domains,
+              dockerImage: "ghcr.io/asocialmedia/asm-web:latest",
+              sourceType: "docker",
+            },
+          },
+        ],
+        {
+          checkOnly: true,
+          env: {
+            WORKER_SERVICE: "web",
+            DOKPLOY_DOCKER_IMAGE:
+              "ghcr.io/asocialmedia/asm-web@sha256:" + "a".repeat(64),
+          },
+          script: "scripts/ci/deploy-worker-image.sh",
+        }
+      );
+      expect(result.exitCode === 0).toBe(allowed);
+      expect(result.calls).toHaveLength(1);
+    }
+  });
+
   test("classifier deployment verifies the worker image before redeploying", async () => {
     const result = await runDeployment(
       [

@@ -34,7 +34,11 @@ services:
         unset PGHOST PGPORT PGUSER
         exec postgres -D "$$PGDATA" -c listen_addresses=127.0.0.1 -c unix_socket_directories=/tmp -c shared_buffers=128MB
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -h /tmp -p 5432 -d postgres && pg_ctl -D $$PGDATA status | grep -q postgres && test -f $$PGDATA/standby.signal"]
+      test:
+        [
+          CMD-SHELL,
+          "pg_isready -h /tmp -p 5432 -d postgres && pg_ctl -D $$PGDATA status | grep -q postgres && test -f $$PGDATA/standby.signal",
+        ]
       interval: 20s
       timeout: 5s
       retries: 3

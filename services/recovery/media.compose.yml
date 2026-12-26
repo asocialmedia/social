@@ -1,0 +1,53 @@
+services:
+  media-copy:
+    image: docker.io/amazon/aws-cli:2.39.4
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.25
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [dokploy-network]
+    volumes: [media-copy:/copy]
+    tmpfs: [/tmp]
+    environment:
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_DEFAULT_REGION: ap-south-1
+      AWS_CONFIG_FILE: /tmp/config
+      AWS_ACCESS_KEY_ID: ${MEDIA_READ_KEY:?required read-only key}
+      AWS_SECRET_ACCESS_KEY: ${MEDIA_READ_SECRET:?required read-only secret}
+      SOURCE: ${MEDIA_LINK:?required internal service link}
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        umask 077
+        case "$$SOURCE" in asm-link-server-??????) ;; *) exit 1;; esac
+        aws configure set default.s3.addressing_style path
+        aws configure set default.s3.preferred_transfer_client classic
+        aws configure set default.s3.max_concurrent_requests 2
+        aws configure set default.s3.max_bandwidth 2MB/s
+        while :; do
+          complete=1
+          for bucket in uploads avatars; do
+            free=$$(df -Pk /copy | awk 'END {print $$4}')
+            if [ "$$free" -lt 41943040 ]; then complete=0; break; fi
+            aws --endpoint-url "http://$$SOURCE:19000" s3 sync "s3://$$bucket/" "/copy/$$bucket/" --only-show-errors --no-progress || complete=0
+          done
+          if [ "$$complete" = 1 ]; then date +%s > /copy/.last-complete; fi
+          sleep 3600
+        done
+    healthcheck:
+      test:
+        [
+          CMD-SHELL,
+          "test -f /copy/.last-complete && test $$(( $$(date +%s) - $$(cat /copy/.last-complete) )) -lt 10800",
+        ]
+      interval: 5m
+      timeout: 5s
+      retries: 2
+      start_period: 1h
+networks:
+  dokploy-network:
+    external: true
+volumes:
+  media-copy:
