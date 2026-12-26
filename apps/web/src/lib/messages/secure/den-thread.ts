@@ -303,7 +303,13 @@ export async function denThread(
         throw new Error("Unrelated history");
       }
       const previousRoom = await groupRoom(room, old.group);
-      return history.latest(previousRoom, before);
+      return {
+        lines: await history.latest(previousRoom, before),
+        async archive(recipient: string) {
+          const { encryptedHistory } = await import("./archive");
+          return encryptedHistory(history, previousRoom, recipient);
+        },
+      };
     },
     get invitation() {
       return owner ? saved : null;

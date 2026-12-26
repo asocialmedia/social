@@ -351,8 +351,8 @@ try {
       .waitFor();
     const secret = await generateIdentity();
     const destination = await identityToRecipient(secret);
-    const captureExport = () =>
-      primary.evaluate(() => {
+    const captureExport = (tab = primary) =>
+      tab.evaluate(() => {
         const output = Promise.withResolvers();
         window.exported = output.promise;
         const received = [];
@@ -723,6 +723,33 @@ try {
       .getByLabel("Earlier Den messages")
       .getByText("Den reply", { exact: true })
       .waitFor();
+    const beforeDenExport = relayRequests;
+    await captureExport(one);
+    const earlier = one.getByLabel("Earlier Den messages");
+    await earlier.getByText("Export my local history").click();
+    await earlier.getByLabel("Age public recipient").fill(destination);
+    await earlier.getByText("Save encrypted history").click();
+    const previousExport = await one.evaluate(() => window.exported);
+    const groupReader = new Decrypter();
+    groupReader.addIdentity(secret);
+    const previousText = new TextDecoder().decode(
+      await groupReader.decrypt(Uint8Array.from(previousExport))
+    );
+    assert.match(previousText, /Den reply/u);
+    assert.doesNotMatch(previousText, /replacement Den/u);
+    assert.equal(relayRequests, beforeDenExport);
+    await one
+      .getByRole("button", { name: "Membership 1", exact: true })
+      .click();
+    await earlier.getByText("replacement Den", { exact: true }).waitFor();
+    await earlier.getByText("Export my local history").click();
+    assert.equal(
+      await earlier.getByLabel("Age public recipient").inputValue(),
+      ""
+    );
+    console.log(
+      "Earlier Den export excluded the replacement group and reset its recipient on membership change"
+    );
     assert.equal(await one.getByText("Send privately").count(), 0);
     console.log(
       "New Den membership required fresh verification while prior text remained readable"

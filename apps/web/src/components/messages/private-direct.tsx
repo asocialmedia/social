@@ -399,7 +399,7 @@ function HistoryExport({
   busy,
   perform,
 }: {
-  thread: Thread;
+  thread: Pick<Thread, "archive">;
   busy: boolean;
   perform: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -639,19 +639,27 @@ function PreviousHistory({
 }: {
   thread: Extract<Thread, { previousVersions: string[] }>;
 }) {
-  const [page, setPage] = useState<{ version: string; lines: LocalLine[] }>();
+  const [page, setPage] = useState<
+    { version: string } & Awaited<ReturnType<typeof thread.previous>>
+  >();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function load(version: string, before?: number) {
+  const [error, setError] = useState("");
+  async function perform(action: () => Promise<void>) {
     setBusy(true);
-    setFailed(false);
+    setError("");
     try {
-      const entries = await thread.previous(version, before);
-      setPage({ version, lines: entries });
+      await action();
     } catch {
-      setFailed(true);
+      setError("Couldn’t open or export this membership’s saved text.");
     }
     setBusy(false);
+  }
+  function load(version: string, before?: number) {
+    return perform(async () => {
+      setPage(undefined);
+      const entries = await thread.previous(version, before);
+      setPage({ version, ...entries });
+    });
   }
   return (
     <details
@@ -681,10 +689,23 @@ function PreviousHistory({
           </Button>
         ))}
       </div>
-      {failed ? <p role="alert">Couldn’t read the saved history.</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
       {page ? (
         <section aria-label="Earlier Den messages">
           <h4>Membership {page.version} · Read only</h4>
+          {page.lines.length ? (
+            <>
+              <p className="text-xs">
+                Export includes only text saved for this membership.
+              </p>
+              <HistoryExport
+                key={page.version}
+                thread={page}
+                busy={busy}
+                perform={perform}
+              />
+            </>
+          ) : null}
           {page.lines.length === 0 ? <p>No earlier messages saved.</p> : null}
           <ol>
             {page.lines.map((entry) => (
