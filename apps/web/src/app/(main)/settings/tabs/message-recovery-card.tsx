@@ -136,7 +136,7 @@ export default function MessageRecoveryCard() {
         </div>
       ) : null}
       {enabled && userId ? <PortableIdentity userId={userId} /> : null}
-      {userId ? <ReceiveChatArchive key={userId} /> : null}
+      {userId ? <ReceiveChatArchive userId={userId} key={userId} /> : null}
       <ResetIdentityDialog
         onConfirm={confirmReset}
         onOpenChange={setResetOpen}

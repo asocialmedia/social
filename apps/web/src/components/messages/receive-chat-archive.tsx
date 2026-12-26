@@ -6,14 +6,18 @@ import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 
 import type { createArchiveReceiver } from "@/lib/messages/encrypted-download";
+import {
+  deviceTransferKey,
+  forgetDeviceTransferKey,
+} from "@/lib/messages/transfer-key";
 
-async function newReceiver() {
+async function newReceiver(userId?: string) {
   const { createArchiveReceiver: generate } =
     await import("@/lib/messages/encrypted-download");
-  return generate();
+  return generate(userId ? await deviceTransferKey(userId) : undefined);
 }
 
-export function ReceiveChatArchive() {
+export function ReceiveChatArchive({ userId }: { userId: string }) {
   const [active, setActive] = useState(false);
   return (
     <details
@@ -23,20 +27,24 @@ export function ReceiveChatArchive() {
       <summary className="cursor-pointer font-medium">
         Receive an encrypted chat archive
       </summary>
-      {active ? <Receiver /> : null}
+      {active ? <Receiver userId={userId} /> : null}
     </details>
   );
 }
 
-function Receiver() {
+function Receiver({ userId }: { userId: string }) {
+  const [persistent, setPersistent] = useState(false);
+  const [confirm, setConfirm] = useState(false);
   const [tab, setTab] =
     useState<Awaited<ReturnType<typeof createArchiveReceiver>>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const start = async () => {
+  const start = async (remember: boolean) => {
+    setPersistent(remember);
+    setConfirm(false);
     setBusy(true);
     setError("");
-    await newReceiver()
+    await newReceiver(remember ? userId : undefined)
       .then(setTab)
       .catch(() =>
         setError(
@@ -106,19 +114,57 @@ function Receiver() {
             />
           </label>
           <p className="text-muted-foreground">
-            Closing this panel or reloading the page discards the temporary key.
+            {persistent
+              ? "This browser remembers the transfer key for this account. Clearing browser data loses the key."
+              : "Closing this panel or reloading the page discards the temporary key."}{" "}
             The file limit is 64 MiB.
           </p>
+          {persistent ? (
+            <Button
+              type="button"
+              disabled={busy}
+              variant="ghost"
+              onClick={async () => {
+                if (!confirm) {
+                  setConfirm(true);
+                  return;
+                }
+                setBusy(true);
+                await forgetDeviceTransferKey(userId)
+                  .then(() => setTab(undefined))
+                  .catch(() => setError("Unable to forget this key."));
+                setBusy(false);
+              }}
+            >
+              {confirm
+                ? "Confirm loss of access to files encrypted for this key"
+                : "Forget transfer key"}
+            </Button>
+          ) : null}
         </>
       ) : (
-        <Button
-          type="button"
-          variant="premium-neutral"
-          onClick={start}
-          disabled={busy}
-        >
-          Create transfer key
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="premium-neutral"
+            onClick={() => start(false)}
+            disabled={busy}
+          >
+            Create temporary key
+          </Button>
+          <Button
+            type="button"
+            variant="premium-neutral"
+            disabled={busy}
+            onClick={() => start(true)}
+          >
+            Use a saved key on this browser
+          </Button>
+          <p className="text-muted-foreground">
+            The saved option creates a key on first use. Use it only on a
+            private device.
+          </p>
+        </div>
       )}
       {error ? (
         <p role="alert" className="text-destructive">

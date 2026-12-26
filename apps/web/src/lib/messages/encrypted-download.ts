@@ -40,18 +40,22 @@ export async function boundedArchive(
   return new Blob(chunks, { type: "application/octet-stream" });
 }
 
-export async function createArchiveReceiver() {
+export async function createArchiveReceiver(deviceKey?: CryptoKey) {
   const { identityToRecipient, Decrypter } = await import("age-encryption");
-  const pair = await crypto.subtle.generateKey({ name: "X25519" }, false, [
-    "deriveBits",
-  ]);
-  const recipient = await identityToRecipient(pair.privateKey);
+  let privateKey = deviceKey;
+  if (!privateKey) {
+    const pair = await crypto.subtle.generateKey({ name: "X25519" }, false, [
+      "deriveBits",
+    ]);
+    ({ privateKey } = pair);
+  }
+  const recipient = await identityToRecipient(privateKey);
   const open = async (file: Blob) => {
     if (file.size > 64 * 1024 * 1024) {
       throw new RangeError("Archive too large");
     }
     const reader = new Decrypter();
-    reader.addIdentity(pair.privateKey);
+    reader.addIdentity(privateKey);
     const stream = await reader.decrypt(file.stream());
     const result = await boundedArchive(stream);
     const signature = new Uint8Array(await result.slice(0, 4).arrayBuffer());
