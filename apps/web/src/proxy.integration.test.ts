@@ -62,6 +62,16 @@ afterEach(async () => {
 
 afterAll(() => redis.disconnect());
 
+test("the retired archive stays missing without blocking post permalinks or the reserved profile", async () => {
+  const headers = { host: "localhost:3000" };
+  const check = (path: string, method = "GET") =>
+    proxy(makeRequest(`http://localhost:3000${path}`, headers, method));
+  expect(await check("/posts")).toHaveProperty("status", 404);
+  expect(await check("/posts?preview=1", "HEAD")).toHaveProperty("status", 404);
+  expect(await check("/posts/abc")).toHaveProperty("status", 200);
+  expect(await check("/users/posts")).toHaveProperty("status", 200);
+});
+
 test("legacy redirects do not count against API budgets", async () => {
   const headers = { host: "localhost:3000" };
   const response = await proxy(
