@@ -199,7 +199,13 @@ export default function SecureDevices({
           {busy ? "Checking…" : label}
         </Button>
         {(peer || den) && active && devices ? (
-          <PrivateDirect den={den} actor={actor} peer={peer} room={room} />
+          <PrivateDirect
+            key={JSON.stringify([actor, room, peer, den?.version])}
+            den={den}
+            actor={actor}
+            peer={peer}
+            room={room}
+          />
         ) : null}
       </DialogContent>
     </Dialog>

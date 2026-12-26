@@ -398,6 +398,7 @@ export async function denThread(
       saved = value;
       active = next;
     },
+    savedHistory: (before?: number) => current().savedHistory(before),
     refresh: () => current().refresh(),
     send: (text: string, file?: File) => current().send(text, file),
     search: (...args: Parameters<ReturnType<typeof current>["search"]>) =>

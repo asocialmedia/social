@@ -97,6 +97,7 @@ try {
       process.env.ASM_SECURE_BUNDLE
     );
   }
+  let relayRequests = 0;
   let signedIn = "owner";
   let deferredProof;
   let retriedClear = false;
@@ -125,6 +126,7 @@ try {
         "/api/messages/conversations/den-fixture/secure",
       ].includes(url.pathname)
     ) {
+      relayRequests += 1;
       const actor = signedIn;
       const room = url.pathname.split("/").at(-2);
       const verified = await verifyCommand(
@@ -499,6 +501,36 @@ try {
     await secondary.context().close();
     await primary.getByRole("button", { name: "Refresh messages" }).click();
     await primary.getByText(/A device changed/u).waitFor();
+    const afterChange = relayRequests;
+    await primary.getByText("Read saved text", { exact: true }).click();
+    const localCopy = primary.getByLabel("Saved private text");
+    await localCopy.getByText("linked reply", { exact: true }).waitFor();
+    assert.equal(await primary.getByText("Send privately").count(), 0);
+    assert.equal(await localCopy.getByText(/Download/u).count(), 0);
+    await localCopy.getByLabel("Search this device").fill("linked");
+    await localCopy
+      .getByText("private reply", { exact: true })
+      .waitFor({ state: "detached" });
+    await localCopy.getByText("linked reply", { exact: true }).waitFor();
+    await captureExport();
+    await localCopy.getByText("Export my local history").click();
+    await localCopy.getByLabel("Age public recipient").fill(destination);
+    await localCopy.getByText("Save encrypted history").click();
+    const backup = await primary.evaluate(() => window.exported);
+    const reader = new Decrypter();
+    reader.addIdentity(secret);
+    const savedText = new TextDecoder().decode(
+      await reader.decrypt(Uint8Array.from(backup))
+    );
+    assert.match(savedText, /linked reply/u);
+    assert.match(savedText, /private reply/u);
+    assert.doesNotMatch(savedText, /interrupted by revocation/u);
+    await localCopy.getByText("Close saved text").click();
+    assert.equal(relayRequests, afterChange);
+    assert.equal(await primary.getByText("Send privately").count(), 0);
+    console.log(
+      "After device revocation, saved text remained searchable and exportable with no relay requests"
+    );
     await primary.getByLabel("Peer verification code").fill(recipientCode);
     await primary.getByRole("button", { name: "Verify peer device" }).click();
     await primary
@@ -620,6 +652,15 @@ try {
       await tab.getByRole("button", { name: "Prepare new group" }).click();
       return tab.getByLabel("My verification code").inputValue();
     };
+    const beforeReading = relayRequests;
+    await one.getByText("Read saved text").click();
+    await one
+      .getByLabel("Saved private text")
+      .getByText("Den reply", { exact: true })
+      .waitFor();
+    assert.equal(await one.getByText("Send privately").count(), 0);
+    await one.getByText("Close saved text").click();
+    assert.equal(relayRequests, beforeReading);
     const replacementOne = await prepareGroup("test-one", one);
     await verifyDen(one, welcome);
     await one.getByRole("alert").waitFor();

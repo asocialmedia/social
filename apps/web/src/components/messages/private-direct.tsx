@@ -50,6 +50,7 @@ export function PrivateDirect({
   room: string;
 }) {
   const [thread, setThread] = useState<Thread | null>(null);
+  const [saved, setSaved] = useState<LocalLine[]>();
   const [ready, setReady] = useState(false);
   const [lines, setLines] = useState<LocalLine[]>([]);
   const [more, setMore] = useState(false);
@@ -59,7 +60,6 @@ export function PrivateDirect({
   const [file, setFile] = useState<File>();
   const [fileVersion, setFileVersion] = useState(0);
   const [cleanup, setCleanup] = useState<string>();
-  const [recipient, setRecipient] = useState("");
   const [text, setText] = useState("");
 
   async function perform(action: () => Promise<void>) {
@@ -127,7 +127,66 @@ export function PrivateDirect({
       thread.previousVersions.length > 0 ? (
         <PreviousHistory thread={thread} />
       ) : null}
-      {thread && !ready ? (
+      {thread && !saved && (!den || thread.pinned()) ? (
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() =>
+            perform(async () => setSaved(await thread.savedHistory()))
+          }
+        >
+          Read saved text
+        </Button>
+      ) : null}
+      {thread && saved ? (
+        <section aria-label="Saved private text" className="space-y-2">
+          <p className="text-sm">
+            Read only · This browser’s saved text. Messages and files won’t be
+            fetched.
+            {ready ? "" : " Verify devices before resuming delivery."}
+          </p>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => setSaved(undefined)}
+          >
+            Close saved text
+          </Button>
+          {saved.length ? (
+            <HistoryExport thread={thread} busy={busy} perform={perform} />
+          ) : null}
+          <LocalTranscript
+            actor={actor}
+            thread={thread}
+            lines={saved}
+            readOnly
+          />
+          {saved.length === 0 ? <p>No messages on this page.</p> : null}
+          {saved.length === 50 ? (
+            <Button
+              disabled={busy}
+              variant="outline"
+              onClick={() =>
+                perform(async () =>
+                  setSaved(await thread.savedHistory(saved[0].sequence))
+                )
+              }
+            >
+              Read older messages
+            </Button>
+          ) : null}
+          <Button
+            disabled={busy}
+            variant="outline"
+            onClick={() =>
+              perform(async () => setSaved(await thread.savedHistory()))
+            }
+          >
+            Latest saved messages
+          </Button>
+        </section>
+      ) : null}
+      {thread && !saved && !ready ? (
         <div className="space-y-2">
           <p className="text-sm">
             Exchange these verification codes in person. Check who you’re
@@ -188,7 +247,7 @@ export function PrivateDirect({
           </Button>
         </div>
       ) : null}
-      {thread && ready ? (
+      {thread && !saved && ready ? (
         <div className="space-y-2">
           {"invitation" in thread && thread.invitation ? (
             <label>
@@ -247,37 +306,7 @@ export function PrivateDirect({
               Manage verified browsers
             </Button>
           ) : null}
-          <details className="text-sm">
-            <summary className="cursor-pointer">
-              Export my local history
-            </summary>
-            <p className="text-muted-foreground my-2 text-xs">
-              Saves a read-only copy of messages on this browser. Use your own
-              age public key and keep the private key separately. This file
-              cannot restore a device or encryption session.
-            </p>
-            <Input
-              value={recipient}
-              autoComplete="off"
-              aria-label="Age public recipient"
-              placeholder="age1…"
-              onChange={(event) => setRecipient(event.target.value)}
-            />
-            <Button
-              className="mt-2"
-              variant="outline"
-              disabled={busy || !recipient.trim().startsWith("age1")}
-              onClick={() =>
-                perform(() =>
-                  saveEncryptedStream("private-messages.jsonl.age", () =>
-                    thread.archive(recipient)
-                  )
-                )
-              }
-            >
-              Save encrypted history
-            </Button>
-          </details>
+          <HistoryExport thread={thread} busy={busy} perform={perform} />
           {lines.length > 0 ? (
             <details className="text-sm">
               <summary className="cursor-pointer">Manage relay copies</summary>
@@ -365,6 +394,49 @@ export function PrivateDirect({
   );
 }
 
+function HistoryExport({
+  thread,
+  busy,
+  perform,
+}: {
+  thread: Thread;
+  busy: boolean;
+  perform: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const [recipient, setRecipient] = useState("");
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer">Export my local history</summary>
+      <p className="text-muted-foreground my-2 text-xs">
+        Saves a read-only copy of messages on this browser. Use your own age
+        public key and keep the private key separately. This file cannot restore
+        a device or encryption session.
+      </p>
+      <Input
+        value={recipient}
+        autoComplete="off"
+        aria-label="Age public recipient"
+        placeholder="age1…"
+        onChange={(event) => setRecipient(event.target.value)}
+      />
+      <Button
+        className="mt-2"
+        variant="outline"
+        disabled={busy || !recipient.trim().startsWith("age1")}
+        onClick={() =>
+          perform(() =>
+            saveEncryptedStream("private-messages.jsonl.age", () =>
+              thread.archive(recipient)
+            )
+          )
+        }
+      >
+        Save encrypted history
+      </Button>
+    </details>
+  );
+}
+
 function senderLabel(thread: Thread, sender: string) {
   return "invitation" in thread ? sender : "Verified peer";
 }
@@ -372,7 +444,9 @@ function LocalTranscript({
   actor,
   thread,
   lines,
+  readOnly = false,
 }: {
+  readOnly?: boolean;
   actor: string;
   thread: Thread;
   lines: LocalLine[];
@@ -443,7 +517,7 @@ function LocalTranscript({
               {line.sender === actor ? "You" : senderLabel(thread, line.sender)}
             </span>
             <p className="break-words whitespace-pre-wrap">{line.text}</p>
-            {line.attachment ? (
+            {line.attachment && !readOnly ? (
               <PrivateFile thread={thread} line={line} />
             ) : null}
           </li>

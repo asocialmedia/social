@@ -273,6 +273,7 @@ export function threadActions(
   }
   return {
     upload,
+    savedHistory: (before?: number) => history.latest(room, before),
     async clearDelivered() {
       const saved = await history.latest(room);
       const last = saved.at(-1);
