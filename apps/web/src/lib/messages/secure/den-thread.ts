@@ -81,7 +81,18 @@ export async function denThread(
   const pending = initialized.get(device) ?? initialize(device, id);
   initialized.set(device, pending);
   const { manager, add } = await pending;
-  const storage = JSON.stringify(["asm-den-v1", actor, id, room, den.version]);
+  const scope = ["asm-den-v1", actor, id, room];
+  const storage = JSON.stringify([...scope, den.version]);
+  const prefix = `${JSON.stringify(scope).slice(0, -1)},`;
+  const previousVersions = Object.keys(localStorage)
+    .filter((key) => key.startsWith(prefix) && key.endsWith("]"))
+    .map((key) => Number(key.slice(prefix.length, -1)))
+    .filter(
+      (version) =>
+        Number.isSafeInteger(version) && version >= 0 && version < den.version
+    )
+    .toSorted((a, b) => b - a);
+
   const owner = actor === den.owner;
   let saved = localStorage.getItem(storage);
   let code = "";
@@ -245,6 +256,26 @@ export async function denThread(
   return {
     code,
     pinned: () => !!active,
+    previousVersions,
+    async previous(version: number, before?: number) {
+      if (!previousVersions.includes(version)) {
+        throw new Error("Unknown membership");
+      }
+      const value = localStorage.getItem(JSON.stringify([...scope, version]));
+      if (!value) {
+        throw new Error("Missing local membership");
+      }
+      const old = invitation.parse(JSON.parse(value));
+      if (
+        old.room !== room ||
+        old.group.version !== version ||
+        !old.group.members.some((m) => m.user === actor && m.device === id)
+      ) {
+        throw new Error("Unrelated history");
+      }
+      const previousRoom = await groupRoom(room, old.group);
+      return history.latest(previousRoom, before);
+    },
     get invitation() {
       return owner ? saved : null;
     },

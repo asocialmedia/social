@@ -17,7 +17,11 @@ if (actor === "transfer") {
       <SecureDevices
         actor={actor}
         room="dialog-den"
-        den={{ members, version: 1, owner: "test-owner" }}
+        den={{
+          members,
+          version: location.search === "?updated" ? 2 : 1,
+          owner: "test-owner",
+        }}
       />
     ) : (
       <SecureDevices

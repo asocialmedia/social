@@ -451,6 +451,24 @@ try {
       .getByRole("list")
       .getByText("encrypted Den greeting", { exact: true })
       .waitFor();
+    await one.goto("https://fixture.invalid/?updated#test-one");
+    await one.evaluate(() => import("/device-dialog-fixture.js"));
+    await one.getByRole("button", { name: "Manage encrypted devices" }).click();
+    await one
+      .getByRole("button", { name: "Set up or open this browser" })
+      .click();
+    await one.getByText("Open private test").click();
+    await one.getByLabel("My verification code").waitFor();
+    await one.getByText("Earlier Den history on this browser").click();
+    await one.getByRole("button", { name: "Membership 1" }).click();
+    await one
+      .getByLabel("Earlier Den messages")
+      .getByText("Den reply", { exact: true })
+      .waitFor();
+    assert.equal(await one.getByText("Send privately").count(), 0);
+    console.log(
+      "New Den membership required fresh verification while prior text remained readable"
+    );
     await Promise.all([one, two, ownerTab].map((tab) => tab.context().close()));
     console.log(
       "Three verified Den browsers rejected duplicate membership, exchanged MLS messages and reopened local history"

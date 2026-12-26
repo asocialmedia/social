@@ -119,6 +119,11 @@ export function PrivateDirect({
           Open private test
         </Button>
       )}
+      {thread &&
+      "previousVersions" in thread &&
+      thread.previousVersions.length > 0 ? (
+        <PreviousHistory thread={thread} />
+      ) : null}
       {thread && !ready ? (
         <div className="space-y-2">
           <p className="text-sm">
@@ -465,5 +470,81 @@ function PrivateFile({ thread, line }: { thread: Thread; line: LocalLine }) {
         </span>
       </Button>
     </div>
+  );
+}
+
+function PreviousHistory({
+  thread,
+}: {
+  thread: Extract<Thread, { previousVersions: number[] }>;
+}) {
+  const [page, setPage] = useState<{ version: number; lines: LocalLine[] }>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function load(version: number, before?: number) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const entries = await thread.previous(version, before);
+      setPage({ version, lines: entries });
+    } catch {
+      setFailed(true);
+    }
+    setBusy(false);
+  }
+  return (
+    <details
+      onToggle={(event) => {
+        if (!event.currentTarget.open) {
+          setPage(undefined);
+        }
+      }}
+    >
+      <summary className="cursor-pointer text-sm">
+        Earlier Den history on this browser
+      </summary>
+      <p className="text-xs">
+        Read-only text from past memberships. Files stay in the original
+        conversation.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {thread.previousVersions.map((version) => (
+          <Button
+            key={version}
+            disabled={busy}
+            type="button"
+            variant="outline"
+            onClick={() => load(version)}
+          >
+            Membership {version}
+          </Button>
+        ))}
+      </div>
+      {failed ? <p role="alert">Couldn’t read the saved history.</p> : null}
+      {page ? (
+        <section aria-label="Earlier Den messages">
+          <h4>Membership {page.version} · Read only</h4>
+          {page.lines.length === 0 ? <p>No earlier messages saved.</p> : null}
+          <ol>
+            {page.lines.map((entry) => (
+              <li key={entry.sequence} className="border-b py-2 break-words">
+                <bdi>{entry.sender}</bdi>
+                <p className="whitespace-pre-wrap">{entry.text}</p>
+              </li>
+            ))}
+          </ol>
+          {page.lines.length === 50 ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => load(page.version, page.lines[0].sequence)}
+            >
+              Read older messages
+            </Button>
+          ) : null}
+        </section>
+      ) : null}
+    </details>
   );
 }
