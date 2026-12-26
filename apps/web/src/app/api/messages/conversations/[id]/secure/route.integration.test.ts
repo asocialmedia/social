@@ -97,6 +97,37 @@ const post = async (command: unknown, origin?: string) => {
   return raw(signed, origin);
 };
 
+async function verifyRestrictedWrites(
+  request: (command: unknown) => Promise<Response>,
+  batch: object
+) {
+  const restriction = await tables.SafetyCases.create({
+    subjectId: owner,
+    status: "restricted",
+    decidedAt: toPrismaDateTime(new Date()),
+    target: `account:${owner}`,
+    category: "Other",
+    detail: "Restricted messaging",
+    explanation: "",
+  });
+  try {
+    await tables.SafetyEvents.create({
+      caseId: restriction.id,
+      version: 1,
+      action: "restrictMessaging",
+      reason: "Temporary restriction",
+    });
+    expect(await request(batch)).toHaveProperty("status", 403);
+    expect(await request({
+      op: "upload",
+      chunk: { id: "blocked", index: 0, part: "file", data: "AQID" },
+    })).toHaveProperty("status", 403);
+    expect(await request({op: "read", after: 0, device: "phone"})).toHaveProperty("status", 200);
+  } finally {
+    await tables.SafetyCases.where({ id: restriction.id }).deleteAndCount();
+  }
+}
+
 test("secure delivery is disabled unless a local service is configured", async () => {
   const old = process.env.ASM_RELAY_PORT;
   try {
@@ -340,6 +371,7 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
         { recipient: peer, device: "phone", ciphertext: "ab".repeat(48) },
       ],
     };
+    await verifyRestrictedWrites(post, send);
     expect(await post(send)).toHaveProperty("status", 412);
     const download = { op: "download", seq: 1, part: "file", index: 0 };
     expect(await post(download)).toHaveProperty("status", 404);
@@ -489,6 +521,7 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     };
     const batch = { op: "append", id: "first", expected: 0, packets: [packet] };
     expect(await post(batch)).toHaveProperty("status", 403);
+    await verifyRestrictedWrites(direct, batch);
     expect(await direct(batch)).toHaveProperty("status", 200);
     viewer = peer;
     const inbox = await direct({ op: "read", device: "phone", after: 0 });

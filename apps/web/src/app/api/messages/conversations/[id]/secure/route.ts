@@ -3,6 +3,7 @@ import {
   ChatLifecycleError,
   CommunityChatError,
   communityDeliveryAccess,
+  hasSafetyRestriction,
   privateDeliveryConsent,
   publishChatLifecycleChange,
 } from "@asm/db";
@@ -283,13 +284,17 @@ export async function POST(
     return empty(400);
   }
   const command = parsed.data;
+  const writing = command.op === "append" || command.op === "upload";
+  if (writing && (await hasSafetyRestriction(actor, ["restrictMessaging"]))) {
+    return empty(403);
+  }
   const members = new Set(conversation.memberIds);
   if (conversation.thread) {
     if (command.op === "deliveryConsent") {
       return empty(403);
     }
     if (
-      (command.op === "append" || command.op === "upload") &&
+      writing &&
       (!conversation.thread.canSend || communityChatAvailabilityResponse(true))
     ) {
       return empty(403);
