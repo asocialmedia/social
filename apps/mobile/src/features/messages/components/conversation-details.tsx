@@ -732,6 +732,7 @@ export function ConversationDetails({
         <>
           {__DEV__ && !conversationLeft(conversation, userId) ? (
             <PrivateDevices
+              peer={isDen ? undefined : peer?.id}
               key={JSON.stringify([conversation.id, userId])}
               actor={userId}
               room={conversation.id}

@@ -1,0 +1,184 @@
+import { expect, test } from "bun:test";
+
+import { RejectedBatchError } from "./native-enrollment";
+import { nativeThread } from "./native-thread";
+
+const phone = {
+  device: "phone",
+  fingerprint: "aa".repeat(32),
+  key: "k".repeat(43),
+};
+const web = {
+  device: "web",
+  fingerprint: "bb".repeat(32),
+  key: "w".repeat(43),
+};
+const pin = {
+  ...web,
+  owner: "bob",
+  peer: "alice",
+  room: "room",
+  format: "asm-verify-direct-v1",
+};
+const code = JSON.stringify(pin);
+const ciphertext = "ee".repeat(64);
+const packet = { recipient: "bob", device: "web", ciphertext };
+const batch = { op: "append", id: "id", expected: 0, packets: [packet] };
+function setup() {
+  const storage = new Map<string, string>();
+  const calls: object[] = [];
+  const config = { changed: false, fail: "", pending: false, sender: "web" };
+  function transport(input: object) {
+    calls.push(input);
+    if (!("op" in input)) {
+      throw new Error("Unexpected command");
+    }
+    switch (input.op) {
+      case "devices": {
+        return {
+          devices: config.changed ? [{ ...web, key: phone.key }] : [web],
+        };
+      }
+      case "publish": {
+        return { ok: true };
+      }
+      case "claim": {
+        return { prekey: ciphertext };
+      }
+      case "read": {
+        return {
+          head: 1,
+          more: false,
+          items:
+            config.sender === "web"
+              ? []
+              : [
+                  {
+                    sender: "bob",
+                    senderDevice: config.sender,
+                    id: "abc",
+                    seq: 1,
+                    ciphertext,
+                  },
+                ],
+        };
+      }
+      case "append": {
+        if (config.fail === "rejected") {
+          throw new RejectedBatchError("Rejected");
+        }
+        if (config.fail === "timeout") {
+          throw new Error("timeout");
+        }
+        return { seq: batch.expected + 1 };
+      }
+      default: {
+        throw new Error("Unexpected command");
+      }
+    }
+  }
+  const thread = () =>
+    nativeThread(
+      {
+        prekey: () => Promise.resolve(new Uint8Array(32)),
+        mailbox: (_identity, _room, input) => {
+          if (!("op" in input)) {
+            throw new Error("Unexpected command");
+          }
+          if (input.op === "read") {
+            return Promise.resolve({
+              lines: [],
+              batch: config.pending ? batch : undefined,
+            });
+          }
+          calls.push(input);
+          if (input.op === "established") {
+            return Promise.resolve(false);
+          }
+          if (input.op === "stage") {
+            config.pending = true;
+          }
+          if (input.op === "confirm" || input.op === "reject") {
+            config.pending = false;
+          }
+          return Promise.resolve(true);
+        },
+      },
+      {
+        current: {
+          actor: "alice",
+          device: phone.device,
+          fingerprint: phone.fingerprint,
+        },
+        code: JSON.stringify({
+          ...phone,
+          owner: "alice",
+          format: "asm-link-device-v1",
+        }),
+        room: "room",
+        request: (input) => Promise.resolve().then(() => transport(input)),
+      },
+      "bob",
+      {
+        getItemAsync: (key) => Promise.resolve(storage.get(key) ?? null),
+        setItemAsync: (key, value) => {
+          storage.set(key, value);
+          return Promise.resolve();
+        },
+      },
+      () => "id"
+    );
+  return { thread, config, calls };
+}
+test("direct codes are scoped to both accounts, the room and the current directory", async () => {
+  const { thread, config, calls } = setup();
+  await expect(thread().refresh()).rejects.toThrow();
+  for (const patch of [
+    { room: "other" },
+    { owner: "eve" },
+    { peer: "eve" },
+    { key: phone.key },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- Each case uses the same verification store.
+    await expect(
+      thread().verify(JSON.stringify({ ...pin, ...patch }))
+    ).rejects.toThrow();
+  }
+  await expect(thread().verify([code, code].join("\n"))).rejects.toThrow();
+  await thread().verify(code);
+  config.changed = true;
+  await expect(thread().send("secret")).rejects.toThrow();
+  config.changed = false;
+  config.sender = "unknown";
+  await expect(thread().refresh()).rejects.toThrow();
+  expect(
+    calls.some(
+      (item) => "op" in item && ["receive", "stage"].includes(String(item.op))
+    )
+  ).toBe(false);
+});
+test("send timeout retries identical ciphertext after restart without another encryption", async () => {
+  const { thread, config, calls } = setup();
+  await thread().verify(code);
+  config.fail = "timeout";
+  await expect(thread().send("hello")).rejects.toThrow("timeout");
+  expect(config.pending).toBe(true);
+  config.fail = "";
+  await thread().refresh();
+  expect(config.pending).toBe(false);
+  expect(calls.filter((item) => "op" in item && item.op === "append")).toEqual([
+    batch,
+    batch,
+  ]);
+  expect(
+    calls.filter((item) => "op" in item && item.op === "stage")
+  ).toHaveLength(1);
+});
+test("an explicitly rejected batch is removed", async () => {
+  const { thread, config, calls } = setup();
+  await thread().verify(code);
+  config.fail = "rejected";
+  await expect(thread().send("hello")).rejects.toThrow();
+  expect(config.pending).toBe(false);
+  expect(calls.at(-1)).toEqual({ op: "reject", id: "id" });
+});

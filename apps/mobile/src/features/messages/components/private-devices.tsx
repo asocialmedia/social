@@ -1,8 +1,11 @@
+import * as Crypto from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import { surface3d } from "@/features/messages/lib/message-recipes";
 import { nativeEnrollment } from "@/features/messages/lib/native-enrollment";
+import { nativeThread } from "@/features/messages/lib/native-thread";
 import { useAppTheme } from "@/theme";
 
 import { secureMessaging } from "../../../../modules/secure-messaging/src";
@@ -13,18 +16,25 @@ type Directory = Awaited<ReturnType<Session["refresh"]>>;
 
 export function PrivateDevices({
   actor,
+  peer,
   room,
 }: {
   actor: string;
+  peer?: string;
   room: string;
 }) {
   const { options, snapshot, fresh } = useNativeChatLifecycle();
   const { theme, isDark } = useAppTheme();
   const [state, setState] = useState<{
     code: string;
+    directCode?: string;
     device: string;
     devices: Directory;
   }>();
+  const [transcript, setTranscript] =
+    useState<Awaited<ReturnType<ReturnType<typeof nativeThread>["refresh"]>>>();
+  const [draft, setDraft] = useState("");
+  const [codes, setCodes] = useState("");
   const [value, setValue] = useState("");
   const [confirm, setConfirm] = useState("");
   const [notice, setNotice] = useState("");
@@ -39,6 +49,47 @@ export function PrivateDevices({
     return null;
   }
   const panel = surface3d(isDark);
+  async function exchange(action: "verify" | "read" | "send") {
+    if (!secureMessaging || !options || !peer || !state?.devices || busy) {
+      return;
+    }
+    setBusy(true);
+    setNotice("");
+    try {
+      const session = await nativeEnrollment(
+        secureMessaging,
+        actor,
+        room,
+        options,
+        state.device
+      );
+      const thread = nativeThread(
+        secureMessaging,
+        session,
+        peer,
+        SecureStore,
+        Crypto.randomUUID
+      );
+      if (action === "verify") {
+        await thread.verify(codes);
+        setCodes("");
+      }
+      const page =
+        action === "send"
+          ? await thread.send(draft, () => setDraft(""))
+          : await thread.refresh();
+      setTranscript(page);
+      if (page.more) {
+        setNotice("Refresh to read more before sending.");
+      }
+    } catch {
+      setTranscript(undefined);
+      setNotice(
+        "Refresh before retrying. Check both devices’ verification codes and the local relay."
+      );
+    }
+    setBusy(false);
+  }
   async function run(action: "refresh" | "approve" | "revoke") {
     if (!secureMessaging || !options || busy) {
       return;
@@ -62,7 +113,22 @@ export function PrivateDevices({
           action === "revoke"
             ? await session.revoke(confirm)
             : await session.refresh();
-        setState({ code: session.code, device: session.device, devices });
+        const directCode = peer
+          ? nativeThread(
+              secureMessaging,
+              session,
+              peer,
+              SecureStore,
+              Crypto.randomUUID
+            ).code
+          : undefined;
+        setTranscript(undefined);
+        setState({
+          code: session.code,
+          directCode,
+          device: session.device,
+          devices,
+        });
         setConfirm("");
       }
     } catch {
@@ -161,6 +227,78 @@ export function PrivateDevices({
           >
             <Text style={label}>Approve device</Text>
           </Pressable>
+        </View>
+      ) : null}
+      {state?.devices && state.directCode ? (
+        <View style={{ gap: 12 }}>
+          <Text style={label}>Private direct messages · Development</Text>
+          <Text style={{ color: theme.dividerText }}>
+            Exchange codes in person. Include every trusted receiving device,
+            one code per line. Both sides must verify before sending. Only those
+            devices will receive new messages.
+          </Text>
+          <Text selectable style={label}>
+            {state.directCode}
+          </Text>
+          <TextInput
+            accessibilityLabel="Direct message verification codes"
+            multiline
+            placeholder="Paste verified codes"
+            placeholderTextColor={theme.dividerText}
+            style={label}
+            value={codes}
+            onChangeText={setCodes}
+            maxLength={31_744}
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
+          />
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy || !codes.trim()}
+            onPress={() => exchange("verify")}
+          >
+            <Text style={label}>Verify and replace receiving devices</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => exchange("read")}
+          >
+            <Text style={label}>Refresh private messages</Text>
+          </Pressable>
+          {transcript ? (
+            <View style={{ gap: 10 }}>
+              <Text style={{ color: theme.dividerText }}>
+                Last 50 on this device
+              </Text>
+              {transcript.lines.map((line) => (
+                <Text key={line.sequence} style={label}>
+                  {line.sender === actor ? "You" : "Them"} · {line.text}
+                  {line.hasAttachment ? " (open attachment on web)" : ""}
+                </Text>
+              ))}
+              <TextInput
+                accessibilityLabel="Private message"
+                placeholder="Private message"
+                placeholderTextColor={theme.dividerText}
+                style={label}
+                value={draft}
+                onChangeText={setDraft}
+                multiline
+                autoCorrect={false}
+                maxLength={16_384}
+                editable={!busy}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy || transcript.more || !draft.trim()}
+                onPress={() => exchange("send")}
+              >
+                <Text style={label}>Send private message</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
       ) : null}
       {notice ? (

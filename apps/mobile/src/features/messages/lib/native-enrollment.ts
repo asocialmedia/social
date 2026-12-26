@@ -3,8 +3,8 @@ import { z } from "zod";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
-const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
-const browser = z.strictObject({
+export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
+export const browser = z.strictObject({
   device: identifier,
   key: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u),
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
@@ -13,9 +13,9 @@ const pairing = browser.extend({
   owner: identifier,
   format: z.literal("asm-link-device-v1"),
 });
-const directory = z.strictObject({ devices: browser.array().max(16) });
-const success = z.strictObject({ ok: z.literal(true) });
-interface LocalDevice {
+export const directory = z.strictObject({ devices: browser.array().max(16) });
+export const success = z.strictObject({ ok: z.literal(true) });
+export interface LocalDevice {
   actor: string;
   device: string;
   fingerprint: string;
@@ -29,6 +29,10 @@ interface NativeClient {
     room: string,
     command: string
   ) => Promise<string>;
+}
+
+export class RejectedBatchError extends Error {
+  override name = "RejectedBatchError";
 }
 
 export async function nativeEnrollment(
@@ -92,6 +96,9 @@ export async function nativeEnrollment(
         }
       );
       if (!response.ok) {
+        if (response.status === 412) {
+          throw new RejectedBatchError("Delivery rejected");
+        }
         if (response.status === 403) {
           return null;
         }
@@ -126,6 +133,9 @@ export async function nativeEnrollment(
   }
   return {
     code,
+    current,
+    room,
+    request,
     device,
     refresh,
     async approve(input: string) {
