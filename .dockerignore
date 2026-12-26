@@ -166,3 +166,7 @@ target
 **/model.onnx
 **/google-services.json
 docs/observability
+
+**/*-adminsdk*.json
+**/*service-account*.json
+**/*serviceAccount*.json

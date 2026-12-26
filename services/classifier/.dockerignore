@@ -4,3 +4,7 @@ bun.lock
 .env*
 *.md
 **/*.test.ts
+
+**/*-adminsdk*.json
+**/*service-account*.json
+**/*serviceAccount*.json
