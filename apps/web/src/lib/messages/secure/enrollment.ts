@@ -107,7 +107,7 @@ async function resume(
   if (device.fingerprint !== saved.fingerprint) {
     throw new Error("Device identity changed");
   }
-  const {signing} = saved;
+  const { signing } = saved;
   // Previously enrolled test stores remain readable without inventing a replacement key.
   const delivery =
     signing && !signing.privateKey.extractable

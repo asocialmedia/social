@@ -61,6 +61,7 @@ try {
     `data:text/javascript;base64,${proofBundle}`
   );
   let signedIn = "owner";
+  let loseAcknowledgment = true;
   if (relay) {
     await page.exposeFunction("switchAccount", (actor) => {
       signedIn = actor;
@@ -84,7 +85,16 @@ try {
       if (!verified) {
         return route.fulfill({ status: 403 });
       }
-      return route.fulfill(await relay.signed(actor, "continuity", verified));
+      const result = await relay.signed(actor, "continuity", verified);
+      if (
+        verified.command.op === "append" &&
+        result.status === 200 &&
+        loseAcknowledgment
+      ) {
+        loseAcknowledgment = false;
+        return route.abort("connectionreset");
+      }
+      return route.fulfill(result);
     }
     if (url.pathname === "/") {
       return route.fulfill({
@@ -156,8 +166,20 @@ try {
           { recipient: "peer", device: peer.id, ciphertext: first.toHex() },
         ],
       };
-      await sender.append(batch);
-      await sender.append(batch);
+      const lost = await sender
+        .append(batch)
+        .then(() => false)
+        .catch(() => true);
+      if (!lost) {
+        throw new Error("Expected a lost acknowledgment");
+      }
+      const refused = await sender
+        .append({ ...batch, id: "second" })
+        .then(() => false)
+        .catch((error) => error.message === "Unresolved encrypted delivery");
+      if (!refused) {
+        throw new Error("Overwrote pending send");
+      }
       await window.switchAccount("peer");
       const inbox = await recipient.read(0);
       if (inbox.items.length !== 1 || inbox.items[0].senderDevice !== id) {
@@ -211,6 +233,10 @@ try {
       const { device, delivery } = await resumeBrowser("owner", id, fatal);
       if (window.switchAccount) {
         const resumedClient = delivery("continuity");
+        const ack = await resumedClient.retry();
+        if (ack?.seq !== 1 || (await resumedClient.retry()) !== null) {
+          throw new Error("Unresolved replay after restart");
+        }
         const inbox = await resumedClient.read(0);
         if (inbox.head !== 1 || inbox.items.length) {
           throw new Error("Device did not resume");

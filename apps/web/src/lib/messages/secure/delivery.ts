@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { signCommand } from "./device-proof";
+import { outbox } from "./outbox";
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
 const encrypted = z
@@ -34,12 +35,6 @@ const page = z.strictObject({
     )
     .max(8),
 });
-
-export interface Batch {
-  id: string;
-  expected: number;
-  packets: { recipient: string; device: string; ciphertext: string }[];
-}
 
 export class DeliveryFailureError extends Error {
   readonly status: number;
@@ -92,8 +87,9 @@ export function deliveryClient(
           z.strictObject({ prekey: encrypted })
         ),
       read: (after: number) => request({ op: "read", device, after }, page),
-      append: (batch: Batch) =>
-        request({ ...batch, op: "append" }, z.strictObject({ seq: sequence })),
+      ...outbox(actor, device, room, (batch) =>
+        request({ ...batch, op: "append" }, z.strictObject({ seq: sequence }))
+      ),
     };
   };
 }
