@@ -94,7 +94,7 @@ test("community drawer stays inside its portal host and dismisses through its cl
           communityName="The Open Table"
           desktop={false}
           globalChatHref="/a/table/chat/studio"
-          navigation={<span>General</span>}
+          navigation={<nav aria-label="Channels">General</nav>}
           open={open}
           onOpenChange={setOpen}
           slug="table"
@@ -123,6 +123,13 @@ test("community drawer stays inside its portal host and dismisses through its cl
   expect(Boolean(dialog?.querySelector('a[href="/a/table/chat/studio"]'))).toBe(
     true
   );
+  const scrollArea = dialog?.querySelector(".overflow-y-auto");
+  expect(scrollArea?.querySelector('a[href="/a/table?sort=top"]')).toBeTruthy();
+  expect(
+    scrollArea?.querySelector('[aria-label="The Open Table feed views"]')
+  ).toBeTruthy();
+  expect(scrollArea?.querySelector('[aria-label="Channels"]')).toBeTruthy();
+  expect(scrollArea?.querySelector('button[aria-label="Close"]')).toBeNull();
   const close = dialog?.querySelector('button[aria-label="Close"]');
   expect(close).not.toBeNull();
   await act(() => {

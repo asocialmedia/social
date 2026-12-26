@@ -396,8 +396,10 @@ export default function CommunityWorkspaceNavigation({
                   {identity}
                   {communityLabel}
                 </div>
-                {sectionLinks(false)}
-                {navigationContent}
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                  {sectionLinks(false)}
+                  {navigationContent}
+                </div>
               </div>
               <MobileBottomNav
                 hidden={false}
