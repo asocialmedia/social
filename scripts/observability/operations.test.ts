@@ -7,6 +7,10 @@ import freshness from "./dashboards/freshness.json";
 import infrastructure from "./dashboards/infrastructure.json";
 import recommendations from "./dashboards/recommendations.json";
 import workers from "./dashboards/workers.json";
+import classifierRows from "./sql/fixtures/classifier-rows.sql" with { type: "text" };
+import classifierSchema from "./sql/fixtures/classifier-schema.sql" with { type: "text" };
+import feedbackRows from "./sql/fixtures/feedback-rows.sql" with { type: "text" };
+import feedbackSchema from "./sql/fixtures/feedback-schema.sql" with { type: "text" };
 
 test("operational dashboards use the correct signal and reuse the tested overview SQL", () => {
   const all = [
@@ -41,12 +45,8 @@ test("operational dashboards use the correct signal and reuse the tested overvie
 test("counter deltas survive process restarts and worker averages weight each request", () => {
   const database = new Database(":memory:");
   try {
-    database.run(
-      "CREATE TABLE asm_feed_feedback_received(source TEXT,event TEXT,__hash__ INTEGER,start_time INTEGER,value REAL)"
-    );
-    database.run(
-      "INSERT INTO asm_feed_feedback_received VALUES ('native','SKIP',1,1,100), ('native','SKIP',1,1,103), ('native','SKIP',1,2,0), ('native','SKIP',1,2,1)"
-    );
+    database.run(feedbackSchema);
+    database.run(feedbackRows);
     const query = recommendations.tabs[0]?.panels.find(
       (panel) => panel.id === "feedback"
     )?.queries[0]?.query;
@@ -58,12 +58,8 @@ test("counter deltas survive process restarts and worker averages weight each re
       event: "SKIP",
       total: 4,
     });
-    database.run(
-      "CREATE TABLE asm_classifier_logs(body TEXT,completed INTEGER,rejected INTEGER,failed INTEGER,mean_us INTEGER)"
-    );
-    database.run(
-      "INSERT INTO asm_classifier_logs VALUES ('worker.summary',3,0,0,1000),('worker.summary',0,0,1,9000)"
-    );
+    database.run(classifierSchema);
+    database.run(classifierRows);
     const inference = classification.tabs[0]?.panels.find(
       (panel) => panel.id === "inference"
     )?.queries[0]?.query;
