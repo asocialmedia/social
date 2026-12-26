@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
-const batchSchema = z.strictObject({
+export const batchSchema = z.strictObject({
   id: identifier,
   expected: z.number().int().nonnegative(),
   packets: z

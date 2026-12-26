@@ -1,5 +1,6 @@
 import type { CoreCryptoContext } from "@wireapp/core-crypto";
 
+import { stage } from "./checkpoint";
 import type { Device } from "./device";
 
 export function issuePrekey(device: Device) {
@@ -32,22 +33,62 @@ export function directSession(
     `${JSON.stringify(["asm-direct", 1, room])}\n`
   );
   const id = JSON.stringify([room, verifiedFingerprint]);
-  return {
-    send(plaintext: Uint8Array, prekey?: Uint8Array) {
-      return device.client.transaction(async (ctx) => {
-        if (!(await ctx.proteusSessionExists(id))) {
-          if (!prekey) {
-            throw new Error("Missing prekey");
-          }
-          await ctx.proteusSessionFromPrekey(id, prekey);
+  function encrypt(
+    plaintext: Uint8Array,
+    prekey?: Uint8Array,
+    delivery?: {
+      recipient: string;
+      device: string;
+      expected: number;
+      id: string;
+    }
+  ) {
+    return device.client.transaction(async (ctx) => {
+      if (!(await ctx.proteusSessionExists(id))) {
+        if (!prekey) {
+          throw new Error("Missing prekey");
         }
-        await requireVerified(ctx, id, verifiedFingerprint);
-        const payload = new Uint8Array(context.length + plaintext.length);
-        payload.set(context);
-        payload.set(plaintext, context.length);
-        return ctx.proteusEncrypt(id, payload);
-      });
-    },
+        await ctx.proteusSessionFromPrekey(id, prekey);
+      }
+      await requireVerified(ctx, id, verifiedFingerprint);
+      const payload = new Uint8Array(context.length + plaintext.length);
+      payload.set(context);
+      payload.set(plaintext, context.length);
+      const envelope = await ctx.proteusEncrypt(id, payload);
+      if (delivery) {
+        const ciphertext = Array.from(envelope, (byte) =>
+          byte.toString(16).padStart(2, "0")
+        ).join("");
+        await stage(ctx, room, {
+          id: delivery.id,
+          expected: delivery.expected,
+          packets: [
+            {
+              recipient: delivery.recipient,
+              device: delivery.device,
+              ciphertext,
+            },
+          ],
+        });
+      }
+      return envelope;
+    });
+  }
+  return {
+    send: (plaintext: Uint8Array, prekey?: Uint8Array) =>
+      encrypt(plaintext, prekey),
+    stage: (
+      plaintext: Uint8Array,
+      delivery: {
+        recipient: string;
+        device: string;
+        expected: number;
+        id: string;
+      },
+      prekey?: Uint8Array
+    ) => encrypt(plaintext, prekey, delivery),
+    established: () =>
+      device.client.transaction((ctx) => ctx.proteusSessionExists(id)),
     receive(envelope: Uint8Array) {
       return device.client.transaction(async (ctx) => {
         const plaintext = await ctx.proteusDecryptSafe(id, envelope);

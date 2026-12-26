@@ -29,6 +29,7 @@ try {
   );
   for (const name of [
     "device-dialog-fixture",
+    "checkpoint",
     "device-proof",
     "device",
     "direct",
@@ -214,7 +215,13 @@ try {
       const claimed = await sender.claim("peer", peer.id, "first");
       bundle = Uint8Array.fromHex(claimed.prekey);
     }
-    const first = await fromOwner.send(Uint8Array.of(11), bundle);
+    const first = window.switchAccount
+      ? await fromOwner.stage(
+          Uint8Array.of(11),
+          { recipient: "peer", device: peer.id, expected: 0, id: "first" },
+          bundle
+        )
+      : await fromOwner.send(Uint8Array.of(11), bundle);
     if (window.switchAccount) {
       const batch = {
         expected: 0,
@@ -330,7 +337,26 @@ try {
       const { device, delivery } = await resumeBrowser("owner", id, fatal);
       if (window.switchAccount) {
         const resumedClient = delivery("continuity");
-        const ack = await resumedClient.retry();
+        const { recoverDirect } = await import("/checkpoint.js");
+        const wrong = await recoverDirect(device, "other", resumedClient.append)
+          .then(() => false)
+          .catch(() => true);
+        if (!wrong) {
+          throw new Error("Cross-room recovery");
+        }
+        const ack = await recoverDirect(
+          device,
+          "continuity",
+          resumedClient.append
+        );
+        const completed = await recoverDirect(
+          device,
+          "continuity",
+          resumedClient.append
+        );
+        if (completed !== null) {
+          throw new Error("Checkpoint retained after delivery");
+        }
         if (ack?.seq !== 1 || (await resumedClient.retry()) !== null) {
           throw new Error("Unresolved replay after restart");
         }
