@@ -189,7 +189,7 @@ export async function POST(
           member.user === actor && member.device === verified.proof.device
       ) ||
       (command.op === "append" &&
-        !matchesPackets(group, actor, command.packets))
+        !matchesPackets(group, actor, verified.proof.device, command.packets))
     ) {
       return empty(403);
     }

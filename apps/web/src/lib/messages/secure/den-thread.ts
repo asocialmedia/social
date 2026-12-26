@@ -96,7 +96,7 @@ export async function denThread(
   const owner = actor === den.owner;
   let saved = localStorage.getItem(storage);
   let code = "";
-  if (!saved && !owner) {
+  if (!saved) {
     const issued = await manager.issuePackage();
     code = JSON.stringify(
       offer.parse({
@@ -137,7 +137,7 @@ export async function denThread(
         const index = group.members.findIndex(
           (m) => m.user === item.sender && m.device === item.senderDevice
         );
-        if (index === -1 || item.sender === actor) {
+        if (index === -1 || item.senderDevice === id) {
           throw new Error("Unverified sender");
         }
         // oxlint-disable-next-line no-await-in-loop -- Commit MLS generations in delivery order.
@@ -215,7 +215,7 @@ export async function denThread(
               b.toString(16).padStart(2, "0")
             ).join("");
             const packets = group.members
-              .filter((m) => m.user !== actor)
+              .filter((m) => m.device !== id)
               .map((m) => ({
                 recipient: m.user,
                 device: m.device,
@@ -283,10 +283,15 @@ export async function denThread(
       if (saved || input.length > 2_000_000) {
         throw new Error("Invalid setup");
       }
-      const offers = owner
-        ? input.split(/\r?\n/u).map((line) => offer.parse(JSON.parse(line)))
-        : [];
-      const invite = owner ? undefined : invitation.parse(JSON.parse(input));
+      const lines = input.split(/\r?\n/u);
+      const parsed = lines.map((line) => JSON.parse(line) as unknown);
+      const candidate =
+        lines.length === 1 ? invitation.safeParse(parsed[0]) : undefined;
+      const invite = candidate?.success ? candidate.data : undefined;
+      if (!owner && !invite) {
+        throw new Error("Expected an invitation from the Den owner");
+      }
+      const offers = invite ? [] : offer.array().min(1).max(255).parse(parsed);
       if (
         (invite && invite.room !== room) ||
         offers.some((o) => o.room !== room || o.version !== den.version)
@@ -296,7 +301,10 @@ export async function denThread(
       const group =
         invite?.group ??
         roster.parse({
-          format: "asm-den-mls-v1",
+          format:
+            offers.length + 1 > den.members.length
+              ? "asm-den-mls-v2"
+              : "asm-den-mls-v1",
           id: crypto.randomUUID(),
           version: den.version,
           owner: actor,
@@ -308,9 +316,16 @@ export async function denThread(
       const next = await connect(group);
       await next.client.read(0);
       await Promise.all(
-        group.members.map(async (m) => {
-          const result = await directory.devices(m.user);
-          if (!result.devices.some((entry) => entry.device === m.device)) {
+        den.members.map(async (user) => {
+          const result = await directory.devices(user);
+          const activeIds = new Set(
+            result.devices.map((entry) => entry.device)
+          );
+          if (
+            group.members.some(
+              (m) => m.user === user && !activeIds.has(m.device)
+            )
+          ) {
             throw new Error("Inactive device");
           }
         })

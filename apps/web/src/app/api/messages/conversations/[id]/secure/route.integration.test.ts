@@ -228,11 +228,64 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
       after: 0,
     });
     expect(await raw(read)).toHaveProperty("status", 403);
+    viewer = peer;
+    expect(
+      await post({ op: "enroll", fingerprint: "35".repeat(32) })
+    ).toHaveProperty("status", 200);
+    viewer = owner;
+    const expanded = {
+      ...group(),
+      format: "asm-den-mls-v2" as const,
+      members: [...group().members, { user: owner, device: "tablet" }],
+    };
+    const send = async (packets: unknown[]) =>
+      raw(
+        await signCommand(
+          ownerKeys,
+          owner,
+          "phone",
+          conversationId,
+          { op: "append", expected: 0, id: "group", packets },
+          expanded
+        )
+      );
+    const packet = {
+      recipient: peer,
+      device: "phone",
+      ciphertext: "a4".repeat(48),
+    };
+    const linked = { ...packet, recipient: owner, device: "tablet" };
+    expect(await send([packet])).toHaveProperty("status", 403);
+    expect(
+      await send([packet, { ...linked, ciphertext: "b5".repeat(48) }])
+    ).toHaveProperty("status", 403);
+    expect(await send([packet, linked])).toHaveProperty("status", 200);
+    const readLinked = async () =>
+      raw(
+        await signCommand(
+          tablet,
+          owner,
+          "tablet",
+          conversationId,
+          { op: "read", device: "tablet", after: 0 },
+          expanded
+        )
+      );
+    const copy = await readLinked();
+    expect(await copy.json()).toMatchObject({
+      head: 1,
+      items: [
+        { sender: owner, senderDevice: "phone", ciphertext: packet.ciphertext },
+      ],
+    });
+    const original = await post({ op: "read", device: "phone", after: 0 });
+    expect(await original.json()).toMatchObject({ head: 0, items: [] });
     expect(await post({ op: "revoke", device: "tablet" })).toHaveProperty(
       "status",
       200
     );
     expect(await link()).toHaveProperty("status", 403);
+    expect(await readLinked()).toHaveProperty("status", 403);
   }
 );
 

@@ -93,7 +93,7 @@ export function PrivateDirect({
       <h3 className="text-sm font-medium">Private test messages</h3>
       <p className="text-muted-foreground text-xs">
         {den
-          ? "Each member uses one verified browser. Membership changes require a new group."
+          ? "Verify each participating browser. Membership changes require a new group."
           : "Messages go to the browsers you verify here."}{" "}
         This test keeps local history separate from ordinary chat. Clearing
         browser data loses your copy.
@@ -133,7 +133,7 @@ export function PrivateDirect({
           {den ? (
             <p className="text-sm">
               {den.owner === actor
-                ? "Collect one code per member, one per line. Check each user ID with that person."
+                ? "On one owner browser, collect a code for every other participating browser, one per line. Include every member and check each user ID in person. On additional owner browsers, give this code to the first browser and paste its invitation."
                 : "Give your code directly to the owner. Paste the invitation received in person from the owner."}
             </p>
           ) : (

@@ -475,9 +475,23 @@ try {
     const two = await denBrowser("test-two");
     const second = await two.getByLabel("My verification code").inputValue();
     const ownerTab = await denBrowser("test-owner");
-    await verifyDen(ownerTab, `${first}\n${first}`);
+    const linkedOwner = await openDialog("#test-owner");
+    const link = await linkedOwner
+      .getByLabel("This browser’s linking code")
+      .inputValue();
+    await ownerTab
+      .getByPlaceholder("Paste the code from your other device")
+      .fill(link);
+    await ownerTab.getByRole("button", { name: "Approve device" }).click();
+    await ownerTab.getByText(/Approved for five minutes/u).waitFor();
+    await linkedOwner.getByRole("button", { name: "Refresh devices" }).click();
+    await linkedOwner.getByText("Open private test").click();
+    const extra = await linkedOwner
+      .getByLabel("My verification code")
+      .inputValue();
+    await verifyDen(ownerTab, [first, first].join("\n"));
     await ownerTab.getByRole("alert").waitFor();
-    await verifyDen(ownerTab, `${first}\n${second}`);
+    await verifyDen(ownerTab, [first, second, extra].join("\n"));
     const welcome = await ownerTab.getByLabel("Den invitation").inputValue();
     await ownerTab
       .getByLabel("Private message", { exact: true })
@@ -495,6 +509,7 @@ try {
         .getByText("encrypted Den greeting", { exact: true })
         .waitFor();
     };
+    await joinDen("test-owner", linkedOwner);
     await joinDen("test-one", one);
     await joinDen("test-two", two);
     await two.getByLabel("Private message", { exact: true }).fill("Den reply");
@@ -503,6 +518,13 @@ try {
       .getByRole("list")
       .getByText("Den reply", { exact: true })
       .waitFor();
+    signedIn = "test-owner";
+    await linkedOwner.getByRole("button", { name: "Refresh messages" }).click();
+    await linkedOwner
+      .getByRole("list")
+      .getByText("Den reply", { exact: true })
+      .waitFor();
+    await linkedOwner.context().close();
     signedIn = "test-one";
     await one.reload();
     await one.evaluate(() => import("/device-dialog-fixture.js"));
@@ -539,7 +561,7 @@ try {
     );
     await Promise.all([one, two, ownerTab].map((tab) => tab.context().close()));
     console.log(
-      "Three verified Den browsers rejected duplicate membership, exchanged MLS messages and reopened local history"
+      "Four verified Den browsers across three accounts rejected duplicate membership, exchanged MLS messages and reopened local history"
     );
     signedIn = "owner";
     console.log(
