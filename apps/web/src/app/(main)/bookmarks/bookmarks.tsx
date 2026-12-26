@@ -12,6 +12,7 @@ import type React from "react";
 import { useCallback, useRef, useState } from "react";
 
 import BookmarksSidebar from "@/components/bookmarks/bookmarks-sidebar";
+import { UnavailablePosts } from "@/components/bookmarks/unavailable-posts";
 import { HNStoryCard } from "@/components/hackernews/hn-story-card";
 import { FeedView } from "@/components/home/feed-view";
 import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trigger";
@@ -28,7 +29,6 @@ import kyInstance from "@/lib/ky";
 import { FEED_QUERY_BEHAVIOR } from "@/lib/posts/feed-cache";
 
 import BookmarkedGusts from "./bookmarked-gusts";
-import LikedPosts from "./liked-posts";
 
 interface HnBookmarksResponse {
   nextCursor: string | null;
@@ -43,7 +43,7 @@ interface BookmarksProps {
 }
 
 // Swipe order mirrors the rendered tab strip order.
-const TAB_ORDER = ["posts", "gusts", "hackernews", "likes"];
+const TAB_ORDER = ["posts", "gusts", "hackernews", "amplify"];
 
 function BookmarkBadge({ count }: { count: number }) {
   return (
@@ -54,12 +54,14 @@ function BookmarkBadge({ count }: { count: number }) {
   );
 }
 function FleetsTabBody({
+  amplified,
   isFetchingNext,
   onBottomReached,
   posts,
   status,
   viewer,
 }: {
+  amplified: boolean;
   viewer: string;
   isFetchingNext: boolean;
   onBottomReached: () => void;
@@ -72,7 +74,9 @@ function FleetsTabBody({
   if (status === "error") {
     return (
       <p className="text-destructive px-4 py-8 text-center">
-        An error occurred while loading bookmarked fleets.
+        {amplified
+          ? "Couldn’t load amplified posts."
+          : "An error occurred while loading bookmarked fleets."}
       </p>
     );
   }
@@ -87,9 +91,15 @@ function FleetsTabBody({
           src={noBookmarksImage}
           width={1536}
         />
-        <p className="font-medium">You don&apos;t have any bookmarks yet.</p>
+        <p className="font-medium">
+          {amplified
+            ? "No amplified posts yet."
+            : "You don’t have any bookmarks yet."}
+        </p>
         <p className="text-muted-foreground text-sm">
-          Bookmark fleets to read them later.
+          {amplified
+            ? "Posts you amplify on ASM and Bluesky will appear here."
+            : "Bookmark fleets to read them later."}
         </p>
       </div>
     );
@@ -97,7 +107,7 @@ function FleetsTabBody({
   return (
     <InfiniteScrollContainer onBottomReached={onBottomReached}>
       <FeedView
-        cacheKey={["post-feed", "bookmarks", viewer]}
+        cacheKey={["post-feed", amplified ? "amplified" : "bookmarks", viewer]}
         posts={posts}
         sortBy="server"
       />
@@ -191,12 +201,14 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     postCount: postBookmarkCount,
     totalCount: postBookmarkCount + hnBookmarkCount,
   });
+  const amplified = activeTab === "amplify";
   const postsTabCount = liveCounts?.postCount ?? postBookmarkCount;
   const gustTabCount = liveCounts?.gustCount ?? gustBookmarkCount;
   const hnTabCount = liveCounts?.hnCount ?? hnBookmarkCount;
 
   const {
     data: postsData,
+    refetch: retryPosts,
     fetchNextPage: fetchNextPosts,
     hasNextPage: hasNextPosts,
     isFetching: isFetchingPosts,
@@ -209,14 +221,14 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     queryFn: async ({ pageParam }: { pageParam: string | null }) => {
       const response = await kyInstance
         .get(
-          "/api/posts/bookmarked",
+          amplified ? "/api/posts/liked" : "/api/posts/bookmarked",
           pageParam ? { searchParams: { cursor: pageParam } } : {}
         )
-        .json<PostsPage>();
+        .json<PostsPage & { unavailableBluesky?: number }>();
       return response;
     },
-    queryKey: ["post-feed", "bookmarks", viewerId],
-    staleTime: 30_000,
+    queryKey: ["post-feed", amplified ? "amplified" : "bookmarks", viewerId],
+    staleTime: amplified ? 0 : 30_000,
   });
 
   const {
@@ -244,6 +256,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     staleTime: 30_000,
   });
 
+  const unavailable = postsData?.pages[0]?.unavailableBluesky ?? 0;
   const posts = (postsData?.pages.flatMap((page) => page.posts) || []).filter(
     Boolean
   );
@@ -307,11 +320,11 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                   {hnTabCount > 0 ? <BookmarkBadge count={hnTabCount} /> : null}
                 </AnimatedTabTrigger>
                 <AnimatedTabTrigger
-                  active={activeTab === "likes"}
+                  active={activeTab === "amplify"}
                   layoutId="bookmarks-tab-indicator"
-                  value="likes"
+                  value="amplify"
                 >
-                  <span className="whitespace-nowrap">Likes</span>
+                  <span className="whitespace-nowrap">Amplify</span>
                 </AnimatedTabTrigger>
               </TabsList>
               {/* xl:hidden: the bookmarks sidebar owns the search bar from xl
@@ -329,14 +342,29 @@ const Bookmarks: React.FC<BookmarksProps> = ({
               className="hide-native-scrollbar h-full touch-pan-y overflow-x-hidden overflow-y-auto"
               ref={feedScrollRef}
             >
-              <TabsContent className="mt-0 pb-12" value="posts">
-                <FleetsTabBody
-                  isFetchingNext={isFetchingNextPosts}
-                  onBottomReached={handleBottomReachedPosts}
-                  posts={posts}
-                  status={postsStatus}
-                  viewer={viewerId}
-                />
+              <TabsContent
+                key={amplified ? "amplify" : "posts"}
+                className="mt-0 pb-12"
+                value={amplified ? "amplify" : "posts"}
+              >
+                {unavailable > 0 && (
+                  <UnavailablePosts
+                    key={unavailable}
+                    count={unavailable}
+                    retrying={isFetchingPosts}
+                    onRetry={() => retryPosts()}
+                  />
+                )}
+                {(!unavailable || posts.length > 0) && (
+                  <FleetsTabBody
+                    amplified={amplified}
+                    isFetchingNext={isFetchingNextPosts}
+                    onBottomReached={handleBottomReachedPosts}
+                    posts={posts}
+                    status={postsStatus}
+                    viewer={viewerId}
+                  />
+                )}
               </TabsContent>
 
               <TabsContent className="mt-0 pb-12" value="gusts">
@@ -350,10 +378,6 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                   status={hnStatus}
                   stories={hnStories}
                 />
-              </TabsContent>
-
-              <TabsContent className="mt-0 pb-12" value="likes">
-                <LikedPosts />
               </TabsContent>
             </div>
             <FeedScrollbar containerRef={feedScrollRef} />

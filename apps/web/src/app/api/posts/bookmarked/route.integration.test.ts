@@ -2,13 +2,18 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
   closePrisma,
+  refreshExternalPost,
+  findExternalPost,
+  setExternalBlock,
   postViewsCache,
   prisma,
   redis,
   toPrismaDateTime,
   upsertExternalPostSnapshot,
 } from "@asm/db";
+import type { ExternalPost } from "@asm/protocols/contracts";
 
+import { post as fixture } from "@/lib/protocols/following-feed-fixtures";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Bookmarked feed tests");
@@ -23,11 +28,16 @@ const date = (day: number) =>
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));
+const lookup = mock((_uris: string[]): Promise<ExternalPost[]> =>
+  Promise.resolve([])
+);
+mock.module("@/lib/protocols/service", () => ({ readBlueskyPosts: lookup }));
 const { GET } = await import("./route");
 
 beforeEach(async () => {
   [reader, author] = await Promise.all([users.create(), users.create()]);
   viewer = reader;
+  lookup.mockClear();
 });
 afterEach(async () => {
   await users.clean();
@@ -146,6 +156,56 @@ test("an invalid persisted Bluesky snapshot cannot break the rest of the library
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
     nextCursor: null,
+    unavailableBluesky: 1,
     posts: [expect.objectContaining({ id: post })],
   });
+});
+
+test("a returned source repairs a missing snapshot without moving the bookmark", async () => {
+  const uri = await external(1);
+  const latest = await native("Newer", 2);
+  await refreshExternalPost(uri, null);
+  lookup.mockResolvedValueOnce([{ ...fixture("did:plc:alice", 1), id: uri }]);
+  const response = await feed();
+  expect(await response.json()).toMatchObject({
+    posts: [
+      { id: latest },
+      { id: uri, external: { asm: { bookmarked: true } } },
+    ],
+  });
+  expect(await findExternalPost(uri)).toMatchObject({
+    available: true,
+    snapshot: { id: uri },
+  });
+  const next = await feed();
+  const page = await next.json();
+  expect(page.posts).toHaveLength(2);
+  expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+test("source outages keep unavailable bookmarks and do not hide healthy peers", async () => {
+  const uri = await external(1);
+  const other = await external(2);
+  await refreshExternalPost(uri, null);
+  lookup.mockRejectedValueOnce(new Error("temporary outage"));
+  const response = await feed();
+  expect(await response.json()).toMatchObject({
+    unavailableBluesky: 1,
+    posts: [{ id: other }],
+  });
+  expect(await findExternalPost(uri)).toMatchObject({
+    available: false,
+    snapshot: null,
+  });
+  expect(lookup.mock.calls[0]?.[0]).toEqual([uri]);
+});
+
+test("blocked authors cannot be restored by the bookmark repair path", async () => {
+  await external(1, true);
+  await external(2);
+  await setExternalBlock(reader, "did:plc:alice", true);
+  const next = await feed();
+  const page = await next.json();
+  expect(page.posts).toEqual([]);
+  expect(lookup).not.toHaveBeenCalled();
 });

@@ -148,6 +148,11 @@ export function useExternalInteractions(
       if (!upstreamFailed) {
         toast(externalActionToast(input));
       }
+      if (input.action === "amplify") {
+        await queryClient.invalidateQueries({
+          queryKey: ["post-feed", "amplified"],
+        });
+      }
       if (input.action === "bookmark") {
         await queryClient.invalidateQueries({
           queryKey: ["post-feed", "bookmarks"],

@@ -113,7 +113,7 @@ describe("native bookmarks API", () => {
       "You don't have any bookmarks yet."
     );
     expect(BOOKMARK_TAB_COPY.likes.error).toBe(
-      "An error occurred while loading liked posts."
+      "An error occurred while loading amplified posts."
     );
   });
 
@@ -162,4 +162,40 @@ test("Fleets keeps native and Bluesky bookmarks in the API's shared save order",
   });
   expect(page.posts.map((item) => item.id)).toEqual(["newest", uri, "oldest"]);
   expect(page.posts[1]?.external?.asm?.bookmarked).toBe(true);
+});
+
+test("Amplify preserves interleaved Bluesky and ASM amplification order", async () => {
+  const uri = "at://did:plc:example/app.bsky.feed.post/amplified";
+  const posts = [
+    { id: "newer" },
+    { id: uri, external: { id: uri, asm: { amplified: true } } },
+    { id: "older" },
+  ];
+  const baseFetch = Object.assign(
+    () => Promise.resolve(Response.json({ posts, nextCursor: null })),
+    { preconnect: fetch.preconnect }
+  );
+  const page = await fetchLikedPage({ apiBase: "https://api.test", baseFetch });
+  expect(page.posts.map((item) => item.id)).toEqual(["newer", uri, "older"]);
+  expect(page.posts[1]?.external?.asm?.amplified).toBe(true);
+});
+
+test("unavailable bookmark counts survive alongside the remaining posts", async () => {
+  const baseFetch = Object.assign(
+    () =>
+      Promise.resolve(
+        Response.json({
+          posts: [{ id: "visible" }],
+          unavailableBluesky: 2,
+          nextCursor: null,
+        })
+      ),
+    { preconnect: fetch.preconnect }
+  );
+  const page = await fetchBookmarkedPage("posts", {
+    apiBase: "https://api.test",
+    baseFetch,
+  });
+  expect(page.unavailableBluesky).toBe(2);
+  expect(page.posts.map((item) => item.id)).toEqual(["visible"]);
 });
