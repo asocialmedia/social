@@ -6403,6 +6403,7 @@ function ThreadHeader({
         <SecureDevices
           key={JSON.stringify([user.id, conversation.conversation.id])}
           actor={user.id}
+          peer={denIdentity ? undefined : peer?.id}
           room={conversation.conversation.id}
         />
       ) : null}

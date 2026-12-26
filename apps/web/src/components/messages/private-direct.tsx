@@ -1,0 +1,195 @@
+"use client";
+
+import { Button } from "@asm/ui/shadui/button";
+import { Input } from "@asm/ui/shadui/input";
+import { Textarea } from "@asm/ui/shadui/textarea";
+import { QRCodeSVG } from "qrcode.react";
+import { useState } from "react";
+
+import type { LocalLine } from "@/lib/messages/secure/history";
+import type { privateThread } from "@/lib/messages/secure/private-thread";
+
+type Thread = Awaited<ReturnType<typeof privateThread>>;
+
+async function openThread(actor: string, peer: string, room: string) {
+  const { privateThread: open } =
+    await import("@/lib/messages/secure/private-thread");
+  return open(actor, peer, room);
+}
+
+export function PrivateDirect({
+  actor,
+  peer,
+  room,
+}: {
+  actor: string;
+  peer: string;
+  room: string;
+}) {
+  const [thread, setThread] = useState<Thread | null>(null);
+  const [ready, setReady] = useState(false);
+  const [lines, setLines] = useState<LocalLine[]>([]);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [verification, setVerification] = useState("");
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  async function perform(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (error_) {
+      if (error_ instanceof Error && error_.name === "ChangedDeviceError") {
+        setReady(false);
+        setError(
+          "The peer device changed or is no longer available. Verify its code again."
+        );
+      } else {
+        setError(
+          "Couldn’t finish. Check both devices are verified, then refresh before retrying. Nothing was sent to ordinary chat."
+        );
+      }
+    }
+    setBusy(false);
+  }
+  async function refresh(client: Thread) {
+    const page = await client.refresh();
+    setLines(page.lines);
+    setMore(page.more);
+    setReady(true);
+  }
+  return (
+    <section
+      className="space-y-3 border-t pt-3"
+      aria-label="Private test messages"
+    >
+      <h3 className="text-sm font-medium">Private test messages</h3>
+      <p className="text-muted-foreground text-xs">
+        Only the two verified browsers can read these messages. This test keeps
+        local history separate from ordinary chat. Clearing browser data loses
+        your copy.
+      </p>
+      {error ? (
+        <p role="alert" className="text-sm">
+          {error}
+        </p>
+      ) : null}
+      {thread ? null : (
+        <Button
+          disabled={busy}
+          onClick={() =>
+            perform(async () => {
+              const opened = await openThread(actor, peer, room);
+              setThread(opened);
+              if (opened.pinned()) {
+                await refresh(opened);
+              }
+            })
+          }
+        >
+          Open private test
+        </Button>
+      )}
+      {thread && !ready ? (
+        <div className="space-y-2">
+          <p className="text-sm">
+            Exchange these verification codes in person. Check who you’re
+            talking to before continuing.
+          </p>
+          <QRCodeSVG
+            value={thread.code}
+            marginSize={4}
+            size={224}
+            className="mx-auto rounded-lg"
+          />
+          <Textarea
+            readOnly
+            value={thread.code}
+            aria-label="My verification code"
+          />
+          <Textarea
+            maxLength={1024}
+            disabled={busy}
+            value={verification}
+            onChange={(event) => setVerification(event.target.value)}
+            aria-label="Peer verification code"
+            placeholder="Paste their verification code"
+          />
+          <Button
+            disabled={busy || !verification.trim()}
+            onClick={() =>
+              perform(async () => {
+                await thread.verify(verification.trim());
+                setVerification("");
+                await refresh(thread);
+              })
+            }
+          >
+            Verify peer device
+          </Button>
+        </div>
+      ) : null}
+      {thread && ready ? (
+        <div className="space-y-2">
+          <Input
+            aria-label="Search loaded messages"
+            placeholder="Search loaded messages"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <ol
+            className="max-h-56 space-y-2 overflow-y-auto"
+            aria-label="Verified messages"
+          >
+            {lines
+              .filter((line) =>
+                line.text.toLowerCase().includes(query.toLowerCase())
+              )
+              .map((line) => (
+                <li
+                  key={line.sequence}
+                  className="surface-3d rounded-lg px-3 py-2 text-sm"
+                >
+                  <span className="text-muted-foreground block text-xs">
+                    {line.sender === actor ? "You" : "Verified peer"}
+                  </span>
+                  <p className="break-words whitespace-pre-wrap">{line.text}</p>
+                </li>
+              ))}
+          </ol>
+          <Textarea
+            disabled={busy}
+            maxLength={16_384}
+            aria-label="Private message"
+            placeholder="Message this verified browser"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => perform(() => refresh(thread))}
+            >
+              {more ? "Read next messages" : "Refresh messages"}
+            </Button>
+            <Button
+              disabled={busy || !text.trim() || more}
+              onClick={() =>
+                perform(async () => {
+                  const sent = await thread.send(text);
+                  setLines(sent);
+                  setText("");
+                })
+              }
+            >
+              Send privately
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}

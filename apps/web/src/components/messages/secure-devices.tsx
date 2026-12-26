@@ -16,6 +16,8 @@ import { useState } from "react";
 
 import type { deliveryClient } from "@/lib/messages/secure/delivery";
 
+import { PrivateDirect } from "./private-direct";
+
 type Client = ReturnType<ReturnType<typeof deliveryClient>>;
 type Directory = Awaited<ReturnType<Client["devices"]>>["devices"];
 
@@ -26,9 +28,11 @@ async function openBrowser(actor: string) {
 
 export default function SecureDevices({
   actor,
+  peer,
   room,
 }: {
   actor: string;
+  peer?: string;
   room: string;
 }) {
   const [active, setActive] = useState<{
@@ -192,6 +196,9 @@ export default function SecureDevices({
         <Button variant="outline" disabled={busy} onClick={() => run(connect)}>
           {busy ? "Checking…" : label}
         </Button>
+        {peer && active && devices ? (
+          <PrivateDirect actor={actor} peer={peer} room={room} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

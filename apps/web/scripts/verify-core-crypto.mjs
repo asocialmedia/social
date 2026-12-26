@@ -82,6 +82,7 @@ try {
     if (
       relay &&
       [
+        "/api/messages/conversations/dialog-room/secure",
         "/api/messages/conversations/continuity/secure",
         "/api/messages/conversations/den-fixture/secure",
       ].includes(url.pathname)
@@ -98,6 +99,7 @@ try {
       }
       const result = await relay.signed(actor, room, verified);
       if (
+        room === "continuity" &&
         verified.command.op === "append" &&
         result.status === 200 &&
         loseAcknowledgment
@@ -132,12 +134,12 @@ try {
   }
   if (relay) {
     signedIn = "dialog-user";
-    const openDialog = async () => {
+    const openDialog = async (hash = "") => {
       const isolated = await browser.newContext();
       await isolated.route("**/*", handleRequest);
       const tab = await isolated.newPage();
       tab.setDefaultTimeout(6000);
-      await tab.goto("https://fixture.invalid/");
+      await tab.goto(`https://fixture.invalid/${hash}`);
       await tab.evaluate(() => import("/device-dialog-fixture.js"));
       await tab
         .getByRole("button", { name: "Manage encrypted devices" })
@@ -169,7 +171,76 @@ try {
     await secondary.getByRole("button", { name: "Refresh devices" }).click();
     await secondary.getByText(/needs approval or has been revoked/u).waitFor();
     await secondary.context().close();
+    await primary.getByRole("button", { name: "Open private test" }).click();
+    const senderCode = await primary
+      .getByLabel("My verification code")
+      .inputValue();
+    signedIn = "dialog-peer";
+    const partner = await openDialog("#peer");
+    await partner.getByRole("button", { name: "Open private test" }).click();
+    const recipientCode = await partner
+      .getByLabel("My verification code")
+      .inputValue();
+    await partner.getByLabel("Peer verification code").fill(senderCode);
+    await partner.getByRole("button", { name: "Verify peer device" }).click();
+    await partner.getByLabel("Private message", { exact: true }).waitFor();
+    signedIn = "dialog-user";
+    await primary.getByLabel("Peer verification code").fill(recipientCode);
+    await primary.getByRole("button", { name: "Verify peer device" }).click();
+    await primary
+      .getByLabel("Private message", { exact: true })
+      .fill("first private message");
+    await primary.getByRole("button", { name: "Send privately" }).click();
+    await primary
+      .getByRole("list")
+      .getByText("first private message", { exact: true })
+      .waitFor();
+    signedIn = "dialog-peer";
+    await partner.getByRole("button", { name: "Refresh messages" }).click();
+    await partner
+      .getByRole("list")
+      .getByText("first private message", { exact: true })
+      .waitFor();
+    await partner
+      .getByLabel("Private message", { exact: true })
+      .fill("private reply");
+    await partner.getByRole("button", { name: "Send privately" }).click();
+    await partner
+      .getByRole("list")
+      .getByText("private reply", { exact: true })
+      .waitFor();
+    signedIn = "dialog-user";
+    await primary.reload();
+    await primary.evaluate(() => import("/device-dialog-fixture.js"));
+    await primary
+      .getByRole("button", { name: "Manage encrypted devices" })
+      .click();
+    await primary
+      .getByRole("button", { name: "Set up or open this browser" })
+      .click();
+    await primary.getByRole("button", { name: "Open private test" }).click();
+    await primary
+      .getByRole("list")
+      .getByText("private reply", { exact: true })
+      .waitFor();
+    await primary
+      .getByRole("list")
+      .getByText("first private message", { exact: true })
+      .waitFor();
+    await primary.getByLabel("Search loaded messages").fill("reply");
+    await primary
+      .getByRole("list")
+      .getByText("first private message", { exact: true })
+      .waitFor({ state: "detached" });
+    await primary
+      .getByRole("list")
+      .getByText("private reply", { exact: true })
+      .waitFor();
+    await partner.context().close();
     await primary.context().close();
+    console.log(
+      "Verified browser DM send, reply, reload and local search passed"
+    );
     signedIn = "owner";
     console.log(
       "Device dialog enrollment, linking, refresh and revocation passed"
