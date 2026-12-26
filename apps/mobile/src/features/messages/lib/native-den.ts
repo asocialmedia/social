@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { directory, identifier } from "./native-enrollment";
-import { nativeConversation } from "./native-thread";
+import { ChangedDeviceError, nativeConversation } from "./native-thread";
 import type { Client, Enrollment, Store } from "./native-thread";
 
 const packet = z.strictObject({
@@ -93,7 +93,7 @@ export async function nativeDen(
   }
   async function unchanged() {
     if ((await store.getItemAsync(key)) !== raw) {
-      throw new Error("Membership changed");
+      throw new ChangedDeviceError("Membership changed");
     }
   }
   async function setupCode() {
@@ -187,7 +187,7 @@ export async function nativeDen(
       if (
         group.members.some((m) => m.user === user && !devices.has(m.device))
       ) {
-        throw new Error("Inactive device");
+        throw new ChangedDeviceError("Inactive device");
       }
     }
     await unchanged();

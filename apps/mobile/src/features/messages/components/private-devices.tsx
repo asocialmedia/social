@@ -13,7 +13,10 @@ import {
   UnverifiedSessionError,
 } from "@/features/messages/lib/native-enrollment";
 import type { PrivateFile } from "@/features/messages/lib/native-files";
-import { nativeThread } from "@/features/messages/lib/native-thread";
+import {
+  ChangedDeviceError,
+  nativeThread,
+} from "@/features/messages/lib/native-thread";
 import { useAppTheme } from "@/theme";
 
 import { secureMessaging } from "../../../../modules/secure-messaging/src";
@@ -268,6 +271,15 @@ export function PrivateDevices({
         setTranscript(undefined);
         setResults(undefined);
         setNotice(sessionWarning);
+        setBusy(false);
+        return;
+      }
+      if (error instanceof ChangedDeviceError) {
+        setNotice(
+          den
+            ? "Group membership changed or a device is unverified. Refresh linked devices and check the group with the owner in person."
+            : "A device changed or is unverified. Check the new codes in person before exchanging more messages."
+        );
         setBusy(false);
         return;
       }

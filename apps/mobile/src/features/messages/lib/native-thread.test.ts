@@ -4,7 +4,7 @@ import {
   RejectedBatchError,
   UnverifiedSessionError,
 } from "./native-enrollment";
-import { nativeThread } from "./native-thread";
+import { ChangedDeviceError, nativeThread } from "./native-thread";
 
 const phone = {
   device: "phone",
@@ -177,10 +177,12 @@ test("direct codes are scoped to both accounts, the room and the current directo
   await expect(thread().verify([code, code].join("\n"))).rejects.toThrow();
   await thread().verify(code);
   config.changed = true;
-  await expect(thread().send("secret")).rejects.toThrow();
+  await expect(thread().send("secret")).rejects.toBeInstanceOf(
+    ChangedDeviceError
+  );
   config.changed = false;
   config.sender = "unknown";
-  await expect(thread().refresh()).rejects.toThrow();
+  await expect(thread().refresh()).rejects.toBeInstanceOf(ChangedDeviceError);
   expect(
     calls.some(
       (item) => "op" in item && ["receive", "stage"].includes(String(item.op))

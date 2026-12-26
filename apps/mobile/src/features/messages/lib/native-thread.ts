@@ -13,6 +13,10 @@ import type { LocalDevice, nativeEnrollment } from "./native-enrollment";
 import { attachmentInfo, encryptedSizes, nativeFiles } from "./native-files";
 import type { PrivateFile } from "./native-files";
 
+export class ChangedDeviceError extends Error {
+  override name = "ChangedDeviceError";
+}
+
 const verification = browser.extend({
   format: z.literal("asm-verify-direct-v1"),
   room: identifier,
@@ -140,7 +144,7 @@ export function nativeThread(
                 d.fingerprint === pin.fingerprint
             )
           ) {
-            throw new Error("Device changed");
+            throw new ChangedDeviceError("Device changed");
           }
         }
       })
@@ -262,8 +266,11 @@ export function nativeConversation<T extends Recipient[]>(
       const pin = pins.find(
         (p) => p.owner === item.sender && p.device === item.senderDevice
       );
-      if (!pin || item.seq > head) {
-        throw new Error("Check sender");
+      if (!pin) {
+        throw new ChangedDeviceError("Unverified sender");
+      }
+      if (item.seq > head) {
+        throw new Error("Invalid sequence");
       }
       // oxlint-disable-next-line no-await-in-loop -- Commit in sequence order.
       await mailbox({ op: "receive", fingerprint: pin.fingerprint, item });
