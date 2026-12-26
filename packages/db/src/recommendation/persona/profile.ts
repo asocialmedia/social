@@ -50,6 +50,7 @@ export interface UserPersonaSummary {
 }
 
 export interface UserProfile {
+  sessionExposure?: import("../experiments/session-quality").SessionExposure;
   authorWeights: Record<string, number>;
   tagWeights: Record<string, number>;
   expandedEntityWeights?: Record<string, number>;

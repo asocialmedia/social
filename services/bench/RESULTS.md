@@ -62,12 +62,12 @@ The classifier used approximately 107 MiB resident memory. Ranking and scheduler
 
 Local Linux release binaries, one CPU inference thread, five seconds per setting. The k6 fixture was a 512 × 512 white JPEG. Each request carries a distinct JPEG comment to force a cache miss. Four virtual users produced the following results.
 
-| Maximum batch | Requests/s | p95 | Failed |
-| --- | ---: | ---: | ---: |
-| 1 | 57.02 | 74.15 ms | 0/289 |
-| 2 | 55.30 | 77.58 ms | 0/280 |
-| 4 | 49.07 | 99.43 ms | 0/248 |
-| 8 | 52.55 | 81.61 ms | 0/264 |
+| Maximum batch | Requests/s |      p95 | Failed |
+| ------------- | ---------: | -------: | -----: |
+| 1             |      57.02 | 74.15 ms |  0/289 |
+| 2             |      55.30 | 77.58 ms |  0/280 |
+| 4             |      49.07 | 99.43 ms |  0/248 |
+| 8             |      52.55 | 81.61 ms |  0/264 |
 
 The maximum is a ceiling. Four clients cannot fill a batch of eight. With IMAGE_MODE=cached and one fixed payload, 140,532 requests succeeded at 0.19 ms p95. That result measures local cached responses, including HTTP overhead. The inference thread retains up to 512 validated verdicts keyed by exact SHA-256 bytes for the lifetime of a single verified model. Perceptual hashes never confer a safety verdict.
 

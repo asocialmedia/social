@@ -27,6 +27,13 @@ export function rankingAssignment(
       .digest()
       .readUInt32BE(0) % 100;
   const variant = bucket < enabled ? "balanced" : "control";
+  if (process.env.ASM_FEED_FATIGUE === "1") {
+    return {
+      experiment: "session-v1",
+      rankerVersion: "heuristic-v4",
+      variant: variant === "balanced" ? "session" : "control",
+    };
+  }
   return { experiment: "balanced-v1", rankerVersion: "heuristic-v3", variant };
 }
 

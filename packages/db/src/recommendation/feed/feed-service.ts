@@ -22,6 +22,10 @@ import {
   attributeFeedPage,
   rankingAssignment,
 } from "../experiments/attribution";
+import {
+  qualityFactors,
+  sessionExposure,
+} from "../experiments/session-quality";
 import { buildUserProfile } from "../persona/profile";
 import type { ProfileSignal, UserProfile } from "../persona/profile";
 import type { ScoredCandidate } from "../ranking/rank-feed";
@@ -82,6 +86,7 @@ interface CachedProfile extends UserProfile {
 
 function getAuthorTagsQuery() {
   return prisma.orm.public.Posts.select(
+    "id",
     "createdAt",
     "embedding",
     "embeddingModel",
@@ -768,6 +773,25 @@ export async function buildAndCacheProfile(
   }
 
   const profile: CachedProfile = {
+    sessionExposure:
+      rankingAssignment(userId).variant === "session"
+        ? sessionExposure(
+            recommendationEvents.flatMap((event) =>
+              event.post && event.eventType === "IMPRESSION"
+                ? [
+                    {
+                      eventType: event.eventType,
+                      createdAt: fromPrismaDateTime(event.createdAt),
+                      id: event.post.id,
+                      author: event.post.userId,
+                      topics: event.post.semanticTags ?? [],
+                    },
+                  ]
+                : []
+            ),
+            Date.now()
+          )
+        : undefined,
     ...buildUserProfile(signals, {
       knowledgeGraph:
         (await loadSharedTopicGraph(
@@ -1239,6 +1263,7 @@ async function buildPersonalizedFeed(
     ]);
   const explorationAffinities = buildExplorationAffinities(pool, profile);
 
+  const sessionExperiment = rankingAssignment(userId).variant === "session";
   const scored: ScoredCandidate<CandidatePost>[] = pool.map((post) => {
     const attachments = post.postMedias;
     const authorCountry = post.user?.sessions[0]?.country;
@@ -1276,11 +1301,16 @@ async function buildPersonalizedFeed(
         postTag.tag ? [postTag.tag.name] : []
       ),
     };
+    const factors = sessionExperiment
+      ? qualityFactors(candidate, profile, now.getTime())
+      : { visibility: 1, discovery: 0 };
     const prepared = prepareCandidate(candidate, profile, {
       authorVisibilityWeight:
-        authorSignals.get(post.userId)?.visibilityWeight ?? 1,
+        (authorSignals.get(post.userId)?.visibilityWeight ?? 1) *
+        factors.visibility,
       collaborativeAffinity: collaborativeWeights.get(post.id),
-      explorationAffinity: explorationAffinities.get(post.id),
+      explorationAffinity:
+        (explorationAffinities.get(post.id) ?? 0) + factors.discovery,
       followedAuthorIds,
       geographicAffinity,
       now,
