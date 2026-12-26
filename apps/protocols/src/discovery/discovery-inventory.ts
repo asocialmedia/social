@@ -93,6 +93,8 @@ export class DiscoveryInventory {
   private readonly readSource?: ReadSource;
   private readonly allowExplicit: boolean;
   private readonly sourceTimeoutMs: number;
+  // Cache only the static watch gates on validated objects. Replacements have new identities.
+  private readonly matches = new Map<string, WeakMap<ExternalPost, boolean>>();
   private readonly replenishing = new Map<string, Promise<DiscoveryPage>>();
   constructor(
     store: InventoryStore,
@@ -161,8 +163,29 @@ export class DiscoveryInventory {
       content,
       explicit: this.allowExplicit,
     };
-    const eligible = (post: ExternalPost) =>
-      !known.has(post.id) && matchesInventoryWatch(post, watch, now);
+    const matches =
+      this.matches.get(scope) ?? new WeakMap<ExternalPost, boolean>();
+    if (!this.matches.has(scope)) {
+      if (this.matches.size >= 32) {
+        const oldest = this.matches.keys().next().value;
+        if (oldest) {
+          this.matches.delete(oldest);
+        }
+      }
+      this.matches.set(scope, matches);
+    }
+    const eligible = (post: ExternalPost) => {
+      if (known.has(post.id) || !isFreshDiscoveryPost(post, mode, now)) {
+        return false;
+      }
+      const cached = matches.get(post);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const allowed = matchesInventoryWatch(post, watch, now);
+      matches.set(post, allowed);
+      return allowed;
+    };
     let candidates = posts.filter(eligible);
     let partial = false;
     const refill = () => {

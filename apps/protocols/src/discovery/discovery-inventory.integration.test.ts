@@ -27,6 +27,7 @@ afterAll(async () => {
       "invalidated-time",
       "learning",
       "generation",
+      "changes",
     ].map((suffix) => `${scope}:${suffix}`)
   );
   await redis.quit();
@@ -381,3 +382,27 @@ test.each(["post", "author"])(
     expect(after.some((item) => item.id === post.id)).toBe(false);
   }
 );
+
+test("independent reads reuse unchanged validated rows and recover after a journal gap", async () => {
+  const writer = new RedisInventoryStore(redis, scope);
+  const post = inventoryPost(7001, "incremental");
+  const other = inventoryPost(7002, "incremental");
+  const now = Date.now();
+  await writer.put([post, other], now);
+  const first = await store.read();
+  const original = first.find((item) => item.id === post.id);
+  expect(original).toEqual(post);
+  await writer.put([{ ...other, revision: "new-cid" }], now);
+  const updated = await store.read();
+  expect(updated.find((item) => item.id === post.id)).toBe(original);
+  expect(updated.find((item) => item.id === other.id)?.revision).toBe(
+    "new-cid"
+  );
+  await writer.invalidate(post.author.id);
+  const afterAuthor = await store.read();
+  expect(afterAuthor.some((item) => item.id === post.id)).toBe(false);
+  await writer.invalidate(other.id);
+  await redis.del(`${scope}:changes`);
+  const afterGap = await store.read();
+  expect(afterGap.some((item) => item.id === other.id)).toBe(false);
+});
