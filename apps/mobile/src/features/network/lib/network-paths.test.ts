@@ -222,3 +222,14 @@ test("Den invites preserve the server code for the native join dialog", () => {
     nativeNetworkPath("https://evil.example/messages/join/Az73")
   ).toBeNull();
 });
+
+test("deletion status opens without propagating query strings or fragments", () => {
+  for (const link of [
+    "/deletion-status?receipt=private",
+    "asocialmedia://deletion-status#private",
+    "https://asocialmedia.cc/deletion-status/?code=private",
+  ]) {
+    expect(nativeNetworkPath(link)).toBe("/deletion-status");
+  }
+  expect(nativeNetworkPath("https://example.org/deletion-status")).toBeNull();
+});

@@ -29,6 +29,9 @@ export function nativeNetworkPath(value: string): string | null {
       return null;
     }
   }
+  if (url.pathname.replace(/\/+$/, "") === "/deletion-status") {
+    return "/deletion-status";
+  }
   if (url.pathname === "/network/bluesky/following") {
     return "/external-following";
   }

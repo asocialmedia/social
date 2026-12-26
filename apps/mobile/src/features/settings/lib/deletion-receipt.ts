@@ -32,3 +32,29 @@ export function deletionOwner(
   }
   return review.userId;
 }
+
+export function describeDeletion(payload: unknown) {
+  const row = objectOf(payload);
+  if (row?.status === "completed") {
+    return "Account deletion complete. Backups expire separately. Copies saved by other people may remain.";
+  }
+  if (
+    !row ||
+    !["scheduled", "finalizing"].includes(textOf(row.status) ?? "") ||
+    typeof row.pending !== "boolean"
+  ) {
+    return null;
+  }
+  const purgeAt = new Date(textOf(row.purgeAt) ?? "");
+  if (!Number.isFinite(purgeAt.getTime())) {
+    return null;
+  }
+  const timing =
+    row.status === "scheduled"
+      ? `Final removal is scheduled for ${purgeAt.toLocaleString()}.`
+      : "Final cleanup is pending. Check again later for confirmation.";
+  const uploads = row.pending
+    ? "Upload cleanup is in progress."
+    : "No uploads are waiting for removal.";
+  return `Deletion accepted. Sign-in is disabled and your profile is hidden. ${uploads} ${timing}`;
+}
