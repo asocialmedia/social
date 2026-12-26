@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 
-import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
+import { closePrisma, prisma, cacheRedis, toPrismaDateTime } from "@asm/db";
 
 import { nativeCandidateIds } from "./native-candidates";
 
@@ -50,7 +50,7 @@ const key = `rec:native-candidates:v2:{${createHash("sha256")
 
 afterAll(async () => {
   await closePrisma();
-  redis.disconnect();
+  cacheRedis.disconnect();
 });
 
 test("shares cached candidate IDs while isolating topics, policy, formats, ordering, and continuation", async () => {
@@ -112,7 +112,7 @@ test("shares cached candidate IDs while isolating topics, policy, formats, order
     expect(concurrent.every((ids) => ids.join(",") === head.join(","))).toBe(
       true
     );
-    expect(await redis.pttl(`${key}:result`)).toBeGreaterThan(0);
+    expect(await cacheRedis.pttl(`${key}:result`)).toBeGreaterThan(0);
     expect(await candidateIds({ seeds: [gardenSeed] })).toEqual([garden.id]);
     expect(await candidateIds({ explicit: true })).toEqual([
       ...head,
@@ -128,6 +128,54 @@ test("shares cached candidate IDs while isolating topics, policy, formats, order
       newest.id,
     ]);
 
+    const preparationScope = crypto.randomUUID();
+    const past = {
+      preparationScope,
+      anchor: new Date(clock - 250).toISOString(),
+      served: [trending.id],
+    };
+    expect(await candidateIds(past)).toEqual([trending.id]);
+    const empty = { ...past, served: [] };
+    expect(await candidateIds(empty)).toEqual([trending.id]);
+    await Promise.all(
+      [preparationScope, crypto.randomUUID()].map(async (scope) => {
+        const controller = new AbortController();
+        const reason = new Error("cancel preparation");
+        const result = nativeCandidateIds(
+          {
+            ...options,
+            preparationScope: scope,
+            served: [],
+            signal: controller.signal,
+          },
+          (_sql, params) => {
+            expect(params[7]).toBe(
+              scope === preparationScope ? past.anchor : options.notBefore
+            );
+            controller.abort(reason);
+            return Promise.withResolvers<never>().promise;
+          }
+        );
+        await expect(result).rejects.toThrow("cancel preparation");
+      })
+    );
+    expect(await candidateIds({ ...past, anchor: options.anchor })).toEqual(
+      head
+    );
+    expect(
+      await candidateIds({
+        ...past,
+        anchor: options.anchor,
+        seeds: [gardenSeed],
+      })
+    ).toEqual([garden.id]);
+    expect(
+      await candidateIds({
+        ...past,
+        anchor: options.anchor,
+        served: [newest.id],
+      })
+    ).toEqual([trending.id, newest.id]);
     await tables.Posts.where({ id: newest.id }).updateFirst({
       moderated: true,
     });

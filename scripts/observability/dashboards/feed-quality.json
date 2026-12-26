@@ -15,33 +15,43 @@
           "sqlFile": "scripts/observability/sql/feed-latency.sql",
           "queries": [
             {
-              "query": "SELECT\n  surface,\n  stage,\n  request_kind,\n  COUNT(*) AS samples,\n  ROUND(AVG(value), 2) AS avg_ms,\n  ROUND(MAX(value), 2) AS max_ms\nFROM \"asm_web_metrics\"\nWHERE name = 'asm.feed.stage.duration'\nGROUP BY surface, stage, request_kind\nORDER BY surface ASC, avg_ms DESC\nLIMIT 100",
+              "query": "SELECT surface, stage, request_kind,\n  SUM(samples) AS samples,\n  ROUND(SUM(elapsed) / NULLIF(SUM(samples), 0), 2) AS avg_ms\nFROM (\n  SELECT surface, stage, request_kind, MAX(value) - CASE WHEN CAST(start_time AS BIGINT) >= (MAX(MAX(_timestamp)) OVER () - $__range_ms * 1000) * 1000 THEN 0 ELSE MIN(value) END AS samples, 0 AS elapsed\n  FROM \"asm_feed_stage_duration_count\"\n  GROUP BY surface, stage, request_kind, __hash__, start_time\n  UNION ALL\n  SELECT surface, stage, request_kind, 0 AS samples, MAX(value) - CASE WHEN CAST(start_time AS BIGINT) >= (MAX(MAX(_timestamp)) OVER () - $__range_ms * 1000) * 1000 THEN 0 ELSE MIN(value) END AS elapsed\n  FROM \"asm_feed_stage_duration_sum\"\n  GROUP BY surface, stage, request_kind, __hash__, start_time\n) AS deltas\nGROUP BY surface, stage, request_kind\nHAVING SUM(samples) > 0\nORDER BY avg_ms DESC\nLIMIT 100",
               "customQuery": true,
               "fields": {
-                "stream": "asm_web_metrics",
+                "stream": "asm_feed_stage_duration_count",
                 "stream_type": "metrics"
               }
             }
           ],
-          "layout": { "x": 0, "y": 0, "w": 6, "h": 5 }
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
         },
         {
           "id": "feed-freshness",
           "type": "table",
-          "title": "Feed Served Freshness (ms)",
+          "title": "Newest post age by source (ms)",
           "queryType": "sql",
           "sqlFile": "scripts/observability/sql/feed-freshness.sql",
           "queries": [
             {
-              "query": "SELECT\n  source,\n  mode,\n  reason,\n  COUNT(*) AS samples,\n  ROUND(AVG(value), 2) AS avg_age_ms,\n  ROUND(MAX(value), 2) AS max_age_ms\nFROM \"asm_web_metrics\"\nWHERE name IN ('asm.feed.newest_served_age', 'asm.feed.served_post_age')\nGROUP BY source, mode, reason\nORDER BY source ASC, mode ASC, max_age_ms DESC\nLIMIT 100",
+              "query": "SELECT source, mode, reason,\n  SUM(samples) AS samples,\n  ROUND(SUM(elapsed) / NULLIF(SUM(samples), 0), 2) AS avg_age_ms\nFROM (\n  SELECT source, mode, reason, MAX(value) - CASE WHEN CAST(start_time AS BIGINT) >= (MAX(MAX(_timestamp)) OVER () - $__range_ms * 1000) * 1000 THEN 0 ELSE MIN(value) END AS samples, 0 AS elapsed\n  FROM \"asm_feed_newest_served_age_count\"\n  GROUP BY source, mode, reason, __hash__, start_time\n  UNION ALL\n  SELECT source, mode, reason, 0 AS samples, MAX(value) - CASE WHEN CAST(start_time AS BIGINT) >= (MAX(MAX(_timestamp)) OVER () - $__range_ms * 1000) * 1000 THEN 0 ELSE MIN(value) END AS elapsed\n  FROM \"asm_feed_newest_served_age_sum\"\n  GROUP BY source, mode, reason, __hash__, start_time\n) AS deltas\nGROUP BY source, mode, reason\nHAVING SUM(samples) > 0\nORDER BY avg_age_ms DESC\nLIMIT 100",
               "customQuery": true,
               "fields": {
-                "stream": "asm_web_metrics",
+                "stream": "asm_feed_newest_served_age_count",
                 "stream_type": "metrics"
               }
             }
           ],
-          "layout": { "x": 6, "y": 0, "w": 6, "h": 5 }
+          "layout": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
         },
         {
           "id": "feed-refresh-failures",
@@ -59,7 +69,12 @@
               }
             }
           ],
-          "layout": { "x": 0, "y": 5, "w": 6, "h": 5 }
+          "layout": {
+            "x": 0,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          }
         },
         {
           "id": "protocols-degraded",
@@ -77,7 +92,12 @@
               }
             }
           ],
-          "layout": { "x": 6, "y": 5, "w": 6, "h": 5 }
+          "layout": {
+            "x": 6,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          }
         },
         {
           "id": "media-pipeline-health",
@@ -95,7 +115,12 @@
               }
             }
           ],
-          "layout": { "x": 0, "y": 10, "w": 6, "h": 5 }
+          "layout": {
+            "x": 0,
+            "y": 10,
+            "w": 6,
+            "h": 5
+          }
         },
         {
           "id": "media-ocr-and-classifier-metrics",
@@ -103,7 +128,12 @@
           "title": "Media Worker Health Snapshot Metrics",
           "description": "Worker /health exposes Redis-backed 24h p50/p95/p99 summaries from mediaMetricSnapshot() for job.media-scan, job.media-process, job.media-analyze, upload.playable, upload.labeled, classifier.request, classifier.cache-hit, classifier.cache-miss, ocr.promotion.scan, and ocr.promotion.error.",
           "queries": [],
-          "layout": { "x": 6, "y": 10, "w": 6, "h": 5 }
+          "layout": {
+            "x": 6,
+            "y": 10,
+            "w": 6,
+            "h": 5
+          }
         }
       ]
     }

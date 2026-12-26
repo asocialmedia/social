@@ -63,7 +63,7 @@ describe("affected unit test selection", () => {
     for (const changed of [
       "bun.lock",
       "package.json",
-      "tsconfig.json",
+      "config/typescript/tsconfig.base.json",
       "scripts/testing/run-tests.ts",
       "patches/runtime.patch",
       "packages/deleted/a.ts",

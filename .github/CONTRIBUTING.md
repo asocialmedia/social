@@ -46,9 +46,9 @@ bun run check-types
 
 Pre-commit runs formatting, lint, and cached workspace type checks. Pre-push runs unit tests for the changed workspaces and their transitive consumers, plus tooling and repository policy checks, using at most two worker processes. Lefthook supplies the committed, unpushed paths through `{push_files}`. Documentation-only pushes skip tests; root config, lockfile, patches, and test-runner changes run all unit tests.
 
-`bun run check-types` caches both workspace checks and the root scripts project in Turbo. Shared TypeScript configs enable incremental compiler state for changed runs; scripts save theirs under `.cache/typecheck`. The first run with no Turbo or compiler cache still performs a full check; unchanged runs should report all cache hits.
+`bun run check-types` caches both workspace checks and the root scripts project in Turbo. Shared TypeScript configs enable incremental compiler state for changed runs; scripts extend `config/typescript/tsconfig.base.json` and save compiler state under `.cache/typescript`. The first run with no Turbo or compiler cache still performs a full check; unchanged runs should report all cache hits.
 
-Push checks read `test-timings.json` to schedule slower files earlier without rewriting it. Both CI shards receive the same timings snapshot; their disjoint measurements are merged and cached only after both succeed.
+Push checks read `.cache/testing/test-timings.json` to schedule slower files earlier without rewriting it. Both CI shards receive the same timings snapshot; their disjoint measurements are merged and cached only after both succeed.
 
 Run `bun scripts/testing/run-affected-tests.ts apps/mobile/src/lib/network/http-get.ts` to check a specific change locally. Run `bun run test --unit --parallel=2` for all unit tests with limited parallelism. `bun run test` runs unit tests with up to eight workers, then runs integration files serially with file isolation. `bun run test --integration` starts disposable PostgreSQL, Redis, and RustFS containers, applies the Prisma migrations, and passes the mapped endpoints to the test process. CI and `bun run test:coverage integration` use the same setup. Start Docker before running integration tests. On Linux with rootless Podman, point Testcontainers at the active Podman socket.
 

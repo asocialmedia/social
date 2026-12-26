@@ -5,7 +5,7 @@ import { withIntegrationContainers } from "./test-containers";
 import { collectTestFiles, isIntegrationTestFile } from "./test-file-discovery";
 
 const ENV_FILE_NAME = ".env.test";
-const TIMINGS_FILE_NAME = "test-timings.json";
+const TIMINGS_FILE_NAME = ".cache/testing/test-timings.json";
 
 export function defaultTestFileWorkers(
   cpuCount = availableParallelism()

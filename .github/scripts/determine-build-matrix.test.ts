@@ -57,6 +57,16 @@ test("a protocols app change selects its publishable image without a mobile buil
   expect(outputs["has-mobile-changes"]).toBe("false");
 });
 
+test("shared TypeScript config rebuilds the application images", async () => {
+  const outputs = await select(["config/typescript/tsconfig.base.json"]);
+  expect(outputs["selected-apps"]?.split(",")).toEqual([
+    "web",
+    "auth",
+    "media",
+    "protocols",
+  ]);
+});
+
 const rootVersion: FileChange = {
   changes: 2,
   filename: "package.json",

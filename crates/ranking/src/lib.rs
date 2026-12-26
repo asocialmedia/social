@@ -61,7 +61,21 @@ impl Rank for Task {
         let c = &self.config;
         let mut remaining: Vec<_> = (0..self.rows.len()).collect();
         if let Some(features) = &self.features {
-            let scores: Vec<_> = features.par_iter().with_min_len(256).map(score).collect();
+            let scores: Vec<_> = features
+                .par_iter()
+                .enumerate()
+                .with_min_len(256)
+                .map(|(index, row)| {
+                    let base = score(row);
+                    if let Some(native) = &self.native {
+                        let [scale, fit, boost, seen, demotion] = native[index];
+                        let value = base * scale + fit * 20. + boost;
+                        value - value.abs() * seen - demotion
+                    } else {
+                        base
+                    }
+                })
+                .collect();
             remaining.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
         }
         if let (Some(sources), Some(weights)) = (&self.sources, &self.weights) {
@@ -157,6 +171,18 @@ mod tests {
         assert!(!t.valid());
         assert!(!permutation(&[0, 0], 2));
         assert!(!permutation(&[0, 2], 2));
+    }
+    #[test]
+    fn native_adjustments_require_valid_aligned_rows() {
+        let mut task:Task=serde_json::from_str(r#"{"config":{"pageSize":2},"rows":[[0,[],[]],[1,[],[]]],"native":[[1,0,0,0.65,15],[1,1,0,0,0]]}"#).unwrap();
+        assert!(!task.valid());
+        task.features = Some(vec![[1.; 11]; 2]);
+        assert!(task.valid());
+        assert_eq!(task.rank(), [1, 0]);
+        task.native.as_mut().unwrap()[0][3] = 2.;
+        assert!(!task.valid());
+        task.native.as_mut().unwrap().pop();
+        assert!(!task.valid());
     }
     #[test]
     fn weights_and_cooldown() {

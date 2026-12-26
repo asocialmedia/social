@@ -41,7 +41,10 @@ const candidates = Array.from({ length: 500 }, (_, index) => {
   };
   const entry = prepareCandidate(post, profile, options);
   assert.equal(entry.score, scoreCandidate(post, profile, options));
-  return entry;
+  return {
+    ...entry,
+    sourceMask: index % 11 === 0 ? 3 : 2 ** (index % 7),
+  };
 });
 const { payload, sorted } = encodeRankTask(candidates, config);
 assert.ok(!payload.includes("private:"));
@@ -84,6 +87,10 @@ const verdict = await submit(image);
 assert.equal(verdict.status, 200);
 const output = await verdict.json();
 assert.equal(output.label, "SFW");
+const duplicateResponse = await submit(image);
+const duplicate = await duplicateResponse.json();
+assert.equal(duplicate.timing.cached, true);
+assert.deepEqual(duplicate.probabilities, output.probabilities);
 assert.ok(Math.abs(output.probabilities.SFW - 0.89321) < 0.001);
 console.info(
   "Verified 500-candidate scoring, ordering, access control, size limits and SwiftFormer inference"
@@ -136,3 +143,37 @@ if (process.env.READER_WORKERS === "http://127.0.0.1:19117") {
     await reader.stop(true);
   }
 }
+
+const adjusted = candidates.map((item, index) => {
+  const native = [
+    index % 2 ? 0.35 : 1,
+    (index % 9) / 10,
+    index % 6,
+    index % 3 ? 0.65 : 0,
+    index % 7 ? 0 : 15,
+  ] as const;
+  const [scale, fit, boost, seen, demote] = native;
+  const baseScore = item.score * scale + fit * 20 + boost;
+  return {
+    ...item,
+    native,
+    score: baseScore - Math.abs(baseScore) * seen - demote,
+  };
+});
+const task = encodeRankTask(adjusted, config);
+assert.ok(!task.payload.includes("private:"));
+const nativeResponse = await fetch(`${base}/v1/prepare`, {
+  method: "POST",
+  headers: { ...auth, "content-type": "application/json" },
+  body: task.payload,
+});
+assert.equal(nativeResponse.status, 200);
+const nativeOrder: unknown = await nativeResponse.json();
+assert.ok(Array.isArray(nativeOrder));
+assert.deepEqual(
+  nativeOrder.map((i: number) => task.sorted[i]?.post.id),
+  rankSnapshot(adjusted, config).map((item) => item.id)
+);
+console.log(
+  "Verified native scoring, exposure penalties and policy demotions on 500 candidates"
+);

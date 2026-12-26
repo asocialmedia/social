@@ -910,7 +910,8 @@ export async function submitPost(input: CreatePostInput) {
           !newPost.moderated &&
           !newPost.explicitContent
           ? Date.now()
-          : undefined
+          : undefined,
+        validatedInput.tags
       );
     }
     return newPost;

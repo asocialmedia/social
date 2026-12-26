@@ -22,6 +22,10 @@ import {
   attributeFeedPage,
   rankingAssignment,
 } from "../experiments/attribution";
+import {
+  qualityFactors,
+  sessionExposure,
+} from "../experiments/session-quality";
 import { buildUserProfile } from "../persona/profile";
 import type { ProfileSignal, UserProfile } from "../persona/profile";
 import type { ScoredCandidate } from "../ranking/rank-feed";
@@ -30,6 +34,7 @@ import { prepareCandidate } from "../ranking/score-candidate";
 import type { CandidatePost } from "../ranking/score-candidate";
 import { retrieveSemanticCandidates } from "../semantic/semantic-index";
 import { loadSharedTopicGraph } from "../topics/shared-topic-graph";
+import { candidateIds } from "./candidate-cache";
 
 const { retrieval } = readSqlBundle(sqlSource, {
   retrieval: ["topics", "collaborative"],
@@ -81,6 +86,7 @@ interface CachedProfile extends UserProfile {
 
 function getAuthorTagsQuery() {
   return prisma.orm.public.Posts.select(
+    "id",
     "createdAt",
     "embedding",
     "embeddingModel",
@@ -767,6 +773,25 @@ export async function buildAndCacheProfile(
   }
 
   const profile: CachedProfile = {
+    sessionExposure:
+      rankingAssignment(userId).variant === "session"
+        ? sessionExposure(
+            recommendationEvents.flatMap((event) =>
+              event.post && event.eventType === "IMPRESSION"
+                ? [
+                    {
+                      eventType: event.eventType,
+                      createdAt: fromPrismaDateTime(event.createdAt),
+                      id: event.post.id,
+                      author: event.post.userId,
+                      topics: event.post.semanticTags ?? [],
+                    },
+                  ]
+                : []
+            ),
+            Date.now()
+          )
+        : undefined,
     ...buildUserProfile(signals, {
       knowledgeGraph:
         (await loadSharedTopicGraph(
@@ -874,6 +899,7 @@ export async function preparePersonalizedFeed(
       `
  if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
  redis.call('SET',KEYS[2],ARGV[2],'EX',30)
+ redis.call('EXPIRE',KEYS[1],5)
  return 1`,
       2,
       `${key}:lease`,
@@ -884,6 +910,9 @@ export async function preparePersonalizedFeed(
   );
 }
 
+// Share only a pointer to a successfully written ranking. Each reader rechecks
+// permissions and receives a distinct attribution request.
+const buildingHeads = new Map<string, Promise<number | null>>();
 export async function getPersonalizedFeedPage(
   options: GetPersonalizedFeedOptions
 ): Promise<PersonalizedFeedPage> {
@@ -911,12 +940,37 @@ export async function getPersonalizedFeedPage(
       });
     }
   }
-  return buildPersonalizedFeed(options);
+  if (options.cursor || (options.networkProfile && !options.networkScope)) {
+    return buildPersonalizedFeed(options);
+  }
+  const scope = preparationKey(options);
+  const pending = buildingHeads.get(scope);
+  if (pending) {
+    const stamp = await pending;
+    return stamp === null
+      ? buildPersonalizedFeed(options)
+      : buildPersonalizedFeed({
+          ...options,
+          cursor: `fyp.${options.contentKind ?? "post"}.0.${stamp}`,
+        });
+  }
+  if (buildingHeads.size >= 128) {
+    return buildPersonalizedFeed(options);
+  }
+  const head = Promise.withResolvers<number | null>();
+  buildingHeads.set(scope, head.promise);
+  try {
+    return await buildPersonalizedFeed(options, undefined, head.resolve);
+  } finally {
+    head.resolve(null);
+    buildingHeads.delete(scope);
+  }
 }
 
 async function buildPersonalizedFeed(
   options: GetPersonalizedFeedOptions,
-  preparingAt?: number
+  preparingAt?: number,
+  snapshotReady?: (timestamp: number) => void
 ): Promise<PersonalizedFeedPage> {
   const {
     cursor,
@@ -1004,6 +1058,7 @@ async function buildPersonalizedFeed(
       "id",
       "semanticTags",
       "userId",
+      "trendingScore",
       "viewCount"
     )
       .include("bookmarks", (bookmarks) =>
@@ -1089,7 +1144,8 @@ async function buildPersonalizedFeed(
                     )
                   : []
               ),
-              offset
+              offset,
+              options.networkScope
             ),
           };
         }
@@ -1118,24 +1174,39 @@ async function buildPersonalizedFeed(
     .slice(0, 8)
     .map(([tag]) => tag);
   // Resolve independent sources concurrently, then hydrate each retrieved ID once.
-  const [semanticIds, topicResult, collaborativeResult] = await Promise.all([
-    retrieveSemanticCandidates(
-      profile.embeddingModel,
-      profile.tasteVector
-    ).catch(() => []),
+  const [semanticIds, topicIds, collaborativeIds] = await Promise.all([
+    profile.embeddingModel && profile.tasteVector
+      ? candidateIds(
+          "semantic",
+          [profile.embeddingModel, profile.tasteVector],
+          () =>
+            retrieveSemanticCandidates(
+              profile.embeddingModel,
+              profile.tasteVector
+            )
+        ).catch(() => [])
+      : [],
     topTags.length
-      ? rawQuery<{ id: string }>(
-          retrieval.topics,
-          [topTags, contentKind === "gust"],
-          { id: "pg/text@1" }
-        )
-      : { rows: [] },
-    rawQuery<{ id: string }>(retrieval.collaborative, [userId], {
-      id: "pg/text@1",
+      ? candidateIds("topics", [topTags, contentKind === "gust"], async () => {
+          const result = await rawQuery<{ id: string }>(
+            retrieval.topics,
+            [topTags, contentKind === "gust"],
+            { id: "pg/text@1" }
+          );
+          return result.rows.map((row) => row.id);
+        })
+      : [],
+    candidateIds("collaborative", [userId], async () => {
+      const result = await rawQuery<{ id: string }>(
+        retrieval.collaborative,
+        [userId],
+        {
+          id: "pg/text@1",
+        }
+      );
+      return result.rows.map((row) => row.id);
     }),
   ]);
-  const topicIds = topicResult.rows.map((row) => row.id);
-  const collaborativeIds = collaborativeResult.rows.map((row) => row.id);
   const retrievedIds = [
     ...new Set([...semanticIds, ...topicIds, ...collaborativeIds]),
   ];
@@ -1222,6 +1293,7 @@ async function buildPersonalizedFeed(
     ]);
   const explorationAffinities = buildExplorationAffinities(pool, profile);
 
+  const sessionExperiment = rankingAssignment(userId).variant === "session";
   const scored: ScoredCandidate<CandidatePost>[] = pool.map((post) => {
     const attachments = post.postMedias;
     const authorCountry = post.user?.sessions[0]?.country;
@@ -1259,11 +1331,16 @@ async function buildPersonalizedFeed(
         postTag.tag ? [postTag.tag.name] : []
       ),
     };
+    const factors = sessionExperiment
+      ? qualityFactors(candidate, profile, now.getTime())
+      : { visibility: 1, discovery: 0 };
     const prepared = prepareCandidate(candidate, profile, {
       authorVisibilityWeight:
-        authorSignals.get(post.userId)?.visibilityWeight ?? 1,
+        (authorSignals.get(post.userId)?.visibilityWeight ?? 1) *
+        factors.visibility,
       collaborativeAffinity: collaborativeWeights.get(post.id),
-      explorationAffinity: explorationAffinities.get(post.id),
+      explorationAffinity:
+        (explorationAffinities.get(post.id) ?? 0) + factors.discovery,
       followedAuthorIds,
       geographicAffinity,
       now,
@@ -1273,29 +1350,37 @@ async function buildPersonalizedFeed(
       return prepared;
     }
     const sources = candidateSources.get(post.id) ?? [];
+    const age = timestamp - candidate.createdAt.getTime();
+    const following = followedAuthorIds.has(post.userId);
+    const interest =
+      sources.includes("semantic") || sources.includes("topical");
+    const fresh = age <= 5 * 60_000;
+    const social = (socialProofWeights.get(post.id) ?? 0) > 0;
+    const trending = sources.includes("exploration") && post.trendingScore > 0;
+    const collaborativeMatch =
+      sources.includes("collaborative") ||
+      (collaborativeWeights.get(post.id) ?? 0) > 0;
+    // A retrieval window alone does not establish relevance or a positive trend.
+    const explore =
+      !interest && !following && (explorationAffinities.get(post.id) ?? 0) > 0;
     const surprising =
-      !followedAuthorIds.has(post.userId) &&
-      !sources.includes("semantic") &&
+      !following &&
+      !interest &&
+      !social &&
       createHash("sha256")
         .update(userId)
         .update(post.id)
         .update(String(Math.floor(timestamp / 86_400_000)))
         .digest()
         .readUInt8(0) < 32;
-    const pools = [
-      "semantic",
-      "followed",
-      "recent",
-      "exploration",
-      "collaborative",
-      "topical",
-    ];
-    let mask = surprising ? 64 : 0;
-    for (const [index, source] of pools.entries()) {
-      if (sources.includes(source)) {
-        mask += 2 ** index;
-      }
-    }
+    const mask =
+      (interest ? 1 : 0) +
+      (following || social ? 2 : 0) +
+      (fresh ? 4 : 0) +
+      (trending ? 8 : 0) +
+      (collaborativeMatch ? 16 : 0) +
+      (explore ? 32 : 0) +
+      (surprising ? 64 : 0);
     return Object.assign(prepared, { sourceMask: mask });
   });
 
@@ -1323,6 +1408,9 @@ async function buildPersonalizedFeed(
         1800
       )
       .catch(() => null);
+    if (written) {
+      snapshotReady?.(timestamp);
+    }
     if (preparingAt !== undefined) {
       return {
         anchorCursor: written ? (recent.at(-1)?.id ?? null) : null,
@@ -1381,7 +1469,8 @@ async function buildPersonalizedFeed(
       userId,
       orderedPosts,
       candidateSources,
-      offset
+      offset,
+      options.networkScope
     ),
   };
 }

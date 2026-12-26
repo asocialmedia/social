@@ -1,0 +1,50 @@
+services:
+  pg-standby:
+    image: docker.io/library/postgres:19.0
+    user: postgres
+    restart: "no"
+    cpus: 0.6
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [dokploy-network]
+    volumes: [pg-standby:/var/lib/postgresql]
+    environment:
+      PGHOST: ${PG_PRIVATE_LINK:?required private PostgreSQL tunnel}
+      PGPORT: "15432"
+      PGUSER: asm_standby
+      PGPASSWORD: ${PG_REPLICATION_PASSWORD:?required replication password}
+      PGCONNECT_TIMEOUT: "5"
+      PGDATA: /var/lib/postgresql/asm-standby
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        umask 077
+        case "$$PGPASSWORD" in *[!a-zA-Z0-9_-]*) exit 1;; esac
+        export PGPASSFILE=/tmp/standby-pass
+        printf '%s:%s:replication:%s:%s\n' "$$PGHOST" "$$PGPORT" "$$PGUSER" "$$PGPASSWORD" > "$$PGPASSFILE"
+        unset PGPASSWORD
+        if [ ! -e "$$PGDATA" ]; then
+          pg_basebackup -D "$$PGDATA.partial" --wal-method=stream --write-recovery-conf --max-rate=8M --no-password
+          pg_verifybackup "$$PGDATA.partial"
+          mv "$$PGDATA.partial" "$$PGDATA"
+        fi
+        test -f "$$PGDATA/standby.signal"
+        test "$$(cat "$$PGDATA/PG_VERSION")" = 19
+        unset PGHOST PGPORT PGUSER
+        exec postgres -D "$$PGDATA" -c listen_addresses=127.0.0.1 -c unix_socket_directories=/tmp -c shared_buffers=128MB
+    healthcheck:
+      test:
+        [
+          CMD-SHELL,
+          "pg_isready -h /tmp -p 5432 -d postgres && pg_ctl -D $$PGDATA status | grep -q postgres && test -f $$PGDATA/standby.signal",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+networks:
+  dokploy-network:
+    external: true
+volumes:
+  pg-standby:

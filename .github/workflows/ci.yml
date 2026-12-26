@@ -412,6 +412,15 @@ jobs:
           DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web@${{ steps.build_image.outputs.digest }}
         run: bash scripts/ci/dokploy-deploy.sh
 
+      - name: Deploy identical digest to private web standby
+        if: steps.deploy-targets.outputs.deploy_enabled == 'true'
+        env:
+          DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
+          DOKPLOY_API_TOKEN: ${{ secrets.DOKPLOY_API_TOKEN }}
+          DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_WEB_STANDBY_APP_ID }}
+          DOKPLOY_DOCKER_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/asm-web@${{ steps.build_image.outputs.digest }}
+        run: WORKER_SERVICE=web bash scripts/ci/deploy-worker-image.sh
+
       # Fire-and-forget observability only. The edge blocks everything but
       # app traffic, so GitHub runners can never reach the public health URL;
       # Dokploy's own container healthcheck gates rollout. This probe must

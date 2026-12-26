@@ -116,7 +116,7 @@ describe("runTestSuite", () => {
       "test",
       "--parallel=2",
       "--env-file=.env.test",
-      "--timings=test-timings.json",
+      "--timings=.cache/testing/test-timings.json",
       "--update-timings",
       "--bail=1",
       "./apps/web/b.test.ts",
@@ -128,7 +128,7 @@ describe("runTestSuite", () => {
       "--parallel=1",
       "--isolate",
       "--env-file=.env.test",
-      "--timings=test-timings.json",
+      "--timings=.cache/testing/test-timings.json",
       "--update-timings",
       "--bail=1",
       "./apps/auth/a.integration.test.ts",
@@ -235,7 +235,9 @@ describe("runTestSuite", () => {
     });
     await runTestSuite(["--unit"], { ...deps, recordTimings: false });
     expect(invocations[0]?.cmd).not.toContain("--update-timings");
-    expect(invocations[0]?.cmd).toContain("--timings=test-timings.json");
+    expect(invocations[0]?.cmd).toContain(
+      "--timings=.cache/testing/test-timings.json"
+    );
   });
 
   test("honors explicit timing inputs and writes only to the requested output", async () => {
@@ -247,7 +249,7 @@ describe("runTestSuite", () => {
         "--unit",
         "--shard=1/2",
         "--timings=shard-1.json",
-        "--timings=test-timings.json",
+        "--timings=.cache/testing/test-timings.json",
         "--update-timings",
       ],
       deps
@@ -256,7 +258,10 @@ describe("runTestSuite", () => {
       invocations[0]?.cmd.filter((argument) =>
         argument.startsWith("--timings=")
       )
-    ).toEqual(["--timings=shard-1.json", "--timings=test-timings.json"]);
+    ).toEqual([
+      "--timings=shard-1.json",
+      "--timings=.cache/testing/test-timings.json",
+    ]);
     expect(
       invocations[0]?.cmd.filter((argument) => argument === "--update-timings")
     ).toHaveLength(1);

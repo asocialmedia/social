@@ -62,6 +62,7 @@ struct Service {
     threads: usize,
     waiting: AtomicUsize,
     completed: AtomicUsize,
+    reused: AtomicUsize,
     failed: AtomicUsize,
     rejected: AtomicUsize,
 }
@@ -74,7 +75,7 @@ impl Drop for Waiting {
 async fn info(State(s): State<Arc<Service>>) -> Json<Value> {
     let mut m = model();
     let active = s.active.load(Relaxed);
-    let stats = json!({"maxBatch":s.batch,"inputSize":224,"bytes":13137569,"labels":LABELS,"maxImageBytes":MAX,"threads":s.threads,"queue":{"limit":s.limit,"active":active,"waiting":s.waiting.load(Relaxed)},"completed":s.completed.load(Relaxed),"failed":s.failed.load(Relaxed),"rejected":s.rejected.load(Relaxed)});
+    let stats = json!({"maxBatch":s.batch,"inputSize":224,"bytes":13137569,"labels":LABELS,"maxImageBytes":MAX,"threads":s.threads,"queue":{"limit":s.limit,"active":active,"waiting":s.waiting.load(Relaxed)},"reused":s.reused.load(Relaxed),"completed":s.completed.load(Relaxed),"failed":s.failed.load(Relaxed),"rejected":s.rejected.load(Relaxed)});
     m.as_object_mut()
         .unwrap()
         .extend(stats.as_object().unwrap().clone());
@@ -124,16 +125,55 @@ struct Job {
     tx: oneshot::Sender<Response>,
     _permit: Permit,
 }
+// Each inference thread owns one verified model revision. Cache only validated outputs.
+type DigestKey = [u8; 32];
+#[derive(Default)]
+struct Verdicts {
+    values: std::collections::HashMap<DigestKey, Value>,
+    order: std::collections::VecDeque<DigestKey>,
+}
+impl Verdicts {
+    fn insert(&mut self, key: DigestKey, value: Value) {
+        if self.values.contains_key(&key) {
+            return;
+        }
+        if self.order.len() >= 512
+            && let Some(old) = self.order.pop_front()
+        {
+            self.values.remove(&old);
+        }
+        self.order.push_back(key);
+        self.values.insert(key, value);
+    }
+}
+struct Item {
+    key: DigestKey,
+    requests: Vec<(Job, f64)>,
+    decode: f64,
+}
 fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>) {
+    let mut cache = Verdicts::default();
     while let Ok(first) = rx.recv() {
         let Some(s) = weak.upgrade() else { break };
-        let mut jobs = Vec::with_capacity(s.batch);
+        let mut jobs: Vec<Item> = Vec::with_capacity(s.batch);
         for mut job in std::iter::once(first).chain(rx.try_iter()).take(s.batch) {
             job.waiting.take();
             if job.tx.is_closed() {
                 continue;
             }
+            let key: DigestKey = Sha256::digest(&job.data).into();
             let queued = job.start.elapsed().as_secs_f64() * 1000.;
+            if let Some(mut value) = cache.values.get(&key).cloned() {
+                s.reused.fetch_add(1, Relaxed);
+                value["timing"] = json!({"queuedMs":queued,"decodeMs":0,"inferenceMs":0,"totalMs":queued,"cached":true});
+                let _ = job.tx.send(Json(value).into_response());
+                continue;
+            }
+            if let Some(item) = jobs.iter_mut().find(|item| item.key == key) {
+                job.data = axum::body::Bytes::new();
+                item.requests.push((job, queued));
+                continue;
+            }
             let decode = Instant::now();
             let offset = jobs.len() * 3 * AREA;
             if preprocess(&job.data, &mut engine.pixels[offset..offset + 3 * AREA]).is_err() {
@@ -144,7 +184,11 @@ fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>
                 continue;
             }
             job.data = axum::body::Bytes::new();
-            jobs.push((job, queued, decode.elapsed().as_secs_f64() * 1000.));
+            jobs.push(Item {
+                key,
+                requests: vec![(job, queued)],
+                decode: decode.elapsed().as_secs_f64() * 1000.,
+            });
         }
         if jobs.is_empty() {
             continue;
@@ -154,18 +198,43 @@ fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>
         let mut results = engine.predict(jobs.len()).unwrap_or_default().into_iter();
         let inference = start.elapsed().as_secs_f64() * 1000.;
         s.active.store(0, Relaxed);
-        for (job, queued, decode) in jobs {
-            let response = if let Some(mut value) = results.next() {
+        for item in jobs {
+            let result = results.next();
+            if let Some(value) = &result {
+                cache.insert(item.key, value.clone());
                 s.completed.fetch_add(1, Relaxed);
-                value["timing"] = json!({"queuedMs":queued,"decodeMs":decode,"inferenceMs":inference,"totalMs":job.start.elapsed().as_secs_f64()*1000.});
-                Json(value).into_response()
+                s.reused.fetch_add(item.requests.len() - 1, Relaxed);
             } else {
                 s.failed.fetch_add(1, Relaxed);
-                error(Code::INTERNAL_SERVER_ERROR, "inference_failed")
-            };
-            let _ = job.tx.send(response);
+            }
+            for (job, queued) in item.requests {
+                let response = if let Some(mut value) = result.clone() {
+                    value["timing"] = json!({"queuedMs":queued,"decodeMs":item.decode,"inferenceMs":inference,"totalMs":job.start.elapsed().as_secs_f64()*1000.});
+                    Json(value).into_response()
+                } else {
+                    error(Code::INTERNAL_SERVER_ERROR, "inference_failed")
+                };
+                let _ = job.tx.send(response);
+            }
         }
     }
+}
+#[test]
+fn verdicts_bound_memory_and_require_exact_bytes() {
+    let mut cache = Verdicts::default();
+    for i in 0u32..513 {
+        cache.insert(Sha256::digest(i.to_be_bytes()).into(), json!(i));
+    }
+    assert_eq!(cache.values.len(), 512);
+    assert!(
+        !cache
+            .values
+            .contains_key(&DigestKey::from(Sha256::digest(0u32.to_be_bytes())))
+    );
+    assert_eq!(
+        cache.values[&DigestKey::from(Sha256::digest(512u32.to_be_bytes()))],
+        512
+    );
 }
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
@@ -182,7 +251,7 @@ async fn main() -> Result<()> {
         "model checksum mismatch"
     );
     let environment = ort::init_from(env::var("ORT_DYLIB_PATH")?)?.build()?;
-    let batch = number("CLASSIFIER_MAX_BATCH", 1, 4)?.min(limit + 1);
+    let batch = number("CLASSIFIER_MAX_BATCH", 1, 8)?.min(limit + 1);
     let session = Session::builder(&environment)?
         .with_memory_pattern(batch == 1)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?
@@ -214,6 +283,7 @@ async fn main() -> Result<()> {
         threads,
         waiting: 0.into(),
         completed: 0.into(),
+        reused: 0.into(),
         failed: 0.into(),
         rejected: 0.into(),
     });

@@ -20,7 +20,7 @@ const TRIGGER_FILES = new Set([
   "bun.lock",
   "package.json",
   "turbo.json",
-  "tsconfig.json",
+  "config/typescript/tsconfig.base.json",
 ]);
 
 function isPrismaSyncFile(file) {

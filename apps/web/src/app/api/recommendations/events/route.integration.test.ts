@@ -2,6 +2,9 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
   closePrisma,
+  getNetworkPersona,
+  readNetworkPreferences,
+  saveNetworkPreferences,
   consumeRateLimit,
   prisma,
   rawQuery,
@@ -109,6 +112,66 @@ test("persists an impression via real upsert and dedupes repeats", async () => {
       value: null,
     },
   ]);
+});
+
+test("the For You persona sees attributed impressions only within the selected profile revision", async () => {
+  const profileId = crypto.randomUUID();
+  const current = await readNetworkPreferences(fixtureViewer);
+  await saveNetworkPreferences(
+    fixtureViewer,
+    {
+      ...current.preferences,
+      profiles: [
+        ...current.preferences.profiles,
+        { id: profileId, name: "Work", interests: [] },
+      ],
+    },
+    current.revision
+  );
+  const { revision } = await readNetworkPreferences(fixtureViewer);
+  const requestId = crypto.randomUUID();
+  const exposure = `rec:exposure:v1:${fixtureViewer}:${requestId}`;
+  cacheKeys.push(exposure, `rec:last-impression:v1:${fixtureViewer}:${postId}`);
+  await redis.hset(
+    exposure,
+    postId,
+    JSON.stringify({
+      requestId,
+      networkScope: `${profileId}:${revision}`,
+      experiment: "session-v1",
+      variant: "session",
+      rankerVersion: "heuristic-v4",
+      sources: ["semantic"],
+      position: 0,
+    })
+  );
+  const response = await call({
+    events: [{ eventType: "IMPRESSION", postId, requestId }],
+  });
+  expect(response.ok).toBe(true);
+  const previous = process.env.ASM_FEED_FATIGUE;
+  const percent = process.env.RECOMMENDATION_EXPERIMENT_PERCENT;
+  try {
+    process.env.ASM_FEED_FATIGUE = "1";
+    process.env.RECOMMENDATION_EXPERIMENT_PERCENT = "100";
+    const persona = await getNetworkPersona(fixtureViewer, profileId);
+    expect(persona.profile.sessionExposure?.authors[fixtureViewer]).toBe(1);
+    const other = await getNetworkPersona(fixtureViewer, "default");
+    expect(
+      other.profile.sessionExposure?.authors[fixtureViewer]
+    ).toBeUndefined();
+  } finally {
+    if (previous === undefined) {
+      delete process.env.ASM_FEED_FATIGUE;
+    } else {
+      process.env.ASM_FEED_FATIGUE = previous;
+    }
+    if (percent === undefined) {
+      delete process.env.RECOMMENDATION_EXPERIMENT_PERCENT;
+    } else {
+      process.env.RECOMMENDATION_EXPERIMENT_PERCENT = percent;
+    }
+  }
 });
 
 test("stores only server-issued ranking context and dedupes attributed retries", async () => {

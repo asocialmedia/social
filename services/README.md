@@ -28,7 +28,7 @@ For interactive development use `docker compose -f docker/docker-compose.dev.yml
 
 ## Local Rust checks
 
-Enter the development shell and run `bunx lefthook install` once. For Rust changes the commit hook checks TOML formatting and syntax with Taplo and loads the Bacon jobs. Run `taplo fmt` to fix formatting. The repository check runs rustfmt and Clippy with warnings denied. The type check includes all Cargo targets. The push hook runs the locked Rust tests for affected files. Run `bacon clippy`, `bacon test` or `bacon toml` for interactive feedback. Install NASM before compiling for SIMD-enabled JPEG decoding.
+Enter the development shell and run `bunx lefthook install` once. For Rust changes the commit hook checks TOML formatting and syntax with Taplo and loads the Bacon jobs. Run `rust-fmt` to format the workspace using `config/rust/taplo.toml`. The repository check runs rustfmt and Clippy with warnings denied. The type check includes all Cargo targets. The push hook runs the locked Rust tests for affected files. Run `rust-watch`, `rust-watch test` or `rust-watch toml` for interactive feedback using `config/rust/bacon.toml`. Local Cargo output lives in `.cache/cargo`. The smoke runner asks Cargo for the target directory so custom target paths also work. Install NASM before compiling for SIMD-enabled JPEG decoding.
 
 ## Build and deployment
 
@@ -49,7 +49,7 @@ Temporary deployment failures do not block permanent deployments. Remove the tem
 
 ## Active feed preparation
 
-Set ASM_FEED_REFRESH=1 on trusted web replicas with the scheduler URL and token configured. Each replica accepts two concurrent BullMQ jobs. Queue Redis holds opaque identifiers. State Redis retains a scoped profile for at most two minutes after the last authenticated page request. Admission is capped at 512 active scopes. Workers prepare a new first page every 24 seconds while active. Readers can reuse the previous snapshot for 30 seconds and still check permissions. Without this flag, only cursor requests prepare a single-use first page. Disable the flag across web replicas to stop refreshing. Keep queue and state Redis private.
+Set ASM_FEED_REFRESH=1 on trusted web replicas with the scheduler URL and token configured. Each replica accepts one concurrent BullMQ job below four cores and two otherwise. Queue Redis holds opaque identifiers. State Redis retains a scoped profile for at most two minutes after the last authenticated page request. The shared limiter defaults to two jobs per second per local slot. Set ASM_REFRESH_PER_SECOND (1–32) identically across replicas. Admission allows 20 seconds of work up to 512 scopes. Eligible native publications can advance one second of recently active jobs every six seconds. Up to twelve normalized interests route publications to matching readers and readers without a topic filter. Votes and deletions still notify clients without waking recommendation jobs. For personalized preparation, the first retrieval supplies a 30-second base window. Subsequent updates retrieve newer candidates for the same policy, topics and served history, then recheck visibility and rerank the merged IDs. Workers prepare a new first page every 24 seconds while active. Readers can reuse the previous snapshot for 30 seconds and still check permissions. Without this flag, only cursor requests prepare a single-use first page. Disable the flag across web replicas to stop refreshing. Keep queue and state Redis private.
 
 ## CPU and telemetry
 
@@ -60,3 +60,34 @@ The OpenTelemetry SDK exports OTLP/HTTP protobuf logs, metrics and traces in bat
 OPENOBSERVE_LOG_STREAM, OPENOBSERVE_METRIC_STREAM and OPENOBSERVE_TRACE_STREAM default to asm_<role>_logs, asm_<role>_metrics and asm_<role>_traces. Request histograms use bounded routes and HTTP status. Summaries report totals and mean time every 30 seconds while active. W3C traceparent links scheduler calls to workers. Root spans default to 1% sampling. Set OTEL_TRACES_SAMPLER_ARG to a ratio between 0 and 1, OTEL_TRACES_SAMPLER to always_off or always_on for overrides, or OTEL_SDK_DISABLED=true to stop remote export. The shutdown path flushes all providers.
 
 Run `bun --no-env-file services/bench/otel-smoke.ts` with a local test Redis to check authentication, binary OTLP, all nine role/signal streams and service behavior using a loopback receiver.
+
+## Routing under load
+
+The scheduler compares normalized in-flight load across up to 16 eligible origins. It breaks ties using 5 ms bands of exponentially smoothed response time (one eighth weight on the latest sample), then user affinity. Every sixteenth selection ignores latency so recovered origins can receive traffic. A retry shares the original worker deadline. Classification POST requests are never retried by the proxy.
+
+With a shared ranking pool, background work leaves the last slot on each multi-slot worker for interactive traffic. Configure PREPARE_WORKERS separately for Delta and temporary capacity when available. Set an indexed capacity such as PREPARE_CAPACITY_1=0 and roll the schedulers before removing that origin. Keep at least one permanent origin enabled in each configured pool. A zero capacity omits the origin on startup and preserves all other credential indices.
+
+## Session experiment
+
+Set ASM_FEED_FATIGUE=1 with RECOMMENDATION_EXPERIMENT_PERCENT between 0 and 100 on all web replicas. The session-v1 treatment counts distinct impressions in the last 30 minutes when building a profile. Repeated author and topic exposure reduces visibility by at most 35%. A small exploration adjustment favors relevant unfamiliar authors when no negative preference applies. The existing profile TTL can delay changes. Control and treatment have separate snapshot scopes. Compare paired impressions, skips, comments, dwell time and saves in the experiment report. Leave this flag off until the control sample is large enough.
+
+## PostgreSQL 19 and recovery
+
+Development, integration containers and the recovery drill target PostgreSQL 19.0. The Prisma 8.0.1 adapter exports capability presets through postgres18. That preset describes the contract's required feature set. It does not select the database binary. Retain it until Prisma provides a tested 19 preset.
+
+Run `bash scripts/testing/recovery-drill.sh` in devenv from the root. The drill starts temporary password-protected loopback databases, verifies a physical backup, streams a new row, stops the original writer, promotes the standby and checks a second write. It repeats the handoff with an append-only Redis replica and verifies that an expired Jetstream owner cannot advance the cursor. It uses generated credentials, ignores deployed endpoints and removes only its own data.
+
+Run `psql -X -v ON_ERROR_STOP=1 -f scripts/maintenance/sql/pg19-plan-cost.sql` against a monitored database with pg_stat_statements preloaded and the PostgreSQL 19 extension installed. Review generic and custom plan calls alongside execution cost and temporary writes. The report excludes query text. Counts accumulate until reset. Compare successive samples before investigating a plan change.
+
+### Production prerequisites
+
+- Keep standbys and recoverable backups on permanent storage in a separate failure domain. Restore a backup independently and check replay lag against the accepted loss window before switching writers.
+- Maintain separate replication and stable writer endpoints for PostgreSQL, queue Redis and state Redis. Keep the routing and storage credentials off temporary workers. Fence the old writer before promotion and verify recovery of queued writes, sessions and cursors before admitting traffic. Asynchronous replication can lose acknowledged writes.
+- A standby coordinator must use the same Jetstream endpoint, filters and checkpoint Redis as the primary. Verify a single lease owner and monotonic cursor after failover. Rebuild the old primary from the new writer before reconnecting it.
+- The drill never promotes deployed databases or provisions live replicas. A successful drill does not verify the scheduled production backup.
+
+The active-scope ceiling also follows the rolling per-slot preparation cost and up to one second of queue delay. Samples expire after one minute and the configured rate remains a hard upper bound. Existing readers can renew while admission shrinks. The CI smoke test starts a second preparation worker on port 19118, removes it after successful ranking, then submits eight distinct requests and verifies the full order on the permanent worker.
+
+## Native scoring rollout
+
+Upgrade recsys workers first and then the schedulers. Enable ASM_NATIVE_SCORING=1 on web replicas after verifying the extended contract. The web service computes features and filters content. It sends only equality groups, numeric features, source masks and numeric modifiers for exploration, topic affinity, guest quality, prior exposure and demotion. Workers apply final scoring, pool mixing and diversity. Local fallback handles small pools, deadlines and rollout incompatibilities. Disable ASM_NATIVE_SCORING to return to local scoring. ASM_FEED_MIX independently enables seven-source mixing.

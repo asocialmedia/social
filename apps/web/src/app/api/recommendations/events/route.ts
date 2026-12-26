@@ -4,6 +4,7 @@ import {
   prisma,
   resolveRankingContext,
   rememberRankingImpression,
+  toPrismaDateTime,
 } from "@asm/db";
 import { createLogger } from "@asm/logger";
 
@@ -206,6 +207,7 @@ export async function POST(request: Request) {
       } else if (rankingContext && event.eventId) {
         dedupeKey = `event:${userId}:${event.postId}:${rankingContext.requestId}:${event.eventId}`;
       }
+      const createdAt = toPrismaDateTime(new Date());
       const attribution = rankingContext
         ? { rankingContext: { ...rankingContext } }
         : {};
@@ -215,6 +217,7 @@ export async function POST(request: Request) {
               conflictOn: ["dedupeKey"],
               create: {
                 ...attribution,
+                createdAt,
                 dedupeKey,
                 durationMs: event.durationMs ?? null,
                 eventType: event.eventType,
@@ -227,6 +230,7 @@ export async function POST(request: Request) {
             })
           : prisma.orm.public.RecommendationEvents.create({
               ...attribution,
+              createdAt,
               dedupeKey,
               durationMs: event.durationMs ?? null,
               eventType: event.eventType,

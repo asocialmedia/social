@@ -120,6 +120,9 @@ export function recommendationExperimentReport(
         notInterestedPerImpression: rate("NOT_INTERESTED"),
         playbackErrorsPerImpression: rate("PLAYBACK_ERROR"),
         rankerVersion: group.rankerVersion,
+        skipsPerImpression: rate("SKIP"),
+        commentsPerImpression: rate("COMMENT"),
+        dwellMsPerImpression: denominator ? group.dwellMs / denominator : null,
         saves: count("BOOKMARK"),
         savesPerImpression: rate("BOOKMARK"),
         startupP95Ms:

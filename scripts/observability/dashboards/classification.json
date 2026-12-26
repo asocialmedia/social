@@ -1,0 +1,57 @@
+{
+  "version": 2,
+  "title": "ASM Classification",
+  "tabs": [
+    {
+      "tabId": "classification",
+      "name": "Classification",
+      "panels": [
+        {
+          "id": "inference",
+          "type": "table",
+          "title": "Classifier requests and mean latency",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT SUM(completed) AS completed, SUM(rejected) AS rejected, SUM(failed) AS failed,\n  ROUND(SUM(mean_us * (completed + rejected + failed)) / NULLIF(SUM(completed + rejected + failed), 0) / 1000.0, 2) AS mean_ms\nFROM \"asm_classifier_logs\"\nWHERE body = 'worker.summary'",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_classifier_logs",
+                "stream_type": "logs"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        },
+        {
+          "id": "media-pipeline-health",
+          "type": "table",
+          "title": "Classification by source and model",
+          "queryType": "sql",
+          "sqlFile": "scripts/observability/sql/media-pipeline-health.sql",
+          "queries": [
+            {
+              "query": "SELECT\n  MAX(_timestamp) AS _timestamp,\n  classificationSource,\n  model,\n  COUNT(*) AS classifications,\n  SUM(COALESCE(inputTokens, 0)) AS total_input_tokens,\n  ROUND(SUM(COALESCE(neurons, 0)), 4) AS total_neurons\nFROM \"asm_media_logs\"\nWHERE body = 'media classification usage'\nGROUP BY classificationSource, model\nORDER BY classifications DESC\nLIMIT 50",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_media_logs",
+                "stream_type": "logs"
+              }
+            }
+          ],
+          "layout": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -10,7 +10,7 @@ import {
   hydrateViewCounts,
   mapPostData,
   NETWORK_FEED_TTL_SECONDS,
-  networkContentTopics,
+  topicFeatures,
   networkLanguageMatches,
   networkRegionalAffinity,
   networkSql,
@@ -19,7 +19,7 @@ import {
   registerFeedActivity,
   preparationKey,
   redis,
-  scoreCandidate,
+  prepareCandidate,
   networkSocialCandidates,
   computeVisibilityWeight,
   scheduleRanking,
@@ -120,11 +120,19 @@ export function networkTopicAffinity(
   return affinity;
 }
 
-function topicsOf(post: PostData) {
-  return networkContentTopics(post.content, [
-    ...(post.semanticTags ?? []),
-    ...post.tags.map((tag) => tag.name),
-  ]);
+function nativeFeatures(posts: PostData[]) {
+  return topicFeatures(
+    posts.map((post) => ({
+      id: post.id,
+      text: post.content,
+      declared: [
+        ...(post.semanticTags ?? []),
+        ...post.tags.map((tag) => tag.name),
+      ],
+      shared: post.communityId === null && !post.explicitContent,
+    })),
+    cacheRedis
+  );
 }
 
 const headCache = new SharedReadCache({
@@ -382,7 +390,9 @@ async function readNetworkNativeFeed(
     if (activity) {
       const { after } = await import("next/server");
       after(async () => {
-        await registerFeedActivity(activity).catch(() => false);
+        await registerFeedActivity(activity, context.selected.interests).catch(
+          () => false
+        );
       });
     }
     reportRecommendationHealth("native-feed", true);
@@ -584,6 +594,7 @@ async function buildNetworkNativeFeed(
       level === 1 && seeds.length === 0
         ? Promise.resolve({ rows: [] as { id: string }[] })
         : nativeCandidateIds({
+            preparationScope: preparation?.key,
             anchor: candidateAnchor,
             continuation:
               query.get("refresh") === "1" ||
@@ -759,12 +770,11 @@ async function buildNetworkNativeFeed(
       rankedViewCounts.map((post) => [post.id, post.rankedViewCount])
     );
     const stopInference = timing.start("inference");
-    const inferredTopics = new Map(
-      posts.map((post) => [post.id, topicsOf(post)])
-    );
+    const inferredTopics = await nativeFeatures(posts);
     stopInference();
     const stopRanking = timing.start("ranking");
     const followedAuthorIds = new Set(social.followedIds);
+    const freshSince = Date.now() - 6 * 3_600_000;
     const enriched = posts.map((post) => {
       const topics = inferredTopics.get(post.id) ?? [];
       let fit: number;
@@ -807,12 +817,15 @@ async function buildNetworkNativeFeed(
             ? "en"
             : context.preferences.language)
       );
-      const nativeScore = scoreCandidate(candidate, context.profile, {
-        authorVisibilityWeight: computeVisibilityWeight(post.user.aura),
-        followedAuthorIds,
-        geographicAffinity,
-        socialProofAffinity: socialById.get(post.id)?.weight,
-      });
+      const prepared =
+        mode === "personalized"
+          ? prepareCandidate(candidate, context.profile, {
+              authorVisibilityWeight: computeVisibilityWeight(post.user.aura),
+              followedAuthorIds,
+              geographicAffinity,
+              socialProofAffinity: socialById.get(post.id)?.weight,
+            })
+          : undefined;
       const trend = Math.log1p(Math.max(0, post.trendingScore));
       let mediaBoost = 0;
       if (candidate.hasVideo) {
@@ -828,47 +841,75 @@ async function buildNetworkNativeFeed(
           Math.log1p(rankedViewsByPost.get(post.id) ?? 0) * 1.5 +
           mediaBoost +
           auraBoost;
+      const scale = exploring ? 0.35 : 1;
+      const demotion = policy.demoted.has(post.id) ? 15 : 0;
+      const native = [
+        scale,
+        fit,
+        guestQualityBoost,
+        servedSet.has(post.id) ? 0.65 : 0,
+        demotion,
+      ] as const;
       return {
+        features: prepared?.features,
+        native,
         authorId: post.userId,
         fit,
+        sourceMask:
+          process.env.ASM_FEED_MIX === "1" && mode === "personalized"
+            ? (fit > 0 ? 1 : 0) +
+              (followedAuthorIds.has(post.userId) ? 2 : 0) +
+              (post.createdAt.getTime() >= freshSince ? 4 : 0) +
+              (trend > 0 ? 8 : 0) +
+              ((socialById.get(post.id)?.weight ?? 0) > 0 ? 16 : 0) +
+              (fit <= 0 && topics.length ? 32 : 0) +
+              (fit <= 0 && !followedAuthorIds.has(post.userId) ? 64 : 0)
+            : undefined,
         id: post.id,
         mediaKeys: post.attachments.map((media) => media.id),
         post,
-        score:
-          servedPenalty(
-            mode === "trending"
-              ? Math.min(3, fit) +
-                  trend * 8 +
-                  geographicAffinity * 0.4 +
-                  (socialById.get(post.id)?.weight ?? 0) * 2
-              : nativeScore * (exploring ? 0.35 : 1) +
-                  fit * 20 +
-                  guestQualityBoost,
-            post.id
-          ) - (policy.demoted.has(post.id) ? 15 : 0),
+        get score() {
+          return (
+            servedPenalty(
+              mode === "trending"
+                ? Math.min(3, fit) +
+                    trend * 8 +
+                    geographicAffinity * 0.4 +
+                    (socialById.get(post.id)?.weight ?? 0) * 2
+                : (prepared?.score ?? 0) * scale + fit * 20 + guestQualityBoost,
+              post.id
+            ) - demotion
+          );
+        },
         semanticTags: topics,
       };
     });
-    const eligiblePool = enriched;
-    eligiblePool.sort((a, b) =>
-      mode === "latest"
-        ? b.post.createdAt.getTime() - a.post.createdAt.getTime() ||
-          b.post.id.localeCompare(a.post.id)
-        : b.score - a.score ||
+    const sendFeatures =
+      mode === "personalized" && process.env.ASM_NATIVE_SCORING === "1";
+    const deduplicate = () =>
+      uniqueFeedContent(
+        enriched,
+        (item) => item.post.content,
+        (item) =>
+          JSON.stringify([
+            item.post.parentPostId,
+            item.post.externalParentId,
+            item.post.communityId,
+            item.post.attachments.map((media) => media.id),
+          ])
+      );
+    // An exact duplicate needs a local winner before its text is discarded.
+    // Otherwise Rust can order the numeric rows without a local score sort.
+    let eligible = enriched;
+    if (!sendFeatures || deduplicate().length !== enriched.length) {
+      enriched.sort(
+        (a, b) =>
+          (mode === "latest" ? 0 : b.score - a.score) ||
           b.post.createdAt.getTime() - a.post.createdAt.getTime() ||
           b.post.id.localeCompare(a.post.id)
-    );
-    const eligible = uniqueFeedContent(
-      eligiblePool,
-      (item) => item.post.content,
-      (item) =>
-        JSON.stringify([
-          item.post.parentPostId,
-          item.post.externalParentId,
-          item.post.communityId,
-          item.post.attachments.map((media) => media.id),
-        ])
-    );
+      );
+      eligible = deduplicate();
+    }
     // Rank the whole pool once. Ranking a page at a time reset the author and
     // topic caps on every call, so a dominant author could hold their full share
     // of slot 1..20, then again of 21..40, indefinitely.
@@ -876,7 +917,15 @@ async function buildNetworkNativeFeed(
       mode === "latest"
         ? eligible
         : await scheduleRanking(
-            eligible.map((item) => ({ post: item, score: item.score })),
+            eligible.map((item) => ({
+              post: item,
+              features: sendFeatures ? item.features : undefined,
+              native: sendFeatures ? item.native : undefined,
+              get score() {
+                return item.score;
+              },
+              sourceMask: item.sourceMask,
+            })),
             {
               // Guests keep the stricter mix: no follow graph exists to explain
               // a repeated author, so an unfamiliar reader sees more variety.
@@ -940,6 +989,7 @@ async function buildNetworkNativeFeed(
       `
     if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
     redis.call('SET',KEYS[2],ARGV[2],'EX',30)
+ redis.call('EXPIRE',KEYS[1],5)
     return 1`,
       2,
       `${preparation.key}:lease`,
@@ -962,6 +1012,7 @@ async function buildNetworkNativeFeed(
   }
   posts = await timing.measure("hydration", () => hydrateViewCounts(ordered));
   const stopFeatures = timing.start("features");
+  const observedTopics = userId ? await nativeFeatures(posts) : null;
   const observed = await Promise.all(
     posts.map(async (post) => ({
       ...feedPostView(post),
@@ -984,7 +1035,7 @@ async function buildNetworkNativeFeed(
               publicContent: post.communityId === null && !post.explicitContent,
               revision: context.revision,
               source: "asm",
-              topics: topicsOf(post),
+              topics: observedTopics?.get(post.id) ?? [],
             }),
           }
         : {}),

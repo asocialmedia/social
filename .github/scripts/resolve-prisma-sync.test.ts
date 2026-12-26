@@ -8,6 +8,7 @@ const { isPrismaSyncFile } = resolvePrismaSync as typeof resolvePrismaSync & {
 
 describe("resolve-prisma-sync", () => {
   test("matches Prisma artifacts and deployment helpers", () => {
+    expect(isPrismaSyncFile("config/typescript/tsconfig.base.json")).toBe(true);
     expect(isPrismaSyncFile("packages/db/prisma/contract.prisma")).toBe(true);
     expect(
       isPrismaSyncFile("packages/db/prisma/migrations/app/migration.json")

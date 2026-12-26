@@ -9,7 +9,7 @@
 // `prisma db update` on every single invocation, including the common case where
 // the database volume already exists and nothing changed. The Postgres volume
 // persists across restarts, so all four steps were no-ops that still cost real
-// wall-clock time. `.dev-init` records what was applied so a repeat start can
+// wall-clock time. `.cache/dev-init` records what was applied so a repeat start can
 // skip straight to "ready".
 
 import { createHash } from "node:crypto";

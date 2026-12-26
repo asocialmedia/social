@@ -11,7 +11,7 @@
 // The order below matters: extensions have to exist before `db update` runs,
 // because the contract depends on them.
 
-import { readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -35,10 +35,11 @@ import {
   shouldUpdateDatabase,
 } from "./dev-init-lib";
 import type { ContainerInfo, StepDecision } from "./dev-init-lib";
+import { readDevMarker } from "./dev-marker";
 import { postgresInspectionQuery } from "./postgres-inspection";
 
 const ROOT = process.cwd();
-const MARKER_FILE = path.join(ROOT, ".dev-init");
+const MARKER_FILE = path.join(ROOT, ".cache", "dev-init");
 const COMPOSE_FILE = "docker/docker-compose.dev.yml";
 const DB_DIR = path.join(ROOT, "packages", "db");
 const CONTRACT_SOURCE = path.join(DB_DIR, "prisma", "contract.prisma");
@@ -307,9 +308,7 @@ async function main() {
   // the marker fingerprint (cheap) and `db verify` against the live database.
   // Verify exit codes are load-bearing: 0 = matches, 4 = drift/marker finding,
   // 2 = could not run (DB unreachable, missing contract). Only 0 may skip.
-  const marker = parseMarker(
-    await readFile(MARKER_FILE, "utf-8").catch(() => null)
-  );
+  const marker = parseMarker(await readDevMarker(ROOT));
   const source = await readFile(CONTRACT_SOURCE, "utf-8").catch(() => "");
   const contractFingerprint = fingerprintContract(source);
 
@@ -385,6 +384,7 @@ async function main() {
   }
 
   // Record what the database now holds so the next start can trust it.
+  await mkdir(path.dirname(MARKER_FILE), { recursive: true });
   await writeFile(
     MARKER_FILE,
     `${JSON.stringify(

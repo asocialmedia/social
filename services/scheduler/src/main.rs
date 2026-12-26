@@ -1,3 +1,4 @@
+mod fair;
 use anyhow::{Result, ensure};
 use axum::{
     Json, Router,
@@ -9,6 +10,7 @@ use axum::{
 use common::{number, protected, serve, token};
 use contracts::{Task, permutation};
 use database::{CLAIM, FINISH};
+use fair::{Gate, Lane};
 use redis::aio::ConnectionManager;
 use reqwest::{Client, Url};
 use sha2::{Digest, Sha256};
@@ -31,8 +33,24 @@ struct Node {
     weight: usize,
     window: coordination::Window,
     until: Mutex<Instant>,
+    latency: AtomicUsize,
+}
+impl Node {
+    fn observed(&self, elapsed: Duration) {
+        let sample = elapsed.as_micros().clamp(1, 30_000_000) as usize;
+        let _ = self.latency.try_update(Relaxed, Relaxed, |old| {
+            Some(if old == 0 {
+                sample
+            } else {
+                (old * 7 + sample) / 8
+            })
+        });
+        self.window.succeeded();
+    }
 }
 struct Pool {
+    gate: Arc<Gate>,
+    hedge: Semaphore,
     nodes: Vec<Node>,
     cursor: AtomicUsize,
     client: Client,
@@ -77,7 +95,11 @@ impl Pool {
                 "READER" => 4,
                 _ => 2,
             };
-            let weight = number(&format!("{name}_CAPACITY_{i}"), default, 64)?;
+            let capacity = format!("{name}_CAPACITY_{i}");
+            if env::var(&capacity).as_deref() == Ok("0") {
+                continue;
+            }
+            let weight = number(&capacity, default, 64)?;
             let key = format!("{name}_API_TOKEN_{i}");
             nodes.push(Node {
                 url,
@@ -90,6 +112,7 @@ impl Pool {
                     secret.clone()
                 },
                 until: Mutex::new(Instant::now()),
+                latency: 0.into(),
             });
         }
         ensure!((1..=16).contains(&nodes.len()), "invalid worker count");
@@ -100,26 +123,35 @@ impl Pool {
             .pool_max_idle_per_host(8)
             .build()?;
         Ok(Arc::new(Self {
+            gate: Gate::new(nodes.iter().map(|n| n.weight).sum()),
+            hedge: Semaphore::new(1),
             nodes,
             cursor: 0.into(),
             client,
         }))
     }
     fn pick(&self, skip: Option<usize>) -> Option<(usize, OwnedSemaphorePermit)> {
-        self.select(skip, None)
+        self.select(skip, None, false)
     }
     fn select(
         &self,
         skip: Option<usize>,
         affinity: Option<&str>,
+        reserve_live: bool,
     ) -> Option<(usize, OwnedSemaphorePermit)> {
-        let start = self.cursor.fetch_add(1, Relaxed) % self.nodes.len();
+        let turn = self.cursor.fetch_add(1, Relaxed);
+        let exploring = turn.is_multiple_of(16);
+        let start = (if exploring { turn / 16 } else { turn }) % self.nodes.len();
+        // With at most sixteen workers scan every eligible target. Bucket latency to preserve affinity.
         let i = (0..self.nodes.len())
             .map(|offset| (offset + start) % self.nodes.len())
             .filter(|&i| {
                 Some(i) != skip
                     && self.nodes[i].weight - self.nodes[i].slots.available_permits()
-                        < self.nodes[i].window.limit()
+                        < self.nodes[i].window.limit().min(
+                            self.nodes[i].weight
+                                - usize::from(reserve_live && self.nodes[i].weight > 1),
+                        )
                     && *self.nodes[i].until.lock().unwrap() <= Instant::now()
             })
             .min_by_key(|&i| {
@@ -127,6 +159,11 @@ impl Pool {
                 let cap = n.window.limit();
                 (
                     (n.weight - n.slots.available_permits()) * 1024 / cap,
+                    if exploring {
+                        0
+                    } else {
+                        n.latency.load(Relaxed) / 5000
+                    },
                     affinity
                         .map(|key| coordination::rendezvous(key, n.url.as_str(), cap).to_bits()),
                 )
@@ -144,31 +181,63 @@ impl Pool {
         size: usize,
         timeout: Duration,
         affinity: Option<&str>,
+        reserve_live: bool,
+        class: Lane,
     ) -> Result<Vec<usize>, Code> {
-        let mut skip = None;
-        for _ in 0..2 {
-            let (i, _permit) = self.select(skip, affinity).ok_or(BUSY)?;
-            let n = &self.nodes[i];
+        let deadline = Instant::now() + timeout;
+        let _grant = tokio::time::timeout_at(deadline.into(), self.gate.acquire(class))
+            .await
+            .map_err(|_| BUSY)?
+            .ok_or(BUSY)?;
+        let hedge_after = deadline.saturating_duration_since(Instant::now()) / 2;
+        let (i, permit) = self.select(None, affinity, reserve_live).ok_or(BUSY)?;
+        let attempt = |index: usize, slot: OwnedSemaphorePermit| async move {
+            let _permit = slot;
+            let sent = Instant::now();
+            let remaining = deadline
+                .checked_duration_since(sent)
+                .filter(|t| *t > Duration::from_millis(1))
+                .ok_or(BUSY)?;
+            let n = &self.nodes[index];
             let request = self
                 .client
                 .post(n.url.join("v1/rank").unwrap())
                 .bearer_auth(&n.secret)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body.to_vec())
-                .timeout(timeout);
+                .timeout(remaining);
             if let Ok(response) = telemetry::remote(request).send().await
                 && response.status().is_success()
                 && let Ok(bytes) = bounded(response, 8192).await
                 && let Ok(order) = serde_json::from_slice::<Vec<usize>>(&bytes)
                 && permutation(&order, size)
             {
-                n.window.succeeded();
+                n.observed(sent.elapsed());
                 return Ok(order);
             }
-            self.failed(i);
-            skip = Some(i);
+            self.failed(index);
+            Err(BUSY)
+        };
+        let primary = attempt(i, permit);
+        tokio::pin!(primary);
+        // Only race pure scoring when a second worker has spare capacity.
+        tokio::select! {
+            result=&mut primary => {
+                if result.is_ok() { return result; }
+                let (j,slot)=self.select(Some(i),affinity,reserve_live).ok_or(BUSY)?;
+                attempt(j,slot).await
+            }
+            ()=tokio::time::sleep(hedge_after) => {
+                let Ok(_budget)=self.hedge.try_acquire() else {return primary.await};
+                let Some((j,slot))=self.select(Some(i),affinity,true) else {return primary.await};
+                let backup=attempt(j,slot);
+                tokio::pin!(backup);
+                tokio::select! {
+                    r=&mut primary=>if r.is_ok(){r}else{backup.await},
+                    r=&mut backup=>if r.is_ok(){r}else{primary.await},
+                }
+            }
         }
-        Err(BUSY)
     }
 }
 async fn bounded(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, Code> {
@@ -186,6 +255,7 @@ struct Scheduler {
     pool: Arc<Pool>,
     redis: ConnectionManager,
     background: bool,
+    shared: bool,
 }
 async fn rank(
     State(mut state): State<Scheduler>,
@@ -218,9 +288,26 @@ async fn rank(
                 .get("x-asm-affinity")
                 .and_then(|v| v.to_str().ok())
                 .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()));
+            let class = if !state.background {
+                Lane::Interactive
+            } else if headers
+                .get("x-asm-workload")
+                .is_some_and(|v| v == "backfill")
+            {
+                Lane::Backfill
+            } else {
+                Lane::Refresh
+            };
             let result = state
                 .pool
-                .order(&body, task.rows.len(), timeout, affinity)
+                .order(
+                    &body,
+                    task.rows.len(),
+                    timeout,
+                    affinity,
+                    state.background && state.shared,
+                    class,
+                )
                 .await;
             let output = result
                 .as_ref()
@@ -253,8 +340,28 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
     let data = axum::body::to_bytes(body, 4 * 1024 * 1024)
         .await
         .map_err(|_| Code::PAYLOAD_TOO_LARGE)?;
+    let _grant = if is_read || path == "/v1/classify" {
+        let lane = if parts
+            .headers
+            .get("x-asm-workload")
+            .is_some_and(|v| v == "backfill")
+        {
+            Lane::Backfill
+        } else {
+            Lane::Interactive
+        };
+        Some(
+            tokio::time::timeout(Duration::from_millis(150), pool.gate.acquire(lane))
+                .await
+                .map_err(|_| BUSY)?
+                .ok_or(BUSY)?,
+        )
+    } else {
+        None
+    };
     let mut skip = None;
     for _ in 0..2 {
+        let sent = Instant::now();
         let (i, _permit) = pool.pick(skip).ok_or(BUSY)?;
         let node = &pool.nodes[i];
         let mut url = node.url.clone();
@@ -297,13 +404,13 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
                         .count();
                     headers.insert("x-asm-classifier-capacity", healthy.into());
                 }
-                pool.nodes[i].window.succeeded();
-                return Ok((
-                    status,
-                    headers,
-                    bounded(response, if is_read { 8 * 1024 * 1024 } else { 16384 }).await?,
-                )
-                    .into_response());
+                let data = bounded(response, if is_read { 8 * 1024 * 1024 } else { 16384 }).await?;
+                if headers.contains_key("x-asm-worker-busy") {
+                    node.window.failed();
+                } else if path != "/v1/model" && status.is_success() {
+                    node.observed(sent.elapsed());
+                }
+                return Ok((status, headers, data).into_response());
             }
         }
         pool.failed(i);
@@ -318,6 +425,7 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
 async fn main() -> Result<()> {
     let state = Scheduler {
         background: false,
+        shared: true,
         pool: Pool::new("RECSYS")?,
         redis: database::connect(env::var("REDIS_URL")?).await?,
     };
@@ -325,6 +433,7 @@ async fn main() -> Result<()> {
     let mut background = state.clone();
     background.background = true;
     if env::var_os("PREPARE_WORKERS").is_some() {
+        background.shared = false;
         background.pool = Pool::new("PREPARE")?;
     }
     let mut routes = protected(
@@ -399,6 +508,8 @@ mod tests {
     }
     fn pool() -> Pool {
         Pool {
+            gate: Gate::new(6),
+            hedge: Semaphore::new(1),
             nodes: [2, 4]
                 .map(|weight| Node {
                     url: "http://localhost".parse().unwrap(),
@@ -407,11 +518,87 @@ mod tests {
                     slots: Arc::new(Semaphore::new(weight)),
                     window: coordination::Window::new(weight),
                     until: Mutex::new(Instant::now()),
+                    latency: 0.into(),
                 })
                 .into(),
             cursor: 0.into(),
             client: Client::new(),
         }
+    }
+    #[tokio::test]
+    async fn admission_and_stalled_worker_share_one_deadline() {
+        let mut workers = pool();
+        workers.nodes.truncate(1);
+        workers.gate = Gate::new(1);
+        let held = workers.gate.acquire(Lane::Interactive).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        workers.nodes[0].url = format!("http://{}", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        workers.nodes[0].secret = "test".into();
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            drop(held);
+        };
+        let request = workers.order(
+            b"{}",
+            2,
+            Duration::from_millis(250),
+            None,
+            false,
+            Lane::Interactive,
+        );
+        let (result, ()) = tokio::time::timeout(Duration::from_millis(365), async {
+            tokio::join!(request, release)
+        })
+        .await
+        .unwrap();
+        assert_eq!(result, Err(BUSY));
+        assert_eq!(workers.nodes[0].window.limit(), 1);
+        assert!(workers.pick(None).is_none());
+        assert_eq!(workers.nodes[0].slots.available_permits(), 2);
+    }
+    #[tokio::test]
+    async fn slow_rank_races_a_spare_worker_and_releases_both_slots() {
+        let mut workers = pool();
+        for (index, node) in workers.nodes.iter_mut().enumerate() {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            node.url = format!("http://{}", listener.local_addr().unwrap())
+                .parse()
+                .unwrap();
+            node.secret = "test".into();
+            let app = Router::new().route(
+                "/v1/rank",
+                post(move || async move {
+                    if index == 0 {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                    }
+                    Json(vec![1, 0])
+                }),
+            );
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        }
+        assert_eq!(
+            workers
+                .order(
+                    b"{}",
+                    2,
+                    Duration::from_millis(250),
+                    None,
+                    false,
+                    Lane::Interactive
+                )
+                .await
+                .unwrap(),
+            [1, 0]
+        );
+        assert_eq!(workers.hedge.available_permits(), 1);
+        assert!(
+            workers
+                .nodes
+                .iter()
+                .all(|n| n.slots.available_permits() == n.weight)
+        );
     }
     #[tokio::test]
     async fn preserves_reader_capacity_envelopes() {
@@ -448,6 +635,33 @@ mod tests {
         assert_eq!(headers["x-asm-worker-busy"], "1");
         assert_eq!(headers["retry-after"], "1");
         assert!(!headers.contains_key("set-cookie"));
+    }
+    #[test]
+    fn shared_preparation_preserves_interactive_headroom() {
+        let mut p = pool();
+        p.nodes.truncate(1);
+        let _first = p.select(None, None, true).unwrap();
+        assert!(p.select(None, None, true).is_none());
+        assert!(p.pick(None).is_some());
+    }
+    #[test]
+    fn exploration_revisits_the_slower_worker() {
+        let pool = pool();
+        pool.nodes[1].latency.store(100_000, Relaxed);
+        for _ in 0..16 {
+            assert_eq!(pool.pick(None).unwrap().0, 0);
+        }
+        assert_eq!(pool.pick(None).unwrap().0, 1);
+    }
+    #[test]
+    fn latency_decays_and_breaks_load_ties() {
+        let p = pool();
+        p.nodes[0].observed(Duration::from_millis(100));
+        p.nodes[0].observed(Duration::from_millis(20));
+        assert_eq!(p.nodes[0].latency.load(Relaxed), 90_000);
+        p.nodes[1].observed(Duration::from_millis(10));
+        p.cursor.store(2, Relaxed);
+        assert_eq!(p.pick(None).unwrap().0, 1);
     }
     #[test]
     fn uses_available_capacity_and_reassigns_on_loss() {

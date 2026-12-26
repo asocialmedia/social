@@ -12,7 +12,7 @@
       "dependsOn": ["typecheck-inputs"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/tsconfig.json",
+        "$TURBO_ROOT$/config/typescript/tsconfig.base.json",
         "$TURBO_ROOT$/packages/db/generated/**"
       ]
     },

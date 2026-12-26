@@ -279,3 +279,4 @@ export {
   expireSafetyEvidence,
 } from "./src/safety";
 export * from "./src/recommendation/feed/refresh";
+export * from "./src/recommendation/persona/topic-store";

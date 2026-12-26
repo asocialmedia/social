@@ -65,6 +65,8 @@ in
     taplo
     bacon
     k6
+    postgresql_19
+    redis
     git
     curl
     openssl
@@ -100,9 +102,9 @@ in
     dev.exec = "bun run dev";
     check.exec = "bun run check";
     check-types.exec = "bun run check-types";
-    rust-watch.exec = "bacon clippy";
+    rust-watch.exec = "bacon --config-toml \"$(cat config/rust/bacon.toml)\" \"$@\"";
     rust-test.exec = "cargo test --workspace --locked";
-    rust-fmt.exec = "cargo fmt --all && taplo fmt";
+    rust-fmt.exec = "cargo fmt --all && taplo fmt --config config/rust/taplo.toml";
     rust-check.exec = "bash scripts/hooks/rust-config.sh && cargo clippy --locked --workspace --all-targets -- -D warnings";
     mob.exec = "bun run mob";
     mob-emu.exec = "bun run mob:emu";

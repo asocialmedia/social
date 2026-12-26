@@ -8,6 +8,6 @@ if ! command -v taplo >/dev/null || ! command -v bacon >/dev/null; then
   exit 1
 fi
 
-taplo fmt --check
-taplo lint
-bacon --list-jobs >/dev/null
+taplo fmt --config config/rust/taplo.toml --check
+taplo lint --config config/rust/taplo.toml
+bacon --config-toml "$(cat config/rust/bacon.toml)" --list-jobs >/dev/null

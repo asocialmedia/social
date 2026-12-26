@@ -4,6 +4,7 @@ const queues = [
   "notifications",
   "external-media-safety",
   "asm-protocols-hydration-v1",
+  "asm-feed-refresh-v1",
   "chat-exports",
   "chat-lifecycle",
   "media-process",

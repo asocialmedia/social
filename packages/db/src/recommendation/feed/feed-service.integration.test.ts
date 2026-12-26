@@ -526,6 +526,28 @@ describe("personalized feed against local Postgres and Redis", () => {
     { retry: 2, timeout: 30_000 }
   );
 
+  test("seven-pool routing preserves social and collaborative signals in a burst from two authors", async () => {
+    const previous = process.env.ASM_FEED_MIX;
+    try {
+      process.env.ASM_FEED_MIX = "1";
+      const page = await getPersonalizedFeedPage({
+        userId: USER_IDS.viewer,
+        pageSize: 20,
+        includeVisited: true,
+      });
+      const ids = page.posts.map((post) => post.id);
+      expect(ids).toContain(collaborativePostId);
+      expect(ids).toContain(socialProofPostId);
+      expect(new Set(ids).size).toBe(20);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.ASM_FEED_MIX;
+      } else {
+        process.env.ASM_FEED_MIX = previous;
+      }
+    }
+  });
+
   test("preparation admits one owner and the next visit consumes the saved snapshot", async () => {
     const options = {
       userId: USER_IDS.viewer,
@@ -692,6 +714,12 @@ describe("personalized feed against local Postgres and Redis", () => {
       const elapsedMs = performance.now() - startedAt;
 
       expect(pages).toHaveLength(24);
+      expect(new Set(pages.map((page) => page.nextCursor)).size).toBe(1);
+      const requests = pages.map(
+        (page) => page.posts[0]?.recommendation?.requestId
+      );
+      expect(requests.every(Boolean)).toBe(true);
+      expect(new Set(requests).size).toBe(24);
       expect(pages.every((page) => page.posts.length === 20)).toBe(true);
       // This is a hang/regression guard, not a production SLO. Actual SLOs need
       // to be measured under a production-shaped load test environment.
