@@ -25,23 +25,13 @@ export interface Client {
     key: Uint8Array,
     expected: string
   ) => Promise<Uint8Array>;
-  encrypt: (
+  mailbox: (
     device: string,
     key: Uint8Array,
     expected: string,
     room: string,
-    peer: string,
-    plaintext: Uint8Array,
-    prekey: Uint8Array | null
-  ) => Promise<Uint8Array>;
-  decrypt: (
-    device: string,
-    key: Uint8Array,
-    expected: string,
-    room: string,
-    peer: string,
-    ciphertext: Uint8Array
-  ) => Promise<Uint8Array>;
+    command: string
+  ) => Promise<string>;
 }
 
 export function nativeIdentities(
@@ -111,9 +101,9 @@ export function nativeIdentities(
   }
   type Identity = Awaited<ReturnType<typeof open>>;
   const pending = new Map<string, Promise<Identity>>();
-  async function access(
+  async function access<T>(
     identity: Identity,
-    action: (key: Uint8Array) => Promise<Uint8Array>
+    action: (key: Uint8Array) => Promise<T>
   ) {
     const value = await read(identity.actor);
     if (
@@ -147,27 +137,19 @@ export function nativeIdentities(
     },
     prekey: (id: Identity) =>
       access(id, (key) => client.prekey(id.device, key, id.fingerprint)),
-    encrypt: (
-      id: Identity,
-      room: string,
-      peer: string,
-      text: Uint8Array,
-      prekey?: Uint8Array
-    ) =>
-      access(id, (key) =>
-        client.encrypt(
-          id.device,
-          key,
-          id.fingerprint,
-          room,
-          peer,
-          text,
-          prekey ?? null
-        )
-      ),
-    decrypt: (id: Identity, room: string, peer: string, packet: Uint8Array) =>
-      access(id, (key) =>
-        client.decrypt(id.device, key, id.fingerprint, room, peer, packet)
+    mailbox: (id: Identity, room: string, command: object) =>
+      access(
+        id,
+        async (key) =>
+          JSON.parse(
+            await client.mailbox(
+              id.device,
+              key,
+              id.fingerprint,
+              room,
+              JSON.stringify(command)
+            )
+          ) as unknown
       ),
   };
 }

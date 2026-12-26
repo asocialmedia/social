@@ -4,6 +4,8 @@ import java.security.KeyPairGenerator
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import expo.modules.securemessaging.DirectSession
+import expo.modules.securemessaging.DirectMailbox
+import kotlinx.serialization.json.*
 import java.nio.file.Files
 import java.security.SecureRandom
 import java.util.Base64
@@ -50,6 +52,27 @@ fun main() = runBlocking {
             println(Base64.getEncoder().encodeToString(first))
             verifyGroup(client)
         }
+        suspend fun mailbox(command: String) = DeviceStore.access(directory, id, secret, fingerprint) { client, _ ->
+            DirectMailbox(client, "mobile-dm").execute(command)
+        }
+        val key = readln()
+        val stage = """{"op":"stage","expected":0,"payload":{"format":"asm-direct-text-v1","id":"one","sender":"native","senderDevice":"$id","text":"from Android"},"targets":[{"recipient":"browser","device":"web","fingerprint":"$peer","prekey":"$key"}]}"""
+        val read = """{"op":"read"}"""
+        mailbox(stage)
+        val staged = mailbox(read)
+        check(runCatching { mailbox(stage) }.isFailure)
+        check(runCatching { mailbox("""{"op":"confirm","id":"one","sequence":2}""") }.isFailure)
+        check(staged == mailbox(read))
+        println(staged)
+        mailbox("""{"op":"confirm","id":"one","sequence":1}""")
+        val packet = readln()
+        val receive = """{"op":"receive","fingerprint":"$peer","item":{"id":"two","sender":"browser","senderDevice":"web","ciphertext":"$packet","seq":2}}"""
+        check(runCatching { mailbox(receive.replace("two","wrong")) }.isFailure)
+        mailbox(receive)
+        check(runCatching { mailbox(receive) }.isFailure)
+        val history = Json.parseToJsonElement(mailbox(read)).jsonObject
+        check("batch" !in history)
+        check(history.getValue("lines").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content } == listOf("from Android", "from Chromium"))
     } finally {
         secret.fill(0)
         directory.deleteRecursively()

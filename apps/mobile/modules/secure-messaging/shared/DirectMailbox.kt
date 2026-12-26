@@ -1,0 +1,123 @@
+package expo.modules.securemessaging
+
+import com.wire.crypto.CoreCrypto
+import com.wire.crypto.CoreCryptoContext
+import kotlinx.serialization.json.*
+
+private fun JsonObject.text(name: String): String {
+    val field = getValue(name).jsonPrimitive
+    require(field.isString)
+    return field.content
+}
+
+private fun JsonObject.number(name: String): Long {
+    val field = getValue(name).jsonPrimitive
+    require(!field.isString && field.long in 0..9007199254740991L)
+    return field.long
+}
+
+private fun decodeObject(input: String) = Json.parseToJsonElement(input).jsonObject
+
+// CoreCrypto stores the local copy and outgoing batch with the corresponding
+// ratchet changes. No transport operation runs inside the transaction.
+class DirectMailbox(private val client: CoreCrypto, private val room: String) {
+    private fun session(input: JsonObject) = DirectSession(client, room, input.text("fingerprint"))
+
+    private fun line(payload: JsonObject, sequence: Long): JsonObject = buildJsonObject {
+        require(payload.text("format") == "asm-direct-text-v1")
+        require(payload.text("text").length in 1..16384)
+        put("sequence", sequence)
+        put("id", payload.text("id"))
+        put("sender", payload.text("sender"))
+        put("senderDevice", payload.text("senderDevice"))
+        put("text", payload.text("text"))
+        put("hasAttachment", "attachment" in payload)
+    }
+
+    private suspend fun encrypt(ctx: CoreCryptoContext, input: JsonObject): JsonObject {
+        val payload = input.getValue("payload").jsonObject
+        val targets = input.getValue("targets").jsonArray.map { it.jsonObject }
+        require(targets.size in 1..31 && targets.distinctBy { it.text("fingerprint") }.size == targets.size)
+        val bytes = payload.toString().encodeToByteArray()
+        val packets = targets.map { target ->
+            val prekey = target["prekey"]?.jsonPrimitive?.content?.hexToByteArray()
+            val ciphertext = session(target).send(ctx, bytes, prekey)
+            buildJsonObject {
+                put("recipient", target.text("recipient"))
+                put("device", target.text("device"))
+                put("ciphertext", ciphertext.toHexString())
+            }
+        }
+        val expected = input.number("expected")
+        val batch = buildJsonObject {
+            put("op", "append")
+            put("id", payload.text("id"))
+            put("expected", expected)
+            put("packets", JsonArray(packets))
+        }
+        require(batch.toString().length <= 745000)
+        return buildJsonObject {
+            put("batch", batch)
+            put("copy", line(payload, expected + 1))
+        }
+    }
+
+    suspend fun execute(command: String): String = client.transaction { ctx ->
+        require(room.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
+        val request = decodeObject(command)
+        val data = ctx.getData()
+        val all = if (data == null || data.isEmpty()) {
+            emptyMap()
+        } else {
+            val stored = decodeObject(data.decodeToString(throwOnInvalidSequence = true))
+            check(stored.text("format") == "asm-android-mailbox-v1")
+            stored.getValue("rooms").jsonObject
+        }
+        val current = all[room]?.jsonObject
+        val history = current?.get("lines")?.jsonArray.orEmpty()
+        val last = history.lastOrNull()?.jsonObject?.number("sequence") ?: 0L
+        val pending = current?.get("pending")?.jsonObject
+        var next = pending
+        var incoming: JsonObject? = null
+        when (request.text("op")) {
+            "established" -> return@transaction session(request).established(ctx).toString()
+            "read" -> return@transaction buildJsonObject {
+                put("lines", JsonArray(history.takeLast(50)))
+                pending?.let { put("batch", it.getValue("batch")) }
+            }.toString()
+            "stage" -> {
+                check(pending == null && request.number("expected") >= last)
+                next = encrypt(ctx, request)
+            }
+            "confirm", "reject" -> {
+                val copy = requireNotNull(pending).getValue("copy").jsonObject
+                check(request.text("id") == copy.text("id"))
+                if (request.text("op") == "confirm") {
+                    check(request.number("sequence") == copy.number("sequence"))
+                    incoming = copy
+                }
+                next = null
+            }
+            "receive" -> {
+                val item = request.getValue("item").jsonObject
+                check(pending == null && item.number("seq") > last)
+                val plaintext = session(request).receive(ctx, item.text("ciphertext").hexToByteArray())
+                val payload = decodeObject(plaintext.decodeToString(throwOnInvalidSequence = true))
+                for (key in listOf("id", "sender", "senderDevice")) check(payload.text(key) == item.text(key))
+                incoming = line(payload, item.number("seq"))
+            }
+            else -> error("Unknown mailbox operation")
+        }
+        val updated = buildJsonObject {
+            put("lines", JsonArray(if (incoming != null) history + incoming else history))
+            next?.let { put("pending", it) }
+        }
+        val stored = buildJsonObject {
+            put("format", "asm-android-mailbox-v1")
+            put("rooms", JsonObject(all + (room to updated)))
+        }.toString().encodeToByteArray()
+        check(stored.size <= 8 * 1024 * 1024)
+        ctx.setData(stored)
+        "true"
+    }
+}

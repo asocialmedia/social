@@ -136,12 +136,47 @@ export async function verifyNative(page, binary, verifyCommand, relay) {
       },
       { nativeId, packet }
     );
-    child.stdin.end([group.uuid, group.welcome, group.body, ""].join("\n"));
+    child.stdin.write([group.uuid, group.welcome, group.body, ""].join("\n"));
     const groupReply = await readLine();
     assert.deepEqual(
       await page.evaluate((data) => window.receiveGroup(data), groupReply),
       [51, 6]
     );
+    const key = await page.evaluate(async () => {
+      const { issuePrekey } = await import("/direct.js");
+      const bundle = await issuePrekey(window.nativeDevice);
+      return bundle.pkb.toHex();
+    });
+    child.stdin.write(`${key}\n`);
+    const { batch } = JSON.parse(await readLine());
+    const response = await page.evaluate(
+      async ({ peer, body }) => {
+        const { directSession } = await import("/direct.js");
+        const session = directSession(window.nativeDevice, "mobile-dm", peer);
+        const decoded = await session.receive(Uint8Array.fromHex(body));
+        const message = JSON.parse(new TextDecoder().decode(decoded));
+        const bytes = new TextEncoder().encode(
+          JSON.stringify({
+            format: "asm-direct-text-v1",
+            id: "two",
+            sender: "browser",
+            senderDevice: "web",
+            text: "from Chromium",
+          })
+        );
+        const envelope = await session.send(bytes);
+        return { message, packet: envelope.toHex() };
+      },
+      { peer: fingerprint, body: batch.packets[0].ciphertext }
+    );
+    assert.deepEqual(response.message, {
+      format: "asm-direct-text-v1",
+      id: "one",
+      sender: "native",
+      senderDevice: deviceId,
+      text: "from Android",
+    });
+    child.stdin.end(`${response.packet}\n`);
     const [code] = await exit;
     assert.equal(code, 0);
     console.log(

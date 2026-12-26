@@ -3,8 +3,6 @@ import { expect, test } from "bun:test";
 import { nativeIdentities } from "./identity";
 import type { Client } from "./identity";
 
-const dummy = () => Promise.resolve(new Uint8Array(1));
-
 function fixture() {
   const store = new Map<string, string>();
   let count = 0;
@@ -22,8 +20,10 @@ function fixture() {
       seen.push(key);
       return Promise.resolve(Uint8Array.of(key[0]));
     },
-    encrypt: dummy,
-    decrypt: dummy,
+    mailbox: (_device, key, _expected, _room, command) => {
+      seen.push(key);
+      return Promise.resolve(command);
+    },
   };
   const storage = {
     getItemAsync: (key: string) => Promise.resolve(store.get(key) ?? null),
@@ -51,6 +51,9 @@ test("one Android device per account survives reload without exposing the store 
   const other = await first.open("b");
   expect(other.device).not.toEqual(one.device);
   expect(await first.prekey(one)).toEqual(Uint8Array.of(97));
+  expect(await first.mailbox(one, "dm", { op: "read" })).toEqual({
+    op: "read",
+  });
   expect(state.seen.every((bytes) => bytes.every((byte) => byte === 0))).toBe(
     true
   );

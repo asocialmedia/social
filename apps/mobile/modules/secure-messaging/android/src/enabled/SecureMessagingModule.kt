@@ -51,17 +51,10 @@ class SecureMessagingModule : Module() {
             }
         }
 
-        AsyncFunction("encrypt") Coroutine { device: String, key: ByteArray, expected: String, room: String, peer: String, plaintext: ByteArray, prekey: ByteArray? ->
-            require(plaintext.size in 1..120_000 && (prekey == null || prekey.size in 1..8192))
+        AsyncFunction("mailbox") Coroutine { device: String, key: ByteArray, expected: String, room: String, command: String ->
+            require(command.length in 1..1_048_576)
             access(device, key, expected) { client, _ ->
-                DirectSession(client, room, peer).send(plaintext, prekey)
-            }
-        }
-
-        AsyncFunction("decrypt") Coroutine { device: String, key: ByteArray, expected: String, room: String, peer: String, ciphertext: ByteArray ->
-            require(ciphertext.size in 1..131_072)
-            access(device, key, expected) { client, _ ->
-                DirectSession(client, room, peer).receive(ciphertext)
+                DirectMailbox(client, room).execute(command)
             }
         }
     }
