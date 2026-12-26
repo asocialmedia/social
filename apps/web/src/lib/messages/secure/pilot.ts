@@ -8,6 +8,10 @@ function includesRoom(
 ) {
   const single = env.ASM_DELIVERY_PILOT_ROOM;
   const list = env.ASM_DELIVERY_PILOT_ROOMS;
+  const scope = env.ASM_DELIVERY_SCOPE;
+  if (scope !== undefined) {
+    return scope === "dm-and-den" && single === undefined && list === undefined;
+  }
   if (list === undefined) {
     return single === room;
   }

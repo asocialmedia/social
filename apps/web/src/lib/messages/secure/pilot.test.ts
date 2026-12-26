@@ -111,3 +111,41 @@ test("an explicit list retains the first room and rejects the entire list on con
   ]);
   expect(rejected.every((origin) => origin === null)).toBe(true);
 });
+
+test("DM and Den opt-in requires an explicit exclusive scope and the same production safeguards", async () => {
+  const keys = await createSigningKey();
+  const { x, y, kty, crv } = await crypto.subtle.exportKey(
+    "jwk",
+    keys.publicKey
+  );
+  const pin = JSON.stringify({ x, y, kty, crv });
+  const settings = {
+    ...env,
+    ASM_DELIVERY_PILOT_ROOM: undefined,
+    ASM_DELIVERY_SCOPE: "dm-and-den",
+  };
+  const second = crypto.randomUUID();
+  expect(await pilotOrigin(room, settings, "pilot", pin)).toEqual(
+    new URL(env.APP_URL)
+  );
+  expect(await pilotOrigin(second, settings, "pilot", pin)).toEqual(
+    new URL(env.APP_URL)
+  );
+  const rejected = await Promise.all([
+    pilotOrigin("community", settings, "pilot", pin),
+    pilotOrigin(second, settings, undefined, pin),
+    pilotOrigin(second, settings, "pilot", undefined),
+    ...[
+      { ASM_DELIVERY_PILOT_ROOM: room },
+      { ASM_DELIVERY_PILOT_ROOMS: room },
+      { ASM_DELIVERY_SCOPE: undefined },
+      { ASM_DELIVERY_SCOPE: "*" },
+      { ASM_DELIVERY_SCOPE: "dm-and-den " },
+      { ASM_DIRECTORY_TOKEN_FILE: undefined },
+      { APP_URL: "http://example.test" },
+    ].map((overrides) =>
+      pilotOrigin(room, { ...settings, ...overrides }, "pilot", pin)
+    ),
+  ]);
+  expect(rejected.every((origin) => origin === null)).toBe(true);
+});

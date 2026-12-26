@@ -26,6 +26,7 @@ assert.ok(
     new URL(process.env.DATABASE_URL ?? "").hostname
   )
 );
+const expanded = process.argv.includes("--dm-and-den");
 const users = disposableUsers("Delivery pilot");
 const tables = prisma.orm.public;
 const room = crypto.randomUUID();
@@ -72,15 +73,18 @@ const server = spawn(
       APP_URL: origin,
       AUTH_INTERNAL_URL: `http://127.0.0.1:${authPort}`,
       ASM_DELIVERY_PILOT_ROOM: undefined,
-      ASM_DELIVERY_PILOT_ROOMS: [room, den].join(","),
+      ASM_DELIVERY_PILOT_ROOMS: expanded ? undefined : [room, den].join(","),
+      ASM_DELIVERY_SCOPE: expanded ? "dm-and-den" : undefined,
     },
     stdio: "inherit",
   }
 );
 const url = (id: string) => `${origin}/api/messages/conversations/${id}`;
-const enroll = (fingerprint: string) => ({
+const enroll = () => ({
   op: "enroll",
-  fingerprint: fingerprint.repeat(32),
+  fingerprint: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
+    "hex"
+  ),
 });
 async function status(request: Promise<{ response: Response }>) {
   const { response } = await request;
@@ -180,11 +184,18 @@ try {
   const accepted = await legacySend(0);
   assert.equal(accepted.status, 201);
   const list = { op: "devices", owner: a.id };
-  assert.equal(await status(a.post(list, other)), 404);
+  const otherState = await fetch(`${url(other)}/lifecycle`, {
+    headers: { authorization: a.authorization },
+  });
+  assert.equal(otherState.status, 200);
+  const snapshot = await otherState.json();
+  assert.equal(snapshot.privateDeliveryPilot, expanded ? true : undefined);
+  assert.equal(snapshot.privateDeliveryVersion, undefined);
+  assert.equal(await status(outsider.post(list, other)), 404);
   assert.equal(await status(a.post(list, room, "https://wrong.invalid")), 403);
   assert.equal(await status(outsider.post(list)), 404);
-  assert.equal(await status(a.post(enroll("aa"))), 200);
-  assert.equal(await status(b.post(enroll("bb"))), 200);
+  assert.equal(await status(a.post(enroll())), 200);
+  assert.equal(await status(b.post(enroll())), 200);
   const { response, signed } = await b.post(list);
   assert.equal(response.status, 200);
   const { devices } = directory.parse(await response.json());
@@ -272,11 +283,30 @@ try {
   assert.equal(denDelivery.items[0].ciphertext, denText);
   const original = await b.post(read);
   assert.deepEqual(await original.response.json(), delivered);
-  assert.equal(await status(a.post(list, other)), 404);
+  assert.equal(await status(a.post(list, other)), expanded ? 200 : 404);
+  if (expanded) {
+    const untouched = await b.post(read, other);
+    assert.equal(untouched.response.status, 200);
+    const inboxState = await untouched.response.json();
+    assert.deepEqual(inboxState.items, []);
+    const otherPayload = await encryptMessage(key, a.id, 0, other, payload);
+    const ordinary = await fetch(`${url(other)}/messages`, {
+      method: "POST",
+      headers: {
+        authorization: a.authorization,
+        origin,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(otherPayload),
+    });
+    assert.equal(ordinary.status, 201);
+  }
   sessions.delete(a.authorization);
   assert.equal(await status(a.post(list)), 401);
   console.log(
-    "Production pilot verified simultaneous DM and Den isolation, origin, membership, signed directory, unanimous activation, legacy decryption, delivery and session revocation"
+    expanded
+      ? "Expanded DM and Den opt-in verified separate inboxes, membership and unchanged ordinary sends in an unactivated room"
+      : "Production pilot verified simultaneous DM and Den isolation, origin, membership, signed directory, unanimous activation, legacy decryption, delivery and session revocation"
   );
 } finally {
   if (server.exitCode === null && server.signalCode === null) {
