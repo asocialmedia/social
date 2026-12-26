@@ -26,6 +26,7 @@ import {
   isFreshDiscoveryTimestamp,
 } from "@asm/protocols/discovery";
 import type { FeedSourceStatus } from "@asm/protocols/discovery";
+import { metrics } from "@opentelemetry/api";
 import { after } from "next/server";
 import { z } from "zod";
 
@@ -73,6 +74,10 @@ import {
   recordServedIds,
 } from "@/lib/recommendations/served-set";
 import { socialExternalRecommendations } from "@/lib/recommendations/social-external";
+
+const funnel = metrics
+  .getMeter("asm-web")
+  .createCounter("asm.feed.discovery.candidates");
 
 export function GET(request: Request) {
   return protocolRoute(request, "discovery", async (id) => {
@@ -619,6 +624,23 @@ export function GET(request: Request) {
         page.partial || Boolean(social?.partial) || Boolean(followed?.partial),
     });
     stopSerialization();
+    for (const [stage, count] of Object.entries({
+      primary: page.items.length,
+      adjacent: adjacent.length,
+      unique: candidates.length,
+      visible: candidates.filter((post) => !hidden.has(post.id)).length,
+      eligible: eligibleCandidates.length,
+      safe: filtered.length,
+      delivered: items.length,
+      authors: new Set(items.map((post) => post.author.id)).size,
+      related: items.filter((post) => relatedIds.has(post.id)).length,
+    })) {
+      funnel.add(count, {
+        stage,
+        mode: mode.data,
+        page: cursor ? "continuation" : "head",
+      });
+    }
     reportFeedServing({
       eligible: eligibleCandidates.length,
       items: items.length,

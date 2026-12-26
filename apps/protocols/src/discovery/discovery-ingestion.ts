@@ -5,12 +5,17 @@ import { ProtocolError } from "@asm/protocols/contracts";
 import { BoundedReadQueue } from "@asm/protocols/discovery";
 import { jetstreamRecordUri } from "@asm/protocols/jetstream";
 import type { JetstreamEvent } from "@asm/protocols/jetstream";
+import { metrics } from "@opentelemetry/api";
 
 import {
   hydrationLifetimeMs,
   hydrationRetryDelay,
 } from "../ingestion/hydration-retry";
 import type { InventoryStore } from "./discovery-inventory";
+
+const funnel = metrics
+  .getMeter("asm-protocols")
+  .createCounter("asm.protocols.candidates");
 
 export interface DiscoveryHydrationOptions {
   client: Pick<BlueskyClient, "getPosts" | "allowsRecommendations">;
@@ -49,7 +54,9 @@ export async function hydrateDiscoveryBatch(
   ids: string[],
   startedAt: number
 ): Promise<number> {
+  funnel.add(ids.length, { stage: "requested" });
   const posts = await options.client.getPosts(ids);
+  funnel.add(posts.length, { stage: "hydrated" });
   const allowed = new Set<string>();
   const authors = [...new Set(posts.map((post) => post.author.id))];
   let failure: PromiseRejectedResult | undefined;
@@ -78,6 +85,7 @@ export async function hydrateDiscoveryBatch(
     }
   }
   const permitted = posts.filter((post) => allowed.has(post.author.id));
+  funnel.add(permitted.length, { stage: "author_allowed" });
   if (permitted.length || !failure) {
     await options.store.put(permitted, startedAt);
   }
@@ -169,6 +177,7 @@ export function createDiscoveryIngestion(options: {
       ) {
         return;
       }
+      funnel.add(1, { stage: "valid_record" });
       const { text } = record;
       const tags =
         "tags" in record && Array.isArray(record.tags)
@@ -221,9 +230,14 @@ export function createDiscoveryIngestion(options: {
         );
         if (lowest) {
           pending.delete(lowest[0]);
+          funnel.add(1, { stage: "displaced" });
         }
       }
+      if (pending.size >= 100) {
+        funnel.add(1, { stage: "full" });
+      }
       if (pending.size < 100) {
+        funnel.add(1, { stage: matching ? "matched" : "sampled" });
         pending.set(uri, priority);
         const at = now();
         if (
