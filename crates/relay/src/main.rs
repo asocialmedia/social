@@ -170,7 +170,7 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
                 )
                 .map_err(|_| FAILED)?;
             if expected != head {
-                return Err(CONFLICT);
+                return Err(StatusCode::PRECONDITION_FAILED);
             }
             let seq = head + 1;
             tx.execute(

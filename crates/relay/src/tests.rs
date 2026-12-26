@@ -41,7 +41,10 @@ fn retries_ordering_isolation_and_atomic_failure() {
     event["packets"][0]["device"] = json!("desktop");
     assert_eq!(call(&mut db, "a", event.clone()), Err(CONFLICT));
     event["id"] = json!("two");
-    assert_eq!(call(&mut db, "a", event), Err(CONFLICT));
+    assert_eq!(
+        call(&mut db, "a", event),
+        Err(StatusCode::PRECONDITION_FAILED)
+    );
     let read = json!({"op":"read","device":"d","after":0});
     assert_eq!(
         call(&mut db, "a", read.clone()).unwrap()["items"],
@@ -94,7 +97,13 @@ fn concurrent_writers_and_restart() {
             .collect::<Vec<_>>()
     });
     assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
-    assert_eq!(results.iter().filter(|r| **r == Err(CONFLICT)).count(), 7);
+    assert_eq!(
+        results
+            .iter()
+            .filter(|r| **r == Err(StatusCode::PRECONDITION_FAILED))
+            .count(),
+        7
+    );
     let mut db = Connection::open(&path).unwrap();
     initialize(&db).unwrap();
     let page = call(&mut db, "b", json!({"op":"read","device":"d","after":0})).unwrap();

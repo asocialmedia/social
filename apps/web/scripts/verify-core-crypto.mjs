@@ -369,6 +369,7 @@ try {
       fingerprint: device.fingerprint,
       duplicate,
       peerId: peer.id,
+      peerFingerprint: peer.device.fingerprint,
       pending: [...pending],
       first: [...first],
     };
@@ -431,7 +432,7 @@ try {
   await competing.close();
   await page.reload();
   const resumed = await page.evaluate(
-    async ({ id, peerId, pending, first }) => {
+    async ({ id, peerId, pending, first, peerFingerprint }) => {
       const { resumeBrowser } = await import("/enrollment.js");
       // oxlint-disable-next-line unicorn/consistent-function-scoping -- This code runs in the browser page.
       const fatal = () => {
@@ -478,6 +479,40 @@ try {
         const inbox = await resumedClient.read(0);
         if (inbox.head !== 1 || inbox.items.length) {
           throw new Error("Device did not resume");
+        }
+        const { directSession: sessionFor } = await import("/direct.js");
+        const session = sessionFor(device, "continuity", peerFingerprint);
+        await session.stage(Uint8Array.of(18), {
+          recipient: "peer",
+          device: peerId,
+          expected: 0,
+          id: "stale",
+        });
+        const staleRejected = await recoverDirect(
+          device,
+          "continuity",
+          resumedClient.append,
+          history
+        )
+          .then(() => false)
+          .catch((error) => error.status === 412);
+        if (!staleRejected || (await resumedClient.retry()) !== null) {
+          throw new Error("Stale delivery not released");
+        }
+        await session.stage(Uint8Array.of(19), {
+          recipient: "peer",
+          device: peerId,
+          expected: 1,
+          id: "updated",
+        });
+        const updated = await recoverDirect(
+          device,
+          "continuity",
+          resumedClient.append,
+          history
+        );
+        if (updated?.seq !== 2) {
+          throw new Error("Delivery did not resume after conflict");
         }
         await resumedClient.revoke(id);
         const denied = await resumedClient

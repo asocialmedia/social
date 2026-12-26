@@ -156,7 +156,7 @@ export async function POST(
     });
     if (!response.ok) {
       return empty(
-        [400, 403, 404, 409, 413].includes(response.status)
+        [400, 403, 404, 409, 412, 413].includes(response.status)
           ? response.status
           : 503
       );

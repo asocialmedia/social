@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Device } from "./device";
 import { sealedLine } from "./history";
 import type { LocalHistory, SealedLine } from "./history";
-import { batchSchema } from "./outbox";
+import { batchSchema, rejectedSequence } from "./outbox";
 import type { Batch } from "./outbox";
 
 const checkpoint = z.strictObject({
@@ -60,8 +60,25 @@ export async function recoverDirect(
   if (pending.copy && !history) {
     throw new Error("Missing device history");
   }
+  const clear = async () => {
+    await device.client.transaction(async (ctx) => {
+      const current = await read(ctx);
+      if (
+        current &&
+        current.room === pending.room &&
+        JSON.stringify(current) === JSON.stringify(pending)
+      ) {
+        await ctx.setData(new Uint8Array());
+      }
+    });
+  };
   const ack = pending.batch
-    ? await append(pending.batch)
+    ? await append(pending.batch).catch(async (error) => {
+        if (rejectedSequence(error)) {
+          await clear();
+        }
+        throw error;
+      })
     : { seq: pending.copy?.sequence };
   if (
     !ack.seq ||
@@ -73,15 +90,6 @@ export async function recoverDirect(
   if (pending.copy && history) {
     await history.save(room, pending.copy);
   }
-  await device.client.transaction(async (ctx) => {
-    const current = await read(ctx);
-    if (
-      current &&
-      current.room === pending.room &&
-      JSON.stringify(current) === JSON.stringify(pending)
-    ) {
-      await ctx.setData(new Uint8Array());
-    }
-  });
+  await clear();
   return ack;
 }

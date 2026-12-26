@@ -21,6 +21,10 @@ export const batchSchema = z.strictObject({
 });
 export type Batch = z.infer<typeof batchSchema>;
 
+export function rejectedSequence(error: unknown) {
+  return error instanceof Error && "status" in error && error.status === 412;
+}
+
 const table = "pending";
 
 function database() {
@@ -66,7 +70,14 @@ export function outbox(
   const lock = `asm-outbox:${key}`;
   async function flush(value: unknown) {
     const batch = batchSchema.parse(value);
-    const ack = await send(batch);
+    // A sequence rejection follows the relay's idempotency lookup. It is
+    // definitive for this batch. Timeouts and ambiguous failures stay pending.
+    const ack = await send(batch).catch(async (error) => {
+      if (rejectedSequence(error)) {
+        await update(key, "clear");
+      }
+      throw error;
+    });
     if (ack.seq !== batch.expected + 1) {
       throw new Error("Unexpected delivery sequence");
     }

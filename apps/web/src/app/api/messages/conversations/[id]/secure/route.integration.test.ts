@@ -150,6 +150,8 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     ).toHaveProperty("status", 404);
     expect(await post(send)).toHaveProperty("status", 200);
     expect(await post(send)).toHaveProperty("status", 200);
+    expect(await post({ ...send, id: "stale" })).toHaveProperty("status", 412);
+    expect(await post({ ...send, expected: 1 })).toHaveProperty("status", 409);
     const own = await post(read);
     expect(await own.json()).toMatchObject({ items: [], head: 1 });
     viewer = peer;
