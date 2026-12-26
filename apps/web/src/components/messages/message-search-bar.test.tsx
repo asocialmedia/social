@@ -196,3 +196,18 @@ describe("MessageSearchBar user-facing fallback states", () => {
     expect(markup).not.toContain("No matching messages");
   });
 });
+
+test("device-only search names its scope and cannot switch a live query to the server", () => {
+  const markup = renderSearchBar({
+    deviceOnly: true,
+    onDeviceOnlyChange: () => {},
+    scopeLocked: true,
+    savedHistorySearch: true,
+    serverManaged: true,
+    fullyCovered: true,
+  });
+  expect(markup).toContain("This device only");
+  expect(markup).toContain("disabled");
+  expect(markup).toContain("Searching messages saved on this device");
+  expect(markup).not.toContain("Retry full search");
+});

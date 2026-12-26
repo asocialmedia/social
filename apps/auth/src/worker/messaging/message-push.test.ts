@@ -2,18 +2,17 @@ import { describe, expect, mock, test } from "bun:test";
 
 import type { PushDelivery } from "@asm/notifications/server";
 
-import { processMessagePush } from "./message-push";
+import { messageAlert, processMessagePush } from "./message-push";
 
-const notification: PushDelivery = {
-  id: "message-1",
-  payload: {
-    body: "Sent you a message",
-    path: "/messages?c=conversation-1",
-    tag: "message:conversation-1",
-    title: "Alice",
-  },
-  recipientId: "bob",
-};
+const notification = messageAlert("bob", "message-1");
+test("push payloads contain no participant or conversation identifiers", () => {
+  expect(notification.payload).toEqual({
+    body: "You have a new message",
+    path: "/messages",
+    tag: "messages",
+    title: "Asocialmedia",
+  });
+});
 const job = { messageId: "message-1", recipientId: "bob" };
 const success = {
   device: { failed: 0, sent: 1, unregistered: [] },

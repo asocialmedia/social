@@ -76,19 +76,22 @@ describe("DM push eligibility against stored message state", () => {
     ).deleteAndCount();
   });
 
-  test("an unread DM creates a private, conversation-scoped alert", async () => {
+  test("an unread DM creates a generic inbox alert", async () => {
     const delivery = await loadMessagePush(job);
     expect(delivery).toEqual({
       id: messageId,
       payload: {
-        body: "Sent you a message",
-        path: `/messages?c=${conversationId}`,
-        tag: `message:${conversationId}`,
-        title: "DM Push QA",
+        body: "You have a new message",
+        path: "/messages",
+        tag: "messages",
+        title: "Asocialmedia",
       },
       recipientId,
     });
-    expect(JSON.stringify(delivery)).not.toContain("private-ciphertext");
+    const payload = JSON.stringify(delivery);
+    expect(payload).not.toContain("private-ciphertext");
+    expect(payload).not.toContain(conversationId);
+    expect(payload).not.toContain("DM Push QA");
   });
 
   test("the sender and non-members cannot receive the alert", async () => {

@@ -37,7 +37,7 @@
     },
     "apps/auth": {
       "name": "@asm/auth-app",
-      "version": "1.2.61",
+      "version": "1.2.62",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -217,7 +217,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.11.50",
+      "version": "1.11.51",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -327,7 +327,7 @@
     },
     "packages/auth": {
       "name": "@asm/auth",
-      "version": "1.2.60",
+      "version": "1.2.61",
       "dependencies": {
         "@asm/db": "workspace:*",
         "@asm/logger": "workspace:*",
@@ -443,7 +443,7 @@
     },
     "packages/messages": {
       "name": "@asm/messages",
-      "version": "1.0.40",
+      "version": "1.0.41",
       "dependencies": {
         "@asm/media": "workspace:*",
         "emojibase-data": "^18.0.0",

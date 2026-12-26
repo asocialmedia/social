@@ -11,6 +11,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@asm/ui/shadui/dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
@@ -29,6 +30,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import {
   memo,
   useCallback,
@@ -132,13 +134,10 @@ import {
 } from "@/lib/messages/conversation-wallpaper";
 import {
   editMessagePayload,
-  exportPublicKeyJwk,
-  generateFingerprint,
+  comparisonCodes,
   getMediaImages,
-  importPublicKeyJwk,
   importRatchetBaseKey,
   getMediaAttachments,
-  publicKeyBase64ToJwk,
 } from "@/lib/messages/crypto";
 import type { MessagePayload } from "@/lib/messages/crypto";
 import {
@@ -694,6 +693,7 @@ function NormalMessageThread({
   // Chat search is one session with two view states. The search bar renders
   // differently per view and owns every control, so the thread holds the mode
   // plus the list's page and active row and routes one set of key handlers.
+  const [deviceSearchOnly, setDeviceSearchOnly] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchView, setSearchView] = useState<SearchView>("chat");
   const [searchPage, setSearchPage] = useState(0);
@@ -3411,7 +3411,7 @@ function NormalMessageThread({
     offlineSearchScope: activeOfflineSearchScope,
     requestDecryptBatch,
     serverRefreshToken: serverSearchRefreshToken,
-    serverSearchEnabled: SERVER_MESSAGE_SEARCH_ENABLED,
+    serverSearchEnabled: SERVER_MESSAGE_SEARCH_ENABLED && !deviceSearchOnly,
   });
   const {
     offlineSearch: searchOffline,
@@ -5103,6 +5103,13 @@ function NormalMessageThread({
                 <MessageSearchBar
                   activePosition={searchActivePosition}
                   serverManaged
+                  deviceOnly={deviceSearchOnly}
+                  onDeviceOnlyChange={
+                    SERVER_MESSAGE_SEARCH_ENABLED
+                      ? setDeviceSearchOnly
+                      : undefined
+                  }
+                  scopeLocked={Boolean(search.query || search.debouncedQuery)}
                   offlineSearch={search.offlineSearch}
                   savedHistorySearch={search.savedHistorySearch}
                   coverageUnavailable={search.serverCoverageUnavailable}
@@ -6244,9 +6251,6 @@ function ThreadHeader({
   const { user } = useSession();
   const { snapshot: lifecycle } = useChatLifecycle();
   const incognitoActive = lifecycle?.activeSession?.endedAt === null;
-  const [fingerprint, setFingerprint] = useState<string | null>(null);
-  const [verified, setVerified] = useState(false);
-  const [keyChanged, setKeyChanged] = useState(false);
   const myWrapped = findMyWrappedKey(conversation.keys, user?.id ?? "");
 
   // The den half of the heading. Null for a DM, which is the overwhelmingly
@@ -6291,68 +6295,6 @@ function ThreadHeader({
     conversation.conversation,
     user?.id ?? ""
   );
-
-  // Compute the (myPub, peerPub) fingerprint for out-of-band verification.
-  useEffect(() => {
-    let cancelled = false;
-    async function compute() {
-      if (!user?.id || !peerPublicKey || !myWrapped || !privateKey) {
-        return;
-      }
-      try {
-        // Export the private key's JWK and re-import it as the public key to
-        // feed the fingerprint derivation. Only the public point (crv/kty/x/y)
-        // is needed, so strip the private material before it touches the
-        // import.
-        const myJwk = await exportPublicKeyJwk(privateKey);
-        const myPublicJwk = {
-          crv: myJwk.crv,
-          kty: myJwk.kty,
-          x: myJwk.x,
-          y: myJwk.y,
-        };
-        const myPublicKey = await importPublicKeyJwk(myPublicJwk);
-        const peerPublicKeyObj = await publicKeyBase64ToJwk(peerPublicKey);
-        const peerKey = await importPublicKeyJwk(peerPublicKeyObj);
-        const fp = await generateFingerprint(
-          myPublicKey,
-          peerKey,
-          peerPublicKey
-        );
-        if (cancelled) {
-          return;
-        }
-        setFingerprint(fp);
-        const saved = localStorage.getItem(`asm:verify:${peer?.id ?? ""}`);
-        if (saved === fp) {
-          setVerified(true);
-        } else if (saved) {
-          setKeyChanged(true);
-        }
-      } catch {
-        // Reconcile safely on the next request; do not expose source errors.
-        // Fingerprint is best-effort; the thread still works without it.
-      }
-    }
-    void compute();
-    return () => {
-      cancelled = true;
-    };
-  }, [myWrapped, peer?.id, peerPublicKey, privateKey, user?.id]);
-
-  const toggleVerified = useCallback(() => {
-    if (!fingerprint || !peer) {
-      return;
-    }
-    if (verified) {
-      localStorage.removeItem(`asm:verify:${peer.id}`);
-      setVerified(false);
-    } else {
-      localStorage.setItem(`asm:verify:${peer.id}`, fingerprint);
-      setVerified(true);
-      setKeyChanged(false);
-    }
-  }, [fingerprint, peer, verified]);
 
   return (
     <div className="border-border/60 flex h-14 shrink-0 items-center gap-2 border-b px-3 md:px-4">
@@ -6450,16 +6392,19 @@ function ThreadHeader({
         </span>
       </button>
 
-      {fingerprint ? (
-        <button
-          aria-label={verifyLabel(keyChanged, verified, fingerprint)}
-          className={cnVerify(verified, keyChanged)}
-          onClick={toggleVerified}
-          title={verifyTitle(keyChanged, verified, fingerprint)}
-          type="button"
-        >
-          {verifyIcon(keyChanged, verified)}
-        </button>
+      {!denIdentity &&
+      myWrapped &&
+      user &&
+      peer &&
+      peerPublicKey &&
+      privateKey ? (
+        <IdentityVerification
+          key={JSON.stringify([user.id, peer.id, peerPublicKey])}
+          userId={user.id}
+          peerId={peer.id}
+          peerPublicKey={peerPublicKey}
+          privateKey={privateKey}
+        />
       ) : null}
 
       {incognitoActive ? (
@@ -6816,4 +6761,120 @@ function cnVerify(verified: boolean, keyChanged: boolean): string {
     return `${base} border border-green-500/40`;
   }
   return base;
+}
+
+function IdentityVerification({
+  userId,
+  peerId,
+  privateKey,
+  peerPublicKey,
+}: {
+  userId: string;
+  peerId: string;
+  privateKey: CryptoKey;
+  peerPublicKey: string;
+}) {
+  const storageKey = `asm:verify:v2:${JSON.stringify([userId, peerId])}`;
+  const [comparison, setComparison] = useState<{
+    key: CryptoKey;
+    fingerprint: string;
+    verified: boolean;
+    keyChanged: boolean;
+  } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const { legacy, shared } = await comparisonCodes(
+          privateKey,
+          peerPublicKey
+        );
+        if (cancelled) {
+          return;
+        }
+        const saved = localStorage.getItem(storageKey);
+        const old =
+          saved === null ? localStorage.getItem(`asm:verify:${peerId}`) : null;
+        const verified = saved === null ? old === legacy : saved === shared;
+        setComparison({
+          key: privateKey,
+          fingerprint: shared,
+          verified,
+          keyChanged: Boolean(saved || old) && !verified,
+        });
+      } catch {
+        // Missing browser storage or an invalid public key never implies verification.
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [peerId, peerPublicKey, privateKey, storageKey]);
+  if (!comparison || comparison.key !== privateKey) {
+    return null;
+  }
+  const { verified, keyChanged, fingerprint } = comparison;
+  function confirm() {
+    try {
+      localStorage.setItem(storageKey, verified ? "" : fingerprint);
+      setComparison({
+        key: privateKey,
+        fingerprint,
+        verified: !verified,
+        keyChanged: false,
+      });
+      setOpen(false);
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <button
+          aria-label={verifyLabel(keyChanged, verified, fingerprint)}
+          className={cnVerify(verified, keyChanged)}
+          title={verifyTitle(keyChanged, verified, fingerprint)}
+          type="button"
+        >
+          {verifyIcon(keyChanged, verified)}
+        </button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>
+            {keyChanged ? "Identity key changed" : "Compare chat identities"}
+          </DialogTitle>
+          <DialogDescription>
+            Compare this code in person or over a trusted call. Scan the QR code
+            with a camera to read the same text. Only confirm if both codes
+            match.
+          </DialogDescription>
+        </DialogHeader>
+        <QRCodeSVG
+          value={fingerprint}
+          size={176}
+          marginSize={4}
+          className="mx-auto rounded-lg"
+        />
+        <code className="text-center text-xs">{fingerprint}</code>
+        <p className="text-muted-foreground text-sm">
+          This checks account keys on this browser. The server can still recover
+          this chat.
+        </p>
+        {error ? (
+          <p role="alert">Couldn’t save verification on this device.</p>
+        ) : null}
+        <DialogFooter>
+          <Button onClick={confirm}>
+            {verified ? "Remove verification" : "The codes match"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }

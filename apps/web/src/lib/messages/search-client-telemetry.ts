@@ -1,3 +1,4 @@
+import { collectionEnabled } from "../privacy-preferences";
 import {
   MESSAGE_SEARCH_CLIENT_METRIC_BATCH_LIMIT,
   MESSAGE_SEARCH_CLIENT_METRIC_DURATION_LIMIT_MS,
@@ -20,6 +21,10 @@ let isFlushing = false;
 
 function shouldCollect(): boolean {
   if (typeof window === "undefined" || typeof navigator === "undefined") {
+    return false;
+  }
+  if (!collectionEnabled("searchMetrics")) {
+    queuedEvents = [];
     return false;
   }
   sampledSession ??= Math.random() < SAMPLE_RATE;

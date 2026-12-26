@@ -15,6 +15,7 @@ import {
   exportPrivateKeyJwk,
   exportPublicKeyJwk,
   generateAccountSecret,
+  comparisonCodes,
   generateFingerprint,
   generateIdentityKeyPair,
   generateRootKey,
@@ -1000,6 +1001,13 @@ describe("fingerprints", () => {
       bobPublicBase64
     );
     expect(fp1).toBe(fp2);
+    const aliceCode = await comparisonCodes(alice.privateKey, bobPublicBase64);
+    const bobCode = await comparisonCodes(
+      bob.privateKey,
+      await selfPublicKeyBase64(alice.privateKey)
+    );
+    expect(aliceCode.legacy).toBe(fp1);
+    expect(aliceCode.shared).toBe(bobCode.shared);
     expect(fp1).toMatch(/^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$/);
 
     const eve = await identityPair();
@@ -1012,6 +1020,11 @@ describe("fingerprints", () => {
       evePublicBase64
     );
     expect(fpOther).not.toBe(fp1);
+    const changed = await comparisonCodes(alice.privateKey, evePublicBase64);
+    expect(changed.shared).not.toBe(aliceCode.shared);
+    await expect(
+      comparisonCodes(alice.privateKey, "invalid")
+    ).rejects.toThrow();
   });
 });
 
