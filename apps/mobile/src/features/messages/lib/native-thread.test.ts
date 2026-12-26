@@ -80,6 +80,7 @@ function setup() {
   const thread = () =>
     nativeThread(
       {
+        transfer: () => Promise.reject(new Error("Unexpected file")),
         prekey: () => Promise.resolve(new Uint8Array(32)),
         mailbox: (_identity, _room, input) => {
           if (!("op" in input)) {

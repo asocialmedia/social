@@ -33,6 +33,14 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String) {
         put("senderDevice", payload.text("senderDevice"))
         put("text", payload.text("text"))
         put("hasAttachment", "attachment" in payload)
+        payload["attachment"]?.jsonObject?.let {
+            require(it.keys == setOf("name","descriptor","sizes"))
+            require(it.text("name").length in 1..255 && it.text("descriptor").length in 1..4096)
+            val sizes = it.getValue("sizes").jsonObject
+            require(sizes.keys == setOf("file","thumbnail"))
+            require(sizes.number("file") in 1L..33619968L && sizes.number("thumbnail") <= 1114112L)
+            put("attachment", it)
+        }
     }
 
     private suspend fun encrypt(ctx: CoreCryptoContext, input: JsonObject): JsonObject {
@@ -55,6 +63,7 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String) {
             put("id", payload.text("id"))
             put("expected", expected)
             put("packets", JsonArray(packets))
+            payload["attachment"]?.jsonObject?.let { put("files", it.getValue("sizes")) }
         }
         require(batch.toString().length <= 745000)
         return buildJsonObject {
@@ -94,7 +103,8 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String) {
                 val matches = history.asReversed().asSequence().filter { entry ->
                     val line = entry.jsonObject
                     if (line.number("sequence") >= before) return@filter false
-                    val text = Normalizer.normalize(line.text("text"), Normalizer.Form.NFD)
+                    val filename = line["attachment"]?.jsonObject?.text("name").orEmpty()
+                    val text = Normalizer.normalize(line.text("text") + " " + filename, Normalizer.Form.NFD)
                         .replace(marks, "").lowercase()
                     tokens.all { text.contains(it) }
                 }.take(51).toList()

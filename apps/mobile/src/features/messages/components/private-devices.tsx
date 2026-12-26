@@ -1,10 +1,13 @@
 import * as Crypto from "expo-crypto";
+import * as DocumentPicker from "expo-document-picker";
+import { Directory as FileDirectory } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import { surface3d } from "@/features/messages/lib/message-recipes";
 import { nativeEnrollment } from "@/features/messages/lib/native-enrollment";
+import type { PrivateFile } from "@/features/messages/lib/native-files";
 import { nativeThread } from "@/features/messages/lib/native-thread";
 import { useAppTheme } from "@/theme";
 
@@ -36,6 +39,7 @@ export function PrivateDevices({
   const [query, setQuery] = useState("");
   const [results, setResults] =
     useState<Awaited<ReturnType<ReturnType<typeof nativeThread>["search"]>>>();
+  const [file, setFile] = useState<PrivateFile>();
   const [draft, setDraft] = useState("");
   const [codes, setCodes] = useState("");
   const [value, setValue] = useState("");
@@ -52,8 +56,45 @@ export function PrivateDevices({
     return null;
   }
   const panel = surface3d(isDark);
+  async function chooseFile() {
+    setBusy(true);
+    setNotice("");
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        multiple: false,
+        copyToCacheDirectory: false,
+      });
+      if (!result.canceled) {
+        const [picked] = result.assets;
+        if (
+          !picked.uri.startsWith("content:") ||
+          picked.name.length > 255 ||
+          picked.size === 0 ||
+          (picked.size ?? 0) > 32 * 1024 * 1024
+        ) {
+          setNotice(
+            "Select a local file up to 32 MiB with a shorter filename."
+          );
+        } else {
+          setFile({ name: picked.name, uri: picked.uri });
+        }
+      }
+    } catch {
+      setNotice("Couldn’t choose a file.");
+    }
+    setBusy(false);
+  }
   async function exchange(
-    action: "verify" | "read" | "send" | "search" | "older"
+    action:
+      | "verify"
+      | "read"
+      | "send"
+      | "search"
+      | "older"
+      | {
+          line: NonNullable<typeof transcript>["lines"][number];
+          part: "file" | "thumbnail";
+        }
   ) {
     if (!secureMessaging || !options || !peer || !state?.devices || busy) {
       return;
@@ -75,6 +116,13 @@ export function PrivateDevices({
         SecureStore,
         Crypto.randomUUID
       );
+      if (typeof action === "object") {
+        const folder = await FileDirectory.pickDirectoryAsync();
+        await thread.download(action.line, action.part, folder.uri);
+        setNotice("Decrypted copy saved to your chosen folder.");
+        setBusy(false);
+        return;
+      }
       if (action === "search" || action === "older") {
         const page = await thread.search(
           query,
@@ -92,13 +140,27 @@ export function PrivateDevices({
       }
       const page =
         action === "send"
-          ? await thread.send(draft, () => setDraft(""))
+          ? await thread.send(
+              draft,
+              () => {
+                setDraft("");
+                setFile(undefined);
+              },
+              file
+            )
           : await thread.refresh();
       setTranscript(page);
       if (page.more) {
         setNotice("Refresh to read more before sending.");
       }
     } catch {
+      if (typeof action === "object") {
+        setNotice(
+          "The file wasn’t saved. Check the selected folder and private connection."
+        );
+        setBusy(false);
+        return;
+      }
       setResults(undefined);
       if (action === "search" || action === "older") {
         setNotice("Couldn’t search this device. Enter 2 to 256 characters.");
@@ -324,10 +386,37 @@ export function PrivateDevices({
                 <Text style={label}>No matches on this device</Text>
               ) : null}
               {(results?.lines ?? transcript.lines).map((line) => (
-                <Text key={line.sequence} style={label}>
-                  {line.sender === actor ? "You" : "Them"} · {line.text}
-                  {line.hasAttachment ? " (open attachment on web)" : ""}
-                </Text>
+                <View key={line.sequence} style={{ gap: 6 }}>
+                  <Text style={label}>
+                    {line.sender === actor ? "You" : "Them"} · {line.text}
+                    {line.hasAttachment && !line.attachment
+                      ? " (open attachment on web)"
+                      : ""}
+                  </Text>
+                  {line.attachment ? (
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ color: theme.dividerText }}>
+                        Saving creates a decrypted copy in your chosen folder.
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={busy}
+                        onPress={() => exchange({ line, part: "file" })}
+                      >
+                        <Text style={label}>Save {line.attachment.name}</Text>
+                      </Pressable>
+                      {line.attachment.sizes.thumbnail ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={busy}
+                          onPress={() => exchange({ line, part: "thumbnail" })}
+                        >
+                          <Text style={label}>Save image preview</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
               ))}
               {results?.before ? (
                 <Pressable
@@ -338,6 +427,15 @@ export function PrivateDevices({
                   <Text style={label}>Older matches</Text>
                 </Pressable>
               ) : null}
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={file ? () => setFile(undefined) : chooseFile}
+              >
+                <Text style={label}>
+                  {file ? `Remove ${file.name}` : "Attach a private file"}
+                </Text>
+              </Pressable>
               <TextInput
                 accessibilityLabel="Private message"
                 placeholder="Private message"
@@ -352,7 +450,7 @@ export function PrivateDevices({
               />
               <Pressable
                 accessibilityRole="button"
-                disabled={busy || transcript.more || !draft.trim()}
+                disabled={busy || transcript.more || (!file && !draft.trim())}
                 onPress={() => exchange("send")}
               >
                 <Text style={label}>Send private message</Text>

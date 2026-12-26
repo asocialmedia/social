@@ -9,6 +9,8 @@ import {
   success,
 } from "./native-enrollment";
 import type { LocalDevice, nativeEnrollment } from "./native-enrollment";
+import { attachmentInfo, encryptedSizes, nativeFiles } from "./native-files";
+import type { PrivateFile } from "./native-files";
 
 const verification = browser.extend({
   format: z.literal("asm-verify-direct-v1"),
@@ -44,6 +46,7 @@ const state = z.strictObject({
       text: z.string().min(1).max(16_384),
       sequence,
       hasAttachment: z.boolean(),
+      attachment: attachmentInfo.optional(),
     })
     .array()
     .max(50),
@@ -52,6 +55,7 @@ const state = z.strictObject({
       op: z.literal("append"),
       id: identifier,
       expected: sequence,
+      files: encryptedSizes.optional(),
       packets: z
         .strictObject({
           device: identifier,
@@ -69,6 +73,7 @@ interface Store {
   setItemAsync: (key: string, value: string) => Promise<void>;
 }
 interface Client {
+  transfer: (input: object) => Promise<unknown>;
   mailbox: (
     identity: LocalDevice,
     room: string,
@@ -89,6 +94,7 @@ export function nativeThread(
 ) {
   const { current, room, request } = session;
   const { actor, device } = current;
+  const files = nativeFiles(client.transfer, request);
   if (actor === peer) {
     throw new Error("Invalid peer");
   }
@@ -231,7 +237,19 @@ export function nativeThread(
       };
     },
     refresh: async () => sync(await saved()),
-    async send(text: string, onStaged?: () => void) {
+    async download(
+      line: z.infer<typeof state>["lines"][number],
+      part: "file" | "thumbnail",
+      destination: string
+    ) {
+      if (!line.attachment) {
+        throw new Error("File unavailable");
+      }
+      await saved();
+      await files.download(line.sequence, line.attachment, part, destination);
+    },
+    async send(body: string, onStaged?: () => void, file?: PrivateFile) {
+      const text = body.trim() ? body : (file?.name ?? "");
       if (!text.trim() || text.length > 16_384) {
         throw new Error("Invalid message");
       }
@@ -241,6 +259,7 @@ export function nativeThread(
         throw new Error("Refresh before sending");
       }
       const id = identifier.parse(uuid());
+      const attachment = file ? await files.upload(id, file) : undefined;
       const targets = await Promise.all(
         pins.map(async (pin) => {
           const target = {
@@ -274,6 +293,7 @@ export function nativeThread(
           sender: actor,
           senderDevice: device,
           text,
+          attachment,
         },
       });
       onStaged?.();

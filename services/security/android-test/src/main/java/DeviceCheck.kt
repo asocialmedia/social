@@ -26,6 +26,19 @@ class DeviceCheck : Instrumentation() {
         check(NativeAge.open(sealed.descriptor, "file", sealed.file).contentEquals(bytes))
         check(NativeAge.open(sealed.descriptor, "thumbnail", requireNotNull(sealed.thumbnail)).contentEquals(preview))
         check(runCatching { NativeAge.open(sealed.descriptor, "file", sealed.thumbnail) }.isFailure)
+        val parts = EncryptedParts(targetContext.cacheDir)
+        val source = parts.store(sealed)
+        val destination = parts.create()
+        val first = parts.read(source, "file", 0)
+        val last = parts.read(source, "file", 1)
+        check(runCatching { parts.append(destination, 1, sealed.file.size, last) }.isFailure)
+        parts.append(destination, 0, sealed.file.size, first)
+        check(runCatching { parts.open(destination, sealed.descriptor, "file") }.isFailure)
+        parts.append(destination, 1, sealed.file.size, last)
+        check(parts.open(destination, sealed.descriptor, "file").contentEquals(bytes))
+        parts.remove(destination)
+        parts.remove(source)
+        check(runCatching { parts.read(source, "file", 0) }.isFailure)
         val directory = targetContext.noBackupFilesDir
         val id = UUID.randomUUID().toString()
         val other = UUID.randomUUID().toString()
@@ -45,13 +58,26 @@ class DeviceCheck : Instrumentation() {
             DirectMailbox(client, "dm").execute(command)
         }
         val read = """{"op":"read"}"""
-        send("""{"op":"stage","expected":0,"payload":{"format":"asm-direct-text-v1","id":"one","sender":"phone","senderDevice":"$id","text":"hello, Café"},"targets":[{"recipient":"tablet","device":"$other","fingerprint":"$peer","prekey":"$prekey"}]}""")
+        val info = buildJsonObject {
+            put("name", "attachment.jpg")
+            put("descriptor", sealed.descriptor)
+            put("sizes", buildJsonObject {
+                put("file", sealed.file.size)
+                put("thumbnail", sealed.thumbnail.size)
+            })
+        }
+        send("""{"op":"stage","expected":0,"payload":{"format":"asm-direct-text-v1","id":"one","sender":"phone","senderDevice":"$id","text":"hello, Café","attachment":$info},"targets":[{"recipient":"tablet","device":"$other","fingerprint":"$peer","prekey":"$prekey"}]}""")
         val pending = send(read)
         check(pending == send(read))
         val batch = Json.parseToJsonElement(pending).jsonObject.getValue("batch").jsonObject
+        check(batch.getValue("files") == info.getValue("sizes"))
+        check("attachment.jpg" !in batch.toString() && "AGE-SECRET" !in batch.toString())
         val packet = batch.getValue("packets").jsonArray.single().jsonObject.getValue("ciphertext")
         val item = """{"op":"receive","fingerprint":"$fingerprint","item":{"seq":1,"sender":"phone","senderDevice":"$id","id":"one","ciphertext":$packet}}"""
         receive(item)
+        val restored = Json.parseToJsonElement(receive(read)).jsonObject.getValue("lines").jsonArray.single().jsonObject
+        check(restored.getValue("attachment") == info)
+        check("hello" in receive("""{"op":"search","tokens":["attachment.jpg"]}"""))
         check("hello" in receive(read))
         val search = """{"op":"search","tokens":["cafe","hello"]}"""
         check("Café" in receive(search))
