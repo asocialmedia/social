@@ -11,8 +11,8 @@ document.body.append(container);
 const root = createRoot(container);
 if (actor === "transfer") {
   root.render(<ReceiveChatArchive userId="dialog-user" />);
-} else
-  {root.render(
+} else {
+  root.render(
     members.includes(actor) ? (
       <SecureDevices
         actor={actor}
@@ -26,4 +26,5 @@ if (actor === "transfer") {
         room="dialog-room"
       />
     )
-  );}
+  );
+}

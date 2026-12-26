@@ -13,15 +13,48 @@ const checkpoint = z.strictObject({
   batch: batchSchema.optional(),
   copy: sealedLine.optional(),
 });
+const collection = z.strictObject({
+  format: z.literal("asm-room-outboxes-v2"),
+  entries: z.array(checkpoint).min(2).max(128),
+});
+type Entry = z.infer<typeof checkpoint>;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 async function read(ctx: CoreCryptoContext) {
   const data = await ctx.getData();
   if (!data?.length) {
-    return null;
+    return [];
   }
-  return checkpoint.parse(JSON.parse(decoder.decode(data)));
+  const value = z
+    .union([checkpoint, collection])
+    .parse(JSON.parse(decoder.decode(data)));
+  if ("room" in value) {
+    return [value];
+  }
+  if (
+    new Set(value.entries.map((entry) => entry.room)).size !==
+    value.entries.length
+  ) {
+    throw new Error("Duplicate pending room");
+  }
+  return value.entries;
+}
+
+// Retain the original single-entry representation whenever possible.
+async function write(ctx: CoreCryptoContext, entries: Entry[]) {
+  if (!entries.length) {
+    return ctx.setData(new Uint8Array());
+  }
+  const value =
+    entries.length === 1
+      ? entries[0]
+      : collection.parse({ format: "asm-room-outboxes-v2", entries });
+  const bytes = encoder.encode(JSON.stringify(value));
+  if (bytes.length > 8 * 1024 * 1024) {
+    throw new Error("Pending delivery limit reached");
+  }
+  await ctx.setData(bytes);
 }
 
 // Checkpoint ciphertext inside the same CoreCrypto transaction as the ratchet.
@@ -32,7 +65,8 @@ export async function stage(
   batch?: Batch,
   copy?: SealedLine
 ) {
-  if (await read(ctx)) {
+  const pending = await read(ctx);
+  if (pending.some((item) => item.room === room)) {
     throw new Error("Pending direct delivery");
   }
   const entry = checkpoint.parse({
@@ -41,7 +75,7 @@ export async function stage(
     batch,
     copy,
   });
-  await ctx.setData(encoder.encode(JSON.stringify(entry)));
+  await write(ctx, [...pending, entry]);
 }
 
 export async function recoverDirect(
@@ -50,25 +84,24 @@ export async function recoverDirect(
   append: (batch: Batch) => Promise<{ seq: number }>,
   history?: LocalHistory
 ) {
-  const pending = await device.client.transaction(read);
+  const entries = await device.client.transaction(read);
+  const pending = entries.find((item) => item.room === room);
   if (!pending) {
     return null;
   }
-  if (pending.room !== room) {
-    throw new Error("Pending delivery in another conversation");
-  }
+
   if (pending.copy && !history) {
     throw new Error("Missing device history");
   }
   const clear = async () => {
     await device.client.transaction(async (ctx) => {
-      const current = await read(ctx);
-      if (
-        current &&
-        current.room === pending.room &&
-        JSON.stringify(current) === JSON.stringify(pending)
-      ) {
-        await ctx.setData(new Uint8Array());
+      const latest = await read(ctx);
+      const current = latest.find((item) => item.room === room);
+      if (current && JSON.stringify(current) === JSON.stringify(pending)) {
+        await write(
+          ctx,
+          latest.filter((item) => item.room !== room)
+        );
       }
     });
   };

@@ -373,13 +373,11 @@ try {
       .click();
     const transferred = await primary.evaluate(() => window.exported);
     const selectFile = (bytes) =>
-      viewer
-        .getByLabel("View a private text export here")
-        .setInputFiles({
-          name: "copy.age",
-          mimeType: "application/octet-stream",
-          buffer: Buffer.from(bytes),
-        });
+      viewer.getByLabel("View a private text export here").setInputFiles({
+        name: "copy.age",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.from(bytes),
+      });
     await selectFile(encryptedCopy);
     await viewer.getByRole("alert").waitFor();
     await selectFile(transferred);
@@ -667,12 +665,39 @@ try {
       );
       if (window.switchAccount) {
         const resumedClient = delivery("continuity");
-        const { recoverDirect } = await import("/checkpoint.js");
-        const wrong = await recoverDirect(device, "other", resumedClient.append)
+        const { recoverDirect, stage } = await import("/checkpoint.js");
+        // oxlint-disable-next-line unicorn/consistent-function-scoping -- Playwright serializes this browser callback.
+        const noNetwork = () => {
+          throw new Error("Cross-room recovery");
+        };
+        if (
+          (await recoverDirect(device, "other", noNetwork, history)) !== null
+        ) {
+          throw new Error("Unexpected recovery");
+        }
+        const otherCopy = await history.seal({
+          room: "other",
+          id: "incoming",
+          sequence: 1,
+          sender: "sender",
+          senderDevice: "sender-device",
+          peerFingerprint: "verified",
+          text: "independent transcript",
+        });
+        await device.client.transaction((ctx) =>
+          stage(ctx, "other", undefined, otherCopy)
+        );
+        const duplicate = await device.client
+          .transaction((ctx) => stage(ctx, "other", undefined, otherCopy))
           .then(() => false)
           .catch(() => true);
-        if (!wrong) {
-          throw new Error("Cross-room recovery");
+        if (!duplicate) {
+          throw new Error("Overwrote pending delivery");
+        }
+        await recoverDirect(device, "other", noNetwork, history);
+        const otherLines = await history.latest("other");
+        if (otherLines[0]?.text !== "independent transcript") {
+          throw new Error("Lost second transcript");
         }
         const ack = await recoverDirect(
           device,
