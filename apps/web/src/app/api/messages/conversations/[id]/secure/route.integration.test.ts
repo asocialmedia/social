@@ -7,6 +7,7 @@ import {
   createSigningKey,
   signCommand,
 } from "@/lib/messages/secure/device-proof";
+import { verifyDirectory } from "@/lib/messages/secure/directory";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Secure delivery tests");
@@ -156,7 +157,23 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
       "status",
       404
     );
-    const listing = await post({ op: "devices", owner: peer });
+    const signedLookup = await signCommand(
+      ownerKeys,
+      owner,
+      "phone",
+      conversationId,
+      { op: "devices", owner: peer }
+    );
+    const listing = await raw(signedLookup);
+    expect(listing.status).toBe(200);
+    const result = await listing.clone().json();
+    await verifyDirectory(
+      process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY,
+      listing.headers.get("x-asm-directory"),
+      signedLookup,
+      peer,
+      result.devices
+    );
     expect(await listing.json()).toMatchObject({
       devices: [{ device: "phone", fingerprint: "cd".repeat(32) }],
     });
