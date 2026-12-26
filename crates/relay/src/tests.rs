@@ -118,6 +118,32 @@ fn ownership_replay_and_revocation_are_enforced() {
         Err(StatusCode::FORBIDDEN)
     );
     let enroll = json!({"op":"enroll","fingerprint":"ab".repeat(32)});
+    assert_eq!(
+        execute(
+            &mut db,
+            request("a", "tablet", "tablet-key", enroll.clone())
+        ),
+        Err(StatusCode::FORBIDDEN)
+    );
+    let approve =
+        json!({"op":"approve","device":"tablet","key":"tablet-key","fingerprint":"ab".repeat(32)});
+    call(&mut db, "a", approve.clone()).unwrap();
+    assert_eq!(
+        execute(
+            &mut db,
+            request("a", "tablet", "substitute", enroll.clone())
+        ),
+        Err(StatusCode::FORBIDDEN)
+    );
+    db.execute("UPDATE approvals SET expires=0", []).unwrap();
+    assert_eq!(
+        execute(
+            &mut db,
+            request("a", "tablet", "tablet-key", enroll.clone())
+        ),
+        Err(StatusCode::FORBIDDEN)
+    );
+    call(&mut db, "a", approve).unwrap();
     execute(
         &mut db,
         request("a", "tablet", "tablet-key", enroll.clone()),
@@ -162,4 +188,27 @@ fn ownership_replay_and_revocation_are_enforced() {
         ),
         Err(StatusCode::FORBIDDEN)
     );
+}
+
+#[test]
+fn revoking_the_approver_cancels_unclaimed_authorizations() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    call(
+        &mut db,
+        "a",
+        json!({"op":"approve","device":"tablet","key":"tablet-key","fingerprint":"ab".repeat(32)}),
+    )
+    .unwrap();
+    call(&mut db, "a", json!({"op":"revoke","device":"d"})).unwrap();
+    let enrollment = json!({"op":"enroll","fingerprint":"ab".repeat(32)});
+    for device in ["tablet", "fresh"] {
+        assert_eq!(
+            execute(
+                &mut db,
+                request("a", device, "tablet-key", enrollment.clone())
+            ),
+            Err(StatusCode::FORBIDDEN)
+        );
+    }
 }

@@ -1,3 +1,4 @@
+import { calculateJwkThumbprint } from "jose";
 import { z } from "zod";
 
 import { signCommand } from "./device-proof";
@@ -11,6 +12,31 @@ const encrypted = z
   .regex(/^(?:[a-f0-9]{2})+$/u);
 const sequence = z.number().int().nonnegative();
 const success = z.strictObject({ ok: z.literal(true) });
+const pairing = z.strictObject({
+  format: z.literal("asm-link-device-v1"),
+  owner: identifier,
+  device: identifier,
+  key: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+});
+export async function pairingCode(
+  owner: string,
+  device: string,
+  fingerprint: string,
+  keys: CryptoKeyPair
+) {
+  const key = await calculateJwkThumbprint(keys.publicKey);
+  return JSON.stringify(
+    pairing.parse({
+      format: "asm-link-device-v1",
+      owner,
+      device,
+      fingerprint,
+      key,
+    })
+  );
+}
+
 const directory = z.strictObject({
   devices: z.array(
     z.strictObject({
@@ -75,6 +101,25 @@ export function deliveryClient(
       return shape.parse(await response.json());
     }
     return {
+      pairingCode: () => pairingCode(actor, device, fingerprint, keys),
+      approve: (code: string) => {
+        if (code.length > 1024) {
+          throw new Error("Invalid device code");
+        }
+        const target = pairing.parse(JSON.parse(code));
+        if (target.owner !== actor || target.device === device) {
+          throw new Error("Wrong account or device");
+        }
+        return request(
+          {
+            op: "approve",
+            device: target.device,
+            key: target.key,
+            fingerprint: target.fingerprint,
+          },
+          success
+        );
+      },
       enroll: () => request({ op: "enroll", fingerprint }, success),
       devices: (owner: string) => request({ op: "devices", owner }, directory),
       revoke: (target: string) =>

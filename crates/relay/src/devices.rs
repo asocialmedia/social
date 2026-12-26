@@ -9,6 +9,10 @@ pub fn initialize(db: &Connection) -> rusqlite::Result<()> {
         owner TEXT NOT NULL, device TEXT NOT NULL, signing_key TEXT UNIQUE NOT NULL,
         fingerprint TEXT UNIQUE NOT NULL, revoked INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(owner,device));
+    CREATE TABLE IF NOT EXISTS approvals(
+        owner TEXT NOT NULL, device TEXT NOT NULL, signing_key TEXT NOT NULL,
+        fingerprint TEXT NOT NULL, approver TEXT NOT NULL, expires INTEGER NOT NULL,
+        PRIMARY KEY(owner,device));
     CREATE TABLE IF NOT EXISTS used_proofs(
         signing_key TEXT NOT NULL, nonce TEXT NOT NULL, received INTEGER NOT NULL,
         PRIMARY KEY(signing_key,nonce));
@@ -46,7 +50,13 @@ pub fn authenticate(tx: &Connection, actor: &str, proof: &Proof, command: &Comma
             return Err(INVALID);
         }
         tx.execute(
-            "INSERT OR IGNORE INTO devices(owner,device,signing_key,fingerprint) VALUES(?,?,?,?)",
+            "INSERT OR IGNORE INTO devices(owner,device,signing_key,fingerprint)
+             SELECT ?1,?2,?3,?4 WHERE NOT EXISTS(SELECT 1 FROM devices WHERE owner=?1)
+             OR ((SELECT count(*) FROM devices WHERE owner=?1 AND revoked=0)<16
+             AND EXISTS(SELECT 1 FROM approvals a JOIN devices d
+             ON d.owner=a.owner AND d.device=a.approver AND d.revoked=0
+             WHERE a.owner=?1 AND a.device=?2 AND a.signing_key=?3
+             AND a.fingerprint=?4 AND a.expires>unixepoch()))",
             params![actor, proof.device, proof.key, fingerprint],
         )
         .map_err(|_| FAILED)?;
@@ -64,6 +74,13 @@ pub fn authenticate(tx: &Connection, actor: &str, proof: &Proof, command: &Comma
         }
         Command::Claim { owner, device, .. } => require_active(tx, owner, device)?,
         _ => {}
+    }
+    if matches!(command, Command::Enroll { .. }) {
+        tx.execute(
+            "DELETE FROM approvals WHERE owner=? AND device=?",
+            params![actor, proof.device],
+        )
+        .map_err(|_| FAILED)?;
     }
     tx.execute(
         "DELETE FROM used_proofs WHERE received < unixepoch()-300",
@@ -96,4 +113,39 @@ pub fn list(tx: &Connection, owner: &str) -> Result<Value> {
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|_| FAILED)?;
     Ok(json!({"devices":devices}))
+}
+
+pub fn approve(
+    tx: &Connection,
+    owner: &str,
+    approver: &str,
+    device: &str,
+    key: &str,
+    fingerprint: &str,
+) -> Result<Value> {
+    if !valid(device)
+        || !valid(key)
+        || !encoded(fingerprint)
+        || fingerprint.len() != 64
+        || device == approver
+    {
+        return Err(INVALID);
+    }
+    tx.execute("DELETE FROM approvals WHERE expires<=unixepoch()", [])
+        .map_err(|_| FAILED)?;
+    let approved = tx
+        .execute(
+            "INSERT INTO approvals(owner,device,signing_key,fingerprint,approver,expires)
+        SELECT ?1,?2,?3,?4,?5,unixepoch()+300
+        WHERE NOT EXISTS(SELECT 1 FROM devices WHERE owner=?1 AND device=?2)
+        AND (SELECT count(*) FROM approvals WHERE owner=?1 AND device<>?2)<16
+        ON CONFLICT(owner,device) DO UPDATE SET signing_key=excluded.signing_key,
+        fingerprint=excluded.fingerprint,approver=excluded.approver,expires=excluded.expires",
+            params![owner, device, key, fingerprint, approver],
+        )
+        .map_err(|_| FAILED)?;
+    if approved != 1 {
+        return Err(CONFLICT);
+    }
+    Ok(json!({"ok":true}))
 }

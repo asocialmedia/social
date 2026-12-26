@@ -67,25 +67,29 @@ try {
       signedIn = actor;
     });
   }
-  await page.context().route("**/*", async (route) => {
+  const handleRequest = async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== "https://fixture.invalid") {
       return route.abort();
     }
     if (
       relay &&
-      url.pathname === "/api/messages/conversations/continuity/secure"
+      [
+        "/api/messages/conversations/continuity/secure",
+        "/api/messages/conversations/den-fixture/secure",
+      ].includes(url.pathname)
     ) {
       const actor = signedIn;
+      const room = url.pathname.split("/").at(-2);
       const verified = await verifyCommand(
         route.request().postDataJSON(),
         actor,
-        "continuity"
+        room
       );
       if (!verified) {
         return route.fulfill({ status: 403 });
       }
-      const result = await relay.signed(actor, "continuity", verified);
+      const result = await relay.signed(actor, room, verified);
       if (
         verified.command.op === "append" &&
         result.status === 200 &&
@@ -112,7 +116,8 @@ try {
         : "text/javascript",
       body,
     });
-  });
+  };
+  await context.route("**/*", handleRequest);
   await page.goto("https://fixture.invalid/");
   page.setDefaultTimeout(15_000);
   if (process.env.ASM_NATIVE_BINARY) {
@@ -146,6 +151,7 @@ try {
     const recipient = peer.delivery("continuity");
     if (window.switchAccount) {
       await sender.enroll();
+      window.primary = sender;
       await window.switchAccount("peer");
       await recipient.enroll();
       await recipient.publish(bundle.toHex());
@@ -201,6 +207,46 @@ try {
     };
   });
   assert.equal(identity.duplicate, false);
+  if (relay) {
+    const linkedContext = await browser.newContext();
+    await linkedContext.route("**/*", handleRequest);
+    const tablet = await linkedContext.newPage();
+    await tablet.goto("https://fixture.invalid/");
+    const link = await tablet.evaluate(async () => {
+      const { enrollBrowser } = await import("/enrollment.js");
+      const enrolled = await enrollBrowser("owner", () => {
+        throw new Error("Worker failed");
+      });
+      window.linked = enrolled.delivery("continuity");
+      const denied = await window.linked
+        .enroll()
+        .then(() => false)
+        .catch((error) => error.status === 403);
+      return {
+        denied,
+        code: await window.linked.pairingCode(),
+        id: enrolled.id,
+      };
+    });
+    assert.equal(link.denied, true);
+    await page.evaluate((code) => window.primary.approve(code), link.code);
+    await tablet.evaluate(() => window.linked.enroll());
+    const count = await page.evaluate(async () => {
+      const directory = await window.primary.devices("owner");
+      return directory.devices.length;
+    });
+    assert.equal(count, 2);
+    await page.evaluate((id) => window.primary.revoke(id), link.id);
+    const denied = await tablet.evaluate(() =>
+      window.linked
+        .read(0)
+        .then(() => false)
+        .catch((error) => error.status === 403)
+    );
+    assert.equal(denied, true);
+    await linkedContext.close();
+    console.log("Secondary browser approval and remote revocation passed");
+  }
   const competing = await page.context().newPage();
   await competing.goto("https://fixture.invalid/");
   const conflict = await competing.evaluate(async (id) => {
@@ -385,7 +431,19 @@ try {
         throw new Error("No history sharing");
       },
     };
+    const { enrollBrowser } = await import("/enrollment.js");
+    const clients = new Map();
     const make = async (name) => {
+      if (window.switchAccount) {
+        await window.switchAccount(name);
+        const account = await enrollBrowser(name, () => {
+          throw new Error("Worker failed");
+        });
+        const transportClient = account.delivery("den-fixture");
+        await transportClient.enroll();
+        clients.set(name, { id: account.id, transportClient });
+        return groupDevice(account.device, crypto.randomUUID(), 1n, transport);
+      }
       const device = await openDevice(
         name,
         crypto.getRandomValues(new Uint8Array(32)),
@@ -394,6 +452,39 @@ try {
         }
       );
       return groupDevice(device, crypto.randomUUID(), 1n, transport);
+    };
+    const sendGroup = async (sender, recipients, bytes, expected) => {
+      if (!window.switchAccount) {
+        return recipients.map(() => bytes);
+      }
+      await window.switchAccount(sender);
+      const origin = clients.get(sender);
+      await origin.transportClient.append({
+        expected,
+        id: crypto.randomUUID(),
+        packets: recipients.map((recipient) => ({
+          recipient,
+          device: clients.get(recipient).id,
+          ciphertext: bytes.toHex(),
+        })),
+      });
+      const received = [];
+      for (const recipient of recipients) {
+        // oxlint-disable-next-line no-await-in-loop -- Each simulated account has a separate authenticated request.
+        await window.switchAccount(recipient);
+        // oxlint-disable-next-line no-await-in-loop -- Switch the test session before reading its device inbox.
+        const inbox = await clients
+          .get(recipient)
+          .transportClient.read(expected);
+        if (
+          inbox.items.length !== 1 ||
+          inbox.items[0].senderDevice !== origin.id
+        ) {
+          throw new Error("Wrong group sender");
+        }
+        received.push(Uint8Array.fromHex(inbox.items[0].ciphertext));
+      }
+      return received;
     };
     const a = await make("den-owner");
     const b = await make("den-member");
@@ -429,19 +520,33 @@ try {
     await member.join(invitation.welcome, pin);
     await guest.join(invitation.welcome, pin);
     const first = await owner.send(Uint8Array.of(7));
-    const [toMember, toGuest] = window.deliver
-      ? await window.deliver("den", 0, "owner", ["member", "guest"], [...first])
-      : [first, first];
+    const [toMember, toGuest] = await sendGroup(
+      "den-owner",
+      ["den-member", "den-guest"],
+      first,
+      0
+    );
     const opened = await member.receive(Uint8Array.from(toMember));
     const earlier = await guest.receive(Uint8Array.from(toGuest));
     await owner.remove([c.clientId]);
     const removal = commits.shift();
-    const [commit] = window.deliver
-      ? await window.deliver("den", 1, "owner", ["member"], [...removal.commit])
-      : [removal.commit];
+    const [commit] = await sendGroup(
+      "den-owner",
+      ["den-member"],
+      removal.commit,
+      1
+    );
     await member.receive(Uint8Array.from(commit));
     const next = await member.send(Uint8Array.of(8));
-    const approved = await owner.receive(next);
+    const [rotated] = await sendGroup("den-member", ["den-owner"], next, 2);
+    const approved = await owner.receive(rotated);
+    if (window.switchAccount) {
+      await window.switchAccount("den-guest");
+      const excluded = await clients.get("den-guest").transportClient.read(1);
+      if (excluded.items.length) {
+        throw new Error("Removed member received newer ciphertext");
+      }
+    }
     const removed = await guest
       .receive(next)
       .then(() => false)

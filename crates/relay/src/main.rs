@@ -28,6 +28,11 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Command {
+    Approve {
+        device: String,
+        key: String,
+        fingerprint: String,
+    },
     Enroll {
         fingerprint: String,
     },
@@ -111,6 +116,11 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
         .map_err(|_| FAILED)?;
     devices::authenticate(&tx, &actor, &proof, &command)?;
     let output = match command {
+        Command::Approve {
+            device,
+            key,
+            fingerprint,
+        } => devices::approve(&tx, &actor, &proof.device, &device, &key, &fingerprint)?,
         Command::Enroll { .. } => json!({"ok":true}),
         Command::Devices { owner } => devices::list(&tx, &owner)?,
         Command::Revoke { device } => {

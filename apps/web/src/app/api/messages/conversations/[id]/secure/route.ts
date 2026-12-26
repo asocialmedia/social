@@ -26,6 +26,12 @@ const packet = z.strictObject({
 });
 const schema = z.discriminatedUnion("op", [
   z.strictObject({
+    op: z.literal("approve"),
+    device: identifier,
+    key: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u),
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+  }),
+  z.strictObject({
     op: z.literal("enroll"),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
   }),

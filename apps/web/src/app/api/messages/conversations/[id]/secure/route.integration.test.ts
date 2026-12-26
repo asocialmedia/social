@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { closePrisma, prisma, toPrismaDateTime } from "@asm/db";
 
+import { pairingCode } from "@/lib/messages/secure/delivery";
 import {
   createSigningKey,
   signCommand,
@@ -10,6 +11,8 @@ import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Secure delivery tests");
 const tables = prisma.orm.public;
+let ownerKeys: CryptoKeyPair;
+let peerKeys: CryptoKeyPair;
 let viewer: string | null;
 let owner: string;
 let peer: string;
@@ -24,6 +27,10 @@ mock.module("@/lib/auth/session", () => ({
 const { POST } = await import("./route");
 
 beforeEach(async () => {
+  [ownerKeys, peerKeys] = await Promise.all([
+    createSigningKey(),
+    createSigningKey(),
+  ]);
   [owner, peer, outsider] = await Promise.all([
     users.create(),
     users.create(),
@@ -57,8 +64,6 @@ const raw = (command: unknown, origin = "http://localhost") =>
     { params: Promise.resolve({ id: conversationId }) }
   );
 
-const ownerKeys = await createSigningKey();
-const peerKeys = await createSigningKey();
 const post = async (command: unknown, origin?: string) => {
   const signed = await signCommand(
     viewer === peer ? peerKeys : ownerKeys,
@@ -173,5 +178,41 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     expect(await post(read)).toHaveProperty("status", 404);
     viewer = owner;
     expect(await post(send)).toHaveProperty("status", 404);
+  }
+);
+
+test.skipIf(!process.env.ASM_RELAY_TEST)(
+  "linking requires approval by an active device on the same account",
+  async () => {
+    const first = { op: "enroll", fingerprint: "12".repeat(32) };
+    const second = { op: "enroll", fingerprint: "34".repeat(32) };
+    const tablet = await createSigningKey();
+    const link = async () =>
+      raw(await signCommand(tablet, owner, "tablet", conversationId, second));
+    expect(await post(first)).toHaveProperty("status", 200);
+    expect(await link()).toHaveProperty("status", 403);
+    const code = JSON.parse(
+      await pairingCode(owner, "tablet", second.fingerprint, tablet)
+    );
+    expect(
+      await post({
+        op: "approve",
+        device: code.device,
+        key: code.key,
+        fingerprint: code.fingerprint,
+      })
+    ).toHaveProperty("status", 200);
+    expect(await link()).toHaveProperty("status", 200);
+    const read = await signCommand(tablet, owner, "tablet", conversationId, {
+      op: "read",
+      device: "phone",
+      after: 0,
+    });
+    expect(await raw(read)).toHaveProperty("status", 403);
+    expect(await post({ op: "revoke", device: "tablet" })).toHaveProperty(
+      "status",
+      200
+    );
+    expect(await link()).toHaveProperty("status", 403);
   }
 );
