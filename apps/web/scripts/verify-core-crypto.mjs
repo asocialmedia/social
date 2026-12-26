@@ -17,7 +17,7 @@ try {
     })
   );
   await Promise.all(
-    ["device", "direct"].map(async (name) => {
+    ["device", "direct", "group"].map(async (name) => {
       const source = await readFile(
         new URL(`../src/lib/messages/secure/${name}.ts`, import.meta.url),
         "utf-8"
@@ -111,6 +111,66 @@ try {
   console.log(
     "Proteus round trip, replay rejection and identity mismatch passed"
   );
+  const group = await page.evaluate(async () => {
+    const { openDevice } = await import("/device.js");
+    const { groupDevice } = await import("/group.js");
+    const commits = [];
+    const transport = {
+      async sendCommitBundle(bundle) {
+        const welcome = await bundle.welcome?.serialize();
+        commits.push({ welcome, commit: bundle.commit });
+      },
+      prepareForTransport() {
+        throw new Error("No history sharing");
+      },
+    };
+    const make = async (name) => {
+      const device = await openDevice(
+        name,
+        crypto.getRandomValues(new Uint8Array(32)),
+        () => {
+          throw new Error("Worker failed");
+        }
+      );
+      return groupDevice(device, crypto.randomUUID(), 1n, transport);
+    };
+    const a = await make("den-owner");
+    const b = await make("den-member");
+    const c = await make("den-guest");
+    const owner = await a.room("den-fixture");
+    const member = await b.room("den-fixture");
+    const guest = await c.room("den-fixture");
+    await owner.create();
+    await owner.add(await Promise.all([b.issuePackage(), c.issuePackage()]));
+    const invitation = commits.shift();
+    await member.join(invitation.welcome);
+    await guest.join(invitation.welcome);
+    const first = await owner.send(Uint8Array.of(7));
+    const opened = await member.receive(first);
+    const earlier = await guest.receive(first);
+    await owner.remove([c.clientId]);
+    const removal = commits.shift();
+    await member.receive(removal.commit);
+    const next = await member.send(Uint8Array.of(8));
+    const approved = await owner.receive(next);
+    const removed = await guest
+      .receive(next)
+      .then(() => false)
+      .catch(() => true);
+    const replay = await owner
+      .receive(next)
+      .then(() => false)
+      .catch(() => true);
+    return [
+      opened.inner.plaintext[0],
+      earlier.inner.plaintext[0],
+      approved.inner.plaintext[0],
+      removed,
+      replay,
+    ];
+  });
+  assert.deepEqual(group, [7, 7, 8, true, true]);
+  console.log("MLS welcome, removal, epoch change and replay checks passed");
 } finally {
   await browser.close();
 }
