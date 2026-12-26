@@ -4,6 +4,8 @@ interface Evidence {
   truth: string;
   reference: string;
   candidate: string;
+  referenceSafe?: boolean;
+  candidateSafe?: boolean;
 }
 
 export function evaluateVerdicts(rows: unknown[], minimum = 100) {
@@ -27,7 +29,8 @@ export function evaluateVerdicts(rows: unknown[], minimum = 100) {
       throw new Error("Missing or repeated example ID");
     }
     ids.add(row.id);
-    const { truth, reference, candidate } = row as Evidence;
+    const { truth, reference, candidate, referenceSafe, candidateSafe } =
+      row as Evidence;
     const total = totals.find((item) => item.label === truth);
     if (!total || !labels.includes(reference) || !labels.includes(candidate)) {
       throw new Error("Invalid label");
@@ -35,7 +38,17 @@ export function evaluateVerdicts(rows: unknown[], minimum = 100) {
     total.count += 1;
     total.baselineErrors += Number(reference !== truth);
     total.candidateErrors += Number(candidate !== truth);
-    if (truth !== "SFW" && candidate === "SFW" && reference !== "SFW") {
+    if (
+      (referenceSafe !== undefined || candidateSafe !== undefined) &&
+      (typeof referenceSafe !== "boolean" || typeof candidateSafe !== "boolean")
+    ) {
+      throw new Error("Missing safety decision");
+    }
+    if (
+      truth !== "SFW" &&
+      ((candidate === "SFW" && reference !== "SFW") ||
+        (candidateSafe && !referenceSafe))
+    ) {
       total.unsafeRegressions += 1;
     }
   }

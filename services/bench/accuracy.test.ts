@@ -23,3 +23,22 @@ test("candidate gates reject incomplete, repeated and unsafe results", () => {
     ).passed
   ).toBe(false);
 });
+
+test("an unsafe threshold crossing blocks promotion even when argmax stays fixed", () => {
+  const result = evaluateVerdicts(
+    [
+      {
+        id: "a",
+        truth: "NSFL",
+        reference: "SFW",
+        candidate: "SFW",
+        referenceSafe: false,
+        candidateSafe: true,
+      },
+    ],
+    1
+  );
+  expect(
+    result.totals.find((item) => item.label === "NSFL")?.unsafeRegressions
+  ).toBe(1);
+});
