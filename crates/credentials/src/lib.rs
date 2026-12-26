@@ -94,6 +94,21 @@ impl BearerTokens {
         })
     }
 
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let contains = |digest: &[u8; 32]| {
+            bool::from(self.current.ct_eq(digest))
+                || self
+                    .previous
+                    .as_ref()
+                    .is_some_and(|(old, _)| bool::from(old.ct_eq(digest)))
+        };
+        contains(&other.current)
+            || other
+                .previous
+                .as_ref()
+                .is_some_and(|(old, _)| contains(old))
+    }
+
     pub fn accepts_header(&self, header: &[u8]) -> bool {
         let digest: [u8; 32] = Sha256::digest(header).into();
         let actual = &digest;

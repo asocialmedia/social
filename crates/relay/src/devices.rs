@@ -46,6 +46,9 @@ pub fn authenticate(tx: &Connection, actor: &str, proof: &Proof, command: &Comma
         return Err(INVALID);
     }
     if let Command::Enroll { fingerprint } = command {
+        if erasure::erased(tx, actor).map_err(|_| FAILED)? {
+            return Err(DENIED);
+        }
         if !encoded(fingerprint) || fingerprint.len() != 64 {
             return Err(INVALID);
         }
@@ -160,6 +163,7 @@ pub fn purge_expired(db: &Connection) -> rusqlite::Result<()> {
 }
 
 fn discard_pending(db: &Connection, owner: &str, device: &str) -> rusqlite::Result<()> {
+    erasure::retire_prekeys(db, owner, Some(device))?;
     db.execute(
         "DELETE FROM download_grants WHERE recipient=? AND device=?",
         params![owner, device],

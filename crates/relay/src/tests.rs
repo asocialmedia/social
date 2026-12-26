@@ -495,3 +495,145 @@ fn clear_delivered_is_bound_to_the_signer_room_and_saved_boundary() {
     sibling.room = "other".into();
     assert_eq!(execute(&mut db, sibling).unwrap()["items"][0]["id"], "one");
 }
+
+#[test]
+fn erasure_preserves_other_inboxes_and_cursor_continuity() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    let upload =
+        |id: &str| json!({"op":"upload","chunk":{"id":id,"index":0,"part":"file","data":"AQID"}});
+    call(&mut db, "a", upload("staged")).unwrap();
+    call(&mut db, "a", upload("sent")).unwrap();
+    let packet =
+        |recipient: &str| json!({"recipient":recipient,"device":"d","ciphertext":"ab".repeat(32)});
+    call(&mut db,"a",json!({"op":"append","id":"sent","expected":0,"packets":[packet("b"),packet("c")],"files":{"file":3,"thumbnail":0}})).unwrap();
+    call(
+        &mut db,
+        "c",
+        json!({"op":"append","id":"back","expected":1,"packets":[packet("a")]}),
+    )
+    .unwrap();
+    call(
+        &mut db,
+        "a",
+        json!({"op":"approve","device":"next","key":"next-key","fingerprint":"cc".repeat(32)}),
+    )
+    .unwrap();
+    let read = json!({"op":"read","device":"d","after":0});
+    let original = call(&mut db, "b", read.clone()).unwrap();
+    assert_eq!(original["items"][0]["sender"], "a");
+    for _ in 0..2 {
+        erasure::erase(&mut db, "a").unwrap();
+        initialize(&db).unwrap();
+        assert_eq!(call(&mut db, "a", read.clone()), Err(StatusCode::FORBIDDEN));
+        assert_eq!(
+            call(
+                &mut db,
+                "a",
+                json!({"op":"enroll","fingerprint":"aa".repeat(32)})
+            ),
+            Err(StatusCode::FORBIDDEN)
+        );
+        assert_eq!(call(&mut db, "b", read.clone()).unwrap(), original);
+        for query in [
+            "SELECT count(*) FROM devices WHERE owner='a'",
+            "SELECT count(*) FROM approvals WHERE owner='a'",
+            "SELECT count(*) FROM used_proofs WHERE signing_key='a'",
+            "SELECT count(*) FROM inbox WHERE recipient='a'",
+            "SELECT count(*) FROM chunks WHERE owner='a' AND seq IS NULL",
+        ] {
+            assert_eq!(db.query_row(query, [], |r| r.get::<_, i64>(0)), Ok(0));
+        }
+    }
+    let clear = json!({"op":"clearDelivered","through":1,"id":"sent"});
+    call(&mut db, "b", clear.clone()).unwrap();
+    assert_eq!(call(&mut db, "c", read.clone()).unwrap(), original);
+    call(&mut db, "c", clear.clone()).unwrap();
+    assert_eq!(call(&mut db, "b", clear).unwrap()["cleared"], 0);
+    assert_eq!(
+        db.query_row(
+            "SELECT actor IS NULL AND digest IS NULL FROM events WHERE seq=1",
+            [],
+            |r| r.get::<_, bool>(0)
+        ),
+        Ok(true)
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM event_devices WHERE seq=1", [], |r| {
+            r.get::<_, i64>(0)
+        }),
+        Ok(0)
+    );
+    let download = json!({"op":"download","seq":1,"part":"file","index":0});
+    assert_eq!(
+        call(&mut db, "b", download.clone()).unwrap()["data"],
+        "AQID"
+    );
+    erasure::erase(&mut db, "b").unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM download_grants WHERE recipient='b'",
+            [],
+            |r| r.get::<_, i64>(0)
+        ),
+        Ok(0)
+    );
+    assert_eq!(call(&mut db, "c", download).unwrap()["data"], "AQID");
+    let next = call(
+        &mut db,
+        "c",
+        json!({"op":"append","id":"next","expected":2,"packets":[packet("sender")]}),
+    )
+    .unwrap();
+    assert_eq!(next["seq"], 3);
+}
+
+#[test]
+fn erased_and_revoked_prekeys_cannot_be_republished_or_claimed() {
+    for erase in [false, true] {
+        let mut db = Connection::open_in_memory().unwrap();
+        setup(&mut db);
+        let publish = |key: &str| json!({"op":"publish","device":"d","prekey":key.repeat(32)});
+        call(&mut db, "a", publish("aa")).unwrap();
+        call(&mut db, "b", publish("bb")).unwrap();
+        let claim = json!({"op":"claim","owner":"b","device":"d","id":"try"});
+        call(&mut db, "a", claim.clone()).unwrap();
+        if erase {
+            erasure::erase(&mut db, "a").unwrap();
+        } else {
+            call(&mut db, "a", json!({"op":"revoke","device":"d"})).unwrap();
+        }
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM prekeys", [], |r| r.get::<_, i64>(0)),
+            Ok(0)
+        );
+        for key in ["aa", "bb"] {
+            assert_eq!(call(&mut db, "b", publish(key)), Err(CONFLICT));
+        }
+        assert_eq!(
+            call(&mut db, "c", claim.clone()),
+            Err(StatusCode::NOT_FOUND)
+        );
+        call(&mut db, "b", publish("cc")).unwrap();
+        assert_eq!(
+            call(&mut db, "c", claim).unwrap()["prekey"],
+            "cc".repeat(32)
+        );
+    }
+}
+
+#[test]
+fn interrupted_erasure_rolls_back_every_change() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    db.execute_batch(
+        "CREATE TRIGGER stop BEFORE DELETE ON devices BEGIN SELECT raise(ABORT,'busy'); END;",
+    )
+    .unwrap();
+    assert!(erasure::erase(&mut db, "a").is_err());
+    assert!(!erasure::erased(&db, "a").unwrap());
+    assert!(devices::require_active(&db, "a", "d").is_ok());
+    db.execute_batch("DROP TRIGGER stop").unwrap();
+    erasure::erase(&mut db, "a").unwrap();
+    assert!(erasure::erased(&db, "a").unwrap());
+}

@@ -1,4 +1,5 @@
 mod devices;
+mod erasure;
 mod files;
 use axum::{
     Json, Router,
@@ -114,6 +115,7 @@ fn initialize(db: &Connection) -> rusqlite::Result<()> {
         UNIQUE(room,owner,device,claimant,request));
     CREATE INDEX IF NOT EXISTS pending ON prekeys(room,owner,device,claimant);",
     )?;
+    erasure::initialize(db)?;
     devices::reconcile(db)
 }
 
@@ -286,6 +288,9 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
             if !valid(&device) || !encoded(&prekey) || prekey.len() > 16384 {
                 return Err(INVALID);
             }
+            if erasure::retired(&tx, &prekey).map_err(|_| FAILED)? {
+                return Err(CONFLICT);
+            }
             tx.execute("INSERT INTO prekeys(room,owner,device,prekey) VALUES(?,?,?,?) ON CONFLICT(prekey) DO NOTHING",params![room,actor,device,prekey]).map_err(|_|FAILED)?;
             json!({"ok":true})
         }
@@ -326,6 +331,7 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
 struct Store {
     db: Arc<Mutex<Connection>>,
     tokens: BearerTokens,
+    erasure: Option<BearerTokens>,
 }
 
 async fn relay(
@@ -351,11 +357,21 @@ async fn relay(
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let tokens = BearerTokens::load_checked("ASM_RELAY_TOKEN", valid)?;
+    let erasure = if credentials::token_configured("ASM_RELAY_ERASURE_TOKEN") {
+        let scoped = BearerTokens::load_checked("ASM_RELAY_ERASURE_TOKEN", valid)?;
+        if tokens.overlaps(&scoped) {
+            return Err("relay delivery and erasure credentials must be distinct".into());
+        }
+        Some(scoped)
+    } else {
+        None
+    };
     let db = Connection::open(std::env::var("ASM_RELAY_DB")?)?;
     initialize(&db)?;
     let state = Store {
         db: Arc::new(Mutex::new(db)),
         tokens,
+        erasure,
     };
     let cleanup = state.db.clone();
     tokio::spawn(async move {
@@ -377,6 +393,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     });
     let router = Router::new()
         .route("/v1", post(relay))
+        .route(
+            "/v1/erase-account",
+            post(erasure::handle).layer(DefaultBodyLimit::max(512)),
+        )
         .layer(DefaultBodyLimit::max(1048576))
         .with_state(state);
     let port = std::env::var("ASM_RELAY_PORT")

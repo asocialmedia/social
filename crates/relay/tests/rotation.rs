@@ -16,9 +16,14 @@ fn relay() -> Command {
 }
 
 async fn status(address: &str, token: &str) -> u16 {
+    post(address, token, "/v1", "{}").await
+}
+
+async fn post(address: &str, token: &str, path: &str, body: &str) -> u16 {
     let mut stream = TcpStream::connect(address).await.unwrap();
     let request = format!(
-        "POST /v1 HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{{}}"
+        "POST {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
     );
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut response = String::new();
@@ -88,5 +93,71 @@ async fn invalid_rotation_configuration_stops_before_listening() {
         assert!(result.stdout.is_empty());
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert!(!stderr.contains(&current) && !stderr.contains(&old));
+    }
+}
+
+#[tokio::test]
+async fn erasure_is_disabled_by_default_and_separate_from_web_delivery() {
+    let web = "a".repeat(64);
+    let worker = "b".repeat(64);
+    let path = "/v1/erase-account";
+    let body = r#"{"actor":"account"}"#;
+    for enabled in [false, true] {
+        let mut command = relay();
+        command.env("ASM_RELAY_TOKEN", &web);
+        if enabled {
+            command.env("ASM_RELAY_ERASURE_TOKEN", &worker);
+        }
+        let mut child = command.spawn().unwrap();
+        timeout(Duration::from_secs(10), async {
+            let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+            let address = lines.next_line().await.unwrap().unwrap();
+            assert_eq!(post(&address,&web,path,body).await,if enabled {401} else {404});
+            assert_eq!(status(&address,&worker).await,401);
+            if enabled {
+                for invalid in [r#"{"actor":""}"#, r#"{"actor":"user","all":true}"#,r#"{"actor":"*"}"#] {
+                    assert_eq!(post(&address,&worker,path,invalid).await,400);
+                }
+                assert_eq!(post(&address,&worker,path,&"x".repeat(513)).await,413);
+                for _ in 0..2 {
+                    assert_eq!(post(&address,&worker,path,body).await,204);
+                }
+                let enroll = format!(r#"{{"room":"room","actor":"account","command":{{"op":"enroll","fingerprint":"{}"}},"proof":{{"device":"d","key":"k","nonce":"id"}}}}"#, "aa".repeat(32));
+                assert_eq!(post(&address,&web,"/v1",&enroll).await,403);
+                assert_eq!(post(&address,&web,"/v1",&enroll.replace("account","other")).await,200);
+            }
+        }).await.unwrap();
+        child.kill().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn overlapping_web_and_worker_credentials_abort_startup() {
+    let web = "a".repeat(64);
+    let worker = "b".repeat(64);
+    for previous in [false, true] {
+        let mut command = relay();
+        command.env("ASM_RELAY_TOKEN", &web).env(
+            "ASM_RELAY_ERASURE_TOKEN",
+            if previous { &worker } else { &web },
+        );
+        if previous {
+            let expires = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+                + 120;
+            command.env("ASM_RELAY_ERASURE_TOKEN_PREVIOUS", &web).env(
+                "ASM_RELAY_ERASURE_TOKEN_PREVIOUS_UNTIL",
+                expires.to_string(),
+            );
+        }
+        let result = timeout(Duration::from_secs(5), command.output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("must be distinct"));
     }
 }
