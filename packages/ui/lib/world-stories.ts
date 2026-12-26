@@ -176,6 +176,8 @@ export function homeStorySort(variant: string | undefined): HomeStorySort {
   return variant === "trending" ? "Trending" : "Mixed";
 }
 
+export const worldLeadSlot = "world:lead";
+
 export function homeSlots<T>(
   rows: readonly T[],
   articles: WorldEntry[],
@@ -200,11 +202,17 @@ export function homeSlots<T>(
     let index = 0;
     let newest = 0;
     let lastSlot = -4;
+    let firstGroup = true;
     for (const [position, row] of rows.entries()) {
       newest = Math.max(newest, Date.parse(createdAt(row)) || 0);
       if (!end(row)) {
         continue;
       }
+      if (firstGroup && eligible[0]?.published > newest) {
+        slots.set(worldLeadSlot, eligible[0]);
+        lastSlot = -1;
+      }
+      firstGroup = false;
       const next = rows[position + 1];
       const floor = next ? Date.parse(createdAt(next)) : newest;
       while (eligible[index] && eligible[index].published > newest) {

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 import {
   freshWorldStories,
+  worldLeadSlot,
   homeSlots,
   uniqueArticles,
 } from "@asm/ui/lib/world-stories";
@@ -263,4 +264,17 @@ test("Home Trending needs independent opens or HN engagement, never publisher vi
       .map((item) => item.key)
       .toSorted()
   ).toEqual(["opened", "quiet", "voted"]);
+});
+
+test("a newer Latest article leads an older timeline without appearing again after a row", () => {
+  const head = article("lead", ["anime"]);
+  const slots = homeSlots(
+    [1, 2, 3, 4, 5],
+    [head],
+    String,
+    () => [],
+    () => true,
+    (i) => new Date(now - i * 60_000).toISOString()
+  );
+  expect([...slots]).toEqual([[worldLeadSlot, head]]);
 });
