@@ -17,7 +17,13 @@ try {
       files.set(`/${name}`, await readFile(new URL(name, engine)));
     })
   );
-  for (const name of ["device", "direct", "group", "attachment"]) {
+  for (const name of [
+    "device",
+    "direct",
+    "group",
+    "attachment",
+    "enrollment",
+  ]) {
     const path = fileURLToPath(
       new URL(`../src/lib/messages/secure/${name}.ts`, import.meta.url)
     );
@@ -63,21 +69,43 @@ try {
   });
   await page.goto("https://fixture.invalid/");
   page.setDefaultTimeout(15_000);
-  const reopen = () =>
-    page.evaluate(async () => {
-      const { openDevice } = await import("/device.js");
-      const device = await openDevice(
-        "persistent",
-        new Uint8Array(32).fill(73),
-        () => {
-          throw new Error("Worker failed");
-        }
-      );
-      return device.fingerprint;
-    });
-  const identity = await reopen();
+  const identity = await page.evaluate(async () => {
+    const { enrollBrowser } = await import("/enrollment.js");
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- This code runs in the browser page.
+    const fatal = () => {
+      throw new Error("Worker failed");
+    };
+    const { device, id } = await enrollBrowser("owner", fatal);
+    const duplicate = await enrollBrowser("owner", fatal)
+      .then(() => true)
+      .catch(() => false);
+    return { id, fingerprint: device.fingerprint, duplicate };
+  });
+  assert.equal(identity.duplicate, false);
   await page.reload();
-  assert.equal(await reopen(), identity);
+  const resumed = await page.evaluate(async (id) => {
+    const { resumeBrowser } = await import("/enrollment.js");
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- This code runs in the browser page.
+    const fatal = () => {
+      throw new Error("Worker failed");
+    };
+    const different = await resumeBrowser("other", id, fatal)
+      .then(() => true)
+      .catch(() => false);
+    const stale = await resumeBrowser("owner", "invalid", fatal)
+      .then(() => true)
+      .catch(() => false);
+    const { device } = await resumeBrowser("owner", id, fatal);
+    return { different, stale, fingerprint: device.fingerprint };
+  }, identity.id);
+  assert.deepEqual(resumed, {
+    different: false,
+    stale: false,
+    fingerprint: identity.fingerprint,
+  });
+  console.log(
+    "Device enrollment, reload, account isolation and stale device rejection passed"
+  );
   const result = await page.evaluate(async () => {
     const { openDevice } = await import("/device.js");
     const { issuePrekey, directSession } = await import("/direct.js");
