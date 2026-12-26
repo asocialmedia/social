@@ -25,6 +25,7 @@ import {
   isDiscoveryColdStart,
   isExternalTrendingPost,
   isFreshDiscoveryTimestamp,
+  feedHistoryStart,
 } from "@asm/protocols/discovery";
 import type { FeedSourceStatus } from "@asm/protocols/discovery";
 import { metrics } from "@opentelemetry/api";
@@ -511,6 +512,7 @@ export function GET(request: Request) {
     stopFeatures();
     const stopFiltering = timing.start("filtering");
     const now = Date.now();
+    const notBefore = feedHistoryStart(exploring ? "explore" : mode.data, now);
     const eligibleCandidates = filterExternalRecommendations(
       candidates.filter((post) => !hidden.has(post.id)),
       excluded
@@ -544,9 +546,7 @@ export function GET(request: Request) {
           post.languages,
           network.preferences.contentLanguages ?? [network.preferences.language]
         ) &&
-        (exploring
-          ? Date.parse(post.createdAt) <= now + 60_000
-          : isFreshDiscoveryTimestamp(post.createdAt, mode.data, now))
+        isFreshDiscoveryTimestamp(post.createdAt, now, notBefore)
     );
     stopFiltering();
     const filtered = await timing.measure("safety", () =>

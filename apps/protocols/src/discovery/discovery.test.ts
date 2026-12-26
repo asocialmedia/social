@@ -94,30 +94,18 @@ const profile = post(0).author;
 
 test("discovery expires old recommendations and rejects malformed/future timestamps", () => {
   const now = Date.now();
-  expect(
+  const boundary = now - 92 * 86_400_000;
+  const eligible = (time: number) =>
     isFreshDiscoveryPost(
-      { ...post(0), createdAt: new Date(now - 3 * 86_400_000).toISOString() },
-      "trending",
+      { ...post(0), createdAt: new Date(time).toISOString() },
       now
-    )
-  ).toBe(false);
-  expect(
-    isFreshDiscoveryPost(
-      { ...post(0), createdAt: new Date(now - 8 * 86_400_000).toISOString() },
-      "personalized",
-      now
-    )
-  ).toBe(false);
-  expect(
-    isFreshDiscoveryPost({ ...post(0), createdAt: "invalid" }, "latest", now)
-  ).toBe(false);
-  expect(
-    isFreshDiscoveryPost(
-      { ...post(0), createdAt: new Date(now + 120_000).toISOString() },
-      "latest",
-      now
-    )
-  ).toBe(false);
+    );
+  expect(eligible(boundary)).toBe(true);
+  expect(eligible(boundary - 1)).toBe(false);
+  expect(eligible(now + 120_000)).toBe(false);
+  expect(isFreshDiscoveryPost({ ...post(0), createdAt: "invalid" }, now)).toBe(
+    false
+  );
 });
 
 function videoPost(index: number): ExternalPost {
@@ -1413,7 +1401,7 @@ test.each(["all", "video"] as const)(
 test.each(["personalized", "trending"] as const)(
   "denied %s video search cursors use bounded date windows across replicas",
   async (mode) => {
-    const days = mode === "trending" ? 2 : 7;
+    const windowCount = 8;
     const store = new MemoryDiscoveryStore();
     const windows: { since: string; until: string }[] = [];
     let searchReads = 0;
@@ -1502,7 +1490,7 @@ test.each(["personalized", "trending"] as const)(
     expect(unavailable.items).toHaveLength(0);
     expect(unavailable.cursor).toBeString();
     page = unavailable;
-    for (let index = 0; index < days + 3 && page.cursor; index += 1) {
+    for (let index = 0; index < windowCount + 3 && page.cursor; index += 1) {
       page = await new BlueskyDiscovery(client, undefined, { store }).read(
         mode,
         page.cursor,
@@ -1512,19 +1500,24 @@ test.each(["personalized", "trending"] as const)(
       );
       ids.push(...page.items.map((item) => item.id));
     }
-    expect(windows).toHaveLength(days);
-    expect(searchReads).toBe(days + 3);
+    expect(windows).toHaveLength(windowCount);
+    expect(searchReads).toBe(windowCount + 3);
     expect(windows[0]?.until).toBe(failedUntil);
     expect(catalogReads).toBeGreaterThan(0);
     expect(page.cursor).toBeNull();
-    expect(ids).toHaveLength(days + 2);
+    expect(ids).toHaveLength(windowCount + 2);
+    const span =
+      Date.parse(windows[0]?.until ?? "") -
+      Date.parse(windows.at(-1)?.since ?? "");
+    expect(span).toBeGreaterThanOrEqual(92 * 86_400_000 - 60_000);
+    expect(span).toBeLessThanOrEqual(92 * 86_400_000);
     expect(new Set(ids).size).toBe(ids.length);
     for (let index = 0; index < windows.length; index += 1) {
       const window = windows[index];
       const duration =
         Date.parse(window?.until ?? "") - Date.parse(window?.since ?? "");
       expect(duration).toBeGreaterThan(0);
-      expect(duration).toBeLessThanOrEqual(86_400_000);
+      expect(duration).toBeLessThanOrEqual(33 * 86_400_000);
       if (index > 0) {
         expect(window?.until).toBe(windows[index - 1]?.since);
       }
@@ -1763,5 +1756,67 @@ test.each(["dynamic-v15", "dynamic-v16"])(
     expect(resumed.items.map((item) => item.id)).toEqual([videoPost(3).id]);
     expect(resumed.cursor).toBeNull();
     expect(reads).toEqual(["existing-page", "last-page"]);
+  }
+);
+
+test.each(["latest", "personalized", "trending"] as const)(
+  "%s can reach an eligible day-89 post without replaying a recent hit or reading beyond the shared source window",
+  async (mode) => {
+    const day = 86_400_000;
+    const current = { ...post(500), text: "Anime release" };
+    const old = {
+      ...post(501),
+      text: "Anime retrospective",
+      createdAt: new Date(Date.now() - 89 * day).toISOString(),
+    };
+    const expired = {
+      ...post(502),
+      text: "Anime archive",
+      createdAt: new Date(Date.now() - 93 * day).toISOString(),
+    };
+    const windows: { since: number; until: number }[] = [];
+    const store = new MemoryDiscoveryStore();
+    const discovery = () =>
+      new BlueskyDiscovery(
+        {
+          allowsRecommendations: async () => true,
+          getAuthorFeed: async () => ({ cursor: null, items: [] }),
+          getProfile: async () => profile,
+          searchPosts: async (_query, _sort, options) => {
+            const since = Date.parse(options?.since ?? "");
+            const until = options?.until
+              ? Date.parse(options.until)
+              : Date.now() + 1;
+            windows.push({ since, until });
+            const items = [current, expired];
+            if (
+              since <= Date.parse(old.createdAt) &&
+              Date.parse(old.createdAt) < until
+            ) {
+              items.push(old);
+            }
+            return { cursor: null, items };
+          },
+        },
+        undefined,
+        { store }
+      );
+    let page = await discovery().read(mode, undefined, "en", ["anime"]);
+    expect(page.items[0]?.id).toBe(current.id);
+    expect(windows).toHaveLength(1);
+    const ids = page.items.map((item) => item.id);
+    for (let i = 0; page.cursor && i < 8; i += 1) {
+      page = await discovery().read(mode, page.cursor, "en", ["anime"]);
+      ids.push(...page.items.map((item) => item.id));
+    }
+    expect(page.cursor).toBeNull();
+    expect(ids).toEqual([current.id, old.id]);
+    expect(windows.length).toBeLessThanOrEqual(7);
+    for (let i = 1; i < windows.length; i += 1) {
+      expect(windows[i]?.until).toBe(windows[i - 1]?.since);
+    }
+    expect(Date.now() - (windows.at(-1)?.since ?? Number.NaN)).toBeLessThan(
+      92 * day + 301_000
+    );
   }
 );

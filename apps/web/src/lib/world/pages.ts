@@ -161,7 +161,7 @@ export async function worldPage(
       previous.slice(offset, offset + size * 4)
     );
   } else if (home) {
-    filtered = homeCandidates(stories, context, now);
+    filtered = homeCandidates(stories, context, now, sort);
   } else {
     filtered = searchWorld(stories, source, query);
   }

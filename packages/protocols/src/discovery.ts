@@ -33,7 +33,8 @@ export {
   decideFeedAuthority,
   feedAuthorityExpirySeconds,
   feedHeadFreshMs,
-  discoveryMaxAgeMs,
+  maxFeedHistoryMs,
+  feedHistoryStart,
   isFreshDiscoveryTimestamp,
   feedAuthorityKeys,
   feedAuthorityVersion,
@@ -371,7 +372,7 @@ export function mixFeedItems<T>(
     if (!row) {
       continue;
     }
-    if (isFreshDiscoveryTimestamp(row.createdAt, "trending", now)) {
+    if (isFreshDiscoveryTimestamp(row.createdAt, now, now - 48 * 3_600_000)) {
       recent.push(row);
       if (recent.length === 8) {
         break;

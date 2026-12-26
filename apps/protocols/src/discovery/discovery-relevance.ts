@@ -34,12 +34,8 @@ const languageCodes: Record<string, string> = {
   zh: "cmn",
 };
 
-export function isFreshDiscoveryPost(
-  post: ExternalPost,
-  mode: "personalized" | "trending" | "latest",
-  now = Date.now()
-) {
-  return isFreshDiscoveryTimestamp(post.createdAt, mode, now);
+export function isFreshDiscoveryPost(post: ExternalPost, now = Date.now()) {
+  return isFreshDiscoveryTimestamp(post.createdAt, now);
 }
 
 export function matchesDiscoveryLanguage(post: ExternalPost, locale: string) {

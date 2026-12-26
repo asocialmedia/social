@@ -43,7 +43,7 @@ test("short ambiguous headlines do not qualify for Home and exclusions take prec
     article("d", ["anime"]),
     article("e", ["unrelated"]),
     article("f", ["space"], "nasa"),
-    { ...article("old", ["Anime"]), published: now - 8 * 86_400_000 },
+    { ...article("old", ["Anime"]), published: now - 93 * 86_400_000 },
     article("g", ["anime", "explicit"]),
   ];
   const result = rankArticles(
@@ -232,7 +232,7 @@ test("Home Trending needs independent opens or HN engagement, never publisher vi
     { ...article("quiet", ["anime"]), viewCount: 50_000 },
     article("opened", ["anime"]),
     { ...article("voted", ["anime"], "hackernews"), hnId: 3, points: 11 },
-    { ...article("old", ["anime"]), published: now - 49 * 3_600_000 },
+    { ...article("old", ["anime"]), published: now - 93 * 86_400_000 },
     { ...article("unrelated", ["software"]), hnId: 4, points: 500 },
   ];
   const opens = { quiet: 9, opened: 11, old: 900 };
@@ -277,4 +277,61 @@ test("a newer Latest article leads an older timeline without appearing again aft
     (i) => new Date(now - i * 60_000).toISOString()
   );
   expect([...slots]).toEqual([[worldLeadSlot, head]]);
+});
+
+test.each(["Mixed", "Latest", "Trending"] as const)(
+  "Home %s can reach the rolling cutoff while rejecting expired, quiet Trending and muted stories",
+  (sort) => {
+    const boundary =
+      sort === "Mixed" ? now - 90 * 86_400_000 : Date.UTC(2026, 8, 27, 12);
+    const entries = [
+      article("today", ["anime"]),
+      { ...article("eligible", ["anime"], "bbc"), published: boundary },
+      { ...article("muted", ["anime"]), published: boundary },
+      { ...article("quiet", ["anime"]), published: boundary },
+      { ...article("expired", ["anime"]), published: boundary - 1 },
+    ];
+    const pool = homeCandidates(entries, context, now, sort);
+    expect(pool.map((item) => item.key)).not.toContain("expired");
+    for (const candidates of [pool, entries]) {
+      const items = rankArticles(
+        candidates,
+        context,
+        {
+          today: 11,
+          eligible: 11,
+          muted: 50,
+          expired: 5000,
+        },
+        new Map([["muted", -1]]),
+        now,
+        true,
+        new Set(),
+        sort
+      );
+      const keys = items.map((item) => item.key);
+      expect(keys[0]).toBe("today");
+      expect(keys.toSorted()).toEqual(
+        sort === "Trending"
+          ? ["eligible", "today"]
+          : ["eligible", "quiet", "today"]
+      );
+    }
+  }
+);
+
+test("a dense publisher index retains older matches without growing the Home pool", () => {
+  const stories = Array.from({ length: 1500 }, (_, i) =>
+    article(String(i), ["anime"])
+  );
+  stories.push({
+    ...article("history", ["anime"]),
+    published: now - 89 * 86_400_000,
+  });
+  for (const interests of [[], ["anime"]]) {
+    const selected = { ...context.selected, interests };
+    const pool = homeCandidates(stories, { ...context, selected }, now);
+    expect(pool).toHaveLength(512);
+    expect(pool.at(-1)?.key).toBe("history");
+  }
 });

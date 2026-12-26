@@ -1,8 +1,43 @@
 import type { HNStory } from "@asm/aggregator/hackernews";
+import { maxFeedHistoryMs } from "@asm/protocols/discovery";
 import { worldImageUrl } from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 export * from "@asm/ui/lib/world-stories";
+
+// Preserve input priority, with one representative per available UTC date.
+// This keeps busy publishers from evicting every older article at the count cap.
+export function boundedStories(
+  items: WorldStory[],
+  limit: number,
+  now: number
+) {
+  if (items.length <= limit) {
+    return items;
+  }
+  const dates = new Set<number>();
+  const reserved = new Set<WorldStory>();
+  for (const item of items) {
+    if (item.published < now - maxFeedHistoryMs || item.published > now) {
+      continue;
+    }
+    const date = Math.floor(item.published / 86_400_000);
+    if (!dates.has(date)) {
+      dates.add(date);
+      reserved.add(item);
+      if (reserved.size === limit) {
+        break;
+      }
+    }
+  }
+  for (const item of items) {
+    if (reserved.size >= limit) {
+      break;
+    }
+    reserved.add(item);
+  }
+  return items.filter((item) => reserved.has(item));
+}
 
 export function fromHackerNews(story: HNStory): WorldStory {
   const discussion = `https://news.ycombinator.com/item?id=${story.id}`;

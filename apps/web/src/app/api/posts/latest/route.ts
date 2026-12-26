@@ -9,10 +9,14 @@ import {
   networkLanguageMatches,
   or,
   prisma,
+  toPrismaDateTime,
   readNetworkPreferences,
 } from "@asm/db";
 import type { PostsPage } from "@asm/db";
-import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import {
+  defaultNetworkPreferences,
+  feedHistoryStart,
+} from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { filterNetworkFeed } from "@/lib/recommendations/filter-network-feed";
@@ -73,9 +77,21 @@ export async function GET(request: Request) {
     block.blockerId === userId ? block.blockedId : block.blockerId
   );
   const visibility = communityVisibilityWhere(userId);
+  const notBefore = toPrismaDateTime(
+    new Date(
+      feedHistoryStart(
+        archive && url.searchParams.get("mode") === "personalized"
+          ? "personalized"
+          : "latest"
+      )
+    )
+  );
   let query = getPostDataQuery(prisma.orm, userId)
     .where((post) => {
-      const filters: ReturnType<typeof visibility>[] = [post.isGust.eq(false)];
+      const filters: ReturnType<typeof visibility>[] = [
+        post.isGust.eq(false),
+        post.createdAt.gte(notBefore),
+      ];
       if (archive || excludeModerated) {
         filters.push(post.moderated.eq(false));
       }

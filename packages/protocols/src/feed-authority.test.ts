@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 
 import {
   decideFeedAuthority,
+  feedHistoryStart,
+  isFreshDiscoveryTimestamp,
   feedSourceStreak,
   mixRankedNetworks,
   protocolFeedHealthSchema,
@@ -135,3 +137,30 @@ test("the next page honors the preceding streak without shifting any visible pos
   expect(new Set(next.map((post) => post.id)).size).toBe(20);
   expect(mixRankedNetworks(native, [])).toEqual(native);
 });
+
+test.each([
+  ["2024-05-31T15:20:01.002Z", "2024-02-29T15:20:01.002Z"],
+  ["2025-05-31T15:20:01.002Z", "2025-02-28T15:20:01.002Z"],
+  ["2026-01-15T01:02:03.004Z", "2025-10-15T01:02:03.004Z"],
+  ["2026-05-01T01:02:03.004Z", "2026-02-01T01:02:03.004Z"],
+])(
+  "history at %s clamps calendar months and preserves a fixed For You duration",
+  (time, expected) => {
+    const current = Date.parse(time);
+    expect(feedHistoryStart("personalized", current)).toBe(
+      current - 90 * 86_400_000
+    );
+    for (const surface of ["latest", "trending", "explore"] as const) {
+      const start = feedHistoryStart(surface, current);
+      expect(start).toBe(Date.parse(expected));
+      expect(isFreshDiscoveryTimestamp(expected, current, start)).toBe(true);
+      expect(
+        isFreshDiscoveryTimestamp(
+          new Date(start - 1).toISOString(),
+          current,
+          start
+        )
+      ).toBe(false);
+    }
+  }
+);

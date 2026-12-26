@@ -379,6 +379,7 @@ export default function HomeFeed({
             retry: 0,
             searchParams: {
               archive: "1",
+              mode: discoveryMode(variant),
               ...(cursor ? { cursor } : {}),
             },
             signal,

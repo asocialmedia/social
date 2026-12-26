@@ -7,6 +7,7 @@ import {
   hasRestrictedDiscoveryLabels,
   isExternalTrendingPost,
   isFreshDiscoveryTimestamp,
+  feedHistoryStart,
 } from "@asm/protocols/discovery";
 
 import {
@@ -18,7 +19,11 @@ export { guestDiscoveryLocale } from "./guest-discovery-locale";
 
 function isPublicPost(post: ExternalPost, now: number) {
   if (
-    !isFreshDiscoveryTimestamp(post.createdAt, "latest", now) ||
+    !isFreshDiscoveryTimestamp(
+      post.createdAt,
+      now,
+      feedHistoryStart("latest", now)
+    ) ||
     !isExternalTrendingPost(post) ||
     blueskyMediaIsExplicit(post)
   ) {

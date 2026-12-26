@@ -1,3 +1,4 @@
+import { feedHistoryStart } from "@asm/protocols/discovery";
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -74,7 +75,10 @@ async function GuestHome() {
     return null;
   }
 
-  const recentPosts = await getRecentPostDataForCrawl(12);
+  const now = Date.now();
+  const recentPosts = await getRecentPostDataForCrawl(12, {
+    maxAgeMs: now - feedHistoryStart("latest", now),
+  });
 
   const itemListJsonLd =
     recentPosts.length > 0
