@@ -87,3 +87,9 @@ Run HAProxy with `services/security/ranking-ingress.cfg` on each worker. Use `RA
 ## Ranking canary
 
 For two local recsys instances on distinct `STABLE_PORT` and `CANDIDATE_PORT`, set `ROLLOUT_PORT` to a third loopback port and `ROLLOUT_SOCKET` to a path inside a dedicated mode 0700 directory. Start HAProxy with `services/security/ranking-rollout.cfg`. The proxy starts on stable. Set `ROLLOUT_TOKEN_FILE` to a mounted token that both instances accept. Run `python3 scripts/security/ranking-rollout.py` on the same host. It checks authenticated synthetic ranks before and during the 5%, 25%, 50% and 100% stages. A failed probe or termination during the rollout restores stable weights if the control socket is available. Manual rollback uses `--rollback` after the controller stops. Proxy restart returns to stable. After acceptance, promote the tested build in deployment configuration. This controller only handles ranking traffic. Run `cargo build --locked -p asm-recsys` then `bash scripts/testing/ranking-rollout.sh` to exercise the failure path locally.
+
+## Pausing server search
+
+Set `MESSAGE_SEARCH_INDEXING_ENABLED=0` on web, general workers and dedicated search workers together. Drain and restart every old worker before relying on the pause. This stops live indexing, backfill, exact counts, new search queue submissions and server search reads. Unread count repair stays active. Existing clients retain ordinary transcript access. Build web with `NEXT_PUBLIC_MESSAGE_SEARCH_SERVER=0` for saved-history search. Global server results and shared-reference queries are unavailable during the pause.
+
+This is a reversible operational pause. Existing terms, queued tasks and durable outbox records remain. Monitor outbox growth. Restoring the default on every instance allows pending history to be indexed again. This setting does not disable automatic recovery, chat exports or community chat storage.

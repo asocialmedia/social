@@ -357,3 +357,28 @@ test("reverse cursors restore adjacent pages and refuse a sequence beyond the cu
   });
   expect(futureCursor.status).toBe(409);
 });
+
+test("an indexing pause hides existing results and resuming restores them", async () => {
+  const previous = process.env.MESSAGE_SEARCH_INDEXING_ENABLED;
+  await seedSearchIndex(
+    conversationId,
+    viewer as string,
+    await users.create(),
+    1
+  );
+  try {
+    process.env.MESSAGE_SEARCH_INDEXING_ENABLED = "0";
+    const paused = await call({ query: "needle" });
+    expect(paused.status).toBe(503);
+    process.env.MESSAGE_SEARCH_INDEXING_ENABLED = "1";
+    const resumed = await call({ query: "needle" });
+    expect(resumed.status).toBe(200);
+    expect(await resumed.json()).toMatchObject({ hits: [expect.anything()] });
+  } finally {
+    if (previous === undefined) {
+      delete process.env.MESSAGE_SEARCH_INDEXING_ENABLED;
+    } else {
+      process.env.MESSAGE_SEARCH_INDEXING_ENABLED = previous;
+    }
+  }
+});

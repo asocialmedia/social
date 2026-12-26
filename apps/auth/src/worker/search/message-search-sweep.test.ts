@@ -124,3 +124,18 @@ describe("message-search worker sweep", () => {
     ).rejects.toThrow("Redis unavailable");
   });
 });
+
+test("the indexing pause keeps unread repair running without scanning search queues", async () => {
+  const dependencies = createDependencies();
+  const features = readMessageSearchWorkerFeatures({
+    MESSAGE_SEARCH_INDEXING_ENABLED: "0",
+    MESSAGE_SEARCH_BACKFILL_ENABLED: "1",
+    MESSAGE_SEARCH_COUNT_ENABLED: "1",
+  });
+  expect(features).toEqual({ indexing: false, backfill: false, counts: false });
+  await sweepMessageSearchWork(features, dependencies);
+  expect(dependencies.listPendingOutbox).not.toHaveBeenCalled();
+  expect(dependencies.listRunnableCounts).not.toHaveBeenCalled();
+  expect(dependencies.listRunnableBackfills).not.toHaveBeenCalled();
+  expect(dependencies.enqueueUnreadCounter).toHaveBeenCalledTimes(1);
+});

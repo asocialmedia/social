@@ -110,3 +110,20 @@ describe("message search shared contract", () => {
     ).toBe("Shared 2 images");
   });
 });
+
+test("paused indexing also disables server search reads, counts and shared references", () => {
+  for (const value of ["0", "off", "false", "unexpected"]) {
+    expect(
+      readMessageSearchFeatureFlags({
+        MESSAGE_SEARCH_INDEXING_ENABLED: value,
+        MESSAGE_SEARCH_SERVER_ENABLED: "1",
+        MESSAGE_SEARCH_GLOBAL_ENABLED: "1",
+      })
+    ).toEqual({
+      backfill: false,
+      counts: false,
+      globalSearch: false,
+      serverSearch: false,
+    });
+  }
+});

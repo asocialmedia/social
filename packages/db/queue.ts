@@ -1,3 +1,4 @@
+import { messageSearchIndexingEnabled } from "@asm/messages/search-contracts";
 import { Queue } from "bullmq";
 import type { JobsOptions } from "bullmq";
 
@@ -477,6 +478,11 @@ async function addWithFreshId(
 export async function enqueueMessageSearchOutbox(
   outboxId: string
 ): Promise<void> {
+  if (
+    !messageSearchIndexingEnabled(process.env.MESSAGE_SEARCH_INDEXING_ENABLED)
+  ) {
+    return;
+  }
   await addWithFreshId(
     getQueue(MESSAGE_SEARCH_LIVE_QUEUE),
     "index-message-outbox",
@@ -494,6 +500,11 @@ export async function enqueueMessageSearchOutbox(
 export async function enqueueMessageSearchBackfillOutbox(
   outboxId: string
 ): Promise<void> {
+  if (
+    !messageSearchIndexingEnabled(process.env.MESSAGE_SEARCH_INDEXING_ENABLED)
+  ) {
+    return;
+  }
   await addWithFreshId(
     getQueue(MESSAGE_SEARCH_BACKFILL_QUEUE),
     "index-message-outbox",
@@ -512,6 +523,11 @@ export async function enqueueMessageSearchBackfill(
   conversationId: string,
   cursorKey: string | null = "start"
 ): Promise<void> {
+  if (
+    !messageSearchIndexingEnabled(process.env.MESSAGE_SEARCH_INDEXING_ENABLED)
+  ) {
+    return;
+  }
   await addWithFreshId(
     getQueue(MESSAGE_SEARCH_BACKFILL_QUEUE),
     "index-conversation-search-backfill",
@@ -529,6 +545,11 @@ export async function enqueueMessageSearchBackfill(
 export async function enqueueMessageSearchCount(
   requestId: string
 ): Promise<void> {
+  if (
+    !messageSearchIndexingEnabled(process.env.MESSAGE_SEARCH_INDEXING_ENABLED)
+  ) {
+    return;
+  }
   await addWithFreshId(
     getQueue(MESSAGE_SEARCH_COUNT_QUEUE),
     "count-conversation-search",

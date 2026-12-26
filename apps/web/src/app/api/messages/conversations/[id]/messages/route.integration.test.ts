@@ -871,3 +871,36 @@ if (process.env.ASM_BENCH_CHAT === "1") {
   registerLatencyTests("DM");
   registerLatencyTests("Den");
 }
+
+test("pausing indexing preserves delivery, unread counts and durable work without publishing search jobs", async () => {
+  const previous = process.env.MESSAGE_SEARCH_INDEXING_ENABLED;
+  try {
+    process.env.MESSAGE_SEARCH_INDEXING_ENABLED = "0";
+    const sent = await validSend();
+    expect(sent.status).toBe(201);
+    const pending = await tables.MessageSearchOutbox.where({
+      conversationId,
+    }).all();
+    expect(pending).toHaveLength(1);
+    const [task] = pending;
+    if (!task) {
+      throw new Error("Missing search outbox");
+    }
+    const job = await getQueue(MESSAGE_SEARCH_LIVE_QUEUE).getJob(
+      `dm-search-${task.id}`
+    );
+    expect(job).toBeUndefined();
+    expect(await unreadMessageCache.get(peer)).toBe(1);
+    viewer = peer;
+    const result = await read();
+    expect(await result.json()).toMatchObject({
+      messages: [{ ciphertext: "sealed" }],
+    });
+  } finally {
+    if (previous === undefined) {
+      delete process.env.MESSAGE_SEARCH_INDEXING_ENABLED;
+    } else {
+      process.env.MESSAGE_SEARCH_INDEXING_ENABLED = previous;
+    }
+  }
+});
