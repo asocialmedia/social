@@ -3,6 +3,7 @@ TOKEN="$(openssl rand -hex 32)"
 export TOKEN
 export CLASSIFIER_API_TOKEN="$TOKEN" RECSYS_API_TOKEN="$TOKEN" SCHEDULER_API_TOKEN="$TOKEN" SCHEDULER_CLASSIFIER_TOKEN="$TOKEN"
 export CLASSIFIER_WORKERS=http://127.0.0.1:19114 RECSYS_WORKERS=http://127.0.0.1:19999,http://127.0.0.1:19115
+export PREPARE_WORKERS=http://127.0.0.1:19118,http://127.0.0.1:19115 PREPARE_API_TOKEN="$TOKEN"
 export READER_WORKERS=http://127.0.0.1:19117 READER_API_TOKEN="reader-$TOKEN" SCHEDULER_READER_TOKEN="gateway-$TOKEN"
 export REDIS_URL="redis://127.0.0.1:${ASM_SMOKE_REDIS_PORT:-6379}" BIND_ADDRESS=127.0.0.1
 export ORT_DYLIB_PATH="$PWD/node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime.so.1"
@@ -21,7 +22,15 @@ for service in classifier recsys scheduler; do
   PORT=$((19114+${#pids[@]})) "$target_dir/release/$service" &
   pids+=("$!")
 done
-for port in 19114 19115 19116; do
+PORT=19118 "$target_dir/release/recsys" &
+temporary=$!
+pids+=("$temporary")
+for port in 19114 19115 19116 19118; do
   curl --retry 15 --retry-connrefused --retry-delay 1 -fsS "http://127.0.0.1:$port/ready"
 done
 PORT=19116 bun --no-env-file packages/db/scripts/verify-workers.ts
+
+kill -TERM "$temporary"
+wait "$temporary"
+unset 'pids[3]'
+PORT=19116 bun --no-env-file services/bench/reassign.ts

@@ -55,6 +55,14 @@ test("a queued refresh survives producer exit, coalesces requests and keeps prof
       return Promise.resolve(true);
     });
     await ready.promise;
+    await Bun.sleep(100);
+    const costKey = "rec:refresh:slot-ms:v1";
+    expect(await stateRedis.ttl(costKey)).toBeGreaterThan(0);
+    await stateRedis.set(costKey, "20000", "EX", 60);
+    expect(
+      await registerFeedActivity({ ...options, userId: crypto.randomUUID() })
+    ).toBe(false);
+    expect(await registerFeedActivity(options)).toBe(true);
     expect(calls).toBe(1);
     const config = {
       ASM_FEED_REFRESH: "1",
@@ -81,7 +89,7 @@ test("a queued refresh survives producer exit, coalesces requests and keeps prof
     }
   } finally {
     await closeFeedRefresh();
-    await stateRedis.del(key);
+    await stateRedis.del(key, "rec:refresh:slot-ms:v1");
     await stateRedis.zrem("rec:refresh:active", scope);
     await redis.zrem("bull:asm-feed-refresh-v1:delayed", scope);
     await redis.del(job);

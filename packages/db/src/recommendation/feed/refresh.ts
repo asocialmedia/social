@@ -23,11 +23,21 @@ export function refreshBudget(raw: string | undefined, slots: number) {
   return { rate, scopes: Math.min(512, rate * 20) };
 }
 const budget = refreshBudget(process.env.ASM_REFRESH_PER_SECOND, parallelism);
+const costKey = "rec:refresh:slot-ms:v1";
+const observeCost = `
+local elapsed=math.min(20000,math.max(1,tonumber(ARGV[1])))
+local previous=tonumber(redis.call('GET',KEYS[1])) or elapsed
+local smoothed=math.ceil((previous*7+elapsed)/8)
+redis.call('SET',KEYS[1],smoothed,'EX',60)
+return smoothed`;
 const admission = `
 local t=redis.call('TIME')
 local now=t[1]*1000+math.floor(t[2]/1000)
 redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now)
-if not redis.call('ZSCORE',KEYS[1],ARGV[1]) and redis.call('ZCARD',KEYS[1])>=tonumber(ARGV[4]) then return 0 end
+local cap=tonumber(ARGV[4])
+local cost=tonumber(redis.call('GET',KEYS[3]))
+if cost and cost>0 then cap=math.min(cap,math.max(1,math.floor(20000/cost))) end
+if not redis.call('ZSCORE',KEYS[1],ARGV[1]) and redis.call('ZCARD',KEYS[1])>=cap then return 0 end
 redis.call('ZADD',KEYS[1],now+ARGV[3],ARGV[1])
 redis.call('PEXPIRE',KEYS[1],ARGV[3])
 redis.call('SET',KEYS[2],ARGV[2],'PX',ARGV[3])
@@ -65,9 +75,10 @@ export async function registerFeedActivity(options: RefreshOptions) {
   }
   const accepted = await stateRedis.eval(
     admission,
-    2,
+    3,
     activeKey,
     `rec:refresh:${scope}`,
+    costKey,
     scope,
     payload,
     activeMs,
@@ -170,14 +181,24 @@ export function startFeedRefreshWorker(
       }
       const started = Date.now();
       const published = await prepare(options);
+      const durationMs = Date.now() - started;
+      const lagMs = Math.max(0, started - (job.data.dueAt ?? job.timestamp));
+      // Count bounded queue delay as pressure. A lease miss did not measure preparation.
+      if (published) {
+        await stateRedis
+          .eval(
+            observeCost,
+            1,
+            costKey,
+            Math.ceil((durationMs + Math.min(1000, lagMs)) / parallelism)
+          )
+          .catch(report);
+      }
       logger.info(
         {
           event: "feed.refresh.completed",
-          queue_lag_ms: Math.max(
-            0,
-            started - (job.data.dueAt ?? job.timestamp)
-          ),
-          duration_ms: Date.now() - started,
+          queue_lag_ms: lagMs,
+          duration_ms: durationMs,
           surface:
             options.nativeQuery === undefined ? "personalized" : "native",
           published,
