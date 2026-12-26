@@ -94,6 +94,11 @@ jobs:
       - run: cargo build --locked -p asm-recsys
       - run: bash scripts/testing/ranking-rollout.sh
   relay-integration:
+    strategy:
+      matrix:
+        witness: ["0", "1"]
+    env:
+      ASM_TEST_WITNESS: ${{ matrix.witness }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -124,9 +129,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-quality
       - name: Verify legacy messages and authenticated file handling
-        run: bun test --isolate --env-file=.env.test packages/messages/src/crypto.test.ts packages/messages/src/delivery-backoff.test.ts apps/web/src/lib/auth/session-check.test.ts packages/config/relay-credential.test.ts apps/web/src/lib/users/account-archive.test.ts apps/mobile/src/features/composer/lib/dom-ready.test.tsx apps/mobile/src/features/messages/lib/native-archive.test.ts apps/mobile/modules/secure-messaging/src/identity.test.ts apps/mobile/src/features/messages/lib/native-enrollment.test.ts apps/mobile/src/features/messages/lib/native-thread.test.ts apps/mobile/src/features/messages/lib/native-files.test.ts apps/mobile/src/features/messages/lib/native-den.test.ts apps/mobile/scripts/android/secure-build.test.ts apps/mobile/src/features/messages/lib/legacy-chat.test.ts apps/web/src/lib/messages/secure/roster.test.ts apps/web/src/lib/messages/secure/attachment.test.ts apps/web/src/lib/messages/secure/search.test.ts apps/web/src/lib/messages/secure/archive.test.ts apps/web/src/lib/messages/identity-backup.test.ts
-      - run: cargo test --locked -p asm-relay
-      - run: cargo build --locked -p asm-relay
+        run: bun test --isolate --env-file=.env.test packages/messages/src/crypto.test.ts packages/messages/src/delivery-backoff.test.ts apps/web/src/lib/auth/session-check.test.ts packages/config/relay-credential.test.ts apps/web/src/lib/users/account-archive.test.ts apps/mobile/src/features/composer/lib/dom-ready.test.tsx apps/mobile/src/features/messages/lib/native-archive.test.ts apps/mobile/modules/secure-messaging/src/identity.test.ts apps/mobile/src/features/messages/lib/native-enrollment.test.ts apps/mobile/src/features/messages/lib/native-thread.test.ts apps/mobile/src/features/messages/lib/native-files.test.ts apps/mobile/src/features/messages/lib/native-den.test.ts apps/mobile/scripts/android/secure-build.test.ts apps/mobile/src/features/messages/lib/legacy-chat.test.ts apps/web/src/lib/messages/secure/directory.test.ts apps/web/src/lib/messages/secure/roster.test.ts apps/web/src/lib/messages/secure/attachment.test.ts apps/web/src/lib/messages/secure/search.test.ts apps/web/src/lib/messages/secure/archive.test.ts apps/web/src/lib/messages/identity-backup.test.ts
+      - run: cargo test --locked -p asm-relay -p asm-directory
+      - run: cargo build --locked -p asm-relay -p asm-directory
       - name: Build native Linux interoperability fixture
         run: |
           curl -fsSL https://services.gradle.org/distributions/gradle-9.4.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
@@ -138,4 +143,6 @@ jobs:
       - name: Exercise browser devices, native Proteus and MLS, and Rust delivery
         env:
           ASM_NATIVE_BINARY: services/security/interop/build/install/asm-interop/bin/asm-interop
-        run: bash scripts/testing/secure-browser.sh
+        run: |
+          bun apps/web/scripts/verify-directory.ts
+          bash scripts/testing/secure-browser.sh
