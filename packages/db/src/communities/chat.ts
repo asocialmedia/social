@@ -390,6 +390,89 @@ export function getCommunityChatRoomAccess(
   return requireRoomAccess(roomId, userId);
 }
 
+// The ordinary private thread allows staff moderation. Only explicit invitations grant MLS access.
+export async function communityDeliveryAccess(roomId: string, actor: string) {
+  const room = await roomDataById(prisma.orm, roomId);
+  if (!room || room.kind !== "THREAD" || room.visibility !== "PRIVATE") {
+    return null;
+  }
+  const context = await chatViewerContext(prisma.orm, room.communityId, actor);
+  const permissions = await roomPermissions(prisma.orm, room, actor, context);
+  if (!permissions.canRead || !permissions.isMember) {
+    return null;
+  }
+  const invitations = await prisma.orm.public.CommunityChatRoomMembers.select(
+    "communityMemberId",
+    "createdAt"
+  )
+    .where({ roomId })
+    .orderBy((row) => row.communityMemberId.asc())
+    .limit(257)
+    .all();
+  if (
+    invitations.length < 2 ||
+    invitations.length > 256 ||
+    !invitations.some((row) => row.communityMemberId === context.membership?.id)
+  ) {
+    return null;
+  }
+  const active = await prisma.orm.public.CommunityMembers.select("id", "userId")
+    .where((row) =>
+      and(
+        row.communityId.eq(room.communityId),
+        row.status.eq("ACTIVE"),
+        row.id.in(
+          invitations.map((invitation) => invitation.communityMemberId)
+        ),
+        row.user.some(visibleAccount(actor))
+      )
+    )
+    .orderBy((row) => row.id.asc())
+    .all();
+  const members = active.map((row) => row.userId);
+  if (
+    members.length !== invitations.length ||
+    !members.includes(actor) ||
+    !members.includes(room.creatorId)
+  ) {
+    return null;
+  }
+  const now = toPrismaDateTime(new Date());
+  const banned = await prisma.orm.public.CommunityChatSanctions.select("userId")
+    .where((row) =>
+      and(
+        row.communityId.eq(room.communityId),
+        row.kind.eq("BAN"),
+        row.userId.in(members),
+        or(row.expiresAt.isNull(), row.expiresAt.gt(now))
+      )
+    )
+    .first();
+  if (banned) {
+    return null;
+  }
+  // A fresh invitation for the same account must not reopen the former group's inbox.
+  const generation = createHash("sha256")
+    .update(
+      JSON.stringify(
+        invitations.map((row) => [
+          row.communityMemberId,
+          fromPrismaDateTime(row.createdAt).getTime(),
+        ])
+      )
+    )
+    .digest("hex");
+  return {
+    canSend: permissions.canSend && room.slowModeSeconds === 0,
+    generation,
+    roster: {
+      members,
+      owner: room.creatorId,
+      version: Number.parseInt(generation.slice(0, 13), 16),
+    },
+  };
+}
+
 export async function getCommunityChatMessageRoomAccess(
   messageId: string,
   userId: string
