@@ -2,7 +2,10 @@ import type { Attributes } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace";
 
 const sensitiveField =
-  /(?:password|passwd|authorization|cookie|token|secret|apikey|privatekey|accesskey|recoverycode|backupcode|otp|passphrase|ciphertext|plaintext|email|ipaddress|searchterms|searchquery|databaseurl|redisurl)|^(?:body|query|headers|ip|payload|session|params|stack)$/iu;
+  /(?:password|passwd|authorization|cookie|token|secret|apikey|privatekey|accesskey|recoverycode|receipt|deletionproof|deviceproof|masterkey|backupcode|otp|passphrase|ciphertext|plaintext|email|ipaddress|searchterms|searchquery|databaseurl|redisurl)|^(?:proof|body|query|headers|ip|payload|session|params|stack)$/iu;
+// Receipts can reach interpolated log messages without a field name.
+// Hide other isolated SHA-256-sized values too. Trace and span IDs are shorter.
+const deletionMaterial = /\b(?:\d{13}\.[a-f0-9-]{36}\.)?[a-f0-9]{64}\b/giu;
 const credential = /\b(?:Bearer|Basic)\s+[^\s,]+/giu;
 const connection = /\b(?:postgres(?:ql)?|rediss?):\/\/[^\s]+/giu;
 const queryString = /(?<separator>[?&])[^\s#]+/gu;
@@ -34,6 +37,7 @@ export function redactLogLine(line: string): string {
 
 function redactText(value: string) {
   return value
+    .replaceAll(deletionMaterial, hidden)
     .replaceAll(credential, hidden)
     .replaceAll(connection, hidden)
     .replaceAll(queryString, `$1${hidden}`)

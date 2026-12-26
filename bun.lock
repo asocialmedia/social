@@ -404,7 +404,7 @@
     },
     "packages/logger": {
       "name": "@asm/logger",
-      "version": "1.0.29",
+      "version": "1.0.30",
       "dependencies": {
         "@opentelemetry/api": "^1.10.0",
         "@opentelemetry/api-logs": "^0.223.0",
