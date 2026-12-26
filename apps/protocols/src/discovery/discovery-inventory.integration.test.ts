@@ -26,6 +26,7 @@ afterAll(async () => {
       "invalidated",
       "invalidated-time",
       "learning",
+      "generation",
     ].map((suffix) => `${scope}:${suffix}`)
   );
   await redis.quit();
@@ -344,3 +345,39 @@ test("overlapping full reads share validation but never cross a write or invalid
   expect(removed.some((item) => item.id === post.id)).toBe(false);
   expect(await store.read([])).toEqual([]);
 });
+
+test.each(["post", "author"])(
+  "a joining reader observes a remote %s deletion after Redis evaluated the first read",
+  async (target) => {
+    const post = inventoryPost(target === "post" ? 994 : 995, "remote");
+    await store.put([post], Date.now());
+    const captured = Promise.withResolvers<undefined>();
+    const resume = Promise.withResolvers<undefined>();
+    let first = true;
+    const delayed = new Proxy(redis, {
+      get(client, key) {
+        if (key !== "eval") {
+          return Reflect.get(client, key);
+        }
+        return async (...args: [string, number, ...string[]]) => {
+          const result = await client.eval(...args);
+          if (first) {
+            first = false;
+            captured.resolve();
+            await resume.promise;
+          }
+          return result;
+        };
+      },
+    });
+    const replica = new RedisInventoryStore(delayed, scope);
+    const original = replica.read();
+    await captured.promise;
+    await store.invalidate(target === "post" ? post.id : post.author.id);
+    const joining = replica.read();
+    resume.resolve();
+    const [before, after] = await Promise.all([original, joining]);
+    expect(before.some((item) => item.id === post.id)).toBe(true);
+    expect(after.some((item) => item.id === post.id)).toBe(false);
+  }
+);

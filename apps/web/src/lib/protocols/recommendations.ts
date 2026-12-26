@@ -195,6 +195,7 @@ export function rankExternalForViewer(
     interests?: readonly string[];
     topicScope?: NetworkTopicScope;
     recentlyServed?: ReadonlySet<string>;
+    primaryIds?: ReadonlySet<string>;
     socialProof?: ReadonlyMap<string, number>;
     followedAuthors?: ReadonlySet<string>;
     allowExploration?: boolean;
@@ -295,7 +296,12 @@ export function rankExternalForViewer(
         tags: [...new Set(options.topics?.get(post.id) ?? post.tags)],
         conversation: post.replyRoot ?? post.replyTo ?? post.id,
       }))
-      .toSorted((first, second) => second.score - first.score),
+      .toSorted(
+        (first, second) =>
+          Number(options.primaryIds?.has(second.post.id) ?? false) -
+            Number(options.primaryIds?.has(first.post.id) ?? false) ||
+          second.score - first.score
+      ),
     (item) => item.post.text,
     (item) => externalCopyContext(item.post)
   );
@@ -352,11 +358,16 @@ export function boundDiscoveryPage(
 ): ExternalPost[] {
   const limit = 50;
   const consumed = new Set(primary.map((post) => post.id));
-  const unique = uniqueFeedContent(
-    ranked,
-    (post) => post.text,
-    externalCopyContext
+  const winners = new Set(
+    uniqueFeedContent(
+      ranked.toSorted(
+        (a, b) => Number(consumed.has(b.id)) - Number(consumed.has(a.id))
+      ),
+      (post) => post.text,
+      externalCopyContext
+    )
   );
+  const unique = ranked.filter((post) => winners.has(post));
   const regular = unique.filter((post) => !relatedIds.has(post.id));
   const reserved = regular.filter((post) => consumed.has(post.id)).length;
   let remaining = Math.max(0, limit - reserved);

@@ -517,6 +517,7 @@ export function GET(request: Request) {
             interests: level.data === 1 ? topics : primaryInterests,
             locale: networkRegionalLocale(network, locale.data),
             mode: mode.data,
+            primaryIds: new Set(page.items.map((post) => post.id)),
             recentlyServed,
             socialProof: social?.weights,
             topicScope: network.topicScope,

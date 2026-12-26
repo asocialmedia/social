@@ -37,6 +37,10 @@ if ARGV[1] == 'health' then
   end
   return result
 end
+if ARGV[1] == 'invalidate' or ARGV[1] == 'put' then
+  redis.call('SET', KEYS[8], ARGV[3], 'PX', 900000)
+  table.remove(ARGV, 3)
+end
 if ARGV[1] == 'invalidate' then
   redis.call('HSET', KEYS[5], ARGV[3], now)
   redis.call('ZADD', KEYS[6], now, ARGV[3])
@@ -81,7 +85,7 @@ if #ARGV > 2 then
 else
   ids = redis.call('ZREVRANGEBYSCORE', KEYS[2], '+inf', now - ${retentionMs}, 'LIMIT', 0, 2000)
 end
-local result = {}
+local result = {redis.call('GET', KEYS[8]) or ''}
 for _, id in ipairs(ids) do
   local at = tonumber(redis.call('ZSCORE', KEYS[2], id) or '0')
   if at > now - ${retentionMs} and at > invalidated(id) then
@@ -100,12 +104,14 @@ export interface InventoryStore {
 
 export class RedisInventoryStore implements InventoryStore {
   private readonly keys: string[];
-  private readonly redis: Pick<Redis, "eval">;
+  private readonly generationKey: string;
+  private readonly redis: Pick<Redis, "eval" | "get">;
   constructor(
-    redis: Pick<Redis, "eval">,
+    redis: Pick<Redis, "eval" | "get">,
     scope = "asm:protocols:{inventory:v2}"
   ) {
     this.redis = redis;
+    this.generationKey = `${scope}:generation`;
     this.keys = [
       "posts",
       "time",
@@ -115,18 +121,39 @@ export class RedisInventoryStore implements InventoryStore {
       "invalidated-time",
       "learning",
     ].map((suffix) => `${scope}:${suffix}`);
+    this.keys.push(this.generationKey);
   }
-  private pendingSnapshot?: Promise<ExternalPost[]>;
+  private pendingSnapshot?: Promise<{
+    generation: string;
+    posts: ExternalPost[];
+  }>;
 
   // Only public snapshots share a read. Viewer filters, ordering and cursors stay independent.
   async read(ids?: string[]) {
     if (ids) {
-      return ids.length ? this.load(ids) : [];
+      if (!ids.length) {
+        return [];
+      }
+      const snapshot = await this.load(ids);
+      return snapshot.posts;
     }
-    this.pendingSnapshot ??= this.load();
+    if (this.pendingSnapshot) {
+      // A different replica may have changed the inventory since this read was dispatched.
+      const [snapshot, generation] = await Promise.all([
+        this.pendingSnapshot,
+        this.redis.get(this.generationKey),
+      ]);
+      if (snapshot.generation === (generation ?? "")) {
+        return [...snapshot.posts];
+      }
+      const fresh = await this.load();
+      return fresh.posts;
+    }
+    this.pendingSnapshot = this.load();
     const pending = this.pendingSnapshot;
     try {
-      return [...(await pending)];
+      const snapshot = await pending;
+      return [...snapshot.posts];
     } finally {
       if (this.pendingSnapshot === pending) {
         this.pendingSnapshot = undefined;
@@ -143,19 +170,24 @@ export class RedisInventoryStore implements InventoryStore {
       Date.now(),
       ...(ids ?? [])
     );
-    return Array.isArray(raw)
-      ? raw.flatMap((value: unknown) => {
-          if (typeof value !== "string") {
-            return [];
-          }
-          try {
-            const parsed = externalPostSchema.safeParse(JSON.parse(value));
-            return parsed.success ? [parsed.data] : [];
-          } catch {
-            return [];
-          }
-        })
-      : [];
+    if (!Array.isArray(raw) || typeof raw[0] !== "string") {
+      throw new TypeError("Inventory generation unavailable");
+    }
+    const [generation, ...values] = raw;
+    return {
+      generation,
+      posts: values.flatMap((value: unknown) => {
+        if (typeof value !== "string") {
+          return [];
+        }
+        try {
+          const parsed = externalPostSchema.safeParse(JSON.parse(value));
+          return parsed.success ? [parsed.data] : [];
+        } catch {
+          return [];
+        }
+      }),
+    };
   }
   async health() {
     const raw: unknown = await this.redis.eval(
@@ -192,6 +224,7 @@ export class RedisInventoryStore implements InventoryStore {
         ...this.keys,
         "put",
         Date.now(),
+        crypto.randomUUID(),
         startedAt,
         ...posts.slice(0, 50).flatMap((post) => [post.id, JSON.stringify(post)])
       );
@@ -213,6 +246,7 @@ export class RedisInventoryStore implements InventoryStore {
         ...this.keys,
         "invalidate",
         Date.now(),
+        crypto.randomUUID(),
         target
       );
     } catch {

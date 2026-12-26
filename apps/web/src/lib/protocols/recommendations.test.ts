@@ -697,3 +697,23 @@ test.each([26, 28, 30, 50])(
     ]);
   }
 );
+
+test("a viral related copy cannot displace cursor-consumed content on a full page", () => {
+  const text =
+    "A unique detailed account of the telescope project and its latest discoveries in astronomy.";
+  const original = post("original", text);
+  const copy = { ...post("copy", text), upstreamCounts: { likes: 1_000_000 } };
+  const primary = [...makePosts("primary", 19), original];
+  const pool = [copy, ...makePosts("social", 31), ...primary];
+  const ranked = rankExternalForViewer(pool, profile, {
+    primaryIds: new Set(primary.map((item) => item.id)),
+  });
+  expect(ranked).toContain(original);
+  expect(ranked).not.toContain(copy);
+  for (const candidates of [pool, ranked]) {
+    const page = boundDiscoveryPage(candidates, primary, new Set([copy.id]));
+    expect(page).toHaveLength(50);
+    expect(page).toContain(original);
+    expect(page).not.toContain(copy);
+  }
+});
