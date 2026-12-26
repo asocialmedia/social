@@ -30,6 +30,9 @@ async function hash(value: string) {
 export function directoryLabel(owner: string) {
   return hash(`asm-directory-v1:${owner}`);
 }
+export function directoryKey(pin: string) {
+  return importJWK(publicKey.parse(JSON.parse(pin)), "ES256");
+}
 export async function verifyDirectory(
   pin: string | undefined,
   token: string | null,
@@ -43,7 +46,7 @@ export async function verifyDirectory(
   if (!pin || !token || token.length > 2048) {
     throw new Error("Directory evidence missing");
   }
-  const key = await importJWK(publicKey.parse(JSON.parse(pin)), "ES256");
+  const key = await directoryKey(pin);
   const { payload } = await jwtVerify(token, key, {
     algorithms: ["ES256"],
     issuer: "asm-directory-v1",
@@ -72,3 +75,12 @@ export async function verifyDirectory(
   }
   return `${claims.epoch}:${claims.root}`;
 }
+export const directory = z.strictObject({
+  devices: z.array(
+    z.strictObject({
+      device: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u),
+      key: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u),
+      fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+    })
+  ),
+});

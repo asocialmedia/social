@@ -9,6 +9,7 @@ import { z } from "zod";
 import { getSessionCheckFromApi } from "@/lib/auth/session";
 import { consumeDenRateLimit } from "@/lib/messages/den-rate-limit";
 import { verifyCommand } from "@/lib/messages/secure/device-proof";
+import { directory, verifyDirectory } from "@/lib/messages/secure/directory";
 import {
   chunkData,
   chunkIndex,
@@ -16,6 +17,10 @@ import {
   filePart,
 } from "@/lib/messages/secure/file-transfer";
 import { matchesDeliveryOrigin } from "@/lib/messages/secure/origin";
+import {
+  configuredPilot,
+  matchesPilotOrigin,
+} from "@/lib/messages/secure/pilot";
 import {
   groupRoom,
   matchesRoster,
@@ -120,11 +125,14 @@ export async function POST(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
+  const { id: room } = await ctx.params;
+  const pilot =
+    process.env.NODE_ENV === "production" ? await configuredPilot(room) : null;
   const inline = process.env.ASM_RELAY_TOKEN;
   const file = process.env.ASM_RELAY_TOKEN_FILE;
   const port = Number(process.env.ASM_RELAY_PORT);
   if (
-    process.env.NODE_ENV === "production" ||
+    (process.env.NODE_ENV === "production" && !pilot) ||
     (!inline && !file) ||
     !Number.isInteger(port) ||
     port < 1 ||
@@ -133,7 +141,9 @@ export async function POST(
     return empty(404);
   }
   if (
-    !matchesDeliveryOrigin(request) ||
+    !(pilot
+      ? matchesPilotOrigin(request, pilot)
+      : matchesDeliveryOrigin(request)) ||
     request.headers.get("content-type")?.split(";")[0] !== "application/json"
   ) {
     return empty(403);
@@ -162,7 +172,7 @@ export async function POST(
   if (limited) {
     return limited;
   }
-  const { id: room } = await ctx.params;
+
   const conversation = await getConversationForUser(room, actor);
   if (!conversation || hasLeftConversation(conversation, actor)) {
     return empty(404);
@@ -176,7 +186,7 @@ export async function POST(
     );
   }
   const verified = await verifyCommand(body, actor, room);
-  if (!verified) {
+  if (!verified || typeof body !== "string") {
     return empty(403);
   }
   const parsed = schema.safeParse(verified.command);
@@ -267,7 +277,33 @@ export async function POST(
       );
     }
     if (command.op === "deliveryConsent") {
-      await response.body?.cancel();
+      if (pilot && command.action === "approve") {
+        const listing = directory.parse(await response.json());
+        const evidence = await directoryHeader(
+          actor,
+          verified.proof.nonce,
+          token
+        );
+        if (
+          !evidence ||
+          !listing.devices.some(
+            (entry) =>
+              entry.device === verified.proof.device &&
+              entry.key === verified.proof.key
+          )
+        ) {
+          return empty(503);
+        }
+        await verifyDirectory(
+          process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY,
+          evidence,
+          body,
+          actor,
+          listing.devices
+        );
+      } else {
+        await response.body?.cancel();
+      }
       try {
         const result = await privateDeliveryConsent({
           conversationId: room,

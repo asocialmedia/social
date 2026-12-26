@@ -6212,8 +6212,11 @@ const VirtualRow = memo(
 );
 
 const SecureDevices =
-  process.env.NODE_ENV !== "production" &&
-  process.env.NEXT_PUBLIC_SECURE_DELIVERY === "1"
+  (process.env.NODE_ENV !== "production" &&
+    process.env.NEXT_PUBLIC_SECURE_DELIVERY === "1") ||
+  (process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PUBLIC_SECURE_DELIVERY === "pilot" &&
+    Boolean(process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY))
     ? dynamic(() => import("./secure-devices"), { ssr: false })
     : null;
 
@@ -6400,7 +6403,11 @@ function ThreadHeader({
         </span>
       </button>
 
-      {SecureDevices && user && !incognitoActive ? (
+      {SecureDevices &&
+      user &&
+      !incognitoActive &&
+      (process.env.NODE_ENV !== "production" ||
+        lifecycle?.privateDeliveryPilot) ? (
         <SecureDevices
           membershipSeq={conversation.conversation.membershipSeq ?? 0}
           onActivated={refreshLifecycle}

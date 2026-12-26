@@ -217,7 +217,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.12.29",
+      "version": "1.12.31",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -445,7 +445,7 @@
     },
     "packages/messages": {
       "name": "@asm/messages",
-      "version": "1.0.45",
+      "version": "1.0.47",
       "dependencies": {
         "@asm/media": "workspace:*",
         "emojibase-data": "^18.0.0",

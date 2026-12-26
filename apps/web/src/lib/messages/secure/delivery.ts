@@ -3,7 +3,7 @@ import { calculateJwkThumbprint } from "jose";
 import { z } from "zod";
 
 import { signCommand } from "./device-proof";
-import { verifyDirectory } from "./directory";
+import { directory, verifyDirectory } from "./directory";
 import { fileTransport } from "./file-transfer";
 import { outbox } from "./outbox";
 import type { Roster } from "./roster";
@@ -41,15 +41,6 @@ export async function pairingCode(
   );
 }
 
-const directory = z.strictObject({
-  devices: z.array(
-    z.strictObject({
-      device: identifier,
-      key: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u),
-      fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
-    })
-  ),
-});
 const page = z.strictObject({
   head: sequence,
   more: z.boolean(),

@@ -128,9 +128,9 @@ export default function SecureDevices({
         <DialogHeader>
           <DialogTitle>Encrypted devices</DialogTitle>
           <DialogDescription>
-            Local test only. Linking a browser leaves existing chats and account
-            recovery unchanged. Your usual messages still use the current
-            encryption system.
+            Private delivery pilot. Linking a device leaves existing chats and
+            account recovery unchanged. Switch delivery only after everyone has
+            verified their devices.
           </DialogDescription>
         </DialogHeader>
         {notice ? <output className="text-sm">{notice}</output> : null}
