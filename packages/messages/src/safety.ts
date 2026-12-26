@@ -23,6 +23,7 @@ export const queueTargets = [
   "communityPost",
   "reply",
   "externalReply",
+  "worldReply",
   "gust",
   "message",
   "chat",
@@ -74,6 +75,9 @@ export const reasons: Record<string, string[]> = {
 export function replyReportKind(id: string, postId: string) {
   if (id.startsWith("at://")) {
     return "external";
+  }
+  if (postId.startsWith("world:")) {
+    return "worldReply";
   }
   return postId.startsWith("at://") ? "externalReply" : "reply";
 }
@@ -452,6 +456,7 @@ export function safetyTargetName(target: string) {
     chat: "Community chat",
     message: "Private message",
     externalReply: "Reply on Bluesky",
+    worldReply: "Reply on World",
     at: "Bluesky post",
     external: "Bluesky post",
     did: "Bluesky account",
@@ -1144,6 +1149,7 @@ export class SafetyWorkflow {
           at: "Bluesky posts",
           did: "Bluesky accounts",
           externalReply: "Local replies on Bluesky posts",
+          worldReply: "Replies on World stories",
           communityPost: "Community posts",
           chat: "Community chat",
           message: "Private messages",
@@ -1342,7 +1348,7 @@ export class SafetyWorkflow {
         text.push(row.detail);
       }
       if (
-        /^(?:message|post|communityPost|gust|reply|externalReply|chat):/u.test(
+        /^(?:message|post|communityPost|gust|reply|externalReply|worldReply|chat):/u.test(
           row.target
         ) &&
         this.view === "queue" &&
