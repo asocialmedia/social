@@ -4,6 +4,8 @@ import { redis, stateRedis } from "../../redis";
 import { preparationKey } from "./feed-service";
 import {
   closeFeedRefresh,
+  wakeActiveFeeds,
+  refreshBudget,
   registerFeedActivity,
   startFeedRefreshWorker,
 } from "./refresh";
@@ -40,16 +42,43 @@ test("a queued refresh survives producer exit, coalesces requests and keeps prof
     });
     expect(await stateRedis.ttl(key)).toBeGreaterThan(0);
     const ready = Promise.withResolvers<boolean>();
+    const advanced = Promise.withResolvers<boolean>();
     let calls = 0;
     startFeedRefreshWorker((request) => {
       calls += 1;
       expect(request.userId).toBe(options.userId);
       expect(request.cursor).toBeUndefined();
+      if (calls === 2) {
+        advanced.resolve(true);
+      }
       ready.resolve(true);
       return Promise.resolve(true);
     });
     await ready.promise;
     expect(calls).toBe(1);
+    const config = {
+      ASM_FEED_REFRESH: "1",
+      ASM_SCHEDULER_URL: "http://127.0.0.1:1",
+      ASM_SCHEDULER_TOKEN: "test",
+    };
+    const previous = { ...process.env };
+    try {
+      Object.assign(process.env, config);
+      await Bun.sleep(6200);
+      await Promise.all([wakeActiveFeeds(), wakeActiveFeeds()]);
+      await advanced.promise;
+      expect(calls).toBe(2);
+    } finally {
+      for (const name of Object.keys(config)) {
+        const value = previous[name];
+        if (value === undefined) {
+          Reflect.deleteProperty(process.env, name);
+        } else {
+          process.env[name] = value;
+        }
+      }
+      await stateRedis.del("rec:refresh:wake");
+    }
   } finally {
     await closeFeedRefresh();
     await stateRedis.del(key);
@@ -57,4 +86,10 @@ test("a queued refresh survives producer exit, coalesces requests and keeps prof
     await redis.zrem("bull:asm-feed-refresh-v1:delayed", scope);
     await redis.del(job);
   }
-}, 10_000);
+}, 15_000);
+
+test("admission leaves room for bursts and bounds operator overrides", () => {
+  expect(refreshBudget(undefined, 1)).toEqual({ rate: 2, scopes: 40 });
+  expect(refreshBudget("33", 2)).toEqual({ rate: 4, scopes: 80 });
+  expect(refreshBudget("32", 2)).toEqual({ rate: 32, scopes: 512 });
+});

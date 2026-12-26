@@ -49,7 +49,7 @@ Temporary deployment failures do not block permanent deployments. Remove the tem
 
 ## Active feed preparation
 
-Set ASM_FEED_REFRESH=1 on trusted web replicas with the scheduler URL and token configured. Each replica accepts two concurrent BullMQ jobs. Queue Redis holds opaque identifiers. State Redis retains a scoped profile for at most two minutes after the last authenticated page request. Admission is capped at 512 active scopes. Workers prepare a new first page every 24 seconds while active. Readers can reuse the previous snapshot for 30 seconds and still check permissions. Without this flag, only cursor requests prepare a single-use first page. Disable the flag across web replicas to stop refreshing. Keep queue and state Redis private.
+Set ASM_FEED_REFRESH=1 on trusted web replicas with the scheduler URL and token configured. Each replica accepts one concurrent BullMQ job below four cores and two otherwise. Queue Redis holds opaque identifiers. State Redis retains a scoped profile for at most two minutes after the last authenticated page request. The shared limiter defaults to two jobs per second per local slot. Set ASM_REFRESH_PER_SECOND (1–32) identically across replicas. Admission allows 20 seconds of work up to 512 scopes. Native publications can advance one second of recently active jobs every six seconds. Workers prepare a new first page every 24 seconds while active. Readers can reuse the previous snapshot for 30 seconds and still check permissions. Without this flag, only cursor requests prepare a single-use first page. Disable the flag across web replicas to stop refreshing. Keep queue and state Redis private.
 
 ## CPU and telemetry
 

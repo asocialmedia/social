@@ -12,6 +12,17 @@ const name = "asm-feed-refresh-v1";
 const activeKey = "rec:refresh:active";
 const activeMs = 120_000;
 const refreshMs = 24_000;
+const parallelism = availableParallelism() >= 4 ? 2 : 1;
+export function refreshBudget(raw: string | undefined, slots: number) {
+  const configured = Number(raw);
+  const rate =
+    Number.isInteger(configured) && configured >= 1 && configured <= 32
+      ? configured
+      : slots * 2;
+  // Reserve four seconds of each cycle for new readers and event wakeups.
+  return { rate, scopes: Math.min(512, rate * 20) };
+}
+const budget = refreshBudget(process.env.ASM_REFRESH_PER_SECOND, parallelism);
 const admission = `
 local t=redis.call('TIME')
 local now=t[1]*1000+math.floor(t[2]/1000)
@@ -60,18 +71,12 @@ export async function registerFeedActivity(options: RefreshOptions) {
     scope,
     payload,
     activeMs,
-    512
+    budget.scopes
   );
   if (accepted !== 1) {
     return false;
   }
-  if (!producer) {
-    producer = new Queue<Refresh>(name, {
-      connection: { ...connection(), maxRetriesPerRequest: 1 },
-    });
-    producer.on("error", report);
-  }
-  await producer.add(
+  await refreshQueue().add(
     "refresh",
     { scope },
     {
@@ -85,6 +90,56 @@ export async function registerFeedActivity(options: RefreshOptions) {
   );
   return true;
 }
+function refreshQueue() {
+  if (!producer) {
+    producer = new Queue<Refresh>(name, {
+      connection: { ...connection(), maxRetriesPerRequest: 1 },
+    });
+    producer.on("error", report);
+  }
+  return producer;
+}
+
+// A publication advances only recent readers. BullMQ owns the delayed-to-ready transition.
+export async function wakeActiveFeeds() {
+  if (
+    process.env.ASM_FEED_REFRESH !== "1" ||
+    !process.env.ASM_SCHEDULER_URL ||
+    !process.env.ASM_SCHEDULER_TOKEN
+  )
+    {return;}
+  const now = Date.now();
+  if (!(await stateRedis.set("rec:refresh:wake", "1", "PX", 6000, "NX")))
+    {return;}
+  const scopes = await stateRedis.zrevrangebyscore(
+    activeKey,
+    "+inf",
+    now + activeMs - 45_000,
+    "LIMIT",
+    0,
+    budget.rate
+  );
+  await Promise.all(
+    scopes.map(async (scope) => {
+      const job = await refreshQueue().getJob(scope);
+      const due = job?.data.dueAt;
+      if (
+        !job ||
+        !due ||
+        due < now + 1500 ||
+        due > now + refreshMs - 6000 ||
+        job.attemptsMade
+      )
+        {return;}
+      try {
+        await job.promote();
+      } catch (error) {
+        if (await job.isDelayed()) {throw error;}
+      }
+    })
+  );
+}
+
 export function startFeedRefreshWorker(
   prepare: (
     options: RefreshOptions
@@ -131,8 +186,8 @@ export function startFeedRefreshWorker(
     },
     {
       connection: connection(),
-      concurrency: availableParallelism() >= 4 ? 2 : 1,
-      limiter: { max: availableParallelism() >= 4 ? 4 : 2, duration: 1000 },
+      concurrency: parallelism,
+      limiter: { max: budget.rate, duration: 1000 },
       lockDuration: 30_000,
       maxStalledCount: 2,
     }

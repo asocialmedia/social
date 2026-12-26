@@ -940,6 +940,7 @@ async function buildNetworkNativeFeed(
       `
     if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
     redis.call('SET',KEYS[2],ARGV[2],'EX',30)
+ redis.call('EXPIRE',KEYS[1],5)
     return 1`,
       2,
       `${preparation.key}:lease`,
