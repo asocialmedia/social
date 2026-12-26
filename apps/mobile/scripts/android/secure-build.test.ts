@@ -18,6 +18,10 @@ test("only the opt-in Android build requires API 26 for Wire", () => {
     expect(appConfig({ config: { plugins: [props(29)] } }).plugins).toEqual([
       props(29),
     ]);
+    process.env.ASM_ANDROID_SECURE_DELIVERY = "pilot";
+    expect(appConfig({ config }).plugins).toEqual([props(26), "other"]);
+    process.env.ASM_ANDROID_SECURE_DELIVERY = "true";
+    expect(appConfig({ config }).plugins).toEqual([props(24), "other"]);
     expect(config.plugins).toEqual([props(24), "other"]);
   } finally {
     if (previous === undefined) {

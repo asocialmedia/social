@@ -7,7 +7,7 @@ const local = {
   fingerprint: "ab".repeat(32),
   key: "k".repeat(43),
 };
-function setup(proof?: string) {
+function setup(proof?: string, base = "http://localhost:3000") {
   let allowed = false;
   let substituted = false;
   const requests: unknown[] = [];
@@ -22,13 +22,11 @@ function setup(proof?: string) {
   };
   const transport = (input: RequestInfo | URL, init?: RequestInit) => {
     expect(String(input)).toBe(
-      "http://localhost:3000/api/messages/conversations/room/secure"
+      `${base}/api/messages/conversations/room/secure`
     );
     expect(init?.body).toBe(JSON.stringify("signed-command"));
     expect(init?.redirect).toBe("error");
-    expect(new Headers(init?.headers).get("origin")).toBe(
-      "http://localhost:3000"
-    );
+    expect(new Headers(init?.headers).get("origin")).toBe(base);
     expect(new Headers(init?.headers).get("cookie")).toBe("session_token=test");
     if (!allowed) {
       return new Response(null, { status: 403 });
@@ -52,7 +50,7 @@ function setup(proof?: string) {
     return Response.json({ ok: true });
   };
   const options = {
-    apiBase: "http://localhost:3000",
+    apiBase: base,
     cookie: "session_token=test",
     baseFetch: Object.assign(
       (...args: Parameters<typeof transport>) =>
@@ -233,6 +231,70 @@ test("pinned lookups require the native verifier and bind the outbound command",
       delete process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
     } else {
       process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY = before;
+    }
+  }
+});
+
+test("release enrollment uses only its configured HTTPS host and verifies the pinned directory", async () => {
+  const oldPin = process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
+  const oldBase = process.env.EXPO_PUBLIC_API_URL;
+  const base = "https://private.example.test";
+  const state = setup("evidence", base);
+  const pin = JSON.stringify({
+    kty: "EC",
+    crv: "P-256",
+    x: "a".repeat(43),
+    y: "b".repeat(43),
+  });
+  const verified = `11:${"a".repeat(64)}`;
+  const client = {
+    ...state.client,
+    pilot: true,
+    verifyDirectory: (key: string, proof: string) => {
+      expect(key).toBe(pin);
+      expect(proof).toBe("evidence");
+      return Promise.resolve(verified);
+    },
+  };
+  const open = (apiBase: string) =>
+    nativeEnrollment(client, "alice", "room", { ...state.options, apiBase });
+  try {
+    process.env.EXPO_PUBLIC_API_URL = base;
+    delete process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
+    await expect(open(base)).rejects.toThrow();
+    process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY = "{}";
+    await expect(open(base)).rejects.toThrow();
+    process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY = pin;
+    await expect(
+      open("https://private.example.test.evil.test")
+    ).rejects.toThrow();
+    await expect(open("http://localhost:3000")).rejects.toThrow();
+    await expect(
+      nativeEnrollment(
+        { ...state.client, pilot: true },
+        "alice",
+        "room",
+        state.options
+      )
+    ).rejects.toThrow();
+    process.env.EXPO_PUBLIC_API_URL = "http://private.example.test";
+    await expect(open("http://private.example.test")).rejects.toThrow();
+    expect(state.requests).toHaveLength(0);
+    process.env.EXPO_PUBLIC_API_URL = base;
+    state.allow();
+    const session = await open(base);
+    expect(await session.refresh()).toEqual([local]);
+    expect(session.checkpoint).toBe(verified);
+  } finally {
+    if (oldPin === undefined) {
+      delete process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
+    } else {
+      process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY = oldPin;
+    }
+    if (oldBase === undefined) {
+      delete process.env.EXPO_PUBLIC_API_URL;
+    } else {
+      process.env.EXPO_PUBLIC_API_URL = oldBase;
     }
   }
 });

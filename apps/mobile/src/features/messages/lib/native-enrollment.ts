@@ -26,6 +26,7 @@ export interface LocalDevice {
   fingerprint: string;
 }
 interface NativeClient {
+  pilot?: boolean;
   verifyDirectory?: (
     pin: string,
     token: string,
@@ -48,24 +49,52 @@ export class RejectedBatchError extends Error {
   override name = "RejectedBatchError";
 }
 
+const coordinate = z.string().regex(/^[a-zA-Z0-9_-]{43}$/u);
+const publicPin = z.strictObject({
+  kty: z.literal("EC"),
+  crv: z.literal("P-256"),
+  x: coordinate,
+  y: coordinate,
+});
+
+export function pilotEndpoint(apiBase: string) {
+  const pin = process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
+  if (!pin || apiBase !== process.env.EXPO_PUBLIC_API_URL) {
+    return false;
+  }
+  try {
+    const url = new URL(apiBase);
+    return (
+      url.protocol === "https:" &&
+      url.origin === apiBase &&
+      publicPin.safeParse(JSON.parse(pin)).success
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function nativeEnrollment(
   client: NativeClient,
   actor: string,
   room: string,
-  options: ApiCallOptions,
+  options: Omit<ApiCallOptions, "baseFetch"> & {
+    baseFetch?: typeof fetch | typeof import("expo/fetch").fetch;
+  },
   expectedDevice?: string
 ) {
   identifier.parse(actor);
   identifier.parse(room);
   const origin = new URL(options.apiBase);
-  if (
-    !options.cookie ||
-    origin.origin !== options.apiBase ||
-    !["localhost", "127.0.0.1", "10.0.2.2"].includes(origin.hostname) ||
-    !["http:", "https:"].includes(origin.protocol)
-  ) {
-    throw new Error("Local authenticated connection required");
+  const allowed = client.pilot
+    ? pilotEndpoint(options.apiBase) && !!client.verifyDirectory
+    : origin.origin === options.apiBase &&
+      ["localhost", "127.0.0.1", "10.0.2.2"].includes(origin.hostname) &&
+      ["http:", "https:"].includes(origin.protocol);
+  if (!options.cookie || !allowed) {
+    throw new Error("Authenticated private delivery origin required");
   }
+  const pin = process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
   const current = await client.open(actor);
   if (
     current.actor !== actor ||
@@ -97,9 +126,11 @@ export async function nativeEnrollment(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      const response = await withDeliveryBackoff(() =>
+      const response = await withDeliveryBackoff<
+        Awaited<ReturnType<typeof transport>>
+      >(() =>
         transport(
-          `${options.apiBase}/api/messages/conversations/${room}/secure`,
+          `${origin.origin}/api/messages/conversations/${room}/secure`,
           {
             method: "POST",
             headers: withAuthHeaders(
@@ -126,7 +157,6 @@ export async function nativeEnrollment(
       }
       const result: unknown = await response.json();
       if ("op" in command && command.op === "devices") {
-        const pin = process.env.EXPO_PUBLIC_ASM_DIRECTORY_KEY;
         const token = response.headers.get("x-asm-directory");
         if (pin !== undefined || token !== null) {
           const { owner } = z.object({ owner: identifier }).parse(command);

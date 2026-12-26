@@ -55,6 +55,7 @@ import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { secureMessaging } from "../../../../modules/secure-messaging/src";
 import { blockMessageUser } from "../lib/client";
 import { mergeSharedReferencePages } from "../lib/shared-reference-pages";
 import { conversationListStore } from "../state/conversation-list-store";
@@ -730,7 +731,7 @@ export function ConversationDetails({
       </View>
       {tab === "details" || tab === "members" ? (
         <>
-          {__DEV__ && !conversationLeft(conversation, userId) ? (
+          {secureMessaging && !conversationLeft(conversation, userId) ? (
             <PrivateDevices
               membershipSeq={conversation.membershipSeq ?? 0}
               den={

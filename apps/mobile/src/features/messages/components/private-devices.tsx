@@ -2,6 +2,7 @@ import * as Crypto from "expo-crypto";
 import * as DocumentPicker from "expo-document-picker";
 import { Directory as FileDirectory } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
+import { fetch as privateFetch } from "expo/fetch";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
@@ -11,6 +12,7 @@ import { nativeDen } from "@/features/messages/lib/native-den";
 import type { Membership } from "@/features/messages/lib/native-den";
 import {
   nativeEnrollment,
+  pilotEndpoint,
   UnverifiedSessionError,
 } from "@/features/messages/lib/native-enrollment";
 import type { PrivateFile } from "@/features/messages/lib/native-files";
@@ -105,6 +107,8 @@ export function PrivateDevices({
     !options ||
     !fresh ||
     !snapshot ||
+    (secureMessaging.pilot &&
+      (!snapshot.privateDeliveryPilot || !pilotEndpoint(options.apiBase))) ||
     snapshot.activeSession
   ) {
     return null;
@@ -174,7 +178,9 @@ export function PrivateDevices({
         secureMessaging,
         actor,
         room,
-        options,
+        secureMessaging.pilot
+          ? { ...options, baseFetch: privateFetch }
+          : options,
         state.device
       );
       const client = secureMessaging;
@@ -385,7 +391,7 @@ export function PrivateDevices({
       }
       setTranscript(undefined);
       setNotice(
-        "Refresh before retrying. Check both devices’ verification codes and the local relay."
+        "Refresh before retrying. Check both devices’ verification codes and the relay."
       );
     }
     setBusy(false);
@@ -402,7 +408,9 @@ export function PrivateDevices({
         secureMessaging,
         actor,
         room,
-        options,
+        secureMessaging.pilot
+          ? { ...options, baseFetch: privateFetch }
+          : options,
         state?.device
       );
       if (action === "approve") {
@@ -462,7 +470,7 @@ export function PrivateDevices({
       setNotice(
         error instanceof UnverifiedSessionError
           ? sessionWarning
-          : "Couldn’t verify these devices. Check the account and local relay, then try again."
+          : "Couldn’t verify these devices. Check the account and relay, then try again."
       );
     }
     setBusy(false);
@@ -485,7 +493,10 @@ export function PrivateDevices({
         gap: 12,
       }}
     >
-      <Text style={label}>Private messaging devices · Development</Text>
+      <Text style={label}>
+        Private messaging devices ·{" "}
+        {secureMessaging.pilot ? "Pilot" : "Development"}
+      </Text>
       <Text style={{ color: theme.dividerText }}>
         This separate device identity leaves existing chats and login unchanged.
       </Text>

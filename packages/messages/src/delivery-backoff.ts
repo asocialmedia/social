@@ -1,6 +1,8 @@
 // Only replay a signed request after an explicit short rejection before delivery.
 // The caller reuses the same body and abort deadline across both attempts.
-export async function withDeliveryBackoff(send: () => Promise<Response>) {
+export async function withDeliveryBackoff<
+  T extends { status: number; headers: Pick<Headers, "get"> },
+>(send: () => Promise<T>) {
   const response = await send();
   if (response.status !== 429) {
     return response;

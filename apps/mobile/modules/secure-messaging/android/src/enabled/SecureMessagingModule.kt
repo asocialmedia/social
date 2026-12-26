@@ -12,7 +12,8 @@ import kotlinx.coroutines.withContext
 class SecureMessagingModule : Module() {
     private val context get() = requireNotNull(appContext.reactContext)
     private val files by lazy { TransferFiles(context.applicationContext) }
-    private val enabled get() = android.os.Process.is64Bit() && (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private val enabled get() = android.os.Process.is64Bit() &&
+        (BuildConfig.DELIVERY_PILOT || (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
 
     private suspend fun <T> access(
         device: String,
@@ -31,6 +32,7 @@ class SecureMessagingModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("SecureMessaging")
         Constant("available") { enabled }
+        Constant("pilot") { BuildConfig.DELIVERY_PILOT }
 
         AsyncFunction("identity") Coroutine { device: String, key: ByteArray, expected: String? ->
             access(device, key, expected) { _, fingerprint ->

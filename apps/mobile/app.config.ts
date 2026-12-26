@@ -57,7 +57,8 @@ const hasGoogleServices = existsSync(
 
 const appConfig = ({ config }: { config: AppConfig }): AppConfig => ({
   ...config,
-  ...(process.env.ASM_ANDROID_SECURE_DELIVERY === "1" &&
+  ...((process.env.ASM_ANDROID_SECURE_DELIVERY === "1" ||
+    process.env.ASM_ANDROID_SECURE_DELIVERY === "pilot") &&
   Array.isArray(config.plugins)
     ? {
         plugins: config.plugins.map((plugin: unknown) => {

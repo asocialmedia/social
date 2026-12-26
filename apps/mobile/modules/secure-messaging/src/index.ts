@@ -30,33 +30,33 @@ interface Signer {
     group: string
   ) => Promise<string>;
 }
-const moduleClient = __DEV__
-  ? requireOptionalNativeModule<
-      NativeModule & Client & Signer & { available: boolean }
-    >("SecureMessaging")
-  : null;
-export const secureMessaging = moduleClient?.available
-  ? {
-      verifyDirectory: (...args: Parameters<Signer["verifyDirectory"]>) =>
-        moduleClient.verifyDirectory(...args),
-      ...nativeIdentities(SecureStore, moduleClient, Crypto),
-      transfer: async (command: object) =>
-        JSON.parse(
-          await moduleClient.transfer(JSON.stringify(command))
-        ) as unknown,
-      thumbprint: (device: string) => moduleClient.thumbprint(device),
-      sign: (
-        actor: string,
-        device: string,
-        room: string,
-        command: string,
-        group?: string
-      ) =>
-        group
-          ? moduleClient.signGroup(actor, device, room, command, group)
-          : moduleClient.sign(actor, device, room, command),
-    }
-  : null;
+const moduleClient = requireOptionalNativeModule<
+  NativeModule & Client & Signer & { available: boolean; pilot?: boolean }
+>("SecureMessaging");
+export const secureMessaging =
+  moduleClient?.available && (__DEV__ || moduleClient.pilot === true)
+    ? {
+        pilot: moduleClient.pilot === true,
+        verifyDirectory: (...args: Parameters<Signer["verifyDirectory"]>) =>
+          moduleClient.verifyDirectory(...args),
+        ...nativeIdentities(SecureStore, moduleClient, Crypto),
+        transfer: async (command: object) =>
+          JSON.parse(
+            await moduleClient.transfer(JSON.stringify(command))
+          ) as unknown,
+        thumbprint: (device: string) => moduleClient.thumbprint(device),
+        sign: (
+          actor: string,
+          device: string,
+          room: string,
+          command: string,
+          group?: string
+        ) =>
+          group
+            ? moduleClient.signGroup(actor, device, room, command, group)
+            : moduleClient.sign(actor, device, room, command),
+      }
+    : null;
 
 export async function forgetPrivateIdentity(actor: string) {
   if (!/^[A-Za-z0-9_-]{1,128}$/u.test(actor)) {

@@ -6,10 +6,15 @@ plugins {
 group = 'expo.modules.securemessaging'
 version = '0.1.0'
 
-def enableClient = providers.environmentVariable("ASM_ANDROID_SECURE_DELIVERY").orNull == "1"
+def deliveryMode = providers.environmentVariable("ASM_ANDROID_SECURE_DELIVERY").orNull
+def enableClient = deliveryMode in ["1", "pilot"]
 
 android {
   namespace "expo.modules.securemessaging"
+  buildFeatures { buildConfig true }
+  defaultConfig {
+    buildConfigField "boolean", "DELIVERY_PILOT", (deliveryMode == "pilot").toString()
+  }
   sourceSets {
     if (enableClient) {
       main.jniLibs.srcDir "build/native"
