@@ -106,11 +106,13 @@ export async function wakeActiveFeeds() {
     process.env.ASM_FEED_REFRESH !== "1" ||
     !process.env.ASM_SCHEDULER_URL ||
     !process.env.ASM_SCHEDULER_TOKEN
-  )
-    {return;}
+  ) {
+    return;
+  }
   const now = Date.now();
-  if (!(await stateRedis.set("rec:refresh:wake", "1", "PX", 6000, "NX")))
-    {return;}
+  if (!(await stateRedis.set("rec:refresh:wake", "1", "PX", 6000, "NX"))) {
+    return;
+  }
   const scopes = await stateRedis.zrevrangebyscore(
     activeKey,
     "+inf",
@@ -129,12 +131,15 @@ export async function wakeActiveFeeds() {
         due < now + 1500 ||
         due > now + refreshMs - 6000 ||
         job.attemptsMade
-      )
-        {return;}
+      ) {
+        return;
+      }
       try {
         await job.promote();
       } catch (error) {
-        if (await job.isDelayed()) {throw error;}
+        if (await job.isDelayed()) {
+          throw error;
+        }
       }
     })
   );

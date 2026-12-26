@@ -30,6 +30,7 @@ import { prepareCandidate } from "../ranking/score-candidate";
 import type { CandidatePost } from "../ranking/score-candidate";
 import { retrieveSemanticCandidates } from "../semantic/semantic-index";
 import { loadSharedTopicGraph } from "../topics/shared-topic-graph";
+import { candidateIds } from "./candidate-cache";
 
 const { retrieval } = readSqlBundle(sqlSource, {
   retrieval: ["topics", "collaborative"],
@@ -1119,24 +1120,39 @@ async function buildPersonalizedFeed(
     .slice(0, 8)
     .map(([tag]) => tag);
   // Resolve independent sources concurrently, then hydrate each retrieved ID once.
-  const [semanticIds, topicResult, collaborativeResult] = await Promise.all([
-    retrieveSemanticCandidates(
-      profile.embeddingModel,
-      profile.tasteVector
-    ).catch(() => []),
+  const [semanticIds, topicIds, collaborativeIds] = await Promise.all([
+    profile.embeddingModel && profile.tasteVector
+      ? candidateIds(
+          "semantic",
+          [profile.embeddingModel, profile.tasteVector],
+          () =>
+            retrieveSemanticCandidates(
+              profile.embeddingModel,
+              profile.tasteVector
+            )
+        ).catch(() => [])
+      : [],
     topTags.length
-      ? rawQuery<{ id: string }>(
-          retrieval.topics,
-          [topTags, contentKind === "gust"],
-          { id: "pg/text@1" }
-        )
-      : { rows: [] },
-    rawQuery<{ id: string }>(retrieval.collaborative, [userId], {
-      id: "pg/text@1",
+      ? candidateIds("topics", [topTags, contentKind === "gust"], async () => {
+          const result = await rawQuery<{ id: string }>(
+            retrieval.topics,
+            [topTags, contentKind === "gust"],
+            { id: "pg/text@1" }
+          );
+          return result.rows.map((row) => row.id);
+        })
+      : [],
+    candidateIds("collaborative", [userId], async () => {
+      const result = await rawQuery<{ id: string }>(
+        retrieval.collaborative,
+        [userId],
+        {
+          id: "pg/text@1",
+        }
+      );
+      return result.rows.map((row) => row.id);
     }),
   ]);
-  const topicIds = topicResult.rows.map((row) => row.id);
-  const collaborativeIds = collaborativeResult.rows.map((row) => row.id);
   const retrievedIds = [
     ...new Set([...semanticIds, ...topicIds, ...collaborativeIds]),
   ];
