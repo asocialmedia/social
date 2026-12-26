@@ -1,13 +1,13 @@
 use super::*;
 
-fn request(actor: &str, device: &str, key: &str, command: Value) -> Request {
+pub(super) fn request(actor: &str, device: &str, key: &str, command: Value) -> Request {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NONCE: AtomicUsize = AtomicUsize::new(0);
     let nonce = NONCE.fetch_add(1, Ordering::Relaxed).to_string();
     serde_json::from_value(json!({"room":"test","actor":actor,"command":command,"proof":{"device":device,"key":key,"nonce":nonce}})).unwrap()
 }
 
-fn setup(db: &mut Connection) {
+pub(super) fn setup(db: &mut Connection) {
     initialize(db).unwrap();
     for (index, actor) in ["a", "b", "c", "sender"].iter().enumerate() {
         execute(

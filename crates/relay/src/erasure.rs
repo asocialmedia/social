@@ -97,6 +97,7 @@ pub fn erase(db: &mut Connection, actor: &str) -> rusqlite::Result<()> {
     ] {
         tx.execute(sql,[actor])?;
     }
+    journal::record(&tx, actor)?;
     tx.commit()
 }
 

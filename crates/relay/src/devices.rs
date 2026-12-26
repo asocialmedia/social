@@ -52,17 +52,21 @@ pub fn authenticate(tx: &Connection, actor: &str, proof: &Proof, command: &Comma
         if !encoded(fingerprint) || fingerprint.len() != 64 {
             return Err(INVALID);
         }
-        tx.execute(
-            "INSERT OR IGNORE INTO devices(owner,device,signing_key,fingerprint)
+        let inserted = tx
+            .execute(
+                "INSERT OR IGNORE INTO devices(owner,device,signing_key,fingerprint)
              SELECT ?1,?2,?3,?4 WHERE NOT EXISTS(SELECT 1 FROM devices WHERE owner=?1)
              OR ((SELECT count(*) FROM devices WHERE owner=?1 AND revoked=0)<16
              AND EXISTS(SELECT 1 FROM approvals a JOIN devices d
              ON d.owner=a.owner AND d.device=a.approver AND d.revoked=0
              WHERE a.owner=?1 AND a.device=?2 AND a.signing_key=?3
              AND a.fingerprint=?4 AND a.expires>unixepoch()))",
-            params![actor, proof.device, proof.key, fingerprint],
-        )
-        .map_err(|_| FAILED)?;
+                params![actor, proof.device, proof.key, fingerprint],
+            )
+            .map_err(|_| FAILED)?;
+        if inserted == 1 {
+            journal::record(tx, actor).map_err(|_| FAILED)?;
+        }
     }
     let fingerprint=tx.query_row("SELECT fingerprint FROM devices WHERE owner=? AND device=? AND signing_key=? AND revoked=0",
         params![actor,proof.device,proof.key],|r|r.get::<_,String>(0)).optional().map_err(|_|FAILED)?.ok_or(DENIED)?;
@@ -211,6 +215,7 @@ pub fn revoke(tx: &Connection, actor: &str, device: &str) -> Result<Value> {
         return Err(StatusCode::NOT_FOUND);
     }
     // Keep committed uploads for other recipients and event digests for sender retries.
+    journal::record(tx, actor).map_err(|_| FAILED)?;
     discard_pending(tx, actor, device).map_err(|_| FAILED)?;
     Ok(json!({"ok":true}))
 }

@@ -161,3 +161,58 @@ async fn overlapping_web_and_worker_credentials_abort_startup() {
         assert!(String::from_utf8_lossy(&result.stderr).contains("must be distinct"));
     }
 }
+
+#[tokio::test]
+async fn journal_requires_an_independent_credential() {
+    let web = "w".repeat(64);
+    let worker = "d".repeat(64);
+    let reader = "r".repeat(64);
+    for overlap in [&web, &worker] {
+        let result = timeout(
+            Duration::from_secs(5),
+            relay()
+                .env("ASM_RELAY_TOKEN", &web)
+                .env("ASM_RELAY_ERASURE_TOKEN", &worker)
+                .env("ASM_RELAY_JOURNAL_TOKEN", overlap)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+    }
+    for enabled in [false, true] {
+        let mut command = relay();
+        command
+            .env("ASM_RELAY_TOKEN", &web)
+            .env("ASM_RELAY_ERASURE_TOKEN", &worker);
+        if enabled {
+            command.env("ASM_RELAY_JOURNAL_TOKEN", &reader);
+        }
+        let mut child = command.spawn().unwrap();
+        timeout(Duration::from_secs(5), async {
+            let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+            let address = lines.next_line().await.unwrap().unwrap();
+            let path = "/v1/directory-changes";
+            for token in [&worker, &web, &reader] {
+                let expected = if !enabled {
+                    404
+                } else if token == &reader {
+                    200
+                } else {
+                    401
+                };
+                assert_eq!(post(&address, token, path, r#"{"from":1}"#).await, expected);
+            }
+            assert_eq!(status(&address, &reader).await, 401);
+            assert_eq!(
+                post(&address, &reader, "/v1/erase-account", "{}").await,
+                401
+            );
+        })
+        .await
+        .unwrap();
+        child.kill().await.unwrap();
+    }
+}

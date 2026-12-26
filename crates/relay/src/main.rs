@@ -1,6 +1,7 @@
 mod devices;
 mod erasure;
 mod files;
+mod journal;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
@@ -333,6 +334,7 @@ struct Store {
     db: Arc<Mutex<Connection>>,
     tokens: BearerTokens,
     erasure: Option<BearerTokens>,
+    journal: Option<BearerTokens>,
 }
 
 async fn relay(
@@ -367,9 +369,26 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
+    let journal = if credentials::token_configured("ASM_RELAY_JOURNAL_TOKEN") {
+        let scoped = BearerTokens::load_checked("ASM_RELAY_JOURNAL_TOKEN", valid)?;
+        if tokens.overlaps(&scoped)
+            || erasure
+                .as_ref()
+                .is_some_and(|other| other.overlaps(&scoped))
+        {
+            return Err("journal and relay credentials must be distinct".into());
+        }
+        Some(scoped)
+    } else {
+        None
+    };
     let db = Connection::open(std::env::var("ASM_RELAY_DB")?)?;
     initialize(&db)?;
+    if journal.is_some() {
+        journal::initialize(&db)?;
+    }
     let state = Store {
+        journal,
         db: Arc::new(Mutex::new(db)),
         tokens,
         erasure,
@@ -395,6 +414,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     });
     let router = Router::new()
         .route("/v1", post(relay))
+        .route(
+            "/v1/directory-changes",
+            post(journal::handle).layer(DefaultBodyLimit::max(128)),
+        )
         .route(
             "/v1/erase-account",
             post(erasure::handle).layer(DefaultBodyLimit::max(512)),
