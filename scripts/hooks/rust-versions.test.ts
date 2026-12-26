@@ -63,7 +63,8 @@ test("a shared change bumps Cargo and Bun together once, even after retry", () =
         root,
         ["crates/common/src/lib.rs"],
         bumpPatchVersion,
-        updateLockfileWorkspaceVersions
+        updateLockfileWorkspaceVersions,
+        git
       );
     bump();
     bump();
