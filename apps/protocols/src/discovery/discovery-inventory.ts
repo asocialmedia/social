@@ -65,7 +65,7 @@ export function matchesInventoryWatch(
   ) {
     return false;
   }
-  if (!isFreshDiscoveryPost(post, mode, now)) {
+  if (!isFreshDiscoveryPost(post, now)) {
     return false;
   }
   if (
@@ -182,7 +182,7 @@ export class DiscoveryInventory {
       this.matches.set(scope, matches);
     }
     const eligible = (post: ExternalPost) => {
-      if (known.has(post.id) || !isFreshDiscoveryPost(post, mode, now)) {
+      if (known.has(post.id) || !isFreshDiscoveryPost(post, now)) {
         return false;
       }
       const cached = matches.get(post);

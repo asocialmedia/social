@@ -9,7 +9,7 @@ const users = disposableUsers("World bookmarks");
 let viewer: string | null = null;
 const [story] = parseFeed(
   "science",
-  "<rss><channel><item><title>Discovery</title><link>https://example.org/article</link></item></channel></rss>"
+  "<rss><channel><item><title>Discovery</title><pubDate>Wed, 01 Jan 2020 12:00:00 GMT</pubDate><link>https://example.org/article</link></item></channel></rss>"
 );
 let available = true;
 mock.module("@/lib/auth/session", () => ({
@@ -64,6 +64,7 @@ test("bookmarks are private, idempotent and outlive the feed", async () => {
     expect.objectContaining({
       key: story.key,
       title: story.title,
+      published: Date.UTC(2020, 0, 1, 12),
       url: story.url,
     }),
   ]);

@@ -1,6 +1,7 @@
 import { cacheRedis } from "@asm/db";
 import {
   abortable,
+  maxFeedHistoryMs,
   createRedisReadStore,
   waitForReadRetry,
 } from "@asm/protocols/discovery";
@@ -9,7 +10,7 @@ import { uniqueArticles } from "@asm/ui/lib/world-stories";
 
 import { parseFeed } from "./parser";
 import { sections } from "./sections";
-import { sources } from "./stories";
+import { boundedStories, sources } from "./stories";
 import type { Outlet, WorldStory } from "./stories";
 
 const urls = {
@@ -121,12 +122,16 @@ async function refresh(
     }
     // Keep earlier issues after they leave the publisher’s short RSS window.
     const older = previous.stories.filter(
-      (item) => item.published && checked - item.published < 30 * day
+      (item) => item.published && checked - item.published <= maxFeedHistoryMs
     );
     return {
       ...next,
       headers,
-      stories: uniqueArticles([...stories, ...older]).slice(0, 1000),
+      stories: boundedStories(
+        uniqueArticles([...stories, ...older]),
+        1000,
+        checked
+      ),
     };
   } catch {
     const delay = Math.min(3_600_000, 60_000 * 2 ** previous.failures);
@@ -214,7 +219,7 @@ async function sharedRefresh(
   }
   const next = await refresh(source, previous, request, url);
   const published = await bounded(
-    store.commit(key, owner, JSON.stringify(next), 31 * day)
+    store.commit(key, owner, JSON.stringify(next), maxFeedHistoryMs + day)
   ).catch(() => null);
   if (published === false) {
     const winner = await bounded(store.get(key)).catch(() => null);
@@ -374,11 +379,13 @@ function edition(source: Outlet, main: Snapshot, extra?: Snapshot[]) {
   const snapshots = [main, ...(extra ?? [])].filter(
     (snapshot) => now - snapshot.checked < day
   );
-  const stories = uniqueArticles(
-    snapshots.flatMap((snapshot) => snapshot.stories)
-  )
-    .toSorted((a, b) => b.published - a.published)
-    .slice(0, 1500);
+  const stories = boundedStories(
+    uniqueArticles(snapshots.flatMap((snapshot) => snapshot.stories)).toSorted(
+      (a, b) => b.published - a.published
+    ),
+    1500,
+    now
+  );
   merged.set(source, { main, extra, stories, expires: now + 60_000 });
   return stories;
 }

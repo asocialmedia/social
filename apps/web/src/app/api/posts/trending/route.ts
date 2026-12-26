@@ -5,6 +5,7 @@ import {
   hydrateViewCounts,
   mapPostData,
   prisma,
+  toPrismaDateTime,
 } from "@asm/db";
 import type { PostsPage } from "@asm/db";
 import {
@@ -12,6 +13,7 @@ import {
   fetchTrendingSnapshotPage,
   isTrendingSnapshotCursor,
 } from "@asm/db/recommendation/trending-snapshot";
+import { feedHistoryStart } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { isTrendingPost } from "@/lib/posts/trending-eligibility";
@@ -48,6 +50,7 @@ export async function GET(request: Request) {
   // from Postgres (deleted/moderated since publish) is filtered here and its
   // slot simply advances the cursor.
   const visibility = communityVisibilityWhere(userId);
+  const notBefore = toPrismaDateTime(new Date(feedHistoryStart("trending")));
 
   let data: PostsPage | null = null;
   try {
@@ -62,6 +65,7 @@ export async function GET(request: Request) {
           and(
             post.id.in(ids),
             post.isGust.eq(false),
+            post.createdAt.gte(notBefore),
             post.rootPostId.isNull(),
             visibility(post)
           )
@@ -110,6 +114,7 @@ export async function GET(request: Request) {
             and(
               post.id.notIn(ids),
               post.isGust.eq(false),
+              post.createdAt.gte(notBefore),
               post.rootPostId.isNull(),
               ...(excludeModerated ? [post.moderated.eq(false)] : []),
               visibility(post)
@@ -147,6 +152,7 @@ export async function GET(request: Request) {
       .where((post) =>
         and(
           post.isGust.eq(false),
+          post.createdAt.gte(notBefore),
           ...(excludeModerated ? [post.moderated.eq(false)] : []),
           post.rootPostId.isNull(),
           visibility(post)

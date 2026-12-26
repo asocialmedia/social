@@ -1,5 +1,7 @@
 import {
   blueskyMediaIsExplicit,
+  feedHistoryStart,
+  maxFeedHistoryMs,
   matchesAvoidedTopic,
   normalizeInterest,
   rankSnapshot,
@@ -12,6 +14,8 @@ import { uniqueArticles } from "@asm/ui/lib/world-stories";
 import type { WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
 
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
+
+import { boundedStories } from "./stories";
 
 function normalize(value: string) {
   return normalizeInterest(value)
@@ -180,12 +184,25 @@ export function articleWindow(items: WorldStory[], keys: string[]) {
   return keys.flatMap((key) => lookup.get(key) ?? []);
 }
 
+function homeHistoryStart(sort: WorldSort, now: number) {
+  if (sort === "Mixed") {
+    return feedHistoryStart("personalized", now);
+  }
+  return feedHistoryStart(sort === "Latest" ? "latest" : "trending", now);
+}
+
 // Take turns across declared topics before requesting vote state or aggregate counts.
 export function homeCandidates(
   items: WorldStory[],
   context: NetworkFeedContext | undefined,
-  now: number
+  now: number,
+  sort: WorldSort = "Mixed"
 ) {
+  const notBefore = homeHistoryStart(sort, now);
+  // Trending verifies independent engagement after this read. Keep the original
+  // fresh budget even when older dates have representatives without activity.
+  const limit =
+    sort === "Trending" ? 512 + maxFeedHistoryMs / 86_400_000 + 1 : 512;
   const { terms, phrases } = relevance(context);
   if (
     !context ||
@@ -195,13 +212,16 @@ export function homeCandidates(
     return [];
   }
   if (!terms.size) {
-    return items
-      .filter(
-        (item) =>
-          item.published >= now - 604_800_000 && item.published <= now + 300_000
-      )
-      .toSorted((a, b) => b.published - a.published)
-      .slice(0, 512);
+    return boundedStories(
+      items
+        .filter(
+          (item) =>
+            item.published >= notBefore && item.published <= now + 300_000
+        )
+        .toSorted((a, b) => b.published - a.published),
+      limit,
+      now
+    );
   }
   const { labels, titles } = inventory(items);
   const groups = [...terms.keys()].flatMap((term) => {
@@ -215,16 +235,21 @@ export function homeCandidates(
       : [];
   });
   groups.unshift(...headlineGroups);
+  // Large topic lists keep some historical coverage before round-robin sampling.
+  const quota = Math.ceil(limit / Math.max(1, groups.length));
+  const samples = groups.map((group) => boundedStories(group, quota, now));
   const chosen = new Set<WorldStory>();
-  for (let i = 0; groups.length && chosen.size < 512; i += 1) {
-    for (let j = groups.length - 1; j >= 0; j -= 1) {
-      const item = groups[j][i];
-      if (!item || now - item.published > 604_800_000) {
-        groups.splice(j, 1);
-      } else if (item.published <= now + 300_000) {
-        chosen.add(item);
-        if (chosen.size >= 512) {
-          break;
+  for (const lists of [samples, groups]) {
+    for (let i = 0; lists.length && chosen.size < limit; i += 1) {
+      for (let j = lists.length - 1; j >= 0; j -= 1) {
+        const item = lists[j][i];
+        if (!item || item.published < notBefore) {
+          lists.splice(j, 1);
+        } else if (item.published <= now + 300_000) {
+          chosen.add(item);
+          if (chosen.size >= limit) {
+            break;
+          }
         }
       }
     }
@@ -242,6 +267,7 @@ export function scoreArticles(
   recent: ReadonlySet<string> = new Set(),
   sort: WorldSort = "Mixed"
 ) {
+  const notBefore = homeHistoryStart(sort, now);
   const topicScope = context?.topicScope;
   const avoided = context
     ? scopedNetworkPreferences(context.preferences, topicScope).avoidedTopics
@@ -269,11 +295,16 @@ export function scoreArticles(
       continue;
     }
     const age = Math.max(0, now - item.published) / 3_600_000;
-    if (home && (age > 168 || item.published > now + 300_000)) {
+    if (
+      home &&
+      (!Number.isFinite(item.published) ||
+        item.published < notBefore ||
+        item.published > now + 300_000)
+    ) {
       continue;
     }
     // Publisher views are not interactions. Count independent opens or HN activity,
-    // never the same opening twice, and apply the Trending age limit on continuations.
+    // never the same opening twice. Continuations recheck engagement too.
     const engagement = Math.max(
       opens[item.key] ?? 0,
       item.hnId ? (item.points ?? 0) + (item.comments ?? 0) : 0
@@ -281,13 +312,9 @@ export function scoreArticles(
     if (
       home &&
       sort === "Trending" &&
-      (age > 48 ||
-        !Number.isFinite(engagement) ||
+      (!Number.isFinite(engagement) ||
         engagement < MIN_BLUESKY_TRENDING_ENGAGEMENT)
     ) {
-      continue;
-    }
-    if (home && sort === "Latest" && age > 24) {
       continue;
     }
     const matched = [

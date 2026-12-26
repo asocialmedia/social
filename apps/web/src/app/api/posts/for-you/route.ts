@@ -8,8 +8,10 @@ import {
   hydrateViewCounts,
   mapPostData,
   prisma,
+  toPrismaDateTime,
 } from "@asm/db";
 import type { PostsPage } from "@asm/db";
+import { feedHistoryStart } from "@asm/protocols/discovery";
 import { after } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -39,9 +41,16 @@ async function queryArchivePosts(
   excludeExplicit = true
 ) {
   const visibility = communityVisibilityWhere(userId);
+  const notBefore = toPrismaDateTime(
+    new Date(feedHistoryStart("personalized"))
+  );
   let query = getPostDataQuery(prisma.orm, userId)
     .where((post) => {
-      const filters = [post.isGust.eq(false), visibility(post)];
+      const filters = [
+        post.isGust.eq(false),
+        visibility(post),
+        post.createdAt.gte(notBefore),
+      ];
       if (excludeModerated) {
         filters.push(post.moderated.eq(false));
       }
@@ -109,7 +118,7 @@ export async function GET(request: Request) {
   // Personalization serves ranked candidate slices for signed-in users.
   // When cursor is undefined or begins with "fyp.", we serve from the ranked pool.
   // Once the ranked pool is exhausted, the cursor transitions to "exp." or post ID,
-  // continuing to stream older/expired posts at the bottom so NO posts are hidden.
+  // continuing into older eligible posts in chronological order.
   let data: PostsPage | null = null;
   if (userId && (!cursor || cursor.startsWith("fyp."))) {
     const options = {
@@ -124,7 +133,12 @@ export async function GET(request: Request) {
       pageSize,
       userId,
     };
-    const personalized = await getPersonalizedFeedPage(options);
+    const ranked = await getPersonalizedFeedPage(options);
+    const since = feedHistoryStart("personalized");
+    const personalized = {
+      ...ranked,
+      posts: ranked.posts.filter((post) => post.createdAt.getTime() >= since),
+    };
     if (
       (cursor || process.env.ASM_FEED_REFRESH === "1") &&
       personalized.posts.length &&
@@ -188,7 +202,7 @@ export async function GET(request: Request) {
 
   if (!data) {
     // Guests, cursor pages beyond the candidate pool, and cold-start fallbacks
-    // stream all remaining/expired posts chronologically at the bottom.
+    // stream remaining eligible posts chronologically.
     const rawCursor =
       cursor && cursor.startsWith("exp.")
         ? cursor.slice(4) || undefined

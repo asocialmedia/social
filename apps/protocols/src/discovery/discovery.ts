@@ -9,6 +9,7 @@ import {
   abortable,
   discoveryContentSchema,
   discoveryModeSchema,
+  maxFeedHistoryMs,
   discoveryLocaleSchema,
   discoveryPageSchema,
   discoveryTopicsSchema,
@@ -46,22 +47,28 @@ const sourceSchema = z.object({
     .optional(),
 });
 
-function discoveryLookbackMs(mode: DiscoveryMode) {
-  return (mode === "trending" ? 2 : 7) * 86_400_000;
+const day = 86_400_000;
+
+// Keep top searches recent on the first page. Latest is already chronological.
+function initialSearchRange(mode: DiscoveryMode) {
+  if (mode === "latest") {
+    return maxFeedHistoryMs;
+  }
+  return (mode === "trending" ? 2 : 7) * day;
 }
 
-function earlierSearchWindow(
-  mode: DiscoveryMode,
-  previous?: { since: string; until: string }
-) {
+// Double the depth on each continuation so a denied cursor needs at most
+// eight date queries to cover three months. Adjacent windows share a boundary.
+function earlierSearchWindow(before?: string) {
   const now = Math.floor(Date.now() / 60_000) * 60_000;
-  const earliest = now - discoveryLookbackMs(mode);
-  const until = previous ? Date.parse(previous.since) : now;
+  const earliest = now - maxFeedHistoryMs;
+  const until = before ? Date.parse(before) : now;
+  const width = Math.max(day, now - until);
   if (until <= earliest) {
     return;
   }
   return {
-    since: new Date(Math.max(earliest, until - 86_400_000)).toISOString(),
+    since: new Date(Math.max(earliest, until - width)).toISOString(),
     until: new Date(until).toISOString(),
   };
 }
@@ -422,7 +429,7 @@ export class BlueskyDiscovery {
     }
     const snapshot: z.infer<typeof snapshotSchema> = saved ?? {
       catalogCursor: undefined,
-      catalogExhausted: false,
+      catalogExhausted: !this.client.getSuggestedFeeds,
       catalogFeeds: [],
       content,
       deferredSources: [],
@@ -467,6 +474,7 @@ export class BlueskyDiscovery {
       this.client.getSuggestedFeeds &&
       !snapshot.catalogExhausted &&
       snapshot.catalogFeeds.length === 0 &&
+      (!snapshot.catalogCursor || !snapshot.deferredSources.length) &&
       snapshot.deferredSources.every((source) => source.searchWindow) &&
       (snapshot.sources.length === 0 ||
         snapshot.sources.every(
@@ -589,7 +597,12 @@ export class BlueskyDiscovery {
         items: [],
       }));
     }
-    if (snapshot.sources.length === 0 && snapshot.deferredSources.length > 0) {
+    if (
+      snapshot.deferredSources.length &&
+      snapshot.sources.every(
+        (source) => source.exhausted && !source.items.length
+      )
+    ) {
       snapshot.sources = snapshot.deferredSources.splice(0, 4);
     }
     if (snapshot.sources.length === 0) {
@@ -629,7 +642,7 @@ export class BlueskyDiscovery {
                 source.searchWindow?.since ??
                 new Date(
                   Math.floor(Date.now() / 300_000) * 300_000 -
-                    discoveryLookbackMs(mode)
+                    initialSearchRange(mode)
                 ).toISOString(),
               ...(source.searchWindow
                 ? { until: source.searchWindow.until }
@@ -674,7 +687,7 @@ export class BlueskyDiscovery {
             const page = await abortable(read, sourceSignal);
             source.items = page.items.filter(
               (post) =>
-                isFreshDiscoveryPost(post, mode) &&
+                isFreshDiscoveryPost(post) &&
                 (content !== "video" ||
                   post.media.some((media) => media.type === "video")) &&
                 (!profile || post.author.id === profile.id) &&
@@ -687,13 +700,37 @@ export class BlueskyDiscovery {
                   topics.some((topic) => externalTopicMatch(post, topic) > 0))
             );
             if (source.searchWindow) {
-              // Each bounded public date query samples a day without requiring its denied opaque cursor.
               source.searchWindow = earlierSearchWindow(
-                mode,
-                source.searchWindow
+                source.searchWindow.since
               );
               source.cursor = undefined;
               source.exhausted = !source.searchWindow;
+            } else if (search && !page.cursor && mode !== "latest") {
+              // The recent search is complete. Sample older matches on continuation,
+              // retaining the current batch until its last post has been consumed.
+              const history = earlierSearchWindow(options.since);
+              source.cursor = undefined;
+              if (
+                history &&
+                this.client.getSuggestedFeeds &&
+                !snapshot.catalogExhausted &&
+                source.items.length
+              ) {
+                // Yield to live generators first. The buffered posts stay with the current source.
+                snapshot.deferredSources.push({
+                  actor: source.actor,
+                  searchWindow: history,
+                  items: [],
+                  exhausted: false,
+                });
+                source.exhausted = true;
+              } else {
+                source.searchWindow = history;
+                source.exhausted = !history;
+              }
+              if (!snapshot.windowedSearches.includes(source.actor)) {
+                snapshot.windowedSearches.push(source.actor);
+              }
             } else {
               source.cursor = page.cursor ?? undefined;
               source.exhausted = !page.cursor;
@@ -709,7 +746,7 @@ export class BlueskyDiscovery {
             error instanceof ProtocolError &&
             (error.code === "restricted" || error.code === "invalid_input")
           ) {
-            source.searchWindow = earlierSearchWindow(mode);
+            source.searchWindow = earlierSearchWindow();
             if (!snapshot.windowedSearches.includes(source.actor)) {
               snapshot.windowedSearches.push(source.actor);
             }
@@ -955,7 +992,7 @@ export class BlueskyDiscovery {
       items: permitted.flatMap((post) => {
         const latest = byId.get(post.id);
         return latest &&
-          isFreshDiscoveryPost(latest, mode) &&
+          isFreshDiscoveryPost(latest) &&
           ((mode !== "trending" && topics.length > 0) ||
             isExternalTrendingPost(latest)) &&
           (content !== "video" ||

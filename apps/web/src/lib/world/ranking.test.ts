@@ -43,7 +43,7 @@ test("short ambiguous headlines do not qualify for Home and exclusions take prec
     article("d", ["anime"]),
     article("e", ["unrelated"]),
     article("f", ["space"], "nasa"),
-    { ...article("old", ["Anime"]), published: now - 8 * 86_400_000 },
+    { ...article("old", ["Anime"]), published: now - 93 * 86_400_000 },
     article("g", ["anime", "explicit"]),
   ];
   const result = rankArticles(
@@ -89,7 +89,7 @@ test("outlet mirrors, tracking links and shared posts do not consume extra slots
     article("5", []),
   ];
   expect(uniqueArticles(list)).toHaveLength(3);
-  const slots = homeSlots(
+  const { slots } = homeSlots(
     Array.from({ length: 12 }, (_, i) => String(i)),
     list,
     (id) => id,
@@ -214,7 +214,7 @@ test("Latest slots follow timestamps without advancing older stories or breaking
     ...article(String(delay), ["anime"]),
     published: now - delay * 60_000,
   }));
-  const slots = homeSlots(
+  const { slots } = homeSlots(
     rows,
     entries,
     String,
@@ -232,7 +232,7 @@ test("Home Trending needs independent opens or HN engagement, never publisher vi
     { ...article("quiet", ["anime"]), viewCount: 50_000 },
     article("opened", ["anime"]),
     { ...article("voted", ["anime"], "hackernews"), hnId: 3, points: 11 },
-    { ...article("old", ["anime"]), published: now - 49 * 3_600_000 },
+    { ...article("old", ["anime"]), published: now - 93 * 86_400_000 },
     { ...article("unrelated", ["software"]), hnId: 4, points: 500 },
   ];
   const opens = { quiet: 9, opened: 11, old: 900 };
@@ -268,7 +268,7 @@ test("Home Trending needs independent opens or HN engagement, never publisher vi
 
 test("a newer Latest article leads an older timeline without appearing again after a row", () => {
   const head = article("lead", ["anime"]);
-  const slots = homeSlots(
+  const { slots } = homeSlots(
     [1, 2, 3, 4, 5],
     [head],
     String,
@@ -277,4 +277,142 @@ test("a newer Latest article leads an older timeline without appearing again aft
     (i) => new Date(now - i * 60_000).toISOString()
   );
   expect([...slots]).toEqual([[worldLeadSlot, head]]);
+});
+
+test.each(["Mixed", "Latest", "Trending"] as const)(
+  "Home %s can reach the rolling cutoff while rejecting expired, quiet Trending and muted stories",
+  (sort) => {
+    const boundary =
+      sort === "Mixed" ? now - 90 * 86_400_000 : Date.UTC(2026, 8, 27, 12);
+    const entries = [
+      article("today", ["anime"]),
+      { ...article("eligible", ["anime"], "bbc"), published: boundary },
+      { ...article("muted", ["anime"]), published: boundary },
+      { ...article("quiet", ["anime"]), published: boundary },
+      { ...article("expired", ["anime"]), published: boundary - 1 },
+    ];
+    const pool = homeCandidates(entries, context, now, sort);
+    expect(pool.map((item) => item.key)).not.toContain("expired");
+    for (const candidates of [pool, entries]) {
+      const items = rankArticles(
+        candidates,
+        context,
+        {
+          today: 11,
+          eligible: 11,
+          muted: 50,
+          expired: 5000,
+        },
+        new Map([["muted", -1]]),
+        now,
+        true,
+        new Set(),
+        sort
+      );
+      const keys = items.map((item) => item.key);
+      expect(keys[0]).toBe("today");
+      expect(keys.toSorted()).toEqual(
+        sort === "Trending"
+          ? ["eligible", "today"]
+          : ["eligible", "quiet", "today"]
+      );
+    }
+  }
+);
+
+test("a dense publisher index retains older matches without growing the Home pool", () => {
+  const stories = Array.from({ length: 1500 }, (_, i) =>
+    article(String(i), ["anime"])
+  );
+  stories.push({
+    ...article("history", ["anime"]),
+    published: now - 89 * 86_400_000,
+  });
+  for (const interests of [[], ["anime"]]) {
+    const selected = { ...context.selected, interests };
+    const pool = homeCandidates(stories, { ...context, selected }, now);
+    expect(pool).toHaveLength(512);
+    expect(pool.at(-1)?.key).toBe("history");
+  }
+});
+
+test("exhausting primary rows leaves only unplaced, unlinked stories in the ranked tail", () => {
+  const items = ["one", "two", "three", "four"].map((key) =>
+    article(key, ["anime"])
+  );
+  const rows = [1, 2, 3, 4];
+  const { slots, tail } = homeSlots(
+    rows,
+    items,
+    String,
+    () => [`${items[1]?.url}?utm_source=shared`],
+    () => true
+  );
+  expect([...slots.values()].map((item) => item.key)).toEqual(["one"]);
+  expect(tail.map((item) => item.key)).toEqual(["three", "four"]);
+  expect(
+    homeSlots(
+      [],
+      items,
+      String,
+      () => [],
+      () => true
+    ).tail
+  ).toEqual(items);
+});
+
+test("Latest continues chronologically after the final thread without replaying the lead story", () => {
+  const items = [0, 2, 5, 9].map((age) => ({
+    ...article(String(age), ["anime"]),
+    published: now - age * 86_400_000,
+  }));
+  const { slots, tail } = homeSlots(
+    [1, 3],
+    items,
+    String,
+    () => [],
+    () => true,
+    (age) => new Date(now - age * 86_400_000).toISOString()
+  );
+  expect(slots.get(worldLeadSlot)?.key).toBe("0");
+  expect(tail.map((item) => item.key)).toEqual(["5", "9"]);
+});
+
+test("historical sampling keeps the fresh Trending budget intact", () => {
+  const fresh = Array.from({ length: 512 }, (_, i) =>
+    article(String(i), ["anime"])
+  );
+  const historical = Array.from({ length: 80 }, (_, i) => ({
+    ...article(`past${i}`, ["anime"]),
+    published: now - (i + 1) * 86_400_000,
+  }));
+  const pool = homeCandidates(
+    [...fresh, ...historical],
+    context,
+    now,
+    "Trending"
+  );
+  expect(pool.filter((item) => item.published === now)).toHaveLength(512);
+  expect(pool).toHaveLength(592);
+});
+
+test("Latest orders an article against the newest reply of the next complete mobile thread", () => {
+  const hour = 3_600_000;
+  const story = { ...article("ten", ["anime"]), published: now - 2 * hour };
+  const place = (rows: number[]) =>
+    homeSlots(
+      rows,
+      [story],
+      String,
+      () => [],
+      (age) => age !== 3,
+      (age) => new Date(now - age * hour).toISOString()
+    );
+  const between = place([0, 3, 1, 4]);
+  expect([...between.slots.keys()]).toEqual(["1"]);
+  expect(between.tail).toEqual([]);
+  const after = place([0, 3, 1]);
+  expect(after.slots.size).toBe(0);
+  expect(after.tail).toEqual([story]);
+  expect(place([0, 3]).tail).toEqual([]);
 });

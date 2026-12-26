@@ -310,3 +310,51 @@ test("a publisher lease lost during the fetch cannot overwrite the winning editi
   );
   expect(await read("nasa")).toEqual(first);
 });
+
+test("a full new edition keeps prior coverage through day 90 within the same bound", async () => {
+  const day = 86_400_000;
+  const now = Date.now();
+  const older = [1, 18, 46, 89, 93].map((age) => ({
+    ...parseFeed("bbc", xml)[0],
+    key: String(age),
+    url: `https://example.org/old/${age}`,
+    published: now - age * day,
+  }));
+  const fresh = Array.from(
+    { length: 1000 },
+    (_, index) =>
+      `<item><title>Issue ${index}</title><link>https://example.org/today/${index}</link><pubDate>${new Date(now).toUTCString()}</pubDate></item>`
+  ).join("");
+  let ttl = 0;
+  const read = createReader(
+    () => new Response(`<rss><channel>${fresh}</channel></rss>`),
+    {
+      get: () =>
+        Promise.resolve(
+          JSON.stringify({
+            refresh: 1,
+            checked: now - day,
+            headers: {},
+            failures: 0,
+            stories: older,
+          })
+        ),
+      claim: () => Promise.resolve(true),
+      release: () => Promise.resolve(),
+      commit: (_key, _owner, _data, expiry) => {
+        ttl = expiry;
+        return Promise.resolve(true);
+      },
+    }
+  );
+  const { stories } = await read("bbc");
+  expect(ttl).toBeGreaterThanOrEqual(90 * day);
+  expect(stories).toHaveLength(1000);
+  expect(stories.slice(-4).map((item) => item.key)).toEqual([
+    "1",
+    "18",
+    "46",
+    "89",
+  ]);
+  expect(stories[0].title).toBe("Issue 0");
+});

@@ -12,17 +12,31 @@ export const feedAuthorityKeys = {
 export const feedAuthorityExpirySeconds = 45;
 export const feedHeadFreshMs = 5 * 60_000;
 
-export function discoveryMaxAgeMs(mode: DiscoveryMode): number {
-  return (mode === "trending" ? 2 : 7) * 86_400_000;
+// Shared sources serve multiple surfaces. Retain enough for the longest three-month span.
+// A post's age never extends a cached page, a safety verdict or a cursor.
+export const maxFeedHistoryMs = 92 * 86_400_000;
+export function feedHistoryStart(
+  surface: DiscoveryMode | "explore",
+  now = Date.now()
+) {
+  if (surface === "personalized") {
+    return now - 90 * 86_400_000;
+  }
+  // Clamp month-end dates instead of rolling May 31 into March.
+  const start = new Date(now);
+  const date = start.getUTCDate();
+  start.setUTCMonth(start.getUTCMonth() - 2, 0);
+  start.setUTCDate(Math.min(date, start.getUTCDate()));
+  return start.getTime();
 }
 
 export function isFreshDiscoveryTimestamp(
   createdAt: string,
-  mode: DiscoveryMode,
-  now = Date.now()
+  now = Date.now(),
+  notBefore = now - maxFeedHistoryMs
 ): boolean {
-  const age = now - Date.parse(createdAt);
-  return age >= -60_000 && age <= discoveryMaxAgeMs(mode);
+  const timestamp = Date.parse(createdAt);
+  return timestamp <= now + 60_000 && timestamp >= notBefore;
 }
 
 const timestamp = z.number().int().nonnegative();

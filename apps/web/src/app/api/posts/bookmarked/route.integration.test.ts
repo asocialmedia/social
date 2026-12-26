@@ -62,6 +62,7 @@ const feed = (gusts = false) =>
 
 async function native(content: string, day: number, isGust = false) {
   const post = await tables.Posts.create({
+    createdAt: date(day),
     content,
     isGust,
     userId: author,

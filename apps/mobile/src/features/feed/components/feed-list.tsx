@@ -10,6 +10,7 @@ import {
   externalNetworkPostRecommended,
   sendFeedMixReport,
 } from "@asm/protocols/discovery";
+import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import { worldLeadSlot } from "@asm/ui/lib/world-stories";
 // One tab's feed list: thread-grouped post cards in a FlatList with
 // pull-refresh, infinite scroll, per-tab scroll memory (restores position
@@ -155,15 +156,16 @@ const STABLE_VIEWABILITY = {
   minimumViewTime: 300,
   viewAreaCoveragePercentThreshold: 50,
 };
-function feedRowKey(row: TimelineRow): string {
+type HomeRow = TimelineRow | { kind: "world"; id: string; value: WorldEntry };
+function feedRowKey(row: HomeRow): string {
   return row.id;
 }
 
 // Recycled rows keep the native views of their own kind: asm cards and
 // Bluesky cards pool separately, so a recycled cell never flashes the wrong
 // card's image while rebinding. Called per row, so it only reads the kind.
-function feedRowType(row: TimelineRow): string {
-  if (row.kind === "asm") {
+function feedRowType(row: HomeRow): string {
+  if (row.kind !== "bluesky") {
     return row.kind;
   }
   if (row.value.media.length) {
@@ -182,7 +184,7 @@ const FEED_PREFETCH_SCREENS = 2;
 // Toggling disabled during a gesture removes FlashList's native scroll anchor.
 // Keep it mounted and follow new rows only within the head admission threshold.
 const feedAnchor = { autoscrollToTopThreshold: 16 };
-const AnimatedFeedList = createAnimatedComponent(FlashList<TimelineRow>);
+const AnimatedFeedList = createAnimatedComponent(FlashList<HomeRow>);
 
 // Guest prompt copy (web client-home AuthPromptCard) and empty-feed copy
 // (web home-feed / following). Following's empty state is one line on web.
@@ -459,7 +461,7 @@ export const FeedList = memo(
         variant,
       ]
     );
-    const listRef = useRef<FlashListRef<TimelineRow>>(null);
+    const listRef = useRef<FlashListRef<HomeRow>>(null);
     const previousSource = useRef(source);
     useEffect(() => {
       if (previousSource.current !== source) {
@@ -761,7 +763,7 @@ export const FeedList = memo(
       ({
         viewableItems,
       }: {
-        viewableItems: { index?: number | null; item: TimelineRow }[];
+        viewableItems: { index?: number | null; item: HomeRow }[];
       }) => {
         const ids = new Set<string>();
         let autoplayPostId: string | null = null;
@@ -783,6 +785,9 @@ export const FeedList = memo(
           }
         }
         for (const item of ordered) {
+          if (item.item.kind === "world") {
+            continue;
+          }
           const post =
             item.item.kind === "bluesky"
               ? getExternalPostView(item.item.value)
@@ -1163,7 +1168,10 @@ export const FeedList = memo(
     const {
       slots,
       cacheKey: worldKey,
-      stories: worldStories,
+      tail: worldTail,
+      more: moreWorld,
+      hasMore: worldHasMore,
+      failed: worldFailed,
       fresh: worldFresh,
       accept: acceptWorld,
       reload: reloadWorld,
@@ -1181,7 +1189,17 @@ export const FeedList = memo(
       variant
     );
     const renderRow = useCallback(
-      ({ item }: { item: TimelineRow }) => {
+      ({ item }: { item: HomeRow }) => {
+        if (item.kind === "world") {
+          return userId ? (
+            <HomeStory
+              key={item.value.key}
+              story={item.value}
+              viewer={userId}
+              cacheKey={worldKey}
+            />
+          ) : null;
+        }
         const group = toggles.get(item.id);
         const story = slots.get(item.id);
         return (
@@ -1527,8 +1545,20 @@ export const FeedList = memo(
       !showLoader &&
       !sourceFetching &&
       !sourceFailed &&
-      !sourceDeferred &&
-      rows.length > 0;
+      !sourceDeferred;
+    const listRows = useMemo<HomeRow[]>(() => {
+      if (!userId || !worldTail.length || (!feedComplete && rows.length)) {
+        return rows;
+      }
+      return [
+        ...rows,
+        ...worldTail.map((value) => ({
+          kind: "world" as const,
+          id: `world:${value.key}`,
+          value,
+        })),
+      ];
+    }, [rows, userId, worldTail, feedComplete]);
     // Keep retry separate from paging a healthy network during a partial outage.
     const fetchExternal = external.fetchNext;
     const continueAvailable = useCallback(() => {
@@ -1667,6 +1697,16 @@ export const FeedList = memo(
           </View>
         );
       }
+      if (feedComplete && worldHasMore) {
+        return (
+          <LoadMoreButton
+            label={worldFailed ? "Retry older stories" : "Load more stories"}
+            onPress={() => {
+              void moreWorld();
+            }}
+          />
+        );
+      }
       if (feedComplete) {
         return (
           <View style={styles.endWrap}>
@@ -1685,6 +1725,9 @@ export const FeedList = memo(
     }, [
       offline,
       feedComplete,
+      worldHasMore,
+      worldFailed,
+      moreWorld,
       isActive,
       fetchNext,
       sparseTail,
@@ -1786,22 +1829,12 @@ export const FeedList = memo(
       );
     }
 
-    if (availability === "empty" && !combinedHasMore && !externalPending) {
-      if (worldStories?.length && userId) {
-        return (
-          <FeedState>
-            {listHeader}
-            {worldStories.slice(0, 10).map((story) => (
-              <HomeStory
-                key={story.key}
-                story={story}
-                viewer={userId}
-                cacheKey={worldKey}
-              />
-            ))}
-          </FeedState>
-        );
-      }
+    if (
+      availability === "empty" &&
+      !combinedHasMore &&
+      !externalPending &&
+      !listRows.length
+    ) {
       const copy = EMPTY_COPY[variant];
       // Web's home feed swaps to an interest-profile message whenever the
       // reader's network settings narrow the ranked feeds.
@@ -1891,7 +1924,7 @@ export const FeedList = memo(
               contentContainerStyle={{
                 paddingBottom: HEADER_BAR_HEIGHT + bottomInset,
               }}
-              data={rows}
+              data={listRows}
               maintainVisibleContentPosition={feedAnchor}
               drawDistance={HOME_FEED_DRAW_DISTANCE}
               keyExtractor={feedRowKey}

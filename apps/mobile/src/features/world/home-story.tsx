@@ -72,7 +72,7 @@ export function useWorldHome(
       void more();
     }
   }, [more, rows.length, stories, failed]);
-  const slots = useMemo(
+  const { slots, tail } = useMemo(
     () =>
       homeSlots(
         rows,
@@ -90,7 +90,17 @@ export function useWorldHome(
       ),
     [rows, stories, variant]
   );
-  return { slots, cacheKey, stories, fresh, accept, reload };
+  return {
+    slots,
+    tail,
+    cacheKey,
+    fresh,
+    accept,
+    reload,
+    more,
+    failed,
+    hasMore: enabled && Boolean(data?.nextCursor),
+  };
 }
 
 function WorldDiscussion({
