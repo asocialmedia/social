@@ -103,6 +103,17 @@ describe("web telemetry", () => {
       info: mock(),
       warn: mock(),
     };
+    emitForwardedConsoleLog(logger, "error", [
+      "⨯ upstream image response failed for https://cdn.bsky.app/img/avatar/private 404",
+    ]);
+    expect(logger.info).toHaveBeenCalledWith(
+      {
+        failureKind: "http_error",
+        upstreamHost: "cdn.bsky.app",
+        upstreamStatus: 404,
+      },
+      "Bluesky image no longer available"
+    );
     const cdnError = new AggregateError(
       [
         Object.assign(new Error("connect ENETUNREACH"), {

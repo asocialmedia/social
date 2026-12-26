@@ -130,6 +130,17 @@ export function emitForwardedConsoleLog(
     method === "error"
       ? parseUpstreamImageFailure(message, networkErrorCodes)
       : { isUpstreamImageFailure: false };
+  if (
+    isUpstreamImageFailure &&
+    upstreamHost === "cdn.bsky.app" &&
+    upstreamStatus === 404
+  ) {
+    logger.info(
+      { failureKind, upstreamHost, upstreamStatus },
+      "Bluesky image no longer available"
+    );
+    return;
+  }
   if (isUpstreamImageFailure) {
     logger.warn(
       {

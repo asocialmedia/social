@@ -322,17 +322,19 @@ test.each([
   }
 );
 
-test("socket resets defer the assessment without publishing a safety verdict", async () => {
-  globalThis.fetch = Object.assign(
-    () =>
-      Promise.reject(
-        Object.assign(new TypeError("connection reset"), { code: "ECONNRESET" })
-      ),
-    { preconnect: originalFetch.preconnect }
-  );
-  await expect(processExternalMediaSafety(input)).rejects.toBeInstanceOf(
-    ExternalMediaDownloadDeferredError
-  );
-  expect(await redis.get(input.key)).toBeNull();
-  expect(evaluations).toBe(0);
-});
+test.each([
+  Object.assign(new TypeError("connection reset"), { code: "ECONNRESET" }),
+  new TypeError("ECONNRESET: The socket connection was closed unexpectedly."),
+])(
+  "socket resets defer the assessment without publishing a safety verdict",
+  async (failure) => {
+    globalThis.fetch = Object.assign(() => Promise.reject(failure), {
+      preconnect: originalFetch.preconnect,
+    });
+    await expect(processExternalMediaSafety(input)).rejects.toBeInstanceOf(
+      ExternalMediaDownloadDeferredError
+    );
+    expect(await redis.get(input.key)).toBeNull();
+    expect(evaluations).toBe(0);
+  }
+);

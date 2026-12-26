@@ -171,10 +171,15 @@ export async function processExternalMediaSafety(raw: unknown) {
           } catch (error) {
             if (
               error instanceof Error &&
-              "code" in error &&
-              ["ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "EAI_AGAIN"].includes(
-                String(error.code)
-              )
+              ((error instanceof TypeError &&
+                error.message.startsWith("ECONNRESET:")) ||
+                ("code" in error &&
+                  [
+                    "ECONNRESET",
+                    "ETIMEDOUT",
+                    "EHOSTUNREACH",
+                    "EAI_AGAIN",
+                  ].includes(String(error.code))))
             ) {
               throw new ExternalMediaDownloadDeferredError(
                 "External safety image connection interrupted",

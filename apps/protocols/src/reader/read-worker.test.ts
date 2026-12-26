@@ -1344,3 +1344,26 @@ test("a missing thread remains a typed 400 without counting as an outage", async
     expect.objectContaining({ outcome: "success" })
   );
 });
+
+test("repeated generator failures back off across cursors and success resets the delay", async () => {
+  let time = 0;
+  let status = 502;
+  const pool = createReadWorkerPool({
+    fetch: async () => Response.json({}, { status }),
+    logger: logger(),
+    nodes: [],
+    now: () => time,
+  });
+  const read = async () =>
+    (await pool.fetch(`${generator(5)  }&cursor=${  time}`, {})).headers.get(
+      "retry-after"
+    );
+  expect(await read()).toBe("10");
+  time = 10_000;
+  expect(await read()).toBe("20");
+  time = 30_000;
+  status = 200;
+  expect(await read()).toBeNull();
+  status = 502;
+  expect(await read()).toBe("10");
+});
