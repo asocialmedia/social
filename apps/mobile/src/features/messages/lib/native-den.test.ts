@@ -32,6 +32,9 @@ function setup() {
         throw new Error("Missing operation");
       }
       calls.push(String(command.op));
+      if (command.op === "history") {
+        return Promise.resolve({ lines: [], more: false });
+      }
       if (command.op === "read") {
         return Promise.resolve(
           config.pending ? { lines: [], batch: {} } : { lines: [] }
@@ -130,6 +133,11 @@ test("linked devices use v2 and replacement preserves old groups only for local 
   expect(second.previous).toEqual([group.id]);
   const count = signed.length;
   expect(await second.history(group.id)).toEqual([]);
+  const archived = await second.savedHistory(group.id);
+  expect(archived.lines).toEqual([]);
+  const active = await second.currentThread().savedHistory();
+  expect(active.lines).toEqual([]);
+  expect(() => second.savedHistory("foreign")).toThrow();
   expect(signed.length).toBe(count);
   expect(() => second.history("foreign")).toThrow();
   const later = await open("alice", 5);

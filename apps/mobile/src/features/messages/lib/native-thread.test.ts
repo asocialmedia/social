@@ -119,6 +119,23 @@ function setup() {
             });
           }
           calls.push(input);
+          if (input.op === "history") {
+            const total = "before" in input && input.before === 21 ? 20 : 70;
+            return Promise.resolve({
+              lines: Array.from(
+                { length: Math.min(50, total) },
+                (_, index) => ({
+                  id: String(index),
+                  sequence: Math.max(0, total - 50) + index + 1,
+                  hasAttachment: false,
+                  sender: "bob",
+                  senderDevice: "web",
+                  text: "saved",
+                })
+              ),
+              more: total > 50,
+            });
+          }
           if (input.op === "search") {
             return Promise.resolve({ lines: [], more: false });
           }
@@ -285,4 +302,27 @@ test("relay removal uses the saved device boundary and leaves pending sends alon
   expect(calls).toEqual([{ op: "clearDelivered", through: 10, id: "saved" }]);
   const history = await thread().history();
   expect(history[0].text).toBe("private");
+});
+
+test("saved history pages never send a pending batch or consult an unverified device", async () => {
+  const { thread, calls, config } = setup();
+  config.changed = true;
+  config.pending = true;
+  const newest = await thread().savedHistory();
+  expect(newest.before).toBe(21);
+  expect(newest.lines.at(-1)?.sequence).toBe(70);
+  const older = await thread().savedHistory(newest.before);
+  expect(older.lines[0].sequence).toBe(1);
+  expect(older.lines.at(-1)?.sequence).toBe(20);
+  expect(older.before).toBeUndefined();
+  await expect(thread().savedHistory(0)).rejects.toThrow();
+  await expect(thread().savedHistory(20)).rejects.toThrow(
+    "Invalid local history"
+  );
+  expect(config.pending).toBe(true);
+  expect(calls.map((command) => "op" in command && command.op)).toEqual([
+    "history",
+    "history",
+    "history",
+  ]);
 });

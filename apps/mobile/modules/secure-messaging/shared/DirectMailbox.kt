@@ -99,6 +99,17 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String, pr
                 return@transaction java.util.Base64.getEncoder().encodeToString(bytes)
             }
             "established" -> return@transaction session(request).established(ctx).toString()
+            "history" -> {
+                val before = if ("before" in request) request.number("before") else Long.MAX_VALUE
+                require(before > 0)
+                val page = history.asReversed().asSequence()
+                    .dropWhile { it.jsonObject.number("sequence") >= before }
+                    .take(51).toList()
+                return@transaction buildJsonObject {
+                    put("lines", JsonArray(page.take(50).asReversed()))
+                    put("more", page.size > 50)
+                }.toString()
+            }
             "read" -> return@transaction buildJsonObject {
                 put("lines", JsonArray(history.takeLast(50)))
                 pending?.let { put("batch", it.getValue("batch")) }

@@ -232,6 +232,9 @@ export async function nativeDen(
     active: !!active,
     invitation: active && owner ? JSON.stringify(active) : undefined,
     previous: archived.map((g) => g.id),
+    savedHistory(id: string, before?: number) {
+      return archivedThread(id).savedHistory(before);
+    },
     history(id: string) {
       return archivedThread(id).history();
     },

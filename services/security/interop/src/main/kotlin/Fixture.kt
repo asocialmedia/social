@@ -63,6 +63,9 @@ fun main() = runBlocking {
         val read = """{"op":"read"}"""
         mailbox(stage)
         val staged = mailbox(read)
+        val emptyPage = """{"lines":[],"more":false}"""
+        check(mailbox("""{"op":"history"}""") == emptyPage)
+        check(mailbox(read) == staged)
         check(runCatching { mailbox(stage) }.isFailure)
         check(runCatching { mailbox("""{"op":"confirm","id":"one","sequence":2}""") }.isFailure)
         check(staged == mailbox(read))
@@ -76,6 +79,10 @@ fun main() = runBlocking {
         val history = Json.parseToJsonElement(mailbox(read)).jsonObject
         check("batch" !in history)
         check(history.getValue("lines").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content } == listOf("from Android", "from Chromium"))
+        val earlier = mailbox("""{"op":"history","before":2}""")
+        check("from Android" in earlier && "from Chromium" !in earlier)
+        check(mailbox("""{"op":"history","before":1}""") == emptyPage)
+        check(runCatching { mailbox("""{"op":"history","before":0}""") }.isFailure)
         val descriptor = readln()
         val file = Base64.getDecoder().decode(readln())
         val preview = Base64.getDecoder().decode(readln())
@@ -103,6 +110,8 @@ fun main() = runBlocking {
         val reply = readln()
         den("""{"op":"receive","group":$group,"item":$reply}""")
         check("browser member" in den(readDen))
+        val denPage = den("""{"op":"history","before":2,"group":$group}""")
+        check("native owner" in denPage && "browser member" !in denPage)
         println(DeviceStore.access(directory, id, secret, fingerprint) { client, _ -> PrivateArchive.recipient(client) })
         val archive = Base64.getDecoder().decode(readln())
         DeviceStore.access(directory, id, secret, fingerprint) { client, _ ->

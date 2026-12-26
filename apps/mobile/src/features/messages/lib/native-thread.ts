@@ -302,6 +302,25 @@ export function nativeConversation<T extends Recipient[]>(
         })
       );
     },
+    async savedHistory(before?: number) {
+      const cursor =
+        before === undefined ? undefined : sequence.positive().parse(before);
+      const { lines, more } = z
+        .strictObject({ lines: state.shape.lines, more: z.boolean() })
+        .parse(await mailbox({ op: "history", before: cursor }));
+      if (
+        (more && lines.length !== 50) ||
+        lines.some(
+          (line, index) =>
+            line.sequence < 1 ||
+            (cursor !== undefined && line.sequence >= cursor) ||
+            (index > 0 && lines[index - 1].sequence >= line.sequence)
+        )
+      ) {
+        throw new Error("Invalid local history page");
+      }
+      return { lines, before: more ? lines[0].sequence : undefined };
+    },
     async history() {
       const snapshot = await read();
       return snapshot.lines;

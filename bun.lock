@@ -99,7 +99,7 @@
     },
     "apps/mobile": {
       "name": "@asocialmedia/mobile",
-      "version": "0.4.99",
+      "version": "0.5.0",
       "dependencies": {
         "@asm/auth": "workspace:*",
         "@asm/db": "workspace:*",
