@@ -149,7 +149,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "asm-classifier"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "anyhow",
  "asm-common",
@@ -257,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "asm-recsys"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "asm-common",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "asm-scheduler"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "asm-common",
