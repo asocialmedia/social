@@ -910,6 +910,9 @@ export async function preparePersonalizedFeed(
   );
 }
 
+// Share only a pointer to a successfully written ranking. Each reader rechecks
+// permissions and receives a distinct attribution request.
+const buildingHeads = new Map<string, Promise<number | null>>();
 export async function getPersonalizedFeedPage(
   options: GetPersonalizedFeedOptions
 ): Promise<PersonalizedFeedPage> {
@@ -937,12 +940,37 @@ export async function getPersonalizedFeedPage(
       });
     }
   }
-  return buildPersonalizedFeed(options);
+  if (options.cursor || (options.networkProfile && !options.networkScope)) {
+    return buildPersonalizedFeed(options);
+  }
+  const scope = preparationKey(options);
+  const pending = buildingHeads.get(scope);
+  if (pending) {
+    const stamp = await pending;
+    return stamp === null
+      ? buildPersonalizedFeed(options)
+      : buildPersonalizedFeed({
+          ...options,
+          cursor: `fyp.${options.contentKind ?? "post"}.0.${stamp}`,
+        });
+  }
+  if (buildingHeads.size >= 128) {
+    return buildPersonalizedFeed(options);
+  }
+  const head = Promise.withResolvers<number | null>();
+  buildingHeads.set(scope, head.promise);
+  try {
+    return await buildPersonalizedFeed(options, undefined, head.resolve);
+  } finally {
+    head.resolve(null);
+    buildingHeads.delete(scope);
+  }
 }
 
 async function buildPersonalizedFeed(
   options: GetPersonalizedFeedOptions,
-  preparingAt?: number
+  preparingAt?: number,
+  snapshotReady?: (timestamp: number) => void
 ): Promise<PersonalizedFeedPage> {
   const {
     cursor,
@@ -1370,6 +1398,9 @@ async function buildPersonalizedFeed(
         1800
       )
       .catch(() => null);
+    if (written) {
+      snapshotReady?.(timestamp);
+    }
     if (preparingAt !== undefined) {
       return {
         anchorCursor: written ? (recent.at(-1)?.id ?? null) : null,

@@ -692,6 +692,12 @@ describe("personalized feed against local Postgres and Redis", () => {
       const elapsedMs = performance.now() - startedAt;
 
       expect(pages).toHaveLength(24);
+      expect(new Set(pages.map((page) => page.nextCursor)).size).toBe(1);
+      const requests = pages.map(
+        (page) => page.posts[0]?.recommendation?.requestId
+      );
+      expect(requests.every(Boolean)).toBe(true);
+      expect(new Set(requests).size).toBe(24);
       expect(pages.every((page) => page.posts.length === 20)).toBe(true);
       // This is a hang/regression guard, not a production SLO. Actual SLOs need
       // to be measured under a production-shaped load test environment.
