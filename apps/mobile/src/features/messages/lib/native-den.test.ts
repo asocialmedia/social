@@ -21,6 +21,7 @@ const offer = JSON.stringify(other);
 function setup() {
   const calls: string[] = [];
   const signed: object[] = [];
+  const exportsToDevice: object[] = [];
   const data = new Map<string, string>();
   const config = { revoked: false, pending: false };
   const client: Client = {
@@ -35,6 +36,10 @@ function setup() {
         return Promise.resolve(
           config.pending ? { lines: [], batch: {} } : { lines: [] }
         );
+      }
+      if (command.op === "export") {
+        exportsToDevice.push(command);
+        return Promise.resolve(true);
       }
       if (command.op === "join") {
         return Promise.resolve(true);
@@ -79,7 +84,7 @@ function setup() {
       crypto.randomUUID()
     );
   }
-  return { open, calls, signed, config };
+  return { open, calls, signed, config, exportsToDevice };
 }
 test("verified native Den roster is bound to the room, membership and active device directory", async () => {
   const { open, calls, config } = setup();
@@ -131,4 +136,25 @@ test("linked devices use v2 and replacement preserves old groups only for local 
   expect(later.active).toBe(false);
   expect(() => later.currentThread()).toThrow();
   await expect(later.verify(first)).rejects.toThrow();
+});
+
+test("only the selected previous group can be exported without connecting to the relay", async () => {
+  const { open, signed, exportsToDevice } = setup();
+  const initial = await open("alice");
+  await initial.verify(offer);
+  const [old] = signed;
+  const replacement = await open("alice");
+  await replacement.verify(offer);
+  const current = await open("alice");
+  const recipient = `age1${"a".repeat(58)}`;
+  const directory = "content://test/tree";
+  const count = signed.length;
+  expect(() =>
+    current.exportPrevious("unknown", recipient, directory)
+  ).toThrow();
+  await current.exportPrevious(current.previous[0], recipient, directory);
+  expect(exportsToDevice).toEqual([
+    { op: "export", group: old, recipient, directory },
+  ]);
+  expect(signed).toHaveLength(count);
 });

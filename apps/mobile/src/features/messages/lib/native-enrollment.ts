@@ -4,6 +4,7 @@ import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
 import { UnverifiedSessionError } from "./unverified-session-error";
+
 export { UnverifiedSessionError } from "./unverified-session-error";
 
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);

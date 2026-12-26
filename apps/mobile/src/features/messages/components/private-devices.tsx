@@ -71,8 +71,10 @@ export function PrivateDevices({
     previous: string[];
     active: boolean;
   }>();
-  const [archive, setArchive] =
-    useState<NonNullable<typeof transcript>["lines"]>();
+  const [archive, setArchive] = useState<{
+    id: string;
+    lines: NonNullable<typeof transcript>["lines"];
+  }>();
   const [file, setFile] = useState<PrivateFile>();
   const [draft, setDraft] = useState("");
   const [codes, setCodes] = useState("");
@@ -126,7 +128,7 @@ export function PrivateDevices({
       | "search"
       | "older"
       | "prepare"
-      | { archiveId: string }
+      | { archiveId: string; recipient?: string }
       | { recipient: string }
       | {
           line: NonNullable<typeof transcript>["lines"][number];
@@ -158,7 +160,20 @@ export function PrivateDevices({
       let manager = den ? await loadDen(den) : undefined;
       if (typeof action === "object" && "archiveId" in action) {
         if (manager) {
-          setArchive(await manager.history(action.archiveId));
+          if (action.recipient) {
+            const folder = await FileDirectory.pickDirectoryAsync();
+            await manager.exportPrevious(
+              action.archiveId,
+              action.recipient,
+              folder.uri
+            );
+            setNotice("Earlier group text archive saved.");
+          } else {
+            setArchive({
+              id: action.archiveId,
+              lines: await manager.history(action.archiveId),
+            });
+          }
         }
         setBusy(false);
         return;
@@ -343,6 +358,9 @@ export function PrivateDevices({
     }
     setBusy(false);
   }
+  const activeExport = transcript?.lines.length
+    ? (recipient: string) => exchange({ recipient })
+    : undefined;
   const label = { color: theme.inputText, fontFamily: "SofiaProMed" };
   return (
     <View
@@ -478,8 +496,10 @@ export function PrivateDevices({
               ))}
               {archive ? (
                 <View style={{ gap: 6 }}>
-                  <Text style={label}>Earlier messages · Read only</Text>
-                  {archive.map((line) => (
+                  <Text style={label}>
+                    Earlier messages · {archive.id} · Read only
+                  </Text>
+                  {archive.lines.map((line) => (
                     <Text key={line.sequence} style={label}>
                       {line.sender} · {line.text}
                     </Text>
@@ -545,16 +565,17 @@ export function PrivateDevices({
             <Text style={label}>Refresh private messages</Text>
           </Pressable>
           <PrivateArchiveTransfer
-            key={JSON.stringify([actor, state.device, room])}
+            key={JSON.stringify([actor, state.device, room, archive?.id])}
+            previousGroup={archive?.id}
             client={secureMessaging}
             actor={actor}
             device={state.device}
             room={room}
             disabled={busy}
             onExport={
-              transcript?.lines.length
-                ? (recipient) => exchange({ recipient })
-                : undefined
+              archive
+                ? (recipient) => exchange({ archiveId: archive.id, recipient })
+                : activeExport
             }
           />
           {transcript ? (

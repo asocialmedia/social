@@ -14,6 +14,7 @@ export function PrivateArchiveTransfer({
   device,
   room,
   disabled,
+  previousGroup,
   onExport,
 }: {
   client: Parameters<typeof nativeArchive>[0];
@@ -21,6 +22,7 @@ export function PrivateArchiveTransfer({
   device: string;
   room: string;
   disabled: boolean;
+  previousGroup?: string;
   onExport?: (recipient: string) => Promise<void>;
 }) {
   const { theme } = useAppTheme();
@@ -139,7 +141,9 @@ export function PrivateArchiveTransfer({
           {onExport ? (
             <View style={{ gap: 8 }}>
               <Text style={{ color: theme.dividerText }}>
-                Export saved text from this conversation’s current group or DM.
+                {previousGroup
+                  ? `Export saved text from earlier group ${previousGroup} only.`
+                  : "Export saved text from this conversation’s current group or DM."}{" "}
                 Excludes attachments and session keys. Verify the entire public
                 recipient on the receiving device first.
               </Text>

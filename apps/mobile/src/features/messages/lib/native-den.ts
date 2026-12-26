@@ -214,6 +214,16 @@ export async function nativeDen(
     }
   }
   const archived = active ? (prior?.previous ?? []) : previous;
+  function archivedThread(id: string) {
+    const group = archived.find((g) => g.id === id);
+    if (
+      !group ||
+      !group.members.some((m) => m.user === actor && m.device === device)
+    ) {
+      throw new Error("Unknown archive");
+    }
+    return thread(group);
+  }
   return {
     owner,
     setupCode,
@@ -223,14 +233,10 @@ export async function nativeDen(
     invitation: active && owner ? JSON.stringify(active) : undefined,
     previous: archived.map((g) => g.id),
     history(id: string) {
-      const group = archived.find((g) => g.id === id);
-      if (
-        !group ||
-        !group.members.some((m) => m.user === actor && m.device === device)
-      ) {
-        throw new Error("Unknown archive");
-      }
-      return thread(group).history();
+      return archivedThread(id).history();
+    },
+    exportPrevious(id: string, recipient: string, destination: string) {
+      return archivedThread(id).exportHistory(recipient, destination);
     },
   };
 }
