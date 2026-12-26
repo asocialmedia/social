@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { recoverDirect } from "./checkpoint";
-import { directSession, issuePrekey } from "./direct";
+import { directSession, issuePrekey, stageDirect } from "./direct";
 import { currentBrowser } from "./enrollment";
 import { attachmentInfo } from "./file-transfer";
 import type { LocalLine } from "./history";
@@ -54,49 +54,93 @@ export async function privateThread(actor: string, peer: string, room: string) {
   const storage = JSON.stringify(["asm-direct-pin-v1", actor, id, room, peer]);
   function saved() {
     const raw = localStorage.getItem(storage);
-    return raw ? verification.parse(JSON.parse(raw)) : null;
-  }
-  async function check(pin: Pin | null) {
-    if (!pin || pin.owner !== peer || pin.peer !== actor || pin.room !== room) {
-      throw new ChangedDeviceError();
+    if (!raw) {
+      return [];
     }
-    const { devices } = await client.devices(peer);
+    const value: unknown = JSON.parse(raw);
+    return verification
+      .array()
+      .min(1)
+      .max(31)
+      .parse(Array.isArray(value) ? value : [value]);
+  }
+  async function check(pins: Pin[]) {
     if (
-      !devices.some(
-        (entry) =>
-          entry.device === pin.device &&
-          entry.key === pin.key &&
-          entry.fingerprint === pin.fingerprint
+      !pins.some((pin) => pin.owner === peer) ||
+      new Set(pins.map((pin) => pin.fingerprint)).size !== pins.length ||
+      pins.some(
+        (pin) =>
+          pin.room !== room ||
+          !(
+            (pin.owner === peer && pin.peer === actor) ||
+            (pin.owner === actor && pin.peer === peer && pin.device !== id)
+          )
       )
     ) {
       throw new ChangedDeviceError();
     }
-    return pin;
+    const owners = [...new Set(pins.map((pin) => pin.owner))];
+    await Promise.all(
+      owners.map(async (owner) => {
+        const { devices } = await client.devices(owner);
+        for (const pin of pins.filter((entry) => entry.owner === owner)) {
+          if (
+            !devices.some(
+              (entry) =>
+                entry.device === pin.device &&
+                entry.key === pin.key &&
+                entry.fingerprint === pin.fingerprint
+            )
+          ) {
+            throw new ChangedDeviceError();
+          }
+        }
+      })
+    );
+    return pins;
   }
   async function verify(other: string) {
-    if (other.length > 1024) {
+    if (other.length > 31_744) {
       throw new ChangedDeviceError();
     }
-    const pin = await check(verification.parse(JSON.parse(other)));
-    const session = directSession(device, room, pin.fingerprint);
-    if (!(await session.established())) {
-      const { pkb } = await issuePrekey(device);
-      await client.publish(
-        Array.from(pkb, (byte) => byte.toString(16).padStart(2, "0")).join("")
-      );
+    const pins = await check(
+      verification
+        .array()
+        .min(1)
+        .max(31)
+        .parse(other.split(/\r?\n/u).map((line) => JSON.parse(line)))
+    );
+    for (const pin of pins) {
+      const session = directSession(device, room, pin.fingerprint);
+      // oxlint-disable-next-line no-await-in-loop -- Serialize prekey generation in this device store.
+      if (!(await session.established())) {
+        // oxlint-disable-next-line no-await-in-loop -- Serialize prekey generation in this device store.
+        const { pkb } = await issuePrekey(device);
+        // oxlint-disable-next-line no-await-in-loop -- Stop publishing after the first failure.
+        await client.publish(
+          Array.from(pkb, (byte) => byte.toString(16).padStart(2, "0")).join("")
+        );
+      }
     }
-    localStorage.setItem(storage, JSON.stringify(pin));
+    localStorage.setItem(
+      storage,
+      JSON.stringify(pins.length === 1 ? pins[0] : pins)
+    );
   }
   const { upload, ...actions } = threadActions(client, history, room);
-  async function sync(pin: Pin) {
+  async function sync(pins: Pin[]) {
     await recoverDirect(device, room, client.append, history);
-    const session = directSession(device, room, pin.fingerprint);
     const existing = await history.latest(room);
     const page = await client.read(existing.at(-1)?.sequence ?? 0);
     for (const item of page.items) {
-      if (item.sender !== peer || item.senderDevice !== pin.device) {
+      const pin = pins.find(
+        (entry) =>
+          entry.owner === item.sender && entry.device === item.senderDevice
+      );
+      if (!pin) {
         throw new ChangedDeviceError();
       }
+      const session = directSession(device, room, pin.fingerprint);
       // oxlint-disable-next-line no-await-in-loop -- Ratchet updates and checkpoints commit in delivery order.
       await session.receive(decode(item.ciphertext), (plaintext) => {
         const payload = message.parse(
@@ -105,7 +149,7 @@ export async function privateThread(actor: string, peer: string, room: string) {
           )
         );
         if (
-          payload.sender !== peer ||
+          payload.sender !== pin.owner ||
           payload.senderDevice !== pin.device ||
           payload.id !== item.id
         ) {
@@ -116,7 +160,7 @@ export async function privateThread(actor: string, peer: string, room: string) {
           sequence: item.seq,
           peerFingerprint: pin.fingerprint,
           id: item.id,
-          sender: peer,
+          sender: pin.owner,
           senderDevice: pin.device,
           text: payload.text,
           attachment: payload.attachment,
@@ -135,17 +179,20 @@ export async function privateThread(actor: string, peer: string, room: string) {
     code,
     verify,
     ...actions,
-    pinned: () => saved() !== null,
+    pinned: () => saved().length > 0,
+    verifiedCodes: () =>
+      saved()
+        .map((pin) => JSON.stringify(pin))
+        .join("\n"),
     refresh: async () => sync(await check(saved())),
     async send(text: string, file?: File) {
-      const pin = await check(saved());
+      const pins = await check(saved());
       const messageId = crypto.randomUUID();
       const attachment = file ? await upload(file, messageId) : undefined;
-      const page = await sync(pin);
+      const page = await sync(pins);
       if (page.more) {
         throw new Error("Read pending messages before sending");
       }
-      const session = directSession(device, room, pin.fingerprint);
       const payload = message.parse({
         format: "asm-direct-text-v1",
         sender: actor,
@@ -154,32 +201,47 @@ export async function privateThread(actor: string, peer: string, room: string) {
         text: text.trim() ? text : file?.name,
         attachment,
       });
-      let prekey: Uint8Array | undefined;
-      if (!(await session.established())) {
-        const claimed = await client.claim(peer, pin.device, payload.id);
-        prekey = decode(claimed.prekey);
-      }
+      const targets = await Promise.all(
+        pins.map(async (pin) => {
+          const session = directSession(device, room, pin.fingerprint);
+          let prekey: Uint8Array | undefined;
+          if (!(await session.established())) {
+            const claimed = await client.claim(
+              pin.owner,
+              pin.device,
+              payload.id
+            );
+            prekey = decode(claimed.prekey);
+          }
+          return {
+            recipient: pin.owner,
+            device: pin.device,
+            fingerprint: pin.fingerprint,
+            prekey,
+          };
+        })
+      );
       const copy = await history.seal({
         room,
         sequence: page.head + 1,
         id: payload.id,
         sender: actor,
         senderDevice: id,
-        peerFingerprint: pin.fingerprint,
+        peerFingerprint: pins.map((pin) => pin.fingerprint).join(","),
         text: payload.text,
         attachment,
       });
-      await session.stage(
+      await stageDirect(
+        device,
+        room,
         new TextEncoder().encode(JSON.stringify(payload)),
         {
-          recipient: peer,
-          device: pin.device,
           id: payload.id,
           expected: page.head,
           copy,
           files: attachment?.sizes,
         },
-        prekey
+        targets
       );
       await recoverDirect(device, room, client.append, history);
       return history.latest(room);

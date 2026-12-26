@@ -69,7 +69,7 @@ export function PrivateDirect({
       if (error_ instanceof Error && error_.name === "ChangedDeviceError") {
         setReady(false);
         setError(
-          "The peer device changed or is no longer available. Verify its code again."
+          "A device changed or is no longer available. Verify the remaining browsers again."
         );
       } else {
         setError(
@@ -94,7 +94,7 @@ export function PrivateDirect({
       <p className="text-muted-foreground text-xs">
         {den
           ? "Each member uses one verified browser. Membership changes require a new group."
-          : "Only the two verified browsers can read these messages."}{" "}
+          : "Messages go to the browsers you verify here."}{" "}
         This test keeps local history separate from ordinary chat. Clearing
         browser data loses your copy.
       </p>
@@ -136,7 +136,14 @@ export function PrivateDirect({
                 ? "Collect one code per member, one per line. Check each user ID with that person."
                 : "Give your code directly to the owner. Paste the invitation received in person from the owner."}
             </p>
-          ) : null}
+          ) : (
+            <p className="text-sm">
+              Paste one code per line for every browser you want to include,
+              including your other browsers. Include at least one from the other
+              person. Verify the same set on each browser, leaving out its own
+              code.
+            </p>
+          )}
           {den ? null : (
             <QRCodeSVG
               value={thread.code}
@@ -153,7 +160,7 @@ export function PrivateDirect({
             />
           ) : null}
           <Textarea
-            maxLength={den ? 2_000_000 : 1024}
+            maxLength={den ? 2_000_000 : 31_744}
             disabled={busy}
             value={verification}
             onChange={(event) => setVerification(event.target.value)}
@@ -189,6 +196,19 @@ export function PrivateDirect({
                 value={thread.invitation}
               />
             </label>
+          ) : null}
+          {"verifiedCodes" in thread ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setVerification(thread.verifiedCodes());
+                setReady(false);
+              }}
+            >
+              Manage verified browsers
+            </Button>
           ) : null}
           <details className="text-sm">
             <summary className="cursor-pointer">
@@ -239,7 +259,7 @@ export function PrivateDirect({
             maxLength={16_384}
             aria-label="Private message"
             placeholder={
-              den ? "Message verified members" : "Message this verified browser"
+              den ? "Message verified members" : "Message verified browsers"
             }
             value={text}
             onChange={(event) => setText(event.target.value)}

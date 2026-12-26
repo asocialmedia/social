@@ -202,15 +202,6 @@ try {
     await primary.getByText(/Approved for five minutes/u).waitFor();
     await secondary.getByRole("button", { name: "Refresh devices" }).click();
     await secondary.getByText("This browser", { exact: true }).waitFor();
-    await primary.getByRole("button", { name: "Refresh devices" }).click();
-    await primary.getByRole("button", { name: "Revoke", exact: true }).click();
-    await primary.getByRole("button", { name: "Confirm revocation" }).click();
-    await primary
-      .getByText("Linked device", { exact: true })
-      .waitFor({ state: "detached" });
-    await secondary.getByRole("button", { name: "Refresh devices" }).click();
-    await secondary.getByText(/needs approval or has been revoked/u).waitFor();
-    await secondary.context().close();
     await primary.getByRole("button", { name: "Open private test" }).click();
     const senderCode = await primary
       .getByLabel("My verification code")
@@ -390,6 +381,83 @@ try {
     await viewer.close();
     console.log(
       "Separate profile rejected wrong recipient and viewed transferred private history"
+    );
+    await secondary.getByRole("button", { name: "Open private test" }).click();
+    const linkedCode = await secondary
+      .getByLabel("My verification code")
+      .inputValue();
+    const pairMore = async (tab, other) => {
+      await tab
+        .getByRole("button", { name: "Manage verified browsers" })
+        .click();
+      const input = tab.getByLabel("Peer verification code");
+      assert.equal(await input.inputValue(), other);
+      await input.fill([other, linkedCode].join("\n"));
+      await tab.getByRole("button", { name: "Verify peer device" }).click();
+      await tab.getByLabel("Private message", { exact: true }).waitFor();
+    };
+    await pairMore(primary, recipientCode);
+    await secondary
+      .getByLabel("Peer verification code")
+      .fill([senderCode, recipientCode].join("\n"));
+    await secondary.getByRole("button", { name: "Verify peer device" }).click();
+    await secondary.getByLabel("Private message", { exact: true }).waitFor();
+    assert.equal(
+      await secondary.getByText("private reply", { exact: true }).count(),
+      0
+    );
+    signedIn = "dialog-peer";
+    await pairMore(partner, senderCode);
+    await partner
+      .getByLabel("Private message", { exact: true })
+      .fill("both browsers");
+    await partner.getByRole("button", { name: "Send privately" }).click();
+    await partner
+      .getByRole("list")
+      .getByText("both browsers", { exact: true })
+      .waitFor();
+    signedIn = "dialog-user";
+    await primary.getByLabel("Search this device").fill("");
+    await Promise.all([refreshCopy(primary), refreshCopy(secondary)]);
+    await secondary
+      .getByLabel("Private message", { exact: true })
+      .fill("linked reply");
+    await secondary.getByRole("button", { name: "Send privately" }).click();
+    await secondary
+      .getByRole("list")
+      .getByText("linked reply", { exact: true })
+      .waitFor();
+    await primary.getByRole("button", { name: "Refresh messages" }).click();
+    await primary
+      .getByRole("list")
+      .getByText("linked reply", { exact: true })
+      .waitFor();
+    signedIn = "dialog-peer";
+    await partner.getByRole("button", { name: "Refresh messages" }).click();
+    await partner
+      .getByRole("list")
+      .getByText("linked reply", { exact: true })
+      .waitFor();
+    signedIn = "dialog-user";
+    await primary.getByRole("button", { name: "Refresh devices" }).click();
+    await primary.getByRole("button", { name: "Revoke", exact: true }).click();
+    await primary.getByRole("button", { name: "Confirm revocation" }).click();
+    await primary
+      .getByText("Linked device", { exact: true })
+      .waitFor({ state: "detached" });
+    await secondary.getByRole("button", { name: "Refresh devices" }).click();
+    await secondary.getByText(/needs approval or has been revoked/u).waitFor();
+    await secondary.context().close();
+    await primary.getByRole("button", { name: "Refresh messages" }).click();
+    await primary.getByText(/A device changed/u).waitFor();
+    await primary.getByLabel("Peer verification code").fill(recipientCode);
+    await primary.getByRole("button", { name: "Verify peer device" }).click();
+    await primary
+      .getByRole("list")
+      .getByText("linked reply", { exact: true })
+      .waitFor();
+    console.log(
+      "Verified linked browser received and sent encrypted DMs, excluded past history and stopped delivery after revocation"
     );
     await partner.context().close();
     await primary.context().close();
@@ -888,6 +956,36 @@ try {
         await prekey(c)
       )
     );
+    const { stageDirect } = await import("/direct.js");
+    const failedBatch = await rejected(
+      stageDirect(
+        a,
+        "failed-batch",
+        Uint8Array.of(1),
+        { id: "fail", expected: 0 },
+        [
+          {
+            recipient: "bob",
+            device: "bob-device",
+            fingerprint: b.fingerprint,
+            prekey: await prekey(b),
+          },
+          {
+            recipient: "charlie",
+            device: "charlie-device",
+            fingerprint: c.fingerprint,
+            prekey: await prekey(b),
+          },
+        ]
+      )
+    );
+    if (
+      !failedBatch ||
+      (await directSession(a, "failed-batch", b.fingerprint).established()) ||
+      (await directSession(a, "failed-batch", c.fingerprint).established())
+    ) {
+      throw new Error("Partial session after failed multi-device send");
+    }
     const crossed = await rejected(
       directSession(c, "different", a.fingerprint).receive(
         await directSession(a, "source", c.fingerprint).send(
@@ -1118,4 +1216,12 @@ try {
 async function verifyDen(tab, value) {
   await tab.getByLabel("Den verification").fill(value);
   await tab.getByText("Verify Den", { exact: true }).click();
+}
+
+async function refreshCopy(tab) {
+  await tab.getByRole("button", { name: "Refresh messages" }).click();
+  await tab
+    .getByRole("list")
+    .getByText("both browsers", { exact: true })
+    .waitFor();
 }
