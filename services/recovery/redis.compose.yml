@@ -1,0 +1,52 @@
+services:
+  queue-standby: &standby
+    image: docker.io/library/redis:8.12.2
+    user: redis
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 0.35
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [dokploy-network]
+    volumes: [queue-data:/data]
+    environment:
+      SOURCE: ${QUEUE_HOST:?missing private queue host}
+      SOURCE_PORT: "16379"
+      SOURCE_AUTH: ${QUEUE_AUTH:?missing queue password}
+    command:
+      - sh
+      - -ec
+      - |
+        exec redis-server - <<EOF_CONFIG
+        bind 127.0.0.1
+        protected-mode yes
+        dir /data
+        save 300 1
+        replicaof $${SOURCE} $${SOURCE_PORT}
+        masterauth $${SOURCE_AUTH}
+        replica-read-only yes
+        replica-serve-stale-data no
+        EOF_CONFIG
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - redis-cli --raw info replication | grep -q '^master_link_status:up' && redis-cli --raw info replication | grep -q '^master_sync_in_progress:0'
+      interval: 20s
+      timeout: 5s
+      retries: 4
+      start_period: 60s
+  state-standby:
+    <<: *standby
+    mem_limit: 512m
+    volumes: [state-data:/data]
+    environment:
+      SOURCE: ${STATE_HOST:?missing private state host}
+      SOURCE_PORT: "16380"
+      SOURCE_AUTH: ${STATE_AUTH:?missing state password}
+networks:
+  dokploy-network:
+    external: true
+volumes:
+  queue-data:
+  state-data:

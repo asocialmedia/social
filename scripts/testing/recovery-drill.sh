@@ -34,9 +34,22 @@ sql "$source" 'PREPARE probe(int) AS SELECT * FROM recovery_probe WHERE id=$1; S
 [[ $(sql "$source" 'SELECT count(*) FROM pg_stat_statements WHERE generic_plan_calls>0 AND custom_plan_calls>0') -ge 1 ]]
 psql -Xq -p "$source" -v ON_ERROR_STOP=1 -f scripts/maintenance/sql/pg19-plan-cost.sql >/dev/null
 echo "Verified PostgreSQL 19 generic and custom plan counters"
-pg_basebackup -c fast -p "$source" -D "$dir/standby" -X stream -R
-pg_verifybackup "$dir/standby"
-start_pg standby "$standby"
+standby_pass=$(openssl rand -hex 32)
+psql -Xq -p "$source" -v ON_ERROR_STOP=1 <<<"CREATE ROLE asm_standby LOGIN REPLICATION PASSWORD '$standby_pass'"
+bun --no-env-file -e '
+  const pg=Bun.YAML.parse(await Bun.file("services/recovery/postgres.compose.yml").text()).services["pg-standby"];
+  if(pg.ports||pg.user!=="postgres")throw Error("Invalid database isolation");
+  console.log(pg.command[0].replaceAll("$$","$"));
+' | sed -e "s@/tmp@$dir@g" -e 's/pg_basebackup /pg_basebackup -c fast /' -e "s/exec postgres /exec postgres -p $standby /" >"$dir/bootstrap.sh"
+PGUSER=asm_standby PGPORT="$source" PGDATA="$dir/standby" PGPASSWORD="$standby_pass" sh "$dir/bootstrap.sh" >"$dir/pg-standby.log" 2>&1 &
+pg_child=$!
+for ((i=0;i<200;i++)); do
+  if pg_isready -p "$standby" -q; then break; fi
+  if ! kill -0 "$pg_child" 2>/dev/null; then tail -8 "$dir/pg-standby.log"; exit 1; fi
+  sleep .1
+done
+[[ $(sql "$standby" "SELECT pg_is_in_recovery()") == t ]]
+! grep -qF "$standby_pass" "$dir/standby/postgresql.auto.conf" || exit 1
 sql "$source" 'INSERT INTO recovery_probe VALUES(1)'
 for ((i=0;i<100;i++)); do
   if [[ $(sql "$standby" 'SELECT count(*) FROM recovery_probe') == 1 ]]; then break; fi
@@ -61,23 +74,34 @@ start_redis() {
   exit 1
 }
 start_redis queue "$queue"
-start_redis replica "$replica"
-[[ $(redis-cli -p "$replica" replicaof 127.0.0.1 "$queue") == OK ]]
+mkdir "$dir/replica"
+bun --no-env-file -e '
+  const {services}=Bun.YAML.parse(await Bun.file("services/recovery/redis.compose.yml").text());
+  const queue=services["queue-standby"];
+  const state=services["state-standby"];
+  if(queue.command[2]!==state.command[2]||queue.ports||state.ports||queue.volumes[0]===state.volumes[0])throw Error("Invalid standby isolation");
+  console.log(queue.command[2].replaceAll("$$","$"));
+' | sed "s@dir /data@dir $dir/replica\nport $replica@" >"$dir/standby.sh"
+SOURCE=127.0.0.1 SOURCE_PORT="$queue" SOURCE_AUTH="$REDISCLI_AUTH" sh "$dir/standby.sh" > "$dir/replica.log" 2>&1 &
+pids+=("$!")
+queue_pass=$REDISCLI_AUTH
+unset REDISCLI_AUTH
 for ((i=0;i<100;i++)); do
-  if redis-cli -p "$replica" info replication | grep -q 'master_link_status:up'; then break; fi
+  if redis-cli -p "$replica" info replication 2>/dev/null | grep -q 'master_link_status:up'; then break; fi
   sleep .05
 done
-[[ $(redis-cli -p "$queue" set recovery:probe ready) == OK ]]
+[[ $(REDISCLI_AUTH="$queue_pass" redis-cli -p "$queue" set recovery:probe ready) == OK ]]
+[[ $(redis-cli -p "$replica" set recovery:blocked 1) == READONLY* ]]
 for ((i=0;i<100;i++)); do
   if [[ $(redis-cli -p "$replica" get recovery:probe) == ready ]]; then break; fi
   sleep .05
 done
 [[ $(redis-cli -p "$replica" get recovery:probe) == ready ]]
-redis-cli -p "$queue" shutdown nosave
+REDISCLI_AUTH="$queue_pass" redis-cli -p "$queue" shutdown nosave
 wait "${pids[0]}"
 pids=("${pids[1]}")
 [[ $(redis-cli -p "$replica" replicaof no one) == OK ]]
 [[ $(redis-cli -p "$replica" getdel recovery:probe) == ready ]]
 echo "Verified Redis replication, fencing and writable promotion"
-export PROTOCOLS_TEST_REDIS_URL="redis://:$REDISCLI_AUTH@127.0.0.1:$replica" ASM_TEST_CONTAINERS=1
+export PROTOCOLS_TEST_REDIS_URL="redis://127.0.0.1:$replica" ASM_TEST_CONTAINERS=1
 bun test --env-file=.env.test apps/protocols/src/ingestion/checkpoints.integration.test.ts
