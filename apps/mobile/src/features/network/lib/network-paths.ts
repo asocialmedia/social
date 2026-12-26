@@ -153,6 +153,7 @@ const WEB_APP_PATHS = new Set([
   "camera",
   "client",
   "communities",
+  "deletion-status",
   "discover",
   "feed.xml",
   "gusts",

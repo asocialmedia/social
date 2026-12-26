@@ -8,6 +8,7 @@ const appPaths = new Set([
   "camera",
   "client",
   "communities",
+  "deletion-status",
   "discover",
   "feed.xml",
   "gusts",

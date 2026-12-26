@@ -44,6 +44,8 @@ test("legacy profile redirects cover people tabs and social previews without rew
   for (const pathname of [
     "/api/users/alice",
     "/users/settings",
+    "/users/deletion-status",
+    "/users/Deletion-Status/followers",
     "/users/settings/followers",
     "/users/alice/unknown",
     "/users/%zz",

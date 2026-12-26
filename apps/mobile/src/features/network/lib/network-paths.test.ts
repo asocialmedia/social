@@ -233,3 +233,8 @@ test("deletion status opens without propagating query strings or fragments", () 
   }
   expect(nativeNetworkPath("https://example.org/deletion-status")).toBeNull();
 });
+
+test("a colliding profile name keeps its account path instead of opening a deletion form", () => {
+  const link = profileShareUrl({ username: "Deletion-Status" });
+  expect(nativeNetworkPath(link)).toBe("/users/Deletion-Status");
+});
