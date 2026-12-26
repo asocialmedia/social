@@ -206,7 +206,20 @@ impl Pool {
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body.to_vec())
                 .timeout(remaining);
-            if let Ok(response) = telemetry::remote(request).send().await
+            let response = telemetry::remote(request).send().await;
+            // Capacity refusal and short live deadlines are pressure signals, not lost links.
+            if response
+                .as_ref()
+                .is_ok_and(|r| r.status() == Code::TOO_MANY_REQUESTS)
+                || (timeout <= Duration::from_millis(15)
+                    && response.as_ref().is_err_and(reqwest::Error::is_timeout))
+            {
+                n.window.failed();
+                let mut until = n.until.lock().unwrap();
+                *until = (*until).max(Instant::now() + Duration::from_millis(10));
+                return Err(BUSY);
+            }
+            if let Ok(response) = response
                 && response.status().is_success()
                 && let Ok(bytes) = bounded(response, 8192).await
                 && let Ok(order) = serde_json::from_slice::<Vec<usize>>(&bytes)
@@ -558,6 +571,32 @@ mod tests {
         assert!(workers.pick(None).is_none());
         assert_eq!(workers.nodes[0].slots.available_permits(), 2);
     }
+    #[tokio::test]
+    async fn busy_ranker_reduces_capacity_and_retries_promptly() {
+        let mut workers = pool();
+        workers.nodes.truncate(1);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        workers.nodes[0].url = format!("http://{}", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        let app = Router::new().route("/v1/rank", post(|| async { Code::TOO_MANY_REQUESTS }));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let result = workers
+            .order(
+                b"{}",
+                2,
+                Duration::from_millis(250),
+                None,
+                false,
+                Lane::Interactive,
+            )
+            .await;
+        assert_eq!(result, Err(BUSY));
+        assert_eq!(workers.nodes[0].window.limit(), 1);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        assert!(workers.pick(None).is_some());
+    }
+
     #[tokio::test]
     async fn slow_rank_races_a_spare_worker_and_releases_both_slots() {
         let mut workers = pool();

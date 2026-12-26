@@ -1,5 +1,6 @@
 import {
   hiddenExternalTargets,
+  scheduledPermutation,
   promotionPolicy,
   externalPostStates,
   topicFeatures,
@@ -53,7 +54,7 @@ import {
   boundDiscoveryPage,
   discoveryTopics,
   relatedFeedTopics,
-  rankExternalForViewer,
+  scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
 import { discoveryMetadata } from "@/lib/recommendations/discovery-metadata";
@@ -515,20 +516,33 @@ export function GET(request: Request) {
         ? filtered.toSorted(
             (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
           )
-        : rankExternalForViewer(filtered, profile, {
-            allowExploration:
-              exploring || level.data > 0 || relatedIds.size > 0,
-            followedAuthors: followed?.followed,
-            interests: level.data === 1 ? topics : primaryInterests,
-            locale: networkRegionalLocale(network, locale.data),
-            mode: mode.data,
-            primaryIds: new Set(page.items.map((post) => post.id)),
-            recentlyServed,
-            socialProof: social?.weights,
-            topicScope: network.topicScope,
-            topics: metadata,
-            video: content.data === "video",
-          });
+        : await scheduleExternalForViewer(
+            filtered,
+            profile,
+            {
+              allowExploration:
+                exploring || level.data > 0 || relatedIds.size > 0,
+              followedAuthors: followed?.followed,
+              interests: level.data === 1 ? topics : primaryInterests,
+              locale: networkRegionalLocale(network, locale.data),
+              mode: mode.data,
+              primaryIds: new Set(page.items.map((post) => post.id)),
+              recentlyServed,
+              socialProof: social?.weights,
+              topicScope: network.topicScope,
+              topics: metadata,
+              video: content.data === "video",
+            },
+            (payload, size) =>
+              scheduledPermutation(
+                payload,
+                size,
+                false,
+                undefined,
+                undefined,
+                request.signal
+              )
+          );
     if (exploring) {
       items = diversifyExploreCandidates(
         items,

@@ -13,6 +13,7 @@ import {
   discoveryTopics,
   isRetrievalTopic,
   rankExternalForViewer,
+  scheduleExternalForViewer,
   relatedDiscoveryTopics,
   viewerDiscoveryTopics,
 } from "./recommendations";
@@ -716,4 +717,32 @@ test("a viral related copy cannot displace cursor-consumed content on a full pag
     expect(page).toContain(original);
     expect(page).not.toContain(copy);
   }
+});
+
+test("large external reranks send numeric groups only and preserve local order on failure", async () => {
+  const rows = Array.from({ length: 200 }, (_, i) =>
+    post(`private-id-${i}`, `private text ${i}`)
+  );
+  const options = { now: Date.now() };
+  const fallback = await scheduleExternalForViewer(
+    rows,
+    profile,
+    options,
+    (payload, size) => {
+      expect(payload).not.toContain("private");
+      expect(size).toBe(200);
+      expect(JSON.parse(payload).external.scores).toHaveLength(size);
+      return Promise.resolve(null);
+    }
+  );
+  expect(fallback).toEqual(rankExternalForViewer(rows, profile, options));
+  const small = await scheduleExternalForViewer(
+    rows.slice(0, 20),
+    profile,
+    options,
+    () => {
+      throw new Error("tiny dispatch");
+    }
+  );
+  expect(small).toHaveLength(20);
 });

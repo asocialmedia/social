@@ -184,7 +184,7 @@ export function discoveryTopics(
   return related ? [...direct.slice(0, 4), related] : direct.slice(0, 5);
 }
 
-export function rankExternalForViewer(
+function scoreExternalForViewer(
   posts: ExternalPost[],
   profile: UserProfile,
   options: {
@@ -201,7 +201,7 @@ export function rankExternalForViewer(
     allowExploration?: boolean;
     video?: boolean;
   } = {}
-): ExternalPost[] {
+) {
   const now = options.now ?? Date.now();
   const interests = options.interests ?? [];
   const positive = mergeTopicWeights(
@@ -278,7 +278,7 @@ export function rankExternalForViewer(
           value -
           (options.recentlyServed?.has(post.id) ? 3 : 0);
   };
-  const candidates = uniqueFeedContent(
+  return uniqueFeedContent(
     posts
       .filter(
         (post) => options.mode !== "trending" || isExternalTrendingPost(post)
@@ -305,6 +305,74 @@ export function rankExternalForViewer(
     (item) => item.post.text,
     (item) => externalCopyContext(item.post)
   );
+}
+
+type ExternalCandidates = ReturnType<typeof scoreExternalForViewer>;
+type ExternalOptions = NonNullable<
+  Parameters<typeof scoreExternalForViewer>[2]
+>;
+
+export function rankExternalForViewer(
+  ...args: Parameters<typeof scoreExternalForViewer>
+) {
+  return diversifyExternal(scoreExternalForViewer(...args), args[2] ?? {});
+}
+
+const equalityGroup = () => {
+  const labels = new Map<string, number>();
+  return (key: string) => {
+    const index = labels.get(key) ?? labels.size;
+    labels.set(key, index);
+    return index;
+  };
+};
+
+function encodeExternalRanking(
+  candidates: ExternalCandidates,
+  trending: boolean
+) {
+  const author = equalityGroup();
+  const topic = equalityGroup();
+  const conversation = equalityGroup();
+  return JSON.stringify({
+    config: { pageSize: candidates.length },
+    rows: candidates.map((item) => [
+      author(item.post.author.id),
+      item.tags.map(topic),
+      [conversation(item.conversation)],
+    ]),
+    external: { scores: candidates.map((item) => item.score), trending },
+  });
+}
+
+export async function scheduleExternalForViewer(
+  posts: ExternalPost[],
+  profile: UserProfile,
+  options: ExternalOptions,
+  dispatch: (payload: string, size: number) => Promise<number[] | null>
+) {
+  const candidates = scoreExternalForViewer(posts, profile, options);
+  // Loopback scheduler and Redis beat the quadratic local pass at 200 rows.
+  if (
+    candidates.length >= 200 &&
+    candidates.length <= 256 &&
+    candidates.every((item) => item.tags.length <= 32)
+  ) {
+    const order = await dispatch(
+      encodeExternalRanking(candidates, options.mode === "trending"),
+      candidates.length
+    );
+    if (order) {
+      return order.map((index) => candidates[index].post);
+    }
+  }
+  return diversifyExternal(candidates, options);
+}
+
+function diversifyExternal(
+  candidates: ExternalCandidates,
+  options: ExternalOptions
+) {
   const result: ExternalPost[] = [];
   const authors = new Map<string, number>();
   const topics = new Map<string, number>();

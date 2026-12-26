@@ -106,7 +106,9 @@ export async function loadSharedTopicGraph(
     const targets = [
       ...new Set(rows.flatMap((row) => row.filter((_, i) => i % 2 === 0))),
     ];
-    if (!targets.length) break;
+    if (!targets.length) {
+      break;
+    }
     const targetKeys = targets.map((topic) => topicKey(topic, namespace));
     // oxlint-disable-next-line no-await-in-loop -- each bounded frontier supplies its own targets.
     const [counts, lastSeen] = await Promise.all([

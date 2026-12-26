@@ -219,7 +219,7 @@ test("frequent terms lose retrieval priority when their evidence spans unrelated
     Array.from({ length: 6 }, (_, i) =>
       recordSharedTopicRelations(
         ["pottery", "stoneware", "commonword"],
-        "clay-" + i,
+        `clay-${i}`,
         namespace
       )
     )
@@ -227,8 +227,8 @@ test("frequent terms lose retrieval priority when their evidence spans unrelated
   await Promise.all(
     Array.from({ length: 60 }, (_, i) =>
       recordSharedTopicRelations(
-        ["commonword", "unrelated-" + i],
-        "other-" + i,
+        ["commonword", `unrelated-${i}`],
+        `other-${i}`,
         namespace
       )
     )

@@ -1,3 +1,4 @@
+mod external;
 mod neighborhood;
 use contracts::Task;
 use rayon::prelude::*;
@@ -59,6 +60,9 @@ pub trait Rank {
 }
 impl Rank for Task {
     fn rank(&self) -> Vec<usize> {
+        if let Some(signals) = &self.external {
+            return external::order(self, signals);
+        }
         if let Some(graph) = &self.neighborhood {
             return neighborhood::order(graph);
         }
