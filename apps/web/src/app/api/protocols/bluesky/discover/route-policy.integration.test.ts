@@ -810,3 +810,25 @@ test("one active profile publishes references once and a later author fence inva
     await redis.hdel(`${prefix}:posts`, item.id);
   }
 });
+
+test("learned discovery terms invalidate a prepared cursor only when membership changes", async () => {
+  const { discoveryActivity } =
+    await import("@/lib/protocols/prepared-discovery");
+  const current = await networkFeedContext(viewerId);
+  const scope = (tagWeights: Record<string, number>) =>
+    discoveryActivity(
+      viewerId,
+      {
+        ...current,
+        profile: { authorWeights: {}, tagWeights },
+        selected: { ...current.selected, interests: [] },
+        topicScope: undefined,
+      },
+      "en",
+      "all"
+    ).networkScope;
+  const initial = scope({ astronomy: 1, physics: 2 });
+  expect(scope({ astronomy: 2, physics: 1 })).toBe(initial);
+  expect(scope({ astronomy: 1, gardening: 2 })).not.toBe(initial);
+  expect(initial).not.toContain("astronomy");
+});

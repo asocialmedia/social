@@ -17,7 +17,6 @@ import { externalPostTopics } from "@asm/protocols/contracts";
 import {
   abortable,
   isFeedPromotion,
-  matchesAvoidedTopic,
   discoveryContentSchema,
   discoveryModeSchema,
   discoveryLocaleSchema,
@@ -53,11 +52,11 @@ import {
 } from "@/lib/protocols/gateway";
 import {
   discoveryActivity,
+  focusedDiscoveryTopics,
   preparedDiscovery,
 } from "@/lib/protocols/prepared-discovery";
 import {
   boundDiscoveryPage,
-  discoveryTopics,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
@@ -150,14 +149,7 @@ export function GET(request: Request) {
     const includeExplicit = Boolean(
       session?.user.id && network.preferences.showExplicitContent
     );
-    const focusedTopics = discoveryTopics(
-      profile,
-      network.selected.interests,
-      network.topicScope
-    ).filter(
-      (topic) =>
-        !matchesAvoidedTopic(topic, [topic], network.preferences.avoidedTopics)
-    );
+    const focusedTopics = focusedDiscoveryTopics(network);
     // Retrieve inside the same eligibility gate; unrelated sibling pools were discarded after expensive reads.
     let topics = focusedTopics;
     if (level.data === 1) {

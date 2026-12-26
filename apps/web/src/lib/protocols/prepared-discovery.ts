@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { preparationKey, redis, scheduledPermutation } from "@asm/db";
 import type { RefreshOptions } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
@@ -35,7 +37,19 @@ const snapshot = z.object({
   related: ids.max(236),
   cursor: z.uuid().nullable(),
   partial: z.boolean(),
+  relatedPartial: z.boolean().default(true),
 });
+
+export function focusedDiscoveryTopics(context: NetworkFeedContext) {
+  return discoveryTopics(
+    context.profile,
+    context.selected.interests,
+    context.topicScope
+  ).filter(
+    (topic) =>
+      !matchesAvoidedTopic(topic, [topic], context.preferences.avoidedTopics)
+  );
+}
 
 export function discoveryActivity(
   userId: string,
@@ -48,13 +62,20 @@ export function discoveryActivity(
     userId,
     bluesky,
     pageSize: 20,
-    networkScope: JSON.stringify([
-      "bluesky-v1",
-      bluesky,
-      context.revision,
-      context.selected.interests,
-      context.preferences.showExplicitContent,
-    ]),
+    // Bind the cursor to actual retrieval terms, including learned topics and aliases.
+    networkScope: createHash("sha256")
+      .update(
+        JSON.stringify([
+          "bluesky-v1",
+          bluesky,
+          context.revision,
+          context.selected.interests,
+          context.preferences.showExplicitContent,
+          focusedDiscoveryTopics(context).toSorted(),
+          relatedFeedTopics(context).slice(0, 15).toSorted(),
+        ])
+      )
+      .digest("hex"),
   };
 }
 
@@ -150,6 +171,9 @@ async function load(
     at: saved.at,
     page: { items, cursor: saved.cursor, partial: saved.partial },
     related: posts.filter((post) => !primary.has(post.id)),
+    relatedPartial:
+      saved.relatedPartial ||
+      posts.length < primary.size + Math.min(saved.related.length, limit),
   };
 }
 
@@ -193,14 +217,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
     return false;
   }
   const at = Date.now();
-  const topics = discoveryTopics(
-    context.profile,
-    context.selected.interests,
-    context.topicScope
-  ).filter(
-    (topic) =>
-      !matchesAvoidedTopic(topic, [topic], context.preferences.avoidedTopics)
-  );
+  const topics = focusedDiscoveryTopics(context);
   const neighbors = relatedFeedTopics(context).slice(0, 15);
   const signal = AbortSignal.timeout(3000);
   const read = (terms: string[]) =>
@@ -270,6 +287,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
     related: ordered.map((post) => post.id),
     cursor: page.cursor,
     partial: page.partial,
+    relatedPartial: extra.some((batch) => !batch || batch.partial),
   });
   return (
     (await redis.eval(

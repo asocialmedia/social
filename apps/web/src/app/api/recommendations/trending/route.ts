@@ -118,8 +118,11 @@ export async function GET(request: Request) {
                   }
                 )
               : [];
-            if (evidence.length && !refresh) {
-              return { items: evidence, partial: false };
+            if (prepared && evidence.length && !refresh) {
+              return {
+                items: evidence,
+                partial: prepared.page.partial || prepared.relatedPartial,
+              };
             }
             const signal = AbortSignal.any([
               request.signal,
