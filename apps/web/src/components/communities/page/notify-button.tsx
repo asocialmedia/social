@@ -67,7 +67,7 @@ export default function CommunityNotifyButton({
       }
       aria-pressed={subscribed}
       className={cn(
-        "icon-btn-3d flex size-8 shrink-0 items-center justify-center rounded-full",
+        "icon-btn-3d flex size-9 shrink-0 items-center justify-center rounded-full",
         subscribed && "icon-btn-3d-active",
         className
       )}

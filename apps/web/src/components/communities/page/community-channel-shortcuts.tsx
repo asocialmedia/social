@@ -3,7 +3,7 @@
 import { Button } from "@asm/ui/shadui/button";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageCircle } from "lucide-react";
+import { Hash, Megaphone } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -77,31 +77,32 @@ export default function CommunityChannelShortcuts({
             No channels are available.
           </p>
         ) : null}
-        {channels.map((channel) => (
-          <Link
-            aria-current={channel.id === channelId ? "page" : undefined}
-            key={channel.id}
-            href={`/a/${slug}/chat/${channel.id}`}
-            scroll={false}
-            className={communityNavigationRowClassName(
-              channel.id === channelId
-            )}
-          >
-            <MessageCircle
-              aria-hidden="true"
-              className={communityNavigationChatIconClassName(
-                channel.id === channelId
-              )}
-            />
-            <span className="min-w-0 flex-1 truncate">{channel.name}</span>
-            <LinkStatusHint className="shrink-0" />
-            {channel.channelType === "ANNOUNCEMENT" ? (
-              <span className="text-muted-foreground/75 shrink-0 text-[10px] font-medium">
-                Staff
-              </span>
-            ) : null}
-          </Link>
-        ))}
+        {channels.map((channel) => {
+          const active = channel.id === channelId;
+          const Icon =
+            channel.channelType === "ANNOUNCEMENT" ? Megaphone : Hash;
+          return (
+            <Link
+              aria-current={active ? "page" : undefined}
+              key={channel.id}
+              href={`/a/${slug}/chat/${channel.id}`}
+              scroll={false}
+              className={communityNavigationRowClassName(active)}
+            >
+              <Icon
+                aria-hidden="true"
+                className={communityNavigationChatIconClassName(active)}
+              />
+              <span className="min-w-0 flex-1 truncate">{channel.name}</span>
+              <LinkStatusHint className="shrink-0" />
+              {channel.channelType === "ANNOUNCEMENT" ? (
+                <span className="chip-3d shrink-0 px-1.5 py-0.5 text-[10px] font-medium">
+                  Staff
+                </span>
+              ) : null}
+            </Link>
+          );
+        })}
       </div>
     </div>
   );

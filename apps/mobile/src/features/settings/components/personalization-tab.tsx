@@ -108,7 +108,9 @@ export function PersonalizationTab({
                       borderCurve: "continuous",
                       borderRadius: 14,
                       borderWidth: 1,
-                      boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
+                      boxShadow: isDark
+                        ? SURFACE_SHADOWS_DARK
+                        : SURFACE_SHADOWS,
                       flex: 1,
                       gap: 12,
                       padding: 12,

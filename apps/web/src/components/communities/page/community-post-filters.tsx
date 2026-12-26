@@ -30,24 +30,135 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asm/ui/shadui/select";
-import { SlidersHorizontal, X } from "lucide-react";
+import {
+  FileText,
+  Filter,
+  Image as ImageIcon,
+  LayoutGrid,
+  Link2,
+  RotateCcw,
+  Search,
+  Video,
+  Volume2,
+  X,
+} from "lucide-react";
 import { useId, useState } from "react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { cn } from "@/lib/utils";
+
+const POST_TYPE_ICONS: Record<string, typeof LayoutGrid> = {
+  all: LayoutGrid,
+  audio: Volume2,
+  image: ImageIcon,
+  link: Link2,
+  text: FileText,
+  video: Video,
+};
+
+const SHORT_TYPE_LABELS: Record<string, string> = {
+  all: "All",
+  audio: "Audio",
+  image: "Images",
+  link: "Links",
+  text: "Text",
+  video: "Video",
+};
+
+export function formatCombinedSearch(query: string, author: string) {
+  return [author ? `@${author}` : "", query].filter(Boolean).join(" ");
+}
+
+export function parseCombinedSearch(raw: string): {
+  author: string;
+  query: string;
+} {
+  // Match a standalone @handle token so email addresses stay plain search text.
+  const match = /(?:^|\s)@(?<author>[A-Za-z0-9._-]{1,64})(?=\s|$)/u.exec(raw);
+  if (!match) {
+    return { author: "", query: raw.trim().slice(0, 120) };
+  }
+  const author = match.groups?.author ?? "";
+  const withoutAuthor =
+    raw.slice(0, match.index) + raw.slice(match.index + match[0].length);
+  return {
+    author,
+    query: withoutAuthor.replaceAll(/\s+/gu, " ").trim().slice(0, 120),
+  };
+}
+
+export function CommunityPostSearchBar({
+  className,
+  id,
+  inputClassName,
+  onChange,
+  onClear,
+  value,
+}: {
+  className?: string;
+  id?: string;
+  inputClassName?: string;
+  onChange: (value: string) => void;
+  onClear?: () => void;
+  value: string;
+}) {
+  return (
+    <div className={cn("relative w-full", className)}>
+      <Label className="sr-only" htmlFor={id}>
+        Search posts or @username
+      </Label>
+      <Search
+        aria-hidden="true"
+        className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2"
+      />
+      <Input
+        id={id}
+        value={value}
+        maxLength={186}
+        placeholder="Search posts or @username"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        className={cn(
+          "premium-input h-9 w-full rounded-xl pl-8 text-xs focus-visible:ring-0 focus-visible:outline-none",
+          value ? "pr-8" : "pr-3",
+          inputClassName
+        )}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {value ? (
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full transition-colors"
+          aria-label="Clear search"
+          onClick={() => (onClear ? onClear() : onChange(""))}
+        >
+          <X aria-hidden="true" className="size-3" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 export default function CommunityPostFilters({
   selection,
   onChange,
   onOpenChange,
+  searchText,
+  onSearchTextChange,
 }: {
   onOpenChange?: (open: boolean) => void;
+  onSearchTextChange: (value: string) => void;
+  searchText: string;
   selection: CommunityFeedSelection;
   onChange: (selection: CommunityFeedSelection) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(selection);
   const id = useId();
+  const parsedSearch = parseCombinedSearch(searchText);
   const count = communityPostFilterCount(selection);
+  const draftCount = communityPostFilterCount({ ...draft, ...parsedSearch });
   const mobile = useMediaQuery("(max-width: 767px)");
   const changeOpen = (value: boolean) => {
     setOpen(value);
@@ -60,77 +171,124 @@ export default function CommunityPostFilters({
     changeOpen(value);
   };
   const trigger = (
-    <Button
-      className="text-muted-foreground hover:text-foreground min-h-11 gap-2 rounded-lg px-3 text-sm font-medium"
-      variant="ghost"
+    <button
+      type="button"
+      className={cn(
+        "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-all active:translate-y-px",
+        count > 0
+          ? "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white"
+          : "icon-btn-3d"
+      )}
       aria-label={`Filter community posts${count ? `, ${count} active` : ""}`}
+      title="Filter posts"
     >
-      <SlidersHorizontal aria-hidden="true" className="size-4" />
-      Filters
+      <Filter aria-hidden="true" className="size-4" />
       {count ? (
-        <span className="bg-muted text-foreground inline-flex size-5 items-center justify-center rounded-full text-xs tabular-nums">
+        <span className="border-background absolute -top-0.5 -right-0.5 inline-flex size-4 items-center justify-center rounded-full border bg-white text-[10px] font-bold text-[#c2410c] tabular-nums shadow-xs">
           {count}
         </span>
       ) : null}
-    </Button>
+    </button>
   );
+  const resetDraft = () => {
+    setDraft({
+      ...readCommunityFeedSelection(new URLSearchParams()),
+      sort: selection.sort,
+    });
+    onSearchTextChange("");
+  };
   const form = (
     <form
-      className="space-y-5"
+      className="space-y-3.5"
       onSubmit={(event) => {
         event.preventDefault();
         onChange(
           readCommunityFeedSelection(
-            new URLSearchParams({ ...draft, q: draft.query })
+            new URLSearchParams({
+              ...draft,
+              author: parsedSearch.author,
+              q: parsedSearch.query,
+            })
           )
         );
         changeOpen(false);
       }}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold">Filter posts</h2>
-          <p className="text-muted-foreground mt-1 text-xs">
-            Choose what appears in this community’s feed.
-          </p>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Filter
+            aria-hidden="true"
+            className="text-muted-foreground size-3.5"
+          />
+          <h2 className="text-sm font-semibold">Filters</h2>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-11 shrink-0 rounded-full"
-          aria-label="Close filters"
-          onClick={() => changeOpen(false)}
-        >
-          <X />
-        </Button>
-      </div>
-      <fieldset>
-        <legend className="mb-2 text-sm font-semibold">Post type</legend>
-        <div className="grid grid-cols-3 gap-2">
-          {COMMUNITY_POST_TYPES.map((item) => (
-            <Button
-              key={item.value}
+        <div className="flex items-center gap-1.5">
+          {draftCount > 0 ? (
+            <button
               type="button"
-              variant={
-                draft.type === item.value ? "premium" : "premium-neutral"
-              }
-              className="min-h-11 px-2! text-xs"
-              aria-pressed={draft.type === item.value}
-              onClick={() => setDraft({ ...draft, type: item.value })}
+              onClick={resetDraft}
+              className="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors"
             >
-              {item.label}
-            </Button>
-          ))}
+              <RotateCcw aria-hidden="true" className="size-3" />
+              Reset
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="icon-btn-3d flex size-7 shrink-0 items-center justify-center rounded-full active:translate-y-px"
+            aria-label="Close filters"
+            onClick={() => changeOpen(false)}
+          >
+            <X aria-hidden="true" className="size-3.5" />
+          </button>
         </div>
-        <p className="text-muted-foreground mt-2 text-xs">
-          Images, videos and audio match uploaded media. Link previews appear
-          under Links.
-        </p>
+      </div>
+
+      {mobile ? (
+        <CommunityPostSearchBar
+          id={`${id}-search`}
+          value={searchText}
+          onChange={onSearchTextChange}
+        />
+      ) : null}
+
+      <fieldset>
+        <legend className="sr-only">Post type</legend>
+        <div className="segmented-3d grid grid-cols-3 gap-1 rounded-xl! p-1">
+          {COMMUNITY_POST_TYPES.map((item) => {
+            const Icon = POST_TYPE_ICONS[item.value] ?? LayoutGrid;
+            const active = draft.type === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                className={cn(
+                  "flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs leading-none transition-all",
+                  active
+                    ? "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] font-semibold text-white"
+                    : "text-muted-foreground hover:text-foreground font-medium"
+                )}
+                aria-label={item.label}
+                aria-pressed={active}
+                title={item.label}
+                onClick={() => setDraft({ ...draft, type: item.value })}
+              >
+                <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                <span>{SHORT_TYPE_LABELS[item.value] ?? item.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </fieldset>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-range`}>Posted</Label>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <Label
+            className="text-muted-foreground text-[11px] font-medium"
+            htmlFor={`${id}-range`}
+          >
+            Posted
+          </Label>
           <Select
             value={draft.range}
             onValueChange={(value) =>
@@ -142,7 +300,10 @@ export default function CommunityPostFilters({
               })
             }
           >
-            <SelectTrigger className="min-h-11 px-3" id={`${id}-range`}>
+            <SelectTrigger
+              className="h-9 rounded-xl px-2.5 text-xs"
+              id={`${id}-range`}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="z-[80]">
@@ -154,8 +315,13 @@ export default function CommunityPostFilters({
             </SelectContent>
           </Select>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-rating`}>Content rating</Label>
+        <div className="space-y-1">
+          <Label
+            className="text-muted-foreground text-[11px] font-medium"
+            htmlFor={`${id}-rating`}
+          >
+            Rating
+          </Label>
           <Select
             value={draft.rating}
             onValueChange={(value) =>
@@ -167,7 +333,10 @@ export default function CommunityPostFilters({
               })
             }
           >
-            <SelectTrigger className="min-h-11 px-3" id={`${id}-rating`}>
+            <SelectTrigger
+              className="h-9 rounded-xl px-2.5 text-xs"
+              id={`${id}-rating`}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="z-[80]">
@@ -180,57 +349,14 @@ export default function CommunityPostFilters({
           </Select>
         </div>
       </div>
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-query`}>Words in the post</Label>
-        <Input
-          id={`${id}-query`}
-          value={draft.query}
-          maxLength={120}
-          placeholder="e.g. weekend sketches"
-          className="min-h-11 text-base"
-          onChange={(event) =>
-            setDraft({ ...draft, query: event.target.value })
-          }
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-author`}>Posted by</Label>
-        <Input
-          id={`${id}-author`}
-          value={draft.author}
-          maxLength={64}
-          placeholder="@username"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          className="min-h-11 text-base"
-          onChange={(event) =>
-            setDraft({ ...draft, author: event.target.value })
-          }
-        />
-      </div>
-      <div className="border-border flex gap-2 border-t pt-4">
-        <Button
-          type="button"
-          variant="premium-neutral"
-          className="min-h-11 flex-1 px-3!"
-          onClick={() =>
-            setDraft({
-              ...readCommunityFeedSelection(new URLSearchParams()),
-              sort: selection.sort,
-            })
-          }
-        >
-          Reset
-        </Button>
-        <Button
-          type="submit"
-          variant="premium"
-          className="min-h-11 flex-1 px-3!"
-        >
-          Show posts
-        </Button>
-      </div>
+
+      <Button
+        type="submit"
+        variant="premium"
+        className="h-9 w-full rounded-xl! text-xs! font-semibold"
+      >
+        Show posts
+      </Button>
     </form>
   );
   if (mobile) {
@@ -238,7 +364,7 @@ export default function CommunityPostFilters({
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogTrigger asChild>{trigger}</DialogTrigger>
         <DialogContent
-          className="max-h-[90dvh] overflow-y-auto p-4"
+          className="max-h-[90dvh] rounded-2xl! p-4"
           showCloseButton={false}
         >
           <DialogTitle className="sr-only">Community post filters</DialogTitle>
@@ -256,7 +382,7 @@ export default function CommunityPostFilters({
       <PopoverContent
         align="end"
         collisionPadding={12}
-        className="max-h-[min(80dvh,42rem,var(--radix-popover-content-available-height))] w-[min(23rem,calc(100vw-1.5rem))] overflow-y-auto p-5"
+        className="w-[min(23.5rem,calc(100vw-1.5rem))] rounded-2xl! p-3.5"
         aria-label="Community post filters"
       >
         {form}
@@ -317,8 +443,8 @@ export function CommunityPostFilterSummary({
         .map((item) => (
           <Button
             key={item.key}
-            variant="premium-neutral"
-            className="min-h-11 max-w-full gap-2 px-3! text-xs"
+            variant="surface"
+            className="h-8 max-w-full gap-1.5 px-3 text-xs font-medium"
             aria-label={`Remove ${item.label} filter`}
             onClick={() =>
               onChange({
@@ -334,7 +460,7 @@ export function CommunityPostFilterSummary({
         ))}
       <Button
         variant="ghost"
-        className="min-h-11 text-xs"
+        className="h-8 px-2.5 text-xs"
         onClick={() =>
           onChange({
             ...readCommunityFeedSelection(new URLSearchParams()),
