@@ -93,6 +93,28 @@ jobs:
       - run: bash scripts/testing/private-network.sh --render-only
       - run: cargo build --locked -p asm-recsys
       - run: bash scripts/testing/ranking-rollout.sh
+  relay-integration:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+      - run: cargo build --locked -p asm-relay
+      - name: Exercise authorized delivery, deletion deadlines and cleanup retries
+        run: |
+          bun --env-file=.env.test -e '
+            import { withIntegrationContainers } from "./scripts/testing/test-containers.ts";
+            process.exitCode = await withIntegrationContainers(process.cwd(), async (env) => {
+              const child = Bun.spawn(["bash", "scripts/testing/secure-delivery.sh"], {
+                env: { ...process.env, ...env, NODE_ENV: "test" },
+                stdout: "inherit",
+                stderr: "inherit",
+              });
+              return await child.exited;
+            });
+          '
   browser-crypto:
     runs-on: ubuntu-26.04
     timeout-minutes: 15

@@ -123,14 +123,23 @@ export ASM_RELAY_PORT=9781
 relay_dir="$(mktemp -d)"
 export ASM_RELAY_TOKEN_FILE="$relay_dir/token"
 openssl rand -hex 32 >"$ASM_RELAY_TOKEN_FILE"
+openssl rand -hex 32 >"$relay_dir/erasure"
 export ASM_RELAY_DB="$relay_dir/relay.sqlite"
 export NEXT_PUBLIC_SECURE_DELIVERY=1
-.cache/cargo/debug/asm-relay &
+ASM_RELAY_ERASURE_TOKEN_FILE="$relay_dir/erasure" .cache/cargo/debug/asm-relay &
 relay_pid=$!
 trap 'kill "$relay_pid" 2>/dev/null || true' EXIT
 cd apps/web
 bun ../../scripts/development/next-dev.ts --hostname 127.0.0.1
 ```
+
+Run the account deletion worker on the same loopback host. Pass it the same `ASM_RELAY_PORT` and mount the erasure file at `ASM_RELAY_ERASURE_TOKEN_FILE`. Give that worker no delivery credential. Mount only the delivery file in the web service. The shared development shell above illustrates configuration only. Separate workload identities and mounts must enforce access isolation. The relay rejects overlapping credentials, including previous keys during rotation. The erasure endpoint stays disabled until configured.
+
+When the account deletion deadline passes, the worker checks the accepted request and space ownership before contacting the relay. It releases PostgreSQL locks during the request and checks eligibility again before final deletion. The relay removes device registrations, approvals, inbound ciphertext, download grants and staged uploads. It retains a digest of the erased account ID to prevent re-enrollment and digests of retired public prekeys to prevent reuse. These digests can still be matched to known inputs.
+
+Other people's local copies and encrypted inboxes survive. Sender and device identifiers required to verify outstanding packets remain until the last relay copy is removed. Shared chunks lose the original uploader identifiers and expire on their existing deadline or during cleanup after the last grant and delivery disappear. Event sequence numbers and opaque message IDs preserve cursors and retry handling. Cleanup does not reach offline devices or earlier backups.
+
+A worker with the relay port or an erasure credential configured requires a successful response before finalizing. Missing credentials, conflicting sources and relay outages leave the request pending for retry. An installation with none of these worker settings skips the relay entirely. Configure every deletion worker before enabling a relay. To exercise the lifecycle on a disposable test stack, run the **relay-integration** job in the security workflow.
 
 Use the normal local authentication, PostgreSQL and Redis services. Open **Manage encrypted devices** in a DM or Den. The first browser enrolls with its authenticated account. For another browser, transfer its linking code in person to a linked browser on the same account and select **Approve device**. Refresh the new browser within five minutes. Revoking the approver invalidates an outstanding approval. A revoked device cannot re-enroll. Existing local copies cannot be erased remotely.
 
