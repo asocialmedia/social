@@ -8,15 +8,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@asm/ui/shadui/dialog";
-import { Link2 } from "lucide-react";
+import { Link2, Unlink } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 
 import { LoadingButton } from "@/components/auth/fields/loading-button";
-import {
-  SettingsCard,
-  SettingsStatusChip,
-} from "@/components/settings/settings-section-card";
 import type { PrivateUserData } from "@/hooks/users/use-user-data";
 import { useToast } from "@/lib/gooey-toast";
 import { cn } from "@/lib/utils";
@@ -61,48 +57,74 @@ interface ProviderCardProps {
   provider: SocialProvider;
 }
 
-// One sign-in provider as its own square card. The logo sits bare on the card
-// surface (no tile behind it), and the action lives on the last line so the two
-// cards stay aligned.
+// One sign-in provider as a brand-colored 3D card. The logo sits inside a
+// raised light tile so both marks stay crisp against their saturated surface.
 const ProviderCard = ({
   isConnected,
   isLinkingReady,
   isLoading,
   onClick,
   provider,
-}: ProviderCardProps) => (
-  <SettingsCard className="flex h-full flex-col gap-4">
-    <div className="flex items-center gap-3">
-      <Image
-        alt=""
-        className="size-7 shrink-0"
-        height={28}
-        src={`/socials/${provider}.svg`}
-        width={28}
-      />
-      <div className="min-w-0">
-        <p className="truncate font-semibold">{providerLabel(provider)}</p>
-        <SettingsStatusChip on={isConnected}>
-          {isConnected ? "Connected" : "Not connected"}
-        </SettingsStatusChip>
+}: ProviderCardProps) => {
+  const isGoogle = provider === "google";
+  const ActionIcon = isConnected ? Unlink : Link2;
+  return (
+    <div
+      className={cn(
+        "flex h-full flex-col gap-5 rounded-2xl p-5",
+        isGoogle ? "card-3d-google" : "card-3d-reddit"
+      )}
+    >
+      <div className="flex items-center gap-3">
+        <div
+          className={cn(
+            "flex size-10 shrink-0 items-center justify-center rounded-xl",
+            isGoogle
+              ? "bg-linear-to-b from-white to-[#eef3ff] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.9),inset_0_1.5px_2px_#ffffff,0_0_0_1px_rgba(22,64,150,0.35),0_2px_4px_rgba(16,42,108,0.22)]"
+              : "bg-linear-to-b from-white to-[#fff1eb] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.9),inset_0_1.5px_2px_#ffffff,0_0_0_1px_rgba(158,42,0,0.35),0_2px_4px_rgba(90,20,0,0.22)]"
+          )}
+        >
+          <Image
+            alt=""
+            className="size-6 shrink-0"
+            height={24}
+            src={`/socials/${provider}.svg`}
+            width={24}
+          />
+        </div>
+        <div className="min-w-0 space-y-1">
+          <p className="truncate leading-tight font-semibold text-white">
+            {providerLabel(provider)}
+          </p>
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold",
+              isConnected
+                ? "chip-3d-on-brand"
+                : "border border-white/25 bg-white/10 text-white/85"
+            )}
+          >
+            {isConnected ? "Connected" : "Not connected"}
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-auto">
+        <LoadingButton
+          className="h-9 w-full text-sm"
+          disabled={!isConnected && !isLinkingReady}
+          loading={isLoading}
+          onClick={onClick}
+          type="button"
+          variant={isGoogle ? "on-google" : "on-reddit"}
+        >
+          <ActionIcon aria-hidden="true" className="size-4" />
+          {isConnected ? "Disconnect" : "Connect"}
+        </LoadingButton>
       </div>
     </div>
-
-    <div className="mt-auto">
-      <LoadingButton
-        className={cn(
-          "h-9 w-full rounded-xl text-sm",
-          isConnected ? "icon-btn-3d" : "follow-btn-3d"
-        )}
-        disabled={!isConnected && !isLinkingReady}
-        loading={isLoading}
-        onClick={onClick}
-      >
-        {isConnected ? "Disconnect" : "Connect"}
-      </LoadingButton>
-    </div>
-  </SettingsCard>
-);
+  );
+};
 
 export default function LinkedAccounts({
   accountLinkingReadiness,

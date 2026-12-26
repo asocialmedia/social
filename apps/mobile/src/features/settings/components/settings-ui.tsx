@@ -27,11 +27,16 @@ import Animated, {
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
+  BTN_ON_DANGER,
+  BTN_ON_GOOGLE,
+  BTN_ON_REDDIT,
   btnGray,
+  btnSurface,
   ORANGE_GRADIENT,
   ORANGE_PRESSED_GRADIENT,
   premiumInput,
   themeText,
+  well3d,
 } from "@/components/surface/recipes";
 import { haptic } from "@/lib/interaction/haptics";
 import {
@@ -166,6 +171,33 @@ export function SettingsSubcard({
   );
 }
 
+// Web's `.well-3d`: recessed dual-border well for previews inside a card.
+export function SettingsWell({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: object;
+}) {
+  const { isDark } = useAppTheme();
+  const well = well3d(isDark);
+  return (
+    <View
+      style={[
+        styles.subcard,
+        {
+          backgroundColor: well.background,
+          borderColor: well.border,
+          boxShadow: well.shadows,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
 // Web's `SettingsCardHeading`: the smaller orange mark, title and trailing row.
 export function SettingsCardHeading({
   description,
@@ -243,9 +275,18 @@ function chipText(on: boolean, isDark: boolean): string {
   return isDark ? "#ffbe99" : "#7a2e00";
 }
 
-export type SettingsButtonTone = "danger" | "gray" | "primary";
+export type SettingsButtonTone =
+  | "danger"
+  | "gray"
+  | "onDanger"
+  | "onGoogle"
+  | "onReddit"
+  | "primary"
+  | "surface";
 
-// The 3D pill button: web's `.btn-3d`, `.btn-3d-gray` and `.btn-3d-danger`.
+// The 3D pill button: web's `.btn-3d`, `.btn-3d-gray`, `.btn-3d-surface`,
+// `.btn-3d-on-danger`, `.btn-3d-on-google`, `.btn-3d-on-reddit` and
+// `.btn-3d-danger`.
 export function SettingsButton({
   block = false,
   selected,
@@ -317,7 +358,16 @@ export function SettingsButton({
             {loading ? (
               <ActivityIndicator color={recipe.textColor} size="small" />
             ) : null}
-            <Text style={[styles.buttonText, { color: recipe.textColor }]}>
+            <Text
+              style={[
+                styles.buttonText,
+                tone === "surface" ? styles.buttonTextSurface : null,
+                compact && tone === "surface"
+                  ? styles.buttonTextSurfaceSm
+                  : null,
+                { color: recipe.textColor },
+              ]}
+            >
               {label}
             </Text>
             {TrailingIcon ? (
@@ -342,6 +392,43 @@ function buttonTone(
   tone: SettingsButtonTone,
   isDark: boolean
 ): ButtonToneRecipe {
+  if (tone === "surface") {
+    const { pressed, resting } = btnSurface(isDark);
+    return {
+      colors: resting.colors,
+      pressedColors: pressed.colors,
+      pressedShadows: pressed.shadows,
+      shadows: resting.shadows,
+      textColor: resting.text,
+    };
+  }
+  if (tone === "onGoogle") {
+    return {
+      colors: BTN_ON_GOOGLE.resting.colors,
+      pressedColors: BTN_ON_GOOGLE.pressed.colors,
+      pressedShadows: BTN_ON_GOOGLE.pressed.shadows,
+      shadows: BTN_ON_GOOGLE.resting.shadows,
+      textColor: BTN_ON_GOOGLE.resting.text,
+    };
+  }
+  if (tone === "onReddit") {
+    return {
+      colors: BTN_ON_REDDIT.resting.colors,
+      pressedColors: BTN_ON_REDDIT.pressed.colors,
+      pressedShadows: BTN_ON_REDDIT.pressed.shadows,
+      shadows: BTN_ON_REDDIT.resting.shadows,
+      textColor: BTN_ON_REDDIT.resting.text,
+    };
+  }
+  if (tone === "onDanger") {
+    return {
+      colors: BTN_ON_DANGER.resting.colors,
+      pressedColors: BTN_ON_DANGER.pressed.colors,
+      pressedShadows: BTN_ON_DANGER.pressed.shadows,
+      shadows: BTN_ON_DANGER.resting.shadows,
+      textColor: BTN_ON_DANGER.resting.text,
+    };
+  }
   if (tone === "gray") {
     const { pressed, resting } = btnGray(isDark);
     return {
@@ -600,6 +687,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "normal",
     textAlign: "center",
+  },
+  buttonTextSurface: {
+    fontFamily: "SofiaProMed",
+    fontSize: 14,
+  },
+  buttonTextSurfaceSm: {
+    fontSize: 12,
   },
   card: {
     borderCurve: "continuous",

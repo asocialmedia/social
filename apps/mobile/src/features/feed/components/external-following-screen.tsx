@@ -18,8 +18,10 @@ import {
 } from "@/features/network/lib/network-api";
 import { useSearchStore } from "@/features/search/state/search-store";
 import {
-  SettingsInput,
   SettingsButton,
+  SettingsCard,
+  SettingsInput,
+  SettingsWell,
 } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
@@ -27,6 +29,19 @@ import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalFollowRevision } from "../state/use-external-follow";
 import { BlueskyIcon } from "./bluesky-icon";
 import { FeedErrorState } from "./feed-error-state";
+
+function FollowRowSeparator() {
+  const { theme } = useAppTheme();
+  return (
+    <View
+      style={{
+        backgroundColor: theme.cardBorder,
+        height: 1,
+        opacity: 0.55,
+      }}
+    />
+  );
+}
 
 function ExternalFollowAvatar({ author }: { author: Author }) {
   const profile = useBlueskyProfile(author.did, author.status === "active");
@@ -242,95 +257,108 @@ function ExternalFollowingContent() {
             onPress={() => useSearchStore.getState().open()}
           />
         </View>
-        {user && authors.length > 0 ? (
-          <SettingsInput
-            hideLabel
-            label="Search followed accounts"
-            leadingIcon={Search}
-            placeholder="Search by name or handle"
-            value={search}
-            onChangeText={setSearch}
-          />
-        ) : null}
       </View>
       {user && status !== "signed-out" ? (
-        <FlatList
-          ListFooterComponent={
-            status === "success" && !query ? (
+        <View
+          className="flex-1 px-4 pt-2"
+          style={{ paddingBottom: insets.bottom + 16 }}
+        >
+          <SettingsCard
+            padded={false}
+            style={{ flex: 1, gap: 12, padding: 14 }}
+          >
+            {authors.length > 0 ? (
+              <SettingsInput
+                hideLabel
+                label="Search followed accounts"
+                leadingIcon={Search}
+                placeholder="Search by name or handle"
+                value={search}
+                onChangeText={setSearch}
+              />
+            ) : null}
+            <SettingsWell style={{ flex: 1, overflow: "hidden" }}>
+              <FlatList
+                ItemSeparatorComponent={FollowRowSeparator}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                contentContainerStyle={{ flexGrow: 1 }}
+                data={matches}
+                keyExtractor={(item) => item.did}
+                ListEmptyComponent={emptyState}
+                renderItem={({ item }) => (
+                  <View className="flex-row items-center gap-3 px-3.5 py-3">
+                    <Pressable
+                      accessibilityLabel={`Open @${item.handle}'s Bluesky profile`}
+                      accessibilityRole="link"
+                      className="flex-1 flex-row items-center gap-3"
+                      onPress={() =>
+                        router.push({
+                          pathname: "/external-profile",
+                          params: { actor: item.did },
+                        })
+                      }
+                    >
+                      <ExternalFollowAvatar author={item} />
+                      <View className="flex-1">
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontFamily: "SofiaProBold",
+                            fontSize: 15,
+                            color: theme.inputText,
+                          }}
+                        >
+                          {item.displayName || item.handle}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontFamily: "SofiaProReg",
+                            fontSize: 13,
+                            color: theme.dividerText,
+                          }}
+                        >
+                          @{item.handle}
+                          {item.status === "active" ? "" : ` · ${item.status}`}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    <SettingsButton
+                      label="Unfollow"
+                      tone="surface"
+                      size="sm"
+                      disabled={Boolean(removing)}
+                      loading={removing === item.did}
+                      onPress={() => {
+                        void remove(item.did);
+                      }}
+                    />
+                  </View>
+                )}
+              />
+            </SettingsWell>
+            {status === "success" && !query ? (
               <Text
-                className="px-6 py-5 text-center"
+                className="px-2 pt-0.5 text-center"
                 style={{
                   color: theme.dividerText,
                   fontFamily: "SofiaProReg",
-                  fontSize: 13,
+                  fontSize: 12,
                 }}
               >
                 These follows stay in ASM even if you disconnect Bluesky.
               </Text>
-            ) : undefined
-          }
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-          data={matches}
-          keyExtractor={(item) => item.did}
-          ListEmptyComponent={emptyState}
-          renderItem={({ item }) => (
-            <View className="flex-row items-center gap-3 px-4 py-3">
-              <Pressable
-                accessibilityLabel={`Open @${item.handle}'s Bluesky profile`}
-                accessibilityRole="link"
-                className="flex-1 flex-row items-center gap-3"
-                onPress={() =>
-                  router.push({
-                    pathname: "/external-profile",
-                    params: { actor: item.did },
-                  })
-                }
-              >
-                <ExternalFollowAvatar author={item} />
-                <View className="flex-1">
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      fontFamily: "SofiaProBold",
-                      fontSize: 15,
-                      color: theme.inputText,
-                    }}
-                  >
-                    {item.displayName || item.handle}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      fontFamily: "SofiaProReg",
-                      fontSize: 13,
-                      color: theme.dividerText,
-                    }}
-                  >
-                    @{item.handle}
-                    {item.status === "active" ? "" : ` · ${item.status}`}
-                  </Text>
-                </View>
-              </Pressable>
-              <SettingsButton
-                label="Unfollow"
-                tone="gray"
-                size="sm"
-                disabled={Boolean(removing)}
-                loading={removing === item.did}
-                onPress={() => {
-                  void remove(item.did);
-                }}
-              />
-            </View>
-          )}
-        />
+            ) : null}
+          </SettingsCard>
+        </View>
       ) : (
-        <SettingsButton
-          label="Sign in to manage follows"
-          onPress={() => router.push("/login")}
-        />
+        <View className="p-4">
+          <SettingsButton
+            label="Sign in to manage follows"
+            onPress={() => router.push("/login")}
+          />
+        </View>
       )}
     </View>
   );

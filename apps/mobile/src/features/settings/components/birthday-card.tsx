@@ -21,14 +21,16 @@ import {
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
+import { Gradient3D } from "@/components/surface/gradient-3d";
 import { MotionModal } from "@/components/surface/motion-modal";
-import { panel3d, themeText } from "@/components/surface/recipes";
+import { btnSurface, panel3d, themeText } from "@/components/surface/recipes";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useAppTheme } from "@/theme";
 
 import {
   SettingsSubcard,
+  SettingsWell,
   SettingsCardHeading,
   SettingsButton,
   SettingsCard,
@@ -118,15 +120,22 @@ export function BirthdayCard() {
         icon={Cake}
       />
       {hasBirthday && !editing ? (
-        <SettingsSubcard style={{ padding: 12, gap: 12 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <LockKeyhole color={text.muted} size={16} />
+        <SettingsWell style={{ padding: 12, gap: 12 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <Gradient3D
+              colors={btnSurface(isDark).resting.colors}
+              radius={8}
+              shadows={btnSurface(isDark).resting.shadows}
+              style={{ width: 32, height: 32 }}
+            >
+              <LockKeyhole color={text.muted} size={16} />
+            </Gradient3D>
             <Text
               accessibilityLiveRegion="polite"
               style={{
-                color: text.foreground,
+                color: saved ? text.foreground : text.muted,
                 fontFamily: "SofiaProMed",
-                fontSize: 15,
+                fontSize: 14,
               }}
             >
               {saved ? formatBirthday(saved) : "Birthday hidden"}
@@ -137,7 +146,7 @@ export function BirthdayCard() {
               label={revealLabel}
               leadingIcon={saved ? EyeOff : Eye}
               size="sm"
-              tone="gray"
+              tone="surface"
               disabled={busy}
               loading={loading}
               onPress={() => reveal()}
@@ -147,13 +156,13 @@ export function BirthdayCard() {
                 label="Edit"
                 leadingIcon={Pencil}
                 size="sm"
-                tone="gray"
+                tone="surface"
                 disabled={busy}
                 onPress={() => reveal(true)}
               />
             )}
           </View>
-        </SettingsSubcard>
+        </SettingsWell>
       ) : null}
       {issue ? (
         <Text accessibilityRole="alert" style={{ color: text.foreground }}>
@@ -230,7 +239,7 @@ export function BirthdayCard() {
               <SettingsButton
                 label="Cancel"
                 disabled={busy}
-                tone="gray"
+                tone="surface"
                 onPress={closeEditor}
               />
             ) : null}

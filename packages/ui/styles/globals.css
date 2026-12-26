@@ -1219,6 +1219,241 @@
   .doc-body-tight > * + * {
     margin-top: 0.6rem;
   }
+
+  .btn-3d-surface {
+    color: hsl(var(--foreground));
+    background: linear-gradient(to bottom, #ffffff, #eef0f4);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.85),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.95),
+      0 0 0 1px rgba(0, 0, 0, 0.12),
+      0 1px 2px rgba(0, 0, 0, 0.06);
+    transition:
+      background 0.2s ease-out,
+      box-shadow 0.2s ease-out,
+      color 0.2s ease-out,
+      transform 0.15s ease-out;
+  }
+
+  .btn-3d-surface:hover:not(:disabled) {
+    color: #1c1f26;
+    background: linear-gradient(to bottom, #e4e7ec, #c6ccd5);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.7),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.9),
+      0 0 0 1px rgba(0, 0, 0, 0.1),
+      0 1px 2px rgba(0, 0, 0, 0.06),
+      0 3px 6px rgba(0, 0, 0, 0.08);
+  }
+
+  .btn-3d-surface:active:not(:disabled) {
+    background: linear-gradient(to bottom, #d8dce3, #c0c6d0);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+      inset 0 1.5px 3px rgba(0, 0, 0, 0.1),
+      0 0 0 1px rgba(0, 0, 0, 0.12),
+      0 1px 2px rgba(0, 0, 0, 0.05);
+    transform: translateY(1px);
+  }
+
+  .dark .btn-3d-surface {
+    color: hsl(var(--foreground));
+    background: linear-gradient(to bottom, #343434, #262626);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.14),
+      0 0 0 1px rgba(255, 255, 255, 0.12),
+      0 1px 2px rgba(0, 0, 0, 0.28);
+  }
+
+  .dark .btn-3d-surface:hover:not(:disabled) {
+    color: #ffffff;
+    background: linear-gradient(to bottom, #8f96a3, #5c6370);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.5),
+      0 0 0 1px rgba(45, 50, 60, 0.95),
+      0 1px 1px rgba(255, 255, 255, 0.4),
+      0 3px 5px rgba(0, 0, 0, 0.12);
+  }
+
+  .dark .btn-3d-surface:active:not(:disabled) {
+    color: #ffffff;
+    background: linear-gradient(to bottom, #5c6370, #464c57);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.15),
+      inset 0 1.5px 3px rgba(0, 0, 0, 0.25),
+      0 0 0 1px rgba(45, 50, 60, 0.95),
+      0 1px 2px rgba(0, 0, 0, 0.18);
+    transform: translateY(1px);
+  }
+
+  .btn-3d-on-danger {
+    color: #881337;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+    background: linear-gradient(to bottom, #fff5f6, #ffd8de 58%, #f8bfc9);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+      inset 0 2px 2.5px rgba(255, 255, 255, 1),
+      inset 0 -2px 3px rgba(159, 18, 57, 0.18),
+      0 0 0 1px rgba(136, 19, 55, 0.48),
+      0 1px 1px rgba(255, 255, 255, 0.22),
+      0 3px 6px rgba(66, 6, 20, 0.28),
+      0 8px 14px -4px rgba(66, 6, 20, 0.3);
+    transition:
+      background 0.2s ease-out,
+      box-shadow 0.2s ease-out,
+      transform 0.15s ease-out;
+  }
+
+  .btn-3d-on-danger:hover:not(:disabled) {
+    color: #6b0f2a;
+    background: linear-gradient(to bottom, #ffffff, #ffe3e7 58%, #fbcad2);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.96),
+      inset 0 2px 3px rgba(255, 255, 255, 1),
+      inset 0 -2px 3px rgba(159, 18, 57, 0.15),
+      0 0 0 1px rgba(136, 19, 55, 0.55),
+      0 1px 1px rgba(255, 255, 255, 0.3),
+      0 4px 8px rgba(66, 6, 20, 0.32),
+      0 10px 18px -4px rgba(66, 6, 20, 0.34);
+  }
+
+  .btn-3d-on-danger:active:not(:disabled) {
+    color: #6b0f2a;
+    background: linear-gradient(to bottom, #f5b9c4, #ffd4da);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+      inset 0 2px 4px rgba(136, 19, 55, 0.24),
+      inset 0 -1px 1px rgba(255, 255, 255, 0.45),
+      0 0 0 1px rgba(136, 19, 55, 0.5),
+      0 1px 2px rgba(66, 6, 20, 0.22);
+    transform: translateY(1px);
+  }
+
+  .card-3d-google {
+    color: #ffffff;
+    background: linear-gradient(to bottom, #4f8ff7, #3474e6 55%, #1d56bd);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+      inset 0 2px 2px rgba(255, 255, 255, 0.42),
+      0 0 0 1px #164096,
+      0 3px 6px rgba(16, 42, 108, 0.24);
+  }
+
+  .card-3d-reddit {
+    color: #ffffff;
+    background: linear-gradient(to bottom, #ff6326, #ff4500 55%, #cc3700);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+      inset 0 2px 2px rgba(255, 255, 255, 0.42),
+      0 0 0 1px #9e2a00,
+      0 3px 6px rgba(90, 20, 0, 0.24);
+  }
+
+  .btn-3d-on-google {
+    color: #174ea6;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+    background: linear-gradient(to bottom, #f7faff, #dbe9ff 58%, #bcd4fb);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+      inset 0 2px 2.5px rgba(255, 255, 255, 1),
+      inset 0 -2px 3px rgba(23, 78, 166, 0.16),
+      0 0 0 1px rgba(22, 64, 150, 0.48),
+      0 1px 1px rgba(255, 255, 255, 0.22),
+      0 3px 6px rgba(16, 42, 108, 0.26),
+      0 8px 14px -4px rgba(16, 42, 108, 0.28);
+    transition:
+      background 0.2s ease-out,
+      box-shadow 0.2s ease-out,
+      transform 0.15s ease-out;
+  }
+
+  .btn-3d-on-google:hover:not(:disabled) {
+    color: #10397d;
+    background: linear-gradient(to bottom, #ffffff, #e6f0ff 58%, #cadffd);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.96),
+      inset 0 2px 3px rgba(255, 255, 255, 1),
+      inset 0 -2px 3px rgba(23, 78, 166, 0.14),
+      0 0 0 1px rgba(22, 64, 150, 0.54),
+      0 1px 1px rgba(255, 255, 255, 0.3),
+      0 4px 8px rgba(16, 42, 108, 0.3),
+      0 10px 18px -4px rgba(16, 42, 108, 0.32);
+  }
+
+  .btn-3d-on-google:active:not(:disabled) {
+    color: #10397d;
+    background: linear-gradient(to bottom, #b5cef7, #d6e6ff);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+      inset 0 2px 4px rgba(23, 78, 166, 0.24),
+      inset 0 -1px 1px rgba(255, 255, 255, 0.45),
+      0 0 0 1px rgba(22, 64, 150, 0.5),
+      0 1px 2px rgba(16, 42, 108, 0.2);
+    transform: translateY(1px);
+  }
+
+  .btn-3d-on-reddit {
+    color: #9a2c00;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+    background: linear-gradient(to bottom, #fff8f5, #ffe0d4 58%, #ffc5ae);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+      inset 0 2px 2.5px rgba(255, 255, 255, 1),
+      inset 0 -2px 3px rgba(154, 44, 0, 0.16),
+      0 0 0 1px rgba(158, 42, 0, 0.48),
+      0 1px 1px rgba(255, 255, 255, 0.22),
+      0 3px 6px rgba(90, 20, 0, 0.26),
+      0 8px 14px -4px rgba(90, 20, 0, 0.28);
+    transition:
+      background 0.2s ease-out,
+      box-shadow 0.2s ease-out,
+      transform 0.15s ease-out;
+  }
+
+  .btn-3d-on-reddit:hover:not(:disabled) {
+    color: #7c2300;
+    background: linear-gradient(to bottom, #ffffff, #ffe9e0 58%, #ffd1be);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.96),
+      inset 0 2px 3px rgba(255, 255, 255, 1),
+      inset 0 -2px 3px rgba(154, 44, 0, 0.14),
+      0 0 0 1px rgba(158, 42, 0, 0.54),
+      0 1px 1px rgba(255, 255, 255, 0.3),
+      0 4px 8px rgba(90, 20, 0, 0.3),
+      0 10px 18px -4px rgba(90, 20, 0, 0.32);
+  }
+
+  .btn-3d-on-reddit:active:not(:disabled) {
+    color: #7c2300;
+    background: linear-gradient(to bottom, #f7bea7, #ffdbd0);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+      inset 0 2px 4px rgba(154, 44, 0, 0.24),
+      inset 0 -1px 1px rgba(255, 255, 255, 0.45),
+      0 0 0 1px rgba(158, 42, 0, 0.5),
+      0 1px 2px rgba(90, 20, 0, 0.2);
+    transform: translateY(1px);
+  }
+
+  .well-3d {
+    background: hsl(var(--background));
+    border: 1px solid rgba(0, 0, 0, 0.09);
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.05),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.65),
+      0 1px 0 rgba(255, 255, 255, 0.8);
+  }
+
+  .dark .well-3d {
+    background: #232323;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.28),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+      0 1px 0 rgba(255, 255, 255, 0.04);
+  }
 }
 
 @layer utilities {
@@ -1438,6 +1673,10 @@
     .icon-btn-3d,
     .btn-3d,
     .btn-3d-gray,
+    .btn-3d-surface,
+    .btn-3d-on-danger,
+    .btn-3d-on-google,
+    .btn-3d-on-reddit,
     .btn-3d-danger,
     .btn-3d-sponsor,
     .btn-3d-white,
@@ -1451,6 +1690,10 @@
     :is(
       .btn-3d,
       .btn-3d-gray,
+      .btn-3d-surface,
+      .btn-3d-on-danger,
+      .btn-3d-on-google,
+      .btn-3d-on-reddit,
       .btn-3d-danger,
       .btn-3d-sponsor,
       .btn-3d-bluesky,
@@ -1499,6 +1742,10 @@
       .chip-3d,
       .btn-3d,
       .btn-3d-gray,
+      .btn-3d-surface,
+      .btn-3d-on-danger,
+      .btn-3d-on-google,
+      .btn-3d-on-reddit,
       .btn-3d-danger,
       .btn-3d-sponsor,
       .btn-3d-bluesky,

@@ -94,7 +94,7 @@ export function DeleteAccount({ username }: { username: string }) {
       aria-labelledby="delete-account-heading"
     >
       <div className="flex items-center gap-3">
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-black/20 shadow-[inset_0_0_0_1px_#ffffff4d,0_0_0_1px_#650819]">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-linear-to-b from-white/22 to-white/10 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.28),inset_0_1.5px_2px_rgba(255,255,255,0.42),0_0_0_1px_rgba(255,255,255,0.24),0_2px_4px_rgba(66,6,20,0.18)]">
           <TriangleAlert aria-hidden className="size-6" />
         </div>
         <div>
@@ -166,7 +166,7 @@ export function DeleteAccount({ username }: { username: string }) {
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Button
               type="button"
-              variant="premium-neutral"
+              variant="surface"
               className="h-9 px-4"
               disabled={busy}
               onClick={cancel}
@@ -194,8 +194,8 @@ export function DeleteAccount({ username }: { username: string }) {
       ) : (
         <Button
           type="button"
-          className="h-10 rounded-full px-4"
-          variant="premium-neutral"
+          className="h-10 rounded-full px-4 text-sm font-semibold"
+          variant="on-danger"
           onClick={confirm}
           disabled={busy}
         >
