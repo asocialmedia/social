@@ -317,25 +317,27 @@ try {
       .waitFor();
     const secret = await generateIdentity();
     const destination = await identityToRecipient(secret);
-    await primary.evaluate(() => {
-      const output = Promise.withResolvers();
-      window.exported = output.promise;
-      const received = [];
-      window.showSaveFilePicker = () =>
-        Promise.resolve({
-          createWritable: () =>
-            Promise.resolve(
-              new WritableStream({
-                write(chunk) {
-                  received.push(...chunk);
-                },
-                close() {
-                  output.resolve(received);
-                },
-              })
-            ),
-        });
-    });
+    const captureExport = () =>
+      primary.evaluate(() => {
+        const output = Promise.withResolvers();
+        window.exported = output.promise;
+        const received = [];
+        window.showSaveFilePicker = () =>
+          Promise.resolve({
+            createWritable: () =>
+              Promise.resolve(
+                new WritableStream({
+                  write(chunk) {
+                    received.push(...chunk);
+                  },
+                  close() {
+                    output.resolve(received);
+                  },
+                })
+              ),
+          });
+      });
+    await captureExport();
     await primary.getByText("Export my local history", { exact: true }).click();
     await primary.getByLabel("Age public recipient").fill(destination);
     await primary
@@ -356,6 +358,40 @@ try {
     );
     console.log(
       "Browser export decrypted with the recipient key and included history outside current search"
+    );
+    const viewer = await browser.newPage();
+    await viewer.route("**/*", handleRequest);
+    await viewer.goto("https://fixture.invalid/#transfer");
+    await viewer.evaluate(() => import("/device-dialog-fixture.js"));
+    await viewer.getByText("Receive an encrypted chat archive").click();
+    await viewer.getByText("Create temporary key").click();
+    const receiver = await viewer.locator("code").textContent();
+    await captureExport();
+    await primary.getByLabel("Age public recipient").fill(receiver);
+    await primary
+      .getByRole("button", { name: "Save encrypted history" })
+      .click();
+    const transferred = await primary.evaluate(() => window.exported);
+    const selectFile = (bytes) =>
+      viewer
+        .getByLabel("View a private text export here")
+        .setInputFiles({
+          name: "copy.age",
+          mimeType: "application/octet-stream",
+          buffer: Buffer.from(bytes),
+        });
+    await selectFile(encryptedCopy);
+    await viewer.getByRole("alert").waitFor();
+    await selectFile(transferred);
+    await viewer.getByText("first private message", { exact: true }).waitFor();
+    await viewer.getByText("private reply", { exact: true }).waitFor();
+    await viewer.getByText("Close history").click();
+    await viewer
+      .getByText("private reply", { exact: true })
+      .waitFor({ state: "detached" });
+    await viewer.close();
+    console.log(
+      "Separate profile rejected wrong recipient and viewed transferred private history"
     );
     await partner.context().close();
     await primary.context().close();

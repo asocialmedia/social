@@ -6,6 +6,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 
 import type { createArchiveReceiver } from "@/lib/messages/encrypted-download";
+import type { ArchivedMessage } from "@/lib/messages/secure/archive";
 import {
   deviceTransferKey,
   forgetDeviceTransferKey,
@@ -33,6 +34,7 @@ export function ReceiveChatArchive({ userId }: { userId: string }) {
 }
 
 function Receiver({ userId }: { userId: string }) {
+  const [messages, setMessages] = useState<ArchivedMessage[]>([]);
   const [persistent, setPersistent] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [tab, setTab] =
@@ -53,12 +55,29 @@ function Receiver({ userId }: { userId: string }) {
       );
     setBusy(false);
   };
+  async function view(file: File) {
+    if (!tab) {
+      return;
+    }
+    setBusy(true);
+    setMessages([]);
+    setError("");
+    try {
+      setMessages(await tab.view(file));
+    } catch {
+      setError(
+        "Couldn’t open the private text archive. Check the file and transfer key. The limit is 64 MiB or 100,000 messages."
+      );
+    }
+    setBusy(false);
+  }
   const save = async (file: File) => {
     if (!tab) {
       return;
     }
     setBusy(true);
     setError("");
+    setMessages([]);
     await tab
       .open(file)
       .then((blob) => {
@@ -113,6 +132,29 @@ function Receiver({ userId }: { userId: string }) {
               }}
             />
           </label>
+          <label className="block">
+            View a private text export here
+            <Input
+              type="file"
+              accept=".age"
+              disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) {
+                  void view(file);
+                }
+              }}
+            />
+          </label>
+          <p>
+            For private messages, use this key with “Export my local history” on
+            the sending browser. The viewer shows text only and never imports
+            messages into a chat.
+          </p>
+          {messages.length > 0 ? (
+            <ArchiveView rows={messages} close={() => setMessages([])} />
+          ) : null}
           <p className="text-muted-foreground">
             {persistent
               ? "This browser remembers the transfer key for this account. Clearing browser data loses the key."
@@ -130,6 +172,7 @@ function Receiver({ userId }: { userId: string }) {
                   return;
                 }
                 setBusy(true);
+                setMessages([]);
                 await forgetDeviceTransferKey(userId)
                   .then(() => setTab(undefined))
                   .catch(() => setError("Unable to forget this key."));
@@ -172,5 +215,51 @@ function Receiver({ userId }: { userId: string }) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+function ArchiveView({
+  rows,
+  close,
+}: {
+  rows: ArchivedMessage[];
+  close: () => void;
+}) {
+  const [page, setPage] = useState(0);
+  return (
+    <section aria-label="Transferred history" className="space-y-2">
+      <p>
+        Read-only copy, newest first. Sender names in this file are unverified.
+      </p>
+      <ol>
+        {rows.slice(page, page + 50).map((row) => (
+          <li key={row.sequence} className="border-b py-2 break-words">
+            <bdi>{row.sender}</bdi>
+            <p className="whitespace-pre-wrap">{row.text}</p>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!page}
+          onClick={() => setPage(page - 50)}
+        >
+          Newer
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={page + 50 >= rows.length}
+          onClick={() => setPage(page + 50)}
+        >
+          Older
+        </Button>
+        <Button type="button" onClick={close}>
+          Close history
+        </Button>
+      </div>
+    </section>
   );
 }

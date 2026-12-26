@@ -50,14 +50,17 @@ export async function createArchiveReceiver(deviceKey?: CryptoKey) {
     ({ privateKey } = pair);
   }
   const recipient = await identityToRecipient(privateKey);
-  const open = async (file: Blob) => {
+  const decrypt = async (file: Blob) => {
     if (file.size > 64 * 1024 * 1024) {
       throw new RangeError("Archive too large");
     }
     const reader = new Decrypter();
     reader.addIdentity(privateKey);
     const stream = await reader.decrypt(file.stream());
-    const result = await boundedArchive(stream);
+    return boundedArchive(stream);
+  };
+  const open = async (file: Blob) => {
+    const result = await decrypt(file);
     const signature = new Uint8Array(await result.slice(0, 4).arrayBuffer());
     if (
       signature[0] !== 80 ||
@@ -69,5 +72,12 @@ export async function createArchiveReceiver(deviceKey?: CryptoKey) {
     }
     return result;
   };
-  return { recipient, open };
+  return {
+    recipient,
+    open,
+    async view(file: Blob) {
+      const { parseHistory } = await import("./secure/archive");
+      return parseHistory(await decrypt(file));
+    },
+  };
 }

@@ -62,3 +62,34 @@ test("device history export is encrypted, paged and excludes device material", a
   ciphertext[ciphertext.length - 1] += 1;
   await expect(reader.decrypt(ciphertext)).rejects.toThrow();
 });
+
+test("private transfers remain read only and reject foreign, damaged and malformed files", async () => {
+  const { createArchiveReceiver } = await import("../encrypted-download");
+  const { Encrypter } = await import("age-encryption");
+  const receiver = await createArchiveReceiver();
+  const sender = new Encrypter();
+  sender.addRecipient(receiver.recipient);
+  const row = {
+    format: "asm-private-text-export-v1",
+    id: "message",
+    sender: "alice",
+    sequence: 3,
+    text: "<script>🌌\n",
+  };
+  const line = `${JSON.stringify(row)}\n`;
+  const encrypt = async (value: string) =>
+    new Blob([new Uint8Array(await sender.encrypt(value))]);
+  const file = await encrypt(line);
+  expect(await receiver.view(file)).toEqual([row]);
+  await expect(receiver.open(file)).rejects.toThrow();
+  const other = await createArchiveReceiver();
+  await expect(other.view(file)).rejects.toThrow();
+  await expect(receiver.view(file.slice(0, -1))).rejects.toThrow();
+  await expect(receiver.view(await encrypt(line + line))).rejects.toThrow();
+  await expect(receiver.view(await encrypt(line.trim()))).rejects.toThrow();
+  await expect(
+    receiver.view(
+      await encrypt(`${JSON.stringify({ ...row, key: "extra" })}\n`)
+    )
+  ).rejects.toThrow();
+});
