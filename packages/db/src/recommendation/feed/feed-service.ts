@@ -1058,6 +1058,7 @@ async function buildPersonalizedFeed(
       "id",
       "semanticTags",
       "userId",
+      "trendingScore",
       "viewCount"
     )
       .include("bookmarks", (bookmarks) =>
@@ -1348,29 +1349,37 @@ async function buildPersonalizedFeed(
       return prepared;
     }
     const sources = candidateSources.get(post.id) ?? [];
+    const age = timestamp - candidate.createdAt.getTime();
+    const following = followedAuthorIds.has(post.userId);
+    const interest =
+      sources.includes("semantic") || sources.includes("topical");
+    const fresh = age <= 5 * 60_000;
+    const social = (socialProofWeights.get(post.id) ?? 0) > 0;
+    const trending = sources.includes("exploration") && post.trendingScore > 0;
+    const collaborativeMatch =
+      sources.includes("collaborative") ||
+      (collaborativeWeights.get(post.id) ?? 0) > 0;
+    // A retrieval window alone does not establish relevance or a positive trend.
+    const explore =
+      !interest && !following && (explorationAffinities.get(post.id) ?? 0) > 0;
     const surprising =
-      !followedAuthorIds.has(post.userId) &&
-      !sources.includes("semantic") &&
+      !following &&
+      !interest &&
+      !social &&
       createHash("sha256")
         .update(userId)
         .update(post.id)
         .update(String(Math.floor(timestamp / 86_400_000)))
         .digest()
         .readUInt8(0) < 32;
-    const pools = [
-      "semantic",
-      "followed",
-      "recent",
-      "exploration",
-      "collaborative",
-      "topical",
-    ];
-    let mask = surprising ? 64 : 0;
-    for (const [index, source] of pools.entries()) {
-      if (sources.includes(source)) {
-        mask += 2 ** index;
-      }
-    }
+    const mask =
+      (interest ? 1 : 0) +
+      (following || social ? 2 : 0) +
+      (fresh ? 4 : 0) +
+      (trending ? 8 : 0) +
+      (collaborativeMatch ? 16 : 0) +
+      (explore ? 32 : 0) +
+      (surprising ? 64 : 0);
     return Object.assign(prepared, { sourceMask: mask });
   });
 
