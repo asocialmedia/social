@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
+import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright-core";
 
@@ -16,16 +17,28 @@ try {
       files.set(`/${name}`, await readFile(new URL(name, engine)));
     })
   );
-  await Promise.all(
-    ["device", "direct", "group"].map(async (name) => {
-      const source = await readFile(
-        new URL(`../src/lib/messages/secure/${name}.ts`, import.meta.url),
-        "utf-8"
-      );
-
-      files.set(`/${name}.js`, stripTypeScriptTypes(source));
-    })
-  );
+  for (const name of ["device", "direct", "group", "attachment"]) {
+    const path = fileURLToPath(
+      new URL(`../src/lib/messages/secure/${name}.ts`, import.meta.url)
+    );
+    files.set(
+      `/${name}.js`,
+      execFileSync(
+        "bun",
+        [
+          "build",
+          "--target",
+          "browser",
+          "--format",
+          "esm",
+          "--external",
+          "@wireapp/core-crypto",
+          path,
+        ],
+        { maxBuffer: 4_000_000 }
+      )
+    );
+  }
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== "https://fixture.invalid") {
@@ -105,9 +118,30 @@ try {
         )
       )
     );
-    return [opened[0], reply[0], replay, wrong, four[0], five[0], crossed];
+    const { sealAttachment, openAttachment } = await import("/attachment.js");
+    const encrypted = await sealAttachment(
+      new Blob(["dm upload"]),
+      new Blob(["private preview"]),
+      outbound.send
+    );
+    const descriptor = await inbound.receive(encrypted.message);
+    const thumbnail = await openAttachment(
+      descriptor,
+      "thumbnail",
+      encrypted.thumbnail
+    );
+    return [
+      await thumbnail.text(),
+      opened[0],
+      reply[0],
+      replay,
+      wrong,
+      four[0],
+      five[0],
+      crossed,
+    ];
   });
-  assert.deepEqual(result, [1, 2, true, true, 4, 5, true]);
+  assert.deepEqual(result, ["private preview", 1, 2, true, true, 4, 5, true]);
   console.log(
     "Proteus round trip, replay rejection and identity mismatch passed"
   );
@@ -161,7 +195,20 @@ try {
       .receive(next)
       .then(() => false)
       .catch(() => true);
+    const { sealAttachment, openAttachment } = await import("/attachment.js");
+    const encrypted = await sealAttachment(
+      new Blob(["den upload"]),
+      null,
+      member.send
+    );
+    const descriptor = await owner.receive(encrypted.message);
+    const file = await openAttachment(
+      descriptor.inner.plaintext,
+      "file",
+      encrypted.file
+    );
     return [
+      await file.text(),
       opened.inner.plaintext[0],
       earlier.inner.plaintext[0],
       approved.inner.plaintext[0],
@@ -169,7 +216,7 @@ try {
       replay,
     ];
   });
-  assert.deepEqual(group, [7, 7, 8, true, true]);
+  assert.deepEqual(group, ["den upload", 7, 7, 8, true, true]);
   console.log("MLS welcome, removal, epoch change and replay checks passed");
 } finally {
   await browser.close();
