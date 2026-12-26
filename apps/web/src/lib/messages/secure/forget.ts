@@ -38,6 +38,7 @@ export async function forgetAccountMessages(actor: string) {
   const results = await Promise.allSettled([
     erase(MESSAGES_DB_NAME, IDENTITY_STORE, actor),
     erase(MESSAGES_DB_NAME, IDENTITY_STORE, [actor, "verifier"]),
+    erase("asm-transfer-keys", "archive-receivers", actor),
     erase("asm-secure-devices-v1", "devices", actor),
     erase(
       "asm-secure-local-history-v1",

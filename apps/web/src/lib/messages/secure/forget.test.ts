@@ -35,7 +35,7 @@ const rows = (actor: string) => [
 test("account removal preserves neighboring identities, outboxes and histories and skips uninitialized stores", async () => {
   expect(await forgetAccountMessages("a")).toBe(true);
   const users = ["a", "aa"];
-  const [legacy, devices, history, pending] = await Promise.all([
+  const [legacy, devices, history, pending, transfers] = await Promise.all([
     fixture("asm-messages", "identity-keys", [
       ...users,
       ["a", "verifier"],
@@ -44,6 +44,7 @@ test("account removal preserves neighboring identities, outboxes and histories a
     fixture("asm-secure-devices-v1", "devices", users),
     fixture("asm-secure-local-history-v1", "lines", users.flatMap(rows)),
     fixture("asm-secure-delivery-v1", "pending", users.map(batch)),
+    fixture("asm-transfer-keys", "archive-receivers", users),
   ]);
   expect(await forgetAccountMessages("a")).toBe(true);
   expect(await forgetAccountMessages("a")).toBe(true);
@@ -51,6 +52,7 @@ test("account removal preserves neighboring identities, outboxes and histories a
   expect(await devices()).toEqual(["aa"]);
   expect(await history()).toEqual(rows("aa"));
   expect(await pending()).toEqual([batch("aa")]);
+  expect(await transfers()).toEqual(["aa"]);
 });
 
 test("only exact legacy device records qualify for migration", () => {

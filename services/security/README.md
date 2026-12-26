@@ -141,6 +141,16 @@ Other people's local copies and encrypted inboxes survive. Sender and device ide
 
 A worker with the relay port or an erasure credential configured requires a successful response before finalizing. Missing credentials, conflicting sources and relay outages leave the request pending for retry. An installation with none of these worker settings skips the relay entirely. Configure every deletion worker before enabling a relay. To exercise the lifecycle on a disposable test stack, run the **relay-integration** job in the security workflow.
 
+### Browser sign-out and account removal
+
+Sign-out clears session data, drafts and disposable search indexes. Browser opt-outs for recommendations and search metrics survive. Account-scoped comparison codes and enrolled devices remain available after the same person signs back in. Use a separate browser profile on shared computers. Anyone controlling the browser profile or executing same-origin JavaScript may still use local keys.
+
+A private DM or Den reads existing verification records when opened and moves them to the encrypted history store for that account and device. Older records remain in browser storage until opened. The message reader still accepts the original history format. On sign-out, a remaining verifier-era recovery secret moves to IndexedDB using a non-exportable browser key. If storage fails, the previous copy remains available. Successful recovery migration retires that secret.
+
+Before deleting an account, decrypt any archives that rely on the browser transfer key and make independent encrypted backups. After the server accepts deletion, the requesting browser tries to remove that account’s transfer key, identity, verifier, device seed, encrypted history and pending deliveries. It allows five seconds before redirecting. This is best-effort cleanup. Blocked storage, another open tab, encrypted device files, other browsers, downloaded copies and recipient devices can retain data. Clear this site's data in a dedicated browser profile to remove remaining local state. Clearing all site data also removes other accounts in the same profile.
+
+### Testing device enrollment
+
 Use the normal local authentication, PostgreSQL and Redis services. Open **Manage encrypted devices** in a DM or Den. The first browser enrolls with its authenticated account. For another browser, transfer its linking code in person to a linked browser on the same account and select **Approve device**. Refresh the new browser within five minutes. Revoking the approver invalidates an outstanding approval. A revoked device cannot re-enroll. Existing local copies cannot be erased remotely.
 
 Inside a DM, select **Open private test** on each account. Exchange the separate verification codes directly with the other person through a trusted channel. Verify both codes before sending. To include linked browsers, select **Manage verified browsers** on each existing browser and enter one verification code per line. Include every other participating browser from both accounts, excluding the browser you are using. Repeat on each new browser. Check the owner and device IDs in person. Account enrollment alone never authorizes a browser for a private thread.

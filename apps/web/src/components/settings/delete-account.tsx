@@ -119,8 +119,9 @@ export function DeleteAccount({ username }: { username: string }) {
       </div>
       <p className="max-w-prose text-sm leading-relaxed">
         You’ll lose your profile, posts and messages, including private chat
-        history on this browser. Export anything you need first. To continue,
-        you must have signed in within the last five minutes.
+        history and the archive key on this browser. Decrypt any archives that
+        need this key and save an independent backup first. To continue, you
+        must have signed in within the last five minutes.
       </p>
       {proof ? (
         <SettingsCard className="text-foreground space-y-4 rounded-xl! p-4 text-sm sm:p-4">
@@ -130,9 +131,10 @@ export function DeleteAccount({ username }: { username: string }) {
             replies survive.
           </p>
           <p>
-            Your messages are erased. Others see read-only chats with “Deleted
-            account” for 30 days. Your username, email and linked sign-ins are
-            reserved for that period.
+            Your messages are removed from standard chats. Others see read-only
+            chats with “Deleted account” for 30 days. Copies on other devices
+            and downloaded archives can remain. Your username, email and linked
+            sign-ins are reserved for that period.
           </p>
           <p>
             Uploads and remaining account records are scheduled for removal
