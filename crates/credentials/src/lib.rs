@@ -54,6 +54,15 @@ fn now_seconds() -> u64 {
 
 impl BearerTokens {
     pub fn load(key: &str) -> Result<Self> {
+        Self::load_checked(key, |_| true)
+    }
+
+    pub fn load_checked(key: &str, valid: impl Fn(&str) -> bool) -> Result<Self> {
+        let load = |name: &str| -> Result<String> {
+            let value = token(name)?;
+            ensure!(valid(&value), "invalid {name}");
+            Ok(value)
+        };
         let previous_key = format!("{key}_PREVIOUS");
         let previous = if token_configured(&previous_key) {
             let until = env::var(format!("{previous_key}_UNTIL"))?.parse::<u64>()?;
@@ -61,12 +70,12 @@ impl BearerTokens {
                 until <= now_seconds().saturating_add(86400),
                 "overlap exceeds one day for {key}"
             );
-            Some((token(&previous_key)?, until))
+            Some((load(&previous_key)?, until))
         } else {
             None
         };
         Self::new(
-            &token(key)?,
+            &load(key)?,
             previous
                 .as_ref()
                 .map(|(value, until)| (value.as_str(), *until)),

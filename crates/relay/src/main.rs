@@ -6,11 +6,11 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::post,
 };
+use credentials::BearerTokens;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
-use subtle::ConstantTimeEq;
 
 type Result<T> = std::result::Result<T, StatusCode>;
 const INVALID: StatusCode = StatusCode::BAD_REQUEST;
@@ -325,7 +325,7 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
 #[derive(Clone)]
 struct Store {
     db: Arc<Mutex<Connection>>,
-    token: Arc<String>,
+    tokens: BearerTokens,
 }
 
 async fn relay(
@@ -336,7 +336,7 @@ async fn relay(
     let auth = headers
         .get("authorization")
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    if !bool::from(auth.as_bytes().ct_eq(store.token.as_bytes())) {
+    if !store.tokens.accepts_header(auth.as_bytes()) {
         return Err(StatusCode::UNAUTHORIZED);
     }
     let request = serde_json::from_slice(&body).map_err(|_| INVALID)?;
@@ -350,15 +350,12 @@ async fn relay(
 
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let secret = std::env::var("ASM_RELAY_TOKEN")?;
-    if secret.len() < 32 || !valid(&secret) {
-        return Err("Invalid relay credential".into());
-    }
+    let tokens = BearerTokens::load_checked("ASM_RELAY_TOKEN", valid)?;
     let db = Connection::open(std::env::var("ASM_RELAY_DB")?)?;
     initialize(&db)?;
     let state = Store {
         db: Arc::new(Mutex::new(db)),
-        token: Arc::new(format!("Bearer {secret}")),
+        tokens,
     };
     let cleanup = state.db.clone();
     tokio::spawn(async move {

@@ -205,6 +205,7 @@ dependencies = [
 name = "asm-relay"
 version = "0.1.0"
 dependencies = [
+ "asm-credentials",
  "axum",
  "base64 0.22.1",
  "hex",
@@ -212,7 +213,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "subtle",
  "tokio",
 ]
 
