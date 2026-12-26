@@ -436,7 +436,12 @@ export default function PrivacyPolicyPage({
           this on the web without installing the app. Deletion is permanent.
           Your profile and posts disappear immediately. Your username, email and
           linked sign-ins stay reserved for 30 days. Uploads and remaining
-          account records are scheduled for removal within 30 days.
+          account records are scheduled for removal within 30 days. Save your
+          private receipt code when confirming deletion. You can{" "}
+          <Link href="/deletion-status" className="underline">
+            check deletion status
+          </Link>{" "}
+          without signing in until 30 days after completion.
         </p>
         <p>
           We retain personal data only for as long as necessary to fulfill the

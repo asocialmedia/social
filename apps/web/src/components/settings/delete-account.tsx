@@ -11,6 +11,7 @@ import { authClient } from "@/lib/auth/auth";
 import { clearOfflineSearch } from "@/lib/messages/clear-offline-search";
 import { forgetAccountMessages } from "@/lib/messages/secure/forget";
 import { clearSessionStorage } from "@/lib/messages/secure/session-storage";
+import { passReceipt, validReceipt } from "@/lib/users/deletion-receipt";
 
 import { SettingsCard } from "./settings-section-card";
 
@@ -24,6 +25,7 @@ export function DeleteAccount({ username }: { username: string }) {
     (space) => !successors[space.id]?.trim()
   );
   const [actor, setActor] = useState("");
+  const [receipt, setReceipt] = useState("");
   const [proof, setProof] = useState("");
   const [name, setName] = useState("");
   const [phrase, setPhrase] = useState("");
@@ -35,6 +37,7 @@ export function DeleteAccount({ username }: { username: string }) {
     setName("");
     setPhrase("");
     setProof("");
+    setReceipt("");
     setError("");
     setAcknowledged(false);
   };
@@ -72,6 +75,7 @@ export function DeleteAccount({ username }: { username: string }) {
           return;
         }
         setActor(data.userId);
+        setReceipt(validReceipt(data.receipt) ? data.receipt : "");
         setProof(data.proof);
         setCommunities(data.communities);
         setSuccessors({});
@@ -93,7 +97,12 @@ export function DeleteAccount({ username }: { username: string }) {
       const timeout = window.setTimeout(() => deadline.resolve(null), 5000);
       await Promise.race([cleanup, deadline.promise]);
       window.clearTimeout(timeout);
-      window.location.replace("/login");
+      if (validReceipt(data.receipt)) {
+        passReceipt(data.receipt);
+        window.location.replace("/deletion-status");
+      } else {
+        window.location.replace("/login");
+      }
     } catch {
       setError(
         "We couldn’t confirm the result. Check your connection and try again."
@@ -141,6 +150,20 @@ export function DeleteAccount({ username }: { username: string }) {
             within 30 days. There is no recovery period. Connected services keep
             their own accounts.
           </p>
+          {receipt ? (
+            <label className="grid gap-2">
+              <span>
+                Save this private receipt code before confirming. Use it at
+                /deletion-status to check progress after sign-out.
+              </span>
+              <Input
+                readOnly
+                autoComplete="off"
+                value={receipt}
+                onFocus={(event) => event.target.select()}
+              />
+            </label>
+          ) : null}
           {communities.map((space) => (
             <label className="grid gap-2" key={space.id}>
               <span>Transfer a/{space.slug} to this moderator (username)</span>
