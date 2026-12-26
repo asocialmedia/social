@@ -1,9 +1,12 @@
 import { z } from "zod";
 
+import { encryptedSizes } from "./file-transfer";
+
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
 export const batchSchema = z.strictObject({
   id: identifier,
   expected: z.number().int().nonnegative(),
+  files: encryptedSizes.optional(),
   packets: z
     .array(
       z.strictObject({

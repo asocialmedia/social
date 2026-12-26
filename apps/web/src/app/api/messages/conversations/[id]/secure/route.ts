@@ -4,6 +4,12 @@ import { getSessionFromApi } from "@/lib/auth/session";
 import { consumeDenRateLimit } from "@/lib/messages/den-rate-limit";
 import { verifyCommand } from "@/lib/messages/secure/device-proof";
 import {
+  chunkData,
+  chunkIndex,
+  encryptedSizes,
+  filePart,
+} from "@/lib/messages/secure/file-transfer";
+import {
   getConversationForUser,
   hasLeftConversation,
   parseBoundedJsonBody,
@@ -26,6 +32,21 @@ const packet = z.strictObject({
 });
 const schema = z.discriminatedUnion("op", [
   z.strictObject({
+    op: z.literal("upload"),
+    chunk: z.strictObject({
+      id: identifier,
+      part: filePart,
+      index: chunkIndex,
+      data: chunkData,
+    }),
+  }),
+  z.strictObject({
+    op: z.literal("download"),
+    seq: cursor.positive(),
+    part: filePart,
+    index: chunkIndex,
+  }),
+  z.strictObject({
     op: z.literal("approve"),
     device: identifier,
     key: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u),
@@ -42,6 +63,7 @@ const schema = z.discriminatedUnion("op", [
     op: z.literal("append"),
     id: identifier,
     expected: cursor,
+    files: encryptedSizes.optional(),
     packets: z.array(packet).min(1).max(256),
   }),
   z.strictObject({
@@ -156,7 +178,7 @@ export async function POST(
     });
     if (!response.ok) {
       return empty(
-        [400, 403, 404, 409, 412, 413].includes(response.status)
+        [400, 403, 404, 409, 412, 413, 429].includes(response.status)
           ? response.status
           : 503
       );

@@ -2,6 +2,7 @@ import { calculateJwkThumbprint } from "jose";
 import { z } from "zod";
 
 import { signCommand } from "./device-proof";
+import { fileTransport } from "./file-transfer";
 import { outbox } from "./outbox";
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
@@ -132,6 +133,7 @@ export function deliveryClient(
           z.strictObject({ prekey: encrypted })
         ),
       read: (after: number) => request({ op: "read", device, after }, page),
+      ...fileTransport(request),
       ...outbox(actor, device, room, (batch) =>
         request({ ...batch, op: "append" }, z.strictObject({ seq: sequence }))
       ),

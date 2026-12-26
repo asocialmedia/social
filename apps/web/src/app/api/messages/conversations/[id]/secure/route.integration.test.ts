@@ -218,3 +218,52 @@ test.skipIf(!process.env.ASM_RELAY_TEST)(
     expect(await link()).toHaveProperty("status", 403);
   }
 );
+
+test.skipIf(!process.env.ASM_RELAY_TEST)(
+  "file reads require the committed recipient device and current membership",
+  async () => {
+    const enroll = { op: "enroll", fingerprint: "45".repeat(32) };
+    expect(await post(enroll)).toHaveProperty("status", 200);
+    viewer = peer;
+    expect(
+      await post({ ...enroll, fingerprint: "46".repeat(32) })
+    ).toHaveProperty("status", 200);
+    viewer = owner;
+    const chunk = {
+      id: "media",
+      index: 0,
+      part: "file",
+      data: "A".repeat(699_051),
+    };
+    expect(
+      await post({ op: "upload", chunk: { ...chunk, name: "secret.jpg" } })
+    ).toHaveProperty("status", 400);
+    expect(await post({ op: "upload", chunk })).toHaveProperty("status", 200);
+    const send = {
+      op: "append",
+      id: chunk.id,
+      expected: 0,
+      files: { file: 524_291, thumbnail: 0 },
+      packets: [
+        { recipient: peer, device: "phone", ciphertext: "ab".repeat(48) },
+      ],
+    };
+    expect(await post(send)).toHaveProperty("status", 412);
+    const download = { op: "download", seq: 1, part: "file", index: 0 };
+    expect(await post(download)).toHaveProperty("status", 404);
+    expect(
+      await post({ op: "upload", chunk: { ...chunk, index: 1, data: "AQID" } })
+    ).toHaveProperty("status", 200);
+    expect(await post(send)).toHaveProperty("status", 200);
+    viewer = peer;
+    const response = await post(download);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ data: chunk.data });
+    await tables.MessageConversationMembers.where({
+      conversationId,
+      userId: peer,
+    }).updateFirst({ leftAt: day(4) });
+    expect(await post(download)).toHaveProperty("status", 404);
+  }
+);

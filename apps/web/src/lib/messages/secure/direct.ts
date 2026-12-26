@@ -2,6 +2,7 @@ import type { CoreCryptoContext } from "@wireapp/core-crypto";
 
 import { stage } from "./checkpoint";
 import type { Device } from "./device";
+import type { AttachmentInfo } from "./file-transfer";
 import type { SealedLine } from "./history";
 
 interface Delivery {
@@ -10,6 +11,7 @@ interface Delivery {
   expected: number;
   id: string;
   copy?: SealedLine;
+  files?: AttachmentInfo["sizes"];
 }
 
 export function issuePrekey(device: Device) {
@@ -69,6 +71,7 @@ export function directSession(
           {
             id: delivery.id,
             expected: delivery.expected,
+            ...(delivery.files ? { files: delivery.files } : {}),
             packets: [
               {
                 recipient: delivery.recipient,
