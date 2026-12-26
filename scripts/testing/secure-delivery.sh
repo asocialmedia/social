@@ -58,3 +58,14 @@ fi
 bun test --env-file=.env.test --isolate --timeout=30000 'apps/web/src/app/api/messages/conversations/[id]/secure/route.integration.test.ts'
 ASM_RELAY_ERASURE_TOKEN_FILE="$directory/erasure" bun test --env-file=.env.test --isolate --timeout=30000 packages/db/src/users/account-deletion.integration.test.ts packages/db/src/users/relay-erasure.integration.test.ts
 bun test --env-file=.env.test --isolate --timeout=30000 apps/web/src/app/api/users/account-deletion/route.integration.test.ts
+if [[ "${ASM_TEST_PILOT:-0}" == 1 ]]; then
+  [[ "${ASM_TEST_WITNESS:-0}" == 1 ]]
+  export NEXT_PUBLIC_SECURE_DELIVERY=pilot NEXT_TELEMETRY_DISABLED=1
+  NODE_ENV=production bun --env-file=.env.test -e '
+    const build = Bun.spawn(["node","../../node_modules/next/dist/bin/next","build"], {
+      cwd: "apps/web", stdout: "inherit", stderr: "inherit", env: process.env
+    });
+    process.exitCode = await build.exited;
+  '
+  bun --env-file=.env.test apps/web/scripts/verify-delivery-pilot.ts
+fi
