@@ -166,7 +166,7 @@ Before deleting an account, decrypt any archives that rely on the browser transf
 
 ### Production build rehearsal for selected rooms and wider opt-in
 
-Use an isolated integration database with `ASM_TEST_CONTAINERS=1`, Redis and disposable accounts. Run `ASM_TEST_PILOT=1 ASM_TEST_WITNESS=1 bash scripts/testing/secure-delivery.sh` from the workspace root in a disposable checkout. This creates temporary service credentials, builds the web application, then starts it on loopback with a test HTTP session service. The test exercises the actual gateway, relay, database and witness. It does not measure production login or capacity. Discard the resulting build because its witness key is temporary.
+Use an isolated integration database with `ASM_TEST_CONTAINERS=1`, Redis and disposable accounts. Run `ASM_TEST_PILOT=1 ASM_TEST_WITNESS=1 bash scripts/testing/secure-delivery.sh` from the workspace root in a disposable checkout. This creates temporary service credentials, builds the web application, then runs it on loopback with the auth service HTTP handler in test mode. Each disposable account signs in with a wrapped scrypt password. The test checks the Argon2id upgrade, exercises the gateway, relay, database and witness with browser cookies and mobile bearer tokens, then checks that signing out revokes access. This does not measure production capacity or test external identity providers. Discard the resulting build because its witness key is temporary.
 
 The production build requires `NEXT_PUBLIC_SECURE_DELIVERY=pilot` and the public P-256 JWK in `NEXT_PUBLIC_ASM_DIRECTORY_KEY` at build time. Set only the public key here. Rebuild to change the pin. The development flag `1` cannot enable a production build.
 

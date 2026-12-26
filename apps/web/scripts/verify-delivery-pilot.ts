@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { hashPasswordWithScrypt, hybridSessionStore } from "@asm/auth/core";
 import { closePrisma, prisma } from "@asm/db";
 import { encryptMessage, decryptMessage } from "@asm/messages";
 
@@ -32,7 +33,7 @@ const tables = prisma.orm.public;
 const room = crypto.randomUUID();
 const den = crypto.randomUUID();
 const other = crypto.randomUUID();
-const sessions = new Map<string, string>();
+
 async function listen(server: ReturnType<typeof createServer>) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -40,15 +41,34 @@ async function listen(server: ReturnType<typeof createServer>) {
   assert.ok(address && typeof address !== "string");
   return String(address.port);
 }
-const auth = createServer((req, res) => {
-  const id = sessions.get(req.headers.authorization ?? "");
-  const ok = !!id && req.url === "/api/auth/get-session";
-  res.writeHead(ok ? 200 : 401, { "Content-Type": "application/json" });
-  res.end(
-    JSON.stringify(ok ? { user: { id }, session: { userId: id } } : null)
-  );
-});
-const authPort = await listen(auth);
+const auth = new URL(process.env.ASM_TEST_AUTH_ORIGIN ?? "");
+assert.equal(auth.protocol, "http:");
+assert.equal(auth.hostname, "127.0.0.1");
+async function authenticate(
+  path: "sign-in/email" | "sign-out",
+  body: object,
+  cookie?: string
+) {
+  const response = await fetch(new URL(`/api/auth/${path}`, auth), {
+    method: "POST",
+    redirect: "error",
+    headers: {
+      origin: process.env.APP_URL ?? "http://localhost:3000",
+      "content-type": "application/json",
+      ...(cookie ? { cookie } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  await response.body?.cancel();
+  assert.equal(response.status, 200);
+  return {
+    bearer: response.headers.get("set-auth-token"),
+    cookie: response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; "),
+  };
+}
 const reserve = createServer();
 const port = await listen(reserve);
 const closed = once(reserve, "close");
@@ -71,7 +91,7 @@ const server = spawn(
       ...process.env,
       NODE_ENV: "production",
       APP_URL: origin,
-      AUTH_INTERNAL_URL: `http://127.0.0.1:${authPort}`,
+      AUTH_INTERNAL_URL: auth.origin,
       ASM_DELIVERY_PILOT_ROOM: undefined,
       ASM_DELIVERY_PILOT_ROOMS: expanded ? undefined : [room, den].join(","),
       ASM_DELIVERY_SCOPE: expanded ? "dm-and-den" : undefined,
@@ -93,14 +113,38 @@ async function status(request: Promise<{ response: Response }>) {
 }
 async function participant() {
   const id = await users.create();
-  const authorization = `Bearer ${crypto.randomUUID()}`;
-  sessions.set(authorization, id);
+  const password = crypto.randomUUID();
+  const legacy = JSON.stringify({
+    hash: await hashPasswordWithScrypt(password),
+  });
+  const email = `${id}@asocialmedia.local`;
+  await tables.Users.where({ id }).updateFirst({
+    email,
+    emailVerified: true,
+    passwordHash: legacy,
+  });
+  await tables.Accounts.create({
+    accountId: id,
+    userId: id,
+    providerId: "credential",
+    password: legacy,
+  });
+  const { cookie, bearer } = await authenticate("sign-in/email", {
+    email,
+    password,
+  });
+  assert.ok(bearer);
+  assert.ok(cookie.includes("session_token="));
+  const account = await tables.Accounts.select("password")
+    .where({ userId: id })
+    .first();
+  assert.ok(account?.password?.startsWith("$argon2id$"));
   const keys = await createSigningKey();
   const device = crypto.randomUUID();
   return {
     id,
     device,
-    authorization,
+    cookie,
     async post(
       command: object,
       target: string = room,
@@ -118,7 +162,9 @@ async function participant() {
       const response = await fetch(`${url(target)}/secure`, {
         method: "POST",
         headers: {
-          authorization,
+          ...(expanded
+            ? { authorization: `Bearer ${bearer}`, "x-asm-client": "mobile" }
+            : { cookie }),
           origin: source,
           "content-type": "application/json",
         },
@@ -161,7 +207,7 @@ try {
   }
   {
     const response = await fetch(`${url(room)}/lifecycle`, {
-      headers: { authorization: a.authorization },
+      headers: { cookie: a.cookie },
     });
     assert.equal(response.status, 200);
     const snapshot = await response.json();
@@ -174,7 +220,7 @@ try {
     return fetch(`${url(room)}/messages`, {
       method: "POST",
       headers: {
-        authorization: a.authorization,
+        cookie: a.cookie,
         origin,
         "content-type": "application/json",
       },
@@ -185,7 +231,7 @@ try {
   assert.equal(accepted.status, 201);
   const list = { op: "devices", owner: a.id };
   const otherState = await fetch(`${url(other)}/lifecycle`, {
-    headers: { authorization: a.authorization },
+    headers: { cookie: a.cookie },
   });
   assert.equal(otherState.status, 200);
   const snapshot = await otherState.json();
@@ -233,7 +279,7 @@ try {
   const reason = await blocked.json();
   assert.equal(reason.code, "PRIVATE_DELIVERY_REQUIRED");
   const history = await fetch(`${url(room)}/messages`, {
-    headers: { authorization: b.authorization },
+    headers: { cookie: b.cookie },
   });
   assert.equal(history.status, 200);
   const page = await history.json();
@@ -293,7 +339,7 @@ try {
     const ordinary = await fetch(`${url(other)}/messages`, {
       method: "POST",
       headers: {
-        authorization: a.authorization,
+        cookie: a.cookie,
         origin,
         "content-type": "application/json",
       },
@@ -301,7 +347,7 @@ try {
     });
     assert.equal(ordinary.status, 201);
   }
-  sessions.delete(a.authorization);
+  await authenticate("sign-out", {}, a.cookie);
   assert.equal(await status(a.post(list)), 401);
   console.log(
     expanded
@@ -314,11 +360,10 @@ try {
     server.kill();
     await stopped;
   }
-  auth.close();
-  auth.closeAllConnections();
   await tables.MessageConversations.where((row) =>
     row.id.in([room, den, other])
   ).deleteAndCount();
   await users.clean();
+  hybridSessionStore.destroy();
   await closePrisma();
 }

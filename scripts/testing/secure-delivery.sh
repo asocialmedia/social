@@ -67,6 +67,5 @@ if [[ "${ASM_TEST_PILOT:-0}" == 1 ]]; then
     });
     process.exitCode = await build.exited;
   '
-  bun --env-file=.env.test apps/web/scripts/verify-delivery-pilot.ts
-  bun --env-file=.env.test apps/web/scripts/verify-delivery-pilot.ts --dm-and-den
+  bun --env-file=.env.test apps/auth/scripts/verify-delivery-sessions.ts
 fi
