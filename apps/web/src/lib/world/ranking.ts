@@ -2,6 +2,7 @@ import {
   blueskyMediaIsExplicit,
   matchesAvoidedTopic,
   normalizeInterest,
+  rankSnapshot,
   scopedNetworkPreferences,
 } from "@asm/protocols/discovery";
 import { uniqueArticles } from "@asm/ui/lib/world-stories";
@@ -65,7 +66,66 @@ function relevance(context: NetworkFeedContext | undefined) {
   for (const interest of interests) {
     terms.set(normalize(interest), interest);
   }
-  return { terms, weights };
+  const phrases = new Map<string, { words: string[]; interest: string }[]>();
+  for (const [term, interest] of terms) {
+    if (term.length < 4) {
+      continue;
+    }
+    const words = tokens(term);
+    if (!words[0]) {
+      continue;
+    }
+    const group = phrases.get(words[0]) ?? [];
+    group.push({ words, interest });
+    phrases.set(words[0], group);
+  }
+  const negative = new Set(
+    Object.entries(context?.profile.negativeTagWeights ?? {})
+      .filter(
+        ([tag, penalty]) =>
+          penalty > (weights[tag] ?? 0) && !interests.includes(tag)
+      )
+      .map(([tag]) => normalize(tag))
+  );
+  return { terms, weights, phrases, negative };
+}
+
+const tokens = (text: string) =>
+  normalize(text).match(/[\p{L}\p{N}+#]+/gu) ?? [];
+const headlines = new WeakMap<WorldStory, string[]>();
+
+// A full phrase in an informative headline is weaker evidence than a publisher label.
+// Avoid short aliases, substrings and generic prose in article bodies.
+function headlineWords(item: WorldStory) {
+  let words = headlines.get(item);
+  if (!words) {
+    const parsed = tokens(item.title);
+    words = parsed.length >= 4 ? parsed : [];
+    headlines.set(item, words);
+  }
+  return words;
+}
+
+function headlineMatches(
+  item: WorldStory,
+  phrases: ReturnType<typeof relevance>["phrases"]
+) {
+  const words = headlineWords(item);
+  const matched = new Set<string>();
+  for (const [index, word] of words.entries()) {
+    const candidates = phrases.get(word);
+    if (!candidates) {
+      continue;
+    }
+    for (const phrase of candidates) {
+      if (
+        phrase.words.every((part, offset) => words[index + offset] === part)
+      ) {
+        matched.add(phrase.interest);
+      }
+    }
+  }
+  return [...matched];
 }
 
 const indexes = new WeakMap<
@@ -73,8 +133,22 @@ const indexes = new WeakMap<
   {
     keys: Map<string, WorldStory>;
     labels: Map<string, WorldStory[]>;
+    titles: Map<string, WorldStory[]>;
   }
 >();
+
+function indexStory(
+  index: Map<string, WorldStory[]>,
+  term: string,
+  item: WorldStory
+) {
+  const group = index.get(term);
+  if (group) {
+    group.push(item);
+  } else {
+    index.set(term, [item]);
+  }
+}
 
 function inventory(items: WorldStory[]) {
   const existing = indexes.get(items);
@@ -83,21 +157,17 @@ function inventory(items: WorldStory[]) {
   }
   const keys = new Map<string, WorldStory>();
   const labels = new Map<string, WorldStory[]>();
-  for (const item of items) {
+  const titles = new Map<string, WorldStory[]>();
+  for (const item of items.toSorted((a, b) => b.published - a.published)) {
     keys.set(item.key, item);
     for (const label of labelsFor(item)) {
-      const group = labels.get(label);
-      if (group) {
-        group.push(item);
-      } else {
-        labels.set(label, [item]);
-      }
+      indexStory(labels, label, item);
+    }
+    for (const word of new Set(headlineWords(item))) {
+      indexStory(titles, word, item);
     }
   }
-  for (const group of labels.values()) {
-    group.sort((a, b) => b.published - a.published);
-  }
-  const index = { keys, labels };
+  const index = { keys, labels, titles };
   indexes.set(items, index);
   return index;
 }
@@ -113,15 +183,35 @@ export function homeCandidates(
   context: NetworkFeedContext | undefined,
   now: number
 ) {
-  const { terms } = relevance(context);
-  if (!terms.size) {
+  const { terms, phrases } = relevance(context);
+  if (
+    !context ||
+    (context.preferences.contentLanguages.length &&
+      !context.preferences.contentLanguages.includes("en"))
+  ) {
     return [];
   }
-  const { labels } = inventory(items);
+  if (!terms.size) {
+    return items
+      .filter(
+        (item) =>
+          item.published >= now - 604_800_000 && item.published <= now + 300_000
+      )
+      .toSorted((a, b) => b.published - a.published)
+      .slice(0, 512);
+  }
+  const { labels, titles } = inventory(items);
   const groups = [...terms.keys()].flatMap((term) => {
     const group = labels.get(term);
     return group ? [group] : [];
   });
+  const headlineGroups = [...phrases.keys()].flatMap((term) => {
+    const group = titles.get(term);
+    return group
+      ? [group.filter((item) => headlineMatches(item, phrases).length > 0)]
+      : [];
+  });
+  groups.unshift(...headlineGroups);
   const chosen = new Set<WorldStory>();
   for (let i = 0; groups.length && chosen.size < 512; i += 1) {
     for (let j = groups.length - 1; j >= 0; j -= 1) {
@@ -139,7 +229,7 @@ export function homeCandidates(
   return [...chosen];
 }
 
-export function rankArticles(
+export function scoreArticles(
   items: WorldStory[],
   context: NetworkFeedContext | undefined,
   opens: Record<string, number>,
@@ -157,12 +247,14 @@ export function rankArticles(
   if (home && languages?.length && !languages.includes("en")) {
     return [];
   }
-  const { terms, weights } = relevance(context);
+  const { terms, weights, phrases, negative } = relevance(context);
   const ranked: { item: WorldEntry; score: number }[] = [];
   for (const item of items) {
     const labels = labelsFor(item);
     if (
-      labels.some((label) => excluded.has(label)) ||
+      labels.some(
+        (label) => excluded.has(label) || (home && negative.has(label))
+      ) ||
       blueskyMediaIsExplicit({
         text: `${item.title} ${item.summary}`,
         tags: labels,
@@ -183,9 +275,13 @@ export function rankArticles(
           .filter((tag): tag is string => Boolean(tag))
       ),
     ];
+    const hasLabel = matched.length > 0;
+    if (!hasLabel && phrases.size) {
+      matched.push(...headlineMatches(item, phrases));
+    }
     if (
       home &&
-      (!matched.length ||
+      ((!matched.length && (!context || terms.size > 0)) ||
         matchesAvoidedTopic("", labels, [
           "nsfw",
           "adult",
@@ -203,7 +299,7 @@ export function rankArticles(
     );
     const score =
       (1 +
-        Math.min(4, affinity) * 2 +
+        Math.min(4, affinity) * (hasLabel ? 2 : 1) +
         Math.min(1, Math.log1p(opens[item.key] ?? 0) / 5)) /
       (1 + age / 36);
     ranked.push({
@@ -211,50 +307,31 @@ export function rankArticles(
       score: recent.has(item.key) ? score * 0.08 : score,
     });
   }
-  // Compare only each outlet’s highest-scoring remaining article. A short cooldown
-  // avoids runs of one publication without forcing old stories into every round.
   const scores = new Map(ranked.map(({ item, score }) => [item.key, score]));
   const pool = uniqueArticles(
     ranked.toSorted((a, b) => b.score - a.score).map((row) => row.item)
   );
-  const queues = Map.groupBy(pool, (item) => item.source);
-  const output: WorldEntry[] = [];
-  const last = new Map<string, number>();
-  const counts = new Map<string, number>();
-  const topics = new Map<string, number>();
-  while (queues.size) {
-    let best: WorldEntry | undefined;
-    let high = -1;
-    for (const [source, queue] of queues) {
-      const [candidate] = queue;
-      const gap = output.length - (last.get(source) ?? -100);
-      const penalty = gap <= 1 ? 0.08 : Math.min(1, gap / 5);
-      const repeats = candidate.matched?.length
-        ? Math.min(...candidate.matched.map((topic) => topics.get(topic) ?? 0))
-        : 0;
-      const weighted =
-        ((scores.get(candidate.key) ?? 0) * penalty) /
-        Math.sqrt(1 + (counts.get(source) ?? 0) + repeats);
-      if (weighted > high) {
-        best = candidate;
-        high = weighted;
-      }
-    }
-    if (!best) {
-      break;
-    }
-    const { source } = best;
-    last.set(source, output.length);
-    counts.set(source, (counts.get(source) ?? 0) + 1);
-    for (const topic of best.matched ?? []) {
-      topics.set(topic, (topics.get(topic) ?? 0) + 1);
-    }
-    output.push(best);
-    const queue = queues.get(source);
-    queue?.shift();
-    if (!queue?.length) {
-      queues.delete(source);
-    }
-  }
-  return output;
+  return pool.map((item) => ({
+    score: scores.get(item.key) ?? 0,
+    post: {
+      id: item.key,
+      authorId: item.source,
+      semanticTags: item.matched?.length ? item.matched : labelsFor(item),
+      mediaKeys: item.image ? [item.image] : [],
+      item,
+    },
+  }));
+}
+
+export const articleDiversity = (home: boolean) => ({
+  pageSize: home ? 10 : 18,
+  maxSingleAuthorShare: 0.3,
+  maxConsecutivePerAuthor: 1,
+  maxSingleTopicShare: 0.6,
+});
+
+export function rankArticles(...args: Parameters<typeof scoreArticles>) {
+  return rankSnapshot(scoreArticles(...args), articleDiversity(args[5])).map(
+    (row) => row.item
+  );
 }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { cacheRedis, prisma, rawQuery } from "@asm/db";
+import { cacheRedis, prisma, rawQuery, scheduleRanking } from "@asm/db";
 import { abortable } from "@asm/protocols/discovery";
 import { searchWorld, sortWorld, worldStats } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
@@ -18,7 +18,13 @@ import {
 } from "@/lib/recommendations/served-set";
 
 import { readOpens } from "./opens";
-import { articleWindow, homeCandidates, rankArticles } from "./ranking";
+import {
+  articleWindow,
+  homeCandidates,
+  scoreArticles,
+  articleDiversity,
+} from "./ranking";
+import { publicStory } from "./stories";
 
 interface Options {
   source: Outlet | "all";
@@ -171,15 +177,14 @@ export async function worldPage(
       ? (Object.create(null) as Record<string, number>)
       : readOpens(filtered),
     viewer && filtered.length
-      ? prisma.orm.public.WorldVote.where({ userId: viewer })
-          .where((row) => row.storyKey.in(filtered.map((item) => item.key)))
+      ? prisma.orm.public.WorldVote.where({ userId: viewer, value: -1 })
           .select("storyKey", "value")
           .all()
       : [],
     home && !cursor ? readServedIds(viewer, surface, 100) : [],
   ]);
   const votes = new Map(signals.map((row) => [row.storyKey, row.value]));
-  const ranked = rankArticles(
+  const candidates = scoreArticles(
     filtered,
     context,
     opens,
@@ -188,6 +193,17 @@ export async function worldPage(
     home,
     new Set(recent)
   );
+  // The current window is authoritative. Only a new mixed head needs a permutation.
+  // Rank the bounded head once, then preserve every remaining article for later pages.
+  const head =
+    !previous && sort === "Mixed" ? Math.min(1200, candidates.length) : 0;
+  const orderedHead = head
+    ? await scheduleRanking(candidates.slice(0, head), articleDiversity(home))
+    : [];
+  const ranked = [
+    ...orderedHead.map((row) => row.item),
+    ...candidates.slice(head).map((row) => row.post.item),
+  ];
   const ordered = previous
     ? ranked
     : sortWorld(ranked, sort, opens, Date.now());
@@ -205,7 +221,7 @@ export async function worldPage(
   const id = token || (end < keys.length ? await remember(scope, keys) : "");
   const result: WorldPage = {
     stories: (home ? await enrich(page, viewer) : page).map((item) => ({
-      ...item,
+      ...publicStory(item),
       profileRevision: context?.revision,
     })),
     opens: {},
@@ -227,7 +243,7 @@ export async function worldPage(
     } = worldStats(ordered, source, opens, Date.now());
     result.overview = {
       stats,
-      popular: popular.slice(0, 5),
+      popular: popular.slice(0, 5).map(publicStory),
       ranked: top.length > 0,
     };
     result.opens = Object.fromEntries(

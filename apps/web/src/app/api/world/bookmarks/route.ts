@@ -4,6 +4,7 @@ import { getSessionFromApi } from "@/lib/auth/session";
 import { worldFeed } from "@/lib/world/feed";
 import { learnWorldAction } from "@/lib/world/feedback";
 import { worldLimit } from "@/lib/world/rate-limit";
+import { publicStory } from "@/lib/world/stories";
 import type { WorldStory } from "@/lib/world/stories";
 
 export async function GET(request: Request) {
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
     .orderBy((row) => row.createdAt.desc())
     .all();
   return Response.json(
-    rows.map((row) => JSON.parse(row.snapshot) as WorldStory)
+    rows.map((row) => publicStory(JSON.parse(row.snapshot) as WorldStory))
   );
 }
 

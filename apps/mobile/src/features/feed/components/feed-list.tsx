@@ -1780,7 +1780,7 @@ export const FeedList = memo(
         return (
           <FeedState>
             {listHeader}
-            {worldStories.slice(0, 3).map((story) => (
+            {worldStories.slice(0, 10).map((story) => (
               <HomeStory
                 key={story.key}
                 story={story}

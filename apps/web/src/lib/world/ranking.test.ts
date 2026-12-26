@@ -34,7 +34,7 @@ const context = {
   revision: 0,
   topicScope: undefined,
 };
-test("only RSS tags qualify for Home and exclusions take precedence", () => {
+test("short ambiguous headlines do not qualify for Home and exclusions take precedence", () => {
   const entries = [
     article("a", ["Anime"]),
     article("b", []),
@@ -153,4 +153,53 @@ test("the publisher index samples sparse topics and excludes unrelated, stale an
     false
   );
   expect(homeCandidates(stories, undefined, now)).toEqual([]);
+});
+
+test("precise headlines can qualify articles with no publisher tags without matching substrings or sidebar text", () => {
+  const candidates = [
+    {
+      ...article("yes", [], "bbc"),
+      title: "Software engineering teams publish their new standards",
+    },
+    {
+      ...article("substring", [], "bbc"),
+      title: "Software engineerings are unusual words",
+    },
+    {
+      ...article("summary", [], "bbc"),
+      title: "A different subject entirely",
+      summary: "Software engineering",
+    },
+    {
+      ...article("muted", [], "bbc"),
+      title: "Software engineering in professional sports",
+    },
+  ];
+  const selected = {
+    ...context,
+    selected: { ...context.selected, interests: ["software engineering"] },
+  };
+  const pool = homeCandidates(candidates, selected, now);
+  expect(
+    rankArticles(pool, selected, {}, new Map(), now, true).map(
+      (item) => item.key
+    )
+  ).toEqual(["yes"]);
+});
+
+test("negative topic weights survive cold-start fallback without screening the entire World directory", () => {
+  const reader = {
+    ...context,
+    selected: { ...context.selected, interests: [] },
+    profile: { tagWeights: {}, negativeTagWeights: { politics: 1 } },
+  };
+  const entries = [article("1", ["politics"]), article("2", ["science"])];
+  expect(
+    rankArticles(entries, reader, {}, new Map(), now, true).map(
+      (item) => item.key
+    )
+  ).toEqual(["2"]);
+  expect(rankArticles(entries, reader, {}, new Map(), now, false)).toHaveLength(
+    2
+  );
 });

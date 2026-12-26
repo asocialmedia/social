@@ -530,7 +530,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
     <div className="flex flex-col">
       {!renderedGroups.length &&
         worldStories
-          .slice(0, 3)
+          .slice(0, 10)
           .map((story) => <HomeStory key={story.key} story={story} />)}
       {renderedGroups.map((entry) => {
         const story = slots.get(entry.id);

@@ -197,3 +197,69 @@ test("World learns only a matching action in the issuing profile revision and fo
   expect(context.profile.tagWeights.politics).toBeUndefined();
   expect(context.persona.signalCount).toBeGreaterThan(0);
 });
+
+test("a pinned Home page survives arrivals but honors later mutes and profile changes", async () => {
+  const owner = await users.create();
+  const items = Array.from({ length: 35 }, (_, i) => ({
+    ...story,
+    key: i.toString(16).padStart(64, "0"),
+    url: story.url + i,
+    title: `Software release number ${i}`,
+    published: Date.now() - i * 1000,
+  }));
+  const context = {
+    revision: 1,
+    topicScope: undefined,
+    selected: { id: "dev", name: "Developer", interests: ["software"] },
+    profile: { tagWeights: {}, authorWeights: {} },
+    preferences: defaultNetworkPreferences(),
+  };
+  const options = {
+    viewer: owner,
+    source: "all",
+    sort: "Mixed",
+    query: "",
+    home: true,
+    context,
+  } as const;
+  const first = await worldPage(items, options, null);
+  expect(first?.stories).toHaveLength(10);
+  const cursor = first?.nextCursor ?? null;
+  expect(cursor).toBeTruthy();
+  const { prisma } = await import("@asm/db");
+  const muted = items[11].key;
+  await prisma.orm.public.WorldVote.upsert({
+    conflictOn: ["userId", "storyKey"],
+    create: { userId: owner, storyKey: muted, value: -1 },
+    update: { value: -1 },
+  });
+  const second = await worldPage(
+    [
+      {
+        ...story,
+        title: "Software updates for developers",
+        published: Date.now(),
+      },
+      ...items,
+    ],
+    options,
+    cursor
+  );
+  expect(second?.stories).toHaveLength(10);
+  expect(second?.stories.map((item) => item.key)).toEqual(
+    items
+      .slice(10, 21)
+      .filter((item) => item.key !== muted)
+      .map((item) => item.key)
+  );
+  expect(
+    await worldPage(
+      items,
+      { ...options, context: { ...context, revision: 2 } },
+      cursor
+    )
+  ).toBeNull();
+  expect(
+    await worldPage(items, { ...options, viewer: "another" }, cursor)
+  ).toBeNull();
+});

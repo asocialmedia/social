@@ -1,4 +1,5 @@
 import type { HNStory } from "@asm/aggregator/hackernews";
+import { worldImageUrl } from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 export * from "@asm/ui/lib/world-stories";
@@ -22,5 +23,14 @@ export function fromHackerNews(story: HNStory): WorldStory {
     tags: [],
     title: story.title,
     url,
+  };
+}
+
+// Keep publisher media locations inside the downloader. Audio and video open at the article.
+export function publicStory<T extends WorldStory>(story: T) {
+  return {
+    ...story,
+    image: story.image ? worldImageUrl(story.key) : undefined,
+    media: story.media ? { kind: story.media.kind, url: story.url } : undefined,
   };
 }

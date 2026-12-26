@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { encodeRankTask, rankSnapshot } from "@asm/protocols/discovery";
+import { sources } from "@asm/ui/lib/world-stories";
 
 import {
   rankExternalForViewer,
   scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
+import { scoreArticles, articleDiversity } from "@/lib/world/ranking";
 
 const token = process.env.TOKEN;
 assert.ok(token);
@@ -74,3 +77,44 @@ await verify("trending");
 console.log(
   "Verified Rust and web order for personalized and Trending Bluesky pools"
 );
+
+const articles = Array.from({ length: 300 }, (_, index) => ({
+  key: `private:${index}`,
+  source: sources[index % sources.length],
+  published: Date.parse(instant) - index * 1000,
+  tags: [`private:topic:${index % 11}`],
+  author: "private:author",
+  title: `private:story:${index}`,
+  url: `https://example.org/private:${index}`,
+  summary: "private:summary",
+  image: `https://example.org/private:${index % 31}`,
+}));
+const candidates = scoreArticles(
+  articles,
+  undefined,
+  {},
+  new Map(),
+  Date.parse(instant),
+  false
+);
+assert.equal(candidates.length, articles.length);
+const config = articleDiversity(false);
+const { payload, sorted } = encodeRankTask(candidates, config);
+assert.ok(!payload.includes("private:"));
+const response = await fetch("http://127.0.0.1:19116/v1/rank", {
+  method: "POST",
+  body: payload,
+  headers: {
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+  },
+  signal: AbortSignal.timeout(3000),
+});
+assert.equal(response.status, 200);
+const order: unknown = await response.json();
+assert.ok(Array.isArray(order));
+assert.deepEqual(
+  order.map((index) => sorted[index].post.id),
+  rankSnapshot(candidates, config).map((item) => item.id)
+);
+console.log("Verified Rust and web order for anonymized World stories");

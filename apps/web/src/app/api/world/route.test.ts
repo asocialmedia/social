@@ -18,7 +18,18 @@ mock.module("@/lib/world/feed", () => ({
     calls += 1;
     return {
       stories: available
-        ? [{ key: "a".repeat(64), title: "Public story" }]
+        ? [
+            {
+              key: "a".repeat(64),
+              title: "Public story",
+              image: "https://publisher.example/test.png",
+              url: "https://publisher.example/article",
+              media: {
+                kind: "video",
+                url: "https://publisher.example/video.mp4",
+              },
+            },
+          ]
         : [],
       delayed: [],
     };
@@ -31,7 +42,13 @@ test("the mixed feed is public and cacheable", async () => {
   expect(result.status).toBe(200);
   expect(result.headers.get("cache-control")).toContain("s-maxage=60");
   expect(await result.json()).toMatchObject({
-    stories: [{ title: "Public story" }],
+    stories: [
+      {
+        title: "Public story",
+        image: `https://asocialmedia.cc/api/world/image?key=${"a".repeat(64)}`,
+        media: { kind: "video", url: "https://publisher.example/article" },
+      },
+    ],
   });
 });
 test("limited requests never reach publishers or poison shared caches", async () => {

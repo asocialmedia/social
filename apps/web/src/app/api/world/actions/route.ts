@@ -8,6 +8,7 @@ import { worldFeed } from "@/lib/world/feed";
 import { learnWorldAction } from "@/lib/world/feedback";
 import { enrich } from "@/lib/world/pages";
 import { worldLimit } from "@/lib/world/rate-limit";
+import { publicStory } from "@/lib/world/stories";
 
 const headers = { "Cache-Control": "private, no-store" };
 const mutation = z.discriminatedUnion("action", [
@@ -169,7 +170,7 @@ async function handle(request: Request) {
     input.action === "vote" ? input.value : "comment"
   ).catch(() => false);
   const [state] = await enrich([story], userId);
-  return Response.json(state, { headers });
+  return Response.json(publicStory(state), { headers });
 }
 
 export { handle as GET, handle as POST };

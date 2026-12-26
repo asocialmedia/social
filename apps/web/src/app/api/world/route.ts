@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { worldFeed } from "@/lib/world/feed";
 import { readOpens, recordOpen } from "@/lib/world/opens";
 import { worldLimit } from "@/lib/world/rate-limit";
+import { publicStory } from "@/lib/world/stories";
 
 export async function GET(request: Request) {
   const limited = await worldLimit(
@@ -28,7 +29,11 @@ export async function GET(request: Request) {
     return count < 50;
   });
   return Response.json(
-    { ...feed, stories, opens: await readOpens(stories) },
+    {
+      ...feed,
+      stories: stories.map(publicStory),
+      opens: await readOpens(stories),
+    },
     {
       headers: {
         "Cache-Control":
