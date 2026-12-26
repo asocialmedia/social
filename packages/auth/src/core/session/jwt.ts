@@ -28,7 +28,6 @@ export async function validateJWTToken(
 
     return { payload, valid: true };
   } catch (error) {
-    console.error("JWT validation failed:", error);
     return {
       error:
         error instanceof Error ? error.message : "Unknown validation error",

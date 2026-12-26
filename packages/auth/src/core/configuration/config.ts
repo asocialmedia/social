@@ -40,7 +40,8 @@ import { accountResolutionStore } from "../accounts/account-resolution-state";
 import { socialUsername } from "../accounts/social-username";
 import { buildPasskeyOrigins } from "../security/passkey-origins";
 import {
-  hashPasswordWithScrypt,
+  hashPassword,
+  normalizePasswordHash,
   verifyPasswordHash,
 } from "../security/password";
 import { sessionMetadata } from "../session/session-metadata";
@@ -575,7 +576,7 @@ export function createAuthConfig(config: AuthConfig = {}) {
     emailAndPassword: {
       enabled: true,
       password: {
-        hash: (password: string) => hashPasswordWithScrypt(password),
+        hash: (password: string) => hashPassword(password),
         verify: ({ hash, password }: { hash: string; password: string }) =>
           verifyPasswordHash(password, hash),
       },
@@ -592,9 +593,9 @@ export function createAuthConfig(config: AuthConfig = {}) {
             const token = extractTokenFromUrl(url);
             await emailService.sendPasswordResetEmail?.(email, token);
           }
-        : ({ user, url }) => {
+        : () => {
             if (environment === "development") {
-              console.log(`Reset password email for ${user.email}: ${url}`);
+              console.warn("Password reset email service not configured");
             } else {
               throw new Error("Password reset email service not configured");
             }
@@ -656,6 +657,55 @@ export function createAuthConfig(config: AuthConfig = {}) {
     },
 
     hooks: {
+      after: createAuthMiddleware(async (ctx) => {
+        const userId = ctx.context.newSession?.user.id;
+        const password = ctx.body?.password;
+        if (
+          process.env.AUTH_ARGON2ID_WRITES !== "true" ||
+          !userId ||
+          typeof password !== "string" ||
+          !["/sign-in/email", "/sign-in/username"].includes(ctx.path)
+        ) {
+          return;
+        }
+        try {
+          const credential = await prisma.orm.public.Accounts.select(
+            "id",
+            "password"
+          )
+            .where({ userId, accountId: userId, providerId: "credential" })
+            .first();
+          const previous = credential?.password;
+          if (
+            !credential ||
+            !previous ||
+            !normalizePasswordHash(previous)?.startsWith("scrypt$") ||
+            !(await verifyPasswordHash(password, previous))
+          ) {
+            return;
+          }
+          const replacement = await hashPassword(password);
+          // A concurrent password reset must win, including in the legacy mirror.
+          await prisma.transaction(async (tx) => {
+            const changed = await tx.orm.public.Accounts.where({
+              id: credential.id,
+              userId,
+              password: previous,
+            }).updateAndCount({ password: replacement });
+            if (changed === 1) {
+              await tx.orm.public.Users.where((row) =>
+                and(
+                  row.id.eq(userId),
+                  row.accountDeletionAcceptedAt.isNull(),
+                  row.passwordHash.eq(previous)
+                )
+              ).updateAndCount({ passwordHash: replacement });
+            }
+          });
+        } catch {
+          console.warn("Password hash upgrade deferred");
+        }
+      }),
       before: createAuthMiddleware(async (ctx) => {
         // Reject throwaway/suspicious email addresses BEFORE the user row is
         // created. Without this gate the address was only scored when the

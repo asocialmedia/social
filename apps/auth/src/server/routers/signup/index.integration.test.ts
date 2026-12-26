@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
 
@@ -6,7 +14,14 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Run signup tests with bun run test --integration.");
 }
 
-mock.module("@/auth/config", () => ({ auth: { api: {} } }));
+mock.module("@/auth/config", () => ({
+  auth: {
+    api: { createVerificationOTP: () => Promise.resolve("123456") },
+    $context: Promise.resolve({
+      secretConfig: "fixture-secret-for-signup-protection",
+    }),
+  },
+}));
 mock.module("@/email/service", () => ({
   sendPasswordResetEmail: () => ({ success: true }),
   sendVerificationEmail: () => ({ success: true }),
@@ -174,9 +189,10 @@ test("creates one verified user and exactly one canonical credential account", a
   await seedCode();
   await pending();
   await redis.set(failure(), 2);
-  expect(await verify("123456")).toMatchObject({
+  const outcome = await verify("123456");
+  expect(outcome).not.toHaveProperty("password");
+  expect(outcome).toMatchObject({
     email,
-    password: "fixture-password",
     success: true,
   });
   const user = await tables.Users.first({ email });
@@ -224,3 +240,33 @@ test.each(["credential", "google"])(
     expect(await redis.get(pendingEmail())).toBeNull();
   }
 );
+
+test("signup links can sign in with encrypted pending data", async () => {
+  const password = "Fixture-Link-Password-123";
+  const range = spyOn(globalThis, "fetch").mockResolvedValue(new Response(""));
+  try {
+    expect(
+      await caller().pendingSignupStart({
+        displayName: "Link fixture",
+        email,
+        password,
+        username,
+      })
+    ).toMatchObject({ success: true });
+    const pendingId = await redis.get(pendingEmail());
+    if (!pendingId) {
+      throw new Error("Missing pending signup");
+    }
+    token = pendingId;
+    const raw = await redis.get(pendingToken());
+    expect(raw).not.toContain(password);
+    expect(raw).toContain("encryptedPassword");
+    expect(await caller().pendingSignupVerify({ token })).toMatchObject({
+      email,
+      password,
+      success: true,
+    });
+  } finally {
+    range.mockRestore();
+  }
+});
