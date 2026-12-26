@@ -57,3 +57,20 @@ Two k6 clients submitted 500-row ranking tasks through the scheduler while two o
 | 4    | 1543.64            | 1.02 ms     | 47.38    | 45.93 ms      |
 
 The classifier used approximately 107 MiB resident memory. Ranking and scheduler each used under 15 MiB. These local CPU-affinity runs exclude candidate retrieval, remote network latency, other VPS tenants and quota throttling.
+
+## Exact-content cache and batch sweep
+
+Local Linux release binaries, one CPU inference thread, five seconds per setting. The k6 fixture was a 512 × 512 white JPEG. Each request carries a distinct JPEG comment to force a cache miss. Four virtual users produced the following results.
+
+| Maximum batch | Requests/s | p95 | Failed |
+| --- | ---: | ---: | ---: |
+| 1 | 57.02 | 74.15 ms | 0/289 |
+| 2 | 55.30 | 77.58 ms | 0/280 |
+| 4 | 49.07 | 99.43 ms | 0/248 |
+| 8 | 52.55 | 81.61 ms | 0/264 |
+
+The maximum is a ceiling. Four clients cannot fill a batch of eight. With IMAGE_MODE=cached and one fixed payload, 140,532 requests succeeded at 0.19 ms p95. That result measures local cached responses, including HTTP overhead. The inference thread retains up to 512 validated verdicts keyed by exact SHA-256 bytes for the lifetime of a single verified model. Perceptual hashes never confer a safety verdict.
+
+Before considering a different model, run `bun --no-env-file services/bench/accuracy.ts < labels.jsonl` on paired outputs. Each record needs a unique id, truth, reference and candidate, using SFW, NSFW or NSFL labels. This preliminary gate requires at least 100 samples per class and rejects new unsafe-to-safe regressions or increased per-class error counts. It does not establish representativeness or statistical equivalence. No labeled dataset or quantized model was used here.
+
+With twelve clients and CLASSIFIER_QUEUE_LIMIT=16, the same sweep at batch ceilings 1, 2, 4 and 8 achieved 57.37, 54.55, 53.46 and 51.15 requests/s. Corresponding p95 latencies were 214, 233, 236 and 320 ms. All 1,118 requests succeeded. Keep the default ceiling of one on this workload.

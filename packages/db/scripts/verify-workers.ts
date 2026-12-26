@@ -87,6 +87,10 @@ const verdict = await submit(image);
 assert.equal(verdict.status, 200);
 const output = await verdict.json();
 assert.equal(output.label, "SFW");
+const duplicateResponse = await submit(image);
+const duplicate = await duplicateResponse.json();
+assert.equal(duplicate.timing.cached, true);
+assert.deepEqual(duplicate.probabilities, output.probabilities);
 assert.ok(Math.abs(output.probabilities.SFW - 0.89321) < 0.001);
 console.info(
   "Verified 500-candidate scoring, ordering, access control, size limits and SwiftFormer inference"
