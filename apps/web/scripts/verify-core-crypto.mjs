@@ -181,7 +181,10 @@ try {
     const fatal = () => {
       throw new Error("Worker failed");
     };
-    const { device, id, delivery } = await enrollBrowser("owner", fatal);
+    const { device, id, delivery, history } = await enrollBrowser(
+      "owner",
+      fatal
+    );
     const duplicate = await enrollBrowser("owner", fatal)
       .then(() => true)
       .catch(() => false);
@@ -215,10 +218,37 @@ try {
       const claimed = await sender.claim("peer", peer.id, "first");
       bundle = Uint8Array.fromHex(claimed.prekey);
     }
+    const line = {
+      sender: "owner",
+      senderDevice: id,
+      room: "continuity",
+      sequence: 1,
+      id: "first",
+      text: "private local transcript",
+      peerFingerprint: peer.device.fingerprint,
+    };
+    const copy = await history.seal(line);
+    const wrongHistory = await peer.history
+      .open("continuity", copy)
+      .then(() => true)
+      .catch(() => false);
+    const wrongRoom = await history
+      .open("other", copy)
+      .then(() => true)
+      .catch(() => false);
+    if (wrongHistory || wrongRoom) {
+      throw new Error("Unscoped local history");
+    }
     const first = window.switchAccount
       ? await fromOwner.stage(
           Uint8Array.of(11),
-          { recipient: "peer", device: peer.id, expected: 0, id: "first" },
+          {
+            recipient: "peer",
+            device: peer.id,
+            expected: 0,
+            id: "first",
+            copy,
+          },
           bundle
         )
       : await fromOwner.send(Uint8Array.of(11), bundle);
@@ -249,7 +279,15 @@ try {
       if (inbox.items.length !== 1 || inbox.items[0].senderDevice !== id) {
         throw new Error("Unexpected delivery");
       }
-      await fromPeer.receive(Uint8Array.fromHex(inbox.items[0].ciphertext));
+      await fromPeer.receive(
+        Uint8Array.fromHex(inbox.items[0].ciphertext),
+        (payload) =>
+          peer.history.seal({
+            ...line,
+            peerFingerprint: device.fingerprint,
+            text: String(payload[0]),
+          })
+      );
       await window.switchAccount("owner");
     } else {
       await fromPeer.receive(first);
@@ -334,7 +372,11 @@ try {
       const stale = await resumeBrowser("owner", "invalid", fatal)
         .then(() => true)
         .catch(() => false);
-      const { device, delivery } = await resumeBrowser("owner", id, fatal);
+      const { device, delivery, history } = await resumeBrowser(
+        "owner",
+        id,
+        fatal
+      );
       if (window.switchAccount) {
         const resumedClient = delivery("continuity");
         const { recoverDirect } = await import("/checkpoint.js");
@@ -347,12 +389,14 @@ try {
         const ack = await recoverDirect(
           device,
           "continuity",
-          resumedClient.append
+          resumedClient.append,
+          history
         );
         const completed = await recoverDirect(
           device,
           "continuity",
-          resumedClient.append
+          resumedClient.append,
+          history
         );
         if (completed !== null) {
           throw new Error("Checkpoint retained after delivery");
@@ -374,6 +418,25 @@ try {
         }
       }
       const peer = await resumeBrowser("peer", peerId, fatal);
+      if (window.switchAccount) {
+        const { recoverDirect } = await import("/checkpoint.js");
+        await recoverDirect(
+          peer.device,
+          "continuity",
+          () => {
+            throw new Error("Unexpected network send");
+          },
+          peer.history
+        );
+        const [sent] = await history.latest("continuity");
+        const [received] = await peer.history.latest("continuity");
+        if (
+          sent.text !== "private local transcript" ||
+          received.text !== "11"
+        ) {
+          throw new Error("History recovery failed");
+        }
+      }
       const { directSession } = await import("/direct.js");
       const fromOwner = directSession(
         device,

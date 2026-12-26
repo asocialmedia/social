@@ -2,6 +2,15 @@ import type { CoreCryptoContext } from "@wireapp/core-crypto";
 
 import { stage } from "./checkpoint";
 import type { Device } from "./device";
+import type { SealedLine } from "./history";
+
+interface Delivery {
+  recipient: string;
+  device: string;
+  expected: number;
+  id: string;
+  copy?: SealedLine;
+}
 
 export function issuePrekey(device: Device) {
   return device.client.transaction((ctx) => ctx.proteusNewPrekeyAuto());
@@ -36,12 +45,7 @@ export function directSession(
   function encrypt(
     plaintext: Uint8Array,
     prekey?: Uint8Array,
-    delivery?: {
-      recipient: string;
-      device: string;
-      expected: number;
-      id: string;
-    }
+    delivery?: Delivery
   ) {
     return device.client.transaction(async (ctx) => {
       if (!(await ctx.proteusSessionExists(id))) {
@@ -59,17 +63,22 @@ export function directSession(
         const ciphertext = Array.from(envelope, (byte) =>
           byte.toString(16).padStart(2, "0")
         ).join("");
-        await stage(ctx, room, {
-          id: delivery.id,
-          expected: delivery.expected,
-          packets: [
-            {
-              recipient: delivery.recipient,
-              device: delivery.device,
-              ciphertext,
-            },
-          ],
-        });
+        await stage(
+          ctx,
+          room,
+          {
+            id: delivery.id,
+            expected: delivery.expected,
+            packets: [
+              {
+                recipient: delivery.recipient,
+                device: delivery.device,
+                ciphertext,
+              },
+            ],
+          },
+          delivery.copy
+        );
       }
       return envelope;
     });
@@ -77,26 +86,25 @@ export function directSession(
   return {
     send: (plaintext: Uint8Array, prekey?: Uint8Array) =>
       encrypt(plaintext, prekey),
-    stage: (
-      plaintext: Uint8Array,
-      delivery: {
-        recipient: string;
-        device: string;
-        expected: number;
-        id: string;
-      },
-      prekey?: Uint8Array
-    ) => encrypt(plaintext, prekey, delivery),
+    stage: (plaintext: Uint8Array, delivery: Delivery, prekey?: Uint8Array) =>
+      encrypt(plaintext, prekey, delivery),
     established: () =>
       device.client.transaction((ctx) => ctx.proteusSessionExists(id)),
-    receive(envelope: Uint8Array) {
+    receive(
+      envelope: Uint8Array,
+      archive?: (payload: Uint8Array) => Promise<SealedLine>
+    ) {
       return device.client.transaction(async (ctx) => {
         const plaintext = await ctx.proteusDecryptSafe(id, envelope);
         await requireVerified(ctx, id, verifiedFingerprint);
         if (!context.every((byte, index) => plaintext[index] === byte)) {
           throw new Error("Wrong direct conversation");
         }
-        return plaintext.slice(context.length);
+        const decoded = plaintext.slice(context.length);
+        if (archive) {
+          await stage(ctx, room, undefined, await archive(decoded));
+        }
+        return decoded;
       });
     },
   };

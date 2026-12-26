@@ -1,6 +1,7 @@
 import { deliveryClient } from "./delivery";
 import { openDevice } from "./device";
 import { createSigningKey } from "./device-proof";
+import { localHistory } from "./history";
 
 const storeName = "devices";
 interface Enrollment {
@@ -85,6 +86,7 @@ async function enroll(
   return {
     device,
     id,
+    history: await localHistory(userId, id, seed),
     delivery: deliveryClient(userId, id, device.fingerprint, signing),
   };
 }
@@ -113,7 +115,12 @@ async function resume(
     signing && !signing.privateKey.extractable
       ? deliveryClient(userId, saved.id, device.fingerprint, signing)
       : undefined;
-  return { device, id: saved.id, delivery };
+  return {
+    device,
+    id: saved.id,
+    delivery,
+    history: await localHistory(userId, saved.id, saved.seed),
+  };
 }
 
 // CoreCrypto holds state in a worker. Keep the lock until the document and
