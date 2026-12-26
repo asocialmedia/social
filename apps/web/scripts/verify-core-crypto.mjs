@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
+
+import { chromium } from "playwright-core";
+
+const engine = new URL(".", import.meta.resolve("@wireapp/core-crypto"));
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH ?? undefined,
+});
+try {
+  const page = await browser.newPage();
+  const files = new Map();
+  await Promise.all(
+    ["corecrypto.js", "worker.js", "core_crypto_ffi.wasm"].map(async (name) => {
+      files.set(`/${name}`, await readFile(new URL(name, engine)));
+    })
+  );
+  await Promise.all(
+    ["device", "direct"].map(async (name) => {
+      const source = await readFile(
+        new URL(`../src/lib/messages/secure/${name}.ts`, import.meta.url),
+        "utf-8"
+      );
+
+      files.set(`/${name}.js`, stripTypeScriptTypes(source));
+    })
+  );
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== "https://fixture.invalid") {
+      return route.abort();
+    }
+    if (url.pathname === "/") {
+      return route.fulfill({
+        contentType: "text/html",
+        body: '<script type="importmap">{"imports":{"@wireapp/core-crypto":"/corecrypto.js"}}</script>',
+      });
+    }
+    const body = files.get(url.pathname);
+    if (!body) {
+      return route.abort();
+    }
+    return route.fulfill({
+      contentType: url.pathname.endsWith(".wasm")
+        ? "application/wasm"
+        : "text/javascript",
+      body,
+    });
+  });
+  await page.goto("https://fixture.invalid/");
+  page.setDefaultTimeout(15_000);
+  const reopen = () =>
+    page.evaluate(async () => {
+      const { openDevice } = await import("/device.js");
+      const device = await openDevice(
+        "persistent",
+        new Uint8Array(32).fill(73),
+        () => {
+          throw new Error("Worker failed");
+        }
+      );
+      return device.fingerprint;
+    });
+  const identity = await reopen();
+  await page.reload();
+  assert.equal(await reopen(), identity);
+  const result = await page.evaluate(async () => {
+    const { openDevice } = await import("/device.js");
+    const { issuePrekey, directSession } = await import("/direct.js");
+    const make = (name) =>
+      openDevice(name, crypto.getRandomValues(new Uint8Array(32)), () => {
+        throw new Error("Worker failed");
+      });
+    const a = await make("alice");
+    const b = await make("bob");
+    const c = await make("charlie");
+    const outbound = directSession(a, "room", b.fingerprint);
+    const inbound = directSession(b, "room", a.fingerprint);
+    const prekey = async (device) => {
+      const issued = await issuePrekey(device);
+      return issued.pkb;
+    };
+    const first = await outbound.send(Uint8Array.of(1), await prekey(b));
+    const opened = await inbound.receive(first);
+    const later = await outbound.send(Uint8Array.of(4));
+    const latest = await outbound.send(Uint8Array.of(5));
+    const five = await inbound.receive(latest);
+    const four = await inbound.receive(later);
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- Playwright serializes this closure into an isolated page.
+    const rejected = (task) => task.then(() => false).catch(() => true);
+    const replay = await rejected(inbound.receive(first));
+    const reply = await outbound.receive(await inbound.send(Uint8Array.of(2)));
+    const wrong = await rejected(
+      directSession(a, "other", b.fingerprint).send(
+        Uint8Array.of(3),
+        await prekey(c)
+      )
+    );
+    const crossed = await rejected(
+      directSession(c, "different", a.fingerprint).receive(
+        await directSession(a, "source", c.fingerprint).send(
+          Uint8Array.of(6),
+          await prekey(c)
+        )
+      )
+    );
+    return [opened[0], reply[0], replay, wrong, four[0], five[0], crossed];
+  });
+  assert.deepEqual(result, [1, 2, true, true, 4, 5, true]);
+  console.log(
+    "Proteus round trip, replay rejection and identity mismatch passed"
+  );
+} finally {
+  await browser.close();
+}

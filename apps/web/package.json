@@ -1,6 +1,6 @@
 {
   "name": "@asm/web",
-  "version": "1.11.55",
+  "version": "1.11.56",
   "private": true,
   "description": "asocialmedia Web App",
   "license": "AGPL-3.0",
@@ -48,6 +48,7 @@
     "@tiptap/extension-placeholder": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "@wireapp/core-crypto": "12.0.0",
     "age-encryption": "^0.4.0",
     "babel-plugin-react-compiler": "^1.0.0",
     "better-auth": "^1.7.30",
@@ -97,6 +98,7 @@
     "bun-types": "^1.4.5",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
+    "playwright-core": "^1.66.1",
     "prisma": "8.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2"
