@@ -1,0 +1,81 @@
+{
+  "version": 2,
+  "title": "ASM Feed freshness",
+  "tabs": [
+    {
+      "tabId": "freshness",
+      "name": "Feed freshness",
+      "panels": [
+        {
+          "id": "feed-freshness",
+          "type": "table",
+          "title": "Age of the newest post served (ms)",
+          "queryType": "sql",
+          "sqlFile": "scripts/observability/sql/feed-freshness.sql",
+          "queries": [
+            {
+              "query": "SELECT source, mode, reason,\n  SUM(samples) AS samples,\n  ROUND(SUM(elapsed) / NULLIF(SUM(samples), 0), 2) AS avg_age_ms\nFROM (\n  SELECT source, mode, reason, MAX(value) - MIN(value) AS samples, 0 AS elapsed\n  FROM \"asm_feed_newest_served_age_count\"\n  GROUP BY source, mode, reason, __hash__, start_time\n  UNION ALL\n  SELECT source, mode, reason, 0 AS samples, MAX(value) - MIN(value) AS elapsed\n  FROM \"asm_feed_newest_served_age_sum\"\n  GROUP BY source, mode, reason, __hash__, start_time\n) AS deltas\nGROUP BY source, mode, reason\nHAVING SUM(samples) > 0\nORDER BY avg_age_ms DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_feed_newest_served_age_count",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        },
+        {
+          "id": "feed-latency",
+          "type": "table",
+          "title": "Time by feed stage (ms)",
+          "queryType": "sql",
+          "sqlFile": "scripts/observability/sql/feed-latency.sql",
+          "queries": [
+            {
+              "query": "SELECT surface, stage, request_kind,\n  SUM(samples) AS samples,\n  ROUND(SUM(elapsed) / NULLIF(SUM(samples), 0), 2) AS avg_ms\nFROM (\n  SELECT surface, stage, request_kind, MAX(value) - MIN(value) AS samples, 0 AS elapsed\n  FROM \"asm_feed_stage_duration_count\"\n  GROUP BY surface, stage, request_kind, __hash__, start_time\n  UNION ALL\n  SELECT surface, stage, request_kind, 0 AS samples, MAX(value) - MIN(value) AS elapsed\n  FROM \"asm_feed_stage_duration_sum\"\n  GROUP BY surface, stage, request_kind, __hash__, start_time\n) AS deltas\nGROUP BY surface, stage, request_kind\nHAVING SUM(samples) > 0\nORDER BY avg_ms DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_feed_stage_duration_count",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        },
+        {
+          "id": "feed-refresh-failures",
+          "type": "table",
+          "title": "Source failures",
+          "queryType": "sql",
+          "sqlFile": "scripts/observability/sql/feed-refresh-failures.sql",
+          "queries": [
+            {
+              "query": "SELECT\n  MAX(_timestamp) AS _timestamp,\n  source,\n  COUNT(*) AS failure_count,\n  MAX(error) AS sample_error\nFROM \"asm_web_logs\"\nWHERE severity = 'WARN'\n  AND body = 'Recommendation source unavailable; retaining independent source results'\nGROUP BY source\nORDER BY failure_count DESC\nLIMIT 50",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_web_logs",
+                "stream_type": "logs"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          }
+        }
+      ]
+    }
+  ]
+}

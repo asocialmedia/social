@@ -1,0 +1,56 @@
+{
+  "version": 2,
+  "title": "ASM Recommendation quality",
+  "tabs": [
+    {
+      "tabId": "recommendations",
+      "name": "Recommendation quality",
+      "panels": [
+        {
+          "id": "served",
+          "type": "table",
+          "title": "Posts served by source and mode",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT source, mode, reason, SUM(increase) AS total\nFROM (\n  SELECT source, mode, reason, MAX(value) - MIN(value) AS increase\n  FROM \"asm_feed_served\"\n  GROUP BY source, mode, reason, __hash__, start_time\n) AS series\nGROUP BY source, mode, reason\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_feed_served",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        },
+        {
+          "id": "feedback",
+          "type": "table",
+          "title": "Feedback events by source",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT source, event, SUM(increase) AS total\nFROM (\n  SELECT source, event, MAX(value) - MIN(value) AS increase\n  FROM \"asm_feed_feedback_received\"\n  GROUP BY source, event, __hash__, start_time\n) AS series\nGROUP BY source, event\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_feed_feedback_received",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        }
+      ]
+    }
+  ]
+}

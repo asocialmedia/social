@@ -1,0 +1,56 @@
+{
+  "version": 2,
+  "title": "ASM Infrastructure",
+  "tabs": [
+    {
+      "tabId": "infrastructure",
+      "name": "Infrastructure",
+      "panels": [
+        {
+          "id": "memory",
+          "type": "table",
+          "title": "Redis memory (bytes)",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT service_name, ROUND(AVG(value), 3) AS average_value, MAX(value) AS peak_value\nFROM \"redis_memory_used\"\nGROUP BY service_name\nORDER BY peak_value DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "redis_memory_used",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        },
+        {
+          "id": "backends",
+          "type": "table",
+          "title": "PostgreSQL backends",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT service_name, ROUND(AVG(value), 3) AS average_value, MAX(value) AS peak_value\nFROM \"postgresql_backends\"\nGROUP BY service_name\nORDER BY peak_value DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "postgresql_backends",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        }
+      ]
+    }
+  ]
+}

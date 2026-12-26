@@ -1,0 +1,78 @@
+{
+  "version": 2,
+  "title": "ASM Worker utilization",
+  "tabs": [
+    {
+      "tabId": "workers",
+      "name": "Worker utilization",
+      "panels": [
+        {
+          "id": "workers",
+          "type": "table",
+          "title": "Protocol calls by worker",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT node, operation, SUM(increase) AS total\nFROM (\n  SELECT node, operation, MAX(value) - MIN(value) AS increase\n  FROM \"asm_protocols_worker_duration_count\"\n  GROUP BY node, operation, __hash__, start_time\n) AS series\nGROUP BY node, operation\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "asm_protocols_worker_duration_count",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        },
+        {
+          "id": "requests",
+          "type": "table",
+          "title": "HTTP requests by service and status",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT service_name, http_route, http_response_status_code, SUM(increase) AS total\nFROM (\n  SELECT service_name, http_route, http_response_status_code, MAX(value) - MIN(value) AS increase\n  FROM \"http_server_request_duration_count\"\n  GROUP BY service_name, http_route, http_response_status_code, __hash__, start_time\n) AS series\nGROUP BY service_name, http_route, http_response_status_code\nHAVING SUM(increase) > 0\nORDER BY total DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "http_server_request_duration_count",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          }
+        },
+        {
+          "id": "cpu",
+          "type": "table",
+          "title": "Process CPU utilization",
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT service_name, ROUND(AVG(value), 3) AS average_value, MAX(value) AS peak_value\nFROM \"process_cpu_utilization\"\nGROUP BY service_name\nORDER BY peak_value DESC\nLIMIT 100",
+              "customQuery": true,
+              "fields": {
+                "stream": "process_cpu_utilization",
+                "stream_type": "metrics"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          }
+        }
+      ]
+    }
+  ]
+}
