@@ -92,6 +92,9 @@ function setup() {
             });
           }
           calls.push(input);
+          if (input.op === "search") {
+            return Promise.resolve({ lines: [], more: false });
+          }
           if (input.op === "established") {
             return Promise.resolve(false);
           }
@@ -181,4 +184,16 @@ test("an explicitly rejected batch is removed", async () => {
   await expect(thread().send("hello")).rejects.toThrow();
   expect(config.pending).toBe(false);
   expect(calls.at(-1)).toEqual({ op: "reject", id: "id" });
+});
+
+test("native text search only opens the local mailbox and does not publish the query", async () => {
+  const { thread, calls } = setup();
+  await expect(thread().search("x")).rejects.toThrow();
+  expect(await thread().search(" Café   HELLO ", 123)).toEqual({
+    lines: [],
+    before: undefined,
+  });
+  expect(calls).toEqual([
+    { op: "search", tokens: ["cafe", "hello"], before: 123 },
+  ]);
 });

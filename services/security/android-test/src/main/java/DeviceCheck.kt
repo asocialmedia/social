@@ -39,7 +39,7 @@ class DeviceCheck : Instrumentation() {
             DirectMailbox(client, "dm").execute(command)
         }
         val read = """{"op":"read"}"""
-        send("""{"op":"stage","expected":0,"payload":{"format":"asm-direct-text-v1","id":"one","sender":"phone","senderDevice":"$id","text":"hello"},"targets":[{"recipient":"tablet","device":"$other","fingerprint":"$peer","prekey":"$prekey"}]}""")
+        send("""{"op":"stage","expected":0,"payload":{"format":"asm-direct-text-v1","id":"one","sender":"phone","senderDevice":"$id","text":"hello, Café"},"targets":[{"recipient":"tablet","device":"$other","fingerprint":"$peer","prekey":"$prekey"}]}""")
         val pending = send(read)
         check(pending == send(read))
         val batch = Json.parseToJsonElement(pending).jsonObject.getValue("batch").jsonObject
@@ -47,6 +47,10 @@ class DeviceCheck : Instrumentation() {
         val item = """{"op":"receive","fingerprint":"$fingerprint","item":{"seq":1,"sender":"phone","senderDevice":"$id","id":"one","ciphertext":$packet}}"""
         receive(item)
         check("hello" in receive(read))
+        val search = """{"op":"search","tokens":["cafe","hello"]}"""
+        check("Café" in receive(search))
+        check("Café" !in receive(search.replace("hello", "absent")))
+        check("Café" !in receive("""{"op":"search","tokens":["cafe"],"before":1}"""))
         check(runCatching { receive(item) }.isFailure)
         send("""{"op":"confirm","id":"one","sequence":1}""")
         check("hello" in send(read))

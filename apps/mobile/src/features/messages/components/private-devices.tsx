@@ -33,6 +33,9 @@ export function PrivateDevices({
   }>();
   const [transcript, setTranscript] =
     useState<Awaited<ReturnType<ReturnType<typeof nativeThread>["refresh"]>>>();
+  const [query, setQuery] = useState("");
+  const [results, setResults] =
+    useState<Awaited<ReturnType<ReturnType<typeof nativeThread>["search"]>>>();
   const [draft, setDraft] = useState("");
   const [codes, setCodes] = useState("");
   const [value, setValue] = useState("");
@@ -49,7 +52,9 @@ export function PrivateDevices({
     return null;
   }
   const panel = surface3d(isDark);
-  async function exchange(action: "verify" | "read" | "send") {
+  async function exchange(
+    action: "verify" | "read" | "send" | "search" | "older"
+  ) {
     if (!secureMessaging || !options || !peer || !state?.devices || busy) {
       return;
     }
@@ -70,6 +75,17 @@ export function PrivateDevices({
         SecureStore,
         Crypto.randomUUID
       );
+      if (action === "search" || action === "older") {
+        const page = await thread.search(
+          query,
+          action === "older" ? results?.before : undefined
+        );
+        setResults(page);
+        setBusy(false);
+        return;
+      }
+      setResults(undefined);
+      setQuery("");
       if (action === "verify") {
         await thread.verify(codes);
         setCodes("");
@@ -83,6 +99,12 @@ export function PrivateDevices({
         setNotice("Refresh to read more before sending.");
       }
     } catch {
+      setResults(undefined);
+      if (action === "search" || action === "older") {
+        setNotice("Couldn’t search this device. Enter 2 to 256 characters.");
+        setBusy(false);
+        return;
+      }
       setTranscript(undefined);
       setNotice(
         "Refresh before retrying. Check both devices’ verification codes and the local relay."
@@ -123,6 +145,8 @@ export function PrivateDevices({
             ).code
           : undefined;
         setTranscript(undefined);
+        setResults(undefined);
+        setQuery("");
         setState({
           code: session.code,
           directCode,
@@ -270,14 +294,50 @@ export function PrivateDevices({
           {transcript ? (
             <View style={{ gap: 10 }}>
               <Text style={{ color: theme.dividerText }}>
-                Last 50 on this device
+                {results
+                  ? "Matching private messages on this device"
+                  : "Last 50 on this device"}
               </Text>
-              {transcript.lines.map((line) => (
+              <TextInput
+                accessibilityLabel="Search private messages on this device"
+                placeholder="Search saved text on this device"
+                placeholderTextColor={theme.dividerText}
+                style={label}
+                value={query}
+                onChangeText={(text) => {
+                  setResults(undefined);
+                  setQuery(text);
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={512}
+                editable={!busy}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy || !query.trim()}
+                onPress={() => exchange("search")}
+              >
+                <Text style={label}>Search this device</Text>
+              </Pressable>
+              {results && results.lines.length === 0 ? (
+                <Text style={label}>No matches on this device</Text>
+              ) : null}
+              {(results?.lines ?? transcript.lines).map((line) => (
                 <Text key={line.sequence} style={label}>
                   {line.sender === actor ? "You" : "Them"} · {line.text}
                   {line.hasAttachment ? " (open attachment on web)" : ""}
                 </Text>
               ))}
+              {results?.before ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => exchange("older")}
+                >
+                  <Text style={label}>Older matches</Text>
+                </Pressable>
+              ) : null}
               <TextInput
                 accessibilityLabel="Private message"
                 placeholder="Private message"

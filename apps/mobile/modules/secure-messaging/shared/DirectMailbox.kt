@@ -3,6 +3,7 @@ package expo.modules.securemessaging
 import com.wire.crypto.CoreCrypto
 import com.wire.crypto.CoreCryptoContext
 import kotlinx.serialization.json.*
+import java.text.Normalizer
 
 private fun JsonObject.text(name: String): String {
     val field = getValue(name).jsonPrimitive
@@ -85,6 +86,23 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String) {
                 put("lines", JsonArray(history.takeLast(50)))
                 pending?.let { put("batch", it.getValue("batch")) }
             }.toString()
+            "search" -> {
+                val tokens = request.getValue("tokens").jsonArray.map { it.jsonPrimitive.content }
+                require(tokens.size in 1..128 && tokens.sumOf { it.length } <= 512)
+                val before = if ("before" in request) request.number("before") else Long.MAX_VALUE
+                val marks = Regex("\\p{M}")
+                val matches = history.asReversed().asSequence().filter { entry ->
+                    val line = entry.jsonObject
+                    if (line.number("sequence") >= before) return@filter false
+                    val text = Normalizer.normalize(line.text("text"), Normalizer.Form.NFD)
+                        .replace(marks, "").lowercase()
+                    tokens.all { text.contains(it) }
+                }.take(51).toList()
+                return@transaction buildJsonObject {
+                    put("lines", JsonArray(matches.take(50)))
+                    put("more", matches.size > 50)
+                }.toString()
+            }
             "stage" -> {
                 check(pending == null && request.number("expected") >= last)
                 next = encrypt(ctx, request)

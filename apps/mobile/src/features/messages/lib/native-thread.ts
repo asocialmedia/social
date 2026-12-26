@@ -1,3 +1,4 @@
+import { normalizeMessageSearchQuery } from "@asm/messages/normalization";
 import { z } from "zod";
 
 import {
@@ -216,6 +217,19 @@ export function nativeThread(
   return {
     code,
     verify,
+    async search(query: string, before?: number) {
+      const { valid, tokens } = normalizeMessageSearchQuery(query);
+      if (!valid || !tokens.length) {
+        throw new Error("Invalid search");
+      }
+      const matches = z
+        .strictObject({ lines: state.shape.lines, more: z.boolean() })
+        .parse(await mailbox({ op: "search", tokens, before }));
+      return {
+        lines: matches.lines,
+        before: matches.more ? matches.lines.at(-1)?.sequence : undefined,
+      };
+    },
     refresh: async () => sync(await saved()),
     async send(text: string, onStaged?: () => void) {
       if (!text.trim() || text.length > 16_384) {
