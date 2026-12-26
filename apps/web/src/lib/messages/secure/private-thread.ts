@@ -52,8 +52,8 @@ export async function privateThread(actor: string, peer: string, room: string) {
     verification.parse({ ...local, format: "asm-verify-direct-v1", room, peer })
   );
   const storage = JSON.stringify(["asm-direct-pin-v1", actor, id, room, peer]);
+  let raw = await history.readBinding(storage);
   function saved() {
-    const raw = localStorage.getItem(storage);
     if (!raw) {
       return [];
     }
@@ -99,6 +99,12 @@ export async function privateThread(actor: string, peer: string, room: string) {
     );
     return pins;
   }
+  async function checkedPins() {
+    if (raw !== (await history.readBinding(storage))) {
+      throw new ChangedDeviceError();
+    }
+    return check(saved());
+  }
   async function verify(other: string) {
     if (other.length > 31_744) {
       throw new ChangedDeviceError();
@@ -122,10 +128,9 @@ export async function privateThread(actor: string, peer: string, room: string) {
         );
       }
     }
-    localStorage.setItem(
-      storage,
-      JSON.stringify(pins.length === 1 ? pins[0] : pins)
-    );
+    const next = JSON.stringify(pins.length === 1 ? pins[0] : pins);
+    await history.saveBinding(storage, next);
+    raw = next;
   }
   const { upload, ...actions } = threadActions(client, history, room);
   async function sync(pins: Pin[]) {
@@ -184,9 +189,9 @@ export async function privateThread(actor: string, peer: string, room: string) {
       saved()
         .map((pin) => JSON.stringify(pin))
         .join("\n"),
-    refresh: async () => sync(await check(saved())),
+    refresh: async () => sync(await checkedPins()),
     async send(text: string, file?: File) {
-      const pins = await check(saved());
+      const pins = await checkedPins();
       const messageId = crypto.randomUUID();
       const attachment = file ? await upload(file, messageId) : undefined;
       const page = await sync(pins);

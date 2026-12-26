@@ -93,7 +93,7 @@ export async function denThread(
     const label = groupId ? `${version} · ${groupId}` : String(version);
     archives.set(label, { version, groupId, storageKey });
   }
-  for (const storageKey of Object.keys(localStorage)) {
+  for (const storageKey of await history.bindingNames()) {
     if (!storageKey.startsWith(prefix)) {
       continue;
     }
@@ -113,7 +113,7 @@ export async function denThread(
     }
   }
   const owner = actor === den.owner;
-  const initial = localStorage.getItem(storage);
+  const initial = await history.readBinding(storage);
   let saved = replace ? null : initial;
   let code = "";
   if (!saved) {
@@ -150,7 +150,7 @@ export async function denThread(
     const { upload, ...actions } = threadActions(client, history, scoped);
     const recover = () => recoverDirect(device, scoped, client.append, history);
     async function sync() {
-      if (!saved || localStorage.getItem(storage) !== saved) {
+      if (!saved || (await history.readBinding(storage)) !== saved) {
         throw new Error("Group changed on this browser");
       }
       await recover();
@@ -289,7 +289,7 @@ export async function denThread(
       if (!archived) {
         throw new Error("Unknown membership");
       }
-      const value = localStorage.getItem(archived.storageKey);
+      const value = await history.readBinding(archived.storageKey);
       if (!value) {
         throw new Error("Missing local membership");
       }
@@ -317,7 +317,7 @@ export async function denThread(
     async verify(input: string) {
       if (
         saved ||
-        initial !== localStorage.getItem(storage) ||
+        initial !== (await history.readBinding(storage)) ||
         input.length > 2_000_000
       ) {
         throw new Error("Invalid setup");
@@ -357,7 +357,7 @@ export async function denThread(
         : undefined;
       if (
         previous?.group.id === group.id ||
-        localStorage.getItem(`${storage}:${group.id}`)
+        (await history.readBinding(`${storage}:${group.id}`))
       ) {
         throw new Error("Use a fresh invitation");
       }
@@ -380,7 +380,7 @@ export async function denThread(
       );
       if (previous && initial) {
         const key = `${storage}:${previous.group.id}`;
-        localStorage.setItem(key, initial);
+        await history.saveBinding(key, initial);
         remember(key, den.version, previous.group.id);
       }
       let welcome;
@@ -400,7 +400,7 @@ export async function denThread(
         await next.session.validate(next.expected);
       }
       const value = JSON.stringify({ room, group, welcome });
-      localStorage.setItem(storage, value);
+      await history.saveBinding(storage, value);
       saved = value;
       active = next;
     },

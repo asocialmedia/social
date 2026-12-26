@@ -5,6 +5,7 @@ import {
 import { z } from "zod";
 
 import { attachmentInfo } from "./file-transfer";
+import { belongsToDevice } from "./session-storage";
 
 const line = z.strictObject({
   room: z.string(),
@@ -24,6 +25,12 @@ export const sealedLine = z.strictObject({
 });
 export type SealedLine = z.infer<typeof sealedLine>;
 const table = "lines";
+const sealedBinding = sealedLine.omit({ sequence: true });
+const binding = z.strictObject({
+  format: z.literal("asm-device-binding-v1"),
+  name: z.string(),
+  value: z.string(),
+});
 
 function database() {
   const ready = Promise.withResolvers<IDBDatabase>();
@@ -78,7 +85,85 @@ export async function localHistory(
       "encrypt",
       "decrypt",
     ]);
+    // Numeric slot 0 is disjoint from every string room ID in the message store.
+    const saveBinding = async (
+      name: string,
+      value: string,
+      migrate = false
+    ) => {
+      if (!belongsToDevice(name, actor, device)) {
+        throw new Error("Invalid binding scope");
+      }
+      const encrypted = await encryptWithMasterKey(
+        key,
+        JSON.stringify({ format: "asm-device-binding-v1", name, value })
+      );
+      await access(true, (store) => {
+        const index = [actor, device, 0, name];
+        if (migrate) {
+          store.add(encrypted, index);
+        } else {
+          store.put(encrypted, index);
+        }
+        return () => null;
+      });
+    };
     return {
+      saveBinding,
+      async bindingNames() {
+        const range = IDBKeyRange.bound(
+          [actor, device, 0],
+          [actor, device, 1],
+          false,
+          true
+        );
+        const keys = await access(false, (store) => {
+          const request = store.getAllKeys(range);
+          return () => request.result;
+        });
+        return [
+          ...new Set([
+            ...Object.keys(localStorage).filter((name) =>
+              belongsToDevice(name, actor, device)
+            ),
+            ...keys.map((index) => {
+              if (!Array.isArray(index) || typeof index[3] !== "string") {
+                throw new TypeError("Invalid device binding");
+              }
+              return index[3];
+            }),
+          ]),
+        ];
+      },
+      async readBinding(name: string) {
+        if (!belongsToDevice(name, actor, device)) {
+          throw new Error("Invalid binding scope");
+        }
+        const record = await access(false, (store) => {
+          const request = store.get([actor, device, 0, name]);
+          return (): unknown => request.result;
+        });
+        if (record === undefined) {
+          const legacy = localStorage.getItem(name);
+          if (legacy === null) {
+            return null;
+          }
+          // Remove the earlier copy only after the strict transaction commits.
+          await saveBinding(name, legacy, true);
+          localStorage.removeItem(name);
+          return legacy;
+        }
+        const clear = await decryptWithMasterKey(
+          key,
+          sealedBinding.parse(record)
+        );
+        const saved = binding.parse(JSON.parse(clear));
+        if (saved.name !== name) {
+          throw new Error("Device binding scope mismatch");
+        }
+        localStorage.removeItem(name);
+        return saved.value;
+      },
       async seal(value: LocalLine): Promise<SealedLine> {
         const validated = line.parse(value);
         const encrypted = await encryptWithMasterKey(

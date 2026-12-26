@@ -54,6 +54,7 @@ try {
     "group",
     "attachment",
     "enrollment",
+    "session-storage",
   ]) {
     const path = fileURLToPath(
       new URL(
@@ -319,6 +320,62 @@ try {
       .getByText("private reply", { exact: true })
       .waitFor();
     signedIn = "dialog-user";
+    const oldPin = await primary.evaluate(
+      async ({ senderCode: sender, recipientCode: recipient }) => {
+        const { clearSessionStorage } = await import("/session-storage.js");
+        const { owner, device, room, peer } = JSON.parse(sender);
+        const name = JSON.stringify([
+          "asm-direct-pin-v1",
+          owner,
+          device,
+          room,
+          peer,
+        ]);
+        const key = [owner, device, 0, name];
+        const { promise, resolve, reject } = Promise.withResolvers();
+        const open = indexedDB.open("asm-secure-local-history-v1");
+        open.addEventListener("success", () => {
+          const db = open.result;
+          const tx = db.transaction("lines", "readwrite");
+          const store = tx.objectStore("lines");
+          const record = store.get(key);
+          record.addEventListener("success", () => {
+            if (
+              !record.result?.ciphertext ||
+              localStorage.getItem(name) !== null
+            ) {
+              tx.abort();
+            } else {
+              store.delete(key);
+            }
+          });
+          tx.addEventListener("complete", () => {
+            db.close();
+            resolve();
+          });
+          tx.addEventListener("abort", () =>
+            reject(new Error("Missing encrypted verification"))
+          );
+        });
+        open.addEventListener("error", () => reject(open.error));
+        await promise;
+        localStorage.setItem(name, recipient);
+        localStorage.setItem("draft", "secret");
+        localStorage.setItem("asm:privacy:recommendations", "off");
+        sessionStorage.setItem("secret", "temporary");
+        clearSessionStorage();
+        if (
+          localStorage.getItem(name) !== recipient ||
+          localStorage.getItem("draft") !== null ||
+          sessionStorage.length ||
+          localStorage.getItem("asm:privacy:recommendations") !== "off"
+        ) {
+          throw new Error("Failed sign-out cleanup");
+        }
+        return name;
+      },
+      { senderCode, recipientCode }
+    );
     await primary.reload();
     await primary.evaluate(() => import("/device-dialog-fixture.js"));
     await primary
@@ -337,6 +394,10 @@ try {
       .getByText("first private message", { exact: true })
       .waitFor();
     await checkAttachment(primary);
+    assert.equal(
+      await primary.evaluate((name) => localStorage.getItem(name), oldPin),
+      null
+    );
     console.log(
       "Private multi-chunk image and separately encrypted preview passed on recipient and reloaded sender"
     );
@@ -631,6 +692,17 @@ try {
       .waitFor();
     await linkedOwner.context().close();
     signedIn = "test-one";
+    await one.evaluate(async () => {
+      const { clearSessionStorage } = await import("/session-storage.js");
+      clearSessionStorage();
+      if (
+        Object.keys(localStorage).some((name) =>
+          name.startsWith('["asm-den-v1"')
+        )
+      ) {
+        throw new Error("Unsealed Den membership");
+      }
+    });
     await one.reload();
     await one.evaluate(() => import("/device-dialog-fixture.js"));
     await one.getByRole("button", { name: "Manage encrypted devices" }).click();

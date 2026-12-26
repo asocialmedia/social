@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 
 import { useToast } from "@/lib/gooey-toast";
+import { clearSessionStorage } from "@/lib/messages/secure/session-storage";
 
 // React Compiler cannot lower dynamic `import()` expressions inside hooks, so
 // the auth client is resolved through this plain module-scoped loader. The
@@ -53,8 +54,7 @@ export function useLogout() {
 
       queryClient.clear();
       try {
-        localStorage.clear();
-        sessionStorage.clear();
+        clearSessionStorage();
       } catch (storageError) {
         clientLog.log("Failed to clear storage:", storageError);
       }
