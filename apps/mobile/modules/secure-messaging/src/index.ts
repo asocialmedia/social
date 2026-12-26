@@ -48,3 +48,15 @@ export const secureMessaging = moduleClient?.available
           : moduleClient.sign(actor, device, room, command),
     }
   : null;
+
+export async function forgetPrivateIdentity(actor: string) {
+  if (!/^[A-Za-z0-9_-]{1,128}$/u.test(actor)) {
+    throw new Error("Invalid account");
+  }
+  if (secureMessaging) {
+    await secureMessaging.forget(actor);
+    return;
+  }
+  // A build without the optional bridge may still have an older device key.
+  await SecureStore.deleteItemAsync(`asm.private.v1.${actor}`);
+}
