@@ -241,7 +241,9 @@ export function GET(request: Request) {
       prepared ??
       (cursor
         ? null
-        : await timing.measure("cache", () => cachedDiscoveryHead(cacheKey)));
+        : await timing.measure("cache", () =>
+            cachedDiscoveryHead(cacheKey, includeExplicit)
+          ));
     const deferredPage = () => ({
       cursor: null,
       items: [],
@@ -386,7 +388,7 @@ export function GET(request: Request) {
       );
       const cachedAdjacent = prepared?.related.length
         ? { page: { items: prepared.related } }
-        : await cachedDiscoveryHead(key);
+        : await cachedDiscoveryHead(key, includeExplicit);
       signal.throwIfAborted();
       const adjacentStarted = Date.now();
       const adjacent =

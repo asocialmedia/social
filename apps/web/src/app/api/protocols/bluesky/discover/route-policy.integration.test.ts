@@ -777,6 +777,31 @@ test("one active profile publishes references once and a later author fence inva
         context
       )
     ).toBeNull();
+    const optedIn = {
+      ...context,
+      preferences: { ...context.preferences, showExplicitContent: true },
+    };
+    const combined = discoveryActivity(viewerId, optedIn, "en", "all");
+    const combinedKey = `${preparationKey(combined)}:bluesky`;
+    keys.add(combinedKey);
+    const saved = await redis.get(key);
+    if (!saved) {
+      throw new Error("Expected a prepared snapshot");
+    }
+    await redis.set(combinedKey, saved, "EX", 90);
+    expect(await preparedDiscovery(combined, optedIn)).toMatchObject({
+      page: upstream,
+    });
+    const extendedFence = "asm:protocols:{inventory:explicit:v2}:invalidated";
+    try {
+      await redis.hset(extendedFence, item.id, Date.now());
+      expect(await preparedDiscovery(combined, optedIn)).toBeNull();
+      expect(await preparedDiscovery(activity, context)).toMatchObject({
+        page: upstream,
+      });
+    } finally {
+      await redis.hdel(extendedFence, item.id);
+    }
     await redis.hset(`${prefix}:invalidated`, item.author.id, Date.now());
     expect(await preparedDiscovery(activity, context)).toBeNull();
   } finally {

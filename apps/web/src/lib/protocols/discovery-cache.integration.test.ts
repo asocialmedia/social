@@ -94,3 +94,19 @@ test("deletion during a pending discovery read fences the later cached response"
     await redis.del(key);
   }
 });
+
+test("an opted-in head also checks author invalidation in the extended inventory", async () => {
+  const key = discoveryCacheKey("latest", "en", [crypto.randomUUID()], true);
+  const page = populatedPage();
+  const [{ author }] = page.items;
+  const fence = "asm:protocols:{inventory:explicit:v2}:invalidated";
+  try {
+    await saveDiscoveryHead(key, page);
+    expect(await cachedDiscoveryHead(key, true)).toMatchObject({ page });
+    await redis.hset(fence, author.id, Date.now());
+    expect(await cachedDiscoveryHead(key, true)).toBeNull();
+  } finally {
+    await redis.hdel(fence, author.id);
+    await redis.del(key);
+  }
+});

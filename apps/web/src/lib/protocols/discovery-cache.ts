@@ -18,7 +18,7 @@ export function discoveryCacheKey(
     .digest("hex")}`;
 }
 
-export async function cachedDiscoveryHead(key: string) {
+export async function cachedDiscoveryHead(key: string, explicit = false) {
   try {
     const saved = await abortable(
       cacheRedis.get(key),
@@ -41,10 +41,22 @@ export async function cachedDiscoveryHead(key: string) {
     ];
     if (targets.length) {
       const fences = await abortable(
-        redis.hmget("asm:protocols:{inventory:v2}:invalidated", ...targets),
+        Promise.all([
+          redis.hmget("asm:protocols:{inventory:v2}:invalidated", ...targets),
+          explicit
+            ? redis.hmget(
+                "asm:protocols:{inventory:explicit:v2}:invalidated",
+                ...targets
+              )
+            : [],
+        ]),
         AbortSignal.timeout(100)
       );
-      if (fences.some((value) => value !== null && Number(value) >= entry.at)) {
+      if (
+        fences
+          .flat()
+          .some((value) => value !== null && Number(value) >= entry.at)
+      ) {
         return null;
       }
     }
