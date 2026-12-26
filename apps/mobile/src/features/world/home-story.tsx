@@ -42,7 +42,12 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { feedCache, useWorldPages, worldOptions } from "./use-world-pages";
-import { worldAction, fetchEddies, setWorldBookmark } from "./world-api";
+import {
+  savedKey,
+  worldAction,
+  fetchEddies,
+  setWorldBookmark,
+} from "./world-api";
 import { logoFiles } from "./world-card";
 
 export function useWorldHome(
@@ -201,6 +206,7 @@ export function HomeStory({
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
   const { title, url, key, source, saved } = story;
+  const bookmarkId = `world:${savedKey(story)}`;
   const api = getApiBaseUrl();
   const name = outlets[source];
   const caption = `${title} — ${name}`;
@@ -224,11 +230,11 @@ export function HomeStory({
   useEffect(
     () =>
       onBookmarkChange((event) => {
-        if (event.viewer === viewer && event.postId === `world:${key}`) {
+        if (event.viewer === viewer && event.postId === bookmarkId) {
           patch({ saved: event.saved });
         }
       }),
-    [key, viewer, patch]
+    [bookmarkId, viewer, patch]
   );
   async function run(work: () => Promise<void>) {
     if (busy) {
@@ -268,7 +274,7 @@ export function HomeStory({
       if (!(await setWorldBookmark(story, !saved, await worldOptions()))) {
         throw new Error("Bookmark failed");
       }
-      bookmarkChanged(viewer, `world:${key}`, !saved);
+      bookmarkChanged(viewer, bookmarkId, !saved);
     });
   }
   if (story.vote === -1) {

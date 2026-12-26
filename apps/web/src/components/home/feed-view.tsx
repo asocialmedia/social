@@ -442,8 +442,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
       const previousIds = new Set(orderedFeed.items.map((item) => item.id));
       incoming = mixedGroups.filter((item) => previousIds.has(item.id));
     }
+    // Latest already merges complete threads by timestamp. The ranked reconciler
+    // would send a newly cleared mid-page arrival to the end of the entire feed.
     visibleGroups =
-      orderedFeed.sortBy === sortBy && orderedFeed.source === source
+      deliveryMode !== "latest" &&
+      orderedFeed.sortBy === sortBy &&
+      orderedFeed.source === source
         ? reconcileFeedOrder(
             orderedFeed.items,
             incoming,

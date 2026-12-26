@@ -849,7 +849,7 @@ test("Trending adds engaged learned neighbors without displacing an exact post o
   const related = post("related", "Robotics convention report");
   const quiet = {
     ...post("quiet", "Robotics workshop"),
-    upstreamCounts: { likes: 1 },
+    upstreamCounts: { likes: 1, replies: 0, reposts: 0, quotes: 0 },
   };
   const key = discoveryCacheKey("trending", "en", ["robotics"]);
   keys.add(key);

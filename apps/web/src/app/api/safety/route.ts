@@ -6,6 +6,7 @@ import {
   rawQuery,
   messageReportAllowed,
   activeCommunityReviewer,
+  visibleAccount,
   communityContentVisibilityWhere,
   communityVisibilityWhere,
   getCommunityChatMessageRoomAccess,
@@ -74,6 +75,7 @@ const report = z.strictObject({
     "communityPost",
     "reply",
     "externalReply",
+    "worldReply",
     "community",
     "message",
     "chat",
@@ -200,6 +202,21 @@ async function resolveTarget(
       target = `${post.isGust ? "gust" : kind}:${key}`;
       snapshot = post.content?.slice(0, 2000);
       subject = post.userId;
+      break;
+    }
+    case "worldReply": {
+      if (!z.uuid().safeParse(key).success) {
+        return null;
+      }
+      const reply = await db.WorldEddie.select("userId", "content")
+        .where({ id: key })
+        .where((row) => row.user.some(visibleAccount(viewer)))
+        .first();
+      if (!reply) {
+        return null;
+      }
+      subject = reply.userId;
+      snapshot = reply.content.slice(0, 2000);
       break;
     }
     case "externalReply": {
@@ -982,7 +999,7 @@ export async function POST(request: Request) {
         !row ||
         row.reporterId === user.id ||
         row.subjectId === user.id ||
-        !/^(?:message|post|communityPost|gust|reply|externalReply|chat):/u.test(
+        !/^(?:message|post|communityPost|gust|reply|externalReply|worldReply|chat):/u.test(
           row.target
         ) ||
         (user.role !== "admin" &&
@@ -1143,6 +1160,7 @@ export async function GET(request: Request) {
               row.target.like("gust:%"),
               row.target.like("reply:%"),
               row.target.like("externalReply:%"),
+              row.target.like("worldReply:%"),
               row.target.like("community:%"),
               row.target.like("communityPost:%"),
               row.target.like("chat:%"),
