@@ -70,4 +70,6 @@ export const watchWorld = createWorldWatcher(async () => {
   }
   const feed = await worldFeed(undefined, true);
   await announceInventory(feed.stories.map((item) => item.key));
+  const { warmWorldThumbnails } = await import("./thumbnails");
+  await warmWorldThumbnails(feed.stories);
 });

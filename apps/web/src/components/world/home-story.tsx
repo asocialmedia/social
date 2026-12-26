@@ -1,12 +1,15 @@
 "use client";
 
 import type { ExternalComment } from "@asm/protocols/discovery";
-import { outlets, worldRevision } from "@asm/ui/lib/world-stories";
+import {
+  outlets,
+  worldRevision,
+  worldImageUrl,
+} from "@asm/ui/lib/world-stories";
 import type { WorldEntry, WorldPage } from "@asm/ui/lib/world-stories";
 import { DropdownMenuItem } from "@asm/ui/shadui/dropdown-menu";
 import { Separator } from "@asm/ui/shadui/separator";
 import {
-  useQuery,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -24,7 +27,6 @@ import { embedImageProxyUrl } from "@/components/posts/embeds/embed-utils";
 import { DiscussionView } from "@/components/protocols/external-discussion";
 import { toast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
-import { linkPreviewQueryOptions } from "@/lib/link-embeds/preview-query";
 import { worldPostView } from "@/lib/posts/presentation";
 import { useComposerStore } from "@/store/composer-store";
 
@@ -188,11 +190,7 @@ export function HomeStory({ story }: { story: WorldEntry }) {
   };
   const bookmark = useSaveStory(story, saved.isBookmarkedByUser);
   const { ref, inView } = useInView({ rootMargin: "400px", triggerOnce: true });
-  const preview = useQuery({
-    ...linkPreviewQueryOptions(url),
-    enabled: inView && !story.image,
-  });
-  const image = story.image ?? preview.data?.imageUrl ?? undefined;
+  const image = inView ? worldImageUrl(key) : undefined;
   const thumbnail = image ? embedImageProxyUrl(image) : undefined;
   if (state.vote === -1) {
     return (

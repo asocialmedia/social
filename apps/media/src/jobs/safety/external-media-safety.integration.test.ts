@@ -338,3 +338,33 @@ test.each([
     expect(evaluations).toBe(0);
   }
 );
+
+test("World jobs classify a digest-bound thumbnail without allowing a new worker download host", async () => {
+  const { createHash } = await import("node:crypto");
+  const { cacheRedis, mediaSafetyInput } = await import("@asm/db");
+  const reference = `world:${createHash("sha256").update(jpeg).digest("hex")}`;
+  const key = `asm:thumbnail:${reference}`;
+  const task = {
+    ...mediaSafetyInput([reference], "Publisher story"),
+    queuedAt: Date.now(),
+  };
+  try {
+    await cacheRedis.set(key, Buffer.from(jpeg), "EX", 60);
+    await processExternalMediaSafety(task);
+    expect(await cacheRedis.get(task.key)).toBe("safe");
+    expect(reads).toBe(0);
+    await cacheRedis.set(key, "different bytes", "EX", 60);
+    const replacement = {
+      ...mediaSafetyInput([reference], "new edition"),
+      queuedAt: Date.now(),
+    };
+    await processExternalMediaSafety(replacement);
+    expect(await cacheRedis.get(replacement.key)).toBe("unavailable");
+    await cacheRedis.del(replacement.key);
+    expect(() =>
+      externalSafetyImageUrl("https://example.org/news.jpg")
+    ).toThrow();
+  } finally {
+    await cacheRedis.del(key, task.key);
+  }
+});

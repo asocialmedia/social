@@ -30,7 +30,7 @@ function render(source: Outlet, summary: string, cached = true) {
   const story = {
     source,
     title: "A story",
-    key: "key",
+    key: "a".repeat(64),
     author: "Reporter",
     tags: ["News"],
     url,
@@ -51,9 +51,7 @@ test("every outlet can fill missing images and descriptions from the guarded pre
     expect(markup).toContain(`/world/${source}.`);
     expect(markup).not.toContain("surface-3d");
     expect(markup).toContain("Extra information about the story.");
-    expect(markup).toContain(
-      "/api/link-preview/image?url=https%3A%2F%2Fexample.org%2Fimage.png"
-    );
+    expect(markup).toContain(`/api/world/image?key=${"a".repeat(64)}`);
     expect(markup).toContain("Remove bookmark");
     expect(markup).toContain('aria-label="Post to feed"');
     expect(markup).not.toContain("group-hover:underline");

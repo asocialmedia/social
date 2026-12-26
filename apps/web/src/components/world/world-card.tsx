@@ -24,7 +24,7 @@ import {
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { linkPreviewQueryOptions } from "@/lib/link-embeds/preview-query";
 import { cn, formatNumber } from "@/lib/utils";
-import { outlets } from "@/lib/world/stories";
+import { outlets, worldImageUrl } from "@/lib/world/stories";
 import type { Outlet, WorldStory } from "@/lib/world/stories";
 import { useComposerStore } from "@/store/composer-store";
 
@@ -163,13 +163,11 @@ function PhotoLayer({
 function StoryBody({
   story,
   pending,
-  baseImage,
   onImageError,
   onVisit,
 }: {
   story: WorldStory;
   pending: boolean;
-  baseImage?: string;
   onImageError: (url: string) => void;
   onVisit?: (event: React.MouseEvent) => void;
 }) {
@@ -221,13 +219,6 @@ function StoryBody({
         >
           {pending && (
             <span className="bg-foreground/5 absolute inset-0 motion-safe:animate-pulse" />
-          )}
-          {baseImage && baseImage !== image && (
-            <PhotoLayer
-              key={baseImage}
-              url={baseImage}
-              onError={onImageError}
-            />
           )}
           {image && (
             <PhotoLayer key={image} url={image} onError={onImageError} />
@@ -456,12 +447,11 @@ export function WorldCard({
   });
   const alternative =
     preview.data?.imageUrl ?? youtubeEmbedThumbnail(preview.data?.videoId);
-  const candidates = preferPreview
-    ? [alternative, story.image]
-    : [story.image, alternative];
-  const image = candidates.find((src): src is string =>
-    Boolean(src && !failedImages.includes(src))
-  );
+  const guarded = worldImageUrl(story.key);
+  const image =
+    (story.image || alternative) && !failedImages.includes(guarded)
+      ? guarded
+      : undefined;
   const description = preview.data?.description
     ?.replaceAll("&#x27;", "'")
     .replaceAll(" // ", ". ");
@@ -520,30 +510,21 @@ export function WorldCard({
           story={{ ...story, image, summary }}
           onVisit={visit}
           pending={preview.isPending && !image}
-          baseImage={
-            preferPreview && story.image && !failedImages.includes(story.image)
-              ? story.image
-              : undefined
-          }
           onImageError={(failed) =>
             setFailedImages((previous) => [...previous, failed])
           }
         />
       </div>
-      {media?.kind === "video" && (
-        <video
-          className="aspect-video w-full rounded-xl"
-          controls
-          preload="none"
-          src={media.url}
+      {media && (
+        <a
+          className="text-primary text-sm hover:underline"
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={visit}
         >
-          <track kind="captions" />
-        </video>
-      )}
-      {media?.kind === "audio" && (
-        <audio className="w-full" controls preload="none" src={media.url}>
-          <track kind="captions" />
-        </audio>
+          Open {media.kind} at {name}
+        </a>
       )}
       <footer className="flex flex-wrap items-center gap-2">
         {discussion && (source === "lobsters" || source === "hackernews") ? (

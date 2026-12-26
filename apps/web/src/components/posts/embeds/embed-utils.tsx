@@ -1,5 +1,6 @@
 "use client";
 
+import { worldImagePath } from "@asm/ui/lib/world-stories";
 import { useState } from "react";
 
 import { platformFromUrl } from "./link-badge";
@@ -12,7 +13,10 @@ import { platformFromUrl } from "./link-badge";
 // through the SSRF-guarded proxy route - raw third-party URLs are never
 // handed to the browser.
 export function embedImageProxyUrl(rawUrl: string): string {
-  return `/api/link-preview/image?url=${encodeURIComponent(rawUrl)}`;
+  return (
+    worldImagePath(rawUrl) ??
+    `/api/link-preview/image?url=${encodeURIComponent(rawUrl)}`
+  );
 }
 
 // A YouTube video id is strictly 11 chars of the base64url alphabet; anything

@@ -218,3 +218,15 @@ export function freshWorldStories(
     (item) => !known.has(item.key)
   );
 }
+
+// Link embeds require absolute URLs. Clients resolve this exact path against their own API origin.
+export function worldImageUrl(key: string) {
+  return `https://asocialmedia.cc/api/world/image?key=${key}`;
+}
+export function worldImagePath(url: string) {
+  return /^https:\/\/asocialmedia\.cc\/api\/world\/image\?key=[a-f0-9]{64}$/u.test(
+    url
+  )
+    ? url.slice("https://asocialmedia.cc".length)
+    : null;
+}

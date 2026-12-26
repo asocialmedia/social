@@ -44,10 +44,11 @@ export function externalMediaSafetyInput(post: ExternalPost) {
     );
     current = current.quote;
   }
-  const input = {
-    images: [...new Set(images)],
-    text: text.join("\n").slice(0, 8000),
-  };
+  return mediaSafetyInput([...new Set(images)], text.join("\n").slice(0, 8000));
+}
+
+export function mediaSafetyInput(images: string[], text: string) {
+  const input = { images, text };
   // The digest doubles as the queue job ID, so version it too.
   return {
     ...input,
@@ -71,9 +72,36 @@ export async function filterExternalMediaSafety(
   } = {}
 ): Promise<ExternalPost[]> {
   const inputs = posts.map(externalMediaSafetyInput);
+  const verdicts = await externalMediaVerdicts(inputs, options);
+  return posts.filter((_, index) => {
+    const input = inputs[index];
+    if (!input.images.length) {
+      return true;
+    }
+    const verdict = verdicts.get(input.key);
+    if (verdict === "safe-promotion") {
+      const post = posts[index];
+      return (
+        !options.feed ||
+        isPromotionCommentary(post.text) ||
+        Boolean(post.quote && post.text.trim())
+      );
+    }
+    return options.includeExplicit === true || verdict === "safe";
+  });
+}
+
+export async function externalMediaVerdicts(
+  inputs: ReturnType<typeof mediaSafetyInput>[],
+  options: {
+    enqueue?: boolean;
+    enqueueLimit?: number;
+    includeExplicit?: boolean;
+  } = {}
+) {
   const visual = inputs.filter((input) => input.images.length > 0);
   if (!visual.length) {
-    return posts;
+    return new Map<string, string | null>();
   }
   const verdicts = new Map<string, string | null>();
   try {
@@ -170,20 +198,5 @@ export async function filterExternalMediaSafety(
   } catch {
     // Text remains available while Redis or the safety queue recovers.
   }
-  return posts.filter((_, index) => {
-    const input = inputs[index];
-    if (!input.images.length) {
-      return true;
-    }
-    const verdict = verdicts.get(input.key);
-    if (verdict === "safe-promotion") {
-      const post = posts[index];
-      return (
-        !options.feed ||
-        isPromotionCommentary(post.text) ||
-        Boolean(post.quote && post.text.trim())
-      );
-    }
-    return options.includeExplicit === true || verdict === "safe";
-  });
+  return verdicts;
 }

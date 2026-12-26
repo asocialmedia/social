@@ -1,16 +1,12 @@
-import { outlets } from "@asm/ui/lib/world-stories";
+import { outlets, worldImageUrl } from "@asm/ui/lib/world-stories";
 import type { WorldStory, Outlet } from "@asm/ui/lib/world-stories";
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useVideoPlayer, VideoView } from "expo-video";
 import {
   ArrowUpRight,
   Bookmark,
   BookmarkCheck,
   MessageCircle,
-  Pause,
-  Play,
   Repeat2,
   Share2,
 } from "lucide-react-native";
@@ -67,28 +63,6 @@ const headlines: Record<Outlet, TextStyle> = {
   hackernews: { fontSize: 18 },
 };
 
-function Audio({ url }: { url: string }) {
-  const player = useAudioPlayer(url);
-  const status = useAudioPlayerStatus(player);
-  return (
-    <IconButton3D
-      accessibilityLabel={status.playing ? "Pause audio" : "Play audio"}
-      icon={status.playing ? Pause : Play}
-      onPress={() => {
-        if (status.playing) {
-          player.pause();
-        } else {
-          player.play();
-        }
-      }}
-    />
-  );
-}
-function Video({ url }: { url: string }) {
-  const player = useVideoPlayer(url);
-  return <VideoView player={player} style={styles.video} nativeControls />;
-}
-
 export function WorldCard({
   story,
   now,
@@ -140,9 +114,11 @@ export function WorldCard({
   }, [needsPreview, url]);
   const alternative =
     preview?.imageUrl ?? youtubeEmbedThumbnail(preview?.videoId);
-  const image = (
-    preferPreview ? [alternative, story.image] : [story.image, alternative]
-  ).find((src) => src && !failed.includes(src));
+  const guarded = worldImageUrl(story.key);
+  const image =
+    (story.image || alternative) && !failed.includes(guarded)
+      ? guarded
+      : undefined;
   const thumbnail = image ? embedImageUrl(api, image) : undefined;
   const summary =
     preview?.description && preview.description.length > story.summary.length
@@ -287,8 +263,13 @@ export function WorldCard({
           </Text>
         </Pressable>
       )}
-      {media?.kind === "video" && <Video url={media.url} />}
-      {media?.kind === "audio" && <Audio url={media.url} />}
+      {media && (
+        <Pressable accessibilityRole="link" onPress={visit}>
+          <Text style={{ color: theme.inputText }}>
+            Open {media.kind} at {name}
+          </Text>
+        </Pressable>
+      )}
       <View style={styles.row}>
         <Pressable
           style={styles.link}
@@ -358,5 +339,4 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 12,
   },
-  video: { aspectRatio: 16 / 9, width: "100%", borderRadius: 12 },
 });

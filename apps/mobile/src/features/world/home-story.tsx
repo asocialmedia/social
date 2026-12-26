@@ -3,6 +3,7 @@ import {
   homeSlots,
   articleLinks,
   worldFeedPost,
+  worldImageUrl,
 } from "@asm/ui/lib/world-stories";
 import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import * as Clipboard from "expo-clipboard";
@@ -35,7 +36,6 @@ import { PostCard } from "@/features/feed/components/post-card";
 import { ArticleShareSheet } from "@/features/feed/components/share-sheet";
 import { embedImageUrl } from "@/features/feed/lib/link-embeds";
 import type { TimelineRow } from "@/features/feed/lib/mixed-feed-rows";
-import { resolverForApiBase } from "@/features/feed/lib/use-link-previews";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -196,31 +196,12 @@ export function HomeStory({
   const router = useRouter();
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const [sharing, setSharing] = useState(false);
-  const [preview, setPreview] = useState<string>();
-  useEffect(() => {
-    if (story.image) {
-      return;
-    }
-    let active = true;
-    void resolverForApiBase()
-      .load(story.url)
-      .then((result) => {
-        if (active) {
-          setPreview(result?.imageUrl ?? undefined);
-        }
-        return result;
-      })
-      .catch(() => null);
-    return () => {
-      active = false;
-    };
-  }, [story.image, story.url]);
   const [busy, setBusy] = useState(false);
   const { title, url, key, source, saved } = story;
   const api = getApiBaseUrl();
   const name = outlets[source];
   const caption = `${title} — ${name}`;
-  const image = story.image ?? preview;
+  const image = worldImageUrl(key);
   const thumbnail = image ? embedImageUrl(api, image) : undefined;
   const muted = { color: theme.dividerText, fontFamily: "SofiaProReg" };
   const patch = useCallback(

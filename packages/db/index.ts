@@ -265,6 +265,8 @@ export {
   filterExternalMediaSafety,
   releaseExternalMediaSafetyClaim,
   externalMediaSafetyInput,
+  mediaSafetyInput,
+  externalMediaVerdicts,
   EXTERNAL_MEDIA_SAFETY_QUEUE,
   EXTERNAL_MEDIA_SAFETY_VERSION,
 } from "./src/external-media-safety";

@@ -2,6 +2,7 @@ import { consumeRateLimitSliding } from "@asm/db";
 
 const limits = {
   "world-open": 30,
+  "world-thumbnail": 120,
   "world-action": 30,
   "world-eddie": 10,
   "world-feed": 60,

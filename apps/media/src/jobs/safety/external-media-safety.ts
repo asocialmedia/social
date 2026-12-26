@@ -1,9 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
   EXTERNAL_MEDIA_SAFETY_VERSION,
+  mediaSafetyInput,
   redis,
   cacheRedis,
   releaseExternalMediaSafetyClaim,
@@ -138,8 +140,38 @@ export async function downloadImage(raw: string, output: string) {
     .toFile(output);
 }
 
+// World thumbnails are normalized by the guarded web downloader. A digest references
+// the exact JPEG the client will see. No publisher URL passes the worker allowlist.
+export async function readWorldThumbnail(reference: string, output: string) {
+  if (!/^world:[a-f0-9]{64}$/u.test(reference)) {
+    throw new Error("Invalid World thumbnail reference");
+  }
+  const bytes = await cacheRedis.getBuffer(`asm:thumbnail:${reference}`);
+  if (
+    !bytes ||
+    bytes.length > 196_608 ||
+    !bytes.length ||
+    createHash("sha256").update(bytes).digest("hex") !== reference.slice(6)
+  ) {
+    throw new ExternalMediaDownloadDeferredError(
+      "World thumbnail expired",
+      Date.now() + 30_000,
+      410
+    );
+  }
+  await writeFile(output, bytes);
+}
+
 export async function processExternalMediaSafety(raw: unknown) {
   const input = externalSafetyJobSchema.parse(raw);
+  const world = input.images.some((url) => url.startsWith("world:"));
+  if (
+    world &&
+    (input.images.length !== 1 ||
+      mediaSafetyInput(input.images, input.text).key !== input.key)
+  ) {
+    throw new Error("Invalid World safety job");
+  }
   if (
     Date.now() - input.queuedAt > 15 * 60_000 ||
     !input.key.startsWith(
@@ -167,7 +199,8 @@ export async function processExternalMediaSafety(raw: unknown) {
         input.images.slice(offset, offset + 4).map(async (url, index) => {
           const output = path.join(directory, `${offset + index}.jpg`);
           try {
-            await downloadImage(url, output);
+            const download = world ? readWorldThumbnail : downloadImage;
+            await download(url, output);
           } catch (error) {
             if (
               error instanceof Error &&
@@ -237,10 +270,13 @@ export async function processExternalMediaSafety(raw: unknown) {
       7 * 24 * 60 * 60
     );
     await releaseExternalMediaSafetyClaim(input);
-    await redis.publish(
-      FEED_EVENTS_CHANNEL,
-      JSON.stringify({ source: "bluesky" })
-    );
+    // A thumbnail verdict changes no story membership. Avoid refreshing every reader.
+    if (!world) {
+      await redis.publish(
+        FEED_EVENTS_CHANNEL,
+        JSON.stringify({ source: "bluesky" })
+      );
+    }
   } catch (error) {
     if (
       error instanceof ClefDeferredError &&

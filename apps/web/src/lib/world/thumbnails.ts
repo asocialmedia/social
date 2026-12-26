@@ -1,0 +1,144 @@
+import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+import {
+  cacheRedis,
+  externalMediaVerdicts,
+  mediaSafetyInput,
+  redis,
+} from "@asm/db";
+import { abortable } from "@asm/protocols/discovery";
+import type { WorldStory } from "@asm/ui/lib/world-stories";
+import { metrics } from "@opentelemetry/api";
+import sharp from "sharp";
+
+import { fetchEmbedImage, resolveLinkEmbed } from "@/lib/link-embeds/server";
+
+const counter = metrics
+  .getMeter("asm-web")
+  .createCounter("asm.world.thumbnails");
+const digest = (data: Uint8Array | string) =>
+  createHash("sha256").update(data).digest("hex");
+const pointer = (story: WorldStory) =>
+  `asm:world:thumbnail:v1:${digest(JSON.stringify([story.key, story.image, story.title, story.summary]))}`;
+const waiting = new Map<string, Promise<Buffer | null>>();
+
+// Image acquisition is bounded separately from classifier admission. Interactive
+// reads have spare slots even during a backlog of unseen publisher editions.
+const admission = `
+local n=redis.call('INCR',KEYS[1])
+if n==1 then redis.call('EXPIRE',KEYS[1],90) end
+return n<=tonumber(ARGV[1]) and 1 or 0`;
+
+async function acquire(story: WorldStory, key: string, interactive: boolean) {
+  const budget = `asm:world:downloads:${Math.floor(Date.now() / 60_000)}`;
+  if ((await redis.eval(admission, 1, budget, interactive ? 36 : 12)) !== 1) {
+    return null;
+  }
+  if (!(await redis.set(`${key}:lock`, "1", "EX", 15, "NX"))) {
+    return null;
+  }
+  const preview = story.image ? null : await resolveLinkEmbed(story.url);
+  const link = story.image ?? preview?.imageUrl;
+  const image = link && (await fetchEmbedImage(link));
+  if (!image) {
+    await cacheRedis.set(key, "missing", "EX", 600);
+    return null;
+  }
+  const bytes = await sharp(image.body, { limitInputPixels: 16_000_000 })
+    .rotate()
+    .resize(768, 768, { fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 78 })
+    .timeout({ seconds: 3 })
+    .toBuffer();
+  if (bytes.length > 196_608) {
+    await cacheRedis.set(key, "missing", "EX", 600);
+    return null;
+  }
+  const reference = `world:${digest(bytes)}`;
+  await cacheRedis.set(`asm:thumbnail:${reference}`, bytes, "EX", 1800);
+  await cacheRedis.set(key, reference, "EX", 1740);
+  return reference;
+}
+
+async function assess(story: WorldStory, key: string, interactive: boolean) {
+  const reference =
+    (await cacheRedis.get(key)) ?? (await acquire(story, key, interactive));
+  if (!reference || !/^world:[a-f0-9]{64}$/u.test(reference)) {
+    return null;
+  }
+  const input = mediaSafetyInput(
+    [reference],
+    `${story.title}\n${story.summary}`
+  );
+  const verdicts = await externalMediaVerdicts([input], { enqueueLimit: 1 });
+  let verdict = verdicts.get(input.key);
+  if (interactive && !verdict) {
+    // Poll only on a visible thumbnail request. The timeline itself never waits for inference.
+    for (const wait of [180, 360, 720, 1200]) {
+      // oxlint-disable-next-line no-await-in-loop -- Allow the shared queue to finish without duplicate inference.
+      await delay(wait);
+      // oxlint-disable-next-line no-await-in-loop -- Stop on the first definitive verdict.
+      verdict = await cacheRedis.get(input.key);
+      if (verdict) {
+        break;
+      }
+    }
+  }
+  const outcome = verdict ? "withheld" : "pending";
+  counter.add(1, { outcome: verdict === "safe" ? "safe" : outcome });
+  if (verdict !== "safe" || !interactive) {
+    return null;
+  }
+  const bytes = await cacheRedis.getBuffer(`asm:thumbnail:${reference}`);
+  if (
+    !bytes ||
+    bytes.length > 196_608 ||
+    digest(bytes) !== reference.slice(6)
+  ) {
+    await cacheRedis.del(key);
+    return null;
+  }
+  return bytes;
+}
+
+export function worldThumbnail(story: WorldStory, interactive = true) {
+  const key = pointer(story);
+  const taskKey = `${key}:${interactive}`;
+  const existing = waiting.get(taskKey);
+  if (existing) {
+    return existing;
+  }
+  if (waiting.size >= 8) {
+    return null;
+  }
+  const task = abortable(
+    assess(story, key, interactive),
+    AbortSignal.timeout(10_000)
+  )
+    .catch(() => null)
+    .finally(() => waiting.delete(taskKey));
+  waiting.set(taskKey, task);
+  return task;
+}
+
+// Advance through the shared inventory rather than retrying the same publisher's head.
+export async function warmWorldThumbnails(stories: WorldStory[]) {
+  if (!stories.length) {
+    return;
+  }
+  const offset = Number(await redis.incrby("asm:world:warm:offset", 12)) - 12;
+  const slice = Array.from(
+    { length: Math.min(stories.length, 48) },
+    (_, i) => stories[(offset + i) % stories.length]
+  );
+  const cached = await cacheRedis.mget(...slice.map(pointer));
+  const candidates = slice.filter((_, i) => !cached[i]).slice(0, 12);
+  async function warm() {
+    for (let item = candidates.shift(); item; item = candidates.shift()) {
+      // oxlint-disable-next-line no-await-in-loop -- Bound background transfers and decodes to two.
+      await worldThumbnail(item, false);
+    }
+  }
+  await Promise.all([warm(), warm()]);
+}
