@@ -3,6 +3,7 @@ import { calculateJwkThumbprint } from "jose";
 import { z } from "zod";
 
 import { signCommand } from "./device-proof";
+import { verifyDirectory } from "./directory";
 import { fileTransport } from "./file-transfer";
 import { outbox } from "./outbox";
 import type { Roster } from "./roster";
@@ -82,7 +83,11 @@ export function deliveryClient(
 ) {
   return (room: string, group?: Roster) => {
     const url = `/api/messages/conversations/${identifier.parse(room)}/secure`;
-    async function request<T>(command: unknown, shape: z.ZodType<T>) {
+    async function request<T>(
+      command: unknown,
+      shape: z.ZodType<T>,
+      owner?: string
+    ) {
       const signed = await signCommand(
         keys,
         actor,
@@ -111,7 +116,17 @@ export function deliveryClient(
       if (!response.ok) {
         throw new DeliveryFailureError(response.status);
       }
-      return shape.parse(await response.json());
+      const result = shape.parse(await response.json());
+      if (owner !== undefined) {
+        await verifyDirectory(
+          process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY,
+          response.headers.get("x-asm-directory"),
+          signed,
+          owner,
+          directory.parse(result).devices
+        );
+      }
+      return result;
     }
     return {
       pairingCode: () => pairingCode(actor, device, fingerprint, keys),
@@ -134,7 +149,8 @@ export function deliveryClient(
         );
       },
       enroll: () => request({ op: "enroll", fingerprint }, success),
-      devices: (owner: string) => request({ op: "devices", owner }, directory),
+      devices: (owner: string) =>
+        request({ op: "devices", owner }, directory, owner),
       revoke: (target: string) =>
         request({ op: "revoke", device: target }, success),
       publish: (prekey: string) =>

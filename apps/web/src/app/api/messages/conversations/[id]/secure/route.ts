@@ -17,6 +17,7 @@ import {
   matchesPackets,
   roster,
 } from "@/lib/messages/secure/roster";
+import { directoryHeader } from "@/lib/messages/secure/witness";
 import {
   getConversationForUser,
   hasLeftConversation,
@@ -249,9 +250,18 @@ export async function POST(
           : 503
       );
     }
-    return Response.json(await response.json(), {
-      headers: { "cache-control": "no-store" },
-    });
+    const headers = new Headers({ "cache-control": "no-store" });
+    if (command.op === "devices") {
+      const proof = await directoryHeader(
+        command.owner,
+        verified.proof.nonce,
+        token
+      );
+      if (proof) {
+        headers.set("x-asm-directory", proof);
+      }
+    }
+    return Response.json(await response.json(), { headers });
   } catch {
     return empty(503);
   }
