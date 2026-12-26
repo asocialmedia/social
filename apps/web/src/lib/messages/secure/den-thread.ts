@@ -72,7 +72,8 @@ const initialized = new WeakMap<Device, ReturnType<typeof initialize>>();
 export async function denThread(
   actor: string,
   room: string,
-  den: DenMembership
+  den: DenMembership,
+  replace = false
 ) {
   const { device, id, delivery, history } = await currentBrowser(actor);
   if (!delivery || !den.members.includes(actor)) {
@@ -84,17 +85,36 @@ export async function denThread(
   const scope = ["asm-den-v1", actor, id, room];
   const storage = JSON.stringify([...scope, den.version]);
   const prefix = `${JSON.stringify(scope).slice(0, -1)},`;
-  const previousVersions = Object.keys(localStorage)
-    .filter((key) => key.startsWith(prefix) && key.endsWith("]"))
-    .map((key) => Number(key.slice(prefix.length, -1)))
-    .filter(
-      (version) =>
-        Number.isSafeInteger(version) && version >= 0 && version < den.version
-    )
-    .toSorted((a, b) => b - a);
-
+  const archives = new Map<
+    string,
+    { version: number; groupId?: string; storageKey: string }
+  >();
+  function remember(storageKey: string, version: number, groupId?: string) {
+    const label = groupId ? `${version} · ${groupId}` : String(version);
+    archives.set(label, { version, groupId, storageKey });
+  }
+  for (const storageKey of Object.keys(localStorage)) {
+    if (!storageKey.startsWith(prefix)) {
+      continue;
+    }
+    const match = /^(?<version>\d+)\](?::(?<groupId>[0-9a-f-]{36}))?$/u.exec(
+      storageKey.slice(prefix.length)
+    );
+    if (!match?.groups) {
+      continue;
+    }
+    const version = Number(match.groups.version);
+    if (
+      Number.isSafeInteger(version) &&
+      (version < den.version ||
+        (version === den.version && match.groups.groupId))
+    ) {
+      remember(storageKey, version, match.groups.groupId);
+    }
+  }
   const owner = actor === den.owner;
-  let saved = localStorage.getItem(storage);
+  const initial = localStorage.getItem(storage);
+  let saved = replace ? null : initial;
   let code = "";
   if (!saved) {
     const issued = await manager.issuePackage();
@@ -130,6 +150,9 @@ export async function denThread(
     const { upload, ...actions } = threadActions(client, history, scoped);
     const recover = () => recoverDirect(device, scoped, client.append, history);
     async function sync() {
+      if (!saved || localStorage.getItem(storage) !== saved) {
+        throw new Error("Group changed on this browser");
+      }
       await recover();
       const existing = await history.latest(scoped);
       const page = await client.read(existing.at(-1)?.sequence ?? 0);
@@ -256,19 +279,25 @@ export async function denThread(
   return {
     code,
     pinned: () => !!active,
-    previousVersions,
-    async previous(version: number, before?: number) {
-      if (!previousVersions.includes(version)) {
+    get previousVersions() {
+      return [...archives.keys()].toSorted((a, b) =>
+        b.localeCompare(a, undefined, { numeric: true })
+      );
+    },
+    async previous(label: string, before?: number) {
+      const archived = archives.get(label);
+      if (!archived) {
         throw new Error("Unknown membership");
       }
-      const value = localStorage.getItem(JSON.stringify([...scope, version]));
+      const value = localStorage.getItem(archived.storageKey);
       if (!value) {
         throw new Error("Missing local membership");
       }
       const old = invitation.parse(JSON.parse(value));
       if (
         old.room !== room ||
-        old.group.version !== version ||
+        old.group.version !== archived.version ||
+        (archived.groupId && old.group.id !== archived.groupId) ||
         !old.group.members.some((m) => m.user === actor && m.device === id)
       ) {
         throw new Error("Unrelated history");
@@ -280,7 +309,11 @@ export async function denThread(
       return owner ? saved : null;
     },
     async verify(input: string) {
-      if (saved || input.length > 2_000_000) {
+      if (
+        saved ||
+        initial !== localStorage.getItem(storage) ||
+        input.length > 2_000_000
+      ) {
         throw new Error("Invalid setup");
       }
       const lines = input.split(/\r?\n/u);
@@ -313,6 +346,15 @@ export async function denThread(
             ...offers.map((o) => ({ user: o.user, device: o.device })),
           ],
         });
+      const previous = initial
+        ? invitation.parse(JSON.parse(initial))
+        : undefined;
+      if (
+        previous?.group.id === group.id ||
+        localStorage.getItem(`${storage}:${group.id}`)
+      ) {
+        throw new Error("Use a fresh invitation");
+      }
       const next = await connect(group);
       await next.client.read(0);
       await Promise.all(
@@ -330,6 +372,11 @@ export async function denThread(
           }
         })
       );
+      if (previous && initial) {
+        const key = `${storage}:${previous.group.id}`;
+        localStorage.setItem(key, initial);
+        remember(key, den.version, previous.group.id);
+      }
       let welcome;
       if (invite) {
         ({ welcome } = invite);

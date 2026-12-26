@@ -580,6 +580,53 @@ try {
       .getByRole("list")
       .getByText("encrypted Den greeting", { exact: true })
       .waitFor();
+    const prepareGroup = async (actor, tab) => {
+      signedIn = actor;
+      await tab.getByText("Change verified Den browsers").click();
+      await tab.getByRole("button", { name: "Prepare new group" }).click();
+      return tab.getByLabel("My verification code").inputValue();
+    };
+    const replacementOne = await prepareGroup("test-one", one);
+    await verifyDen(one, welcome);
+    await one.getByRole("alert").waitFor();
+    const replacementTwo = await prepareGroup("test-two", two);
+    signedIn = "test-owner";
+    await ownerTab.getByRole("button", { name: "Refresh devices" }).click();
+    await ownerTab.getByRole("button", { name: "Revoke", exact: true }).click();
+    await ownerTab.getByRole("button", { name: "Confirm revocation" }).click();
+    await ownerTab
+      .getByText("Linked device", { exact: true })
+      .waitFor({ state: "detached" });
+    await prepareGroup("test-owner", ownerTab);
+    await verifyDen(ownerTab, [replacementOne, replacementTwo].join("\n"));
+    const freshWelcome = await ownerTab
+      .getByLabel("Den invitation")
+      .inputValue();
+    assert.notEqual(freshWelcome, welcome);
+    await ownerTab
+      .getByLabel("Private message", { exact: true })
+      .fill("replacement Den");
+    await ownerTab.getByText("Send privately").click();
+    await ownerTab
+      .getByRole("list")
+      .getByText("replacement Den", { exact: true })
+      .waitFor();
+    signedIn = "test-two";
+    await verifyDen(two, freshWelcome);
+    await two
+      .getByRole("list")
+      .getByText("replacement Den", { exact: true })
+      .waitFor();
+    signedIn = "test-one";
+    await verifyDen(one, freshWelcome);
+    await one
+      .getByRole("list")
+      .getByText("replacement Den", { exact: true })
+      .waitFor();
+    assert.equal(await one.getByText("Den reply", { exact: true }).count(), 0);
+    console.log(
+      "Den rotated after device revocation with the same user membership and refused the previous invitation"
+    );
     await one.goto("https://fixture.invalid/?updated#test-one");
     await one.evaluate(() => import("/device-dialog-fixture.js"));
     await one.getByRole("button", { name: "Manage encrypted devices" }).click();
@@ -589,7 +636,14 @@ try {
     await one.getByText("Open private test").click();
     await one.getByLabel("My verification code").waitFor();
     await one.getByText("Earlier Den history on this browser").click();
-    await one.getByRole("button", { name: "Membership 1" }).click();
+    await one
+      .getByRole("button", { name: "Membership 1", exact: true })
+      .click();
+    await one
+      .getByLabel("Earlier Den messages")
+      .getByText("replacement Den", { exact: true })
+      .waitFor();
+    await one.getByRole("button", { name: /Membership 1 · /u }).click();
     await one
       .getByLabel("Earlier Den messages")
       .getByText("Den reply", { exact: true })

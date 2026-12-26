@@ -22,11 +22,12 @@ async function openThread(
   actor: string,
   peer: string | undefined,
   room: string,
-  den?: import("@/lib/messages/secure/roster").DenMembership
+  den?: import("@/lib/messages/secure/roster").DenMembership,
+  replace = false
 ) {
   if (den) {
     const { denThread } = await import("@/lib/messages/secure/den-thread");
-    return denThread(actor, room, den);
+    return denThread(actor, room, den, replace);
   }
   if (!peer) {
     throw new Error("Missing conversation");
@@ -196,6 +197,40 @@ export function PrivateDirect({
                 value={thread.invitation}
               />
             </label>
+          ) : null}
+          {den ? (
+            <details className="text-sm">
+              <summary>Change verified Den browsers</summary>
+              <p>
+                Every remaining browser must verify a new invitation with the
+                owner. Previously saved text stays on this browser. Close the
+                dialog before verifying to keep the current group.
+              </p>
+              <Button
+                type="button"
+                disabled={busy}
+                variant="outline"
+                onClick={() =>
+                  perform(async () => {
+                    const replacement = await openThread(
+                      actor,
+                      peer,
+                      room,
+                      den,
+                      true
+                    );
+                    setReady(false);
+                    setLines([]);
+                    setText("");
+                    setFile(undefined);
+                    setVerification("");
+                    setThread(replacement);
+                  })
+                }
+              >
+                Prepare new group
+              </Button>
+            </details>
           ) : null}
           {"verifiedCodes" in thread ? (
             <Button
@@ -496,12 +531,12 @@ function PrivateFile({ thread, line }: { thread: Thread; line: LocalLine }) {
 function PreviousHistory({
   thread,
 }: {
-  thread: Extract<Thread, { previousVersions: number[] }>;
+  thread: Extract<Thread, { previousVersions: string[] }>;
 }) {
-  const [page, setPage] = useState<{ version: number; lines: LocalLine[] }>();
+  const [page, setPage] = useState<{ version: string; lines: LocalLine[] }>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  async function load(version: number, before?: number) {
+  async function load(version: string, before?: number) {
     setBusy(true);
     setFailed(false);
     try {
