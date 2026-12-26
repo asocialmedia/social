@@ -1,6 +1,6 @@
 {
   "name": "@asocialmedia/social",
-  "version": "1.17.53",
+  "version": "1.17.55",
   "private": true,
   "homepage": "https://asocialmedia.cc",
   "license": "AGPL-3.0",
@@ -32,8 +32,9 @@
     "docker:dev": "bun scripts/development/dev-init.ts",
     "apk": "bun apps/mobile/scripts/android/build-android-apk.ts",
     "predev": "bun scripts/development/dev-preflight.ts",
-    "db:gen": "bun run --cwd packages/db prisma skills sync && bun run --cwd packages/db prisma contract emit",
-    "check-types:scripts": "tsc --project scripts/tsconfig.json"
+    "db:gen": "bun run --cwd packages/db prisma contract emit",
+    "check-types:scripts": "tsc --project scripts/tsconfig.json",
+    "db:skills": "bun run --cwd packages/db prisma skills sync"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",
@@ -53,7 +54,7 @@
     "lighthouse": "^13.8.0",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
-    "prisma": "8.0.0-rc.40",
+    "prisma": "8.0.1",
     "puppeteer-core": "^26.1.0",
     "testcontainers": "12.2.2",
     "turbo": "^2.11.14",

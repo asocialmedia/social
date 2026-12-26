@@ -1355,7 +1355,7 @@ test("repeated generator failures back off across cursors and success resets the
     now: () => time,
   });
   const read = async () =>
-    (await pool.fetch(`${generator(5)  }&cursor=${  time}`, {})).headers.get(
+    (await pool.fetch(`${generator(5)}&cursor=${time}`, {})).headers.get(
       "retry-after"
     );
   expect(await read()).toBe("10");

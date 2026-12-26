@@ -158,7 +158,7 @@ async function sendMessage(
     // The conversation bump, which is what serializes two sends into one den.
     await tx.orm.public.MessageConversations.where({
       id: conversationId,
-    }).update({ updatedAt: toPrismaDateTime(new Date()) });
+    }).updateFirst({ updatedAt: toPrismaDateTime(new Date()) });
     if (options.failAfterMessage) {
       // Stands in for anything that fails after the message is written: a
       // constraint, a serialization failure, a killed process. The transaction

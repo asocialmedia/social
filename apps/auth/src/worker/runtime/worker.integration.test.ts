@@ -17,7 +17,7 @@ const POST_ID = "cmsoxrlww0000m3vnr2xf0v6h";
 const TEST_USER_ID = "cmsoxrlww0000m3vnr2xf0v6u";
 
 async function resetPostCounters() {
-  await prisma.orm.public.Posts.where({ id: POST_ID }).update({
+  await prisma.orm.public.Posts.where({ id: POST_ID }).updateFirst({
     aura: 0,
     lastAwardedViewCount: 0,
     viewCount: 0,
@@ -33,7 +33,7 @@ describe("event-driven worker integration", () => {
     // so the author and the post are upserted under deterministic ids and
     // reaped again below.
     await prisma.orm.public.Users.upsert({
-      conflictOn: { id: TEST_USER_ID },
+      conflictOn: ["id"],
       create: {
         displayName: "Worker Integration Test",
         email: "worker-integration-test@asocialmedia.cc",
@@ -43,7 +43,7 @@ describe("event-driven worker integration", () => {
       update: {},
     });
     await prisma.orm.public.Posts.upsert({
-      conflictOn: { id: POST_ID },
+      conflictOn: ["id"],
       create: {
         content: "worker integration fixture post",
         id: POST_ID,

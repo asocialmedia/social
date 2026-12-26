@@ -115,10 +115,12 @@ describe("trending users with Redis and PostgreSQL", () => {
 
   test("rechecks cached moderation and honors explicit opt-in without lifting bans", async () => {
     await readSuggestions();
-    await prisma.orm.public.Users.where({ id: top }).update({
+    await prisma.orm.public.Users.where({ id: top }).updateFirst({
       bio: "18+ adult content creator #nsfw",
     });
-    await prisma.orm.public.Users.where({ id: third }).update({ banned: true });
+    await prisma.orm.public.Users.where({ id: third }).updateFirst({
+      banned: true,
+    });
     const suggestions = await readSuggestions();
     const guests = suggestions.map(({ id }) => id);
     expect(guests).toContain(signedIn);

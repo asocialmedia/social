@@ -25,7 +25,7 @@ export async function persistMediaDerivatives(
       .where({ variant: derivative.variant });
     const existing = await matching.first();
     if (existing) {
-      await matching.update(derivative);
+      await matching.updateFirst(derivative);
       continue;
     }
     try {

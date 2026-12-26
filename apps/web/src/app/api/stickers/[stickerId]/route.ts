@@ -44,7 +44,7 @@ export async function PATCH(
   await prisma.orm.public.UserStickers.where({
     id: stickerId,
     userId: user.id,
-  }).update({
+  }).updateFirst({
     ...(parsed.data.favorite === undefined
       ? {}
       : { favorite: parsed.data.favorite }),
@@ -72,7 +72,7 @@ export async function DELETE(
   await prisma.orm.public.UserStickers.where({
     id: stickerId,
     userId: user.id,
-  }).delete();
+  }).deleteFirst();
   try {
     await scheduleMediaCleanup(entry.mediaId);
   } catch {

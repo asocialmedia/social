@@ -48,7 +48,7 @@ export async function hideRecommendationPost(postId: string): Promise<void> {
   const rankingContext = await resolveLastRankingContext(userId, postId);
   const dedupeKey = `not_interested:${userId}:${postId}`;
   await prisma.orm.public.RecommendationEvents.upsert({
-    conflictOn: { dedupeKey },
+    conflictOn: ["dedupeKey"],
     create: {
       ...(rankingContext
         ? {
@@ -91,7 +91,7 @@ export async function unhideRecommendationPost(postId: string): Promise<void> {
       event.postId.eq(postId),
       event.userId.eq(userId)
     )
-  ).delete();
+  ).deleteFirst();
 
   await invalidateFypProfile(userId);
   await recordNegativeRecommendationInteraction(

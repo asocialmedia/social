@@ -151,7 +151,7 @@ export function processMedia(jobData: {
         await prisma.orm.public.PostMedia.where({
           id: media.id,
           status: "READY",
-        }).update({
+        }).updateFirst({
           failureCode: null,
           failureDetail: null,
           pipelineVersion: MEDIA_PIPELINE_VERSION,
@@ -194,7 +194,7 @@ export function processMedia(jobData: {
           await prisma.orm.public.PostMedia.where({
             id: media.id,
             status: "DELETED",
-          }).update({ failureCode: "CHAT_LIFECYCLE_ERASURE" });
+          }).updateFirst({ failureCode: "CHAT_LIFECYCLE_ERASURE" });
           for (const key of uploadedKeys) {
             await getS3().file(key).delete();
           }

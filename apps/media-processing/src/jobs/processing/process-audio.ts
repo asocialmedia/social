@@ -219,7 +219,9 @@ export async function processMediaAudio(input: {
           .catch(() => null)) || null;
 
       if (probe.audio) {
-        await prisma.orm.public.PostMedia.where({ id: input.mediaId }).update({
+        await prisma.orm.public.PostMedia.where({
+          id: input.mediaId,
+        }).updateFirst({
           phash: audioFprint,
           techMetadata: {
             audio: probe.audio,
@@ -230,7 +232,9 @@ export async function processMediaAudio(input: {
           },
         });
       } else if (hasCoverArt) {
-        await prisma.orm.public.PostMedia.where({ id: input.mediaId }).update({
+        await prisma.orm.public.PostMedia.where({
+          id: input.mediaId,
+        }).updateFirst({
           ...(audioFprint ? { phash: audioFprint } : {}),
           techMetadata: {
             container: probe.container,
@@ -239,7 +243,9 @@ export async function processMediaAudio(input: {
           },
         });
       } else if (audioFprint) {
-        await prisma.orm.public.PostMedia.where({ id: input.mediaId }).update({
+        await prisma.orm.public.PostMedia.where({
+          id: input.mediaId,
+        }).updateFirst({
           phash: audioFprint,
         });
       }

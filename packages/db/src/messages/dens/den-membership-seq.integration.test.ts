@@ -422,9 +422,11 @@ describe("the mutations that must NOT move the counter", () => {
         ratchetIndex: 0,
         senderId: OWNER_ID,
       });
-      await tx.orm.public.MessageConversations.where({ id: denId }).update({
-        updatedAt: toPrismaDateTime(new Date()),
-      });
+      await tx.orm.public.MessageConversations.where({ id: denId }).updateFirst(
+        {
+          updatedAt: toPrismaDateTime(new Date()),
+        }
+      );
     });
 
     expect(await membershipSeqOf(denId)).toBe(before);
@@ -643,9 +645,11 @@ describe("the counter and the timestamp are independent", () => {
 
     await Bun.sleep(5);
     await prisma.transaction(async (tx) => {
-      await tx.orm.public.MessageConversations.where({ id: denId }).update({
-        updatedAt: toPrismaDateTime(new Date()),
-      });
+      await tx.orm.public.MessageConversations.where({ id: denId }).updateFirst(
+        {
+          updatedAt: toPrismaDateTime(new Date()),
+        }
+      );
     });
 
     const afterSend = await prisma.orm.public.MessageConversations.select(

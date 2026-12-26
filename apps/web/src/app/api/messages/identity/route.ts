@@ -298,7 +298,9 @@ export async function DELETE() {
 
   try {
     const reset = await prisma.transaction(async (tx) => {
-      await tx.orm.public.MessageIdentities.where({ userId: user.id }).delete();
+      await tx.orm.public.MessageIdentities.where({
+        userId: user.id,
+      }).deleteFirst();
       // Both conditions are required: the owner filter keeps other members'
       // wraps, and the conversationId foreign key means a wrap without a live
       // conversation is already gone via cascade. Every epoch is removed, since

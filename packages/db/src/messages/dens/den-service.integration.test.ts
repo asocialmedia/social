@@ -1467,7 +1467,7 @@ describe("joining by invite code", () => {
     // also refused links, then turning it off would quietly make the account
     // uninvitable - which is not what "no direct adds" says and not something a
     // person who set it would expect.
-    await prisma.orm.public.Users.where({ id: OUTSIDER_ID }).update({
+    await prisma.orm.public.Users.where({ id: OUTSIDER_ID }).updateFirst({
       groupAddPolicy: "NO_DIRECT_ADDS",
     });
     const denId = await makeDen([ADMIN_ID]);

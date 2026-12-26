@@ -1350,7 +1350,7 @@ export async function banDenMember(
       await tx.orm.public.MessageDenBans.where((ban) =>
         and(ban.conversationId.eq(conversationId), ban.userId.eq(targetUserId))
       ).upsert({
-        conflictOn: { conversationId, userId: targetUserId },
+        conflictOn: ["conversationId", "userId"],
         create: {
           bannedById: actorId,
           conversationId,
@@ -1852,7 +1852,7 @@ async function archiveRetiredInviteCode(
   code: string
 ): Promise<void> {
   await transaction.orm.public.MessageConversationInviteCodes.upsert({
-    conflictOn: { code },
+    conflictOn: ["code"],
     create: { code, conversationId, retiredAt: toPrismaDateTime(new Date()) },
     update: {},
   });
@@ -2579,7 +2579,7 @@ export async function joinDenByInviteCode(
       await tx.orm.public.MessageConversationMembers.where((member) =>
         and(member.conversationId.eq(den.id), member.userId.eq(userId))
       ).upsert({
-        conflictOn: { conversationId: den.id, userId },
+        conflictOn: ["conversationId", "userId"],
         create: {
           conversationId: den.id,
           role: "MEMBER",

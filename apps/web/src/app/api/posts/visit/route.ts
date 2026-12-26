@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     if (cached) {
       const id = externalPostId(rawUri);
       await prisma.orm.public.ExternalEngagements.upsert({
-        conflictOn: { externalPostId: id, userId },
+        conflictOn: ["externalPostId", "userId"],
         create: {
           amplified: false,
           bookmarked: false,
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
   }
 
   await prisma.orm.public.PostVisits.upsert({
-    conflictOn: { postId: targetId, userId },
+    conflictOn: ["postId", "userId"],
     create: { postId: targetId, userId },
     update: { visitedAt: toPrismaDateTime(new Date()) },
   });

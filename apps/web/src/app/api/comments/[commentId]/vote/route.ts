@@ -83,7 +83,7 @@ async function externalVote(commentId: string, userId: string, value?: number) {
       await votes.where({ commentId, userId }).deleteAndCount();
     } else if (value !== undefined) {
       await votes.upsert({
-        conflictOn: { commentId, userId },
+        conflictOn: ["commentId", "userId"],
         create: { commentId, userId, value },
         update: { value },
       });
@@ -297,7 +297,7 @@ export async function POST(
               notification.recipientId.eq(authorId),
               notification._type.eq("AMPLIFY")
             )
-          ).delete();
+          ).deleteFirst();
           notificationEvents.deleted.push(comment.userId);
         }
       }
@@ -439,7 +439,7 @@ export async function DELETE(
             notification.recipientId.eq(authorId),
             notification._type.eq("AMPLIFY")
           )
-        ).delete();
+        ).deleteFirst();
         notificationEvents.deleted.push(comment.userId);
       }
 

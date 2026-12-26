@@ -69,7 +69,7 @@ export async function PATCH(
     );
   }
 
-  await prisma.orm.public.Users.where({ id: user.id }).update(data);
+  await prisma.orm.public.Users.where({ id: user.id }).updateFirst(data);
 
   return Response.json({ success: true });
 }

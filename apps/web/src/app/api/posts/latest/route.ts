@@ -75,7 +75,7 @@ export async function GET(request: Request) {
   const visibility = communityVisibilityWhere(userId);
   let query = getPostDataQuery(prisma.orm, userId)
     .where((post) => {
-      const filters = [post.isGust.eq(false)];
+      const filters: ReturnType<typeof visibility>[] = [post.isGust.eq(false)];
       if (archive || excludeModerated) {
         filters.push(post.moderated.eq(false));
       }

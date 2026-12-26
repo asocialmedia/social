@@ -92,7 +92,7 @@ export async function processMediaDeleteCascade(
         failureCode: "CHAT_LIFECYCLE_ERASURE",
         id: mediaId,
         status: "DELETED",
-      }).update({
+      }).updateFirst({
         aiProvenance: null,
         altText: null,
         blurDataUrl: null,

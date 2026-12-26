@@ -115,7 +115,7 @@ export async function POST(request: Request): Promise<Response> {
       await (credential
         ? transaction.orm.public.Accounts.where({
             id: credential.id,
-          }).update({
+          }).updateFirst({
             issuer: LOCAL_CREDENTIAL_ISSUER,
             password: passwordHash,
           })
@@ -129,7 +129,9 @@ export async function POST(request: Request): Promise<Response> {
 
       // Keep the legacy user column consistent while Better Auth authenticates
       // against the credential account row.
-      await transaction.orm.public.Users.where({ id: session.user.id }).update({
+      await transaction.orm.public.Users.where({
+        id: session.user.id,
+      }).updateFirst({
         passwordHash,
       });
     });

@@ -154,7 +154,7 @@ test("rejects a stale cached session after its user is deleted", async () => {
     userId: id,
   });
   tokens.push(created.token);
-  await tables.Users.where({ id }).delete();
+  await tables.Users.where({ id }).deleteFirst();
   expect(await hybridSessionStore.findByToken(created.token)).not.toBeNull();
   expect(await getSessionFromRequest(request(created.token))).toEqual({
     session: null,

@@ -72,7 +72,7 @@ async function settleAward(
   }
   if (aura === 0) {
     if (release) {
-      await tx.orm.public.Posts.where({ id: post.id }).update({
+      await tx.orm.public.Posts.where({ id: post.id }).updateFirst({
         viewAuraHoldReason: null,
       });
     }
@@ -122,7 +122,7 @@ async function settleAward(
         ? "AUTHOR_DAILY_AWARD_LIMIT"
         : concentratedReaders && "CONCENTRATED_NEW_READERS";
     if (reason) {
-      await tx.orm.public.Posts.where({ id: post.id }).update({
+      await tx.orm.public.Posts.where({ id: post.id }).updateFirst({
         viewAuraHoldReason: reason,
       });
       return { amount: 0, held: true, reason };
@@ -138,10 +138,10 @@ async function settleAward(
     targetUserId: post.userId,
     userId: post.userId,
   });
-  await tx.orm.public.Users.where({ id: post.userId }).update({
+  await tx.orm.public.Users.where({ id: post.userId }).updateFirst({
     aura: author.aura + aura,
   });
-  await tx.orm.public.Posts.where({ id: post.id }).update({
+  await tx.orm.public.Posts.where({ id: post.id }).updateFirst({
     aura: post.aura + aura,
     rankedViewCount: post.rankedViewCount + pendingViews,
     reviewedEligibleViewCount: eligibleViews,
@@ -191,7 +191,7 @@ export async function recordQualifiedPostView(
     }
     const timestamp = toPrismaDateTime(now);
     await (claim
-      ? claims.where({ postId, userId }).update({
+      ? claims.where({ postId, userId }).updateFirst({
           ...(accepted ? { lastViewedAt: timestamp } : {}),
           ...(qualified ? { eligibleAt: timestamp } : {}),
         })
@@ -204,7 +204,7 @@ export async function recordQualifiedPostView(
         }));
     const viewCount = post.viewCount + Number(accepted);
     const eligibleViews = post.eligibleViewCount + Number(qualified);
-    await tx.orm.public.Posts.where({ id: postId }).update({
+    await tx.orm.public.Posts.where({ id: postId }).updateFirst({
       eligibleViewCount: eligibleViews,
       viewCount,
     });
@@ -272,7 +272,7 @@ export async function reviewViewAura(
       await clearPendingViewAbuseConfirmations(tx, postId);
       return { ...award, userId: post.userId };
     }
-    await tx.orm.public.Posts.where({ id: postId }).update(
+    await tx.orm.public.Posts.where({ id: postId }).updateFirst(
       action === "hold"
         ? { viewAuraHoldReason: reason }
         : {
@@ -335,11 +335,11 @@ export async function reverseViewAura(
       moderatorId,
       reversalId: reversal.id,
     });
-    await tx.orm.public.Users.where({ id: award.userId }).update({
+    await tx.orm.public.Users.where({ id: award.userId }).updateFirst({
       aura: author.aura - award.amount,
     });
     if (post) {
-      await tx.orm.public.Posts.where({ id: post.id }).update({
+      await tx.orm.public.Posts.where({ id: post.id }).updateFirst({
         aura: post.aura - award.amount,
         rankedViewCount: Math.max(
           0,

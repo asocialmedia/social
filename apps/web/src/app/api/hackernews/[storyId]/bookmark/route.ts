@@ -67,6 +67,6 @@ export async function DELETE(
       bookmark.storyId.eq(Math.trunc(Number(storyId))),
       bookmark.userId.eq(user.id)
     )
-  ).delete();
+  ).deleteFirst();
   return Response.json({ success: true });
 }

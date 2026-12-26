@@ -51,7 +51,7 @@ export async function seedSearchIndex(
       termIds: [term.id],
     }))
   );
-  await tables.MessageConversations.where({ id: conversationId }).update({
+  await tables.MessageConversations.where({ id: conversationId }).updateFirst({
     changeSeq: count,
   });
   await tables.MessageSearchCoverage.create({

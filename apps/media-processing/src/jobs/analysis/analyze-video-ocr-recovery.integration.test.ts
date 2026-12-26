@@ -135,37 +135,43 @@ test("video OCR resumes after a partial quota failure without paying for the com
         const stagesWithoutOcr = Object.fromEntries(
           Object.entries(completed.stages).filter(([key]) => key !== "ocr")
         );
-        await prisma.orm.public.PostMedia.where({ id: fixture.id }).update({
-          ocrText: null,
-          techMetadata: {
-            ...completed.metadata,
-            analysisStages: stagesWithoutOcr,
-            semanticClassificationVersion: "old",
-          },
-        });
+        await prisma.orm.public.PostMedia.where({ id: fixture.id }).updateFirst(
+          {
+            ocrText: null,
+            techMetadata: {
+              ...completed.metadata,
+              analysisStages: stagesWithoutOcr,
+              semanticClassificationVersion: "old",
+            },
+          }
+        );
         await fixture.put("corrupt video source");
         expect(await processMediaAnalyze(job)).toEqual({ outcome: "analyzed" });
         const fallback = await fixture.read();
         expect(fallback.ocrText).toBe("Poster text");
         expect(fallback.status).toBe("READY");
         classificationTags = [];
-        await prisma.orm.public.PostMedia.where({ id: fixture.id }).update({
-          techMetadata: {
-            ...fallback.metadata,
-            semanticClassificationVersion: "old",
-          },
-        });
+        await prisma.orm.public.PostMedia.where({ id: fixture.id }).updateFirst(
+          {
+            techMetadata: {
+              ...fallback.metadata,
+              semanticClassificationVersion: "old",
+            },
+          }
+        );
         await processMediaAnalyze({ ...job, semanticRefresh: true });
         const refreshed = await fixture.read();
         expect(refreshed.semanticTags).toEqual([]);
 
-        await prisma.orm.public.PostMedia.where({ id: fixture.id }).update({
-          _type: "IMAGE",
-          techMetadata: {
-            ...refreshed.metadata,
-            semanticClassificationVersion: "old",
-          },
-        });
+        await prisma.orm.public.PostMedia.where({ id: fixture.id }).updateFirst(
+          {
+            _type: "IMAGE",
+            techMetadata: {
+              ...refreshed.metadata,
+              semanticClassificationVersion: "old",
+            },
+          }
+        );
         await fixture.put("corrupt image bytes", poster);
         await expect(
           processMediaAnalyze({ ...job, semanticRefresh: true })
@@ -179,9 +185,11 @@ test("video OCR resumes after a partial quota failure without paying for the com
         expect(downloads).toBe(beforeRetry);
         expect(corrupt.status).toBe("READY");
         const newKey = `${fixture.key}-new`;
-        await prisma.orm.public.PostMedia.where({ id: fixture.id }).update({
-          publishedKey: newKey,
-        });
+        await prisma.orm.public.PostMedia.where({ id: fixture.id }).updateFirst(
+          {
+            publishedKey: newKey,
+          }
+        );
         const beforeStorageFailure = Date.now();
         await expect(processMediaAnalyze(job)).rejects.toMatchObject({
           name: "AnalysisSourceDeferredError",

@@ -88,10 +88,10 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all(
     [viewer, friend, author].map((id) =>
-      prisma.orm.public.Users.where({ id }).delete()
+      prisma.orm.public.Users.where({ id }).deleteFirst()
     )
   );
-  await prisma.orm.public.ExternalPosts.where({ id: externalId }).delete();
+  await prisma.orm.public.ExternalPosts.where({ id: externalId }).deleteFirst();
   await closePrisma();
   redis.disconnect();
 });

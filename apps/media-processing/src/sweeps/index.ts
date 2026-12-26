@@ -82,7 +82,9 @@ export async function legacyMigrationSweep(): Promise<{ enqueued: number }> {
           `Legacy migration enqueue failed for ${candidate.id}:`,
           error
         );
-        await prisma.orm.public.PostMedia.where({ id: candidate.id }).update({
+        await prisma.orm.public.PostMedia.where({
+          id: candidate.id,
+        }).updateFirst({
           originalKey: null,
           status: "UPLOADING",
         });
@@ -145,7 +147,7 @@ export async function legacyGcSweep(): Promise<{ deletedObjects: number }> {
     try {
       await s3.delete(row.key);
       deletedObjects += 1;
-      await prisma.orm.public.PostMedia.where({ id: row.id }).update({
+      await prisma.orm.public.PostMedia.where({ id: row.id }).updateFirst({
         key: "",
       });
     } catch (error) {
@@ -245,7 +247,7 @@ export async function quarantineGcSweep(): Promise<{
       await s3.delete(row.originalKey);
       deletedObjects += 1;
       reclaimedBytes += row.size;
-      await prisma.orm.public.PostMedia.where({ id: row.id }).update({
+      await prisma.orm.public.PostMedia.where({ id: row.id }).updateFirst({
         originalKey: null,
       });
     } catch (error) {
@@ -609,7 +611,7 @@ export async function storageIntegritySweep(): Promise<{
           // Nothing anywhere still holds the bytes. Retiring is now the honest
           // answer, and the only irreversible one - quarantine GC deletes
           // originalKey from FAILED rows once retention passes.
-          await prisma.orm.public.PostMedia.where({ id: row.id }).update({
+          await prisma.orm.public.PostMedia.where({ id: row.id }).updateFirst({
             failureCode: "storage-missing",
             failureDetail: {
               detail:

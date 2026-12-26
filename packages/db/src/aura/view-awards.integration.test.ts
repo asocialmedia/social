@@ -139,7 +139,7 @@ test("a private community view requires an active membership on each request", a
     outcome: "qualified",
     viewCount: 1,
   });
-  await tables.CommunityMembers.where({ id: membership.id }).delete();
+  await tables.CommunityMembers.where({ id: membership.id }).deleteFirst();
   expect(
     await recordQualifiedPostView(
       post.id,
@@ -229,7 +229,9 @@ test("holds payouts over the author budget and releases or rejects pending award
 test("rejected pending views do not count toward later bonus thresholds", async () => {
   const post = await createPost();
   const reviewer = await createUser("admin");
-  await tables.Posts.where({ id: post.id }).update({ eligibleViewCount: 999 });
+  await tables.Posts.where({ id: post.id }).updateFirst({
+    eligibleViewCount: 999,
+  });
   await reviewViewAura(post.id, "hold", reviewer.id, reason);
   await reviewViewAura(post.id, "reject", reviewer.id, reason);
   await viewWithReaders(post.id, 1);
@@ -297,7 +299,7 @@ test("a suspension requires independent confirmations and a link to a held post"
   await reviewViewAura(post.id, "hold", first.id, reason);
   expect(await report(second.id)).toEqual({ banned: false, recorded: false });
   expect(await report(first.id)).toEqual({ banned: false, recorded: true });
-  await tables.ViewAbuseConfirmations.where({ postId: post.id }).update({
+  await tables.ViewAbuseConfirmations.where({ postId: post.id }).updateFirst({
     createdAt: toPrismaDateTime(new Date(now.getTime() - 8 * day)),
   });
   expect(await report(second.id)).toEqual({ banned: false, recorded: false });
@@ -309,7 +311,7 @@ test("a suspension requires independent confirmations and a link to a held post"
   expect(await tables.Users.first({ id: post.userId })).toMatchObject({
     banned: true,
   });
-  await tables.Users.where({ id: post.userId }).update({
+  await tables.Users.where({ id: post.userId }).updateFirst({
     banExpires: null,
     banned: false,
   });

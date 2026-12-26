@@ -49,7 +49,7 @@ describe("DM push eligibility against stored message state", () => {
   });
 
   beforeEach(async () => {
-    await prisma.orm.public.Messages.where({ id: messageId }).update({
+    await prisma.orm.public.Messages.where({ id: messageId }).updateFirst({
       createdAt: toPrismaDateTime(new Date()),
       deletedAt: null,
     });
@@ -58,7 +58,7 @@ describe("DM push eligibility against stored message state", () => {
         member.conversationId.eq(conversationId),
         member.userId.eq(recipientId)
       )
-    ).update({ lastReadAt: null, mutedAt: null });
+    ).updateFirst({ lastReadAt: null, mutedAt: null });
     await prisma.orm.public.Blocks.where((block) =>
       block.blockerId.in([senderId, recipientId])
     ).deleteAndCount();
@@ -106,7 +106,7 @@ describe("DM push eligibility against stored message state", () => {
         member.conversationId.eq(conversationId),
         member.userId.eq(recipientId)
       )
-    ).update({ mutedAt: toPrismaDateTime(new Date()) });
+    ).updateFirst({ mutedAt: toPrismaDateTime(new Date()) });
     expect(await loadMessagePush(job)).toBeNull();
   });
 
@@ -116,7 +116,9 @@ describe("DM push eligibility against stored message state", () => {
         member.conversationId.eq(conversationId),
         member.userId.eq(recipientId)
       )
-    ).update({ lastReadAt: toPrismaDateTime(new Date(Date.now() + 1000)) });
+    ).updateFirst({
+      lastReadAt: toPrismaDateTime(new Date(Date.now() + 1000)),
+    });
     expect(await loadMessagePush(job)).toBeNull();
   });
 
@@ -138,11 +140,11 @@ describe("DM push eligibility against stored message state", () => {
   });
 
   test("deleted, hidden and expired messages do not alert", async () => {
-    await prisma.orm.public.Messages.where({ id: messageId }).update({
+    await prisma.orm.public.Messages.where({ id: messageId }).updateFirst({
       deletedAt: toPrismaDateTime(new Date()),
     });
     expect(await loadMessagePush(job)).toBeNull();
-    await prisma.orm.public.Messages.where({ id: messageId }).update({
+    await prisma.orm.public.Messages.where({ id: messageId }).updateFirst({
       deletedAt: null,
     });
     await prisma.orm.public.MessageHiddens.create({
@@ -153,7 +155,7 @@ describe("DM push eligibility against stored message state", () => {
     await prisma.orm.public.MessageHiddens.where({
       messageId,
     }).deleteAndCount();
-    await prisma.orm.public.Messages.where({ id: messageId }).update({
+    await prisma.orm.public.Messages.where({ id: messageId }).updateFirst({
       createdAt: toPrismaDateTime(new Date(Date.now() - 25 * 60 * 60 * 1000)),
     });
     expect(await loadMessagePush(job)).toBeNull();

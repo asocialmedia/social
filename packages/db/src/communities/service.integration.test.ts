@@ -113,9 +113,11 @@ describe("community service integration", () => {
     if (!community) {
       throw new Error("community missing");
     }
-    await prisma.orm.public.Communities.where({ id: community.id }).update({
-      activeMemberCount: COMMUNITY_ACTIVE_MEMBER_LIMIT - 1,
-    });
+    await prisma.orm.public.Communities.where({ id: community.id }).updateFirst(
+      {
+        activeMemberCount: COMMUNITY_ACTIVE_MEMBER_LIMIT - 1,
+      }
+    );
 
     // The admission counter is deliberately out of sync with the roster.
     const detail = await getCommunityBySlug(SLUG);
@@ -141,9 +143,11 @@ describe("community service integration", () => {
 
     const winnerId = winners[0] === 0 ? MEMBER_ID : VISITOR_ID;
     await leaveCommunity(community.id, winnerId);
-    await prisma.orm.public.Communities.where({ id: community.id }).update({
-      activeMemberCount: 1,
-    });
+    await prisma.orm.public.Communities.where({ id: community.id }).updateFirst(
+      {
+        activeMemberCount: 1,
+      }
+    );
   });
 
   test("join / leave and the joined listing", async () => {

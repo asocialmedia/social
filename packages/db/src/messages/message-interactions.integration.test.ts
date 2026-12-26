@@ -210,12 +210,12 @@ describe("message interaction authorization and lifecycle", () => {
       await prisma.orm.public.MessageConversationMembers.where({
         conversationId,
         userId: peer,
-      }).update({ clearedThroughSequence: 1 });
+      }).updateFirst({ clearedThroughSequence: 1 });
       expect(await messageInteractionAllowed(input)).toBe(false);
       await prisma.orm.public.MessageConversationMembers.where({
         conversationId,
         userId: peer,
-      }).update({ clearedThroughSequence: 0 });
+      }).updateFirst({ clearedThroughSequence: 0 });
       await prisma.orm.public.Blocks.create({
         blockedId: peer,
         blockerId: owner,
@@ -247,7 +247,7 @@ describe("message interaction authorization and lifecycle", () => {
         version: 1,
       });
       expect(await messageInteractionAllowed(input)).toBe(true);
-      await prisma.orm.public.Messages.where({ id: message.id }).update({
+      await prisma.orm.public.Messages.where({ id: message.id }).updateFirst({
         createdAt: toPrismaDateTime(new Date(Date.now() - 60_000)),
       });
       expect(await messageInteractionAllowed(input)).toBe(false);
@@ -301,7 +301,7 @@ describe("message interaction authorization and lifecycle", () => {
         await lifecycleMediaAllowed(id, peer, { allowProcessing: true })
       ).toBe(false);
       expect(await lifecycleMediaAllowed(id, owner)).toBe(false);
-      await prisma.orm.public.PostMedia.where({ id }).update({
+      await prisma.orm.public.PostMedia.where({ id }).updateFirst({
         status: "REJECTED",
       });
       expect(
@@ -315,16 +315,20 @@ describe("message interaction authorization and lifecycle", () => {
       const { mediaId } = await createPhoto(conversationId);
       const first = crypto.randomUUID();
       await reserveViewOnceMedia(conversationId, mediaId, peer, first);
-      await prisma.orm.public.MessageViewOnceGrants.where({ id: first }).update(
-        { expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)) }
-      );
+      await prisma.orm.public.MessageViewOnceGrants.where({
+        id: first,
+      }).updateFirst({
+        expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
+      });
       await eraseExpiredChatBatch();
       await reserveViewOnceMedia(conversationId, mediaId, peer, first);
       await closeViewOnceGrant(first, peer);
       await reserveViewOnceMedia(conversationId, mediaId, peer, first);
-      await prisma.orm.public.MessageViewOnceGrants.where({ id: first }).update(
-        { expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)) }
-      );
+      await prisma.orm.public.MessageViewOnceGrants.where({
+        id: first,
+      }).updateFirst({
+        expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
+      });
       await reserveViewOnceMedia(conversationId, mediaId, peer, first);
       await closeViewOnceGrant(first, peer);
       const grants = [crypto.randomUUID(), crypto.randomUUID()];

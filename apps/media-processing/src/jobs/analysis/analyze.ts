@@ -382,7 +382,7 @@ export function processMediaAnalyze(
               };
               await prisma.orm.public.PostMedia.where({
                 id: jobData.mediaId,
-              }).update({ ocrText: ocr.text || null });
+              }).updateFirst({ ocrText: ocr.text || null });
               await patchMediaAnalysisStage(jobData.mediaId, "ocr", {
                 model: ocr.modelVersion,
                 status: "completed",
@@ -424,7 +424,7 @@ export function processMediaAnalyze(
               if (transcription) {
                 await prisma.orm.public.PostMedia.where({
                   id: jobData.mediaId,
-                }).update({
+                }).updateFirst({
                   ...(transcription.transcript
                     ? { transcript: transcription.transcript }
                     : {}),
@@ -632,24 +632,24 @@ export function processMediaAnalyze(
           ? semanticTags
           : source.semanticTags;
 
-        await prisma.orm.public.PostMedia.where({ id: jobData.mediaId }).update(
-          {
-            ...(transcription?.captionsKey
-              ? { captionsKey: transcription.captionsKey }
-              : {}),
-            ...(ocr ? { ocrText: ocr.text.length > 0 ? ocr.text : null } : {}),
-            ...(verdict && isMediaJson(verdict)
-              ? { safety: structuredClone(verdict) }
-              : {}),
-            ...(classificationSucceeded
-              ? { semanticTags: effectiveSemanticTags }
-              : {}),
-            ...(semantics ? { semantics: structuredClone(semantics) } : {}),
-            ...(transcription?.transcript
-              ? { transcript: transcription.transcript }
-              : {}),
-          }
-        );
+        await prisma.orm.public.PostMedia.where({
+          id: jobData.mediaId,
+        }).updateFirst({
+          ...(transcription?.captionsKey
+            ? { captionsKey: transcription.captionsKey }
+            : {}),
+          ...(ocr ? { ocrText: ocr.text.length > 0 ? ocr.text : null } : {}),
+          ...(verdict && isMediaJson(verdict)
+            ? { safety: structuredClone(verdict) }
+            : {}),
+          ...(classificationSucceeded
+            ? { semanticTags: effectiveSemanticTags }
+            : {}),
+          ...(semantics ? { semantics: structuredClone(semantics) } : {}),
+          ...(transcription?.transcript
+            ? { transcript: transcription.transcript }
+            : {}),
+        });
 
         await patchMediaAnalysisMetadata(jobData.mediaId, updatedTechMetadata);
 
@@ -685,7 +685,7 @@ export function processMediaAnalyze(
                 const transcriptionNotificationId = await prisma.transaction(
                   async (transaction) => {
                     await transaction.orm.public.Users.upsert({
-                      conflictOn: { id: SYSTEM_MODERATION_USER_ID },
+                      conflictOn: ["id"],
                       create: {
                         avatarUrl: "/avatars/avatar-placeholder.png",
                         displayName: "Zeph",
@@ -938,7 +938,7 @@ export function processMediaAnalyze(
               );
             }
 
-            await prisma.orm.public.Posts.where({ id: post.id }).update({
+            await prisma.orm.public.Posts.where({ id: post.id }).updateFirst({
               ...(postExplicitContent === undefined
                 ? {}
                 : { explicitContent: postExplicitContent }),
@@ -1028,7 +1028,7 @@ export function processMediaAnalyze(
             await prisma.orm.public.PostMedia.where({
               id: jobData.mediaId,
               status: "DELETED",
-            }).update({ failureCode: "CHAT_LIFECYCLE_ERASURE" });
+            }).updateFirst({ failureCode: "CHAT_LIFECYCLE_ERASURE" });
             await enqueueMediaDeleteCascade(jobData.mediaId);
           }
         } finally {

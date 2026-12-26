@@ -228,7 +228,7 @@ describe("durable message conversation changes", () => {
     await prisma.orm.public.MessageConversationMembers.where({
       conversationId: CONVERSATION_ID,
       userId: OWNER_ID,
-    }).update({ leftAt: toPrismaDateTime(new Date()) });
+    }).updateFirst({ leftAt: toPrismaDateTime(new Date()) });
 
     const result = await commitMessageHides({
       conversationId: CONVERSATION_ID,

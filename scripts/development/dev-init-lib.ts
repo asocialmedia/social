@@ -35,7 +35,7 @@ export interface InitMarker {
   version: number;
 }
 
-export type StepName = "compose" | "extensions" | "skills" | "emit" | "update";
+export type StepName = "compose" | "extensions" | "emit" | "update";
 
 export interface StepDecision {
   reason: string;
@@ -287,45 +287,6 @@ export function shouldInstallExtensions(
     : { reason: `missing: ${missing.join(", ")}`, run: true };
 }
 
-// `prisma skills sync` copies the agent instruction files out of the installed
-// Prisma packages. Those packages only change on a dependency bump, so this is
-// gated on the installed ORM version rather than run unconditionally.
-//
-// Compare against the managed copy that `prisma skills sync` actually writes
-// (packages/db/.claude/skills/... when run from packages/db). The repo-root
-// .claude/skills copy is orphaned and stays stale, so gating on it re-runs the
-// sync on every start even though the CLI reports "already current".
-export function normalizeSkillVersion(raw: string): string {
-  return raw
-    .trim()
-    .replace(/^[v^~>=<\s]+/, "")
-    .trim();
-}
-
-export function shouldSyncSkills(
-  installedOrmVersion: string,
-  syncedLibraryVersion: string | null
-): StepDecision {
-  const installed = normalizeSkillVersion(installedOrmVersion);
-  const synced =
-    syncedLibraryVersion === null
-      ? null
-      : normalizeSkillVersion(syncedLibraryVersion);
-  if (synced === installed) {
-    return {
-      reason: `skills already match ${installed}`,
-      run: false,
-    };
-  }
-  return {
-    reason:
-      synced === null
-        ? "no synced skill recorded"
-        : `skills at ${synced}, package at ${installed}`,
-    run: true,
-  };
-}
-
 // contract.json / contract.d.ts are derived from contract.prisma. Emitting them
 // again when the source has not been touched is pure cost, so compare mtimes.
 // Any artefact that is missing or older than the source is stale.
@@ -424,15 +385,19 @@ export function summariseDecisions(decisions: readonly StepDecision[]): string {
     .join("; ");
 }
 
-// Prisma prints JSON-lines even in human mode. The last {"kind":"result"}
-// line carries the structured envelope; surfacing its code/summary/why is
-// what turns `error: "prisma" exited with code 2` into an actionable message.
+// Accept the stable JSON envelope and older bootstrap logs.
 export interface PrismaFailureSummary {
   code: string | null;
   conflicts: string[];
   diagnostics: string[];
   summary: string | null;
   why: string | null;
+}
+
+function prismaResult(value: object) {
+  return "formatVersion" in value && value.formatVersion === 1
+    ? { kind: "result", envelope: value }
+    : value;
 }
 
 export function parsePrismaFailure(stdout: string): PrismaFailureSummary {
@@ -461,7 +426,7 @@ export function parsePrismaFailure(stdout: string): PrismaFailureSummary {
     if (typeof parsed !== "object" || parsed === null) {
       continue;
     }
-    const record = parsed as {
+    const record = prismaResult(parsed) as {
       envelope?: {
         diagnostics?: { code?: unknown; summary?: unknown }[];
         error?: {
@@ -506,7 +471,7 @@ export function parsePrismaFailure(stdout: string): PrismaFailureSummary {
   return empty;
 }
 
-// `db migrate --show` prints JSON-lines; the result envelope lists the
+// `db migrate --dry-run` prints one JSON object; the result envelope lists the
 // pending migrations in order. An empty list means there is nothing formal to
 // apply and the quick `db update` path is the right one.
 export function parsePendingMigrations(stdout: string): string[] {
@@ -528,7 +493,7 @@ export function parsePendingMigrations(stdout: string): string[] {
     if (typeof parsed !== "object" || parsed === null) {
       continue;
     }
-    const record = parsed as {
+    const record = prismaResult(parsed) as {
       envelope?: { result?: { migrations?: { dirName?: unknown }[] } };
       kind?: unknown;
     };

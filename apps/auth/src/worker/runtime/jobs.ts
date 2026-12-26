@@ -380,7 +380,7 @@ export async function processMediaCleanup(
         if (media.customThumbnailKey) {
           await deleteObject(media.customThumbnailKey);
         }
-        await prisma.orm.public.PostMedia.where({ id: mediaId }).delete();
+        await prisma.orm.public.PostMedia.where({ id: mediaId }).deleteFirst();
         log.info({ mediaId }, "abandoned media cleaned up");
       }
     },

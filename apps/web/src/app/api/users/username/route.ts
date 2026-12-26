@@ -88,7 +88,9 @@ async function changeUsername(
             currentUser.username.toLowerCase() ===
             requestedUsername.toLowerCase()
           ) {
-            await transaction.orm.public.Users.where({ id: userId }).update({
+            await transaction.orm.public.Users.where({
+              id: userId,
+            }).updateFirst({
               username: requestedUsername,
             });
             return { status: "unchanged", username: requestedUsername };
@@ -101,7 +103,7 @@ async function changeUsername(
               alias.expiresAt.lte(toPrismaDateTime(now)),
               alias.username.ilike(requestedUsername)
             )
-          ).delete();
+          ).deleteFirst();
 
           const [existingUser, existingAlias, recentChanges] =
             await Promise.all([
@@ -154,11 +156,11 @@ async function changeUsername(
           if (existingAlias) {
             await transaction.orm.public.UsernameAliases.where({
               id: existingAlias.id,
-            }).delete();
+            }).deleteFirst();
           }
 
           const aliasExpiresAt = getUsernameAliasExpiry(now);
-          await transaction.orm.public.Users.where({ id: userId }).update({
+          await transaction.orm.public.Users.where({ id: userId }).updateFirst({
             username: requestedUsername,
           });
           await transaction.orm.public.UsernameAliases.create({

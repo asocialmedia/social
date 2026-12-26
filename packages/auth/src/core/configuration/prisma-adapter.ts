@@ -1,5 +1,6 @@
 import type {
   AccountDeletionIdentity,
+  Contract,
   PrismaClient,
   PrismaOrm,
   PrismaTransaction,
@@ -14,6 +15,7 @@ import {
   toPrismaDateTime,
 } from "@asm/db";
 import { or } from "@prisma/orm-postgres/orm-client";
+import type { Condition } from "@prisma/orm-postgres/orm-client";
 import type { BetterAuthOptions } from "better-auth";
 import type {
   CleanedWhere,
@@ -33,7 +35,7 @@ type AuthModel =
   | "session"
   | "user"
   | "verification";
-type AuthExpression = Parameters<typeof and>[number];
+type AuthExpression = Condition<Contract>;
 type AuthRecord = Record<string, unknown>;
 
 interface DynamicField {
@@ -58,7 +60,7 @@ interface DynamicCollection {
   all: () => Promise<AuthRecord[]>;
   create: (data: AuthRecord) => Promise<AuthRecord>;
   cursor: (value: AuthRecord) => DynamicCollection;
-  delete: () => Promise<AuthRecord | null>;
+  deleteFirst: () => Promise<AuthRecord | null>;
   deleteAndCount: () => Promise<number>;
   first: () => Promise<AuthRecord | null>;
   include: (
@@ -69,7 +71,7 @@ interface DynamicCollection {
   offset: (value: number) => DynamicCollection;
   orderBy: (select: (model: object) => unknown) => DynamicCollection;
   select: (...fields: string[]) => DynamicCollection;
-  update: (data: AuthRecord) => Promise<AuthRecord | null>;
+  updateFirst: (data: AuthRecord) => Promise<AuthRecord | null>;
   updateAndCount: (data: AuthRecord) => Promise<number>;
   where: (
     predicate: ((model: object) => AuthExpression) | AuthRecord
@@ -553,7 +555,9 @@ function createCustomAdapter(context: AdapterContext): CustomAdapter {
       const [row] = await readRows(context, resolved, where, { limit: 1 });
       const { id } = row ?? {};
       if (typeof id === "string") {
-        await modelCollection(context.orm, resolved).where({ id }).delete();
+        await modelCollection(context.orm, resolved)
+          .where({ id })
+          .deleteFirst();
       }
     },
     async deleteMany({
@@ -643,7 +647,7 @@ function createCustomAdapter(context: AdapterContext): CustomAdapter {
         (orm) =>
           modelCollection(orm, resolved)
             .where({ id })
-            .update(toPrismaData(update) as AuthRecord),
+            .updateFirst(toPrismaData(update) as AuthRecord),
         resolved === "user" ? id : ownerId
       );
       return result ? (fromPrismaData(result) as T) : null;

@@ -68,7 +68,7 @@ export const tagCache = {
       pipeline.zadd(TAG_SUGGESTIONS_KEY, Date.now(), tagName);
 
       await prisma.orm.public.Tag.upsert({
-        conflictOn: { name: tagName },
+        conflictOn: ["name"],
         create: {
           id: crypto.randomUUID(),
           name: tagName,

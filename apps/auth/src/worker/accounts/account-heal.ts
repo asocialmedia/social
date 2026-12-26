@@ -258,7 +258,9 @@ export async function healCredentialAccounts(
       }
       operations.push({
         apply: () =>
-          prisma.orm.public.Accounts.where({ id: canonical.id }).update(patch),
+          prisma.orm.public.Accounts.where({ id: canonical.id }).updateFirst(
+            patch
+          ),
         decision,
         kind: "repair",
         userId,

@@ -322,7 +322,7 @@ describe("private community requests", () => {
       joinCommunity(communityId, outsider),
     ]);
     const ids = await Promise.all([pendingId(applicant), pendingId(outsider)]);
-    await prisma.orm.public.Communities.where({ id: communityId }).update({
+    await prisma.orm.public.Communities.where({ id: communityId }).updateFirst({
       activeMemberCount: COMMUNITY_ACTIVE_MEMBER_LIMIT - 1,
     });
     try {
@@ -348,7 +348,9 @@ describe("private community requests", () => {
         leaveCommunity(communityId, applicant),
         leaveCommunity(communityId, outsider),
       ]);
-      await prisma.orm.public.Communities.where({ id: communityId }).update({
+      await prisma.orm.public.Communities.where({
+        id: communityId,
+      }).updateFirst({
         activeMemberCount: 1,
       });
     }

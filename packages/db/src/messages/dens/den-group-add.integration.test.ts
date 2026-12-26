@@ -45,7 +45,7 @@ async function setPolicy(
   userId: string,
   groupAddPolicy: "EVERYONE" | "FOLLOWING_ONLY" | "NO_DIRECT_ADDS"
 ): Promise<void> {
-  await prisma.orm.public.Users.where({ id: userId }).update({
+  await prisma.orm.public.Users.where({ id: userId }).updateFirst({
     groupAddPolicy,
   });
 }

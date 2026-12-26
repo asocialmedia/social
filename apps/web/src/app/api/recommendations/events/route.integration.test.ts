@@ -213,7 +213,7 @@ test("accepts each surviving event once when a post is deleted between the exist
     `${import.meta.dir}/fixtures/event-waiting-on-delete.sql`
   ).text();
   const race = await prisma.transaction(async (deleting) => {
-    await deleting.orm.public.Posts.where({ id: deletedId }).delete();
+    await deleting.orm.public.Posts.where({ id: deletedId }).deleteFirst();
     const pending = call({
       events: [
         { eventType: "VIEW_START", postId: deletedId },

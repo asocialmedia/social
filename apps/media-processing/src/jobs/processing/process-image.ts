@@ -281,7 +281,9 @@ export async function processMediaImage(input: {
             input.limits.scanTimeoutMs
           ).catch(() => null)) || null;
 
-        await prisma.orm.public.PostMedia.where({ id: input.mediaId }).update({
+        await prisma.orm.public.PostMedia.where({
+          id: input.mediaId,
+        }).updateFirst({
           blurDataUrl,
           phash: computedPhash,
           techMetadata: {

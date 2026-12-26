@@ -71,7 +71,7 @@ test("Better Auth joins active sessions and refuses reserved identities and dele
         },
       })
     ).rejects.toThrow();
-    await prisma.orm.public.Users.where({ id: userId }).update({
+    await prisma.orm.public.Users.where({ id: userId }).updateFirst({
       accountDeletionAcceptedAt: toPrismaDateTime(new Date()),
     });
     expect(

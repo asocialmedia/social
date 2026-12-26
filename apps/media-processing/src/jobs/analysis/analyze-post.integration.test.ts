@@ -31,7 +31,7 @@ const classify = mock(() => {
 });
 const generateEmbedding = mock(async () => {
   if (editDuringInference) {
-    await prisma.orm.public.Posts.where({ id: postId }).update({
+    await prisma.orm.public.Posts.where({ id: postId }).updateFirst({
       content: "Revised while inference ran",
     });
   }
@@ -105,7 +105,7 @@ test("disabled Clef leaves classification pending while embedding persists in Po
 });
 
 test("a stale embedding cannot satisfy changed input when the provider is unavailable", async () => {
-  await prisma.orm.public.Posts.where({ id: postId }).update({
+  await prisma.orm.public.Posts.where({ id: postId }).updateFirst({
     embedding: [1, 0],
     embeddingFingerprint: "previous-media-input",
     embeddingModel: model,
@@ -156,7 +156,7 @@ test("an explicit decision persists the label without moderation or a penalty", 
 });
 
 test("a nonexplicit decision cannot clear an author's manual flag", async () => {
-  await prisma.orm.public.Posts.where({ id: postId }).update({
+  await prisma.orm.public.Posts.where({ id: postId }).updateFirst({
     explicitContent: true,
   });
   explicit = false;

@@ -390,7 +390,7 @@ export async function createInitiatedUpload(input: {
             try {
               await prisma.orm.public.PostMedia.where({
                 id: existing.id,
-              }).update({
+              }).updateFirst({
                 ...(width ? { width } : {}),
                 ...(height ? { height } : {}),
               });
@@ -597,7 +597,9 @@ export async function createInitiatedUpload(input: {
         } catch (error) {
           console.error("Failed to cancel pending media cleanup:", error);
         }
-        await prisma.orm.public.PostMedia.where({ id: existing.id }).update({
+        await prisma.orm.public.PostMedia.where({
+          id: existing.id,
+        }).updateFirst({
           failureCode: null,
           failureDetail: null,
           originalName: sanitizeDisplayName(fileName),
@@ -739,7 +741,7 @@ export async function createInitiatedUpload(input: {
   // The quarantine key embeds the generated id, so patch the row once with
   // its final key. Keys stay deterministic and content-free.
   const originalKey = quarantineKey(media.id, extensionGuess);
-  await prisma.orm.public.PostMedia.where({ id: media.id }).update({
+  await prisma.orm.public.PostMedia.where({ id: media.id }).updateFirst({
     originalKey,
   });
 
@@ -923,7 +925,7 @@ export async function attachAudioOverlay(input: {
   }
 
   try {
-    await prisma.orm.public.PostMedia.where({ id: video.id }).update({
+    await prisma.orm.public.PostMedia.where({ id: video.id }).updateFirst({
       audioOverlayId,
     });
   } catch (error: unknown) {
@@ -997,7 +999,7 @@ export async function attachCustomThumbnail(input: {
     if (video.customThumbnailKey) {
       await deleteObject(video.customThumbnailKey).catch(() => null);
     }
-    await prisma.orm.public.PostMedia.where({ id: video.id }).update({
+    await prisma.orm.public.PostMedia.where({ id: video.id }).updateFirst({
       customThumbnailKey: null,
     });
     return { attached: false, mediaId: video.id };
@@ -1040,7 +1042,7 @@ export async function attachCustomThumbnail(input: {
   if (video.customThumbnailKey && video.customThumbnailKey !== thumbnailKey) {
     await deleteObject(video.customThumbnailKey).catch(() => null);
   }
-  await prisma.orm.public.PostMedia.where({ id: video.id }).update({
+  await prisma.orm.public.PostMedia.where({ id: video.id }).updateFirst({
     customThumbnailKey: thumbnailKey,
   });
   return { attached: true, mediaId: video.id };

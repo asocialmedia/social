@@ -61,7 +61,7 @@ export async function updateDenWallpaper(
       )
     )
       .select("wallpaperKey", "wallpaperDim", "wallpaperMediaId")
-      .update(data);
+      .updateFirst(data);
     return { previous, updated };
   });
   if (!result.updated) {

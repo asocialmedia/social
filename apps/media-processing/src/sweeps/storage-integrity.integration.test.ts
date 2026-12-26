@@ -133,7 +133,7 @@ test("repairs a legacy WebP header, repoints the row and preserves the damaged o
   damaged.writeUInt32LE(damaged.length - 20, 8);
   const key = `media/${fixture.id}/original.webp`;
   await put(key, damaged);
-  await tables.PostMedia.where({ id: fixture.id }).update({
+  await tables.PostMedia.where({ id: fixture.id }).updateFirst({
     key,
     publishedKey: key,
   });
@@ -224,7 +224,7 @@ test("leaves a replacement custom cover installed during a probe", async () => {
   const result = await withStorageRequests(async (request) => {
     if (!replaced && request.url.endsWith(fixture.customThumbnailKey ?? "")) {
       replaced = true;
-      await tables.PostMedia.where({ id: fixture.id }).update({
+      await tables.PostMedia.where({ id: fixture.id }).updateFirst({
         customThumbnailKey: replacement,
       });
     }

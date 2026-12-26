@@ -211,7 +211,7 @@ export async function attributeReshare(
     !Array.isArray(fresh.techMetadata)
       ? fresh.techMetadata
       : {};
-  await prisma.orm.public.PostMedia.where({ id: mediaId }).update({
+  await prisma.orm.public.PostMedia.where({ id: mediaId }).updateFirst({
     duplicateOf: best.id,
     generatedAltText: alt,
     originalProvenanceId: rootId,

@@ -121,7 +121,7 @@ export async function confirmViewAbuse(input: {
     if (user.banned) {
       return { banned: false, recorded: true };
     }
-    await tx.orm.public.Users.where({ id: userId }).update({
+    await tx.orm.public.Users.where({ id: userId }).updateFirst({
       banExpires: toPrismaDateTime(new Date(now + 7 * DAY)),
       banReason:
         "View manipulation confirmed by an admin and an independent reviewer",

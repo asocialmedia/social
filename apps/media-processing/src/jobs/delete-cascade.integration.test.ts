@@ -55,8 +55,8 @@ async function createErasureFixture(suffix: string) {
 }
 
 async function cleanupFixture(mediaId: string, userId: string) {
-  await prisma.orm.public.PostMediaDerivatives.where({ mediaId }).delete();
-  await prisma.orm.public.PostMedia.where({ id: mediaId }).delete();
+  await prisma.orm.public.PostMediaDerivatives.where({ mediaId }).deleteFirst();
+  await prisma.orm.public.PostMedia.where({ id: mediaId }).deleteFirst();
   await prisma.orm.public.Users.where({ id: userId }).deleteAndCount();
 }
 
@@ -122,7 +122,7 @@ test("invalid lifecycle prefix leaves durable pending metadata and succeeds on r
     expect(pending?.failureCode).toBe("CHAT_LIFECYCLE_ERASURE");
     await prisma.orm.public.PostMediaDerivatives.where({
       mediaId,
-    }).delete();
+    }).deleteFirst();
     await processMediaDeleteCascade({ mediaId });
     const done = await prisma.orm.public.PostMedia.where({
       id: mediaId,

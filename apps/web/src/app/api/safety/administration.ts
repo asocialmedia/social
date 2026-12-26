@@ -146,7 +146,7 @@ export async function administer(user: Actor, body: unknown) {
     }
     const banned = manage === "suspend";
     const role = suspension ? "user" : manage;
-    await db.Users.where({ id }).update({
+    await db.Users.where({ id }).updateFirst({
       safetyVersion: version + 1,
       role,
       ...(suspension

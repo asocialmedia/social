@@ -134,7 +134,7 @@ test("confirmed deletion removes every follow and source snapshot while preservi
 test("deleting an ASM account cascades its follow edges and registry reconciliation prunes the orphan", async () => {
   const target = author("asm-deleted");
   await setExternalFollow(deletedId, target.id, true, target);
-  await prisma.orm.public.Users.where({ id: deletedId }).delete();
+  await prisma.orm.public.Users.where({ id: deletedId }).deleteFirst();
   expect(
     await prisma.orm.public.ExternalFollows.where({ userId: deletedId }).all()
   ).toEqual([]);

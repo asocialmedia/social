@@ -725,7 +725,7 @@ export function processMediaScan(
           // Dual-write legacy columns so today's serving route renders this
           // media immediately; variant serving supersedes in phase 2 without
           // touching this contract.
-          await prisma.orm.public.PostMedia.where({ id: mediaId }).update({
+          await prisma.orm.public.PostMedia.where({ id: mediaId }).updateFirst({
             key: targetKey,
             mimeType: detected.mime,
             url: `${workerEnv.ASMOB_ENDPOINT}/${workerEnv.ASMOB_BUCKET}/${targetKey}`,

@@ -14,7 +14,7 @@ export async function updateUserProfile(values: UpdateUserProfileValues) {
     throw new Error("Unauthorized");
   }
 
-  await prisma.orm.public.Users.where({ id: session.user.id }).update({
+  await prisma.orm.public.Users.where({ id: session.user.id }).updateFirst({
     bio: validatedValues.bio,
     customDomain: validatedValues.customDomain || null,
     ...(validatedValues.customUrls === undefined

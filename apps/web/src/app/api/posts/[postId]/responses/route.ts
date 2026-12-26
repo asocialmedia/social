@@ -4,6 +4,7 @@ import {
   getPostDataQuery,
   mapPostData,
   prisma,
+  toPrismaDateTime,
 } from "@asm/db";
 import type { ResponsesPage } from "@asm/db";
 
@@ -120,7 +121,7 @@ export async function GET(
     // the cursor must carry a value for every orderBy column - which the token
     // already encodes. The seek is exclusive, so no .offset(1) hop is needed.
     topLevelQuery = topLevelQuery.cursor({
-      createdAt: new Date(cursor.createdAt),
+      createdAt: toPrismaDateTime(new Date(cursor.createdAt)),
       id: cursor.id,
     });
   }

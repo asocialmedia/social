@@ -4,17 +4,17 @@ This package uses Prisma 8, also called Prisma Next, not Prisma 7. Treat Prisma 
 
 ## Before changing anything
 
-- Read `.devin/skills/prisma-8/SKILL.md` at the workspace root and the matching Prisma 8 reference before editing code.
+- Read `node_modules/@prisma/orm-postgres/skills/prisma-8/SKILL.md` at the workspace root and the matching Prisma 8 reference before editing code.
 - Use `prisma.config.ts` as the source of truth for paths and target configuration.
 - The authored contract is `prisma/contract.prisma`; emitted artifacts belong in `generated/prisma` and must not be edited by hand.
-- After editing the contract, run `bun run db:gen` from the repository root. It syncs the installed Prisma 8 skills and emits the contract artifacts.
+- After editing the contract, run `bun run db:gen` from the repository root. It emits the contract artifacts. Use `bun run db:skills` only for an explicit agent skill refresh.
 - Treat the installed `@prisma/orm-*` version and its generated skill metadata as authoritative. If the skill version does not match the installed package, run `prisma skills sync` and reread the skill.
 
 ## Migration essentials
 
 - Use `prisma db update` only for a local, solo development database. Preview with `--dry-run`; it does not create a replayable migration package.
 - Use `prisma contract emit`, then `prisma migration plan --name <snake_slug>` for shared, staging, or production changes.
-- Review the generated package with `prisma migration show` and review the pending path with `prisma db migrate --show` before applying it.
+- Review the generated package with `prisma migration show` and review the pending path with `prisma db migrate --dry-run` before applying it.
 - Apply reviewed migrations with `prisma db migrate`, then run `prisma db verify` when a standalone verification is needed.
 - Never use `db push`, `db update`, or `prisma migrate dev` against production. Do not replace a reviewed migration with a schema push.
 - **Index builds cannot be concurrent inside a migration.** One `db migrate` run is a single transaction and Postgres refuses `CREATE INDEX CONCURRENTLY` inside one, so a `createIndex` operation takes a write lock on its table for the whole build. On a large table that is a production stall. Each `createIndex` operation carries a `SELECT (to_regclass($1)) IS NULL` precheck, so an index that already exists is skipped: build it beforehand with `CREATE INDEX CONCURRENTLY` and the migration does only metadata-only DDL. `bun run db:prebuild-dm-indexes` does this for the DM indexes. Prefer that for any new index on a table that already holds real data, and note the prebuild in the commit when you do.

@@ -82,7 +82,7 @@ export async function GET(req: NextRequest) {
     if (check.kind === "expired" && resetToken) {
       await prisma.orm.public.Verification.where({
         id: resetToken.id,
-      }).delete();
+      }).deleteFirst();
 
       return Response.json(
         { error: "Token expired" },

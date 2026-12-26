@@ -1125,14 +1125,14 @@ export async function createCommunityChatThread(input: {
             roomId,
           });
           await transaction.orm.public.CommunityChatSubscriptions.upsert({
-            conflictOn: { roomId, userId: member.userId },
+            conflictOn: ["roomId", "userId"],
             create: { following: true, roomId, userId: member.userId },
             update: { following: true },
           });
         }
       } else {
         await transaction.orm.public.CommunityChatSubscriptions.upsert({
-          conflictOn: { roomId, userId: input.creatorId },
+          conflictOn: ["roomId", "userId"],
           create: { following: true, roomId, userId: input.creatorId },
           update: { following: true },
         });
@@ -1344,7 +1344,10 @@ export async function updateCommunityChatThreadInvitations(input: {
       changed += removed;
       await transaction.orm.public.CommunityChatSubscriptions.where((row) =>
         and(row.roomId.eq(room.id), row.userId.in(removeUserIds))
-      ).update({ following: false, updatedAt: toPrismaDateTime(new Date()) });
+      ).updateFirst({
+        following: false,
+        updatedAt: toPrismaDateTime(new Date()),
+      });
     }
     for (const member of newMemberships) {
       await transaction.orm.public.CommunityChatRoomMembers.create({
@@ -1353,7 +1356,7 @@ export async function updateCommunityChatThreadInvitations(input: {
         roomId: room.id,
       });
       await transaction.orm.public.CommunityChatSubscriptions.upsert({
-        conflictOn: { roomId: room.id, userId: member.userId },
+        conflictOn: ["roomId", "userId"],
         create: { following: true, roomId: room.id, userId: member.userId },
         update: { following: true },
       });
@@ -1663,7 +1666,7 @@ export async function sendCommunityChatMessage(input: {
         await transaction.orm.public.PostMedia.where({
           id: input.stickerMediaId,
           userId: input.userId,
-        }).update({
+        }).updateFirst({
           techMetadata: {
             animated: storedPayload.sticker.animated,
             communityMessageId: messageId,
@@ -1674,7 +1677,7 @@ export async function sendCommunityChatMessage(input: {
       }
       if (room.kind === "THREAD") {
         await transaction.orm.public.CommunityChatSubscriptions.upsert({
-          conflictOn: { roomId: room.id, userId: input.userId },
+          conflictOn: ["roomId", "userId"],
           create: { following: true, roomId: room.id, userId: input.userId },
           update: { following: true },
         });
@@ -2406,7 +2409,7 @@ export async function setCommunityChatMuted(input: {
   }
   const mutedAt = input.muted ? toPrismaDateTime(new Date()) : null;
   await prisma.orm.public.CommunityChatPreferences.upsert({
-    conflictOn: { communityId: input.communityId, userId: input.userId },
+    conflictOn: ["communityId", "userId"],
     create: {
       communityId: input.communityId,
       mutedAt,
@@ -2450,7 +2453,7 @@ export async function setCommunityChatThreadFollowing(input: {
     );
   }
   await prisma.orm.public.CommunityChatSubscriptions.upsert({
-    conflictOn: { roomId: input.threadId, userId: input.actorId },
+    conflictOn: ["roomId", "userId"],
     create: {
       following: input.following,
       roomId: input.threadId,
@@ -2661,7 +2664,7 @@ export async function updateCommunityChatChannel(input: {
   const changeSequence = await prisma.transaction(async (transaction) => {
     await transaction.orm.public.CommunityChatRooms.where({
       id: room.id,
-    }).update(update);
+    }).updateFirst(update);
     return appendRoomChange(transaction, {
       kind: "room.updated",
       payload: { roomId: room.id },
@@ -2727,7 +2730,7 @@ export async function updateCommunityChatThreadState(input: {
   const changeSequence = await prisma.transaction(async (transaction) => {
     await transaction.orm.public.CommunityChatRooms.where({
       id: room.id,
-    }).update(update);
+    }).updateFirst(update);
     return appendRoomChange(transaction, {
       kind: "thread.updated",
       payload: { roomId: room.id },

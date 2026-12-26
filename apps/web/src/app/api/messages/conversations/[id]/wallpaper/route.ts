@@ -197,7 +197,7 @@ export async function POST(
   const member =
     conversation.type === "DEN"
       ? await memberQuery.first()
-      : await memberQuery.update({
+      : await memberQuery.updateFirst({
           wallpaperKey: null,
           wallpaperMediaId: media.id,
         });
@@ -300,7 +300,7 @@ export async function DELETE(
   const member =
     conversation.type === "DEN"
       ? await memberQuery.first()
-      : await memberQuery.update({ wallpaperMediaId: null });
+      : await memberQuery.updateFirst({ wallpaperMediaId: null });
 
   if (!member) {
     return Response.json({ error: "Conversation not found" }, { status: 404 });

@@ -45,7 +45,7 @@ export async function removeFollow(
   if (existingFollow) {
     await tx.orm.public.Follows.where((follow) =>
       and(follow.followerId.eq(followerId), follow.followingId.eq(userId))
-    ).delete();
+    ).deleteFirst();
 
     await tx.orm.public.Notifications.where((notification) =>
       and(
@@ -53,7 +53,7 @@ export async function removeFollow(
         notification.recipientId.eq(userId),
         notification._type.eq("FOLLOW")
       )
-    ).delete();
+    ).deleteFirst();
 
     if (existingFollow.gainedAura !== 0) {
       await reverseExactAura(tx, {

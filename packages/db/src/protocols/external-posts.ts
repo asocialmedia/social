@@ -122,7 +122,7 @@ export async function retainExternalResponse(
     throw new ExternalInteractionError(413, "post_too_large");
   }
   await tx.orm.public.ExternalPosts.upsert({
-    conflictOn: { id },
+    conflictOn: ["id"],
     create: {
       ...data,
       authorId: snapshot.author.id,
@@ -168,7 +168,7 @@ export async function refreshExternalPost(
 ) {
   await prisma.orm.public.ExternalPosts.where({
     id: externalPostId(uri),
-  }).update({
+  }).updateFirst({
     available: post !== null,
     checkedAt: toPrismaDateTime(new Date()),
     snapshot: post ? durableSnapshot(post) : null,
@@ -228,7 +228,7 @@ export async function mutateExternalPost(input: {
         snapshot: durableSnapshot(snapshot),
       };
       await tx.orm.public.ExternalPosts.upsert({
-        conflictOn: { id },
+        conflictOn: ["id"],
         create: {
           ...data,
           authorId: snapshot.author.id,
@@ -248,7 +248,7 @@ export async function mutateExternalPost(input: {
         }
         const authorDid = input.uri.replace("at://", "").split("/")[0] ?? "";
         await tx.orm.public.ExternalPosts.upsert({
-          conflictOn: { id },
+          conflictOn: ["id"],
           create: {
             authorId: authorDid,
             available: true,
@@ -269,7 +269,7 @@ export async function mutateExternalPost(input: {
           comment.userId.eq(input.userId),
           comment.externalPostId.eq(id)
         )
-      ).update({ content: "", deleted: true });
+      ).updateFirst({ content: "", deleted: true });
     } else if (input.action === "comment") {
       if (
         !input.requestId ||
@@ -290,7 +290,7 @@ export async function mutateExternalPost(input: {
         throw new ExternalInteractionError(409, "idempotency_conflict");
       }
       const saved = await tx.orm.public.ExternalComments.upsert({
-        conflictOn: { requestId: input.requestId, userId: input.userId },
+        conflictOn: ["requestId", "userId"],
         create: {
           content: input.content.trim(),
           externalPostId: id,
@@ -326,7 +326,7 @@ export async function mutateExternalPost(input: {
                 : {}),
             };
       await tx.orm.public.ExternalEngagements.upsert({
-        conflictOn: { externalPostId: id, userId: input.userId },
+        conflictOn: ["externalPostId", "userId"],
         create: {
           amplified: false,
           amplifiedAt: now,
@@ -435,8 +435,8 @@ export async function externalLibrary(
     query = query.cursor({
       externalPostId: after.externalPostId,
       ...(kind === "amplified"
-        ? { amplifiedAt: new Date(after.updatedAt) }
-        : { updatedAt: new Date(after.updatedAt) }),
+        ? { amplifiedAt: toPrismaDateTime(new Date(after.updatedAt)) }
+        : { updatedAt: toPrismaDateTime(new Date(after.updatedAt)) }),
     });
   }
   const rows = await query.all();
@@ -478,7 +478,7 @@ export async function upsertExternalPostSnapshot(
     snapshot: durableSnapshot(snapshot),
   };
   await prisma.orm.public.ExternalPosts.upsert({
-    conflictOn: { id },
+    conflictOn: ["id"],
     create: {
       ...data,
       authorId: snapshot.author.id,
@@ -497,7 +497,7 @@ export async function recordExternalPostVisit(
 ): Promise<string> {
   const id = await upsertExternalPostSnapshot(post);
   await prisma.orm.public.ExternalEngagements.upsert({
-    conflictOn: { externalPostId: id, userId },
+    conflictOn: ["externalPostId", "userId"],
     create: {
       amplified: false,
       amplifiedAt: toPrismaDateTime(new Date()),

@@ -696,7 +696,7 @@ describe("personalized feed against local Postgres and Redis", () => {
             semanticTags: [],
             vectorText: "archive",
           });
-          await prisma.orm.public.Posts.where({ id }).update({
+          await prisma.orm.public.Posts.where({ id }).updateFirst({
             embedding: vector,
             embeddingModel: model,
             explicitContent: index === 1,

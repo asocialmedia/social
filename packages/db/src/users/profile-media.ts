@@ -107,7 +107,7 @@ export async function purgeSupersededProfileMedia(
     console.error("Failed to refund storage quota:", error);
   }
 
-  await prisma.orm.public.PostMedia.where({ id: mediaId }).delete();
+  await prisma.orm.public.PostMedia.where({ id: mediaId }).deleteFirst();
 }
 
 export interface PromotionResult {

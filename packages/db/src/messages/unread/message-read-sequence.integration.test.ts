@@ -195,7 +195,9 @@ describe("commitMessageConversationRead", () => {
         if (nextSequence === undefined) {
           throw new Error("Conversation sequence was not advanced");
         }
-        await sender.orm.public.Messages.where({ id: RACE_MESSAGE_ID }).update({
+        await sender.orm.public.Messages.where({
+          id: RACE_MESSAGE_ID,
+        }).updateFirst({
           creationSequence: nextSequence,
         });
         await rawExecute(

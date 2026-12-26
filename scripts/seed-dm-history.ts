@@ -567,7 +567,7 @@ async function main(): Promise<void> {
       await tx.orm.public.Messages.createAll(pending);
       await tx.orm.public.MessageConversations.where({
         id: conversationId,
-      }).update({ changeSeq: nextSequence });
+      }).updateFirst({ changeSeq: nextSequence });
     });
     written += pending.length;
     if (!options.quiet) {

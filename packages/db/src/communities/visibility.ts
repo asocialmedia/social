@@ -1,6 +1,5 @@
 import { and, or } from "@prisma/orm-postgres/orm-client";
-import type { ModelAccessor } from "@prisma/orm-postgres/orm-client";
-import type { AnyExpression } from "@prisma/orm-postgres/relational-core/ast";
+import type { ModelAccessor, Condition } from "@prisma/orm-postgres/orm-client";
 
 import type { Contract } from "../../generated/prisma/contract";
 import { toPrismaDateTime } from "../prisma";
@@ -28,7 +27,7 @@ export function visibleAuthor(viewer: string) {
 
 export function communityVisibilityWhere(
   userId: string
-): (post: ModelAccessor<Contract, "Posts", "public">) => AnyExpression {
+): (post: ModelAccessor<Contract, "Posts", "public">) => Condition<Contract> {
   return (post) => {
     const readableCommunity = communityContentVisibilityWhere(userId);
 
@@ -49,7 +48,7 @@ export function communityContentVisibilityWhere(
   userId: string
 ): (
   community: ModelAccessor<Contract, "Communities", "public">
-) => AnyExpression {
+) => Condition<Contract> {
   const now = toPrismaDateTime(new Date());
   return (community) =>
     userId
@@ -75,7 +74,7 @@ export function communityNotificationVisibilityWhere(
   userId: string
 ): (
   notification: ModelAccessor<Contract, "Notifications", "public">
-) => AnyExpression {
+) => Condition<Contract> {
   return (notification) =>
     and(
       notification.issuer.some(visibleAccount(userId)),

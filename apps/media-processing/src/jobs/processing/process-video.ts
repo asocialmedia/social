@@ -281,7 +281,9 @@ export async function processMediaVideo(input: {
           },
         ])
       );
-      await prisma.orm.public.PostMedia.where({ id: input.mediaId }).update({
+      await prisma.orm.public.PostMedia.where({
+        id: input.mediaId,
+      }).updateFirst({
         blurDataUrl,
         thumbnailKey: posterKey,
       });
@@ -575,7 +577,9 @@ export async function processMediaVideo(input: {
           posterSeek
         ).catch(() => null)) || null;
 
-      await prisma.orm.public.PostMedia.where({ id: input.mediaId }).update({
+      await prisma.orm.public.PostMedia.where({
+        id: input.mediaId,
+      }).updateFirst({
         blurDataUrl,
         hasHls: plan.hls,
         height: probe.video.height,

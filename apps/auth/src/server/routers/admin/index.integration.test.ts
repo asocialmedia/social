@@ -88,7 +88,7 @@ const getRole = async (id: string) => {
   return user?.role;
 };
 const makeAdmin = () =>
-  tables.Users.where({ id: actor }).update({ role: "admin" });
+  tables.Users.where({ id: actor }).updateFirst({ role: "admin" });
 
 function bulk(role: "admin" | "user", ...userIds: string[]) {
   return caller().bulkUpdateUsers({
@@ -100,7 +100,7 @@ function bulk(role: "admin" | "user", ...userIds: string[]) {
 
 test("cached admin detail cannot reveal a deleted email", async () => {
   await userCache.setUserDetail(target, { email: "old@example.test" });
-  await tables.Users.where({ id: target }).update({
+  await tables.Users.where({ id: target }).updateFirst({
     accountDeletionAcceptedAt: toPrismaDateTime(new Date()),
     email: null,
   });

@@ -35,7 +35,7 @@ async function persistTrendingScores(
       let updates: Promise<unknown> = Promise.resolve();
       for (const entry of scores) {
         updates = updates.then(() =>
-          tx.orm.public.Posts.where({ id: entry.id }).update({
+          tx.orm.public.Posts.where({ id: entry.id }).updateFirst({
             trendingScore: entry.score,
           })
         );

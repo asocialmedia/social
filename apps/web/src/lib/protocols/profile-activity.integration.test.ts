@@ -198,9 +198,11 @@ test("stored viewer preferences withhold avoided posts and explicit eddie text",
     { ...preferences, avoidedTopics: ["fixture"], showExplicitContent: false },
     revision
   );
-  await prisma.orm.public.ExternalComments.where({ id: commentId }).update({
-    content: "#nsfw explicit pornography",
-  });
+  await prisma.orm.public.ExternalComments.where({ id: commentId }).updateFirst(
+    {
+      content: "#nsfw explicit pornography",
+    }
+  );
   const { signal } = new AbortController();
   const amplified = await profileExternalActivity(
     userId,

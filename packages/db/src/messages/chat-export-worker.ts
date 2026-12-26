@@ -564,7 +564,7 @@ export async function processNextChatExport(
       artifactKey: job.artifactKey,
       id: job.id,
       status: "processing",
-    }).update({
+    }).updateFirst({
       errorCode:
         error instanceof ChatLifecycleError ? error.code : "EXPORT_UNAVAILABLE",
       leaseUntil: null,

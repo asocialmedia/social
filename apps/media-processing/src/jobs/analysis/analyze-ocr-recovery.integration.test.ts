@@ -101,10 +101,12 @@ test("OCR retries missing text, preserves labels and reuses completed results", 
             ([name]) => name !== "ocr" && !name.startsWith("ocrFrame-")
           )
         );
-        await prisma.orm.public.PostMedia.where({ id: fixture.id }).update({
-          ocrText: null,
-          techMetadata: { ...completed.metadata, analysisStages },
-        });
+        await prisma.orm.public.PostMedia.where({ id: fixture.id }).updateFirst(
+          {
+            ocrText: null,
+            techMetadata: { ...completed.metadata, analysisStages },
+          }
+        );
         ocrText = "";
         await processMediaAnalyze(job);
         await processMediaAnalyze(job);
@@ -115,19 +117,21 @@ test("OCR retries missing text, preserves labels and reuses completed results", 
           status: "completed",
           version: 1,
         });
-        await prisma.orm.public.PostMedia.where({ id: fixture.id }).update({
-          techMetadata: {
-            ...empty.metadata,
-            analysisStages: {
-              ...empty.stages,
-              ocr: {
-                model: "ppocrv4-onnx-v1",
-                status: "completed",
-                version: 1,
+        await prisma.orm.public.PostMedia.where({ id: fixture.id }).updateFirst(
+          {
+            techMetadata: {
+              ...empty.metadata,
+              analysisStages: {
+                ...empty.stages,
+                ocr: {
+                  model: "ppocrv4-onnx-v1",
+                  status: "completed",
+                  version: 1,
+                },
               },
             },
-          },
-        });
+          }
+        );
         await processMediaAnalyze(job);
         expect(ocrAttempts).toBe(3);
       }

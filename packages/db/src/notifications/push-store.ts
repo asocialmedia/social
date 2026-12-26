@@ -25,7 +25,7 @@ export async function savePushSubscription(
   const { auth, endpoint, p256dh, userAgent, userId } = input;
   const now = toPrismaDateTime(new Date());
   await prisma.orm.public.PushSubscriptions.upsert({
-    conflictOn: { endpoint },
+    conflictOn: ["endpoint"],
     create: {
       auth,
       endpoint,
@@ -102,7 +102,7 @@ export async function saveDevicePushToken(
   const { platform, provider = "fcm", token, userId } = input;
   const now = toPrismaDateTime(new Date());
   await prisma.orm.public.DevicePushTokens.upsert({
-    conflictOn: { token },
+    conflictOn: ["token"],
     create: {
       id: randomUUID(),
       platform,

@@ -48,7 +48,7 @@ test("a pending deletion denies account resolution and preserves the claim until
         [identity],
         purgeAt
       );
-      await transaction.orm.public.Users.where({ id: userId }).update({
+      await transaction.orm.public.Users.where({ id: userId }).updateFirst({
         accountDeletionAcceptedAt: toPrismaDateTime(acceptedAt),
       });
       await transaction.orm.public.AccountDeletionRequests.create({
@@ -62,12 +62,12 @@ test("a pending deletion denies account resolution and preserves the claim until
     expect(await resolveUsername(username)).toBeNull();
     expect(await hasAccountDeletionReservation([digest])).toBe(true);
     await expect(
-      prisma.orm.public.Users.where({ id: userId }).delete()
+      prisma.orm.public.Users.where({ id: userId }).deleteFirst()
     ).rejects.toThrow();
 
     await prisma.orm.public.AccountDeletionReservations.where({
       digest,
-    }).update({
+    }).updateFirst({
       expiresAt: toPrismaDateTime(new Date(0)),
     });
     expect(await hasAccountDeletionReservation([digest])).toBe(false);
@@ -136,7 +136,7 @@ test("redaction preserves another user's reply after the author row is erased", 
     });
     await prisma.transaction(async (transaction) => {
       await redactAccountComments(transaction, authorId);
-      await transaction.orm.public.Users.where({ id: authorId }).delete();
+      await transaction.orm.public.Users.where({ id: authorId }).deleteFirst();
     });
     expect(
       await prisma.orm.public.PostMedia.where({ id: attachment.id }).first()
@@ -259,18 +259,18 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
       ciphertext: "secret",
       iv: "iv",
     });
-    await prisma.orm.public.Sessions.where({ id: sessionId }).update({
+    await prisma.orm.public.Sessions.where({ id: sessionId }).updateFirst({
       impersonatedBy: peer,
     });
     const impersonated = await requestAccountDeletion(input);
     expect(impersonated.status).toBe("reauthenticate");
-    await prisma.orm.public.Sessions.where({ id: sessionId }).update({
+    await prisma.orm.public.Sessions.where({ id: sessionId }).updateFirst({
       impersonatedBy: null,
       createdAt: toPrismaDateTime(new Date(0)),
     });
     const stale = await requestAccountDeletion(input);
     expect(stale.status).toBe("reauthenticate");
-    await prisma.orm.public.Sessions.where({ id: sessionId }).update({
+    await prisma.orm.public.Sessions.where({ id: sessionId }).updateFirst({
       createdAt: toPrismaDateTime(new Date()),
     });
     const invalid = await requestAccountDeletion({
@@ -440,7 +440,9 @@ test("irreversible deletion revokes login, scrubs messages and queues storage", 
     expect(
       await prisma.orm.public.Users.where({ id: userId }).first()
     ).toMatchObject({ email: null });
-    await prisma.orm.public.AccountDeletionRequests.where({ userId }).update({
+    await prisma.orm.public.AccountDeletionRequests.where({
+      userId,
+    }).updateFirst({
       purgeAt: toPrismaDateTime(new Date(0)),
     });
     const lateKey = `late-${userId}`;

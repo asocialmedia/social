@@ -100,7 +100,7 @@ describe("public re-upload attribution", () => {
     if (!original || !reshared) {
       throw new Error("Missing media fixture");
     }
-    await prisma.orm.public.PostMedia.where({ id: original }).update({
+    await prisma.orm.public.PostMedia.where({ id: original }).updateFirst({
       visibility: "PRIVATE",
     });
     await attributeReshare(reshared, phash, userIds[1] ?? null, original);

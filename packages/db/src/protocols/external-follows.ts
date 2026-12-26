@@ -201,7 +201,7 @@ export function reconcileExternalAuthor(input: {
     if (!author) {
       return;
     }
-    await tx.orm.public.ExternalAuthors.where({ did: input.did }).update({
+    await tx.orm.public.ExternalAuthors.where({ did: input.did }).updateFirst({
       ...(input.status === "unknown" ? {} : { status: input.status }),
       ...(input.handle ? { handle: input.handle } : {}),
       ...(input.displayName === undefined

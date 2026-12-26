@@ -250,7 +250,7 @@ test.each([
 );
 
 test("explicit post variants require saved opt-in and never enter a public cache", async () => {
-  await prisma.orm.public.Posts.where({ id: postId }).update({
+  await prisma.orm.public.Posts.where({ id: postId }).updateFirst({
     explicitContent: true,
   });
   await put(variantKey, bytes);

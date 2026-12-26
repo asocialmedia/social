@@ -276,7 +276,9 @@ test("expiry erases orphaned attempt files as well as the published artifact", a
       Key: orphan,
     })
   );
-  await prisma.orm.public.MessageExportJobs.where({ id: status.id }).update({
+  await prisma.orm.public.MessageExportJobs.where({
+    id: status.id,
+  }).updateFirst({
     expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
   });
   await eraseExpiredChatExports(undefined, status.id);
@@ -294,7 +296,9 @@ test("incomplete object cleanup keeps the durable job for retry", async () => {
   const status = await requestChatExport(conversationId, owner, {
     includeMedia: false,
   });
-  await prisma.orm.public.MessageExportJobs.where({ id: status.id }).update({
+  await prisma.orm.public.MessageExportJobs.where({
+    id: status.id,
+  }).updateFirst({
     expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
   });
   const prefix = `private/chat-exports/${status.id}/`;
@@ -326,7 +330,9 @@ test("a reclaimed export lease rejects a stale attempt token", async () => {
     includeMedia: false,
   });
   const first = requireLifecycleValue(await claimChatExport(status.id));
-  await prisma.orm.public.MessageExportJobs.where({ id: status.id }).update({
+  await prisma.orm.public.MessageExportJobs.where({
+    id: status.id,
+  }).updateFirst({
     leaseUntil: toPrismaDateTime(new Date(Date.now() - 1000)),
   });
   const second = requireLifecycleValue(await claimChatExport(status.id));
@@ -352,7 +358,9 @@ test("storage deletion failure preserves the export cleanup record", async () =>
   const status = await requestChatExport(conversationId, owner, {
     includeMedia: false,
   });
-  await prisma.orm.public.MessageExportJobs.where({ id: status.id }).update({
+  await prisma.orm.public.MessageExportJobs.where({
+    id: status.id,
+  }).updateFirst({
     expiresAt: toPrismaDateTime(new Date(Date.now() - 1000)),
   });
   const prefix = `private/chat-exports/${status.id}/`;
