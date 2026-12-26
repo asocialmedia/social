@@ -70,4 +70,5 @@ export async function verifyDirectory(
   ) {
     throw new Error("Device directory mismatch");
   }
+  return `${claims.epoch}:${claims.root}`;
 }

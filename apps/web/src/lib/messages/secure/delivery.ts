@@ -86,7 +86,8 @@ export function deliveryClient(
     async function request<T>(
       command: unknown,
       shape: z.ZodType<T>,
-      owner?: string
+      owner?: string,
+      observe?: (checkpoint: string | undefined) => void
     ) {
       const signed = await signCommand(
         keys,
@@ -130,13 +131,14 @@ export function deliveryClient(
             throw new Error("Unrecognized local device");
           }
         }
-        await verifyDirectory(
+        const checkpoint = await verifyDirectory(
           process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY,
           response.headers.get("x-asm-directory"),
           signed,
           owner,
           devices
         );
+        observe?.(checkpoint);
       }
       return result;
     }
@@ -161,8 +163,10 @@ export function deliveryClient(
         );
       },
       enroll: () => request({ op: "enroll", fingerprint }, success),
-      devices: (owner: string) =>
-        request({ op: "devices", owner }, directory, owner),
+      devices: (
+        owner: string,
+        observe?: (checkpoint: string | undefined) => void
+      ) => request({ op: "devices", owner }, directory, owner, observe),
       revoke: (target: string) =>
         request({ op: "revoke", device: target }, success),
       publish: (prekey: string) =>

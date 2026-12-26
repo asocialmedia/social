@@ -42,6 +42,7 @@ export default function SecureDevices({
     id: string;
     code: string;
   } | null>(null);
+  const [checkpoint, setCheckpoint] = useState<string>();
   const [devices, setDevices] = useState<Directory | null>(null);
   const [code, setCode] = useState("");
   const [revoke, setRevoke] = useState("");
@@ -49,6 +50,7 @@ export default function SecureDevices({
   const [notice, setNotice] = useState("");
   function clearDeviceState() {
     setActive(null);
+    setCheckpoint(undefined);
     setDevices(null);
     setRevoke("");
     setCode("");
@@ -91,7 +93,7 @@ export default function SecureDevices({
       throw error;
     }
     try {
-      const directory = await client.devices(actor);
+      const directory = await client.devices(actor, setCheckpoint);
       setActive(current);
       setDevices(directory.devices);
     } catch {
@@ -149,6 +151,21 @@ export default function SecureDevices({
         ) : null}
         {devices && active ? (
           <div className="space-y-3">
+            {checkpoint ? (
+              <details className="text-sm">
+                <summary className="cursor-pointer">
+                  Verified directory checkpoint
+                </summary>
+                <p className="my-2">
+                  Compare this with a trusted device. Matching versions must
+                  have the same code. Use the offline auditor for different
+                  versions.
+                </p>
+                <code className="block text-xs break-all select-all">
+                  {checkpoint}
+                </code>
+              </details>
+            ) : null}
             {devices.map((item) => (
               <div
                 key={item.device}

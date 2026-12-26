@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { decodeJwt } from "jose";
 
@@ -55,7 +56,10 @@ try {
     ASM_RELAY_TOKEN: relay,
     ASM_RELAY_JOURNAL_TOKEN: journal,
   });
+  const auditDir = path.join(root, "proofs");
+  await mkdir(auditDir);
   const witness = await start("directory", {
+    ASM_DIRECTORY_AUDIT_DIR: auditDir,
     ASM_DIRECTORY_PORT: "0",
     ASM_DIRECTORY_TOKEN: gateway,
     ASM_DIRECTORY_DB: path.join(root, "witness.db"),
@@ -113,7 +117,8 @@ try {
   await send({ op: "enroll", fingerprint: device.fingerprint });
   assert.deepEqual(await send({ op: "devices", owner }), { devices: [device] });
   const proof = await get();
-  await verifyDirectory(pin, proof, signed, owner, [device]);
+  const first = await verifyDirectory(pin, proof, signed, owner, [device]);
+  assert.ok(first);
   if (process.env.ASM_NATIVE_BINARY) {
     const native = spawn(process.env.ASM_NATIVE_BINARY, {
       env: { ...process.env, ASM_VERIFY_DIRECTORY: "1" },
@@ -140,7 +145,16 @@ try {
     )
   );
   await send({ op: "revoke", device: device.device });
-  await verifyDirectory(pin, await get(), signed, owner, []);
+  const last = await verifyDirectory(pin, await get(), signed, owner, []);
+  assert.ok(last);
+  const audit = (before: string, after: string) =>
+    promisify(execFile)(
+      ".cache/cargo/debug/asm-directory",
+      ["audit", auditDir, before, after],
+      { env: { NODE_ENV: "test" } }
+    );
+  await audit(first, last);
+  await assert.rejects(audit(last, first));
   server.child.kill();
   await server.child.exited;
   await assert.rejects(get());
