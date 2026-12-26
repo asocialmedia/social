@@ -119,6 +119,17 @@ class DeviceCheck : Instrumentation() {
         check("den message" in guest(readDen) && "den message" in owner(readDen))
         check("Café" in send(read))
         check(destinationKey == recipient())
+        val replacement = JsonObject(Json.parseToJsonElement(roster).jsonObject + ("id" to JsonPrimitive(UUID.randomUUID().toString())))
+        val nextOffer = guest("""{"op":"offer"}""")
+        val nextWelcome = owner("""{"op":"create","group":$replacement,"packages":[$nextOffer]}""")
+        guest("""{"op":"join","group":$replacement,"welcome":$nextWelcome}""")
+        val currentRead = """{"op":"read","group":$replacement}"""
+        val currentBefore = owner(currentRead)
+        check("den message" !in currentBefore)
+        val earlierExport = owner("""{"op":"export","group":$roster,"recipient":"$destinationKey"}""")
+        val earlierBlob = java.util.Base64.getDecoder().decode(earlierExport)
+        check(owner(currentRead) == currentBefore)
+        check("den message" in owner(readDen))
         val export = send("""{"op":"export","recipient":"$destinationKey"}""")
         val blob = java.util.Base64.getDecoder().decode(export)
         DeviceStore.access(directory, id, key, fingerprint) { client, _ ->
@@ -126,6 +137,9 @@ class DeviceCheck : Instrumentation() {
             check(runCatching { PrivateArchive.view(client, blob.copyOf()) }.isFailure)
         }
         DeviceStore.access(directory, other, second, peer) { client, _ ->
+            val earlier = PrivateArchive.view(client, earlierBlob).getValue("lines").jsonArray.single().jsonObject
+            check(earlier.getValue("id").jsonPrimitive.content == messageId.toString())
+            check(earlier.getValue("text").jsonPrimitive.content == "den message")
             val view = PrivateArchive.view(client, blob.copyOf()).toString()
             check("Café" in view && "AGE-SECRET" !in view && "attachment.jpg" !in view && "senderDevice" !in view)
             check(runCatching { PrivateArchive.view(client, blob.copyOf(blob.size - 1)) }.isFailure)
