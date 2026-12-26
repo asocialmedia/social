@@ -382,7 +382,9 @@ async function readNetworkNativeFeed(
     if (activity) {
       const { after } = await import("next/server");
       after(async () => {
-        await registerFeedActivity(activity).catch(() => false);
+        await registerFeedActivity(activity, context.selected.interests).catch(
+          () => false
+        );
       });
     }
     reportRecommendationHealth("native-feed", true);
@@ -584,6 +586,7 @@ async function buildNetworkNativeFeed(
       level === 1 && seeds.length === 0
         ? Promise.resolve({ rows: [] as { id: string }[] })
         : nativeCandidateIds({
+            preparationScope: preparation?.key,
             anchor: candidateAnchor,
             continuation:
               query.get("refresh") === "1" ||

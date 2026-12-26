@@ -32,8 +32,8 @@ test("a queued refresh survives producer exit, coalesces requests and keeps prof
     ).toBe(false);
     expect(
       await Promise.all([
-        registerFeedActivity(options),
-        registerFeedActivity(options),
+        registerFeedActivity(options, ["Rust"]),
+        registerFeedActivity(options, ["Rust"]),
       ])
     ).toEqual([true, true]);
     await closeFeedRefresh();
@@ -62,7 +62,7 @@ test("a queued refresh survives producer exit, coalesces requests and keeps prof
     expect(
       await registerFeedActivity({ ...options, userId: crypto.randomUUID() })
     ).toBe(false);
-    expect(await registerFeedActivity(options)).toBe(true);
+    expect(await registerFeedActivity(options, ["Rust"])).toBe(true);
     expect(calls).toBe(1);
     const config = {
       ASM_FEED_REFRESH: "1",
@@ -73,7 +73,12 @@ test("a queued refresh survives producer exit, coalesces requests and keeps prof
     try {
       Object.assign(process.env, config);
       await Bun.sleep(6200);
-      await Promise.all([wakeActiveFeeds(), wakeActiveFeeds()]);
+      await wakeActiveFeeds(["music"]);
+      expect(await stateRedis.get("rec:refresh:wake")).toBeNull();
+      await Promise.all([
+        wakeActiveFeeds(["#rust"]),
+        wakeActiveFeeds(["rust"]),
+      ]);
       await advanced.promise;
       expect(calls).toBe(2);
     } finally {

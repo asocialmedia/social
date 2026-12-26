@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
 
 import { createLogger } from "@asm/logger";
@@ -41,6 +42,11 @@ if not redis.call('ZSCORE',KEYS[1],ARGV[1]) and redis.call('ZCARD',KEYS[1])>=cap
 redis.call('ZADD',KEYS[1],now+ARGV[3],ARGV[1])
 redis.call('PEXPIRE',KEYS[1],ARGV[3])
 redis.call('SET',KEYS[2],ARGV[2],'PX',ARGV[3])
+for i=4,#KEYS do
+ redis.call('ZREMRANGEBYSCORE',KEYS[i],'-inf',now)
+ redis.call('ZADD',KEYS[i],now+ARGV[3],ARGV[1])
+ redis.call('PEXPIRE',KEYS[i],ARGV[3])
+end
 return 1`;
 function connection() {
   const url = process.env.REDIS_URL;
@@ -64,7 +70,22 @@ function report() {
 export interface RefreshOptions extends GetPersonalizedFeedOptions {
   nativeQuery?: string;
 }
-export async function registerFeedActivity(options: RefreshOptions) {
+const generalKey = "rec:refresh:general";
+function interestKeys(topics: readonly string[]) {
+  const normalized = topics
+    .slice(0, 12)
+    .map((tag) => tag.trim().toLowerCase().replace(/^#+/u, ""))
+    .filter(Boolean);
+  return [...new Set(normalized)].map(
+    (tag) =>
+      `rec:refresh:topic:${createHash("sha256").update(tag).digest("hex")}`
+  );
+}
+
+export async function registerFeedActivity(
+  options: RefreshOptions,
+  interests: readonly string[] = []
+) {
   if (options.networkProfile && !options.networkScope) {
     return false;
   }
@@ -73,12 +94,17 @@ export async function registerFeedActivity(options: RefreshOptions) {
   if (Buffer.byteLength(payload) > 65_536) {
     return false;
   }
+  const routes = options.contentKind === "gust" ? [] : interestKeys(interests);
+  if (!routes.length && options.contentKind !== "gust") {
+    routes.push(generalKey);
+  }
   const accepted = await stateRedis.eval(
     admission,
-    3,
+    3 + routes.length,
     activeKey,
     `rec:refresh:${scope}`,
     costKey,
+    ...routes,
     scope,
     payload,
     activeMs,
@@ -112,7 +138,7 @@ function refreshQueue() {
 }
 
 // A publication advances only recent readers. BullMQ owns the delayed-to-ready transition.
-export async function wakeActiveFeeds() {
+export async function wakeActiveFeeds(topics: readonly string[] = []) {
   if (
     process.env.ASM_FEED_REFRESH !== "1" ||
     !process.env.ASM_SCHEDULER_URL ||
@@ -121,17 +147,26 @@ export async function wakeActiveFeeds() {
     return;
   }
   const now = Date.now();
-  if (!(await stateRedis.set("rec:refresh:wake", "1", "PX", 6000, "NX"))) {
+  const routes = [...interestKeys(topics), generalKey];
+  const readers = await Promise.all(
+    routes.map((route) =>
+      stateRedis.zrevrangebyscore(
+        route,
+        "+inf",
+        now + activeMs - 45_000,
+        "LIMIT",
+        0,
+        budget.rate
+      )
+    )
+  );
+  const scopes = [...new Set(readers.flat())].slice(0, budget.rate);
+  if (
+    !scopes.length ||
+    !(await stateRedis.set("rec:refresh:wake", "1", "PX", 6000, "NX"))
+  ) {
     return;
   }
-  const scopes = await stateRedis.zrevrangebyscore(
-    activeKey,
-    "+inf",
-    now + activeMs - 45_000,
-    "LIMIT",
-    0,
-    budget.rate
-  );
   await Promise.all(
     scopes.map(async (scope) => {
       const job = await refreshQueue().getJob(scope);

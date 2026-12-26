@@ -8,6 +8,21 @@ import {
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
+const baseWindow = z.object({
+  anchor: z
+    .string()
+    .max(40)
+    .refine((value) => Number.isFinite(Date.parse(value))),
+  ids: z.array(z.string().min(1).max(128)).max(180),
+});
+function parseWindow(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 const candidates = new SharedReadCache({
   deadlineMs: 5000,
   parse: (value) =>
@@ -34,13 +49,14 @@ export async function nativeCandidateIds(options: {
   anchor: string;
   notBefore: string | null;
   continuation: boolean;
+  preparationScope?: string;
   // Recently served ids for this viewer. When present the read is per-viewer, so
   // it must not reuse the shared cache: the cached window is viewer-independent.
   served?: string[];
   signal: AbortSignal;
 }) {
   const served = options.served ?? [];
-  const read = async () => {
+  const read = async (since = options.notBefore) => {
     const result = await rawQuery<{ id: string }>(
       networkSql.pagedCandidates,
       [
@@ -51,12 +67,69 @@ export async function nativeCandidateIds(options: {
         options.offset,
         options.anchor,
         served,
-        options.notBefore,
+        since,
       ],
       { id: "pg/text@1" }
     );
     return result.rows;
   };
+  // A background head may reuse one base window for at most 30s. Never extend
+  // its TTL with deltas. Hydration rechecks age, safety, feedback and visibility.
+  if (
+    options.preparationScope &&
+    options.mode === "personalized" &&
+    !options.continuation &&
+    options.offset === 0
+  ) {
+    const key = `rec:base:v1:${createHash("sha256")
+      .update(
+        JSON.stringify([
+          options.preparationScope,
+          options.explicit,
+          options.gust,
+          options.seeds,
+          served,
+          options.notBefore === null,
+        ])
+      )
+      .digest("hex")}`;
+    const raw = await cacheRedis.get(key).catch(() => null);
+    const base =
+      raw && raw.length <= 65_536
+        ? baseWindow.safeParse(parseWindow(raw))
+        : null;
+    if (
+      base?.success &&
+      base.data.anchor < options.anchor &&
+      (!options.notBefore || base.data.anchor > options.notBefore)
+    ) {
+      const fresh = await read(base.data.anchor);
+      const ids = [
+        ...new Set([...fresh.map((row) => row.id), ...base.data.ids]),
+      ];
+      const visited = new Set(served);
+      ids.sort(
+        (left, right) => Number(visited.has(left)) - Number(visited.has(right))
+      );
+      return { rows: ids.slice(0, 180).map((id) => ({ id })) };
+    }
+    const rows = await read();
+    if (rows.length) {
+      await cacheRedis
+        .set(
+          key,
+          JSON.stringify({
+            anchor: options.anchor,
+            ids: rows.map((row) => row.id),
+          }),
+          "EX",
+          30,
+          "NX"
+        )
+        .catch(() => null);
+    }
+    return { rows };
+  }
   if (options.continuation || served.length > 0) {
     return { rows: await read() };
   }
