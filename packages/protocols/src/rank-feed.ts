@@ -272,7 +272,11 @@ export function encodeRankTask<T extends RankablePost>(
 }
 
 function sourceWeights() {
-  const values = process.env.ASM_FEED_WEIGHTS?.split(",").map(Number);
+  const configured = process.env.ASM_FEED_WEIGHTS;
+  const values =
+    typeof configured === "string"
+      ? configured.split(",").map(Number)
+      : undefined;
   if (
     values?.length === 7 &&
     values.some((n) => n > 0) &&
