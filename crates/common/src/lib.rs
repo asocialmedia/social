@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 use anyhow::{Result, ensure};
 use axum::{
     Json, Router,

@@ -1,6 +1,6 @@
 # Rust worker operations
 
-The Cargo workspace produces three independent binaries. Use the repository root as the Docker context and select a target in [the worker Dockerfile](../apps/classifier/Dockerfile). Pin the deployed image by digest. The classifier keeps the existing GHCR repository. The other repositories are `ghcr.io/asocialmedia/asm-recsys` and `ghcr.io/asocialmedia/asm-scheduler`.
+The Cargo workspace produces three independent binaries. Use the repository root as the Docker context and select a target in [the worker Dockerfile](../services/classifier/Dockerfile). Pin the deployed image by digest. The classifier keeps the existing GHCR repository. The other repositories are `ghcr.io/asocialmedia/asm-recsys` and `ghcr.io/asocialmedia/asm-scheduler`.
 
 | Binary | Port | Configuration | Role |
 | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ On a successful main push the worker workflow builds multi-architecture GHCR man
 
 | Host | Credential prefix for _API_URL and _API_TOKEN | Application ID secrets |
 | --- | --- | --- |
-| Beta | DOKPLOY | DOKPLOY_BETA_RECSYS_APP_ID and DOKPLOY_BETA_SCHEDULER_APP_ID |
+| Beta | DOKPLOY_LINODE | DOKPLOY_BETA_RECSYS_APP_ID and DOKPLOY_BETA_SCHEDULER_APP_ID |
 | Alpha | DOKPLOY | DOKPLOY_ALPHA_SCHEDULER_APP_ID and existing old-primary worker IDs |
 | Delta | DOKPLOY_US_EAST | DOKPLOY_DELTA_RECSYS_APP_ID and existing US East worker IDs |
 | Temporary | DOKPLOY_TEMP | DOKPLOY_TEMP_RECSYS_APP_ID, DOKPLOY_TEMP_CLASSIFIER_APP_ID and DOKPLOY_TEMP_PROTOCOLS_APP_ID |

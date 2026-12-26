@@ -7,6 +7,7 @@
 export interface ScoredCandidate<T> {
   post: T;
   features?: readonly number[];
+  sourceMask?: number;
   score: number;
 }
 
@@ -260,5 +261,24 @@ export function encodeRankTask<T extends RankablePost>(
     post.semanticTags?.slice(0, 2).map(topic) ?? [],
     post.mediaKeys?.map(media) ?? [],
   ]);
-  return { sorted, payload: JSON.stringify({ config, rows, features }) };
+  const sources = sorted.some((item) => item.sourceMask !== undefined)
+    ? sorted.map((item) => item.sourceMask ?? 0)
+    : undefined;
+  const weights = sources ? sourceWeights() : undefined;
+  return {
+    sorted,
+    payload: JSON.stringify({ config, rows, features, sources, weights }),
+  };
+}
+
+function sourceWeights() {
+  const values = process.env.ASM_FEED_WEIGHTS?.split(",").map(Number);
+  if (
+    values?.length === 7 &&
+    values.some((n) => n > 0) &&
+    values.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
+  ) {
+    return values;
+  }
+  return [30, 20, 15, 10, 10, 10, 5];
 }

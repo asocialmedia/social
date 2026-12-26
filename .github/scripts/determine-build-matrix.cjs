@@ -2,9 +2,9 @@ const APP_ENTRIES = [
   { app: "web", dockerfile: "./apps/web/Dockerfile", image: "asm-web" },
   { app: "auth", dockerfile: "./apps/auth/Dockerfile", image: "asm-auth" },
   {
-    app: "media-processing",
-    dockerfile: "./apps/media-processing/Dockerfile",
-    image: "asm-media-processing",
+    app: "media",
+    dockerfile: "./apps/media/Dockerfile",
+    image: "asm-media",
   },
   {
     app: "protocols",
@@ -16,16 +16,18 @@ const APP_ENTRIES = [
 const CLASSIFIER_ENTRY = {
   app: "classifier",
   context: ".",
-  dockerfile: "./apps/classifier/Dockerfile",
+  dockerfile: "./services/classifier/Dockerfile",
   image: "asm-classifier",
 };
 
 function affectsClassifier({ filename }) {
   return (
-    filename.startsWith("services/classifier/") ||
+    (filename.startsWith("services/classifier/src/") &&
+      filename.endsWith(".rs")) ||
+    filename === "services/classifier/Cargo.toml" ||
     /^crates\/(?:common|telemetry|inference)\//u.test(filename) ||
     [
-      "apps/classifier/Dockerfile",
+      "services/classifier/Dockerfile",
       "Cargo.toml",
       "Cargo.lock",
       "rust-toolchain.toml",

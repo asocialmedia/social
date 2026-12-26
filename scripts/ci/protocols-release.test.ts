@@ -83,7 +83,7 @@ test.each([
   ["protocols", "us-east", "false", "DOKPLOY_US_EAST"],
   ["protocols", "us-east", "true", "DOKPLOY_US_EAST"],
   ["auth", "primary", "true", "DOKPLOY"],
-  ["media-processing", "primary", "true", "DOKPLOY"],
+  ["media", "primary", "true", "DOKPLOY"],
 ])(
   "routes %s (%s) with Linode set to %s",
   async (app, region, enabled, site) => {

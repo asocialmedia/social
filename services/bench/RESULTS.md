@@ -34,3 +34,15 @@ Four benign samples kept the same label as Bun. The largest absolute probability
 The GHCR candidate above predates this change. In a separate paired host test, k6 submitted the same white 4000 × 4000 JPEG directly to each Rust release binary with four clients for ten seconds. The original decoder passed 307 checks at 30.32 requests/s and 138.63 ms p95. The scaled decoder passed 463 checks at 45.95 requests/s and 92.56 ms p95. Each request ran inference. These measurements exclude network fetch and cache lookup. The host test is separate from the container measurements above.
 
 The decoder checks the original dimensions before scaling. JPEGs with a short edge of at least 896 pixels can use reduced-resolution decoding before bilinear resizing. PNG and WebP still decode at full resolution. Scaled decoding can change model inputs. Validate borderline decisions on labeled images before production rollout.
+
+## Dynamic batching
+
+A local release build with the pinned nightly, four k6 clients, one inference thread and a white 512 × 512 JPEG ran for ten seconds per maximum batch size. The classifier drained only requests already waiting. Every check passed. Peak RSS was measured from Linux VmHWM.
+
+| Maximum batch | Checks | Requests/s | p95      | Peak RSS  |
+| ------------- | ------ | ---------- | -------- | --------- |
+| 1             | 570    | 56.63      | 74.90 ms | 111.1 MiB |
+| 2             | 564    | 56.19      | 75.25 ms | 108.9 MiB |
+| 4             | 548    | 54.54      | 76.94 ms | 137.7 MiB |
+
+Keep the default of one. Larger batches showed no throughput gain on this CPU. Recheck on the intended hardware before increasing CLASSIFIER_MAX_BATCH.

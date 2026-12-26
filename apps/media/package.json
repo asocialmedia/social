@@ -1,0 +1,34 @@
+{
+  "name": "@asm/media-worker",
+  "version": "1.1.69",
+  "private": true,
+  "description": "asocialmedia media pipeline worker: scan, validate, transcode, publish",
+  "license": "AGPL-3.0",
+  "scripts": {
+    "dev": "bun ../../scripts/development/kill-dev-ports.ts 3010 && cross-env NODE_ENV=development bun ../../scripts/development/watch-service.ts src/index.ts",
+    "start": "bun run src/index.ts",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@asm/config": "workspace:*",
+    "@asm/db": "workspace:*",
+    "@asm/logger": "workspace:*",
+    "@asm/media": "workspace:*",
+    "@asm/protocols": "workspace:*",
+    "@contentauth/c2pa-node": "^0.12.3",
+    "@opentelemetry/api": "^1.10.0",
+    "@t3-oss/env-core": "^0.13.11",
+    "bullmq": "^6.7.14",
+    "cross-env": "^10.1.0",
+    "dotenv": "^18.0.10",
+    "sharp": "^0.35.6",
+    "unzipper": "^0.12.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "bun-types": "^1.4.5",
+    "prisma": "8.0.1",
+    "typescript": "^7.0.2"
+  }
+}

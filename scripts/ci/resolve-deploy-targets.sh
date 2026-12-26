@@ -39,7 +39,7 @@ case "${app}" in
     app_id="${DOKPLOY_AUTH_APP_ID:-}"
     health_url="${AUTH_HEALTH_URL:-}"
     ;;
-  media-processing)
+  media)
     app_id="${DOKPLOY_MEDIA_APP_ID:-}"
     health_url="${MEDIA_HEALTH_URL:-}"
     ;;

@@ -21,7 +21,7 @@ test("dev services use explicit registries for pulled images", async () => {
 
 test("the dev classifier build uses an explicit registry for its base image", async () => {
   const dockerfile = Bun.file(
-    new URL("../../apps/classifier/Dockerfile", import.meta.url)
+    new URL("../../services/classifier/Dockerfile", import.meta.url)
   );
   const baseImage = (await dockerfile.text()).match(/^FROM\s+(\S+)/m)?.[1];
 

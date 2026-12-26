@@ -6,7 +6,7 @@ import { getSessionFromApi } from "@/lib/auth/session";
 import { ASMOB_BUCKET, asmobClient } from "@/lib/media/object-storage";
 
 // Immediate cleanup for draft uploads the author discarded before posting.
-// The abandoned-upload sweep in media-processing is the eventual backstop;
+// The abandoned-upload sweep in media is the eventual backstop;
 // this makes cancel/remove feel instantaneous and stops orphaned bytes from
 // squatting on storage and quota in the meantime.
 //

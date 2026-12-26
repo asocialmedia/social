@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 use reqwest::{
     Client, Url,
     header::{HeaderMap, HeaderName, HeaderValue},

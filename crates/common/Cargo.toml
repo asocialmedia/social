@@ -18,3 +18,6 @@ telemetry.workspace = true
 
 [dev-dependencies]
 reqwest.workspace = true
+
+[lints]
+workspace = true

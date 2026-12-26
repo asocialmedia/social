@@ -16,3 +16,6 @@ rayon.workspace = true
 common.workspace = true
 ranking.workspace = true
 contracts.workspace = true
+
+[lints]
+workspace = true

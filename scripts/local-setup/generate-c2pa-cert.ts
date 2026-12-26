@@ -60,7 +60,7 @@ console.log(`dev C2PA signing pair written:
   ${keyPath}     <- point MEDIA_C2PA_KEY_PATH here
   ${caCert}      <- dev trust anchor (for inspectors)
 
-Wire it into the worker (apps/media-processing/.env.development):
+Wire it into the worker (apps/media/.env.development):
   MEDIA_C2PA_CERT_PATH=${chainPath}
   MEDIA_C2PA_KEY_PATH=${keyPath}
 

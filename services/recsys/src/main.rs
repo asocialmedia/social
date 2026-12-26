@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 use axum::{Extension, Json, Router, extract::DefaultBodyLimit, http::StatusCode, routing::post};
 use common::{Permit, number, protected, serve, token};
 use contracts::Task;

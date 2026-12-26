@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use std::time::Duration;
 pub const CLAIM: &str = r#"

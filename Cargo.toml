@@ -55,3 +55,6 @@ ranking = { package = "asm-ranking", path = "crates/ranking" }
 database = { package = "asm-database", path = "crates/database" }
 coordination = { package = "asm-coordination", path = "crates/coordination" }
 inference = { package = "asm-inference", path = "crates/inference" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"

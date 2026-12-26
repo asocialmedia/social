@@ -387,7 +387,7 @@ async function getComposeFileFingerprint() {
 }
 
 async function cleanupStaleDevServers() {
-  // Free all dev ports (3000 web, 3001 auth, 3010 media-processing health, 3012 protocols)
+  // Free all dev ports (3000 web, 3001 auth, 3010 media health, 3012 protocols)
   // and terminate any orphaned dev processes and locks.
   await killStaleDevProcesses(DEV_PORTS);
 }

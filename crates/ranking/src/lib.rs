@@ -1,7 +1,47 @@
-#![forbid(unsafe_code)]
 use contracts::Task;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
+// Preserve descending score inside each pool. Deficits redistribute missing slots.
+fn mix(order: &mut Vec<usize>, masks: &[u8], weights: &[u8; 7]) {
+    let mut pools: [Vec<usize>; 7] = std::array::from_fn(|_| Vec::new());
+    for &row in order.iter().rev() {
+        for (i, pool) in pools.iter_mut().enumerate() {
+            if masks[row] & (1 << i) != 0 {
+                pool.push(row);
+            }
+        }
+    }
+    let mut used = vec![false; order.len()];
+    let mut deficit = [0_i32; 7];
+    let mut result = Vec::with_capacity(order.len());
+    loop {
+        let mut best = None;
+        let mut total = 0;
+        for (i, pool) in pools.iter_mut().enumerate() {
+            while pool.last().is_some_and(|&row| used[row]) {
+                pool.pop();
+            }
+            if pool.is_empty() || weights[i] == 0 {
+                continue;
+            }
+            let weight = i32::from(weights[i]);
+            deficit[i] += weight;
+            total += weight;
+            if best.is_none_or(|b: usize| deficit[i] > deficit[b]) {
+                best = Some(i)
+            }
+        }
+        let Some(index) = best else { break };
+        deficit[index] -= total;
+        if let Some(row) = pools[index].pop() {
+            used[row] = true;
+            result.push(row);
+        }
+    }
+    result.extend(order.iter().copied().filter(|&i| !used[i]));
+    *order = result;
+}
+
 fn score(f: &[f64; 11]) -> f64 {
     let base = f[0] * 40.
         + f[1] * 30.
@@ -23,6 +63,9 @@ impl Rank for Task {
         if let Some(features) = &self.features {
             let scores: Vec<_> = features.par_iter().with_min_len(256).map(score).collect();
             remaining.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
+        }
+        if let (Some(sources), Some(weights)) = (&self.sources, &self.weights) {
+            mix(&mut remaining, sources, weights);
         }
         let author_cap =
             ((c.page_size as f64 * c.max_single_author_share.unwrap_or(0.3)) as usize).max(1);
@@ -122,4 +165,20 @@ mod tests {
         f[10] = 0.35;
         assert!((score(&f) - 48.3).abs() < 0.00001);
     }
+}
+
+#[test]
+fn mix_redistributes_and_deduplicates() {
+    let mut order: Vec<usize> = (0..140).collect();
+    let masks: Vec<u8> = (0..140).map(|i| 1 << (i / 20)).collect();
+    mix(&mut order, &masks, &[30, 20, 15, 10, 10, 10, 5]);
+    let mut counts = [0; 7];
+    for &i in &order[..20] {
+        counts[i / 20] += 1;
+    }
+    assert_eq!(counts, [6, 4, 3, 2, 2, 2, 1]);
+    assert!(contracts::permutation(&order, 140));
+    let mut order = vec![0, 1, 2, 3];
+    mix(&mut order, &[3, 1, 1, 0], &[1, 8, 2, 0, 0, 0, 0]);
+    assert_eq!(order, [0, 1, 2, 3]);
 }

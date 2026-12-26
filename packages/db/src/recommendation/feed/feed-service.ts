@@ -1259,7 +1259,7 @@ async function buildPersonalizedFeed(
         postTag.tag ? [postTag.tag.name] : []
       ),
     };
-    return prepareCandidate(candidate, profile, {
+    const prepared = prepareCandidate(candidate, profile, {
       authorVisibilityWeight:
         authorSignals.get(post.userId)?.visibilityWeight ?? 1,
       collaborativeAffinity: collaborativeWeights.get(post.id),
@@ -1269,6 +1269,34 @@ async function buildPersonalizedFeed(
       now,
       socialProofAffinity: socialProofWeights.get(post.id),
     });
+    if (process.env.ASM_FEED_MIX !== "1") {
+      return prepared;
+    }
+    const sources = candidateSources.get(post.id) ?? [];
+    const surprising =
+      !followedAuthorIds.has(post.userId) &&
+      !sources.includes("semantic") &&
+      createHash("sha256")
+        .update(userId)
+        .update(post.id)
+        .update(String(Math.floor(timestamp / 86_400_000)))
+        .digest()
+        .readUInt8(0) < 32;
+    const pools = [
+      "semantic",
+      "followed",
+      "recent",
+      "exploration",
+      "collaborative",
+      "topical",
+    ];
+    let mask = surprising ? 64 : 0;
+    for (const [index, source] of pools.entries()) {
+      if (sources.includes(source)) {
+        mask += 2 ** index;
+      }
+    }
+    return Object.assign(prepared, { sourceMask: mask });
   });
 
   const ranked = await scheduleRanking(

@@ -1,12 +1,13 @@
 {
   "name": "@asocialmedia/social",
-  "version": "1.17.63",
+  "version": "1.17.64",
   "private": true,
   "homepage": "https://asocialmedia.cc",
   "license": "AGPL-3.0",
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "services/*"
   ],
   "type": "module",
   "scripts": {

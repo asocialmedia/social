@@ -4,6 +4,7 @@ COPY package.json bun.lock ./
 COPY patches/ ./patches/
 COPY packages/ ./packages/
 COPY apps/ ./apps/
+COPY services/classifier/package.json ./services/classifier/package.json
 RUN bun install --frozen-lockfile --production --ignore-scripts --filter @asm/protocols-app
 
 FROM docker.io/oven/bun:1.5.0-slim AS runtime

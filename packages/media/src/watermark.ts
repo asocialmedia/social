@@ -1,6 +1,6 @@
 // Invisible watermark helpers — pure, client-safe math. No sharp/Bun/ffmpeg
 // dependency: this module only builds the payload and the tiling pattern;
-// the worker wrapper (apps/media-processing/src/watermark/*) drives sharp.
+// the worker wrapper (apps/media/src/pipeline/watermark/*) drives sharp.
 
 import type { WatermarkPayload } from "./types";
 

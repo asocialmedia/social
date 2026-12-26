@@ -6,7 +6,7 @@ services:
     networks: [dev_network]
     build:
       context: ..
-      dockerfile: apps/classifier/Dockerfile
+      dockerfile: services/classifier/Dockerfile
       target: recsys
     environment:
       RECSYS_API_TOKEN: asm-local-ranking-worker-development-token
@@ -17,7 +17,7 @@ services:
     networks: [dev_network]
     build:
       context: ..
-      dockerfile: apps/classifier/Dockerfile
+      dockerfile: services/classifier/Dockerfile
       target: scheduler
     environment:
       SCHEDULER_API_TOKEN: asm-local-scheduler-development-token
@@ -37,7 +37,7 @@ services:
     image: asm-classifier:development
     build:
       context: ..
-      dockerfile: apps/classifier/Dockerfile
+      dockerfile: services/classifier/Dockerfile
       target: classifier
     pull_policy: build
     environment:

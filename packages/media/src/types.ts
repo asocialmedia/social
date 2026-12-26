@@ -1,6 +1,6 @@
 // Shared contracts for the media pipeline. This module is intentionally pure:
 // no database, Redis, filesystem, or network imports. Both the web app (upload
-// API, serving routes, frontend limits) and apps/media-processing (workers)
+// API, serving routes, frontend limits) and apps/media (workers)
 // import from here so the pipeline contract cannot drift between them.
 
 export type MediaType = "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT";

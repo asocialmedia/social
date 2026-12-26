@@ -9,3 +9,6 @@ image.workspace = true
 anyhow.workspace = true
 fast_image_resize.workspace = true
 turbojpeg.workspace = true
+
+[lints]
+workspace = true

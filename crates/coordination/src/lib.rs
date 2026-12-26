@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 pub struct Window {
