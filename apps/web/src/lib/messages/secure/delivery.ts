@@ -1,3 +1,4 @@
+import { withDeliveryBackoff } from "@asm/messages";
 import { calculateJwkThumbprint } from "jose";
 import { z } from "zod";
 
@@ -94,16 +95,19 @@ export function deliveryClient(
       if (body.length > 1_000_000) {
         throw new DeliveryFailureError(413);
       }
-      const response = await fetch(url, {
-        method: "POST",
-        body,
-        credentials: "same-origin",
-        mode: "same-origin",
-        headers: { "content-type": "application/json" },
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(10_000),
-      });
+      const signal = AbortSignal.timeout(10_000);
+      const response = await withDeliveryBackoff(() =>
+        fetch(url, {
+          method: "POST",
+          body,
+          credentials: "same-origin",
+          mode: "same-origin",
+          headers: { "content-type": "application/json" },
+          cache: "no-store",
+          redirect: "error",
+          signal,
+        })
+      );
       if (!response.ok) {
         throw new DeliveryFailureError(response.status);
       }

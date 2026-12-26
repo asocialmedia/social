@@ -98,6 +98,8 @@ try {
     );
   }
   let signedIn = "owner";
+  let deferredProof;
+  let retriedClear = false;
   let loseAcknowledgment = true;
   let pauseBatch = false;
   const staged = Promise.withResolvers();
@@ -134,6 +136,18 @@ try {
         return route.fulfill({ status: 403 });
       }
       if (room === "dialog-room") {
+        if (!retriedClear && verified.command.op === "clearDelivered") {
+          if (!deferredProof) {
+            deferredProof = verified.proof.nonce;
+            return route.fulfill({
+              status: 429,
+              headers: { "retry-after": "1" },
+              body: "",
+            });
+          }
+          assert.equal(verified.proof.nonce, deferredProof);
+          retriedClear = true;
+        }
         if (pauseBatch && verified.command.op === "append") {
           pauseBatch = false;
           staged.resolve();
@@ -292,6 +306,7 @@ try {
       await saved.delete();
     };
     await clearDelivered(partner);
+    assert.equal(retriedClear, true);
     await checkAttachment(partner);
     await partner
       .getByLabel("Private message", { exact: true })

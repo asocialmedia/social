@@ -16,3 +16,4 @@ export * from "./durable-change-replay";
 export * from "./safety";
 export * from "./share-targets";
 export * from "./recovery-state";
+export { withDeliveryBackoff } from "./delivery-backoff";

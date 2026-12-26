@@ -141,3 +141,37 @@ test("401 stops enrollment without treating the phone as unregistered", async ()
   );
   expect(requests).toHaveLength(1);
 });
+
+test("a session burst limit retries the identical signed command within its original deadline", async () => {
+  const { client, options, requests } = setup();
+  const bodies: unknown[] = [];
+  const signals: unknown[] = [];
+  const session = await nativeEnrollment(client, "alice", "room", {
+    ...options,
+    baseFetch: Object.assign(
+      (_url: RequestInfo | URL, init?: RequestInit) => {
+        bodies.push(init?.body);
+        signals.push(init?.signal);
+        return Promise.resolve(
+          bodies.length === 1
+            ? new Response(null, {
+                status: 429,
+                headers: { "retry-after": "1" },
+              })
+            : Response.json({ ok: true })
+        );
+      },
+      { preconnect: fetch.preconnect }
+    ),
+  });
+  expect(await session.request({ op: "devices", owner: "alice" })).toEqual({
+    ok: true,
+  });
+  expect(requests).toHaveLength(1);
+  expect(bodies).toEqual([
+    JSON.stringify("signed-command"),
+    JSON.stringify("signed-command"),
+  ]);
+  expect(signals[0]).toBeDefined();
+  expect(signals[1]).toBe(signals[0]);
+});

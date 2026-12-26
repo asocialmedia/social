@@ -1,3 +1,4 @@
+import { withDeliveryBackoff } from "@asm/messages";
 import { z } from "zod";
 
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
@@ -88,18 +89,20 @@ export async function nativeEnrollment(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      const response = await transport(
-        `${options.apiBase}/api/messages/conversations/${room}/secure`,
-        {
-          method: "POST",
-          headers: withAuthHeaders(
-            { "Content-Type": "application/json", Origin: origin.origin },
-            options.cookie
-          ),
-          body: JSON.stringify(signed),
-          signal: controller.signal,
-          redirect: "error",
-        }
+      const response = await withDeliveryBackoff(() =>
+        transport(
+          `${options.apiBase}/api/messages/conversations/${room}/secure`,
+          {
+            method: "POST",
+            headers: withAuthHeaders(
+              { "Content-Type": "application/json", Origin: origin.origin },
+              options.cookie
+            ),
+            body: JSON.stringify(signed),
+            signal: controller.signal,
+            redirect: "error",
+          }
+        )
       );
       if (!response.ok) {
         if (response.status === 401) {
