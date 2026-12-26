@@ -282,6 +282,7 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
                     "content-type",
                     "x-asm-upstream-status",
                     "x-asm-read-worker",
+                    "x-asm-worker-busy",
                     "retry-after",
                 ] {
                     if let Some(value) = response.headers().get(key) {
@@ -411,6 +412,42 @@ mod tests {
             cursor: 0.into(),
             client: Client::new(),
         }
+    }
+    #[tokio::test]
+    async fn preserves_reader_capacity_envelopes() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut readers = pool();
+        readers.nodes.truncate(1);
+        readers.nodes[0].url = format!("http://{}", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        readers.nodes[0].secret = "reader-test".into();
+        let upstream = Router::new().route(
+            "/v1/worker/read",
+            get(|| async {
+                [
+                    ("x-asm-worker-busy", "1"),
+                    ("x-asm-upstream-status", "503"),
+                    ("x-asm-read-worker", "1"),
+                    ("retry-after", "1"),
+                    ("set-cookie", "private=1"),
+                ]
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+        let request = Request::get("/reader/v1/worker/read")
+            .header("x-asm-worker-envelope", "1")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = proxy(State(Arc::new(readers)), request).await.unwrap();
+        server.abort();
+        assert_eq!(response.status(), Code::OK);
+        let headers = response.headers();
+        assert_eq!(headers["x-asm-read-worker"], "1");
+        assert_eq!(headers["x-asm-upstream-status"], "503");
+        assert_eq!(headers["x-asm-worker-busy"], "1");
+        assert_eq!(headers["retry-after"], "1");
+        assert!(!headers.contains_key("set-cookie"));
     }
     #[test]
     fn uses_available_capacity_and_reassigns_on_loss() {
