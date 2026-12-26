@@ -395,3 +395,24 @@ test("historical sampling keeps the fresh Trending budget intact", () => {
   expect(pool.filter((item) => item.published === now)).toHaveLength(512);
   expect(pool).toHaveLength(592);
 });
+
+test("Latest orders an article against the newest reply of the next complete mobile thread", () => {
+  const hour = 3_600_000;
+  const story = { ...article("ten", ["anime"]), published: now - 2 * hour };
+  const place = (rows: number[]) =>
+    homeSlots(
+      rows,
+      [story],
+      String,
+      () => [],
+      (age) => age !== 3,
+      (age) => new Date(now - age * hour).toISOString()
+    );
+  const between = place([0, 3, 1, 4]);
+  expect([...between.slots.keys()]).toEqual(["1"]);
+  expect(between.tail).toEqual([]);
+  const after = place([0, 3, 1]);
+  expect(after.slots.size).toBe(0);
+  expect(after.tail).toEqual([story]);
+  expect(place([0, 3]).tail).toEqual([]);
+});

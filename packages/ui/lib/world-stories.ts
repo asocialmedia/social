@@ -199,37 +199,42 @@ export function homeSlots<T>(
   if (createdAt) {
     // Latest can only insert at a chronological gap between complete threads.
     // Leave older stories for later pages instead of pinning them to the first screen.
-    let index = 0;
+    const threads: { position: number; row: T; newest: number }[] = [];
     let newest = 0;
-    let lastSlot = -4;
-    let firstGroup = true;
     for (const [position, row] of rows.entries()) {
       newest = Math.max(newest, Date.parse(createdAt(row)) || 0);
-      if (!end(row)) {
-        continue;
+      if (end(row)) {
+        threads.push({ position, row, newest });
+        newest = 0;
       }
-      if (firstGroup && eligible[0]?.published > newest) {
+    }
+    let index = 0;
+    let lastSlot = -4;
+    for (const [group, thread] of threads.entries()) {
+      if (group === 0 && eligible[0]?.published > thread.newest) {
         slots.set(worldLeadSlot, eligible[0]);
         lastSlot = -1;
       }
-      firstGroup = false;
-      const next = rows[position + 1];
-      const floor = next ? Date.parse(createdAt(next)) : newest;
-      while (eligible[index] && eligible[index].published > newest) {
+      // A mobile thread may start with a root much older than its newest reply.
+      const floor = threads[group + 1]?.newest ?? thread.newest;
+      while (eligible[index] && eligible[index].published > thread.newest) {
         index += 1;
       }
       const story = eligible[index];
-      if (story && story.published >= floor && position - lastSlot >= 4) {
-        slots.set(id(row), story);
-        lastSlot = position;
+      if (
+        story &&
+        story.published >= floor &&
+        thread.position - lastSlot >= 4
+      ) {
+        slots.set(id(thread.row), story);
+        lastSlot = thread.position;
         index += 1;
       }
-      newest = 0;
     }
     // Only append stories older than the final thread once the other sources end.
     const placed = new Set(slots.values());
-    const last = rows.at(-1);
-    const cutoff = last && end(last) ? Date.parse(createdAt(last)) : 0;
+    const last = threads.at(-1);
+    const cutoff = last?.position === rows.length - 1 ? last.newest : 0;
     return {
       slots,
       tail: eligible.filter(
