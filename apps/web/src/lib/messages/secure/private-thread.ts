@@ -273,6 +273,14 @@ export function threadActions(
   }
   return {
     upload,
+    async clearDelivered() {
+      const saved = await history.latest(room);
+      const last = saved.at(-1);
+      if (!last || last.room !== room) {
+        throw new Error("No saved history");
+      }
+      return client.clearDelivered(last.sequence, last.id);
+    },
     search: (query: string, signal: AbortSignal, before?: number) =>
       searchHistory(history, room, query, signal, before),
     archive: async (recipient: string) => {

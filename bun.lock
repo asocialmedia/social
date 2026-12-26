@@ -217,7 +217,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.12.0",
+      "version": "1.12.1",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",

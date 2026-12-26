@@ -140,6 +140,11 @@ export function deliveryClient(
           { op: "claim", owner, device: target, id },
           z.strictObject({ prekey: encrypted })
         ),
+      clearDelivered: (through: number, id: string) =>
+        request(
+          { op: "clearDelivered", through, id },
+          z.strictObject({ cleared: sequence })
+        ),
       read: (after: number) => request({ op: "read", device, after }, page),
       ...fileTransport(request),
       ...outbox(

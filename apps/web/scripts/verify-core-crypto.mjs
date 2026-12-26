@@ -13,6 +13,17 @@ import { chromium } from "playwright-core";
 import { verifyNative } from "./native-fixture.mjs";
 import { startRelay } from "./relay-fixture.mjs";
 
+const clearDelivered = async (tab) => {
+  await tab.getByText("Manage relay copies", { exact: true }).click();
+  const clear = tab.getByRole("button", { name: "Clear delivered copies" });
+  await clear.click();
+  await tab.getByText("Removed 1 from the relay.", { exact: true }).waitFor();
+  await clear.click();
+  await tab
+    .getByText("No delivered copies left to remove.", { exact: true })
+    .waitFor();
+};
+
 const engine = new URL(".", import.meta.resolve("@wireapp/core-crypto"));
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? undefined,
@@ -280,6 +291,7 @@ try {
       assert.ok(actual.equals(original));
       await saved.delete();
     };
+    await clearDelivered(partner);
     await checkAttachment(partner);
     await partner
       .getByLabel("Private message", { exact: true })
@@ -556,6 +568,7 @@ try {
     };
     await joinDen("test-owner", linkedOwner);
     await joinDen("test-one", one);
+    await clearDelivered(one);
     await joinDen("test-two", two);
     await two.getByLabel("Private message", { exact: true }).fill("Den reply");
     await two.getByText("Send privately").click();

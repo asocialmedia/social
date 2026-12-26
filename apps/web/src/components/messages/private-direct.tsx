@@ -58,12 +58,14 @@ export function PrivateDirect({
   const [verification, setVerification] = useState("");
   const [file, setFile] = useState<File>();
   const [fileVersion, setFileVersion] = useState(0);
+  const [cleanup, setCleanup] = useState<string>();
   const [recipient, setRecipient] = useState("");
   const [text, setText] = useState("");
 
   async function perform(action: () => Promise<void>) {
     setBusy(true);
     setError("");
+    setCleanup(undefined);
     try {
       await action();
     } catch (error_) {
@@ -276,6 +278,36 @@ export function PrivateDirect({
               Save encrypted history
             </Button>
           </details>
+          {lines.length > 0 ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer">Manage relay copies</summary>
+              <p className="text-muted-foreground my-2 text-xs">
+                Permanently remove encrypted messages delivered to this browser
+                through the last saved message in this conversation. Your local
+                history, other devices’ copies and file expiry dates stay
+                unchanged. Delivery records remain.
+              </p>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  perform(async () => {
+                    const { cleared } = await thread.clearDelivered();
+                    setCleanup(
+                      cleared > 0
+                        ? `Removed ${cleared} from the relay.`
+                        : "No delivered copies left to remove."
+                    );
+                  })
+                }
+              >
+                Clear delivered copies
+              </Button>
+              {cleanup ? (
+                <output className="mt-2 block text-xs">{cleanup}</output>
+              ) : null}
+            </details>
+          ) : null}
           <LocalTranscript actor={actor} thread={thread} lines={lines} />
           <label className="block text-xs">
             Attach a private file (up to 32 MiB)

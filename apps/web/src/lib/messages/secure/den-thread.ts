@@ -402,6 +402,7 @@ export async function denThread(
     send: (text: string, file?: File) => current().send(text, file),
     search: (...args: Parameters<ReturnType<typeof current>["search"]>) =>
       current().search(...args),
+    clearDelivered: () => current().clearDelivered(),
     archive: (recipient: string) => current().archive(recipient),
     download: (...args: Parameters<ReturnType<typeof current>["download"]>) =>
       current().download(...args),
