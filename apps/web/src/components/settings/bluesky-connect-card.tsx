@@ -290,11 +290,14 @@ export function BlueskyConnectCard({
               </Button>
             </div>
           )}
+
+          <div className="border-t border-white/20 pt-4">
+            <ExternalFollowingShortcut embedded />
+          </div>
         </div>
       </div>
 
       {/* Connect Modal */}
-      <ExternalFollowingShortcut />
       <Dialog onOpenChange={setIsDialogOpen} open={isDialogOpen}>
         <DialogContent className="max-w-md rounded-2xl! p-6">
           <DialogHeader>

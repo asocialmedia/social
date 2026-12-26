@@ -650,18 +650,22 @@ export function SafetyCenter() {
           title="Safety center"
           description="Manage who can reach you and review account activity."
         />
-        <SettingsActionRow
-          icon={Ban}
-          title="Blocked accounts"
-          description="View or unblock accounts from ASM and Bluesky."
-          onClick={() => setPage("blocks")}
-        />
-        <SettingsActionRow
-          icon={Flag}
-          title="Reports and account status"
-          description="Track your reports, moderation decisions and appeals."
-          onClick={() => setPage("reports")}
-        />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SettingsActionRow
+            accent="rose"
+            icon={Ban}
+            title="Blocked accounts"
+            description="View or unblock accounts from ASM and Bluesky."
+            onClick={() => setPage("blocks")}
+          />
+          <SettingsActionRow
+            accent="amber"
+            icon={Flag}
+            title="Reports and account status"
+            description="Track your reports, moderation decisions and appeals."
+            onClick={() => setPage("reports")}
+          />
+        </div>
       </SettingsCard>
       {page || request ? (
         <SafetyDialog

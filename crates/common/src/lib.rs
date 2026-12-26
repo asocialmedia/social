@@ -90,7 +90,12 @@ pub fn protected<S: Clone + Send + Sync + 'static>(
 async fn ready() -> Json<serde_json::Value> {
     Json(json!({"status":"ready"}))
 }
-pub async fn serve(routes: Router, port: usize, service: &'static str) -> Result<()> {
+pub async fn serve(
+    routes: Router,
+    port: usize,
+    service: &'static str,
+    version: &'static str,
+) -> Result<()> {
     tracing_subscriber::fmt().json().init();
     let port = number("PORT", port, 65535)?;
     let listener = tokio::net::TcpListener::bind((
@@ -98,7 +103,7 @@ pub async fn serve(routes: Router, port: usize, service: &'static str) -> Result
         port as u16,
     ))
     .await?;
-    telemetry::init(service).await;
+    telemetry::init(service, version).await;
     tracing::info!(service, port, "ready");
     axum::serve(
         listener,

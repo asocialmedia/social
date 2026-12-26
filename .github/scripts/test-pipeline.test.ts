@@ -155,3 +155,22 @@ test("native service builds overlap Prisma and deployment waits for both", () =>
       ?.run
   ).toBe("bash scripts/ci/publish-image.sh");
 });
+
+test("Rust compilation is shared per native architecture before image publication", () => {
+  const compile = jobs["compile-rust"];
+  expect(compile.strategy?.matrix).toEqual(jobs["build-web"].strategy?.matrix);
+  expect(
+    compile.steps.filter((step) => step.run?.includes("compile-rust.sh"))
+  ).toHaveLength(1);
+  expect(jobs["build-services"].needs).toContain("compile-rust");
+  expect(jobs["publish-workers"]).toBeUndefined();
+  const deploy = jobs["build-and-push"].steps.filter((step) =>
+    step.name?.startsWith("Deploy pinned worker")
+  );
+  expect(deploy).toHaveLength(4);
+  for (const step of deploy) {
+    expect(step.env?.DOKPLOY_DOCKER_IMAGE).toContain(
+      `@\${{ steps.build_image.outputs.digest }}`
+    );
+  }
+});

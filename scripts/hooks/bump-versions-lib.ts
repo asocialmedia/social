@@ -2,6 +2,8 @@ import { constants } from "node:fs";
 import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { bumpRustVersions } from "./rust-versions";
+
 const packagesRegex = /^packages\/(?<package>[^/]+)/;
 const appsRegex = /^apps\/(?<package>[^/]+)/;
 
@@ -487,5 +489,11 @@ function createRuntimeContext(repoRoot: string): BumpContext {
 export async function runBumpVersions() {
   const repoRoot = await getGitRepoRoot();
   const context = createRuntimeContext(repoRoot);
+  bumpRustVersions(
+    repoRoot,
+    await context.getStagedFiles(),
+    bumpPatchVersion,
+    updateLockfileWorkspaceVersions
+  );
   await runBumpVersionWithContext(context);
 }

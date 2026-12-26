@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
   getNetworkPersona,
   prisma,
+  recordSharedTopicRelations,
   readNetworkPreferences,
   redis,
   saveNetworkPreferences,
@@ -388,4 +389,46 @@ test("switching interests changes the feed instead of pinning the old one", asyn
 
   // Restore so later tests keep their original expectation.
   await choose(softwareUser, ["software", "web development"]);
+}, 30_000);
+
+test("a sparse native head fills from adjacent subjects after exact matches and continues without repeats", async () => {
+  await Promise.all(
+    Array.from({ length: 6 }, (_, index) =>
+      recordSharedTopicRelations(
+        ["cosplay", "anime"],
+        `fixture-cosplay-${index}`
+      )
+    )
+  );
+  expect(ready).toBe(true);
+  await choose(cookUser, ["cosplay"]);
+  const exact = await prisma.orm.public.Posts.create({
+    aura: 3,
+    content: "Cosplay costume tutorial",
+    semanticTags: ["cosplay"],
+    trendingScore: 5,
+    userId: authorIds.cooking,
+  });
+  const first = await readFeed(cookUser, "personalized");
+  expect(first.status).toBe(200);
+  expect(first.page.posts[0]?.id).toBe(exact.id);
+  expect(first.page.posts.length).toBeGreaterThan(1);
+  expect(
+    first.page.posts.slice(1).every((post) => created.anime.includes(post.id))
+  ).toBe(true);
+  expect(first.page.posts[1]).toMatchObject({
+    discoveryContext: { level: 1, interests: ["cosplay"] },
+  });
+  expect(first.page.nextCursor).toBeTruthy();
+  const second = await readFeed(cookUser, "personalized", {
+    cursor: first.page.nextCursor ?? undefined,
+  });
+  expect(second.status).toBe(200);
+  expect(second.page.posts.length).toBeGreaterThan(0);
+  const ids = new Set(first.page.posts.map((post) => post.id));
+  expect(
+    second.page.posts.every(
+      (post) => !ids.has(post.id) && created.anime.includes(post.id)
+    )
+  ).toBe(true);
 }, 30_000);

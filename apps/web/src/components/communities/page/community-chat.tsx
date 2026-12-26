@@ -16,7 +16,6 @@ import {
 // oxlint-disable no-await-in-loop -- Catch-up history pages depend on the cursor returned by the previous page.
 // oxlint-disable no-nested-ternary, unicorn/no-nested-ternary, no-negated-condition, unicorn/no-negated-condition, no-void -- Timeline states use compact JSX branches and event handlers intentionally detach requests that manage their own errors.
 import { isStickerMessagePayload } from "@asm/messages/payload";
-import { Avatar, AvatarFallback, AvatarImage } from "@asm/ui/shadui/avatar";
 import { Button } from "@asm/ui/shadui/button";
 import {
   Dialog,
@@ -53,6 +52,7 @@ import { createPortal } from "react-dom";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { DropdownIndicator } from "@/components/dropdown-indicator";
+import UserAvatar from "@/components/layouts/user/user-avatar";
 import { SavableSticker } from "@/components/messages/savable-sticker";
 import { SharedPostText } from "@/components/messages/shared-post-text";
 import { StickerPicker } from "@/components/messages/sticker-picker";
@@ -2118,17 +2118,12 @@ function CommunityChatTimeline({
                             ) : null}
                             <div className="flex w-11 shrink-0 justify-center pt-1">
                               {!isGrouped ? (
-                                <Avatar className="ring-border/60 size-9 ring-1">
-                                  <AvatarImage
-                                    alt=""
-                                    src={message.sender.avatarUrl ?? undefined}
-                                  />
-                                  <AvatarFallback className="text-xs font-bold">
-                                    {displayName(message.sender)
-                                      .slice(0, 1)
-                                      .toUpperCase()}
-                                  </AvatarFallback>
-                                </Avatar>
+                                <UserAvatar
+                                  avatarUrl={message.sender.avatarUrl}
+                                  className="size-9"
+                                  seed={message.sender.username}
+                                  size={36}
+                                />
                               ) : null}
                             </div>
                             <div className="min-w-0 flex-1 pr-[52px] @min-[28rem]:pointer-fine:pr-0">
@@ -2216,13 +2211,17 @@ function CommunityChatTimeline({
                               {message.reactions?.length ? (
                                 <div
                                   aria-label="Message reactions"
-                                  className="mt-2 flex flex-wrap gap-1"
+                                  className="mt-1.5 flex flex-wrap gap-1.5"
                                 >
                                   {message.reactions.map((reaction) => (
                                     <button
                                       aria-label={`${reaction.emoji}, ${reaction.count} ${reaction.count === 1 ? "reaction" : "reactions"}`}
                                       aria-pressed={reaction.reacted}
-                                      className={`chip-3d-raised inline-flex min-h-9 items-center gap-1.5 rounded-full! px-2.5 text-xs font-semibold hover:brightness-105 active:brightness-95 ${reaction.reacted ? "outline-2 outline-[var(--community-accent-resolved)]" : "text-muted-foreground"}`}
+                                      className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs transition-all active:scale-95 ${
+                                        reaction.reacted
+                                          ? "pill-nav-active"
+                                          : "btn-3d-surface text-muted-foreground hover:text-foreground font-medium"
+                                      }`}
                                       disabled={!canSend}
                                       key={reaction.emoji}
                                       onClick={() =>
@@ -2233,10 +2232,12 @@ function CommunityChatTimeline({
                                       }
                                       type="button"
                                     >
-                                      <span className="text-base">
+                                      <span className="text-sm leading-none">
                                         {reaction.emoji}
                                       </span>
-                                      <span>{reaction.count}</span>
+                                      <span className="leading-none tabular-nums">
+                                        {reaction.count}
+                                      </span>
                                     </button>
                                   ))}
                                 </div>

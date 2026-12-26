@@ -25,6 +25,7 @@ afterAll(async () => {
       "bytes",
       "invalidated",
       "invalidated-time",
+      "learning",
     ].map((suffix) => `${scope}:${suffix}`)
   );
   await redis.quit();
@@ -33,6 +34,7 @@ afterAll(async () => {
 test("validated inventory survives a slow warmup cycle while deletion fences remain immediate", async () => {
   const post = inventoryPost(900, "retention-regression");
   await store.put([post], Date.now() - 180_000);
+  expect(await redis.zscore(`${scope}:learning`, post.id)).toBeTruthy();
   const retained = await store.read([post.id]);
   expect(retained.map((item) => item.id)).toEqual([post.id]);
   await store.invalidate(post.id);

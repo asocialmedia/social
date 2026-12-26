@@ -59,6 +59,15 @@ mock.module("@/lib/protocols/service", () => ({
   readBlueskyDiscovery: upstream,
   readBlueskyPosts: () => Promise.resolve([]),
 }));
+const db = await import("@asm/db");
+const loadStates = mock(db.externalPostStates);
+mock.module("@asm/db", () => ({ ...db, externalPostStates: loadStates }));
+const observation = await import("@/lib/recommendations/network-observation");
+const signReceipt = mock(observation.signNetworkObservation);
+mock.module("@/lib/recommendations/network-observation", () => ({
+  ...observation,
+  signNetworkObservation: signReceipt,
+}));
 const { GET } = await import("./route");
 const { discoveryCacheKey, saveDiscoveryHead } =
   await import("@/lib/protocols/discovery-cache");
@@ -158,6 +167,19 @@ test("an explicitly selected stored profile reads its own Redis discovery head",
     const body = await response.json();
     expect(body.items).toEqual([expect.objectContaining({ id: item.id })]);
     expect(upstream).not.toHaveBeenCalled();
+    expect(body.items[0].networkRecommendationToken).toBeString();
+    loadStates.mockRejectedValueOnce(new Error("engagement read unavailable"));
+    signReceipt.mockImplementationOnce(() => {
+      throw new Error("receipt unavailable");
+    });
+    const degraded = await call(
+      `mode=personalized&locale=${locale}&profile=${profileId}`
+    );
+    expect(degraded.status).toBe(200);
+    const page = await degraded.json();
+    expect(page.items).toEqual([expect.objectContaining({ id: item.id })]);
+    expect(page.items[0].networkRecommendationToken).toBeUndefined();
+    expect(page.items[0].asm).toBeUndefined();
   } finally {
     await prisma.orm.public.Users.where({ id: userId }).deleteAndCount();
   }

@@ -17,6 +17,7 @@ import type { NetworkFeedContext } from "./network-context";
 export function interestTrendingTopics(
   posts: ExternalPost[],
   context: Pick<NetworkFeedContext, "preferences" | "topicScope"> & {
+    neighbors?: readonly string[];
     selected: { interests: readonly string[] };
   },
   now = Date.now()
@@ -49,11 +50,10 @@ export function interestTrendingTopics(
     if (tags.some((tag) => !safeTrendLabel(tag))) {
       continue;
     }
-    const matched = context.selected.interests.filter(
-      (interest) =>
-        networkInterestScore(post.text, tags, [interest], context.topicScope) >
-        0
-    );
+    const matches = (interest: string) =>
+      networkInterestScore(post.text, tags, [interest], context.topicScope) > 0;
+    const roots = context.selected.interests.filter(matches);
+    const matched = [...roots, ...(context.neighbors ?? []).filter(matches)];
     if (!matched.length) {
       continue;
     }
@@ -76,7 +76,7 @@ export function interestTrendingTopics(
         posts: new Set<string>(),
         root: false,
       };
-      entry.root ||= matched.some(
+      entry.root ||= roots.some(
         (interest) => interest.toLowerCase() === normalized
       );
       entry.posts.add(post.id);

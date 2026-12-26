@@ -15,13 +15,14 @@ import {
   SheetTitle,
 } from "@asm/ui/shadui/sheet";
 import {
-  Clock,
   FileText,
+  Image as ImageIcon,
+  Link2,
   List,
   MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
-  TrendingUp,
+  Video,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -42,22 +43,24 @@ import { CommunityWorkspacePortalContext } from "./community-workspace-context";
 
 export function communityNavigationRowClassName(active = false) {
   return cn(
-    "group focus-visible:outline-ring mb-0.5 flex min-h-10 w-full min-w-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm leading-5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] motion-reduce:transition-none",
+    "group focus-visible:outline-ring relative mb-0.5 flex h-9 w-full min-w-0 items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] leading-5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] motion-reduce:transition-none",
     active
-      ? "chip-3d-raised text-foreground font-semibold [&:active]:brightness-95 [&:hover]:brightness-110"
-      : "pill-3d-hover text-muted-foreground border border-transparent"
+      ? "pill-nav-active"
+      : "pill-3d-hover text-muted-foreground hover:text-foreground border border-transparent font-medium"
   );
 }
 
 export function communityNavigationChatIconClassName(active: boolean) {
   return cn(
     "size-4 shrink-0",
-    active && "fill-current text-[var(--community-accent-resolved)]"
+    active
+      ? "text-current"
+      : "text-muted-foreground/80 group-hover:text-current"
   );
 }
 
 const sidebarIconButton =
-  "sidebar-icon-hover text-muted-foreground hover:text-foreground flex size-10 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
+  "pill-3d-hover text-muted-foreground hover:text-foreground flex size-10 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
 
 export const COMMUNITY_NAVIGATION_ID = "community-workspace-navigation";
 
@@ -153,14 +156,18 @@ export default function CommunityWorkspaceNavigation({
             data-section-link={key}
             data-state={active === key ? "active" : "inactive"}
             className={cn(
-              "focus-visible:outline-ring relative flex min-h-10 min-w-0 items-center justify-center rounded-lg text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] motion-reduce:transition-none",
-              collapsed ? "size-10 shrink-0" : "w-full px-2",
+              "focus-visible:outline-ring relative flex min-h-10 min-w-0 items-center justify-center text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] motion-reduce:transition-none",
+              collapsed
+                ? "size-10 shrink-0 rounded-full"
+                : "w-full rounded-lg px-2",
               segmented && "z-10 min-h-9",
               active === key && !segmented
-                ? "chip-3d-raised font-semibold [&:active]:brightness-95 [&:hover]:brightness-110"
+                ? "pill-nav-active"
                 : "text-muted-foreground [&:hover]:text-foreground font-medium",
+              collapsed && active !== key && "pill-3d-hover",
               active === key && segmented && "text-foreground font-semibold",
               active !== key &&
+                !collapsed &&
                 (segmented
                   ? "[&:hover]:bg-background/40"
                   : "[&:hover]:bg-muted/50")
@@ -171,8 +178,7 @@ export default function CommunityWorkspaceNavigation({
                 aria-hidden="true"
                 className={cn(
                   "size-4 shrink-0",
-                  active === key &&
-                    "fill-current text-[var(--community-accent-resolved)]",
+                  active === key && "fill-current",
                   active === key &&
                     key === "posts" &&
                     "[&>path:not(:first-child)]:stroke-background"
@@ -190,33 +196,32 @@ export default function CommunityWorkspaceNavigation({
   const selection = readCommunityFeedSelection(
     new URLSearchParams(postsSearchParams)
   );
+  const feedViews = [
+    { icon: FileText, label: "All posts", type: "all" },
+    { icon: ImageIcon, label: "Images", type: "images" },
+    { icon: Video, label: "Videos", type: "videos" },
+    { icon: Link2, label: "Links", type: "links" },
+  ] as const;
   const navigationContent = (
     <>
-      {active === "posts" ? (
-        <nav aria-label="Post sorting" className="shrink-0">
-          <CommunitySidebarSectionHeading>
-            Sort posts
-          </CommunitySidebarSectionHeading>
-          <div className="px-2">
-            {(
-              [
-                { icon: Clock, label: "New", sort: "new" },
-                { icon: TrendingUp, label: "Top", sort: "top" },
-              ] as const
-            ).map(({ icon: Icon, label, sort }) => {
-              const current = selection.sort === sort;
-              const params = communityFeedSearchParams(
-                { ...selection, sort },
-                postsSearchParams
-              );
-              const href = `/a/${slug}${params.size ? `?${params}` : ""}`;
-              return (
-                <Link
-                  aria-current={current ? "page" : undefined}
-                  className={communityNavigationRowClassName(current)}
-                  href={href}
-                  key={sort}
-                  onNavigate={(event) => {
+      <nav aria-label={`${communityName} feed views`} className="shrink-0">
+        <CommunitySidebarSectionHeading>Feed</CommunitySidebarSectionHeading>
+        <div className="px-2">
+          {feedViews.map(({ icon: Icon, label, type }) => {
+            const current = active === "posts" && selection.type === type;
+            const params = communityFeedSearchParams(
+              { ...selection, type },
+              active === "posts" ? postsSearchParams : ""
+            );
+            const href = `/a/${slug}${params.size ? `?${params}` : ""}`;
+            return (
+              <Link
+                aria-current={current ? "page" : undefined}
+                className={communityNavigationRowClassName(current)}
+                href={href}
+                key={type}
+                onNavigate={(event) => {
+                  if (active === "posts") {
                     event.preventDefault();
                     if (
                       `${window.location.pathname}${window.location.search}` !==
@@ -224,26 +229,34 @@ export default function CommunityWorkspaceNavigation({
                     ) {
                       window.history.pushState(null, "", href);
                     }
-                    if (!desktop) {
-                      onOpenChange(false);
-                    }
-                  }}
-                  prefetch={false}
-                  scroll={false}
-                >
-                  <Icon
-                    aria-hidden="true"
-                    className={cn(
-                      "size-4 shrink-0",
-                      current && "text-[var(--community-accent-resolved)]"
-                    )}
-                  />
-                  {label}
-                </Link>
-              );
-            })}
-          </div>
-        </nav>
+                  }
+                  if (!desktop) {
+                    onOpenChange(false);
+                  }
+                }}
+                prefetch={active !== "posts"}
+                scroll={false}
+              >
+                <Icon
+                  aria-hidden="true"
+                  className={cn(
+                    "size-4 shrink-0",
+                    current
+                      ? "text-current"
+                      : "text-muted-foreground/80 group-hover:text-current"
+                  )}
+                />
+                <span className="min-w-0 flex-1 truncate">{label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+      {navigation ? (
+        <div
+          aria-hidden="true"
+          className="border-border/60 mx-3 my-2 shrink-0 border-t"
+        />
       ) : null}
       {navigation}
     </>
@@ -259,12 +272,17 @@ export default function CommunityWorkspaceNavigation({
     />
   );
   const communityLabel = (
-    <p
-      className="min-w-0 flex-1 truncate text-sm font-semibold"
-      title={communityName}
-    >
-      {communityName}
-    </p>
+    <div className="min-w-0 flex-1">
+      <p
+        className="truncate text-sm leading-tight font-semibold"
+        title={communityName}
+      >
+        {communityName}
+      </p>
+      <p className="text-muted-foreground truncate text-[11px] leading-tight">
+        a/{slug}
+      </p>
+    </div>
   );
   return (
     <>
@@ -325,8 +343,7 @@ export default function CommunityWorkspaceNavigation({
           )}
           key={expanded ? "expanded" : "collapsed"}
         >
-          {sectionLinks(!expanded)}
-          {expanded ? navigationContent : null}
+          {expanded ? navigationContent : sectionLinks(true)}
           {!expanded && communityChatUiEnabled ? (
             <button
               aria-label="Show community channels"
@@ -379,8 +396,10 @@ export default function CommunityWorkspaceNavigation({
                   {identity}
                   {communityLabel}
                 </div>
-                {sectionLinks(false)}
-                {navigationContent}
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                  {sectionLinks(false)}
+                  {navigationContent}
+                </div>
               </div>
               <MobileBottomNav
                 hidden={false}

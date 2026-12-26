@@ -38,13 +38,16 @@ test("the collapsed rail links Posts and the current chat without mounting chann
   expect(html).toContain('aria-label="Show community channels"');
   expect(html).toContain("transition-[width]");
   expect(html).toContain("motion-reduce:transition-none");
-  expect(html).toContain("sidebar-icon-hover");
-  expect(html).toContain("chip-3d-raised");
+  expect(html).toContain("pill-3d-hover");
+  expect(html).toContain("pill-nav-active");
+  expect(html).toMatch(
+    /aria-current="page"[^>]*class="[^"]*rounded-full[^"]*"/
+  );
   expect(html.match(/fill-current/g)).toHaveLength(1);
   expect(html).not.toContain("Channel contents");
 });
 
-test("expanded navigation presents channels and a collapse action in the desktop layout", () => {
+test("expanded navigation presents feed views and channels without duplicating sort controls", () => {
   const scope = communitySectionScope(undefined, common.slug);
   const { locations, remember } = useCommunitySectionStore.getState();
   remember(scope, { chatHref: "/a/table/chat/announcements" });
@@ -62,16 +65,14 @@ test("expanded navigation presents channels and a collapse action in the desktop
     );
     expect(html).toContain('aria-label="Collapse community sidebar"');
     expect(html).toContain('aria-current="page"');
-    expect(html).toContain('href="/a/table/chat"');
-    expect(html).toContain("Dens");
-    expect(html).toContain("segmented-3d");
-    expect(html).toContain("community-section-selector");
-    expect(html).toContain("chip-3d-raised");
-    expect(html).toContain('data-active-section="posts"');
-    expect(html).toContain("stroke-background");
-    expect(html.match(/fill-current/g)).toHaveLength(1);
-    expect(html).toContain('data-state="active"');
-    expect(html).not.toContain('href="/a/table/chat/announcements"');
+    expect(html).toContain('aria-label="The Open Table feed views"');
+    expect(html).toContain("All posts");
+    expect(html).toContain("Images");
+    expect(html).toContain("Videos");
+    expect(html).toContain("Links");
+    expect(html).not.toContain("Sort posts");
+    expect(html).not.toContain("segmented-3d");
+    expect(html).toContain("a/table");
     expect(html).toContain("Channel contents");
     expect(html).toContain("w-64");
   } finally {
@@ -104,7 +105,7 @@ test("chat header keeps thread back navigation, the sidebar toggle and the detai
   expect(html).not.toContain('aria-label="table community sections"');
 });
 
-test("Posts separates sort links from channels and points Dens directly at the default room", () => {
+test("feed view links preserve active sort and drop stale pagination cursors", () => {
   const html = renderToStaticMarkup(
     <CommunityWorkspaceNavigation
       {...common}
@@ -118,16 +119,17 @@ test("Posts separates sort links from channels and points Dens directly at the d
       triggerRef={createRef()}
     />
   );
-  expect(html).toContain('href="/a/table/chat/general"');
-  const sorting = html.match(
-    /<nav aria-label="Post sorting"[\s\S]+?<\/nav>/
+  const feedNav = html.match(
+    /<nav aria-label="The Open Table feed views"[\s\S]+?<\/nav>/
   )?.[0];
-  expect(sorting).toContain('href="/a/table?type=images"');
-  expect(sorting).toMatch(
+  expect(feedNav).toContain('href="/a/table?sort=top"');
+  expect(feedNav).toMatch(
     /aria-current="page"[^>]*href="\/a\/table\?type=images&amp;sort=top"/
   );
-  expect(sorting).not.toContain("cursor=");
-  expect(sorting).not.toContain("Channels");
+  expect(feedNav).toContain('href="/a/table?type=videos&amp;sort=top"');
+  expect(feedNav).toContain('href="/a/table?type=links&amp;sort=top"');
+  expect(feedNav).not.toContain("cursor=");
+  expect(feedNav).not.toContain("Channels");
 });
 
 test("Posts exposes its drawer without duplicating Dens", () => {

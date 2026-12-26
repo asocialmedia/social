@@ -252,12 +252,12 @@ export const BannerInput = ({
         {canRemove && !isRemoved ? (
           <button
             aria-label="Remove header image"
-            className="hover:bg-destructive absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-full border-0 bg-black/50 text-white backdrop-blur-sm transition-colors duration-200 active:translate-y-px"
+            className="icon-btn-3d absolute top-2.5 right-2.5 z-10 flex size-9 items-center justify-center rounded-full active:translate-y-px disabled:pointer-events-none disabled:opacity-50"
             disabled={isUploading}
             onClick={handleRemoveClick}
             type="button"
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 className="size-4" />
           </button>
         ) : null}
       </div>
@@ -537,12 +537,12 @@ export const AvatarInput = (props: AvatarInputProps) => {
       {canDelete && !isDeleted ? (
         <button
           aria-label="Remove avatar"
-          className="hover:bg-destructive absolute top-1 right-1 z-10 flex size-6 items-center justify-center rounded-full border-0 bg-black/50 text-white transition-colors duration-200 active:translate-y-px"
+          className="icon-btn-3d absolute top-1.5 right-1.5 z-10 flex size-8 items-center justify-center rounded-full active:translate-y-px disabled:pointer-events-none disabled:opacity-50"
           disabled={isUploading}
           onClick={onDelete}
           type="button"
         >
-          <Trash2 className="size-3" />
+          <Trash2 className="size-4" />
         </button>
       ) : null}
     </div>

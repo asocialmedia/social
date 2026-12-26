@@ -43,6 +43,7 @@ async fn main() -> anyhow::Result<()> {
         ),
         3015,
         "recsys",
+        env!("CARGO_PKG_VERSION"),
     )
     .await
 }

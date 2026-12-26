@@ -67,7 +67,7 @@ fn endpoint(base: &str, org: &str, signal: &str) -> Result<String> {
     url.set_path(&format!("{path}/v1/{signal}"));
     Ok(url.into())
 }
-fn create(service: &'static str) -> Result<Option<Providers>> {
+fn create(service: &'static str, version: &'static str) -> Result<Option<Providers>> {
     if value("OTEL_SDK_DISABLED").as_deref() == Some("true")
         || value("OPENOBSERVE_ENABLED").as_deref() == Some("false")
     {
@@ -92,6 +92,7 @@ fn create(service: &'static str) -> Result<Option<Providers>> {
     let name = value("OTEL_SERVICE_NAME").unwrap_or_else(|| service.into());
     let resource = Resource::builder()
         .with_service_name(name)
+        .with_attribute(KeyValue::new("service.version", version))
         .with_attributes([
             KeyValue::new(
                 "service.instance.id",
@@ -188,8 +189,8 @@ fn create(service: &'static str) -> Result<Option<Providers>> {
         duration,
     }))
 }
-pub async fn init(service: &'static str) {
-    match tokio::task::spawn_blocking(move || create(service)).await {
+pub async fn init(service: &'static str, version: &'static str) {
+    match tokio::task::spawn_blocking(move || create(service, version)).await {
         Ok(Ok(Some(sdk))) => {
             let _ = SDK.set(sdk);
         }

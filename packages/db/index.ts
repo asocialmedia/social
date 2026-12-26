@@ -280,3 +280,8 @@ export {
 } from "./src/safety";
 export * from "./src/recommendation/feed/refresh";
 export * from "./src/recommendation/persona/topic-store";
+
+export {
+  prepareTopicOrder,
+  startTopicLearning,
+} from "./src/recommendation/topics/topic-learning";

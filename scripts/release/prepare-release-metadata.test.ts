@@ -44,6 +44,22 @@ describe("generateReleaseNotesFile", () => {
     expect(result.tagName).toBe("v1.5.80");
   });
 
+  test.each(["classifier", "recsys", "scheduler"])(
+    "reads %s release tags from Cargo",
+    async (service) => {
+      const dir = path.join(sandboxDir, "services", service);
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        path.join(dir, "Cargo.toml"),
+        '[package]\nversion = "2.1.3"'
+      );
+      const result = await run({ SELECTED_APPS: service });
+      const notes = await readFile(result.notesPath, "utf8");
+      expect(notes).toContain(`ghcr.io/asocialmedia/asm-${service}`);
+      expect(notes).toContain(`${service}-v2.1.3`);
+    }
+  );
+
   test("publishes the protocols image with its own app version", async () => {
     const appDirectory = path.join(sandboxDir, "apps/protocols");
     await mkdir(appDirectory, { recursive: true });

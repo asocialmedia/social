@@ -20,7 +20,7 @@ export function isPrivateScheduler(url: URL) {
   );
 }
 
-async function requestOrder(
+export async function requestOrder(
   payload: string,
   signal: AbortSignal,
   background = false,

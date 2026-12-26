@@ -5,10 +5,15 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import { discoveryTopicsSchema } from "@asm/protocols/discovery";
 
 import {
+  initialDiscoveryPosition,
+  readProgressiveDiscovery,
+} from "./progressive-discovery";
+import {
   discoveryTopics,
   isRetrievalTopic,
   rankExternalForViewer,
   relatedDiscoveryTopics,
+  viewerDiscoveryTopics,
 } from "./recommendations";
 
 const profile: UserProfile = {
@@ -582,4 +587,86 @@ test("independent conversations break up replies to the same thread", () => {
   }));
   const ranked = rankExternalForViewer(replies, profile);
   expect(ranked.map((item) => item.id)).toEqual(["first", "third", "second"]);
+});
+
+test("neighbor selection respects negative feedback, multiple interests and empty taxonomies", () => {
+  const topics = viewerDiscoveryTopics(
+    ["anime", "cooking"],
+    undefined,
+    {
+      ...profile,
+      negativeTagWeights: { cosplay: 1 },
+      sessionTagWeights: { gaming: 5 },
+    },
+    ["twitch"],
+    ["cosplay", "gaming", "twitch", "baking"]
+  );
+  expect(topics[0]).toBe("gaming");
+  expect(topics.slice(0, 5)).toContain("baking");
+  expect(topics).not.toContain("cosplay");
+  expect(topics).not.toContain("twitch");
+  expect(topics).not.toContain("anime");
+  expect(
+    viewerDiscoveryTopics(["violin restoration"], undefined, profile, [])
+  ).toEqual([]);
+});
+
+test.each([false, true])(
+  "sparse exact page retains usable data when top-up failure is %s",
+  async (fail) => {
+    const exact = post("exact", "Anime");
+    const neighbor = post("near", "Gaming");
+
+    const result = await readProgressiveDiscovery(
+      {
+        cursor: null,
+        mode: "personalized",
+        signal: new AbortController().signal,
+      },
+      initialDiscoveryPosition,
+      new Set(),
+      (options, known) => {
+        if (!options.discoveryLevel) {
+          return Promise.resolve({
+            items: [exact],
+            cursor: null,
+            partial: false,
+          });
+        }
+        expect(known.has(exact.id)).toBe(true);
+        if (fail) {
+          return Promise.reject(new Error("offline"));
+        }
+        return Promise.resolve({
+          items: [exact, neighbor],
+          cursor: "more",
+          partial: false,
+        });
+      },
+      1
+    );
+    expect(result.items.map((item) => item.id)).toEqual(
+      fail ? ["exact"] : ["exact", "near"]
+    );
+    expect(result.nextPosition?.level).toBe(1);
+    expect(result.nextPosition?.cursor).toBe(fail ? null : "more");
+  }
+);
+
+test("a niche topic can expand from direct graph neighbors without a taxonomy", () => {
+  const viewer = {
+    ...profile,
+    expandedEntityWeights: { luthier: 1, celebrity: 1 },
+    sessionTagWeights: { celebrity: 1, sports: 1 },
+  };
+  expect(
+    viewerDiscoveryTopics(
+      ["violin restoration"],
+      undefined,
+      viewer,
+      [],
+      ["luthier"]
+    )
+  ).toEqual(["luthier"]);
+  expect(viewerDiscoveryTopics([], undefined, viewer, [])).toEqual([]);
 });

@@ -171,3 +171,24 @@ test("a repeated broad cursor ends pagination instead of recycling the same page
     )
   ).toBeNull();
 });
+
+test("an exhausted empty video head tries the related inventory immediately", async () => {
+  const levels: number[] = [];
+  const page = await readProgressiveDiscovery(
+    {
+      content: "video",
+      cursor: null,
+      mode: "personalized",
+      signal: new AbortController().signal,
+    },
+    initialDiscoveryPosition,
+    new Set(),
+    (options) => {
+      levels.push(options.discoveryLevel ?? 0);
+      return Promise.resolve(empty);
+    },
+    1
+  );
+  expect(levels).toEqual([0, 1]);
+  expect(page.nextPosition).toBeNull();
+});

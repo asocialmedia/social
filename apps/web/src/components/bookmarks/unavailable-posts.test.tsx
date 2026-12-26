@@ -1,0 +1,66 @@
+import { afterAll, expect, mock, test } from "bun:test";
+
+import { Window } from "happy-dom";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+import { UnavailablePosts } from "./unavailable-posts";
+
+const dom = new Window({ url: "http://localhost:3000" });
+const originals = new Map<string, PropertyDescriptor | undefined>();
+for (const [key, value] of Object.entries({
+  IS_REACT_ACT_ENVIRONMENT: true,
+  document: dom.document,
+  window: dom,
+})) {
+  originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+  Object.defineProperty(globalThis, key, {
+    configurable: true,
+    value,
+    writable: true,
+  });
+}
+afterAll(async () => {
+  await dom.happyDOM.close();
+  for (const [key, descriptor] of originals) {
+    if (descriptor) {
+      Object.defineProperty(globalThis, key, descriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+
+test("Retry reloads once, Dismiss hides the notice and a changed count is announced", async () => {
+  const host = dom.document.createElement("div");
+  const root = createRoot(host as unknown as HTMLElement);
+  const retry = mock(() => null);
+  const render = (count: number, retrying = false) =>
+    act(() =>
+      root.render(
+        <UnavailablePosts count={count} retrying={retrying} onRetry={retry} />
+      )
+    );
+  try {
+    await render(2);
+    expect(host.textContent).toContain("2 posts are unavailable.");
+    const button = (name: string) =>
+      [...host.querySelectorAll("button")].find(
+        (item) => item.textContent === name
+      );
+    await act(() => button("Retry")?.click());
+    expect(retry).toHaveBeenCalledTimes(1);
+    await render(2, true);
+    expect(button("Retrying…")?.disabled).toBe(true);
+    await act(() => button("Dismiss")?.click());
+    await render(2);
+    expect(host.textContent).toBe("");
+    expect(retry).toHaveBeenCalledTimes(1);
+    await render(1);
+    expect(host.textContent).toContain("1 post is unavailable.");
+    await render(0);
+    expect(host.textContent).toBe("");
+  } finally {
+    await act(() => root.unmount());
+  }
+});

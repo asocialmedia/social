@@ -13,9 +13,11 @@ import { useLocalSearchParams } from "expo-router";
 import {
   AtSign,
   KeyRound,
+  Link2,
   Mail,
   Trash2,
   TriangleAlert,
+  Unlink,
 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
@@ -25,7 +27,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { MotionModal } from "@/components/surface/motion-modal";
-import { panel3d } from "@/components/surface/recipes";
+import { panel3d, PROVIDER_BRAND_CARDS } from "@/components/surface/recipes";
 import { OtpInput } from "@/features/auth/components/otp-input";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { linkProvider } from "@/features/auth/lib/link-provider";
@@ -62,7 +64,6 @@ import {
   SettingsDialogIcon,
   SettingsInput,
   SettingsSectionHeader,
-  SettingsStatusChip,
 } from "./settings-ui";
 
 // idle    -> type the new address, press Update Email
@@ -980,20 +981,47 @@ function ProviderCard({
   onPress: () => void;
   provider: SocialProvider;
 }) {
-  const { theme } = useAppTheme();
+  const brand = PROVIDER_BRAND_CARDS[provider];
+  const isGoogle = provider === "google";
   return (
-    <SettingsCard style={styles.providerCard}>
+    <Gradient3D
+      colors={brand.colors}
+      radius={16}
+      shadows={brand.shadows}
+      style={styles.providerCard}
+    >
       <View style={styles.providerHead}>
-        <SettingsBrandLogo provider={provider} size={28} />
+        <Gradient3D
+          colors={brand.logoTileColors}
+          radius={12}
+          shadows={brand.logoTileShadows}
+          style={styles.providerLogoTile}
+        >
+          <SettingsBrandLogo provider={provider} size={24} />
+        </Gradient3D>
         <View style={styles.minWidthZero}>
-          <Text style={[styles.providerName, { color: theme.inputText }]}>
+          <Text style={[styles.providerName, styles.providerNameOnBrand]}>
             {providerLabel(provider)}
           </Text>
-          <View style={styles.providerChip}>
-            <SettingsStatusChip
-              label={isConnected ? "Connected" : "Not connected"}
-              on={isConnected}
-            />
+          <View
+            style={[
+              styles.providerChip,
+              styles.providerChipBase,
+              isConnected
+                ? styles.providerChipConnected
+                : styles.providerChipIdle,
+            ]}
+          >
+            <Text
+              style={[
+                styles.providerChipText,
+                isConnected
+                  ? styles.providerChipTextConnected
+                  : styles.providerChipTextIdle,
+              ]}
+            >
+              {isConnected ? "Connected" : "Not connected"}
+            </Text>
           </View>
         </View>
       </View>
@@ -1002,12 +1030,13 @@ function ProviderCard({
           block
           disabled={!isConnected && !isLinkingReady}
           label={providerButtonLabel(isConnected)}
+          leadingIcon={isConnected ? Unlink : Link2}
           onPress={onPress}
           size="sm"
-          tone={isConnected ? "gray" : "primary"}
+          tone={isGoogle ? "onGoogle" : "onReddit"}
         />
       </View>
-    </SettingsCard>
+    </Gradient3D>
   );
 }
 
@@ -1067,17 +1096,49 @@ const styles = StyleSheet.create({
   fieldLabel: { fontFamily: "SofiaProMed", fontSize: 13 },
   minWidthZero: { flexShrink: 1, minWidth: 0 },
   note: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 17 },
-  providerAction: { marginTop: "auto" },
-  providerCard: { flexGrow: 1, gap: 14, minHeight: 156, width: "48%" },
-  providerChip: { marginTop: 4 },
+  providerAction: { marginTop: "auto", width: "100%" },
+  providerCard: {
+    alignItems: "stretch",
+    flexGrow: 1,
+    gap: 16,
+    minHeight: 152,
+    padding: 18,
+    width: "48%",
+  },
+  providerChip: { alignSelf: "flex-start", marginTop: 4 },
+  providerChipBase: {
+    borderRadius: 9999,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  providerChipConnected: {
+    backgroundColor: "rgba(255,255,255,0.16)",
+    borderColor: "rgba(255,255,255,0.38)",
+    boxShadow:
+      "inset 0 1px 1px rgba(255,255,255,0.34), inset 0 -1px 2px rgba(0,0,0,0.14), 0 1px 2px rgba(0,0,0,0.16)",
+  },
+  providerChipIdle: {
+    backgroundColor: "rgba(255,255,255,0.1)",
+    borderColor: "rgba(255,255,255,0.25)",
+  },
+  providerChipText: {
+    fontFamily: "SofiaProBold",
+    fontSize: 11,
+    fontWeight: "normal",
+  },
+  providerChipTextConnected: { color: "#ffffff" },
+  providerChipTextIdle: { color: "rgba(255,255,255,0.85)" },
   providerGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 14,
     justifyContent: "space-between",
   },
-  providerHead: { flexDirection: "row", gap: 12 },
+  providerHead: { alignItems: "center", flexDirection: "row", gap: 12 },
+  providerLogoTile: { height: 40, width: 40 },
   providerName: { fontFamily: "SofiaProBold", fontSize: 15 },
+  providerNameOnBrand: { color: "#ffffff" },
   recoveryBanner: {
     borderCurve: "continuous",
     borderRadius: 16,
@@ -1213,20 +1274,14 @@ function DeleteAccount({ username }: { username: string }) {
       style={{ alignItems: "stretch", padding: 20, gap: 14 }}
     >
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-        <View
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 12,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: "rgba(0,0,0,0.2)",
-            boxShadow:
-              "inset 0 0 0 1px rgba(255,255,255,0.3), 0 0 0 1px #650819",
-          }}
+        <Gradient3D
+          colors={["rgba(255,255,255,0.22)", "rgba(255,255,255,0.1)"]}
+          radius={12}
+          shadows="inset 0 0 0 1px rgba(255,255,255,0.28), inset 0 1.5px 2px rgba(255,255,255,0.42), 0 0 0 1px rgba(255,255,255,0.24), 0 2px 4px rgba(66,6,20,0.18)"
+          style={{ width: 44, height: 44 }}
         >
           <TriangleAlert color="white" size={24} />
-        </View>
+        </Gradient3D>
         <View style={{ flex: 1, gap: 2 }}>
           <Text
             accessibilityRole="header"
@@ -1291,7 +1346,7 @@ function DeleteAccount({ username }: { username: string }) {
           />
           <SettingsButton
             label="Cancel"
-            tone="gray"
+            tone="surface"
             disabled={busy}
             onPress={() => {
               setProof("");
@@ -1314,7 +1369,7 @@ function DeleteAccount({ username }: { username: string }) {
         </SettingsCard>
       ) : (
         <SettingsButton
-          tone="gray"
+          tone="onDanger"
           leadingIcon={Trash2}
           label="Review account deletion"
           loading={busy}

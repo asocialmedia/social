@@ -10,6 +10,7 @@ import { useState } from "react";
 import { APPLE_CARD_CLASS } from "@/components/home/sidebars/right/sidebar-styles";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import {
+  AboutProjectCard,
   GithubProjectCard,
   SponsorProjectCard,
 } from "@/components/settings/settings-sidebar-cards";
@@ -130,6 +131,7 @@ const SettingsSidebar: React.FC<SettingsSidebarProps> = ({ user }) => {
 
         <GithubProjectCard />
         <SponsorProjectCard />
+        <AboutProjectCard />
 
         <footer className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 px-3 pt-1 text-xs">
           <span>© {COPYRIGHT_YEAR} asocialmedia</span>

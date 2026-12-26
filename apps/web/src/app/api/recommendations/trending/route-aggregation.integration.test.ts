@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import {
   closePrisma,
@@ -21,6 +29,7 @@ import {
   networkFeedContext,
   networkRegionalLocale,
 } from "@/lib/recommendations/network-context";
+import * as network from "@/lib/recommendations/network-context";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 const users = disposableUsers("Trending aggregation");
@@ -355,3 +364,56 @@ test("healthy empty global results are successful, and personalized topics survi
   expect(data.items[0].topic).toBe("anime");
   expect(data.unavailable).toEqual(["hashtags", "mentions", "aura"]);
 });
+
+test.each(["graph", "persona"])(
+  "related %s evidence and matching global trends survive a focused page outage",
+  async (source) => {
+    const viewerContext = await networkFeedContext(requireViewer(), "default");
+    if (!("persona" in viewerContext)) {
+      throw new Error("Expected a signed-in profile");
+    }
+    const neighbors = ["animation", "cosplay", "gaming"];
+    const readContext = spyOn(network, "networkFeedContext").mockResolvedValue({
+      ...viewerContext,
+      directNeighbors: source === "graph" ? neighbors : [],
+      persona: {
+        ...viewerContext.persona,
+        relatedInterests: source === "persona" ? neighbors : [],
+      },
+    });
+    try {
+      const key = discoveryCacheKey(
+        "personalized",
+        networkRegionalLocale(viewerContext, "en"),
+        neighbors
+      );
+      heads.add(key);
+      await saveDiscoveryHead(key, {
+        cursor: null,
+        items: [
+          post("a", "Animation awards", []),
+          post("b", "Animation festival", []),
+        ],
+        partial: false,
+      });
+      offline = true;
+      globalItems = ["Cosplay", "Animation", "Politics"].map((topic) => ({
+        displayName: topic,
+        source: "bluesky",
+        topic,
+        type: "bluesky_topic",
+      }));
+      const response = await GET(request("?part=bluesky"));
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data.items.map((row: { topic: string }) => row.topic)).toEqual([
+        "animation",
+        "Cosplay",
+      ]);
+      expect(data.unavailable).toContain("bluesky");
+      expect(discovery).toHaveBeenCalledTimes(1);
+    } finally {
+      readContext.mockRestore();
+    }
+  }
+);

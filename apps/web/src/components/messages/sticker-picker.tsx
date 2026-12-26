@@ -5,7 +5,7 @@ import { isStickerSupportedMimeType, maxStickerInputBytes } from "@asm/media";
 import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
 import addStickerArtwork from "@assets/general/zeph-add-sticker.webp";
-import { Star } from "lucide-react";
+import { Search, Star, X } from "lucide-react";
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -102,6 +102,7 @@ export function StickerPicker({
   replyTarget: { id: string; senderId: string } | null;
 }) {
   const [showGifs, setShowGifs] = useState(false);
+  const [gifQuery, setGifQuery] = useState("");
   const [collection, setCollection] = useState<StickerCollection>("mine");
   const [items, setItems] = useState<StickerItem[]>([]);
   const [loadedCollection, setLoadedCollection] =
@@ -474,7 +475,7 @@ export function StickerPicker({
   const addStickerTile = canCreate ? (
     <button
       aria-label="Add sticker"
-      className="group/add hover:bg-muted/30 text-muted-foreground focus-visible:ring-primary flex aspect-square min-w-0 flex-col items-center justify-center gap-1 rounded-xl p-1.5 transition-colors focus-visible:ring-2 disabled:opacity-50"
+      className="group/add hover:bg-muted/30 text-muted-foreground focus-visible:ring-primary flex aspect-square min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl p-1.5 transition-colors focus-visible:ring-2 disabled:opacity-50"
       disabled={disabled || creating}
       onClick={() => fileInputRef.current?.click()}
       type="button"
@@ -482,7 +483,7 @@ export function StickerPicker({
       <Image
         alt=""
         aria-hidden
-        className="min-h-0 w-full flex-1 object-contain opacity-75 transition-opacity group-hover/add:opacity-100"
+        className="min-h-0 w-full flex-1 object-contain opacity-80 transition-opacity group-hover/add:opacity-100"
         src={addStickerArtwork}
         width={96}
         height={96}
@@ -498,7 +499,7 @@ export function StickerPicker({
     stickerStatus = (
       <div
         aria-live="polite"
-        className="text-muted-foreground flex flex-col items-center py-4 text-center text-xs"
+        className="text-muted-foreground flex flex-col items-center py-6 text-center text-xs"
       >
         <ZephLoader variant="media" className="mb-2 size-12" />
         <p>Loading stickers…</p>
@@ -507,7 +508,7 @@ export function StickerPicker({
   }
   if (!loading && items.length === 0) {
     stickerStatus = (
-      <p className="text-muted-foreground mt-3 text-xs">
+      <p className="text-muted-foreground mt-4 text-center text-xs">
         {collection === "mine"
           ? "Make your first sticker from an image or GIF."
           : "No stickers in this collection yet."}
@@ -521,58 +522,53 @@ export function StickerPicker({
       </div>
     ) : (
       <div
-        className={cn(
-          "hide-native-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain",
-          (loading || items.length === 0) &&
-            "flex flex-col items-center justify-center-safe text-center"
-        )}
+        className="hide-native-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
         ref={scrollRef}
         aria-label="Sticker collection"
       >
-        <div
-          className={cn(
-            "grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(6rem,1fr))]",
-            items.length === 0 && "w-24 shrink-0"
-          )}
-        >
-          {loading ? null : addStickerTile}
-          {(loading ? [] : items).map((sticker) => (
-            <div className="group relative min-w-0" key={sticker.id}>
-              <button
-                aria-label={
-                  sticker.name ? `Send sticker ${sticker.name}` : "Send sticker"
-                }
-                className="hover:bg-muted/60 focus-visible:ring-primary flex aspect-square w-full items-center justify-center rounded-xl p-2 transition-colors focus-visible:ring-2 disabled:opacity-50"
-                disabled={disabled || creating || sendingStickerId !== null}
-                onClick={() => sendSticker(sticker)}
-                type="button"
-              >
-                <Image
-                  alt=""
-                  className="max-h-full max-w-full object-contain"
-                  height={128}
-                  loading="lazy"
-                  decoding="async"
-                  src={sticker.thumbnailUrl}
-                  unoptimized
-                  width={128}
-                />
-              </button>
-              {sticker.favorite ? (
-                <Star
-                  aria-label="Favorite sticker"
-                  className="text-primary fill-primary pointer-events-none absolute bottom-1 left-1 size-4"
-                />
-              ) : null}
+        {loading ? null : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(6rem,1fr))]">
+            {addStickerTile}
+            {items.map((sticker) => (
+              <div className="group relative min-w-0" key={sticker.id}>
+                <button
+                  aria-label={
+                    sticker.name
+                      ? `Send sticker ${sticker.name}`
+                      : "Send sticker"
+                  }
+                  className="hover:bg-muted/60 focus-visible:ring-primary flex aspect-square w-full items-center justify-center rounded-xl p-2 transition-colors focus-visible:ring-2 disabled:opacity-50"
+                  disabled={disabled || creating || sendingStickerId !== null}
+                  onClick={() => sendSticker(sticker)}
+                  type="button"
+                >
+                  <Image
+                    alt=""
+                    className="max-h-full max-w-full object-contain"
+                    height={128}
+                    loading="lazy"
+                    decoding="async"
+                    src={sticker.thumbnailUrl}
+                    unoptimized
+                    width={128}
+                  />
+                </button>
+                {sticker.favorite ? (
+                  <Star
+                    aria-label="Favorite sticker"
+                    className="text-primary fill-primary pointer-events-none absolute bottom-1 left-1 size-4"
+                  />
+                ) : null}
 
-              {sendingStickerId === sticker.id ? (
-                <span className="text-muted-foreground bg-background/90 absolute inset-x-0 bottom-0 rounded-b-xl px-1 py-0.5 text-center text-[10px]">
-                  Sending…
-                </span>
-              ) : null}
-            </div>
-          ))}
-        </div>
+                {sendingStickerId === sticker.id ? (
+                  <span className="text-muted-foreground bg-background/90 absolute inset-x-0 bottom-0 rounded-b-xl px-1 py-0.5 text-center text-[10px]">
+                    Sending…
+                  </span>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        )}
         {stickerStatus}
         {!loading && nextCursor ? (
           <div
@@ -594,45 +590,91 @@ export function StickerPicker({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="segmented-3d mx-auto flex w-full max-w-lg shrink-0 gap-1 rounded-2xl! p-1">
-        {(["mine", "recent", "favorites", "gifs"] as const).map((value) => {
-          if (value === "gifs" && !(onSelectSticker && canCreate)) {
-            return null;
-          }
-          const selected = showGifs ? value === "gifs" : collection === value;
-          return (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={selected}
+      <div
+        className={cn(
+          "flex shrink-0 flex-wrap items-center gap-2",
+          showGifs ? "justify-between" : "justify-center"
+        )}
+      >
+        <div
+          className={cn(
+            "segmented-3d flex w-full shrink-0 items-center gap-0.5 rounded-xl! p-1",
+            showGifs ? "sm:w-auto" : "max-w-md"
+          )}
+        >
+          {(["mine", "recent", "favorites", "gifs"] as const).map((value) => {
+            if (value === "gifs" && !(onSelectSticker && canCreate)) {
+              return null;
+            }
+            const selected = showGifs ? value === "gifs" : collection === value;
+            return (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={selected}
+                className={cn(
+                  "h-8 cursor-pointer rounded-lg px-2.5 text-xs whitespace-nowrap transition-all",
+                  showGifs ? "flex-1 sm:flex-none sm:px-3" : "min-w-0 flex-1",
+                  selected
+                    ? "btn-3d-surface text-foreground font-semibold"
+                    : "text-muted-foreground hover:text-foreground font-medium"
+                )}
+                onClick={() => {
+                  setShowGifs(value === "gifs");
+                  if (value !== "gifs") {
+                    setCollection(value);
+                  }
+                }}
+              >
+                {collectionLabels[value]}
+              </button>
+            );
+          })}
+          <input
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              handleCreateFile(file);
+            }}
+            ref={fileInputRef}
+            type="file"
+          />
+        </div>
+        {showGifs ? (
+          <div className="relative w-full sm:w-60">
+            <Search
+              aria-hidden="true"
+              className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2"
+            />
+            <Input
+              aria-label="Search KLIPY"
               className={cn(
-                "min-h-10 min-w-0 flex-1 rounded-xl! text-[11px] font-medium transition-colors sm:text-sm",
-                selected
-                  ? "btn-3d-gray"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                "premium-input h-10 w-full rounded-xl pl-8 text-xs focus-visible:ring-0 focus-visible:outline-none",
+                gifQuery ? "pr-8" : "pr-3"
               )}
-              onClick={() => {
-                setShowGifs(value === "gifs");
-                if (value !== "gifs") {
-                  setCollection(value);
+              onChange={(event) => setGifQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
                 }
               }}
-            >
-              {collectionLabels[value]}
-            </button>
-          );
-        })}
-        <input
-          accept="image/jpeg,image/png,image/webp,image/gif"
-          className="hidden"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            handleCreateFile(file);
-          }}
-          ref={fileInputRef}
-          type="file"
-        />
+              placeholder="Search KLIPY"
+              value={gifQuery}
+            />
+            {gifQuery ? (
+              <button
+                aria-label="Clear search"
+                className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full transition-colors"
+                onClick={() => setGifQuery("")}
+                type="button"
+              >
+                <X aria-hidden="true" className="size-3" />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {createStage || pendingSource ? (
@@ -670,12 +712,11 @@ export function StickerPicker({
 
       {showGifs ? (
         <div className="hide-native-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <p className="text-muted-foreground mb-2 text-center text-xs">
-            Select a GIF to send it and save it to My stickers.
-          </p>
           <KlipyGifPicker
             disabled={disabled || creating || !!pendingSource}
+            onQueryChange={setGifQuery}
             onSelect={sendGif}
+            query={gifQuery}
           />
         </div>
       ) : (

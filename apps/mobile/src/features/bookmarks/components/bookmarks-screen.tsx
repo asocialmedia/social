@@ -4,7 +4,7 @@ import {
   ArrowLeft,
   Bookmark,
   Clapperboard,
-  Heart,
+  Radio,
   Search,
 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -62,16 +62,17 @@ import type { BookmarkCounts, BookmarkTab } from "../lib/bookmarks-api";
 
 type BookmarkItem = FeedPost | HnStory;
 interface BookmarkPage {
+  unavailableBluesky?: number;
   items: BookmarkItem[];
   nextCursor: string | null;
 }
-// Web's tab strip: Fleets, Gusts, HackerNews, Likes, text labels with a
-// count badge beside every tab but Likes.
+// Web's tab strip: Fleets, Gusts, HackerNews, Amplify, text labels with a
+// count badge beside every tab but Amplify.
 const TABS = [
   { label: "Fleets", value: "posts" },
   { label: "Gusts", value: "gusts" },
   { label: "HackerNews", value: "hackernews" },
-  { label: "Likes", value: "likes" },
+  { label: "Amplify", value: "likes" },
 ] as const;
 const TAB_ORDER = ["posts", "gusts", "hackernews", "likes"] as const;
 const cache = new ResourceCache<BookmarkPage>({
@@ -95,7 +96,11 @@ async function loadPage(
     tab === "likes"
       ? await fetchLikedPage(options, cursor)
       : await fetchBookmarkedPage(tab, options, cursor);
-  return { items: page.posts, nextCursor: page.nextCursor };
+  return {
+    items: page.posts,
+    nextCursor: page.nextCursor,
+    unavailableBluesky: page.unavailableBluesky,
+  };
 }
 
 const reshareHn = (story: HnStory) =>
@@ -150,6 +155,11 @@ export function BookmarksScreen() {
   // switch, and whenever a row leaves a list, so an unbookmark is reflected.
   const [countsRevision, setCountsRevision] = useState(0);
   const { reload } = resource;
+  const unavailable = resource.data?.unavailableBluesky ?? 0;
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const noticeKey = `${key}:${unavailable}`;
+  const [retrying, setRetrying] = useState(false);
+
   useEffect(
     () =>
       onBookmarkChange(({ viewer }) => {
@@ -282,6 +292,7 @@ export function BookmarksScreen() {
       if (current) {
         const seen = new Set(current.items.map((item) => item.id));
         cache.setData(requestKey, {
+          ...current,
           items: [
             ...current.items,
             ...next.items.filter((item) => !seen.has(item.id)),
@@ -328,7 +339,7 @@ export function BookmarksScreen() {
       />
     );
     if (!copy.illustrated) {
-      const Glyph = tab === "likes" ? Heart : Clapperboard;
+      const Glyph = tab === "likes" ? Radio : Clapperboard;
       art = <Glyph color={theme.dividerText} opacity={0.6} size={24} />;
     }
     empty = (
@@ -502,7 +513,46 @@ export function BookmarksScreen() {
             contentContainerStyle={{
               paddingBottom: dockHeight + insets.bottom + 24,
             }}
-            ListEmptyComponent={empty ?? undefined}
+            ListHeaderComponent={
+              unavailable > 0 && dismissed !== noticeKey ? (
+                <View
+                  style={[
+                    styles.notice,
+                    {
+                      backgroundColor: theme.cardBg,
+                      borderColor: theme.cardBorder,
+                    },
+                  ]}
+                >
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={[styles.tabText, { color: theme.inputText }]}
+                  >
+                    {unavailable} {unavailable === 1 ? "post is" : "posts are"}{" "}
+                    unavailable.
+                  </Text>
+                  <View style={styles.noticeActions}>
+                    <SettingsButton
+                      label="Dismiss"
+                      size="sm"
+                      tone="gray"
+                      onPress={() => setDismissed(noticeKey)}
+                    />
+                    <SettingsButton
+                      label="Retry"
+                      size="sm"
+                      loading={retrying}
+                      disabled={retrying}
+                      onPress={() => {
+                        setRetrying(true);
+                        void reload().finally(() => setRetrying(false));
+                      }}
+                    />
+                  </View>
+                </View>
+              ) : undefined
+            }
+            ListEmptyComponent={unavailable ? undefined : (empty ?? undefined)}
             ListFooterComponent={loadingMore ? <FeedSkeletonCard /> : undefined}
             showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
             onEndReached={() => {
@@ -563,6 +613,17 @@ const styles = StyleSheet.create({
   emptyTight: { gap: 6 },
   emptyTitle: { fontFamily: "SofiaProMed", fontSize: 16, textAlign: "center" },
   errorText: { fontFamily: "SofiaProReg", fontSize: 15, textAlign: "center" },
+  notice: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    margin: 12,
+    padding: 12,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 10,
+  },
+  noticeActions: { marginLeft: "auto", flexDirection: "row", gap: 8 },
   root: { flex: 1 },
   tabLabel: { alignItems: "center", flexDirection: "row", gap: 6 },
   tabText: { fontFamily: "SofiaProMed", fontSize: 14 },

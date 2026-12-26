@@ -27,11 +27,16 @@ import Animated, {
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
+  BTN_ON_DANGER,
+  BTN_ON_GOOGLE,
+  BTN_ON_REDDIT,
   btnGray,
+  btnSurface,
   ORANGE_GRADIENT,
   ORANGE_PRESSED_GRADIENT,
   premiumInput,
   themeText,
+  well3d,
 } from "@/components/surface/recipes";
 import { haptic } from "@/lib/interaction/haptics";
 import {
@@ -166,6 +171,33 @@ export function SettingsSubcard({
   );
 }
 
+// Web's `.well-3d`: recessed dual-border well for previews inside a card.
+export function SettingsWell({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: object;
+}) {
+  const { isDark } = useAppTheme();
+  const well = well3d(isDark);
+  return (
+    <View
+      style={[
+        styles.subcard,
+        {
+          backgroundColor: well.background,
+          borderColor: well.border,
+          boxShadow: well.shadows,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
 // Web's `SettingsCardHeading`: the smaller orange mark, title and trailing row.
 export function SettingsCardHeading({
   description,
@@ -243,9 +275,18 @@ function chipText(on: boolean, isDark: boolean): string {
   return isDark ? "#ffbe99" : "#7a2e00";
 }
 
-export type SettingsButtonTone = "danger" | "gray" | "primary";
+export type SettingsButtonTone =
+  | "danger"
+  | "gray"
+  | "onDanger"
+  | "onGoogle"
+  | "onReddit"
+  | "primary"
+  | "surface";
 
-// The 3D pill button: web's `.btn-3d`, `.btn-3d-gray` and `.btn-3d-danger`.
+// The 3D pill button: web's `.btn-3d`, `.btn-3d-gray`, `.btn-3d-surface`,
+// `.btn-3d-on-danger`, `.btn-3d-on-google`, `.btn-3d-on-reddit` and
+// `.btn-3d-danger`.
 export function SettingsButton({
   block = false,
   selected,
@@ -317,7 +358,16 @@ export function SettingsButton({
             {loading ? (
               <ActivityIndicator color={recipe.textColor} size="small" />
             ) : null}
-            <Text style={[styles.buttonText, { color: recipe.textColor }]}>
+            <Text
+              style={[
+                styles.buttonText,
+                tone === "surface" ? styles.buttonTextSurface : null,
+                compact && tone === "surface"
+                  ? styles.buttonTextSurfaceSm
+                  : null,
+                { color: recipe.textColor },
+              ]}
+            >
               {label}
             </Text>
             {TrailingIcon ? (
@@ -342,6 +392,43 @@ function buttonTone(
   tone: SettingsButtonTone,
   isDark: boolean
 ): ButtonToneRecipe {
+  if (tone === "surface") {
+    const { pressed, resting } = btnSurface(isDark);
+    return {
+      colors: resting.colors,
+      pressedColors: pressed.colors,
+      pressedShadows: pressed.shadows,
+      shadows: resting.shadows,
+      textColor: resting.text,
+    };
+  }
+  if (tone === "onGoogle") {
+    return {
+      colors: BTN_ON_GOOGLE.resting.colors,
+      pressedColors: BTN_ON_GOOGLE.pressed.colors,
+      pressedShadows: BTN_ON_GOOGLE.pressed.shadows,
+      shadows: BTN_ON_GOOGLE.resting.shadows,
+      textColor: BTN_ON_GOOGLE.resting.text,
+    };
+  }
+  if (tone === "onReddit") {
+    return {
+      colors: BTN_ON_REDDIT.resting.colors,
+      pressedColors: BTN_ON_REDDIT.pressed.colors,
+      pressedShadows: BTN_ON_REDDIT.pressed.shadows,
+      shadows: BTN_ON_REDDIT.resting.shadows,
+      textColor: BTN_ON_REDDIT.resting.text,
+    };
+  }
+  if (tone === "onDanger") {
+    return {
+      colors: BTN_ON_DANGER.resting.colors,
+      pressedColors: BTN_ON_DANGER.pressed.colors,
+      pressedShadows: BTN_ON_DANGER.pressed.shadows,
+      shadows: BTN_ON_DANGER.resting.shadows,
+      textColor: BTN_ON_DANGER.resting.text,
+    };
+  }
   if (tone === "gray") {
     const { pressed, resting } = btnGray(isDark);
     return {
@@ -601,6 +688,13 @@ const styles = StyleSheet.create({
     fontWeight: "normal",
     textAlign: "center",
   },
+  buttonTextSurface: {
+    fontFamily: "SofiaProMed",
+    fontSize: 14,
+  },
+  buttonTextSurfaceSm: {
+    fontSize: 12,
+  },
   card: {
     borderCurve: "continuous",
     borderRadius: 16,
@@ -683,40 +777,114 @@ const styles = StyleSheet.create({
   },
 });
 
+export type SettingsActionAccent =
+  | "amber"
+  | "emerald"
+  | "orange"
+  | "rose"
+  | "sky";
+
+const ACTION_ACCENTS: Record<
+  SettingsActionAccent,
+  { colors: readonly [string, string]; shadows: string }
+> = {
+  amber: {
+    colors: ["#f59e0b", "#d97706"],
+    shadows:
+      "inset 0 0 0 1px rgba(255,255,255,0.3), inset 0 1.5px 2px rgba(255,255,255,0.55), 0 0 0 1px rgba(146,64,14,0.55), 0 2px 5px rgba(217,119,6,0.28)",
+  },
+  emerald: {
+    colors: ["#10b981", "#047857"],
+    shadows:
+      "inset 0 0 0 1px rgba(255,255,255,0.3), inset 0 1.5px 2px rgba(255,255,255,0.52), 0 0 0 1px rgba(6,78,59,0.55), 0 2px 5px rgba(4,120,87,0.28)",
+  },
+  orange: {
+    colors: ["#ff9500", "#e65500"],
+    shadows:
+      "inset 0 0 0 1px rgba(255,255,255,0.3), inset 0 1.5px 2px rgba(255,255,255,0.55), 0 0 0 1px rgba(170,60,0,0.55), 0 2px 5px rgba(190,75,0,0.26)",
+  },
+  rose: {
+    colors: ["#f43f5e", "#be123c"],
+    shadows:
+      "inset 0 0 0 1px rgba(255,255,255,0.3), inset 0 1.5px 2px rgba(255,255,255,0.5), 0 0 0 1px rgba(136,19,55,0.55), 0 2px 5px rgba(190,18,60,0.28)",
+  },
+  sky: {
+    colors: ["#3b82f6", "#1d4ed8"],
+    shadows:
+      "inset 0 0 0 1px rgba(255,255,255,0.3), inset 0 1.5px 2px rgba(255,255,255,0.55), 0 0 0 1px rgba(30,58,138,0.55), 0 2px 5px rgba(29,78,216,0.28)",
+  },
+};
+
 export function SettingsActionRow({
+  accent = "orange",
   title,
   description,
   icon: Icon,
   onPress,
 }: {
+  accent?: SettingsActionAccent;
   title: string;
   description: string;
   icon: IconComponent;
   onPress: () => void;
 }) {
-  const { theme } = useAppTheme();
+  const { isDark, theme } = useAppTheme();
+  const palette = ACTION_ACCENTS[accent];
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityHint={description}
-      style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
-      onPress={onPress}
+      style={({ pressed }) => ({
+        transform: pressed ? [{ translateY: 1 }] : [],
+      })}
+      onPress={() => {
+        haptic();
+        onPress();
+      }}
     >
       <SettingsSubcard
         style={{
-          alignItems: "center",
-          flexDirection: "row",
-          gap: 12,
-          padding: 14,
+          gap: 14,
+          padding: 16,
         }}
       >
-        <Icon color={theme.auxLink} size={22} />
-        <View style={{ flex: 1, gap: 4 }}>
+        <View
+          style={{
+            alignItems: "flex-start",
+            flexDirection: "row",
+            justifyContent: "space-between",
+          }}
+        >
+          <Gradient3D
+            colors={palette.colors}
+            radius={12}
+            shadows={palette.shadows}
+            style={{ height: 40, width: 40 }}
+          >
+            <Icon color="#ffffff" size={20} />
+          </Gradient3D>
+          <View
+            style={{
+              alignItems: "center",
+              backgroundColor: isDark ? "#232323" : "#f9f9f9",
+              borderRadius: 9999,
+              boxShadow: isDark
+                ? "inset 0 1px 1.5px rgba(0,0,0,0.28), 0 0 0 1px rgba(255,255,255,0.1)"
+                : "inset 0 1px 1px rgba(255,255,255,0.8), 0 0 0 1px rgba(0,0,0,0.1), 0 1px 2px rgba(0,0,0,0.05)",
+              height: 28,
+              justifyContent: "center",
+              width: 28,
+            }}
+          >
+            <ChevronRight color={theme.dividerText} size={16} />
+          </View>
+        </View>
+        <View style={{ gap: 4 }}>
           <Text
             style={{
               color: theme.inputText,
-              fontFamily: "SofiaProMed",
+              fontFamily: "SofiaProBold",
               fontSize: 14,
             }}
           >
@@ -727,12 +895,12 @@ export function SettingsActionRow({
               color: theme.dividerText,
               fontFamily: "SofiaProReg",
               fontSize: 12,
+              lineHeight: 17,
             }}
           >
             {description}
           </Text>
         </View>
-        <ChevronRight color={theme.dividerText} size={16} />
       </SettingsSubcard>
     </Pressable>
   );

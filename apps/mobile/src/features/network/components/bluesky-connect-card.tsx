@@ -449,10 +449,12 @@ export function BlueskyConnectCard({
               />
             </View>
           )}
+
+          <View style={styles.followsRow}>
+            <ExternalFollowingCard embedded />
+          </View>
         </Gradient3D>
       </SectionAnchor>
-
-      <ExternalFollowingCard />
 
       {dialogOpen ? (
         <DialogPanel
@@ -527,6 +529,11 @@ const styles = StyleSheet.create({
   dialogBody: { gap: 12 },
   dialogCopy: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 18 },
   dialogHint: { fontFamily: "SofiaProReg", fontSize: 11, marginTop: -6 },
+  followsRow: {
+    borderTopColor: "rgba(255,255,255,0.2)",
+    borderTopWidth: 1,
+    paddingTop: 16,
+  },
   footer: {
     borderTopColor: "rgba(255,255,255,0.2)",
     borderTopWidth: 1,

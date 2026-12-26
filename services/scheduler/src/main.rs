@@ -486,7 +486,7 @@ async fn main() -> Result<()> {
             1700,
         ));
     }
-    serve(routes, 3016, "scheduler").await
+    serve(routes, 3016, "scheduler", env!("CARGO_PKG_VERSION")).await
 }
 
 #[cfg(test)]
