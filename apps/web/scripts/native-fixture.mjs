@@ -298,7 +298,47 @@ export async function verifyNative(page, binary, verifyCommand, relay) {
       ({ invitation, command }) => window.openOwnedDen(invitation, command),
       { invitation: welcome, command: signed.command }
     );
-    child.stdin.end(`${JSON.stringify(denReply)}\n`);
+    child.stdin.write(`${JSON.stringify(denReply)}\n`);
+    const nativeRecipient = await readLine();
+    const archive = await page.evaluate(async (recipient) => {
+      const { encryptedHistory, createArchiveReceiver } =
+        await import("/archive-fixture.js");
+      const receiver = await createArchiveReceiver();
+      window.receiveNativeHistory = (data) =>
+        receiver.view(new Blob([Uint8Array.fromBase64(data)]));
+      const stream = await encryptedHistory(
+        {
+          latest: () => [
+            {
+              room: "archive",
+              sender: "browser",
+              text: "transfer only",
+              id: "browser-message",
+              sequence: 3,
+            },
+          ],
+        },
+        "archive",
+        recipient
+      );
+      const bytes = await new Response(stream).arrayBuffer();
+      return {
+        encrypted: new Uint8Array(bytes).toBase64(),
+        recipient: receiver.recipient,
+      };
+    }, nativeRecipient);
+    child.stdin.end([archive.encrypted, archive.recipient, ""].join("\n"));
+    const transferred = await page.evaluate(
+      (data) => window.receiveNativeHistory(data),
+      await readLine()
+    );
+    assert.deepEqual(
+      transferred.map((line) => line.text),
+      ["browser member", "native owner"]
+    );
+    console.log(
+      "Android and Chromium read-only archive transfer passed in both directions"
+    );
     const [code] = await exit;
     assert.equal(code, 0);
     console.log(

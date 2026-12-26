@@ -34,6 +34,7 @@ try {
   );
   for (const name of [
     "device-dialog-fixture",
+    "archive-fixture",
     "checkpoint",
     "device-proof",
     "roster",
@@ -45,8 +46,8 @@ try {
   ]) {
     const path = fileURLToPath(
       new URL(
-        name === "device-dialog-fixture"
-          ? "./device-dialog-fixture.tsx"
+        name.endsWith("-fixture")
+          ? `./${name}.${name === "archive-fixture" ? "ts" : "tsx"}`
           : `../src/lib/messages/secure/${name}.ts`,
         import.meta.url
       )

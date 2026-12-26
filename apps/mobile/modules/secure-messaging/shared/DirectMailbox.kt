@@ -79,13 +79,14 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String, pr
         val request = decodeObject(command)
         den?.validate(ctx)
         val data = ctx.getData()
-        val all = if (data == null || data.isEmpty()) {
-            emptyMap()
+        val base = if (data == null || data.isEmpty()) {
+            null
         } else {
             val stored = decodeObject(data.decodeToString(throwOnInvalidSequence = true))
             check(stored.text("format") == "asm-android-mailbox-v1")
-            stored.getValue("rooms").jsonObject
+            stored
         }
+        val all = base?.getValue("rooms")?.jsonObject.orEmpty()
         val current = all[room]?.jsonObject
         val history = current?.get("lines")?.jsonArray.orEmpty()
         val last = history.lastOrNull()?.jsonObject?.number("sequence") ?: 0L
@@ -93,6 +94,10 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String, pr
         var next = pending
         var incoming: JsonObject? = null
         when (request.text("op")) {
+            "export" -> {
+                val bytes = PrivateArchive.export(history, request.text("recipient"))
+                return@transaction java.util.Base64.getEncoder().encodeToString(bytes)
+            }
             "established" -> return@transaction session(request).established(ctx).toString()
             "read" -> return@transaction buildJsonObject {
                 put("lines", JsonArray(history.takeLast(50)))
@@ -147,6 +152,7 @@ class DirectMailbox(private val client: CoreCrypto, private val room: String, pr
         }
         val stored = buildJsonObject {
             put("format", "asm-android-mailbox-v1")
+            base?.get("archiveKey")?.let { put("archiveKey", it) }
             put("rooms", JsonObject(all + (room to updated)))
         }.toString().encodeToByteArray()
         check(stored.size <= 8 * 1024 * 1024)

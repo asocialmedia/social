@@ -58,6 +58,10 @@ class DeviceCheck : Instrumentation() {
         suspend fun receive(command: String) = DeviceStore.access(directory, other, second, peer) { client, _ ->
             DirectMailbox(client, "dm").execute(command)
         }
+        suspend fun recipient() = DeviceStore.access(directory, other, second, peer) { client, _ ->
+            PrivateArchive.recipient(client)
+        }
+        val destinationKey = recipient()
         val read = """{"op":"read"}"""
         val info = buildJsonObject {
             put("name", "attachment.jpg")
@@ -114,6 +118,30 @@ class DeviceCheck : Instrumentation() {
         guest("""{"op":"confirm","group":$roster,"id":"$messageId","sequence":1}""")
         check("den message" in guest(readDen) && "den message" in owner(readDen))
         check("Café" in send(read))
+        check(destinationKey == recipient())
+        val export = send("""{"op":"export","recipient":"$destinationKey"}""")
+        val blob = java.util.Base64.getDecoder().decode(export)
+        DeviceStore.access(directory, id, key, fingerprint) { client, _ ->
+            PrivateArchive.recipient(client)
+            check(runCatching { PrivateArchive.view(client, blob.copyOf()) }.isFailure)
+        }
+        DeviceStore.access(directory, other, second, peer) { client, _ ->
+            val view = PrivateArchive.view(client, blob.copyOf()).toString()
+            check("Café" in view && "AGE-SECRET" !in view && "attachment.jpg" !in view && "senderDevice" !in view)
+            check(runCatching { PrivateArchive.view(client, blob.copyOf(blob.size - 1)) }.isFailure)
+            val rows = (1..52).map { number ->
+                buildJsonObject {
+                    put("sequence", number)
+                    put("sender", "local")
+                    put("id", "item-$number")
+                    put("text", "sample")
+                }
+            }
+            val history = PrivateArchive.export(rows, destinationKey)
+            val page = PrivateArchive.view(client, history.copyOf())
+            check(page.getValue("more").jsonPrimitive.boolean && page.getValue("lines").jsonArray.size == 50)
+            check(PrivateArchive.view(client, history, 3).getValue("lines").jsonArray.size == 2)
+        }
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         store.deleteEntry("asm.private.v1.$id")
         check(runCatching { SigningKeys.load(id) }.isFailure)

@@ -18,7 +18,20 @@ fn transform(op: i32, key: &[u8], input: &[u8]) -> Option<Vec<u8>> {
                 .to_vec(),
         );
     }
-    let identity = std::str::from_utf8(key).ok()?.parse::<Identity>().ok()?;
+    let value = std::str::from_utf8(key).ok()?;
+    if op == 4 && !input.is_empty() && input.len() <= LIMIT {
+        if let Ok(recipient) = value.parse::<age::pq::Recipient>() {
+            return age::encrypt(&recipient, input).ok();
+        }
+        // Existing browser transfer keys are non-exportable X25519 keys.
+        #[allow(deprecated)]
+        let recipient = value.parse::<age::x25519::Recipient>().ok()?;
+        return age::encrypt(&recipient, input).ok();
+    }
+    let identity = value.parse::<Identity>().ok()?;
+    if op == 3 && input.is_empty() {
+        return Some(identity.to_public().to_string().into_bytes());
+    }
     if input.is_empty() {
         return None;
     }
@@ -43,7 +56,7 @@ pub extern "system" fn Java_expo_modules_securemessaging_NativeAge_transform<'lo
 ) -> JByteArray<'local> {
     caller
         .with_env(|env| -> jni::errors::Result<_> {
-            if key.len(env)? > 128 || input.len(env)? > LIMIT + OVERHEAD {
+            if key.len(env)? > 4096 || input.len(env)? > LIMIT + OVERHEAD {
                 return env.byte_array_from_slice(&[]);
             }
             let key = Zeroizing::new(env.convert_byte_array(&key)?);
@@ -57,6 +70,16 @@ pub extern "system" fn Java_expo_modules_securemessaging_NativeAge_transform<'lo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exports_only_to_valid_public_recipients() {
+        let key = transform(0, &[], &[]).unwrap();
+        let public = transform(3, &key, &[]).unwrap();
+        let sealed = transform(4, &public, b"history").unwrap();
+        assert_eq!(transform(2, &key, &sealed).unwrap(), b"history");
+        assert!(transform(4, &key, b"history").is_none());
+        assert!(transform(4, b"unknown", b"history").is_none());
+    }
 
     #[test]
     fn binary_attachment_requires_the_original_key_and_complete_file() {

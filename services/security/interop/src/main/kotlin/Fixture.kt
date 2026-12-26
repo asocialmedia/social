@@ -1,5 +1,6 @@
 import expo.modules.securemessaging.DeviceStore
 import expo.modules.securemessaging.DenSession
+import expo.modules.securemessaging.PrivateArchive
 import expo.modules.securemessaging.DeliverySigner
 import java.security.KeyPairGenerator
 import java.security.interfaces.ECPublicKey
@@ -102,6 +103,13 @@ fun main() = runBlocking {
         val reply = readln()
         den("""{"op":"receive","group":$group,"item":$reply}""")
         check("browser member" in den(readDen))
+        println(DeviceStore.access(directory, id, secret, fingerprint) { client, _ -> PrivateArchive.recipient(client) })
+        val archive = Base64.getDecoder().decode(readln())
+        DeviceStore.access(directory, id, secret, fingerprint) { client, _ ->
+            check("transfer only" in PrivateArchive.view(client, archive).toString())
+        }
+        val recipient = readln()
+        println(den("""{"op":"export","group":$group,"recipient":"$recipient"}"""))
     } finally {
         secret.fill(0)
         directory.deleteRecursively()

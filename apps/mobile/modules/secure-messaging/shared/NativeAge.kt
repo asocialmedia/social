@@ -16,6 +16,22 @@ object NativeAge {
     private const val MAX_PREVIEW = 1024 * 1024
     private const val FORMAT = "asm-attachment-age-v1"
 
+    fun newArchiveIdentity() = transform(0, byteArrayOf(), byteArrayOf()).decodeToString().also { check(it.isNotEmpty()) }
+
+    private fun withKey(op: Int, key: String, bytes: ByteArray): ByteArray {
+        val encoded = key.encodeToByteArray()
+        try {
+            return transform(op, encoded, bytes).also { check(it.isNotEmpty()) }
+        } finally {
+            encoded.fill(0)
+            bytes.fill(0)
+        }
+    }
+
+    fun recipient(secret: String) = withKey(3, secret, byteArrayOf()).decodeToString()
+    fun export(recipient: String, bytes: ByteArray) = withKey(4, recipient, bytes)
+    fun importArchive(secret: String, bytes: ByteArray) = withKey(2, secret, bytes)
+
     private fun hash(bytes: ByteArray): String =
         Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
 
