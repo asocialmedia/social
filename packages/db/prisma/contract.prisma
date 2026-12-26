@@ -527,6 +527,8 @@ namespace public {
     networkPreferences                Jsonb?
     networkPreferencesRevision        Int                          @default(0)
     worldBookmarks WorldBookmark[]
+    worldVotes WorldVote[]
+    worldEddies WorldEddie[]
     hNBookmarks                       HNBookmark[]
     accounts                          Accounts[]
     bookmarks                         Bookmarks[]
@@ -1047,6 +1049,32 @@ END)
     @@id([followerId, followingId], map: "follows_pkey")
     @@index([followingId], map: "follows_followingId_idx")
     @@map("follows")
+  }
+
+  model WorldVote {
+    userId String
+    storyKey String
+    value Int
+    createdAt TimestampTemporal(3) @default(now())
+    user Users @relation(fields: [userId], references: [id], onDelete: Cascade, index: false)
+
+    @@id([userId, storyKey])
+    @@index([storyKey, value])
+    @@map("world_votes")
+  }
+
+  model WorldEddie {
+    id String @id @onCreate(uuid())
+    userId String
+    storyKey String
+    requestId String
+    content String
+    createdAt TimestampTemporal(3) @default(now())
+    user Users @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([userId, requestId])
+    @@index([storyKey, createdAt, id])
+    @@map("world_eddies")
   }
 
   model WorldBookmark {
