@@ -295,3 +295,54 @@ fn invalid_and_oversized_chunks_are_rejected() {
         );
     }
 }
+
+#[test]
+fn linked_devices_receive_distinct_packets_and_cannot_claim_their_own_prekey() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    let fingerprint = "ab".repeat(32);
+    call(
+        &mut db,
+        "a",
+        json!({"op":"approve","device":"tablet","key":"tablet-key","fingerprint":fingerprint}),
+    )
+    .unwrap();
+    let tablet = |command| request("a", "tablet", "tablet-key", command);
+    execute(
+        &mut db,
+        tablet(json!({"op":"enroll","fingerprint":fingerprint})),
+    )
+    .unwrap();
+    for data in ["ac", "ad"] {
+        execute(
+            &mut db,
+            tablet(json!({"op":"publish","device":"tablet","prekey":data.repeat(64)})),
+        )
+        .unwrap();
+    }
+    let claim = json!({"op":"claim","owner":"a","device":"tablet","id":"start"});
+    assert_eq!(execute(&mut db, tablet(claim.clone())), Err(INVALID));
+    let claimed = call(&mut db, "a", claim.clone()).unwrap();
+    assert_eq!(claimed, call(&mut db, "a", claim.clone()).unwrap());
+    assert_ne!(claimed, call(&mut db, "b", claim.clone()).unwrap());
+    let mut batch = json!({"op":"append","id":"multi","expected":0,"packets":[
+      {"recipient":"b","device":"d","ciphertext":"ab".repeat(32)},
+      {"recipient":"a","device":"tablet","ciphertext":"cd".repeat(32)}
+    ]});
+    call(&mut db, "a", batch.clone()).unwrap();
+    let page = execute(
+        &mut db,
+        tablet(json!({"op":"read","device":"tablet","after":0})),
+    )
+    .unwrap();
+    assert_eq!(page["items"][0]["ciphertext"], "cd".repeat(32));
+    assert_eq!(page["items"][0]["senderDevice"], "d");
+    call(&mut db, "a", json!({"op":"revoke","device":"tablet"})).unwrap();
+    assert_eq!(call(&mut db, "a", claim), Err(StatusCode::FORBIDDEN));
+    batch["id"] = json!("after");
+    batch["expected"] = json!(1);
+    assert_eq!(call(&mut db, "a", batch), Err(StatusCode::FORBIDDEN));
+    let page = call(&mut db, "b", json!({"op":"read","device":"d","after":0})).unwrap();
+    assert_eq!(page["head"], 1);
+    assert_eq!(page["items"][0]["ciphertext"], "ab".repeat(32));
+}

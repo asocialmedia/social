@@ -259,7 +259,11 @@ fn execute(db: &mut Connection, request: Request) -> Result<Value> {
             json!({"ok":true})
         }
         Command::Claim { owner, device, id } => {
-            if !valid(&owner) || !valid(&device) || !valid(&id) || owner == actor {
+            if !valid(&owner)
+                || !valid(&device)
+                || !valid(&id)
+                || (owner == actor && device == proof.device)
+            {
                 return Err(INVALID);
             }
             let prekey = tx
