@@ -67,6 +67,10 @@ export function PrivateDevices({
   }>();
   const [transcript, setTranscript] =
     useState<Awaited<ReturnType<ReturnType<typeof nativeThread>["refresh"]>>>();
+  const [savedPage, setSavedPage] =
+    useState<
+      Awaited<ReturnType<ReturnType<typeof nativeThread>["savedHistory"]>>
+    >();
   const [query, setQuery] = useState("");
   const [results, setResults] =
     useState<Awaited<ReturnType<ReturnType<typeof nativeThread>["search"]>>>();
@@ -77,6 +81,7 @@ export function PrivateDevices({
   }>();
   const [archive, setArchive] = useState<{
     id: string;
+    before?: number;
     lines: NonNullable<typeof transcript>["lines"];
   }>();
   const [file, setFile] = useState<PrivateFile>();
@@ -135,7 +140,8 @@ export function PrivateDevices({
       | "older"
       | "clearDelivered"
       | "prepare"
-      | { archiveId: string; recipient?: string }
+      | { archiveId: string; recipient?: string; before?: number }
+      | { saved: true; before?: number }
       | { recipient: string }
       | {
           line: NonNullable<typeof transcript>["lines"][number];
@@ -177,16 +183,28 @@ export function PrivateDevices({
             );
             setNotice("Earlier group text archive saved.");
           } else {
+            const earlier = action.before
+              ? await manager.savedHistory(action.archiveId, action.before)
+              : undefined;
+            const lines =
+              earlier?.lines ?? (await manager.history(action.archiveId));
+            const previousBoundary =
+              lines.length === 50 ? lines[0].sequence : undefined;
             setArchive({
               id: action.archiveId,
-              lines: await manager.history(action.archiveId),
+              lines,
+              before: earlier ? earlier.before : previousBoundary,
             });
+            setSavedPage(undefined);
           }
         }
         setBusy(false);
         return;
       }
       setArchive(undefined);
+      if (action === "prepare" || action === "verify" || action === "read") {
+        setSavedPage(undefined);
+      }
       if (action === "prepare" && manager) {
         const code = await manager.setupCode();
         setGroup({ code, previous: manager.previous, active: false });
@@ -200,6 +218,8 @@ export function PrivateDevices({
         await manager.verify(codes);
         setCodes("");
         manager = await loadDen(den);
+        setTranscript(undefined);
+        setResults(undefined);
         setGroup({
           code: manager.invitation,
           previous: manager.previous,
@@ -211,6 +231,14 @@ export function PrivateDevices({
         : undefined;
       const thread = direct ?? manager?.currentThread();
       if (!thread) {
+        setBusy(false);
+        return;
+      }
+      if (typeof action === "object" && "saved" in action) {
+        setSavedPage(await thread.savedHistory(action.before));
+        setTranscript(undefined);
+        setResults(undefined);
+        setQuery("");
         setBusy(false);
         return;
       }
@@ -269,6 +297,7 @@ export function PrivateDevices({
       }
     } catch (error) {
       if (error instanceof UnverifiedSessionError) {
+        setSavedPage(undefined);
         setTranscript(undefined);
         setResults(undefined);
         setNotice(sessionWarning);
@@ -276,11 +305,21 @@ export function PrivateDevices({
         return;
       }
       if (error instanceof ChangedDeviceError) {
+        setTranscript(undefined);
+        setResults(undefined);
         setNotice(
           den
             ? "Group membership changed or a device is unverified. Refresh linked devices and check the group with the owner in person."
             : "A device changed or is unverified. Check the new codes in person before exchanging more messages."
         );
+        setBusy(false);
+        return;
+      }
+      if (
+        typeof action === "object" &&
+        ("saved" in action || ("archiveId" in action && !action.recipient))
+      ) {
+        setNotice("Couldn’t read saved text on this device.");
         setBusy(false);
         return;
       }
@@ -353,6 +392,7 @@ export function PrivateDevices({
               )
             : undefined;
         setArchive(undefined);
+        setSavedPage(undefined);
         setGroup(
           manager
             ? {
@@ -393,7 +433,11 @@ export function PrivateDevices({
     }
     setBusy(false);
   }
-  const activeExport = transcript?.lines.length
+  const visiblePage = savedPage ?? transcript;
+  const pageLabel = savedPage
+    ? "Saved messages on this device"
+    : "Last 50 on this device";
+  const activeExport = visiblePage?.lines.length
     ? (recipient: string) => exchange({ recipient })
     : undefined;
   const label = { color: theme.inputText, fontFamily: "SofiaProMed" };
@@ -542,8 +586,23 @@ export function PrivateDevices({
                       {line.sender} · {line.text}
                     </Text>
                   ))}
+                  {archive.before ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() =>
+                        exchange({
+                          archiveId: archive.id,
+                          before: archive.before,
+                        })
+                      }
+                    >
+                      <Text style={label}>Read older group messages</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
+                    disabled={busy}
                     onPress={() => setArchive(undefined)}
                   >
                     <Text style={label}>Close earlier messages</Text>
@@ -607,6 +666,47 @@ export function PrivateDevices({
           >
             <Text style={label}>Refresh private messages</Text>
           </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy || group?.active === false}
+            onPress={() => exchange({ saved: true })}
+          >
+            <Text style={label}>
+              {savedPage ? "Latest saved messages" : "Read saved text"}
+            </Text>
+          </Pressable>
+          {savedPage ? (
+            <View style={{ gap: 8 }}>
+              <Text style={label}>
+                Read only · Refresh private messages to resume delivery.
+              </Text>
+              {savedPage.before ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() =>
+                    exchange({ saved: true, before: savedPage.before })
+                  }
+                >
+                  <Text style={label}>Read older messages</Text>
+                </Pressable>
+              ) : null}
+              {savedPage.lines.length === 0 ? (
+                <Text style={label}>No saved messages.</Text>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => {
+                  setSavedPage(undefined);
+                  setQuery("");
+                  setResults(undefined);
+                }}
+              >
+                <Text style={label}>Close saved text</Text>
+              </Pressable>
+            </View>
+          ) : null}
           <PrivateArchiveTransfer
             key={JSON.stringify([actor, state.device, room, archive?.id])}
             previousGroup={archive?.id}
@@ -651,12 +751,12 @@ export function PrivateDevices({
               ) : null}
             </View>
           ) : null}
-          {transcript ? (
+          {visiblePage && !archive ? (
             <View style={{ gap: 10 }}>
               <Text style={{ color: theme.dividerText }}>
                 {results
                   ? "Matching private messages on this device"
-                  : "Last 50 on this device"}
+                  : pageLabel}
               </Text>
               <TextInput
                 accessibilityLabel="Search private messages on this device"
@@ -683,7 +783,7 @@ export function PrivateDevices({
               {results && results.lines.length === 0 ? (
                 <Text style={label}>No matches on this device</Text>
               ) : null}
-              {(results?.lines ?? transcript.lines).map((line) => (
+              {(results?.lines ?? visiblePage.lines).map((line) => (
                 <View key={line.sequence} style={{ gap: 6 }}>
                   <Text style={label}>
                     {messageSender(line.sender, actor, !!group)} · {line.text}
@@ -691,7 +791,7 @@ export function PrivateDevices({
                       ? " (open attachment on web)"
                       : ""}
                   </Text>
-                  {line.attachment ? (
+                  {line.attachment && !savedPage ? (
                     <View style={{ gap: 6 }}>
                       <Text style={{ color: theme.dividerText }}>
                         Saving creates a decrypted copy in your chosen folder.
@@ -725,34 +825,40 @@ export function PrivateDevices({
                   <Text style={label}>Older matches</Text>
                 </Pressable>
               ) : null}
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={file ? () => setFile(undefined) : chooseFile}
-              >
-                <Text style={label}>
-                  {file ? `Remove ${file.name}` : "Attach a private file"}
-                </Text>
-              </Pressable>
-              <TextInput
-                accessibilityLabel="Private message"
-                placeholder="Private message"
-                placeholderTextColor={theme.dividerText}
-                style={label}
-                value={draft}
-                onChangeText={setDraft}
-                multiline
-                autoCorrect={false}
-                maxLength={16_384}
-                editable={!busy}
-              />
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy || transcript.more || (!file && !draft.trim())}
-                onPress={() => exchange("send")}
-              >
-                <Text style={label}>Send private message</Text>
-              </Pressable>
+              {transcript ? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={file ? () => setFile(undefined) : chooseFile}
+                  >
+                    <Text style={label}>
+                      {file ? `Remove ${file.name}` : "Attach a private file"}
+                    </Text>
+                  </Pressable>
+                  <TextInput
+                    accessibilityLabel="Private message"
+                    placeholder="Private message"
+                    placeholderTextColor={theme.dividerText}
+                    style={label}
+                    value={draft}
+                    onChangeText={setDraft}
+                    multiline
+                    autoCorrect={false}
+                    maxLength={16_384}
+                    editable={!busy}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={
+                      busy || transcript.more || (!file && !draft.trim())
+                    }
+                    onPress={() => exchange("send")}
+                  >
+                    <Text style={label}>Send private message</Text>
+                  </Pressable>
+                </>
+              ) : null}
             </View>
           ) : null}
         </View>

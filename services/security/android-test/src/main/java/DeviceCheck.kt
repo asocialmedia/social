@@ -73,6 +73,7 @@ class DeviceCheck : Instrumentation() {
         }
         send("""{"op":"stage","expected":0,"payload":{"format":"asm-direct-text-v1","id":"one","sender":"phone","senderDevice":"$id","text":"hello, Café","attachment":$info},"targets":[{"recipient":"tablet","device":"$other","fingerprint":"$peer","prekey":"$prekey"}]}""")
         val pending = send(read)
+        check(send("""{"op":"history"}""") == """{"lines":[],"more":false}""")
         check(pending == send(read))
         val batch = Json.parseToJsonElement(pending).jsonObject.getValue("batch").jsonObject
         check(batch.getValue("files") == info.getValue("sizes"))
@@ -156,6 +157,19 @@ class DeviceCheck : Instrumentation() {
             check(page.getValue("more").jsonPrimitive.boolean && page.getValue("lines").jsonArray.size == 50)
             check(PrivateArchive.view(client, history, 3).getValue("lines").jsonArray.size == 2)
         }
+        for (sequence in 2..52) {
+            send("""{"op":"stage","expected":${sequence-1},"payload":{"format":"asm-direct-text-v1","id":"saved$sequence","sender":"phone","senderDevice":"$id","text":"saved $sequence"},"targets":[{"recipient":"tablet","device":"$other","fingerprint":"$peer"}]}""")
+            send("""{"op":"confirm","id":"saved$sequence","sequence":$sequence}""")
+        }
+        val newest = Json.parseToJsonElement(send("""{"op":"history"}""")).jsonObject
+        val newestLines = newest.getValue("lines").jsonArray
+        check(newest.getValue("more").jsonPrimitive.boolean && newestLines.size == 50)
+        check(newestLines.first().jsonObject.getValue("id").jsonPrimitive.content == "saved3")
+        val oldest = Json.parseToJsonElement(send("""{"op":"history","before":3}""")).jsonObject
+        check(!oldest.getValue("more").jsonPrimitive.boolean)
+        check(oldest.getValue("lines").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content } == listOf("one", "saved2"))
+        check("den message" in owner("""{"op":"history","group":$roster}"""))
+        check("saved52" in send(read))
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         store.deleteEntry("asm.private.v1.$id")
         check(runCatching { SigningKeys.load(id) }.isFailure)
