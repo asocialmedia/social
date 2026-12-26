@@ -17,8 +17,8 @@ test("coverage starts fresh containers after the unit run and merges real Bun re
   const sandbox = await mkdtemp(path.join(tmpdir(), "asm-container-coverage-"));
   try {
     await Promise.all(
-      [".github", "packages", "scripts"].map((directory) =>
-        mkdir(path.join(sandbox, directory))
+      [".github", "packages", "scripts/testing", "services/security"].map(
+        (directory) => mkdir(path.join(sandbox, directory), { recursive: true })
       )
     );
     await Promise.all([
@@ -31,6 +31,12 @@ test("coverage starts fresh containers after the unit run and merges real Bun re
         path.join(root, "packages/db"),
         path.join(sandbox, "packages/db"),
         "junction"
+      ),
+      ...[
+        "services/security/roles.sql",
+        "scripts/testing/service-roles.sql",
+      ].map((file) =>
+        Bun.write(path.join(sandbox, file), Bun.file(path.join(root, file)))
       ),
       Bun.write(
         path.join(sandbox, coverageConfig),
