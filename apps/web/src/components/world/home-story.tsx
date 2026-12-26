@@ -110,7 +110,14 @@ export function useHomeStories(
     isError,
     fetchNextPage,
   ]);
-  return { stories, ...updates };
+  return {
+    stories,
+    ...updates,
+    hasMore: enabled && hasNextPage,
+    more: fetchNextPage,
+    loadingMore: isFetching,
+    failed: isError,
+  };
 }
 
 function WorldDiscussion({

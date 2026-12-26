@@ -60,6 +60,7 @@ interface FeedViewProps {
   showEmpty?: boolean;
   respectInterests?: boolean;
   worldStories?: WorldEntry[];
+  showWorldTail?: boolean;
   externalPosts?: ExternalPost[];
   source?: FeedSource;
   sourcesPending?: boolean;
@@ -85,6 +86,7 @@ interface FeedViewProps {
 export const FeedView: React.FC<FeedViewProps> = ({
   posts: initialPosts,
   worldStories = EMPTY_WORLD,
+  showWorldTail = false,
   externalPosts = EMPTY_EXTERNAL_POSTS,
   groupUpdates = false,
   deliveryMode,
@@ -484,7 +486,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
     [visibleGroups, groupUpdates, openGroups]
   );
   const renderedGroups = groupUpdates ? grouped.rows : visibleGroups;
-  const slots = useMemo(
+  const { slots, tail } = useMemo(
     () =>
       homeSlots(
         renderedGroups,
@@ -539,10 +541,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
   return (
     <div className="flex flex-col">
       {leadStory && <HomeStory key={leadStory.key} story={leadStory} />}
-      {!renderedGroups.length &&
-        worldStories
-          .slice(0, 10)
-          .map((story) => <HomeStory key={story.key} story={story} />)}
       {renderedGroups.map((entry) => {
         const story = slots.get(entry.id);
         const updates = grouped.toggles.get(entry.id);
@@ -615,7 +613,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
           </div>
         );
       })}
-      {showEmpty && mixedGroups.length === 0 && (
+      {(showWorldTail || !renderedGroups.length) &&
+        tail.map((story) => (
+          <div
+            className="[contain-intrinsic-block-size:auto_400px] [content-visibility:auto]"
+            key={story.key}
+          >
+            <HomeStory story={story} />
+          </div>
+        ))}
+      {showEmpty && mixedGroups.length === 0 && !tail.length && (
         <div className="flex flex-col items-center justify-center py-6 sm:py-8">
           <p className="text-muted-foreground text-center text-sm sm:text-base">
             {trending

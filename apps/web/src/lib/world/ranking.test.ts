@@ -89,7 +89,7 @@ test("outlet mirrors, tracking links and shared posts do not consume extra slots
     article("5", []),
   ];
   expect(uniqueArticles(list)).toHaveLength(3);
-  const slots = homeSlots(
+  const { slots } = homeSlots(
     Array.from({ length: 12 }, (_, i) => String(i)),
     list,
     (id) => id,
@@ -214,7 +214,7 @@ test("Latest slots follow timestamps without advancing older stories or breaking
     ...article(String(delay), ["anime"]),
     published: now - delay * 60_000,
   }));
-  const slots = homeSlots(
+  const { slots } = homeSlots(
     rows,
     entries,
     String,
@@ -268,7 +268,7 @@ test("Home Trending needs independent opens or HN engagement, never publisher vi
 
 test("a newer Latest article leads an older timeline without appearing again after a row", () => {
   const head = article("lead", ["anime"]);
-  const slots = homeSlots(
+  const { slots } = homeSlots(
     [1, 2, 3, 4, 5],
     [head],
     String,
@@ -334,4 +334,64 @@ test("a dense publisher index retains older matches without growing the Home poo
     expect(pool).toHaveLength(512);
     expect(pool.at(-1)?.key).toBe("history");
   }
+});
+
+test("exhausting primary rows leaves only unplaced, unlinked stories in the ranked tail", () => {
+  const items = ["one", "two", "three", "four"].map((key) =>
+    article(key, ["anime"])
+  );
+  const rows = [1, 2, 3, 4];
+  const { slots, tail } = homeSlots(
+    rows,
+    items,
+    String,
+    () => [`${items[1]?.url}?utm_source=shared`],
+    () => true
+  );
+  expect([...slots.values()].map((item) => item.key)).toEqual(["one"]);
+  expect(tail.map((item) => item.key)).toEqual(["three", "four"]);
+  expect(
+    homeSlots(
+      [],
+      items,
+      String,
+      () => [],
+      () => true
+    ).tail
+  ).toEqual(items);
+});
+
+test("Latest continues chronologically after the final thread without replaying the lead story", () => {
+  const items = [0, 2, 5, 9].map((age) => ({
+    ...article(String(age), ["anime"]),
+    published: now - age * 86_400_000,
+  }));
+  const { slots, tail } = homeSlots(
+    [1, 3],
+    items,
+    String,
+    () => [],
+    () => true,
+    (age) => new Date(now - age * 86_400_000).toISOString()
+  );
+  expect(slots.get(worldLeadSlot)?.key).toBe("0");
+  expect(tail.map((item) => item.key)).toEqual(["5", "9"]);
+});
+
+test("historical sampling keeps the fresh Trending budget intact", () => {
+  const fresh = Array.from({ length: 512 }, (_, i) =>
+    article(String(i), ["anime"])
+  );
+  const historical = Array.from({ length: 80 }, (_, i) => ({
+    ...article(`past${i}`, ["anime"]),
+    published: now - (i + 1) * 86_400_000,
+  }));
+  const pool = homeCandidates(
+    [...fresh, ...historical],
+    context,
+    now,
+    "Trending"
+  );
+  expect(pool.filter((item) => item.published === now)).toHaveLength(512);
+  expect(pool).toHaveLength(592);
 });

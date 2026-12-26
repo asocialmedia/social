@@ -188,7 +188,7 @@ export function homeSlots<T>(
 ) {
   const slots = new Map<string, WorldEntry>();
   if (!articles.length || !rows.length) {
-    return slots;
+    return { slots, tail: uniqueArticles(articles) };
   }
   const existing = new Set(
     rows.flatMap(links).filter(Boolean).map(articleIdentity)
@@ -226,7 +226,16 @@ export function homeSlots<T>(
       }
       newest = 0;
     }
-    return slots;
+    // Only append stories older than the final thread once the other sources end.
+    const placed = new Set(slots.values());
+    const last = rows.at(-1);
+    const cutoff = last && end(last) ? Date.parse(createdAt(last)) : 0;
+    return {
+      slots,
+      tail: eligible.filter(
+        (item) => item.published <= cutoff && !placed.has(item)
+      ),
+    };
   }
   let count = 0;
   for (const row of rows) {
@@ -244,7 +253,7 @@ export function homeSlots<T>(
       slots.set(id(last), eligible[0]);
     }
   }
-  return slots;
+  return { slots, tail: eligible.slice(slots.size) };
 }
 
 export function articleLinks(content: string | null | undefined) {

@@ -1,6 +1,7 @@
 import {
   blueskyMediaIsExplicit,
   feedHistoryStart,
+  maxFeedHistoryMs,
   matchesAvoidedTopic,
   normalizeInterest,
   rankSnapshot,
@@ -198,6 +199,10 @@ export function homeCandidates(
   sort: WorldSort = "Mixed"
 ) {
   const notBefore = homeHistoryStart(sort, now);
+  // Trending verifies independent engagement after this read. Keep the original
+  // fresh budget even when older dates have representatives without activity.
+  const limit =
+    sort === "Trending" ? 512 + maxFeedHistoryMs / 86_400_000 + 1 : 512;
   const { terms, phrases } = relevance(context);
   if (
     !context ||
@@ -214,7 +219,7 @@ export function homeCandidates(
             item.published >= notBefore && item.published <= now + 300_000
         )
         .toSorted((a, b) => b.published - a.published),
-      512,
+      limit,
       now
     );
   }
@@ -231,18 +236,18 @@ export function homeCandidates(
   });
   groups.unshift(...headlineGroups);
   // Large topic lists keep some historical coverage before round-robin sampling.
-  const quota = Math.ceil(512 / Math.max(1, groups.length));
+  const quota = Math.ceil(limit / Math.max(1, groups.length));
   const samples = groups.map((group) => boundedStories(group, quota, now));
   const chosen = new Set<WorldStory>();
   for (const lists of [samples, groups]) {
-    for (let i = 0; lists.length && chosen.size < 512; i += 1) {
+    for (let i = 0; lists.length && chosen.size < limit; i += 1) {
       for (let j = lists.length - 1; j >= 0; j -= 1) {
         const item = lists[j][i];
         if (!item || item.published < notBefore) {
           lists.splice(j, 1);
         } else if (item.published <= now + 300_000) {
           chosen.add(item);
-          if (chosen.size >= 512) {
+          if (chosen.size >= limit) {
             break;
           }
         }

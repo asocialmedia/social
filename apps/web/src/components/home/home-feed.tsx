@@ -644,6 +644,10 @@ export default function HomeFeed({
   const showCommunitySection = hasCommunityLead && !communityFailed;
   const {
     stories: worldStories,
+    hasMore: worldHasMore,
+    more: moreWorld,
+    loadingMore: worldLoading,
+    failed: worldFailed,
     fresh: worldFresh,
     accept: acceptWorld,
   } = useHomeStories(
@@ -957,6 +961,7 @@ export default function HomeFeed({
                 : `${hashKey(queryKey)}:${source}`
             }
             worldStories={worldStories}
+            showWorldTail={feedComplete}
             externalPosts={allowExternal ? externalPosts : []}
             groupUpdates
             deliveryMode={allowExternal ? discoveryMode(variant) : undefined}
@@ -1015,7 +1020,22 @@ export default function HomeFeed({
         {!offline && !isFetchingNextPage && !initialSourceLoading
           ? manualContinuation
           : null}
-        {hasAnyPosts && feedComplete ? <FeedEnd /> : null}
+        {feedComplete && worldHasMore && !offline ? (
+          <div className="flex justify-center p-4">
+            <Button
+              variant="premium"
+              disabled={worldLoading}
+              onClick={() => {
+                void moreWorld({ cancelRefetch: false });
+              }}
+            >
+              {worldFailed ? "Retry older stories" : "Load more stories"}
+            </Button>
+          </div>
+        ) : null}
+        {hasAnyPosts && feedComplete && !worldHasMore && !worldLoading ? (
+          <FeedEnd />
+        ) : null}
       </InfiniteScrollContainer>
     </div>
   );
