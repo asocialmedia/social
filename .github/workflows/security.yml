@@ -102,7 +102,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-quality
       - name: Verify legacy messages and authenticated file handling
-        run: bun test --isolate --env-file=.env.test packages/messages/src/crypto.test.ts apps/mobile/src/features/messages/lib/legacy-chat.test.ts apps/web/src/lib/messages/secure/attachment.test.ts apps/web/src/lib/messages/identity-backup.test.ts
+        run: bun test --isolate --env-file=.env.test packages/messages/src/crypto.test.ts apps/mobile/src/features/messages/lib/legacy-chat.test.ts apps/web/src/lib/messages/secure/attachment.test.ts apps/web/src/lib/messages/secure/search.test.ts apps/web/src/lib/messages/identity-backup.test.ts
       - run: cargo test --locked -p asm-relay
       - run: cargo build --locked -p asm-relay
       - name: Build native Linux interoperability fixture

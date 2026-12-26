@@ -1,13 +1,15 @@
 "use client";
 
+import { normalizeMessageSearchQuery } from "@asm/messages/normalization";
 import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
 import { Textarea } from "@asm/ui/shadui/textarea";
 import { QRCodeSVG } from "qrcode.react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { LocalLine } from "@/lib/messages/secure/history";
 import type { privateThread } from "@/lib/messages/secure/private-thread";
+import type { HistoryPage } from "@/lib/messages/secure/search";
 
 type Thread = Awaited<ReturnType<typeof privateThread>>;
 
@@ -34,7 +36,7 @@ export function PrivateDirect({
   const [error, setError] = useState("");
   const [verification, setVerification] = useState("");
   const [text, setText] = useState("");
-  const [query, setQuery] = useState("");
+
   async function perform(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -133,32 +135,7 @@ export function PrivateDirect({
       ) : null}
       {thread && ready ? (
         <div className="space-y-2">
-          <Input
-            aria-label="Search loaded messages"
-            placeholder="Search loaded messages"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <ol
-            className="max-h-56 space-y-2 overflow-y-auto"
-            aria-label="Verified messages"
-          >
-            {lines
-              .filter((line) =>
-                line.text.toLowerCase().includes(query.toLowerCase())
-              )
-              .map((line) => (
-                <li
-                  key={line.sequence}
-                  className="surface-3d rounded-lg px-3 py-2 text-sm"
-                >
-                  <span className="text-muted-foreground block text-xs">
-                    {line.sender === actor ? "You" : "Verified peer"}
-                  </span>
-                  <p className="break-words whitespace-pre-wrap">{line.text}</p>
-                </li>
-              ))}
-          </ol>
+          <LocalTranscript actor={actor} thread={thread} lines={lines} />
           <Textarea
             disabled={busy}
             maxLength={16_384}
@@ -191,5 +168,111 @@ export function PrivateDirect({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function LocalTranscript({
+  actor,
+  thread,
+  lines,
+}: {
+  actor: string;
+  thread: Thread;
+  lines: LocalLine[];
+}) {
+  const [query, setQuery] = useState("");
+  const [before, setBefore] = useState<number>();
+  const [result, setResult] = useState<{
+    query: string;
+    before?: number;
+    page: HistoryPage | null;
+    source: LocalLine[];
+  } | null>(null);
+  const searching = Boolean(query.trim());
+  const { valid } = normalizeMessageSearchQuery(query);
+  useEffect(() => {
+    if (!valid) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      thread
+        .search(query, controller.signal, before)
+        .then((page) => {
+          if (!controller.signal.aborted) {
+            setResult({ query, before, page, source: lines });
+          }
+          return page;
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setResult({ query, before, page: null, source: lines });
+          }
+        });
+    }, 150);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [before, lines, query, thread, valid]);
+  const page =
+    result?.query === query &&
+    result.before === before &&
+    result.source === lines
+      ? result.page
+      : undefined;
+  const visible = searching ? (page?.lines ?? []) : lines;
+  return (
+    <>
+      <Input
+        aria-label="Search this device"
+        placeholder="Search this device"
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setBefore(undefined);
+        }}
+      />
+      <ol
+        className="max-h-56 space-y-2 overflow-y-auto"
+        aria-label="Verified messages"
+      >
+        {visible.map((line) => (
+          <li
+            key={line.sequence}
+            className="surface-3d rounded-lg px-3 py-2 text-sm"
+          >
+            <span className="text-muted-foreground block text-xs">
+              {line.sender === actor ? "You" : "Verified peer"}
+            </span>
+            <p className="break-words whitespace-pre-wrap">{line.text}</p>
+          </li>
+        ))}
+      </ol>
+
+      {searching && !valid ? <output>Enter 2 to 256 characters.</output> : null}
+      {valid && page === undefined ? (
+        <output>Searching this device…</output>
+      ) : null}
+      {valid && page === null ? (
+        <output>Couldn’t read local history.</output>
+      ) : null}
+      {valid && page && page.lines.length === 0 ? (
+        <output>No matches on this device.</output>
+      ) : null}
+      {page?.before ? (
+        <Button
+          variant="outline"
+          onClick={() => setBefore(page.before ?? undefined)}
+        >
+          Older matches
+        </Button>
+      ) : null}
+      {before ? (
+        <Button variant="outline" onClick={() => setBefore(undefined)}>
+          Newest matches
+        </Button>
+      ) : null}
+    </>
   );
 }

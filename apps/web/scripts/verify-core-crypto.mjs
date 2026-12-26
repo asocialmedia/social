@@ -236,7 +236,7 @@ try {
       .getByRole("list")
       .getByText("first private message", { exact: true })
       .waitFor();
-    await primary.getByLabel("Search loaded messages").fill("reply");
+    await primary.getByLabel("Search this device").fill("reply");
     await primary
       .getByRole("list")
       .getByText("first private message", { exact: true })

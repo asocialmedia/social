@@ -3,6 +3,7 @@ import { z } from "zod";
 import { recoverDirect } from "./checkpoint";
 import { directSession, issuePrekey } from "./direct";
 import { currentBrowser } from "./enrollment";
+import { searchHistory } from "./search";
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u);
 const verification = z.strictObject({
@@ -128,6 +129,8 @@ export async function privateThread(actor: string, peer: string, room: string) {
   return {
     code,
     verify,
+    search: (query: string, signal: AbortSignal, before?: number) =>
+      searchHistory(history, room, query, signal, before),
     pinned: () => saved() !== null,
     refresh: async () => sync(await check(saved())),
     async send(text: string) {
