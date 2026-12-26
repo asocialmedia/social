@@ -1,6 +1,6 @@
 "use client";
 
-import type { WorldPage } from "@asm/ui/lib/world-stories";
+import { readWorldPage, uniqueArticles } from "@asm/ui/lib/world-stories";
 import { Separator } from "@asm/ui/shadui/separator";
 import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -184,26 +184,33 @@ export default function ClientWorld() {
     queryKey,
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
-      kyInstance
-        .get("/api/world/page", {
-          signal,
-          retry: 0,
-          searchParams: {
-            source: selected,
-            sort,
-            q: search,
-            ...(pageParam ? { cursor: pageParam } : {}),
-          },
-        })
-        .json<WorldPage>(),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
+      readWorldPage(
+        (cursor) =>
+          kyInstance.get("/api/world/page", {
+            signal,
+            retry: 0,
+            throwHttpErrors: false,
+            searchParams: {
+              source: selected,
+              sort,
+              q: search,
+              ...(cursor ? { cursor } : {}),
+            },
+          }),
+        pageParam
+      ),
+    getNextPageParam: (page, _pages, _last, used) =>
+      page.nextCursor && !used.includes(page.nextCursor)
+        ? page.nextCursor
+        : undefined,
     staleTime: 300_000,
     retry: false,
     refetchOnWindowFocus: false,
   });
   const first = feed.data?.pages[0];
   const visible = useMemo(
-    () => feed.data?.pages.flatMap((page) => page.stories) ?? [],
+    () =>
+      uniqueArticles(feed.data?.pages.flatMap((page) => page.stories) ?? []),
     [feed.data]
   );
   const total = first?.total ?? 0;

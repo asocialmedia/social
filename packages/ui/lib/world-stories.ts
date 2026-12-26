@@ -214,8 +214,12 @@ export function freshWorldStories(
   incoming: WorldEntry[]
 ) {
   const known = new Set(current.map((item) => item.key));
+  let latest = 0;
+  for (const item of current) {
+    latest = Math.max(latest, item.published);
+  }
   return uniqueArticles([...current, ...incoming]).filter(
-    (item) => !known.has(item.key)
+    (item) => !known.has(item.key) && item.published >= latest
   );
 }
 
@@ -229,4 +233,36 @@ export function worldImagePath(url: string) {
   )
     ? url.slice("https://asocialmedia.cc".length)
     : null;
+}
+
+function decodeWorldPage(response: Response): Promise<WorldPage> {
+  if (!response.ok) {
+    throw new Error(
+      response.status === 429
+        ? "Please wait before refreshing World."
+        : "Couldn’t load World."
+    );
+  }
+  return response.json();
+}
+
+// An expired order can only be resumed if rebuilding the head returns the same
+// content and scope digest. Otherwise let the caller merge the new head by identity.
+export async function readWorldPage(
+  load: (cursor?: string) => Promise<Response>,
+  cursor?: string
+): Promise<WorldPage> {
+  const result = await load(cursor);
+  if (!cursor || result.status !== 410) {
+    return decodeWorldPage(result);
+  }
+  await result.body?.cancel();
+  const head = await decodeWorldPage(await load());
+  if (
+    head.nextCursor &&
+    head.nextCursor.split(".")[0] === cursor.split(".")[0]
+  ) {
+    return decodeWorldPage(await load(cursor));
+  }
+  return head;
 }

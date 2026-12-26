@@ -1,5 +1,9 @@
 import type { ExternalComment } from "@asm/protocols/discovery";
-import { sources, worldRevision } from "@asm/ui/lib/world-stories";
+import {
+  sources,
+  worldRevision,
+  readWorldPage,
+} from "@asm/ui/lib/world-stories";
 import type {
   WorldStory,
   WorldPage,
@@ -59,12 +63,15 @@ export function parseStories(data: unknown): WorldStory[] {
     });
 }
 
-async function read(path: string, options: ApiCallOptions) {
-  const result = await getWithTimeout(
+function requestWorld(path: string, options: ApiCallOptions) {
+  return getWithTimeout(
     options.apiBase + path,
     { headers: withAuthHeaders({}, options.cookie) },
     { baseFetch: options.baseFetch ?? fetch, timeoutMs: options.timeoutMs }
   );
+}
+async function read(path: string, options: ApiCallOptions) {
+  const result = await requestWorld(path, options);
   if (!result.ok) {
     throw new Error(
       result.status === 429
@@ -80,11 +87,13 @@ export async function fetchWorld(
   params: string,
   cursor?: string
 ): Promise<WorldPage> {
-  const data = await read(
-    `/api/world/page?${
-      params
-    }${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
-    options
+  const data = await readWorldPage(
+    (token) =>
+      requestWorld(
+        `/api/world/page?${params}${token ? `&cursor=${encodeURIComponent(token)}` : ""}`,
+        options
+      ),
+    cursor
   );
   return { ...data, stories: parseStories(data.stories) };
 }

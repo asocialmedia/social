@@ -8,6 +8,7 @@ import {
   redis,
 } from "@asm/db";
 import { abortable } from "@asm/protocols/discovery";
+import { sources } from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { metrics } from "@opentelemetry/api";
 import sharp from "sharp";
@@ -26,22 +27,31 @@ const waiting = new Map<string, Promise<Buffer | null>>();
 // Image acquisition is bounded separately from classifier admission. Interactive
 // reads have spare slots even during a backlog of unseen publisher editions.
 const admission = `
-local n=redis.call('INCR',KEYS[1])
-if n==1 then redis.call('EXPIRE',KEYS[1],90) end
-return n<=tonumber(ARGV[1]) and 1 or 0`;
+local n=tonumber(redis.call('GET',KEYS[1]) or '0')
+if n>=tonumber(ARGV[1]) then return 0 end
+if not redis.call('SET',KEYS[2],'1','EX',15,'NX') then return 0 end
+if redis.call('INCR',KEYS[1])==1 then redis.call('EXPIRE',KEYS[1],90) end
+return 1`;
 
 async function acquire(story: WorldStory, key: string, interactive: boolean) {
   const budget = `asm:world:downloads:${Math.floor(Date.now() / 60_000)}`;
-  if ((await redis.eval(admission, 1, budget, interactive ? 36 : 12)) !== 1) {
-    return null;
-  }
-  if (!(await redis.set(`${key}:lock`, "1", "EX", 15, "NX"))) {
+  if (
+    (await redis.eval(
+      admission,
+      2,
+      budget,
+      `${key}:lock`,
+      interactive ? 36 : 12
+    )) !== 1
+  ) {
+    counter.add(1, { outcome: "deferred" });
     return null;
   }
   const preview = story.image ? null : await resolveLinkEmbed(story.url);
   const link = story.image ?? preview?.imageUrl;
   const image = link && (await fetchEmbedImage(link));
   if (!image) {
+    counter.add(1, { outcome: "unavailable" });
     await cacheRedis.set(key, "missing", "EX", 600);
     return null;
   }
@@ -52,6 +62,7 @@ async function acquire(story: WorldStory, key: string, interactive: boolean) {
     .timeout({ seconds: 3 })
     .toBuffer();
   if (bytes.length > 196_608) {
+    counter.add(1, { outcome: "oversize" });
     await cacheRedis.set(key, "missing", "EX", 600);
     return null;
   }
@@ -116,7 +127,10 @@ export function worldThumbnail(story: WorldStory, interactive = true) {
     assess(story, key, interactive),
     AbortSignal.timeout(10_000)
   )
-    .catch(() => null)
+    .catch(() => {
+      counter.add(1, { outcome: "error" });
+      return null;
+    })
     .finally(() => waiting.delete(taskKey));
   waiting.set(taskKey, task);
   return task;
@@ -127,10 +141,29 @@ export async function warmWorldThumbnails(stories: WorldStory[]) {
   if (!stories.length) {
     return;
   }
+  // Editions arrive grouped by outlet. Interleave them so small publishers do not
+  // wait behind thousands of entries in an earlier edition.
+  const queues = new Map(sources.map((source) => [source, [] as WorldStory[]]));
+  for (const story of stories) {
+    queues.get(story.source)?.push(story);
+  }
+  const ordered: WorldStory[] = [];
+  for (let row = 0; queues.size; row += 1) {
+    for (const [source, queue] of queues) {
+      if (row < queue.length) {
+        ordered.push(queue[row]);
+      } else {
+        queues.delete(source);
+      }
+    }
+  }
+  if (!ordered.length) {
+    return;
+  }
   const offset = Number(await redis.incrby("asm:world:warm:offset", 12)) - 12;
   const slice = Array.from(
-    { length: Math.min(stories.length, 48) },
-    (_, i) => stories[(offset + i) % stories.length]
+    { length: Math.min(ordered.length, 48) },
+    (_, i) => ordered[(offset + i) % ordered.length]
   );
   const cached = await cacheRedis.mget(...slice.map(pointer));
   const candidates = slice.filter((_, i) => !cached[i]).slice(0, 12);

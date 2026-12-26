@@ -6,6 +6,7 @@ import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 import {
   parseStories,
+  fetchWorld,
   fetchSavedKeys,
   setWorldBookmark,
   savedKey,
@@ -97,4 +98,31 @@ test("World retains only publisher-supplied view counts for native cards", () =>
   expect(
     stories.map((item) => worldFeedPost(item, "/world/bbc.ico").viewCount)
   ).toEqual(stories.map((item) => item.viewCount));
+});
+
+test("an expired order retries only the same scope and never spins on repeated 410s", async () => {
+  const calls: string[] = [];
+  let head = "first.10";
+  const baseFetch = ((input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    calls.push(url.searchParams.get("cursor") ?? "head");
+    return Promise.resolve(
+      url.searchParams.has("cursor")
+        ? new Response(null, { status: 410 })
+        : Response.json({ stories: [story], nextCursor: head })
+    );
+  }) as unknown as typeof fetch;
+  const options = {
+    apiBase: "https://api.test",
+    baseFetch,
+    cookie: "session=test",
+  };
+  await expect(
+    fetchWorld(options, "home=1&profile=x", "first.20")
+  ).rejects.toThrow();
+  expect(calls).toEqual(["first.20", "head", "first.20"]);
+  head = "changed.10";
+  const replacement = await fetchWorld(options, "home=1&profile=x", "first.20");
+  expect(replacement.stories).toEqual([story]);
+  expect(calls.slice(3)).toEqual(["first.20", "head"]);
 });

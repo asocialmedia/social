@@ -3,10 +3,12 @@
 import type { ExternalComment } from "@asm/protocols/discovery";
 import {
   outlets,
+  readWorldPage,
+  uniqueArticles,
   worldRevision,
   worldImageUrl,
 } from "@asm/ui/lib/world-stories";
-import type { WorldEntry, WorldPage } from "@asm/ui/lib/world-stories";
+import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import { DropdownMenuItem } from "@asm/ui/shadui/dropdown-menu";
 import { Separator } from "@asm/ui/shadui/separator";
 import {
@@ -53,25 +55,35 @@ export function useHomeStories(
     enabled,
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
-      kyInstance
-        .get("/api/world/page", {
-          signal,
-          retry: 0,
-          searchParams: {
-            home: 1,
-            profile,
-            ...(pageParam ? { cursor: pageParam } : {}),
-          },
-        })
-        .json<WorldPage>(),
-    getNextPageParam: (page) => page.nextCursor,
+      readWorldPage(
+        (cursor) =>
+          kyInstance.get("/api/world/page", {
+            signal,
+            retry: 0,
+            throwHttpErrors: false,
+            searchParams: {
+              home: 1,
+              profile,
+              ...(cursor ? { cursor } : {}),
+            },
+          }),
+        pageParam
+      ),
+    getNextPageParam: (page, _pages, _last, used) =>
+      page.nextCursor && !used.includes(page.nextCursor)
+        ? page.nextCursor
+        : undefined,
     staleTime: 300_000,
     retry: false,
     refetchOnWindowFocus: false,
   });
   const stories = useMemo(
     () =>
-      enabled ? (query.data?.pages.flatMap((page) => page.stories) ?? []) : [],
+      enabled
+        ? uniqueArticles(
+            query.data?.pages.flatMap((page) => page.stories) ?? []
+          )
+        : [],
     [enabled, query.data]
   );
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
