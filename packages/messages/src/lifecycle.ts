@@ -37,6 +37,7 @@ export interface MessageReactionSummary {
 }
 
 export interface ChatLifecycleSnapshot {
+  privateDeliveryVersion?: number;
   serverNow: string;
   retentionSeconds: number;
   retentionVersion: number;

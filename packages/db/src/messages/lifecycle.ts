@@ -60,6 +60,9 @@ const { extracted: extractedSql } = readExtractedSqlBundle(extractedSqlSource, {
     "statement30",
     "statement31",
     "statement32",
+    "deliveryVote",
+    "deliveryCount",
+    "deliveryReset",
   ],
 } as const);
 
@@ -75,6 +78,8 @@ export class ChatLifecycleError extends Error {
 }
 
 interface AccessRow {
+  privateDeliveryVersion: number;
+  membershipSeq: number;
   type: string;
   role: string;
   leftAt: Date | null;
@@ -86,6 +91,8 @@ interface AccessRow {
   clearedAt: Date | null;
 }
 const accessSpec = {
+  privateDeliveryVersion: "pg/int4@1",
+  membershipSeq: "pg/int4@1",
   changeSeq: "pg/int4@1",
   clearedAt: { codecId: "pg/timestamp-temporal@1", nullable: true },
   clearedThroughSequence: "pg/int4@1",
@@ -175,6 +182,9 @@ export async function chatLifecycleSnapshot(
   const cards = sessions.slice(0, 20).map(sessionDto);
   return {
     activeSession: active ? sessionDto(active) : null,
+    ...(conversation.privateDeliveryVersion
+      ? { privateDeliveryVersion: conversation.privateDeliveryVersion }
+      : {}),
     changeSeq: conversation.changeSeq,
     clearedAt: member.clearedAt
       ? fromPrismaDateTime(member.clearedAt).toISOString()
@@ -195,6 +205,9 @@ export async function startIncognito(
 ): Promise<void> {
   await prisma.transaction(async (tx) => {
     const access = await lockChatLifecycle(conversationId, userId, tx);
+    if (access.privateDeliveryVersion !== 0) {
+      throw new ChatLifecycleError("PRIVATE_DELIVERY_REQUIRED");
+    }
     if (access.type !== "DM" || access.leftAt) {
       throw new ChatLifecycleError("INCOGNITO_DM_ONLY", 403);
     }
@@ -273,6 +286,9 @@ export async function changeChatRetention(
   }
   await prisma.transaction(async (tx) => {
     const access = await lockChatLifecycle(conversationId, userId, tx);
+    if (access.privateDeliveryVersion !== 0) {
+      throw new ChatLifecycleError("PRIVATE_DELIVERY_REQUIRED");
+    }
     if (access.leftAt || (access.type === "DEN" && access.role === "MEMBER")) {
       throw new ChatLifecycleError("RETENTION_FORBIDDEN", 403);
     }
@@ -337,6 +353,9 @@ export async function guardNormalChatSend(
   tx: PrismaTransaction
 ): Promise<{ expiresAt: Date | null }> {
   const access = await lockChatLifecycle(conversationId, userId, tx);
+  if (access.privateDeliveryVersion !== 0) {
+    throw new ChatLifecycleError("PRIVATE_DELIVERY_REQUIRED");
+  }
   // Database-clock predicate so skewed app clocks cannot admit a normal send after activation.
   const { rows: activeRows } = await rawQuery<{ id: string }>(
     extractedSql.statement11,
@@ -999,4 +1018,96 @@ export async function publishChatLifecycleChange(
     // Reconcile safely on the next request; do not expose source errors.
     // Clients reconcile on foreground and on a bounded fallback interval.
   }
+}
+
+interface DeliveryVotes {
+  approved: number;
+  required: number;
+  mine: boolean;
+}
+
+export async function privateDeliveryConsent(input: {
+  action: "status" | "approve" | "withdraw";
+  conversationId: string;
+  userId: string;
+  membershipSeq: number;
+  version: 1 | 2;
+  groupRoom?: string;
+}) {
+  const { action, conversationId, userId, version, membershipSeq, groupRoom } =
+    input;
+  return await prisma.transaction(async (tx) => {
+    const access = await lockChatLifecycle(conversationId, userId, tx);
+    if (access.leftAt) {
+      throw new ChatLifecycleError("CHAT_NOT_FOUND", 404);
+    }
+    const direct =
+      access.type === "DM" && version === 1 && groupRoom === undefined;
+    const den =
+      access.type === "DEN" &&
+      version === 2 &&
+      groupRoom !== undefined &&
+      /^mls_[a-zA-Z0-9_-]{43}$/u.test(groupRoom);
+    if ((!direct && !den) || access.membershipSeq !== membershipSeq) {
+      throw new ChatLifecycleError("CHAT_STATE_CHANGED");
+    }
+    if (access.privateDeliveryVersion !== 0) {
+      if (access.privateDeliveryVersion !== version) {
+        throw new ChatLifecycleError("CHAT_STATE_CHANGED");
+      }
+      return { version, approved: 0, required: 0, mine: false };
+    }
+    // Every participant must approve the same membership, retention settings and MLS room.
+    const vote = JSON.stringify([
+      version,
+      membershipSeq,
+      access.retentionVersion,
+      groupRoom ?? null,
+    ]);
+    if (action === "approve") {
+      if (access.retentionSeconds !== 0) {
+        throw new ChatLifecycleError("RETENTION_ACTIVE");
+      }
+      const active = await rawQuery<{ id: string }>(
+        extractedSql.statement11,
+        [conversationId],
+        { id: "pg/text@1" },
+        tx
+      );
+      if (active.rows.length) {
+        throw new ChatLifecycleError("INCOGNITO_ACTIVE");
+      }
+    }
+    if (action !== "status") {
+      await rawExecute(
+        extractedSql.deliveryVote,
+        [conversationId, userId, action === "approve" ? vote : null],
+        tx
+      );
+    }
+    const { rows } = await rawQuery<DeliveryVotes>(
+      extractedSql.deliveryCount,
+      [conversationId, userId, vote],
+      { approved: "pg/int4@1", required: "pg/int4@1", mine: "pg/bool@1" },
+      tx
+    );
+    const counts = requireLifecycleValue(rows[0]);
+    if (counts.required < 2 || (direct && counts.required !== 2)) {
+      throw new ChatLifecycleError("CHAT_STATE_CHANGED");
+    }
+    if (
+      action === "approve" &&
+      counts.mine &&
+      counts.approved === counts.required
+    ) {
+      await tx.orm.public.MessageConversations.where({
+        id: conversationId,
+      }).updateFirst({
+        privateDeliveryVersion: version,
+      });
+      await rawExecute(extractedSql.deliveryReset, [conversationId], tx);
+      return { version, ...counts };
+    }
+    return { version: 0, ...counts };
+  });
 }

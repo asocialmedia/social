@@ -136,11 +136,7 @@
       {
         "description": "ensure column \"privateDeliveryVersion\" is missing",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "message_conversations",
-          "privateDeliveryVersion"
-        ],
+        "params": ["public", "message_conversations", "privateDeliveryVersion"],
         "expectation": {
           "expects": "absent",
           "object": "column \"privateDeliveryVersion\" on \"message_conversations\""
@@ -157,11 +153,7 @@
       {
         "description": "verify column \"privateDeliveryVersion\" exists",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
-        "params": [
-          "public",
-          "message_conversations",
-          "privateDeliveryVersion"
-        ],
+        "params": ["public", "message_conversations", "privateDeliveryVersion"],
         "expectation": {
           "expects": "present",
           "object": "column \"privateDeliveryVersion\" on \"message_conversations\""

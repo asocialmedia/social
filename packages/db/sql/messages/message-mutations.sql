@@ -3,7 +3,7 @@ SELECT to_jsonb(COALESCE(array_agg("userId"), ARRAY[]::text[])) AS "audienceUser
          FROM public.message_conversation_members
         WHERE "conversationId" = $1 AND "leftAt" IS NULL
 // query: commitMessageSearchMutation.conversationLock
-SELECT id
+SELECT id, "privateDeliveryVersion"
          FROM public.message_conversations
         WHERE id = $1 AND "deletedPeerUntil" IS NULL
         FOR UPDATE

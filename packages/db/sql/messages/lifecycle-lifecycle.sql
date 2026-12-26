@@ -1,6 +1,6 @@
 // query: extracted.statement1
 SELECT c.type::text AS type, m.role::text AS role, m."leftAt", u."displayName",
-    c."retentionSeconds", c."retentionVersion", c."changeSeq", m."clearedThroughSequence", m."clearedAt"
+    c."privateDeliveryVersion", c."membershipSeq", c."retentionSeconds", c."retentionVersion", c."changeSeq", m."clearedThroughSequence", m."clearedAt"
     FROM public.message_conversations c JOIN public.message_conversation_members m ON m."conversationId"=c.id AND m."userId"=$2
     JOIN public.users u ON u.id=m."userId" WHERE c.id=$1 AND (c."deletedPeerUntil" IS NULL OR ($3::boolean AND c."deletedPeerUntil" > statement_timestamp() AT TIME ZONE 'UTC' AND m."leftAt" IS NULL)) AND u."accountDeletionAcceptedAt" IS NULL FOR UPDATE OF c
 // query: extracted.statement2
@@ -157,3 +157,19 @@ SELECT EXISTS (
     AND (NOT EXISTS(SELECT 1 FROM public.message_search_account_state a WHERE a."userId"=$2 AND a."recoveryGeneration">0)
       OR m."keyEpoch" IN ({{fragment2}}))
     ) AS allowed
+
+// query: extracted.deliveryVote
+UPDATE public.message_conversation_members
+SET "privateDeliveryVote"=$3::text,
+    "privateDeliveryVoteUntil"=CASE WHEN $3::text IS NULL THEN NULL ELSE (clock_timestamp() AT TIME ZONE 'UTC') + interval '5 minutes' END
+WHERE "conversationId"=$1 AND "userId"=$2 AND "leftAt" IS NULL
+// query: extracted.deliveryCount
+WITH votes AS (
+  SELECT "userId", "privateDeliveryVote"=$3 AND "privateDeliveryVoteUntil" > (statement_timestamp() AT TIME ZONE 'UTC') AS accepted
+  FROM public.message_conversation_members WHERE "conversationId"=$1 AND "leftAt" IS NULL
+)
+SELECT count(*)::integer AS required, count(*) FILTER (WHERE accepted)::integer AS approved,
+  COALESCE(bool_or(accepted AND "userId"=$2), false) AS mine FROM votes
+// query: extracted.deliveryReset
+UPDATE public.message_conversation_members SET "privateDeliveryVote"=NULL, "privateDeliveryVoteUntil"=NULL
+WHERE "conversationId"=$1 AND "privateDeliveryVote" IS NOT NULL
