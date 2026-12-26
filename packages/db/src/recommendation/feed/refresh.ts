@@ -1,3 +1,5 @@
+import { availableParallelism } from "node:os";
+
 import { createLogger } from "@asm/logger";
 import { DelayedError, Queue, Worker } from "bullmq";
 
@@ -37,9 +39,10 @@ function report() {
     "Background feed refresh unavailable"
   );
 }
-export async function registerFeedActivity(
-  options: GetPersonalizedFeedOptions
-) {
+export interface RefreshOptions extends GetPersonalizedFeedOptions {
+  nativeQuery?: string;
+}
+export async function registerFeedActivity(options: RefreshOptions) {
   if (options.networkProfile && !options.networkScope) {
     return false;
   }
@@ -81,7 +84,11 @@ export async function registerFeedActivity(
   );
   return true;
 }
-export function startFeedRefreshWorker(prepare = preparePersonalizedFeed) {
+export function startFeedRefreshWorker(
+  prepare: (
+    options: RefreshOptions
+  ) => Promise<boolean> = preparePersonalizedFeed
+) {
   if (consumer) {
     return consumer;
   }
@@ -96,7 +103,7 @@ export function startFeedRefreshWorker(prepare = preparePersonalizedFeed) {
       if (!data) {
         return;
       }
-      const options: GetPersonalizedFeedOptions = JSON.parse(data);
+      const options: RefreshOptions = JSON.parse(data);
       if (preparationKey(options).slice(-64) !== scope) {
         return;
       }
@@ -106,8 +113,8 @@ export function startFeedRefreshWorker(prepare = preparePersonalizedFeed) {
     },
     {
       connection: connection(),
-      concurrency: 2,
-      limiter: { max: 6, duration: 1000 },
+      concurrency: availableParallelism() >= 4 ? 2 : 1,
+      limiter: { max: availableParallelism() >= 4 ? 4 : 2, duration: 1000 },
       lockDuration: 30_000,
       maxStalledCount: 2,
     }

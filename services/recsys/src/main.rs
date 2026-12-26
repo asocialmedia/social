@@ -21,9 +21,14 @@ async fn rank(
         .map(Json)
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
-#[tokio::main(worker_threads = 2)]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> anyhow::Result<()> {
-    let threads = number("RECSYS_THREADS", 2, 16)?;
+    let threads = number(
+        "RECSYS_THREADS",
+        common::compute_threads(common::cpu_budget()),
+        16,
+    )?
+    .min(common::cpu_budget());
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .build_global()?;
@@ -33,7 +38,7 @@ async fn main() -> anyhow::Result<()> {
                 .route("/v1/rank", post(rank))
                 .layer(DefaultBodyLimit::max(512 * 1024)),
             &token("RECSYS_API_TOKEN")?,
-            threads * 4,
+            threads * 2,
             500,
         ),
         3015,

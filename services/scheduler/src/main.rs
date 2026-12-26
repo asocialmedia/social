@@ -56,7 +56,12 @@ impl Pool {
                     && url.path() == "/",
                 "invalid worker origin"
             );
-            let weight = number(&format!("{name}_CAPACITY_{i}"), 4, 64)?;
+            let default = match name {
+                "CLASSIFIER" => 1,
+                "READER" => 4,
+                _ => 2,
+            };
+            let weight = number(&format!("{name}_CAPACITY_{i}"), default, 64)?;
             let key = format!("{name}_API_TOKEN_{i}");
             nodes.push(Node {
                 url,
@@ -135,7 +140,7 @@ impl Pool {
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body.to_vec())
                 .timeout(timeout);
-            if let Ok(response) = request.send().await
+            if let Ok(response) = telemetry::remote(request).send().await
                 && response.status().is_success()
                 && let Ok(bytes) = bounded(response, 8192).await
                 && let Ok(order) = serde_json::from_slice::<Vec<usize>>(&bytes)
@@ -250,7 +255,7 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
                 builder = builder.header(key, value)
             }
         }
-        if let Ok(response) = builder.send().await {
+        if let Ok(response) = telemetry::remote(builder).send().await {
             let status = response.status();
             if !status.is_server_error()
                 && status != Code::TOO_MANY_REQUESTS
@@ -292,7 +297,7 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
     }
     Err(BUSY)
 }
-#[tokio::main(worker_threads = 2)]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let state = Scheduler {
         background: false,

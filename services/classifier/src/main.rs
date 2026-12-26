@@ -167,11 +167,11 @@ fn process(mut engine: Engine, rx: Receiver<Job>, weak: std::sync::Weak<Service>
         }
     }
 }
-#[tokio::main(worker_threads = 2)]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let secret = token("CLASSIFIER_API_TOKEN")?;
     let limit = number("CLASSIFIER_QUEUE_LIMIT", 8, 16)?;
-    let threads = number("CLASSIFIER_THREADS", 1, 2)?;
+    let threads = number("CLASSIFIER_THREADS", 1, 2)?.min(common::cpu_budget());
     let timeout = number("CLASSIFIER_REQUEST_TIMEOUT_MS", 15000, 30000)?;
     let data = std::fs::read(
         env::var("CLASSIFIER_MODEL_PATH")

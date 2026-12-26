@@ -1,3 +1,5 @@
+import { availableParallelism } from "node:os";
+
 import { resolveMediaLimits } from "@asm/media";
 import type { MediaLimits } from "@asm/media";
 import { createEnv } from "@t3-oss/env-core";
@@ -184,10 +186,18 @@ export const keys = createEnv({
     MEDIA_ORIGINAL_RETENTION_DAYS: numericOverride,
     MEDIA_PRESERVE_ORIGINALS: z.enum(["0", "1"]).default("1"),
     MEDIA_PROCESSING_TIMEOUT_MS: numericOverride,
-    MEDIA_PROCESS_CONCURRENCY: z.coerce.number().int().positive().default(2),
+    MEDIA_PROCESS_CONCURRENCY: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(availableParallelism() <= 2 ? 1 : 2),
     MEDIA_PROVIDER_BUDGET_ENABLED: z.enum(["0", "1"]).default("1"),
     MEDIA_REQUIRE_CLAMAV: z.enum(["0", "1"]).default("1"),
-    MEDIA_SCAN_CONCURRENCY: z.coerce.number().int().positive().default(4),
+    MEDIA_SCAN_CONCURRENCY: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(availableParallelism() <= 2 ? 2 : 4),
     MEDIA_SCAN_TIMEOUT_MS: numericOverride,
     // Gemini generateContent (transcription) request budget in ms; the fetch
     // aborts past it and transcribeMediaAudio returns no transcript.

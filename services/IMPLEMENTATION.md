@@ -4,7 +4,7 @@ The Rust executables live in services/recsys, services/classifier and services/s
 
 ## Feed preparation
 
-With ASM_FEED_REFRESH=1 web replicas share BullMQ refresh jobs. A job survives the originating request and uses Redis locks, stall detection and retries. The active profile expires after two minutes of inactivity. Each refresh rebuilds a snapshot every 24 seconds. A recent snapshot may be served during refresh. The read path applies the same eligibility predicate as retrieval, selects visible IDs and hydrates page details. It skips feature queries and session/profile retrieval on a hit. A miss still performs synchronous work.
+With ASM_FEED_REFRESH=1 web replicas share BullMQ refresh jobs. A job survives the originating request and uses Redis locks, stall detection and retries. The active profile expires after two minutes of inactivity. Each refresh rebuilds a snapshot every 24 seconds. Network-specific feeds prepare a single-use generation for the current profile revision. Preparation stops before observation tokens or served-history writes. A recent standard feed snapshot may be served during refresh. The read path applies the same eligibility predicate as retrieval, selects visible IDs and hydrates page details. It skips feature queries and session/profile retrieval on a hit. A miss still performs synchronous work.
 
 The trusted application computes cosine similarity, profile weights, time decay, geography, negative feedback, media affinity, social proof and collaborative retrieval. Rust scores the anonymous rows in parallel and enforces per-page author, topic and duplicate-media constraints. Diversity constraints relax when necessary to fill the page.
 

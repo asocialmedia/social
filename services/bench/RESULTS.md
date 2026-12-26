@@ -46,3 +46,14 @@ A local release build with the pinned nightly, four k6 clients, one inference th
 | 4             | 548    | 54.54      | 76.94 ms | 137.7 MiB |
 
 Keep the default of one. Larger batches showed no throughput gain on this CPU. Recheck on the intended hardware before increasing CLASSIFIER_MAX_BATCH.
+
+## CPU affinity under mixed load
+
+Two k6 clients submitted 500-row ranking tasks through the scheduler while two other clients submitted white 512 × 512 JPEGs to SwiftFormer. Each run lasted ten seconds. All three release binaries shared the same CPU affinity. Redis and k6 ran outside that constraint. Remote telemetry was disabled. All 28,148 checks passed.
+
+| CPUs | Ranking requests/s | Ranking p95 | Images/s | Inference p95 |
+| ---- | ------------------ | ----------- | -------- | ------------- |
+| 2    | 1179.61            | 1.34 ms     | 43.76    | 48.27 ms      |
+| 4    | 1543.64            | 1.02 ms     | 47.38    | 45.93 ms      |
+
+The classifier used approximately 107 MiB resident memory. Ranking and scheduler each used under 15 MiB. These local CPU-affinity runs exclude candidate retrieval, remote network latency, other VPS tenants and quota throttling.

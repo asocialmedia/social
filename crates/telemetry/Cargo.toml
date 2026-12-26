@@ -7,8 +7,12 @@ publish = false
 [dependencies]
 tokio.workspace = true
 tracing.workspace = true
-reqwest.workspace = true
-serde_json.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+opentelemetry = "0.33.1"
+opentelemetry_sdk = "0.33.1"
+opentelemetry-otlp = "0.33.1"
+base64 = "0.22"
+anyhow = "1"
 
 [lints]
 workspace = true

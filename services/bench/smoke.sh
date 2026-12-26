@@ -7,7 +7,7 @@ export READER_WORKERS=http://127.0.0.1:19117 READER_API_TOKEN="reader-$TOKEN" SC
 export REDIS_URL="redis://127.0.0.1:${ASM_SMOKE_REDIS_PORT:-6379}" BIND_ADDRESS=127.0.0.1
 export ORT_DYLIB_PATH="$PWD/node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime.so.1"
 export CLASSIFIER_MODEL_PATH="$PWD/services/classifier/model.onnx"
-export OTEL_SDK_DISABLED=true
+if [[ ${ASM_SMOKE_OTEL:-0} != 1 ]]; then export OTEL_SDK_DISABLED=true; fi
 bun run --cwd services/classifier model:download
 cargo build --locked --release --bins
 pids=()

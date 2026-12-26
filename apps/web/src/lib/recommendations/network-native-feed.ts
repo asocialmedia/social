@@ -16,6 +16,8 @@ import {
   networkSql,
   prisma,
   cacheRedis,
+  registerFeedActivity,
+  preparationKey,
   redis,
   scoreCandidate,
   networkSocialCandidates,
@@ -25,7 +27,7 @@ import {
   NetworkPreferenceConflictError,
   toPrismaDateTime,
 } from "@asm/db";
-import type { PostData, UserProfile } from "@asm/db";
+import type { PostData, UserProfile, RefreshOptions } from "@asm/db";
 import {
   isFeedPromotion,
   networkInterestTerms,
@@ -167,6 +169,70 @@ export async function networkNativeFeed(
   }
 }
 
+export function nativeRefreshOptions(
+  query: URLSearchParams,
+  userId: string,
+  profileId: string,
+  revision: number,
+  contentKind: "post" | "gust"
+): RefreshOptions {
+  const params = new URLSearchParams({ profile: profileId });
+  for (const name of ["surface", "source", "locale", "take"]) {
+    const value = query.get(name);
+    if (value !== null) {
+      params.set(name, value);
+    }
+  }
+  const nativeQuery = params.toString();
+  return {
+    userId,
+    contentKind,
+    nativeQuery,
+    pageSize: 20,
+    networkScope: JSON.stringify(["native-v1", revision, nativeQuery]),
+  };
+}
+
+export async function prepareNetworkHead(options: RefreshOptions) {
+  if (options.nativeQuery === undefined || !options.userId) {
+    return false;
+  }
+  const request = new Request(`https://feed.invalid/?${options.nativeQuery}`, {
+    signal: AbortSignal.timeout(12_000),
+  });
+  const query = new URL(request.url).searchParams;
+  const context = await networkFeedContext(
+    options.userId,
+    query.get("profile") ?? undefined
+  );
+  const kind = options.contentKind ?? "post";
+  const current = nativeRefreshOptions(
+    query,
+    options.userId,
+    context.selected.id,
+    context.revision,
+    kind
+  );
+  const key = preparationKey(current);
+  if (key !== preparationKey(options)) {
+    return false;
+  }
+  const owner = crypto.randomUUID();
+  if (!(await redis.set(`${key}:lease`, owner, "EX", 20, "NX"))) {
+    return false;
+  }
+  const response = await buildNetworkNativeFeed(
+    request,
+    options.userId,
+    "personalized",
+    kind,
+    context,
+    feedTiming(request),
+    { key, owner }
+  );
+  return response.status === 204;
+}
+
 async function readNetworkNativeFeed(
   request: Request,
   userId: string,
@@ -260,10 +326,43 @@ async function readNetworkNativeFeed(
         ])
       )
       .digest("hex")}}`;
+    const activity =
+      mode === "personalized" &&
+      userId &&
+      process.env.ASM_FEED_REFRESH === "1" &&
+      process.env.ASM_SCHEDULER_URL &&
+      process.env.ASM_SCHEDULER_TOKEN &&
+      query.get("refresh") !== "1"
+        ? nativeRefreshOptions(
+            query,
+            userId,
+            context.selected.id,
+            context.revision,
+            contentKind
+          )
+        : undefined;
     const body = await timing.measure("cache", () =>
       headCache.read(
         key,
         async () => {
+          const prepared = activity
+            ? await redis.getdel(preparationKey(activity)).catch(() => null)
+            : null;
+          if (prepared && /^[a-f0-9-]{36}$/u.test(prepared)) {
+            const url = new URL(request.url);
+            url.searchParams.set("cursor", `nf1.${prepared}.0`);
+            const page = await buildNetworkNativeFeed(
+              new Request(url, { signal: request.signal }),
+              userId,
+              mode,
+              contentKind,
+              context,
+              timing
+            );
+            if (page.ok) {
+              return page.text();
+            }
+          }
           const response = await buildNetworkNativeFeed(
             request,
             userId,
@@ -280,6 +379,12 @@ async function readNetworkNativeFeed(
         request.signal
       )
     );
+    if (activity) {
+      const { after } = await import("next/server");
+      after(async () => {
+        await registerFeedActivity(activity).catch(() => false);
+      });
+    }
     reportRecommendationHealth("native-feed", true);
     return timing.finish(
       new Response(body, {
@@ -321,7 +426,8 @@ async function buildNetworkNativeFeed(
   mode: "personalized" | "trending" | "latest",
   contentKind: "post" | "gust",
   context: NetworkFeedContext,
-  timing: FeedTiming
+  timing: FeedTiming,
+  preparation?: { key: string; owner: string }
 ) {
   const query = new URL(request.url).searchParams;
   const exploring = query.get("surface") === "explore";
@@ -778,7 +884,10 @@ async function buildNetworkNativeFeed(
               maxSingleAuthorShare: userId ? 0.3 : 0.15,
               maxSingleTopicShare: userId ? 0.6 : 0.35,
               pageSize: eligible.length,
-            }
+            },
+            undefined,
+            Boolean(preparation),
+            userId || undefined
           );
     ids = orderedPool.map((item) => item.id);
     if (exploring) {
@@ -822,6 +931,23 @@ async function buildNetworkNativeFeed(
       )
       .then(() => true)
       .catch(() => false);
+  }
+  if (preparation) {
+    if (!canContinue || !ids.length) {
+      return new Response(null, { status: 202 });
+    }
+    const published = await redis.eval(
+      `
+    if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
+    redis.call('SET',KEYS[2],ARGV[2],'EX',30)
+    return 1`,
+      2,
+      `${preparation.key}:lease`,
+      preparation.key,
+      preparation.owner,
+      generation
+    );
+    return new Response(null, { status: published === 1 ? 204 : 202 });
   }
   const byId = new Map(posts.map((post) => [post.id, post]));
   const ordered: PostData[] = [];

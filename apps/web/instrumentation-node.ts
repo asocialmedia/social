@@ -14,8 +14,16 @@ export async function registerNodeInstrumentation() {
     process.env.ASM_SCHEDULER_URL &&
     process.env.ASM_SCHEDULER_TOKEN
   ) {
-    const { startFeedRefreshWorker } = await import("@asm/db");
-    startFeedRefreshWorker();
+    const { startFeedRefreshWorker, preparePersonalizedFeed } =
+      await import("@asm/db");
+    startFeedRefreshWorker(async (options) => {
+      if (options.nativeQuery !== undefined) {
+        const { prepareNetworkHead } =
+          await import("./src/lib/recommendations/network-native-feed");
+        return prepareNetworkHead(options);
+      }
+      return preparePersonalizedFeed(options);
+    });
   }
   if (process.env.NODE_ENV === "production") {
     startRuntimeMetrics();

@@ -71,7 +71,7 @@ jobs:
         run: bun run check-types
 
       - name: Exercise Rust services with Redis and the pinned ONNX model
-        run: bash services/bench/smoke.sh
+        run: bun --no-env-file services/bench/otel-smoke.ts
 
   prepare-timings:
     name: Prepare shared test timings

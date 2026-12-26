@@ -6,6 +6,7 @@ import {
   prisma,
   rawQuery,
   readNetworkPreferences,
+  preparationKey,
   invalidateFypProfile,
   recordNetworkSignal,
   redis,
@@ -19,7 +20,11 @@ import { networkPostRecommended } from "@/lib/posts/network-content-policy";
 import { getRecentPostDataForCrawl } from "@/lib/posts/server-feed";
 
 import * as networkContext from "./network-context";
-import { networkNativeFeed } from "./network-native-feed";
+import {
+  networkNativeFeed,
+  prepareNetworkHead,
+  nativeRefreshOptions,
+} from "./network-native-feed";
 import { recordServedIds, servedSetKey } from "./served-set";
 import setSessionTimezone from "./test-sql/set-session-timezone.sql" with { type: "text" };
 
@@ -587,3 +592,43 @@ test("a seeded snapshot keeps its broad fallback after persona tags expire", asy
     current.mockRestore();
   }
 });
+
+test("native head preparation fences duplicate work and never counts a background impression", async () => {
+  await choose(["software"]);
+  const query = new URLSearchParams({
+    surface: "home",
+    take: "20",
+    cursor: "private",
+    extra: "excluded",
+  });
+  const options = nativeRefreshOptions(
+    query,
+    userId,
+    "default",
+    settings.revision,
+    "post"
+  );
+  expect(options.nativeQuery).not.toContain("private");
+  expect(options.nativeQuery).not.toContain("excluded");
+  const key = preparationKey(options);
+  const served = servedSetKey(userId, "home:post:personalized");
+  const before = await redis.zrange(served, 0, -1, "WITHSCORES");
+  try {
+    const results = await Promise.all([
+      prepareNetworkHead(options),
+      prepareNetworkHead(options),
+    ]);
+    expect(results.toSorted()).toEqual([false, true]);
+    const generation = await redis.get(key);
+    expect(generation).toBeTruthy();
+    generations.add(generation ?? "");
+    expect(await redis.zrange(served, 0, -1, "WITHSCORES")).toEqual(before);
+    const result = await read("personalized", "post", `nf1.${generation}.0`);
+    expect(result.status).toBe(200);
+    expect(result.page.posts.length).toBeGreaterThan(0);
+    await choose(["sports"]);
+    expect(await prepareNetworkHead(options)).toBe(false);
+  } finally {
+    await redis.del(key, `${key}:lease`);
+  }
+}, 15_000);

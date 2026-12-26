@@ -98,17 +98,36 @@ pub async fn serve(routes: Router, port: usize, service: &'static str) -> Result
         port as u16,
     ))
     .await?;
-    tokio::spawn(telemetry::summaries(service));
+    telemetry::init(service).await;
     tracing::info!(service, port, "ready");
     axum::serve(
         listener,
         routes
             .layer(middleware::from_fn(
                 |request: Request, next: Next| async move {
-                    let start = std::time::Instant::now();
-                    let response = next.run(request).await;
-                    telemetry::record(response.status().as_u16(), start.elapsed());
-                    response
+                    let route = match request.uri().path() {
+                        "/v1/classify" => "/v1/classify",
+                        "/v1/model" => "/v1/model",
+                        "/v1/prepare" => "/v1/prepare",
+                        "/v1/rank" => "/v1/rank",
+                        "/reader/v1/worker/read" => "/reader/v1/worker/read",
+                        _ => "other",
+                    };
+                    let cx = telemetry::begin(
+                        route,
+                        request
+                            .headers()
+                            .get("traceparent")
+                            .and_then(|v| v.to_str().ok()),
+                    );
+                    telemetry::REQUEST
+                        .scope(cx, async move {
+                            let start = std::time::Instant::now();
+                            let response = next.run(request).await;
+                            telemetry::record(route, response.status().as_u16(), start.elapsed());
+                            response
+                        })
+                        .await
                 },
             ))
             .route("/health", get(ready))
@@ -126,5 +145,19 @@ pub async fn serve(routes: Router, port: usize, service: &'static str) -> Result
         let _ = tokio::signal::ctrl_c().await;
     })
     .await?;
+    telemetry::shutdown(service).await;
     Ok(())
+}
+
+pub fn cpu_budget() -> usize {
+    std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+}
+pub fn compute_threads(cores: usize) -> usize {
+    (cores / 2).clamp(1, 2)
+}
+#[test]
+fn reserve_capacity_for_other_services() {
+    assert_eq!([1, 2, 3, 4, 8].map(compute_threads), [1, 1, 1, 2, 2]);
 }
