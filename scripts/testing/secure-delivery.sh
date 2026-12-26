@@ -5,8 +5,9 @@ umask 077
 cargo build --locked -p asm-relay
 directory=$(mktemp -d)
 export ASM_RELAY_DB="$directory/relay.sqlite"
-ASM_RELAY_TOKEN=$(openssl rand -hex 32)
-export ASM_RELAY_TOKEN ASM_RELAY_PORT=0 ASM_RELAY_TEST=1
+unset ASM_RELAY_TOKEN ASM_RELAY_TOKEN_PREVIOUS ASM_RELAY_TOKEN_PREVIOUS_FILE ASM_RELAY_TOKEN_PREVIOUS_UNTIL
+export ASM_RELAY_TOKEN_FILE="$directory/token" ASM_RELAY_PORT=0 ASM_RELAY_TEST=1
+openssl rand -hex 32 >"$ASM_RELAY_TOKEN_FILE"
 .cache/cargo/debug/asm-relay >"$directory/address" &
 relay_pid=$!
 trap 'kill "$relay_pid" 2>/dev/null || true; wait "$relay_pid" || true; rm -rf "$directory"' EXIT

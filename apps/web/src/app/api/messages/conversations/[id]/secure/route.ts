@@ -10,6 +10,7 @@ import {
   filePart,
 } from "@/lib/messages/secure/file-transfer";
 import { matchesDeliveryOrigin } from "@/lib/messages/secure/origin";
+import { relayCredential } from "@/lib/messages/secure/relay-credential";
 import {
   groupRoom,
   matchesRoster,
@@ -107,11 +108,12 @@ export async function POST(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  const token = process.env.ASM_RELAY_TOKEN;
+  const inline = process.env.ASM_RELAY_TOKEN;
+  const file = process.env.ASM_RELAY_TOKEN_FILE;
   const port = Number(process.env.ASM_RELAY_PORT);
   if (
     process.env.NODE_ENV === "production" ||
-    !token ||
+    (!inline && !file) ||
     !Number.isInteger(port) ||
     port < 1 ||
     port > 65_535
@@ -218,6 +220,10 @@ export async function POST(
     (conversation.type === "DEN" && ["publish", "claim"].includes(command.op))
   ) {
     return empty(403);
+  }
+  const token = await relayCredential(inline, file);
+  if (!token) {
+    return empty(503);
   }
   try {
     const response = await fetch(`http://127.0.0.1:${port}/v1`, {

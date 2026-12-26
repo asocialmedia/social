@@ -98,13 +98,17 @@ This is a reversible operational pause. Existing terms, queued tasks and durable
 
 The web development build has an optional private composer for DMs and Dens. DM participants can each verify up to 16 enrolled browsers. Dens can include up to 16 verified browsers per member and 256 total. It does not change the ordinary composer, historical messages, account recovery, community moderation or mobile clients. Production builds hide the entry point and reject the API route. Do not advertise end-to-end encryption for existing conversations.
 
+Both the gateway and the local Rust relay accept exactly one of `ASM_RELAY_TOKEN` and `ASM_RELAY_TOKEN_FILE`. Use 32 to 128 ASCII letters, digits, hyphens or underscores. A file may end in a single newline. To rotate, start the receiver with the new token file, the old file in `ASM_RELAY_TOKEN_PREVIOUS_FILE` and a Unix timestamp in `ASM_RELAY_TOKEN_PREVIOUS_UNTIL` at most 24 hours ahead. Atomically replace the gateway’s file and verify a signed request. The gateway reads it for every authorized command. The receiver stops accepting the old value at the deadline. Remove the old file and previous settings after the switch. Keep previous credentials out of the gateway environment.
+
 For an isolated development environment, build `asm-relay` and run the following from the repository root in a private shell. Use an unused port and a disposable test account. Keep the relay database and credential out of the web root and source control.
 
 ```sh
 umask 077
 export ASM_RELAY_PORT=9781
-export ASM_RELAY_TOKEN="$(openssl rand -hex 32)"
-export ASM_RELAY_DB="$(mktemp -d)/relay.sqlite"
+relay_dir="$(mktemp -d)"
+export ASM_RELAY_TOKEN_FILE="$relay_dir/token"
+openssl rand -hex 32 >"$ASM_RELAY_TOKEN_FILE"
+export ASM_RELAY_DB="$relay_dir/relay.sqlite"
 export NEXT_PUBLIC_SECURE_DELIVERY=1
 .cache/cargo/debug/asm-relay &
 relay_pid=$!
