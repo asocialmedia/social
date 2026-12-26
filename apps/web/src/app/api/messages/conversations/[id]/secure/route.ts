@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { getSessionCheckFromApi } from "@/lib/auth/session";
 import { consumeDenRateLimit } from "@/lib/messages/den-rate-limit";
 import { verifyCommand } from "@/lib/messages/secure/device-proof";
 import {
@@ -124,8 +124,15 @@ export async function POST(
   ) {
     return empty(403);
   }
-  const session = await getSessionFromApi();
-  const actor = session?.user?.id;
+  const session = await getSessionCheckFromApi();
+  if ("status" in session) {
+    const response = empty(session.status);
+    if (session.status === 429 && session.retryAfter) {
+      response.headers.set("retry-after", session.retryAfter);
+    }
+    return response;
+  }
+  const actor = session.result?.user?.id;
   if (!actor) {
     return empty(401);
   }

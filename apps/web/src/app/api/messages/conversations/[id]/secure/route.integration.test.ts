@@ -22,7 +22,9 @@ const day = (number: number) =>
   toPrismaDateTime(new Date(Date.UTC(2026, 0, number)));
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { POST } = await import("./route");
 

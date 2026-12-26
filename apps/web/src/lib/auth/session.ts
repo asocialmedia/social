@@ -20,7 +20,17 @@ export {
   hasSessionCookie,
 } from "@/lib/auth/session-credentials";
 
-export const getSessionFromApi = cache(async (): Promise<SessionResponse> => {
+type SessionCheck =
+  | { result: SessionResponse }
+  | { status: 429; retryAfter?: string }
+  | { status: 503 };
+
+export async function getSessionFromApi(): Promise<SessionResponse> {
+  const check = await getSessionCheckFromApi();
+  return "result" in check ? check.result : null;
+}
+
+export const getSessionCheckFromApi = cache(async (): Promise<SessionCheck> => {
   const hdrs = await nextHeaders();
   const cookie = hdrs.get("cookie") || "";
   const authHeader = hdrs.get("authorization") || "";
@@ -30,7 +40,7 @@ export const getSessionFromApi = cache(async (): Promise<SessionResponse> => {
 
   // Fast-path: Skip network request entirely if no session evidence exists.
   if (!hasCookie && !hasBearer) {
-    return null;
+    return { result: null };
   }
 
   // Session revocation must take effect on the very next request. React's
@@ -52,7 +62,7 @@ async function fetchSession(options: {
   ingress: Pick<Headers, "get">;
   authorization?: string;
   cookie?: string;
-}): Promise<SessionResponse> {
+}): Promise<SessionCheck> {
   const sessionUrl = `${getAuthBaseUrl()}/api/auth/get-session`;
   const forwardHeaders: Record<string, string> = {
     "x-asm-client": options.client,
@@ -75,19 +85,21 @@ async function fetchSession(options: {
       method: "GET",
     });
 
+    if (sessionRes.status === 429) {
+      const delay = sessionRes.headers.get("retry-after");
+      return delay && /^[1-9][0-9]{0,4}$/u.test(delay)
+        ? { status: 429, retryAfter: delay }
+        : { status: 429 };
+    }
+    if (sessionRes.status >= 500) {
+      return { status: 503 };
+    }
     if (!sessionRes.ok) {
-      return null;
+      return { result: null };
     }
-
-    let sessionData: SessionResponse;
-    try {
-      sessionData = (await sessionRes.json()) as SessionResponse;
-    } catch {
-      return null;
-    }
-
-    return sessionData || null;
+    const sessionData = (await sessionRes.json()) as SessionResponse;
+    return { result: sessionData || null };
   } catch {
-    return null;
+    return { status: 503 };
   }
 }
