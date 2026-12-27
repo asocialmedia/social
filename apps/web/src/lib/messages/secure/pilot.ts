@@ -13,14 +13,19 @@ function includesRoom(
   if (isCommunityThread(room)) {
     return env.ASM_COMMUNITY_DELIVERY === "private-threads";
   }
-  if (!isUuid(room)) {
-    return false;
-  }
   const single = env.ASM_DELIVERY_PILOT_ROOM;
   const list = env.ASM_DELIVERY_PILOT_ROOMS;
   const scope = env.ASM_DELIVERY_SCOPE;
   if (scope !== undefined) {
-    return scope === "dm-and-den" && single === undefined && list === undefined;
+    return (
+      scope === "dm-and-den" &&
+      single === undefined &&
+      list === undefined &&
+      (isUuid(room) || /^c[a-z0-9]{24}$/u.test(room))
+    );
+  }
+  if (!isUuid(room)) {
+    return false;
   }
   if (list === undefined) {
     return single === room;

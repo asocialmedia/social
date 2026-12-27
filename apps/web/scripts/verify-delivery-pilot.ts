@@ -38,7 +38,9 @@ assert.ok(
 const expanded = process.argv.includes("--dm-and-den");
 const users = disposableUsers("Delivery pilot");
 const tables = prisma.orm.public;
-const room = crypto.randomUUID();
+const room = expanded
+  ? `c${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`
+  : crypto.randomUUID();
 const den = crypto.randomUUID();
 const other = crypto.randomUUID();
 
