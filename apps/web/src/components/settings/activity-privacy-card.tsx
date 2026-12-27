@@ -10,8 +10,19 @@ import {
   setCollection,
   subscribePrivacy,
 } from "@/lib/privacy-preferences";
+import { cn } from "@/lib/utils";
 
-import { SettingsCard, SettingsCardHeading } from "./settings-section-card";
+import {
+  ORANGE_GRADIENT_CLASS,
+  SettingsCard,
+  SettingsCardHeading,
+} from "./settings-section-card";
+
+const ACTION_BUTTON_CLASS = cn(
+  "h-10 rounded-xl px-5 font-semibold",
+  ORANGE_GRADIENT_CLASS,
+  "hover:from-[#ffa629] hover:to-[#f56a14] active:translate-y-px"
+);
 
 const choices = [
   {
@@ -99,27 +110,31 @@ export function ActivityPrivacyCard() {
           />
         </div>
       ))}
-      <div className="border-border/60 border-t pt-4">
-        <p className="text-sm font-medium">
-          Clear recommendation viewing history
-        </p>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Delete past viewing signals for Asocialmedia posts across your
-          account. This keeps your likes, hidden posts and network profiles. New
-          activity may still be recorded.
-        </p>
-        <div className="mt-3 flex gap-2">
+      <div className="border-border/60 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">
+            Clear recommendation viewing history
+          </p>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Delete past viewing signals for Asocialmedia posts across your
+            account. This keeps your likes, hidden posts and network profiles.
+            New activity may still be recorded.
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-2">
           {confirming ? (
             <>
               <Button
-                variant="destructive"
+                className="px-4"
+                variant="danger-clean"
                 disabled={busy}
                 onClick={clearHistory}
               >
                 Delete history
               </Button>
               <Button
-                variant="ghost"
+                className="px-4"
+                variant="surface"
                 disabled={busy}
                 onClick={() => setConfirming(false)}
               >
@@ -128,7 +143,8 @@ export function ActivityPrivacyCard() {
             </>
           ) : (
             <Button
-              variant="outline"
+              className={ACTION_BUTTON_CLASS}
+              type="button"
               onClick={() => {
                 setStatus("");
                 setConfirming(true);

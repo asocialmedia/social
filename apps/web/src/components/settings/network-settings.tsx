@@ -8,6 +8,7 @@ import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { cn } from "@/lib/utils";
 
 import ContentPanel from "./network-panels/content-panel";
+import FeedTuningCard from "./network-panels/feed-tuning-card";
 import LanguagesPanel from "./network-panels/languages-panel";
 import ModerationPanel from "./network-panels/moderation-panel";
 import type { NetworkPanelProps } from "./network-panels/panel-props";
@@ -164,6 +165,13 @@ export default function NetworkSettings({
             ))}
           </div>
         </SettingsCard>
+        <FeedTuningCard
+          onManageProfiles={() => openSubpage("profiles")}
+          persona={persona}
+          preferences={preferences}
+          ready={ready}
+          save={save}
+        />
         <p aria-live="polite" className="sr-only">
           {isSaving ? "Saving network preferences…" : ""}
         </p>

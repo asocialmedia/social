@@ -7,8 +7,19 @@ import { FileLock2 } from "lucide-react";
 import { useState } from "react";
 
 import { saveEncryptedStream } from "@/lib/messages/save-encrypted-stream";
+import { cn } from "@/lib/utils";
 
-import { SettingsCard, SettingsCardHeading } from "./settings-section-card";
+import {
+  ORANGE_GRADIENT_CLASS,
+  SettingsCard,
+  SettingsCardHeading,
+} from "./settings-section-card";
+
+const ACTION_BUTTON_CLASS = cn(
+  "h-10 shrink-0 rounded-xl px-5 font-semibold",
+  ORANGE_GRADIENT_CLASS,
+  "hover:from-[#ffa629] hover:to-[#f56a14] active:translate-y-px"
+);
 
 const loadArchive = () => import("@/lib/users/account-archive");
 
@@ -59,11 +70,23 @@ export function AccountArchiveCard({ accountId }: { accountId: string }) {
   }
   return (
     <SettingsCard className="flex flex-col gap-4">
-      <SettingsCardHeading
-        icon={FileLock2}
-        title="Encrypted account export"
-        description="Download your profile, email, birthday, visible community memberships, network settings and this browser’s activity choices. Posts, messages and login credentials are excluded."
-      />
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <SettingsCardHeading
+          icon={FileLock2}
+          title="Encrypted account export"
+          description="Download your profile, email, birthday, visible community memberships, network settings and this browser’s activity choices. Posts, messages and login credentials are excluded."
+        />
+        {identity ? null : (
+          <Button
+            type="button"
+            className={cn(ACTION_BUTTON_CLASS, "self-start sm:self-center")}
+            disabled={busy}
+            onClick={prepare}
+          >
+            Create export key
+          </Button>
+        )}
+      </div>
       {identity ? (
         <>
           <label className="space-y-2 text-sm">
@@ -99,7 +122,8 @@ export function AccountArchiveCard({ accountId }: { accountId: string }) {
             </Button>
             <Button
               type="button"
-              variant="outline"
+              className="px-4"
+              variant="surface"
               disabled={busy}
               onClick={reset}
             >
@@ -107,17 +131,7 @@ export function AccountArchiveCard({ accountId }: { accountId: string }) {
             </Button>
           </div>
         </>
-      ) : (
-        <Button
-          type="button"
-          className="self-start"
-          variant="outline"
-          disabled={busy}
-          onClick={prepare}
-        >
-          Create export key
-        </Button>
-      )}
+      ) : null}
       {status ? <output className="text-sm">{status}</output> : null}
     </SettingsCard>
   );

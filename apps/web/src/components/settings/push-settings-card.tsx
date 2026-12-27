@@ -8,7 +8,6 @@ import {
   SETTINGS_SUBCARD_CLASS,
   SettingsCard,
   SettingsCardHeading,
-  SettingsStatusChip,
 } from "@/components/settings/settings-section-card";
 import {
   disableWebPush,
@@ -20,16 +19,6 @@ import type { PushSupport } from "@/lib/push/client";
 import { cn } from "@/lib/utils";
 
 type ToggleState = "loading" | "off" | "on" | "working";
-
-function chipLabel(state: ToggleState, on: boolean): string {
-  if (state === "loading") {
-    return "Checking";
-  }
-  if (state === "working") {
-    return "Saving";
-  }
-  return on ? "On" : "Off";
-}
 
 // Notification settings card: a single toggle for browser push on this device.
 // The state is derived from the browser's own subscription (the source of
@@ -96,11 +85,6 @@ export default function PushSettingsCard() {
               disabled={disabled || !support.supported}
               onCheckedChange={handleToggle}
             />
-          </div>
-          <div className="mt-3 flex items-center gap-2">
-            <SettingsStatusChip on={on}>
-              {chipLabel(state, on)}
-            </SettingsStatusChip>
           </div>
         </div>
       </div>

@@ -1559,24 +1559,8 @@ function PushSettingsCard() {
           value={on}
         />
       </SettingsSubcard>
-      <View style={styles.pushChip}>
-        <SettingsStatusChip label={pushChipLabel(state, on)} on={on} />
-      </View>
     </SettingsCard>
   );
-}
-
-function pushChipLabel(
-  state: "loading" | "off" | "on" | "working",
-  on: boolean
-): string {
-  if (state === "loading") {
-    return "Checking";
-  }
-  if (state === "working") {
-    return "Saving";
-  }
-  return on ? "On" : "Off";
 }
 
 function SecurityDialog({
@@ -1740,7 +1724,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  pushChip: { alignItems: "flex-start" },
   pushCopy: { flex: 1, gap: 2, minWidth: 0 },
   pushRow: {
     alignItems: "center",

@@ -78,10 +78,7 @@ export function PersonalizationTab({
             title="Appearance"
             description="Saved on this device. Changes apply across the app."
           />
-          <View
-            accessibilityRole="radiogroup"
-            style={{ flexDirection: "row", gap: 10 }}
-          >
+          <View accessibilityRole="radiogroup" style={{ gap: 10 }}>
             {OPTIONS.map((option) => {
               const Icon = option.icon;
               const checked = preference === option.value;
@@ -103,6 +100,7 @@ export function PersonalizationTab({
                         : "rgba(255, 149, 0, 0.08)";
                     }
                     return {
+                      alignItems: "center",
                       backgroundColor,
                       borderColor: checked ? "#e65500" : theme.cardBorder,
                       borderCurve: "continuous",
@@ -111,8 +109,9 @@ export function PersonalizationTab({
                       boxShadow: isDark
                         ? SURFACE_SHADOWS_DARK
                         : SURFACE_SHADOWS,
-                      flex: 1,
+                      flexDirection: "row",
                       gap: 12,
+                      justifyContent: "space-between",
                       padding: 12,
                       transform: pressed ? [{ translateY: 1 }] : [],
                     };
@@ -120,9 +119,11 @@ export function PersonalizationTab({
                 >
                   <View
                     style={{
-                      alignItems: "flex-start",
+                      alignItems: "center",
+                      flex: 1,
                       flexDirection: "row",
-                      justifyContent: "space-between",
+                      gap: 12,
+                      minWidth: 0,
                     }}
                   >
                     <Gradient3D
@@ -133,17 +134,17 @@ export function PersonalizationTab({
                     >
                       <Icon color="#ffffff" size={17} />
                     </Gradient3D>
-                    <Radio3D checked={checked} />
+                    <Text
+                      style={{
+                        color: theme.inputText,
+                        fontFamily: "SofiaProBold",
+                        fontSize: 14,
+                      }}
+                    >
+                      {option.label}
+                    </Text>
                   </View>
-                  <Text
-                    style={{
-                      color: theme.inputText,
-                      fontFamily: "SofiaProBold",
-                      fontSize: 13,
-                    }}
-                  >
-                    {option.label}
-                  </Text>
+                  <Radio3D checked={checked} />
                 </Pressable>
               );
             })}

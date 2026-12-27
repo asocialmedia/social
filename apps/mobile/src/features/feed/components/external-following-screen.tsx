@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 // oxlint-disable react/todo -- Async mutations release their guard after success and failure.
-import { ArrowLeft, Search } from "lucide-react-native";
+import { ArrowLeft, Info, Search } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,7 +9,9 @@ import { z } from "zod";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
+import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { orangeSurfaceShadows } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
 import { chip3d } from "@/features/network/components/network-panels/panel-ui";
 import {
@@ -21,7 +23,6 @@ import {
   SettingsButton,
   SettingsCard,
   SettingsInput,
-  SettingsWell,
 } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
@@ -261,7 +262,7 @@ function ExternalFollowingContent() {
       {user && status !== "signed-out" ? (
         <View
           className="flex-1 px-4 pt-2"
-          style={{ paddingBottom: insets.bottom + 16 }}
+          style={{ gap: 12, paddingBottom: insets.bottom + 16 }}
         >
           <SettingsCard
             padded={false}
@@ -277,80 +278,111 @@ function ExternalFollowingContent() {
                 onChangeText={setSearch}
               />
             ) : null}
-            <SettingsWell style={{ flex: 1, overflow: "hidden" }}>
-              <FlatList
-                ItemSeparatorComponent={FollowRowSeparator}
-                keyboardShouldPersistTaps="handled"
-                keyboardDismissMode="on-drag"
-                contentContainerStyle={{ flexGrow: 1 }}
-                data={matches}
-                keyExtractor={(item) => item.did}
-                ListEmptyComponent={emptyState}
-                renderItem={({ item }) => (
-                  <View className="flex-row items-center gap-3 px-3.5 py-3">
-                    <Pressable
-                      accessibilityLabel={`Open @${item.handle}'s Bluesky profile`}
-                      accessibilityRole="link"
-                      className="flex-1 flex-row items-center gap-3"
-                      onPress={() =>
-                        router.push({
-                          pathname: "/external-profile",
-                          params: { actor: item.did },
-                        })
-                      }
-                    >
-                      <ExternalFollowAvatar author={item} />
-                      <View className="flex-1">
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            fontFamily: "SofiaProBold",
-                            fontSize: 15,
-                            color: theme.inputText,
-                          }}
-                        >
-                          {item.displayName || item.handle}
-                        </Text>
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            fontFamily: "SofiaProReg",
-                            fontSize: 13,
-                            color: theme.dividerText,
-                          }}
-                        >
-                          @{item.handle}
-                          {item.status === "active" ? "" : ` · ${item.status}`}
-                        </Text>
-                      </View>
-                    </Pressable>
-                    <SettingsButton
-                      label="Unfollow"
-                      tone="surface"
-                      size="sm"
-                      disabled={Boolean(removing)}
-                      loading={removing === item.did}
-                      onPress={() => {
-                        void remove(item.did);
-                      }}
-                    />
-                  </View>
-                )}
-              />
-            </SettingsWell>
-            {status === "success" && !query ? (
-              <Text
-                className="px-2 pt-0.5 text-center"
+            <FlatList
+              ItemSeparatorComponent={FollowRowSeparator}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              contentContainerStyle={{ flexGrow: 1 }}
+              data={matches}
+              keyExtractor={(item) => item.did}
+              ListEmptyComponent={emptyState}
+              style={{ flex: 1 }}
+              renderItem={({ item }) => (
+                <View className="flex-row items-center gap-3 px-1 py-3">
+                  <Pressable
+                    accessibilityLabel={`Open @${item.handle}'s Bluesky profile`}
+                    accessibilityRole="link"
+                    className="flex-1 flex-row items-center gap-3"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/external-profile",
+                        params: { actor: item.did },
+                      })
+                    }
+                  >
+                    <ExternalFollowAvatar author={item} />
+                    <View className="flex-1">
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontFamily: "SofiaProBold",
+                          fontSize: 15,
+                          color: theme.inputText,
+                        }}
+                      >
+                        {item.displayName || item.handle}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontFamily: "SofiaProReg",
+                          fontSize: 13,
+                          color: theme.dividerText,
+                        }}
+                      >
+                        @{item.handle}
+                        {item.status === "active" ? "" : ` · ${item.status}`}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <SettingsButton
+                    label="Unfollow"
+                    tone="surface"
+                    size="sm"
+                    disabled={Boolean(removing)}
+                    loading={removing === item.did}
+                    onPress={() => {
+                      void remove(item.did);
+                    }}
+                  />
+                </View>
+              )}
+            />
+          </SettingsCard>
+          {status === "success" && !query ? (
+            <Gradient3D
+              colors={["#ff9500", "#e65500"]}
+              radius={16}
+              shadows={orangeSurfaceShadows(isDark)}
+              style={{
+                alignItems: "center",
+                alignSelf: "stretch",
+                flexDirection: "row",
+                gap: 12,
+                justifyContent: "flex-start",
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+              }}
+            >
+              <View
                 style={{
-                  color: theme.dividerText,
-                  fontFamily: "SofiaProReg",
+                  alignItems: "center",
+                  backgroundColor: "rgba(255,255,255,0.16)",
+                  borderColor: "rgba(255,255,255,0.38)",
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  boxShadow:
+                    "inset 0 1px 1px rgba(255,255,255,0.34), inset 0 -1px 2px rgba(0,25,70,0.16), 0 1px 2px rgba(0,30,80,0.18)",
+                  height: 32,
+                  justifyContent: "center",
+                  width: 32,
+                }}
+              >
+                <Info color="#ffffff" size={16} />
+              </View>
+              <Text
+                style={{
+                  color: "#ffffff",
+                  flex: 1,
+                  fontFamily: "SofiaProMed",
                   fontSize: 12,
+                  lineHeight: 17,
                 }}
               >
                 These follows stay in ASM even if you disconnect Bluesky.
               </Text>
-            ) : null}
-          </SettingsCard>
+            </Gradient3D>
+          ) : null}
         </View>
       ) : (
         <View className="p-4">
