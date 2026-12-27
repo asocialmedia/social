@@ -260,6 +260,8 @@ jobs:
           context: .
           file: services/security/Dockerfile
           target: relay
+          cache-from: type=gha,scope=delivery-relay-amd64
+          cache-to: type=gha,mode=max,scope=delivery-relay-amd64,ignore-error=true
           platforms: linux/amd64
           push: true
           tags: ghcr.io/asocialmedia/asm-relay:${{ github.sha }}
@@ -270,6 +272,8 @@ jobs:
           context: .
           file: services/security/Dockerfile
           target: directory
+          cache-from: type=gha,scope=delivery-directory-amd64
+          cache-to: type=gha,mode=max,scope=delivery-directory-amd64,ignore-error=true
           platforms: linux/amd64
           push: true
           tags: ghcr.io/asocialmedia/asm-directory:${{ github.sha }}
