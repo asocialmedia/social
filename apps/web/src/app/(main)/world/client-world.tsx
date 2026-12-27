@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  categoryOfOutlet,
   outletsInCategory,
   readWorldPage,
   uniqueArticles,
@@ -120,14 +121,6 @@ function writeOutletPrefs(next: OutletPrefs) {
   for (const listener of prefsListeners) {
     listener();
   }
-}
-
-function categoryOfOutlet(outlet: Outlet): WorldCategory {
-  return (
-    worldCategories.find(
-      (cat) => cat !== "All" && outletsInCategory(cat).includes(outlet)
-    ) ?? "All"
-  );
 }
 
 const tabs = ["all", ...sources] as const;

@@ -1,6 +1,7 @@
 import { worldSorts } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
 import {
+  categoryOfOutlet,
   outlets,
   outletsInCategory,
   sources,
@@ -82,13 +83,6 @@ const categoryDefinitions = worldCategories.map((value) => ({
   value,
   label: value,
 }));
-function categoryOfOutlet(outlet: Outlet): WorldCategory {
-  return (
-    worldCategories.find(
-      (cat) => cat !== "All" && outletsInCategory(cat).includes(outlet)
-    ) ?? "All"
-  );
-}
 
 export function WorldScreen() {
   const { theme } = useAppTheme();

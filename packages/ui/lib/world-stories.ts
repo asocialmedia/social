@@ -35,50 +35,22 @@ export const outlets = {
 export type Outlet = keyof typeof outlets;
 export const sources = Object.keys(outlets) as Outlet[];
 
-export const worldCategories = [
-  "All",
-  "World",
-  "India",
-  "Tech",
-  "Science",
-  "Design",
-  "Music",
-  "Culture",
-  "Gaming",
-  "Sports",
-] as const;
-export type WorldCategory = (typeof worldCategories)[number];
-
-export const worldCategoryOutlets: Record<
-  Exclude<WorldCategory, "All">,
-  readonly Outlet[]
-> = {
-  World: ["bbc", "guardian", "npr", "wsj", "insider"],
-  India: ["thehindu", "toi"],
-  Tech: [
-    "arstechnica",
-    "mittech",
-    "verge",
-    "wired",
-    "hackernews",
-    "lobsters",
-    "krebs",
-  ],
-  Science: ["quanta", "nasa", "science", "grist"],
-  Design: ["dezeen", "colossal", "petapixel"],
-  Music: ["pitchfork", "bandcamp"],
-  Culture: ["atlantic", "aeon", "lithub", "variety", "atlasobscura"],
-  Gaming: ["eurogamer", "ign", "anime"],
-  Sports: ["bbcsport"],
-};
-
-export function outletsInCategory(category: WorldCategory): readonly Outlet[] {
-  return category === "All" ? sources : worldCategoryOutlets[category];
-}
+export type WorldCategory =
+  | "All"
+  | "World"
+  | "India"
+  | "Tech"
+  | "Science"
+  | "Design"
+  | "Music"
+  | "Culture"
+  | "Gaming"
+  | "Sports";
 
 export interface OutletTheme {
   accent: string;
   category: string;
+  group: Exclude<WorldCategory, "All">;
   tint: string;
   // Tinted dual-border aura card palette (generalized from .hn-story-solid)
   // used when a World story is shared into the composer and published feed.
@@ -96,6 +68,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   bbc: {
     accent: "#dc2626",
     category: "World",
+    group: "World",
     darkBottom: "#361215",
     darkTop: "#47181c",
     inkDark: "#fca5a5",
@@ -107,6 +80,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   atlantic: {
     accent: "#e11d48",
     category: "Essays",
+    group: "Culture",
     darkBottom: "#36111c",
     darkTop: "#471726",
     inkDark: "#fda4af",
@@ -118,6 +92,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   nasa: {
     accent: "#2563eb",
     category: "Space",
+    group: "Science",
     darkBottom: "#101f3d",
     darkTop: "#162a52",
     inkDark: "#93c5fd",
@@ -129,6 +104,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   anime: {
     accent: "#db2777",
     category: "Anime",
+    group: "Gaming",
     darkBottom: "#36112a",
     darkTop: "#471737",
     inkDark: "#f9a8d4",
@@ -140,6 +116,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   eurogamer: {
     accent: "#0284c7",
     category: "Gaming",
+    group: "Gaming",
     darkBottom: "#0e2638",
     darkTop: "#14344c",
     inkDark: "#7dd3fc",
@@ -151,6 +128,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   variety: {
     accent: "#d97706",
     category: "Culture",
+    group: "Culture",
     darkBottom: "#38220d",
     darkTop: "#4a2e12",
     inkDark: "#fcd34d",
@@ -162,6 +140,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   lobsters: {
     accent: "#c2410c",
     category: "Tech",
+    group: "Tech",
     darkBottom: "#3a1a0c",
     darkTop: "#4a2410",
     inkDark: "#fdba74",
@@ -173,6 +152,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   science: {
     accent: "#0d9488",
     category: "Science",
+    group: "Science",
     darkBottom: "#0d2b2a",
     darkTop: "#133a38",
     inkDark: "#5eead4",
@@ -184,6 +164,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   hackernews: {
     accent: "#f97316",
     category: "Tech",
+    group: "Tech",
     darkBottom: "#3a1a0c",
     darkTop: "#4a2410",
     inkDark: "#fdba74",
@@ -195,6 +176,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   guardian: {
     accent: "#3b82f6",
     category: "World",
+    group: "World",
     darkBottom: "#11203b",
     darkTop: "#172c52",
     inkDark: "#93c5fd",
@@ -206,6 +188,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   toi: {
     accent: "#ef4444",
     category: "News",
+    group: "India",
     darkBottom: "#381314",
     darkTop: "#49191b",
     inkDark: "#fca5a5",
@@ -217,6 +200,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   verge: {
     accent: "#c026d3",
     category: "Tech",
+    group: "Tech",
     darkBottom: "#31123b",
     darkTop: "#42184f",
     inkDark: "#e879f9",
@@ -228,6 +212,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   wired: {
     accent: "#a1a1aa",
     category: "Tech",
+    group: "Tech",
     darkBottom: "#232327",
     darkTop: "#2f2f35",
     inkDark: "#e4e4e7",
@@ -239,6 +224,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   insider: {
     accent: "#0891b2",
     category: "Business",
+    group: "World",
     darkBottom: "#0e2833",
     darkTop: "#133645",
     inkDark: "#67e8f9",
@@ -250,6 +236,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   wsj: {
     accent: "#ca8a04",
     category: "Markets",
+    group: "World",
     darkBottom: "#33280d",
     darkTop: "#443612",
     inkDark: "#fde047",
@@ -261,6 +248,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   ign: {
     accent: "#ef4444",
     category: "Gaming",
+    group: "Gaming",
     darkBottom: "#381314",
     darkTop: "#49191b",
     inkDark: "#fca5a5",
@@ -272,6 +260,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   arstechnica: {
     accent: "#ea580c",
     category: "Tech",
+    group: "Tech",
     darkBottom: "#38190b",
     darkTop: "#4a210f",
     inkDark: "#fdba74",
@@ -283,6 +272,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   mittech: {
     accent: "#e11d48",
     category: "Tech",
+    group: "Tech",
     darkBottom: "#36111c",
     darkTop: "#471726",
     inkDark: "#fda4af",
@@ -294,6 +284,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   quanta: {
     accent: "#f59e0b",
     category: "Science",
+    group: "Science",
     darkBottom: "#38250a",
     darkTop: "#4a310e",
     inkDark: "#fcd34d",
@@ -305,6 +296,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   dezeen: {
     accent: "#71717a",
     category: "Design",
+    group: "Design",
     darkBottom: "#202024",
     darkTop: "#2c2c32",
     inkDark: "#d4d4d8",
@@ -316,6 +308,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   colossal: {
     accent: "#0ea5e9",
     category: "Art",
+    group: "Design",
     darkBottom: "#0c2538",
     darkTop: "#11334d",
     inkDark: "#7dd3fc",
@@ -327,6 +320,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   pitchfork: {
     accent: "#ec4899",
     category: "Music",
+    group: "Music",
     darkBottom: "#361126",
     darkTop: "#471732",
     inkDark: "#f9a8d4",
@@ -338,6 +332,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   bandcamp: {
     accent: "#14b8a6",
     category: "Music",
+    group: "Music",
     darkBottom: "#0b2c2a",
     darkTop: "#103b38",
     inkDark: "#5eead4",
@@ -349,6 +344,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   lithub: {
     accent: "#8b5cf6",
     category: "Books",
+    group: "Culture",
     darkBottom: "#22163b",
     darkTop: "#2e1e52",
     inkDark: "#c4b5fd",
@@ -360,6 +356,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   aeon: {
     accent: "#6366f1",
     category: "Ideas",
+    group: "Culture",
     darkBottom: "#171a3b",
     darkTop: "#202452",
     inkDark: "#a5b4fc",
@@ -371,6 +368,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   atlasobscura: {
     accent: "#84cc16",
     category: "Travel",
+    group: "Culture",
     darkBottom: "#1f2e0d",
     darkTop: "#2b4012",
     inkDark: "#bef264",
@@ -382,6 +380,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   thehindu: {
     accent: "#2563eb",
     category: "India",
+    group: "India",
     darkBottom: "#101f3d",
     darkTop: "#162a52",
     inkDark: "#93c5fd",
@@ -393,6 +392,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   npr: {
     accent: "#ef4444",
     category: "News",
+    group: "World",
     darkBottom: "#381314",
     darkTop: "#49191b",
     inkDark: "#fca5a5",
@@ -404,6 +404,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   grist: {
     accent: "#16a34a",
     category: "Climate",
+    group: "Science",
     darkBottom: "#0c2b18",
     darkTop: "#113b22",
     inkDark: "#86efac",
@@ -415,6 +416,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   petapixel: {
     accent: "#0284c7",
     category: "Photography",
+    group: "Design",
     darkBottom: "#0e2638",
     darkTop: "#14344c",
     inkDark: "#7dd3fc",
@@ -426,6 +428,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   krebs: {
     accent: "#dc2626",
     category: "Security",
+    group: "Tech",
     darkBottom: "#361215",
     darkTop: "#47181c",
     inkDark: "#fca5a5",
@@ -437,6 +440,7 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
   bbcsport: {
     accent: "#eab308",
     category: "Sports",
+    group: "Sports",
     darkBottom: "#362b0a",
     darkTop: "#47390d",
     inkDark: "#fde047",
@@ -446,6 +450,23 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
     tint: "rgba(234, 179, 8, 0.14)",
   },
 };
+
+// Derived dynamically from outletThemes so adding an outlet updates tabs
+// and filters everywhere without maintaining a separate list.
+export const worldCategories: readonly WorldCategory[] = [
+  "All",
+  ...new Set(sources.map((source) => outletThemes[source].group)),
+];
+
+export function outletsInCategory(category: WorldCategory): readonly Outlet[] {
+  return category === "All"
+    ? sources
+    : sources.filter((source) => outletThemes[source].group === category);
+}
+
+export function categoryOfOutlet(outlet: Outlet): WorldCategory {
+  return outletThemes[outlet].group;
+}
 
 export interface WorldStory {
   key: string;
