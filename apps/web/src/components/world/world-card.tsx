@@ -427,11 +427,7 @@ export function WorldCard({
               className={ORANGE_BUTTON_CLASS}
               size="sm"
               type="button"
-              onClick={() =>
-                isLoggedIn
-                  ? shareStory(`${title} — ${name}\n${url}`)
-                  : goToLogin()
-              }
+              onClick={() => (isLoggedIn ? shareStory(story) : goToLogin())}
             >
               <Repeat2 aria-hidden="true" className="size-3.5" />
               Post to feed

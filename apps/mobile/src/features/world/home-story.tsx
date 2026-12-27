@@ -336,10 +336,9 @@ export function HomeStory({
               icon={<CornerDownRight color={theme.dividerText} size={16} />}
               label="Respond to this post"
               onPress={() =>
-                useComposerStore.getState().openWithContext({
-                  kind: "world",
-                  caption: `${caption}\n${url}`,
-                })
+                useComposerStore
+                  .getState()
+                  .openWithContext({ kind: "world", story })
               }
             />
           ),

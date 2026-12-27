@@ -79,6 +79,7 @@ import {
   MediaGallery,
   ModeratedNotice,
 } from "./post-media";
+import { WorldShareCard, extractWorldEmbed } from "./world-share-card";
 
 // Web's `line-clamp-6`: content past six laid-out lines collapses behind
 // Show more. BioContent cuts on word boundaries so pills never split.
@@ -308,10 +309,15 @@ export const PostCard = memo(
       post.embeds,
       post.external
     );
-    const hasMediaOrEmbeds = attachments.length > 0 || linkEmbeds.length > 0;
+    const worldEmbed = extractWorldEmbed(linkEmbeds);
+    const plainEmbeds = worldEmbed
+      ? linkEmbeds.filter((embed) => embed.url !== worldEmbed.url)
+      : linkEmbeds;
+    const hasMediaOrEmbeds = attachments.length > 0 || plainEmbeds.length > 0;
     // Keep short text rows in one layer. Large or interactive media stay live.
     const cacheRow =
       !hasMediaOrEmbeds &&
+      !worldEmbed &&
       !showComments &&
       !post.external?.quote &&
       !post.parentPostId &&
@@ -598,6 +604,11 @@ export const PostCard = memo(
                   ) : null}
 
                   {post.hnStoryShare ? <HNStoryCard post={post} /> : null}
+                  {worldEmbed ? (
+                    <View style={{ marginTop: 10 }}>
+                      <WorldShareCard embed={worldEmbed} />
+                    </View>
+                  ) : null}
                   {post.communityShare ? (
                     <CommunityShareCard post={post} />
                   ) : null}
@@ -630,7 +641,12 @@ export const PostCard = memo(
                             ) : null}
                             <PostLinkEmbeds
                               apiBase={apiBase}
-                              embeds={linkEmbeds}
+                              embeds={plainEmbeds}
+                              siteIconUrl={
+                                world
+                                  ? (author?.avatarUrl ?? undefined)
+                                  : undefined
+                              }
                             />
                           </View>
                         </ExplicitGate>
@@ -648,7 +664,12 @@ export const PostCard = memo(
                           ) : null}
                           <PostLinkEmbeds
                             apiBase={apiBase}
-                            embeds={linkEmbeds}
+                            embeds={plainEmbeds}
+                            siteIconUrl={
+                              world
+                                ? (author?.avatarUrl ?? undefined)
+                                : undefined
+                            }
                           />
                         </View>
                       )}

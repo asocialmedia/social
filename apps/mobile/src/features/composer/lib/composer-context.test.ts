@@ -70,6 +70,7 @@ test("a community reshare publishes to the global feed with source attribution",
     communitySharePostId: "source-post",
     hnStory: undefined,
     parentPostId: undefined,
+    worldStory: undefined,
   });
   expect(
     composerPublishContext({ ...next, communityId: "legacy-source" })
@@ -94,6 +95,7 @@ test("responding clears previous publishing targets while keeping the author's d
     communitySharePostId: undefined,
     hnStory: undefined,
     parentPostId: "parent",
+    worldStory: undefined,
   });
   expect(composerPublishContext(previous, "parent")).toEqual(
     composerPublishContext(next, "parent")
@@ -124,17 +126,28 @@ test("a reply pins post mode: setMode(gust) with a replyTo is a no-op", () => {
   expect(resolveComposerMode(false, "post")).toBe("post");
 });
 
-test("World shares preserve text, clear old destinations and don't duplicate the link", () => {
-  const context = {
-    kind: "world" as const,
-    caption: "Launch — NASA\nhttps://example.org/launch",
+test("World shares attach structured story metadata, leave caption text untouched and clear old destinations", () => {
+  const worldStory = {
+    author: "NASA Science",
+    key: "a".repeat(64),
+    published: 1_700_000_000_000,
+    source: "nasa" as const,
+    summary: "Summary",
+    tags: ["Space"],
+    title: "Launch",
+    url: "https://example.org/launch",
   };
   const shared = draftWithContext(
     { ...draft, text: "Worth reading", communityId: "old", hnStory: story },
-    context
+    { kind: "world", story: worldStory }
   );
-  expect(shared.text).toBe(`Worth reading\n\n${context.caption}`);
+  expect(shared.text).toBe("Worth reading");
+  expect(shared.worldStory).toEqual(worldStory);
   expect(shared.communityId).toBeUndefined();
   expect(shared.hnStory).toBeUndefined();
-  expect(draftWithContext(shared, context).text).toBe(shared.text);
+  expect(composerPublishContext(shared).worldStory).toMatchObject({
+    source: "nasa",
+    title: "Launch",
+    url: "https://example.org/launch",
+  });
 });

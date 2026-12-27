@@ -29,6 +29,15 @@ export interface LinkEmbed {
   // YouTube only: 11-char video id, rendered as a youtube-nocookie player.
   videoAuthor?: string | null;
   videoId?: string | null;
+  // Shared World story metadata persisted inside Posts.embeds JSON so feeds
+  // render the custom outlet-tinted aura card without a DB migration.
+  worldAuthor?: string | null;
+  worldComments?: number | null;
+  worldDiscussion?: string | null;
+  worldKey?: string | null;
+  worldPoints?: number | null;
+  worldPublished?: number | null;
+  worldSource?: string | null;
 }
 
 const linkify = new LinkifyIt({ fuzzyLink: true });
@@ -410,6 +419,40 @@ export function parseStoredEmbeds(value: unknown): LinkEmbed[] {
       typeof record.siteName === "string" && record.siteName.length <= 100
         ? record.siteName
         : null;
+    const worldSource =
+      typeof record.worldSource === "string" && record.worldSource.length <= 32
+        ? record.worldSource
+        : null;
+    const worldAuthor =
+      typeof record.worldAuthor === "string" && record.worldAuthor.length <= 120
+        ? record.worldAuthor
+        : null;
+    const worldKey =
+      typeof record.worldKey === "string" && record.worldKey.length <= 128
+        ? record.worldKey
+        : null;
+    const worldDiscussion =
+      typeof record.worldDiscussion === "string"
+        ? sanitizeEmbedUrl(record.worldDiscussion)
+        : null;
+    const worldPublished =
+      typeof record.worldPublished === "number" &&
+      Number.isFinite(record.worldPublished) &&
+      record.worldPublished >= 0
+        ? record.worldPublished
+        : null;
+    const worldPoints =
+      typeof record.worldPoints === "number" &&
+      Number.isInteger(record.worldPoints) &&
+      record.worldPoints >= 0
+        ? record.worldPoints
+        : null;
+    const worldComments =
+      typeof record.worldComments === "number" &&
+      Number.isInteger(record.worldComments) &&
+      record.worldComments >= 0
+        ? record.worldComments
+        : null;
     embeds.push({
       description,
       imageUrl,
@@ -425,6 +468,17 @@ export function parseStoredEmbeds(value: unknown): LinkEmbed[] {
           ? record.videoAuthor
           : null,
       videoId,
+      ...(worldSource
+        ? {
+            worldAuthor,
+            worldComments,
+            worldDiscussion,
+            worldKey,
+            worldPoints,
+            worldPublished,
+            worldSource,
+          }
+        : {}),
     });
   }
   return embeds;

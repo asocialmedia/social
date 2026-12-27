@@ -323,10 +323,7 @@ export function HomeStory({ story }: { story: WorldEntry }) {
                 }),
               pending: bookmark.isPending,
             },
-            respond: () =>
-              useComposerStore
-                .getState()
-                .shareStory(`${title} — ${name}\n${url}`),
+            respond: () => useComposerStore.getState().shareStory(story),
             share: (
               <ShareButton
                 externalPost

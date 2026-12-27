@@ -54,6 +54,7 @@ import UserBadge from "@/components/layouts/user/user-badge";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import PostLinkEmbeds from "@/components/posts/embeds/link-embeds";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { WorldShareCard } from "@/components/world/world-share-card";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { toast as showToast, useToast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
@@ -66,9 +67,9 @@ import {
 } from "@/lib/media/media-upload-client";
 import { showPublishedPostInFeedCache } from "@/lib/posts/feed-cache";
 import { requestFeedTop } from "@/lib/posts/feed-top-request";
-import { externalPostView } from "@/lib/posts/presentation";
 
 import "./styles.css";
+import { externalPostView } from "@/lib/posts/presentation";
 import type { Media } from "@/lib/types";
 import { cn, formatRelativeDate } from "@/lib/utils";
 import { useSubmitPostMutation } from "@/posts/editor/mutations";
@@ -357,9 +358,10 @@ export default function PostEditor({
   const mutation = useSubmitPostMutation();
   const hnShareStore = useHnShareStore();
   const sharedHnStory = hnShareStore.story;
-  const worldDraft = useComposerStore((state) => state.worldDraft);
-  const isHnSharing =
-    hnShareStore.isSharing && !(variant === "modal" && worldDraft);
+  const worldStory = useComposerStore((state) => state.worldStory);
+  const clearWorldStory = useComposerStore((state) => state.clearWorldStory);
+  const isWorldSharing = Boolean(worldStory) && variant === "modal";
+  const isHnSharing = hnShareStore.isSharing && !isWorldSharing;
 
   const composerMode = useComposerStore((state) => state.mode);
   const replyTo = useComposerStore((state) => state.replyTo);
@@ -835,14 +837,7 @@ export default function PostEditor({
   );
 
   useEffect(() => {
-    if (variant === "modal" && worldDraft && editor) {
-      editor.commands.setContent({
-        type: "doc",
-        content: worldDraft.split("\n").map((text) => ({
-          type: "paragraph",
-          content: [{ type: "text", text }],
-        })),
-      });
+    if (isWorldSharing && editor) {
       editor.commands.focus("end");
       return;
     }
@@ -853,7 +848,7 @@ export default function PostEditor({
         editor.commands.selectAll();
       }, 100);
     }
-  }, [isHnSharing, sharedHnStory, editor, variant, worldDraft]);
+  }, [isHnSharing, isWorldSharing, sharedHnStory, editor]);
 
   // oxlint-disable react/preserve-manual-memoization -- onSubmit closes over the composer's whole mutable surface; the compiler infers every setter it can reach, far beyond the declared deps
   const onSubmit = useCallback(() => {
@@ -875,7 +870,10 @@ export default function PostEditor({
     }
 
     // Caption OR attachment - media-only posts are valid fleets.
-    if (!isGust && !(input.trim() || isHnSharing || hasPublishableMedia)) {
+    if (
+      !isGust &&
+      !(input.trim() || isHnSharing || isWorldSharing || hasPublishableMedia)
+    ) {
       return;
     }
 
@@ -907,6 +905,23 @@ export default function PostEditor({
       ...(communityShareTarget
         ? { communitySharePostId: communityShareTarget.sourcePostId }
         : {}),
+      ...(isWorldSharing && worldStory
+        ? {
+            worldStory: {
+              author: worldStory.author,
+              comments: worldStory.comments,
+              discussion: worldStory.discussion,
+              image: worldStory.image,
+              key: worldStory.key,
+              points: worldStory.points,
+              published: worldStory.published,
+              source: worldStory.source,
+              summary: worldStory.summary,
+              title: worldStory.title,
+              url: worldStory.url,
+            },
+          }
+        : {}),
       ...(isHnSharing && sharedHnStory
         ? {
             hnStory: {
@@ -925,6 +940,7 @@ export default function PostEditor({
     if (!(
       payload.content ||
       isHnSharing ||
+      isWorldSharing ||
       communityShareTarget ||
       payload.mediaIds.length > 0
     )) {
@@ -969,6 +985,9 @@ export default function PostEditor({
         setGifPickerOpen(false);
         if (isHnSharing) {
           hnShareStore.clearState();
+        }
+        if (isWorldSharing) {
+          clearWorldStory();
         }
         // A community post is published into the community the user was
         // viewing; clear the target so the next composer opens globally.
@@ -1022,6 +1041,9 @@ export default function PostEditor({
     resetMediaUploads,
     setAltText,
     isHnSharing,
+    isWorldSharing,
+    worldStory,
+    clearWorldStory,
     sharedHnStory,
     hnShareStore,
     isGust,
@@ -1125,7 +1147,12 @@ export default function PostEditor({
         disabled={
           (isGust
             ? !hasGustVideo
-            : !(input.trim() || isHnSharing || hasPublishableMedia)) ||
+            : !(
+                input.trim() ||
+                isHnSharing ||
+                isWorldSharing ||
+                hasPublishableMedia
+              )) ||
           isUploading ||
           hasUploadError ||
           (isGust && gustCaptionExceeded)
@@ -1377,6 +1404,14 @@ export default function PostEditor({
                     </p>
                   </motion.div>
                 ) : null}
+                {isWorldSharing && worldStory ? (
+                  <div className="mt-3">
+                    <WorldShareCard
+                      onRemove={clearWorldStory}
+                      story={worldStory}
+                    />
+                  </div>
+                ) : null}
                 {isHnSharing && sharedHnStory ? (
                   <div className="mt-3">
                     <HNStoryPreview
@@ -1387,7 +1422,7 @@ export default function PostEditor({
                 ) : null}
                 {/* Live link previews: resolve as the author types, dismiss
                     to keep a link plain text in the published post. */}
-                {isHnSharing ? null : (
+                {isHnSharing || isWorldSharing ? null : (
                   <LinkEmbedComposer
                     content={input}
                     dismissedUrls={new Set<string>(dismissedEmbedUrls)}

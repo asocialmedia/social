@@ -41,11 +41,17 @@ import {
 import type { PrismaTransaction } from "@asm/db";
 import { CLAIMABLE_STATUSES, MAX_POST_ATTACHMENTS } from "@asm/media";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { outlets } from "@asm/ui/lib/world-stories";
 import { siteConfig } from "@asm/ui/meta/site";
 import { revalidateTag } from "next/cache";
 
 import { resolvePostEmbeds } from "@/lib/link-embeds/server";
-import { MAX_POST_EMBEDS } from "@/lib/link-embeds/shared";
+import {
+  EMBED_DESCRIPTION_MAX_LENGTH,
+  EMBED_TITLE_MAX_LENGTH,
+  MAX_POST_EMBEDS,
+  sanitizeEmbedUrl,
+} from "@/lib/link-embeds/shared";
 import { requireOpenReplies } from "@/lib/moderation/post-enforcement";
 import { getModerationSystemUserId } from "@/lib/moderation/system-moderation-user";
 import {
@@ -201,6 +207,7 @@ export async function submitPost(input: CreatePostInput) {
       dismissedEmbedUrls: input.dismissedEmbedUrls ?? [],
       externalParentUri: input.externalParentUri,
       hnStory: input.hnStory,
+      worldStory: input.worldStory,
       isGust: isResponse ? false : (input.isGust ?? false),
       mediaIds: input.mediaIds || [],
       mentions: input.mentions || [],
@@ -316,9 +323,43 @@ export async function submitPost(input: CreatePostInput) {
     const dismissedEmbedUrls = new Set(
       (validatedInput.dismissedEmbedUrls ?? []).slice(0, MAX_POST_EMBEDS)
     );
-    const embeds = validatedInput.content
+    const resolvedEmbeds = validatedInput.content
       ? await resolvePostEmbeds(validatedInput.content, dismissedEmbedUrls)
       : [];
+    const { worldStory } = validatedInput;
+    const worldUrl = worldStory ? sanitizeEmbedUrl(worldStory.url) : null;
+    const worldEmbed =
+      worldStory && worldUrl
+        ? {
+            description: worldStory.summary
+              ? worldStory.summary.slice(0, EMBED_DESCRIPTION_MAX_LENGTH)
+              : null,
+            imageUrl: worldStory.image
+              ? sanitizeEmbedUrl(worldStory.image)
+              : null,
+            siteName: outlets[worldStory.source],
+            title: worldStory.title.slice(0, EMBED_TITLE_MAX_LENGTH),
+            type: "link" as const,
+            url: worldUrl,
+            videoAuthor: null,
+            videoId: null,
+            worldAuthor: worldStory.author ?? null,
+            worldComments: worldStory.comments ?? null,
+            worldDiscussion: worldStory.discussion
+              ? sanitizeEmbedUrl(worldStory.discussion)
+              : null,
+            worldKey: worldStory.key ?? null,
+            worldPoints: worldStory.points ?? null,
+            worldPublished: worldStory.published ?? null,
+            worldSource: worldStory.source,
+          }
+        : null;
+    const embeds = worldEmbed
+      ? [
+          worldEmbed,
+          ...resolvedEmbeds.filter((embed) => embed.url !== worldEmbed.url),
+        ].slice(0, MAX_POST_EMBEDS)
+      : resolvedEmbeds;
     // Prisma's Json input needs its own JSON value type; a round-trip gives
     // a plain, index-signature-shaped payload without any assertion on the
     // embed objects themselves.
@@ -333,6 +374,17 @@ export async function submitPost(input: CreatePostInput) {
             url: embed.url,
             videoAuthor: embed.videoAuthor ?? null,
             videoId: embed.videoId ?? null,
+            ...("worldSource" in embed && embed.worldSource
+              ? {
+                  worldAuthor: embed.worldAuthor ?? null,
+                  worldComments: embed.worldComments ?? null,
+                  worldDiscussion: embed.worldDiscussion ?? null,
+                  worldKey: embed.worldKey ?? null,
+                  worldPoints: embed.worldPoints ?? null,
+                  worldPublished: embed.worldPublished ?? null,
+                  worldSource: embed.worldSource,
+                }
+              : {}),
           }))
         : undefined;
 

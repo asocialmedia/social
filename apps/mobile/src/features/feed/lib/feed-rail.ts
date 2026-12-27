@@ -1,4 +1,12 @@
+import { outletThemes } from "@asm/ui/lib/world-stories";
+
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
+
+import {
+  extractWorldEmbed,
+  parseStoredEmbeds,
+  worldOutletFromEmbed,
+} from "./link-embeds";
 
 // Web uses orange-500 (#f97316) as Hacker News's signature color rail.
 export const HN_RAIL_COLOR = "#f97316";
@@ -20,6 +28,7 @@ export interface PostRailCandidate {
     };
   } | null;
   hnStoryShare?: unknown | null;
+  embeds?: unknown;
 }
 
 export function resolveResponseCommunityAccent(
@@ -57,6 +66,12 @@ export function getPostRailColor(
   }
   if (post.hnStoryShare) {
     return HN_RAIL_COLOR;
+  }
+  const worldOutlet = worldOutletFromEmbed(
+    extractWorldEmbed(parseStoredEmbeds(post.embeds))
+  );
+  if (worldOutlet) {
+    return outletThemes[worldOutlet].accent;
   }
   return null;
 }

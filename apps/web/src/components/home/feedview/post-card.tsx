@@ -2,6 +2,7 @@
 
 import type { UserData } from "@asm/db";
 import { mediaReshareLabel } from "@asm/media";
+import { outletThemes } from "@asm/ui/lib/world-stories";
 import { Button } from "@asm/ui/shadui/button";
 import { Eye, MessageSquare } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -55,8 +56,14 @@ import {
 import { ResponseParentRow } from "@/components/responses/response-parent-card";
 import { PostMeta } from "@/components/tags/post-meta";
 import { RssIndicator } from "@/components/world/rss-indicator";
+import {
+  WorldShareCard,
+  extractWorldEmbed,
+  worldOutletFromEmbed,
+} from "@/components/world/world-share-card";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { isInteractiveTarget } from "@/lib/interactive-target";
+import { parseStoredEmbeds } from "@/lib/link-embeds/shared";
 import type { LinkEmbed } from "@/lib/link-embeds/shared";
 import { isPopupOpen } from "@/lib/popup-tracker";
 import {
@@ -438,6 +445,10 @@ const PostContent: React.FC<PostContentProps> = ({
     post.embeds,
     post.external
   );
+  const worldEmbed = extractWorldEmbed(postEmbeds);
+  const plainEmbeds = worldEmbed
+    ? postEmbeds.filter((embed) => embed.url !== worldEmbed.url)
+    : postEmbeds;
   const firstMedia = attachments.find((media) => media.type !== "AUDIO");
   const firstEmbed: LinkEmbed | undefined = postEmbeds[0];
   const previewImage =
@@ -508,9 +519,15 @@ const PostContent: React.FC<PostContentProps> = ({
           {label}
         </span>
       ))}
-      {postEmbeds.length > 0 ? (
+      {plainEmbeds.length > 0 ? (
         // Spacing comes from the column gap, not the embeds' own top margin.
-        <PostLinkEmbeds className="" embeds={postEmbeds} />
+        <PostLinkEmbeds
+          className=""
+          embeds={plainEmbeds}
+          siteIconUrl={
+            post.world ? (post.user?.avatarUrl ?? undefined) : undefined
+          }
+        />
       ) : null}
     </div>
   );
@@ -665,6 +682,12 @@ const PostContent: React.FC<PostContentProps> = ({
                 </div>
               ) : null}
 
+              {worldEmbed ? (
+                <div className="mt-3">
+                  <WorldShareCard embed={worldEmbed} />
+                </div>
+              ) : null}
+
               {/* Reshare of a community post onto the global feed: attribute
                   the source post and community. */}
               {post.communityShare ? (
@@ -689,7 +712,7 @@ const PostContent: React.FC<PostContentProps> = ({
                   showing their player in the clear. Grouping both also gives a
                   post with media AND embeds a single overlay instead of two
                   stacked panels. */}
-              {attachments.length > 0 || postEmbeds.length > 0 ? (
+              {attachments.length > 0 || plainEmbeds.length > 0 ? (
                 <div
                   className={cn(
                     "max-w-full overflow-hidden",
@@ -1174,7 +1197,10 @@ const PostCard: React.FC<PostCardProps> = ({
   });
 
   // The left rail: HN posts keep the orange signature, a community post takes
-  // the community's accent. A community rail wins when a post is somehow both.
+  // the community's accent, and shared World posts take their publisher's accent.
+  const sharedWorldOutlet = worldOutletFromEmbed(
+    extractWorldEmbed(parseStoredEmbeds(post.embeds))
+  );
   let railStyle: React.CSSProperties | undefined;
   let railClassName =
     "pointer-events-none absolute inset-y-0 left-0 z-10 w-0.5";
@@ -1184,8 +1210,11 @@ const PostCard: React.FC<PostCardProps> = ({
     railClassName = cn(railClassName, "community-accent-rail");
   } else if (hasHnIndicator) {
     railClassName = cn(railClassName, "bg-orange-500");
+  } else if (sharedWorldOutlet) {
+    railStyle = { backgroundColor: outletThemes[sharedWorldOutlet].accent };
   }
-  const showRail = Boolean(railCommunity) || hasHnIndicator;
+  const showRail =
+    Boolean(railCommunity) || hasHnIndicator || Boolean(sharedWorldOutlet);
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- full card is clickable for post navigation while maintaining semantic article structure

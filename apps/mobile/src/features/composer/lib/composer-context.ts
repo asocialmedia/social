@@ -1,3 +1,5 @@
+import type { WorldStory } from "@asm/ui/lib/world-stories";
+
 import type {
   ComposerDraft,
   ComposerMode,
@@ -6,7 +8,7 @@ import type {
 
 export type ComposerContext =
   | { kind: "global" | "reply" }
-  | { kind: "world"; caption: string }
+  | { kind: "world"; story: WorldStory }
   | { kind: "hn"; story: HnShareDraft }
   | { kind: "community"; community: { id: string; slug: string } }
   | { kind: "share"; source: NonNullable<ComposerDraft["communityShare"]> };
@@ -26,6 +28,13 @@ export function removeHnStory(draft: ComposerDraft): ComposerDraft {
   };
 }
 
+export function removeWorldStory(draft: ComposerDraft): ComposerDraft {
+  return {
+    ...draft,
+    worldStory: undefined,
+  };
+}
+
 export function draftWithContext(
   draft: ComposerDraft,
   context: ComposerContext
@@ -37,15 +46,13 @@ export function draftWithContext(
     communitySharePostId: undefined,
     communitySlug: undefined,
     hnStory: undefined,
+    worldStory: undefined,
   };
   switch (context.kind) {
     case "world": {
-      const text = cleared.text.trimEnd();
       return {
         ...cleared,
-        text: text.endsWith(context.caption)
-          ? text
-          : [text, context.caption].filter(Boolean).join("\n\n"),
+        worldStory: context.story,
       };
     }
     case "community": {
@@ -93,6 +100,7 @@ export function hasFleetContent(
     draft.text.trim() ||
     mediaCount > 0 ||
     draft.hnStory ||
+    draft.worldStory ||
     draft.communitySharePostId
   );
 }
@@ -105,10 +113,13 @@ export function draftForComposerOpen(
   if (replying || mode === "gust") {
     return draftWithContext(draft, { kind: replying ? "reply" : "global" });
   }
-  return draftWithContext(
-    draft,
-    draft.hnStory ? { kind: "hn", story: draft.hnStory } : { kind: "global" }
-  );
+  let context: ComposerContext = { kind: "global" };
+  if (draft.worldStory) {
+    context = { kind: "world", story: draft.worldStory };
+  } else if (draft.hnStory) {
+    context = { kind: "hn", story: draft.hnStory };
+  }
+  return draftWithContext(draft, context);
 }
 
 export function composerPublishContext(draft: ComposerDraft, replyId?: string) {
@@ -118,5 +129,21 @@ export function composerPublishContext(draft: ComposerDraft, replyId?: string) {
     communitySharePostId: replyId ? undefined : draft.communitySharePostId,
     hnStory: replyId ? undefined : draft.hnStory,
     parentPostId: replyId,
+    worldStory:
+      replyId || !draft.worldStory
+        ? undefined
+        : {
+            author: draft.worldStory.author,
+            comments: draft.worldStory.comments,
+            discussion: draft.worldStory.discussion,
+            image: draft.worldStory.image,
+            key: draft.worldStory.key,
+            points: draft.worldStory.points,
+            published: draft.worldStory.published,
+            source: draft.worldStory.source,
+            summary: draft.worldStory.summary,
+            title: draft.worldStory.title,
+            url: draft.worldStory.url,
+          },
   };
 }

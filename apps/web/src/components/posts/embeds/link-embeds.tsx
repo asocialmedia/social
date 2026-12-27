@@ -13,12 +13,14 @@ import { YouTubeEmbed } from "./youtube-embed";
 export default function PostLinkEmbeds({
   className,
   embeds,
+  siteIconUrl,
 }: {
   // Spacing override. The default `mt-2.5` is the gap below the content (or
   // the media block); a caller grouping embeds with media into one flex column
   // passes `className=""` and lets the column own the spacing.
   className?: string;
   embeds: LinkEmbed[];
+  siteIconUrl?: string;
 }) {
   if (!embeds?.length) {
     return null;
@@ -35,7 +37,11 @@ export default function PostLinkEmbeds({
           embed.type === "youtube" && embed.videoId ? (
             <YouTubeEmbed embed={embed} key={embed.url} />
           ) : (
-            <EmbedCard embed={embed} key={embed.url} />
+            <EmbedCard
+              embed={embed}
+              key={embed.url}
+              siteIconUrl={siteIconUrl}
+            />
           )
         )}
     </div>
