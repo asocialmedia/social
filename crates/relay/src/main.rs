@@ -427,6 +427,13 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let port = std::env::var("ASM_RELAY_PORT")
         .unwrap_or_else(|_| "9781".into())
         .parse::<u16>()?;
+    #[cfg(unix)]
+    if std::env::var("ASM_PRIVATE_TRANSPORT").as_deref() == Ok("unix") {
+        let listener = credentials::private_listener("/run/asm-relay/service.sock")?;
+        println!("unix");
+        axum::serve(tokio::net::UnixListener::from_std(listener)?, router).await?;
+        return Ok(());
+    }
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     println!("{}", listener.local_addr()?);
     axum::serve(listener, router).await?;

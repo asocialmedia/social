@@ -135,13 +135,20 @@ async fn main() -> Result<()> {
     let path = env::var("ASM_DIRECTORY_DB")?;
     ensure!(std::path::Path::new(&path).is_absolute());
     let log = Log::open(rusqlite::Connection::open(path)?, Vrf(seed), audit_dir).await?;
+    let client = reqwest::Client::builder();
+    #[cfg(unix)]
+    let client = if env::var("ASM_PRIVATE_TRANSPORT").as_deref() == Ok("unix") {
+        client.unix_socket("/run/asm-relay/service.sock")
+    } else {
+        client
+    };
     let state = Witness {
         log: Mutex::new(log),
         signer,
         reader,
         tokens,
         endpoint: format!("http://127.0.0.1:{relay}/v1/directory-changes"),
-        client: reqwest::Client::builder()
+        client: client
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(2))
@@ -151,6 +158,13 @@ async fn main() -> Result<()> {
         .route("/v1/witness", post(handle))
         .layer(DefaultBodyLimit::max(512))
         .with_state(Arc::new(state));
+    #[cfg(unix)]
+    if std::env::var("ASM_PRIVATE_TRANSPORT").as_deref() == Ok("unix") {
+        let listener = credentials::private_listener("/run/asm-directory/service.sock")?;
+        println!("unix");
+        axum::serve(tokio::net::UnixListener::from_std(listener)?, app).await?;
+        return Ok(());
+    }
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     println!("{}", listener.local_addr()?);
     axum::serve(listener, app).await?;

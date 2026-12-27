@@ -218,7 +218,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.12.53",
+      "version": "1.12.54",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -576,7 +576,7 @@
     },
     "services/classifier": {
       "name": "@asm/classifier",
-      "version": "0.1.25",
+      "version": "0.1.26",
       "dependencies": {
         "onnxruntime-node": "1.30.0",
       },

@@ -32,6 +32,7 @@ import {
   matchesPackets,
   roster,
 } from "@/lib/messages/secure/roster";
+import { privateRequest } from "@/lib/messages/secure/transport";
 import { directoryHeader } from "@/lib/messages/secure/witness";
 import {
   getConversationForUser,
@@ -353,10 +354,7 @@ export async function POST(
     return empty(503);
   }
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/v1`, {
-      method: "POST",
-      redirect: "error",
-      cache: "no-store",
+    const response = await privateRequest("relay", Number(port), {
       signal: AbortSignal.timeout(5000),
       headers: {
         authorization: `Bearer ${token}`,
