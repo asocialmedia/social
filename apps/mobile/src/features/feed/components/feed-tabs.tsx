@@ -1,5 +1,5 @@
 import { visibleTabScrollOffset } from "@asm/ui/lib/tab-scroll";
-// Place the orange indicator from the same measured layout as its label.
+// Place the indicator from the same measured layout as its label.
 import { LinearGradient } from "expo-linear-gradient";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -35,6 +35,7 @@ interface FeedTabsProps<T extends string = HomeTab> {
   // Two-tab surfaces (notifications) stretch each trigger to half the width,
   // matching web's flex-1 tab buttons; the feed strip stays content-centered.
   fill?: boolean;
+  indicatorColors?: readonly [string, string];
   indicatorLabelLayout?: (
     tab: FeedTabDef<T>
   ) => TriggerLayout | null | undefined;
@@ -54,7 +55,15 @@ interface TriggerLayout {
   x: number;
 }
 
-function FeedTabIndicator({ x, width }: { x: number; width: number }) {
+function FeedTabIndicator({
+  x,
+  width,
+  colors,
+}: {
+  x: number;
+  width: number;
+  colors: readonly [string, string];
+}) {
   const indicatorX = useSharedValue(x);
   const indicatorWidth = useSharedValue(width);
   useEffect(() => {
@@ -72,7 +81,7 @@ function FeedTabIndicator({ x, width }: { x: number; width: number }) {
       style={[styles.indicator, animatedStyle]}
     >
       <LinearGradient
-        colors={["#ff9500", "#e65500"]}
+        colors={colors}
         end={{ x: 0.5, y: 1 }}
         start={{ x: 0.5, y: 0 }}
         style={styles.indicatorBar}
@@ -81,10 +90,13 @@ function FeedTabIndicator({ x, width }: { x: number; width: number }) {
   );
 }
 
+const DEFAULT_INDICATOR_COLORS = ["#ff9500", "#e65500"] as const;
+
 export function FeedTabs<T extends string = HomeTab>({
   active,
   alignment = "center",
   fill = false,
+  indicatorColors = DEFAULT_INDICATOR_COLORS,
   indicatorLabelLayout,
   indicatorWidth,
   onChange,
@@ -197,7 +209,11 @@ export function FeedTabs<T extends string = HomeTab>({
         );
       })}
       {layout && layout.width > 0 && labelWidth > 0 && labelLayout !== null ? (
-        <FeedTabIndicator x={targetX} width={barWidth} />
+        <FeedTabIndicator
+          x={targetX}
+          width={barWidth}
+          colors={indicatorColors}
+        />
       ) : null}
     </View>
   );

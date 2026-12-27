@@ -146,7 +146,8 @@ function ExternalProfileContent({ actor }: { actor: string }) {
           );
         },
         start,
-        previous
+        previous,
+        externalProvider(actor) === "mastodon" ? 1 : 3
       ),
     Boolean(author && network.ready)
   );
@@ -237,6 +238,11 @@ function ExternalProfileContent({ actor }: { actor: string }) {
               <FeedTabs
                 tabs={TABS}
                 active={tab}
+                indicatorColors={
+                  author.source === "mastodon"
+                    ? ["#6364ff", "#563acc"]
+                    : undefined
+                }
                 fill={!scrollTabs}
                 scrollable={scrollTabs}
                 onChange={setTab}
