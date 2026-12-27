@@ -462,6 +462,46 @@ export class BlueskyDiscovery {
           items: [],
         }));
     }
+    // On the first continuation, sample one topic generator independently of top search.
+    // Keep the cold head free of catalog work and never pin pagination on this optional lane.
+    let sample: z.infer<typeof sourceSchema> | undefined;
+    if (
+      mode === "trending" &&
+      content === "all" &&
+      !this.actors &&
+      snapshot.page === 1 &&
+      snapshot.sources.length < 10 &&
+      snapshot.sources.some(
+        (source) => source.items.length || !source.exhausted
+      ) &&
+      snapshot.sources.every((source) => source.actor.startsWith("search:")) &&
+      this.client.getSuggestedFeeds &&
+      this.client.getFeed
+    ) {
+      const topic = topics.find((term) => term.length >= 2);
+      if (topic) {
+        try {
+          const result = await abortable(
+            this.client.getSuggestedFeeds({ query: topic, limit: 5 }),
+            AbortSignal.any([signal, AbortSignal.timeout(200)])
+          );
+          const feed = result.items.find(
+            (item) =>
+              !isAuthFeed(item) &&
+              (this.allowExplicit ||
+                !blueskyMediaIsExplicit({
+                  text: `${item.displayName} ${item.description ?? ""} ${item.uri}`,
+                }))
+          );
+          if (feed) {
+            sample = { actor: feed.uri, exhausted: false, items: [] };
+            snapshot.sources.push(sample);
+          }
+        } catch {
+          signal.throwIfAborted();
+        }
+      }
+    }
     // Resolve sources from the live public catalog, then page that catalog as sources run out.
     if (
       !this.actors &&
@@ -633,7 +673,11 @@ export class BlueskyDiscovery {
         try {
           const sourceSignal = AbortSignal.any([
             signal,
-            AbortSignal.timeout(this.sourceTimeoutMs),
+            AbortSignal.timeout(
+              source === sample
+                ? Math.min(450, this.sourceTimeoutMs)
+                : this.sourceTimeoutMs
+            ),
           ]);
           const buffered = new Set(source.items.map((post) => post.id));
           // Fill sparse top results within the existing three-read budget. Date windows
@@ -645,7 +689,10 @@ export class BlueskyDiscovery {
                 source.cursor &&
                 source.items.length < targetPerSource)) &&
             !source.exhausted &&
-            attempt < (content === "video" || mode === "trending" ? 3 : 1);
+            attempt <
+              (source !== sample && (content === "video" || mode === "trending")
+                ? 3
+                : 1);
             attempt += 1
           ) {
             const options = {
@@ -849,6 +896,10 @@ export class BlueskyDiscovery {
       },
       5
     );
+    if (sample) {
+      sample.exhausted = true;
+      sample.cursor = undefined;
+    }
     signal.throwIfAborted();
     if (
       succeeded === 0 &&

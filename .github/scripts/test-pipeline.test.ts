@@ -53,6 +53,7 @@ test("the existing required check waits for lint, both unit shards and integrati
   expect(jobs.quality.needs).toEqual([
     "detect-pr-merge",
     "lint-types",
+    "rust-checks",
     "unit-tests",
     "integration-tests",
   ]);
@@ -79,6 +80,7 @@ test.each(["success", "failure", "cancelled", "skipped"])(
       env: {
         ...Bun.env,
         INTEGRATION_RESULT: result,
+        RUST_RESULT: "success",
         LINT_RESULT: "success",
         UNIT_RESULT: "success",
       },
@@ -88,6 +90,32 @@ test.each(["success", "failure", "cancelled", "skipped"])(
     expect(await resultProcess.exited).toBe(result === "success" ? 0 : 1);
   }
 );
+
+test("type checks and Rust smoke tests run independently and both gate publication", () => {
+  const types = jobs["lint-types"];
+  const rust = jobs["rust-checks"];
+  expect(types.needs).toBe("detect-pr-merge");
+  expect(rust.needs).toBe(types.needs);
+  expect(types.steps.at(-1)?.run).toContain(
+    "turbo run check-types check-types:scripts"
+  );
+  const commands = rust.steps.map((step) => step.run);
+  expect(commands).toContain("bun run check");
+  expect(commands).toContain("cargo check --locked --workspace --all-targets");
+  expect(commands).toContain("bun --no-env-file services/bench/otel-smoke.ts");
+  expect(jobs.quality.steps[0].env?.RUST_RESULT).toBe(
+    `\${{ needs.rust-checks.result }}`
+  );
+  expect(jobs.quality.steps[0].run).toContain('test "$RUST_RESULT" = success');
+});
+
+test("timing snapshots are independent of repository checkout", () => {
+  expect(
+    jobs["prepare-timings"].steps.some((step) =>
+      step.uses?.startsWith("actions/checkout@")
+    )
+  ).toBe(false);
+});
 
 test("unit shards use the same immutable timings snapshot and separate timing outputs", () => {
   const unit = jobs["unit-tests"];
@@ -118,14 +146,14 @@ test("unit shards use the same immutable timings snapshot and separate timing ou
 test("each integration shard delegates infrastructure provisioning to the serial runner", () => {
   const integration = jobs["integration-tests"];
   expect(integration.needs).toBe("detect-pr-merge");
-  expect(integration.strategy?.matrix.shard).toEqual([1, 2]);
-  expect(integration.strategy?.["max-parallel"]).toBe(2);
+  expect(integration.strategy?.matrix.shard).toEqual([1, 2, 3]);
+  expect(integration.strategy?.["max-parallel"]).toBe(3);
   expect(integration.services).toBeUndefined();
   expect(integration.env?.DATABASE_URL).toBeUndefined();
   expect(integration.env?.REDIS_URL).toBeUndefined();
   const command = integration.steps.at(-1)?.run;
   expect(command).toContain(
-    `--integration --parallel=1 --shard=\${{ matrix.shard }}/2`
+    `--integration --parallel=1 --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}`
   );
   expect(command).not.toContain("--unit");
 });

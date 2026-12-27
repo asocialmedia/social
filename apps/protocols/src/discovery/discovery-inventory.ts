@@ -250,6 +250,9 @@ export class DiscoveryInventory {
           const signal = AbortSignal.timeout(8000);
           let nextPosition = position;
           const arrivals = new Map<string, ExternalPost>();
+          // A top-search page can be identical to the local Latest inventory.
+          // Keep refreshed counters, but only new eligible IDs satisfy the refill target.
+          const localIds = new Set(candidates.map((post) => post.id));
           const latest = await this.continuations.get(progressKey);
           if (latest) {
             const progress = continuationSchema.parse(JSON.parse(latest));
@@ -314,7 +317,9 @@ export class DiscoveryInventory {
               }
             }
             if (
-              arrivals.size >= 20 ||
+              (arrivals.size >= 20 &&
+                [...arrivals.keys()].filter((id) => !localIds.has(id)).length >=
+                  20) ||
               !page.cursor ||
               page.cursor === nextPosition ||
               attempt === 2

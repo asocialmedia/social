@@ -34,7 +34,8 @@ concurrency:
 jobs:
   quality:
     name: Lint and Typecheck
-    needs: [detect-pr-merge, lint-types, unit-tests, integration-tests]
+    needs:
+      [detect-pr-merge, lint-types, rust-checks, unit-tests, integration-tests]
     if: ${{ always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.detect-pr-merge.outputs.quality-already-passed == 'true') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -42,15 +43,32 @@ jobs:
       - name: Require every quality job
         env:
           LINT_RESULT: ${{ needs.lint-types.result }}
+          RUST_RESULT: ${{ needs.rust-checks.result }}
           UNIT_RESULT: ${{ needs.unit-tests.result }}
           INTEGRATION_RESULT: ${{ needs.integration-tests.result }}
         run: |
           test "$LINT_RESULT" = success
+          test "$RUST_RESULT" = success
           test "$UNIT_RESULT" = success
           test "$INTEGRATION_RESULT" = success
 
   lint-types:
-    name: Lint and types
+    name: TypeScript checks
+    needs: detect-pr-merge
+    if: ${{ always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.detect-pr-merge.outputs.quality-already-passed == 'true') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup-quality
+        with:
+          turbo: "true"
+      - name: Check workspace and script types
+        run: bun run turbo run check-types check-types:scripts --concurrency=100%
+
+  rust-checks:
+    name: Lint, Rust checks and service smoke tests
     needs: detect-pr-merge
     if: ${{ always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.detect-pr-merge.outputs.quality-already-passed == 'true') }}
     runs-on: ubuntu-26.04
@@ -67,8 +85,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Check lint/format
         run: bun run check
-      - name: Check types
-        run: bun run check-types
+      - name: Check Rust targets
+        run: cargo check --locked --workspace --all-targets
 
       - name: Exercise Rust services with Redis and the pinned ONNX model
         run: bun --no-env-file services/bench/otel-smoke.ts
@@ -80,8 +98,6 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Restore shared test timings
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
@@ -128,16 +144,16 @@ jobs:
           retention-days: 7
 
   integration-tests:
-    name: Container-backed integration tests (${{ matrix.shard }}/2)
+    name: Container-backed integration tests (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: detect-pr-merge
     if: ${{ always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.detect-pr-merge.outputs.quality-already-passed == 'true') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -145,7 +161,7 @@ jobs:
         with:
           ffmpeg: "true"
       - name: Run integration shard serially with file isolation
-        run: bun run test --integration --parallel=1 --shard=${{ matrix.shard }}/2 --timeout=30000
+        run: bun run test --integration --parallel=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }} --timeout=30000
 
   save-test-timings:
     name: Save test scheduling timings

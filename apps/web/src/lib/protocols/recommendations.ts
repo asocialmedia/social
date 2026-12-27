@@ -265,12 +265,17 @@ function scoreExternalForViewer(
         ? Math.max(0, Math.min(1.5, observed))
         : 0;
       // Favor direct matches over incidental mentions, with diminishing returns for keyword lists.
-      const prior =
+      const affinity =
         Math.min(1, fit) * 2 +
         Math.max(0, Math.min(3, fit) - 1) * 0.4 +
-        2 * Math.tanh(value / 3) +
-        growth -
-        seen;
+        2 * Math.tanh(value / 3);
+      // An old topic match is not evidence of renewed activity. Retain negative feedback in full.
+      const hasEndorsement =
+        (counts.likes ?? 0) + (counts.reposts ?? 0) + (counts.quotes ?? 0) > 0;
+      const credit =
+        (hasEndorsement ? 1 : 0.25) / (1 + Math.max(0, hours - 6) / 24);
+      const prior =
+        Math.min(0, affinity) + Math.max(0, affinity) * credit + growth - seen;
       return {
         prior,
         hours,
@@ -462,8 +467,12 @@ function diversifyExternal(
       }
       const mean = total / Math.max(1, candidate.tags.length);
       const saturation = trending ? (strongest + mean) / 2 : mean;
+      // A second independent breakout can beat a stale backfill. Keep a steep cost beyond two.
+      const previous = authors.get(candidate.post.author.id) ?? 0;
+      const authorCost =
+        trending && previous > 0 ? 2.5 + (previous - 1) * 8 : previous * 8;
       const repetition =
-        (authors.get(candidate.post.author.id) ?? 0) * 8 +
+        authorCost +
         saturation * 0.8 +
         (conversations.has(candidate.conversation) ? threadCost : 0);
       const value = candidate.score - repetition;
