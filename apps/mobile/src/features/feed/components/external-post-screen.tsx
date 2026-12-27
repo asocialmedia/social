@@ -60,6 +60,9 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const [data, setData] = useState<Awaited<
     ReturnType<typeof readExternalDetail>
   > | null>(() => {
+    if (uri.startsWith("https://")) {
+      return null;
+    }
     const cached = cachedExternalPost(uri, user?.id ?? "guest");
     return cached ? { post: cached } : null;
   });
@@ -69,7 +72,11 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const profile = useBlueskyProfile(
     data?.post?.author.id ?? externalUriActor(uri)
   );
-  const header = externalPostHeader(data?.post?.author ?? null, profile.data);
+  const header = externalPostHeader(
+    data?.post?.author ?? null,
+    profile.data,
+    uri.startsWith("https://") ? "Mastodon" : "Bluesky"
+  );
 
   const viewer = user?.id ?? "guest";
   const load = useCallback(
@@ -113,7 +120,12 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const loadedPost = data?.post ?? null;
   const visitedUri = useRef<string | null>(null);
   useEffect(() => {
-    if (!user?.id || !loadedPost || visitedUri.current === loadedPost.id) {
+    if (
+      !user?.id ||
+      !loadedPost ||
+      loadedPost.source === "mastodon" ||
+      visitedUri.current === loadedPost.id
+    ) {
       return;
     }
     visitedUri.current = loadedPost.id;
@@ -174,15 +186,30 @@ function ExternalPostContent({ uri }: { uri: string }) {
       >
         {!offline && !data?.post && (error || data) ? (
           <View style={{ margin: 16 }}>
-            <BlueskyUnavailable
-              onRetry={
-                error
-                  ? () => {
-                      void load();
-                    }
-                  : undefined
-              }
-            />
+            {uri.startsWith("https://") ? (
+              <PostReadNotice
+                original
+                onRetry={
+                  error
+                    ? () => {
+                        void load();
+                      }
+                    : undefined
+                }
+                title="Mastodon post unavailable"
+                description="This post could not be verified on its original server."
+              />
+            ) : (
+              <BlueskyUnavailable
+                onRetry={
+                  error
+                    ? () => {
+                        void load();
+                      }
+                    : undefined
+                }
+              />
+            )}
           </View>
         ) : null}
         {data?.post ? (
@@ -233,7 +260,9 @@ function ExternalPostContent({ uri }: { uri: string }) {
             />
           </View>
         ) : null}
-        {!offline && uri ? <ExternalResponses uri={uri} hideWhenEmpty /> : null}
+        {!offline && uri.startsWith("at://") ? (
+          <ExternalResponses uri={uri} hideWhenEmpty />
+        ) : null}
         {data && !offline ? (
           <ExternalRelatedFeed
             excludeUri={uri}

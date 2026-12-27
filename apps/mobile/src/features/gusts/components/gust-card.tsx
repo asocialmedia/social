@@ -908,6 +908,7 @@ export function GustCard({
                     apiBase={apiBase}
                     bio={content}
                     compactBlankLines
+                    sourceProvider={post.external?.source}
                     sourceSegments={post.external?.segments}
                     textColor="rgba(255, 255, 255, 0.95)"
                     textSize={{ fontSize: 12, lineHeight: CAPTION_LINE }}

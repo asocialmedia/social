@@ -1,6 +1,7 @@
 import { Text, View } from "react-native";
 
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 import type { FeedComment } from "@/features/feed/lib/feed-api";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { useAppTheme } from "@/theme";
@@ -11,6 +12,7 @@ export function EddieAuthorLine({
   username,
   date,
   bluesky,
+  mastodon,
   deleted,
   user,
   onOpenAuthor,
@@ -20,6 +22,7 @@ export function EddieAuthorLine({
   username: string;
   date: string;
   bluesky: boolean;
+  mastodon?: boolean;
   deleted: boolean;
   user: FeedComment["user"];
   onOpenAuthor: () => void;
@@ -54,9 +57,9 @@ export function EddieAuthorLine({
           >
             {name}
           </Text>
-          {bluesky ? (
+          {bluesky || mastodon ? (
             <View className="shrink-0">
-              <BlueskyIcon size={14} />
+              {mastodon ? <MastodonIcon /> : <BlueskyIcon size={14} />}
             </View>
           ) : (
             <UserBadge

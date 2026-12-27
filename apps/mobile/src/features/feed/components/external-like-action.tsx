@@ -21,7 +21,48 @@ const likeSchema = z.object({
   liked: z.boolean(),
   likes: z.number().nullable(),
 });
-export function ExternalLikeAction({
+export function ExternalLikeAction(
+  props: Parameters<typeof BlueskyLikeAction>[0]
+) {
+  if (props.post.source === "mastodon") {
+    return <MastodonLikeNotice {...props} />;
+  }
+  return <BlueskyLikeAction {...props} />;
+}
+function MastodonLikeNotice({
+  post,
+  color,
+  labelStyle,
+  size = 16,
+}: Parameters<typeof BlueskyLikeAction>[0]) {
+  const { theme } = useAppTheme();
+  const count = post.upstreamCounts.likes ?? null;
+  const label = color ?? theme.dividerText;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Likes on Mastodon: ${count ?? "unavailable"}. Read only.`}
+      accessibilityHint="Show why likes are unavailable"
+      hitSlop={6}
+      onPress={(event) => {
+        event.stopPropagation();
+        toast({
+          title: "Likes on Mastodon",
+          description:
+            "Likes are read-only here. Open the original post to favourite it on Mastodon.",
+        });
+      }}
+    >
+      <View className="flex-row items-center gap-1">
+        <Heart size={size} color={label} opacity={0.5} />
+        <Text style={[{ color: label, fontSize: 12 }, labelStyle]}>
+          {count === null ? "—" : formatNumber(count)}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+function BlueskyLikeAction({
   post,
   size = 16,
   color,

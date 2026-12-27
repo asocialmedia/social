@@ -32,7 +32,7 @@ describe("native bookmarks API", () => {
     expect(likes.nextCursor).toBe("next-page");
     expect(calls).toEqual([
       "https://api.test/api/posts/bookmarked?filter=gusts&cursor=next+cursor",
-      "https://api.test/api/posts/liked?cursor=next%20cursor",
+      "https://api.test/api/posts/liked?federated=1&cursor=next%20cursor",
     ]);
   });
 
@@ -135,9 +135,9 @@ describe("native bookmarks API", () => {
     await fetchLikedPosts({ apiBase: "https://api.test", baseFetch });
 
     expect(calls).toEqual([
-      "https://api.test/api/posts/bookmarked",
+      "https://api.test/api/posts/bookmarked?federated=1",
       "https://api.test/api/posts/bookmarked?filter=gusts",
-      "https://api.test/api/posts/liked",
+      "https://api.test/api/posts/liked?federated=1",
     ]);
   });
 });
@@ -151,7 +151,9 @@ test("Fleets keeps native and Bluesky bookmarks in the API's shared save order",
   ];
   const baseFetch = Object.assign(
     (input: RequestInfo | URL) => {
-      expect(String(input)).toBe("https://api.test/api/posts/bookmarked");
+      expect(String(input)).toBe(
+        "https://api.test/api/posts/bookmarked?federated=1"
+      );
       return Promise.resolve(Response.json({ posts, nextCursor: null }));
     },
     { preconnect: fetch.preconnect }

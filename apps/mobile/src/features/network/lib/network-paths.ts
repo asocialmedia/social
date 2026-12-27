@@ -1,3 +1,10 @@
+import {
+  externalDetailPath,
+  externalProfilePath,
+  mastodonAuthorId,
+  mastodonPostId,
+} from "@asm/protocols/discovery";
+
 const HOSTS = new Set(["asocialmedia.cc", "www.asocialmedia.cc"]);
 
 export function nativeNetworkPath(value: string): string | null {
@@ -31,6 +38,16 @@ export function nativeNetworkPath(value: string): string | null {
   }
   if (url.pathname.replace(/\/+$/, "") === "/deletion-status") {
     return "/deletion-status";
+  }
+  if (url.pathname === "/network/mastodon") {
+    const uri = mastodonPostId.safeParse(url.searchParams.get("uri")).data;
+    return uri ? `/external-post?${new URLSearchParams({ uri })}` : null;
+  }
+  if (url.pathname === "/network/mastodon/profile") {
+    const actor = mastodonAuthorId.safeParse(
+      url.searchParams.get("actor")
+    ).data;
+    return actor ? `/external-profile?${new URLSearchParams({ actor })}` : null;
   }
   if (url.pathname === "/network/bluesky/following") {
     return "/external-following";
@@ -186,7 +203,7 @@ export function externalShareUrl(
   uri: string,
   origin = "https://asocialmedia.cc"
 ) {
-  return `${origin.replace(/\/+$/, "")}/network/bluesky?${new URLSearchParams({ uri })}`;
+  return `${origin.replace(/\/+$/, "")}${externalDetailPath(uri)}`;
 }
 
 export function profileShareUrl(
@@ -195,7 +212,7 @@ export function profileShareUrl(
 ) {
   const base = origin.replace(/\/+$/, "");
   if ("actor" in profile) {
-    return `${base}/network/bluesky/profile?${new URLSearchParams({ actor: profile.actor })}`;
+    return `${base}${externalProfilePath(profile.actor)}`;
   }
   const prefix = WEB_APP_PATHS.has(profile.username.toLowerCase())
     ? "/users"

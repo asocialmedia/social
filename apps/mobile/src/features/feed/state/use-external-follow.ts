@@ -1,4 +1,5 @@
 // oxlint-disable react/todo -- Async requests release their guards after both success and failure.
+import { externalProvider } from "@asm/protocols/discovery";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -51,7 +52,7 @@ export function useExternalFollow(did: string, enabled: boolean) {
         const cookie = await authClient.getCookie();
         setFailed(false);
         const response = await fetch(
-          `${getApiBaseUrl()}/api/protocols/bluesky/follows?${new URLSearchParams({ actor: did })}`,
+          `${getApiBaseUrl()}/api/protocols/${externalProvider(did)}/follows?${new URLSearchParams({ actor: did })}`,
           {
             headers: {
               "x-asm-client": "mobile",
@@ -99,7 +100,7 @@ export function useExternalFollow(did: string, enabled: boolean) {
       try {
         const cookie = await authClient.getCookie();
         const response = await fetch(
-          `${getApiBaseUrl()}/api/protocols/bluesky/follows`,
+          `${getApiBaseUrl()}/api/protocols/${externalProvider(did)}/follows`,
           {
             body: JSON.stringify({ active: !state?.following, actor: did }),
             headers: {
@@ -120,14 +121,14 @@ export function useExternalFollow(did: string, enabled: boolean) {
             body.error === "follow_limit";
           throw new Error(
             limited
-              ? "You can follow up to 100 Bluesky accounts."
+              ? "You can follow up to 100 external accounts."
               : "Couldn't update follow. Please try again."
           );
         }
         const next = stateSchema.parse(await response.json());
         useExternalFollowRevision.getState().changed(user.id);
         toast({
-          description: "Your Bluesky account does not need to be linked.",
+          description: "No linked account required.",
           title: next.following ? "Following in ASM" : "Unfollowed in ASM",
         });
       } catch (error) {

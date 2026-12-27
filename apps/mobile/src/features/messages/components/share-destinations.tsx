@@ -26,7 +26,7 @@ import {
   sendCommunityChatMessage,
 } from "@/features/communities/lib/community-chat-api";
 import { communityChatUiEnabled } from "@/features/communities/lib/community-chat-features";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import {
   SettingsButton,
@@ -156,9 +156,7 @@ function Destinations({
               </Text>
             ) : null}
           </View>
-          {author.network === "Bluesky" ? (
-            <BlueskyIcon size={21} />
-          ) : (
+          {author.network === "ASM" ? (
             <Gradient3D
               radius={10}
               colors={chip.colors}
@@ -172,6 +170,10 @@ function Destinations({
                 {author.network}
               </Text>
             </Gradient3D>
+          ) : (
+            <ExternalSourceIcon
+              source={author.network === "Mastodon" ? "mastodon" : "bluesky"}
+            />
           )}
         </View>
       ) : null}

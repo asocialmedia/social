@@ -19,8 +19,8 @@ import type { GestureResponderEvent } from "react-native";
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { BlueskyAiBadge } from "@/features/feed/components/ai-generated-badge";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { postDetailCache, postDetailKey } from "@/features/post/lib/post-cache";
@@ -522,7 +522,7 @@ export const PostCard = memo(
                       </Text>
                       {sourceIcon ??
                         (post.external ? (
-                          <BlueskyIcon />
+                          <ExternalSourceIcon source={post.external.source} />
                         ) : (
                           <UserBadge
                             badge={author?.badge}
@@ -569,6 +569,7 @@ export const PostCard = memo(
                   {post.content ? (
                     <View style={styles.body}>
                       <BioContent
+                        sourceProvider={post.external?.source}
                         sourceSegments={post.external?.segments}
                         apiBase={apiBase}
                         bio={post.content}

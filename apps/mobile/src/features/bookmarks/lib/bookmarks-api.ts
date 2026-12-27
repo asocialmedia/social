@@ -62,6 +62,8 @@ export async function fetchBookmarkedPage(
   const query = new URLSearchParams();
   if (filter === "gusts") {
     query.set("filter", "gusts");
+  } else {
+    query.set("federated", "1");
   }
   if (cursor) {
     query.set("cursor", cursor);
@@ -89,7 +91,7 @@ export async function fetchLikedPage(
   cursor?: string
 ): Promise<LibraryPage> {
   const response = await get(
-    `/api/posts/liked${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+    `/api/posts/liked?federated=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
     options
   );
   if (!response.ok) {

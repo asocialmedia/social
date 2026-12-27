@@ -20,6 +20,9 @@ function Element({
   );
 }
 mock.module("react-native", () => ({ Text: Element, View: Element }));
+mock.module("@/features/feed/components/mastodon-icon", () => ({
+  MastodonIcon: () => createElement("svg", { "aria-label": "Mastodon" }),
+}));
 mock.module("@/theme", () => ({
   useAppTheme: () => ({
     theme: { dividerText: "#646464", inputText: "#181818" },
@@ -63,4 +66,18 @@ test("native and deleted authors do not inherit the upstream icon", () => {
   expect(deleted).not.toContain("<svg");
   expect(deleted).not.toContain("Doremus Jessup");
   expect(deleted).not.toContain('role="link"');
+});
+
+test("a Mastodon reply uses its full federated address and mark", () => {
+  const html = renderToStaticMarkup(
+    <EddieAuthorLine
+      {...author}
+      username="team@mastodon.de"
+      bluesky={false}
+      mastodon
+    />
+  );
+  expect(html).toContain('aria-label="Mastodon"');
+  expect(html).toContain("@team@mastodon.de");
+  expect(html).not.toContain("Bluesky");
 });

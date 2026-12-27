@@ -60,7 +60,11 @@ export function UserAvatar({
     >
       <Image
         accessibilityLabel=""
-        cachePolicy="memory-disk"
+        cachePolicy={
+          displayUrl?.includes("/api/protocols/mastodon/")
+            ? "none"
+            : "memory-disk"
+        }
         contentFit="cover"
         recyclingKey={displayUrl}
         onError={() => setFailedUrl(displayUrl)}

@@ -57,9 +57,9 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
+import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { FeedPager } from "@/features/feed/components/feed-pager";
-import { MastodonPost } from "@/features/feed/components/mastodon-post";
 import { NewContentPill } from "@/features/feed/components/new-content-pill";
 import type { PillAuthor } from "@/features/feed/components/new-content-pill";
 import { FeedMediaScope } from "@/features/feed/components/post-media";
@@ -969,8 +969,8 @@ const ExploreTabContent = memo(
           );
         }
         if (item.kind === "post") {
-          if (item.post.external?.source === "mastodon") {
-            return <MastodonPost post={item.post.external} />;
+          if (item.post.external) {
+            return <BlueskyPostCard post={item.post.external} />;
           }
           return (
             <ExplorePostCard

@@ -11,11 +11,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import {
   ExternalBookmarkAction,
   ExternalPostActions,
 } from "@/features/feed/components/external-post-actions";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
 import {
   BookmarkToggle,
@@ -258,7 +258,7 @@ export function PostDetailCard({
                   {displayName}
                 </Text>
                 {post.external ? (
-                  <BlueskyIcon />
+                  <ExternalSourceIcon source={post.external.source} />
                 ) : (
                   <UserBadge
                     badge={author?.badge}
@@ -338,7 +338,7 @@ export function PostDetailCard({
                   {displayName}
                 </Text>
                 {post.external ? (
-                  <BlueskyIcon />
+                  <ExternalSourceIcon source={post.external.source} />
                 ) : (
                   <UserBadge
                     badge={author?.badge}
@@ -451,6 +451,7 @@ function DetailBody({
             <View style={styles.body}>
               <BioContent
                 compactBlankLines
+                sourceProvider={post.external?.source}
                 sourceSegments={post.external?.segments}
                 apiBase={apiBase}
                 bio={post.content}

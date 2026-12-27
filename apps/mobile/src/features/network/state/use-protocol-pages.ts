@@ -83,6 +83,7 @@ export function useProtocolPages<T, Cursor>(
     error: moreError ?? first.error,
     fetchNext,
     hasMore: Boolean(cursor),
+    lastPageHasItems: Boolean(pages.at(-1)?.items.length),
     items: pages.flatMap((page) => page.items),
     loadingMore,
     refresh: async () => {

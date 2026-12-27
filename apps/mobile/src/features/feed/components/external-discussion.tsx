@@ -68,8 +68,14 @@ export function ExternalDiscussion(props: ExternalDiscussionProps) {
     <DiscussionView
       {...props}
       pending={interaction.pending}
-      create={(content, requestId) =>
-        interaction.mutate({ action: "comment", content, requestId, uri })
+      create={(content, requestId, parentId) =>
+        interaction.mutate({
+          action: "comment",
+          content,
+          requestId,
+          uri,
+          ...(parentId ? { parentId } : {}),
+        })
       }
       remove={(commentId) =>
         interaction.mutate({ action: "delete_comment", commentId, uri })
@@ -98,7 +104,11 @@ export function DiscussionView({
   variant = "page",
 }: Omit<ExternalDiscussionProps, "asm"> & {
   pending: boolean;
-  create: (content: string, requestId: string) => Promise<boolean>;
+  create: (
+    content: string,
+    requestId: string,
+    parentId?: string
+  ) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
   maxLength?: number;
 }) {
@@ -115,6 +125,9 @@ export function DiscussionView({
   const composerRef = inputRef ?? localInputRef;
   const [content, setContent] = useState("");
   const requestId = useRef(randomUUID());
+  const [parent, setParent] = useState<{ id: string; username: string } | null>(
+    null
+  );
 
   const [menu, setMenu] = useState<{
     anchor: MenuAnchor;
@@ -123,10 +136,14 @@ export function DiscussionView({
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const upstream = comments.filter(
+    (comment) => comment.source === "mastodon"
+  ).length;
   const tree = buildEddieTree(externalCommentsToFeed(comments));
 
   const submit = async () => {
-    if (await create(content, requestId.current)) {
+    if (await create(content, requestId.current, parent?.id)) {
+      setParent(null);
       setContent("");
       requestId.current = randomUUID();
       await onChanged();
@@ -164,7 +181,21 @@ export function DiscussionView({
         router.push(`/users/${username}` as "/");
       }
     },
-    onReply: () => {
+    allowLocalReply: uri.startsWith("https://"),
+    onReply: (node) => {
+      if (!user) {
+        router.push("/(auth)/login");
+        return;
+      }
+      if (
+        !uri.startsWith("https://") ||
+        pending ||
+        !node.comment.user?.username
+      ) {
+        return;
+      }
+      setParent({ id: node.comment.id, username: node.comment.user.username });
+      requestId.current = randomUUID();
       onReply?.();
       composerRef.current?.focus();
     },
@@ -206,6 +237,21 @@ export function DiscussionView({
               userId={user.id}
             />
             <View style={[styles.inputShell, fieldSurface]}>
+              {parent && (
+                <Pressable
+                  accessibilityLabel="Cancel reply"
+                  accessibilityRole="button"
+                  disabled={pending}
+                  onPress={() => {
+                    setParent(null);
+                    requestId.current = randomUUID();
+                  }}
+                >
+                  <Text numberOfLines={1} style={{ color: theme.dividerText }}>
+                    Replying to @{parent.username} · Cancel
+                  </Text>
+                </Pressable>
+              )}
               <TextInput
                 underlineColorAndroid="transparent"
                 editable={!pending}
@@ -292,6 +338,16 @@ export function DiscussionView({
           description="Replies couldn’t load. Try again in a moment."
           onRetry={onRetry}
         />
+      ) : null}
+      {status === "ready" && uri.startsWith("https://") ? (
+        <Text
+          style={[eddieThreadStyles.stateText, { color: theme.dividerText }]}
+        >
+          {upstream
+            ? `${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Read only`
+            : "Only eligible public replies from Mastodon appear here."}{" "}
+          Eddies stay on asocialmedia.
+        </Text>
       ) : null}
       {status === "ready" && partial ? (
         <View style={eddieThreadStyles.stateWrap}>

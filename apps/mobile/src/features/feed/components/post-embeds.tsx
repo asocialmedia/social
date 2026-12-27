@@ -301,6 +301,7 @@ export function ResponseParentRow({
                 apiBase={apiBase}
                 bio={parent.content}
                 clampLines={6}
+                sourceProvider={external?.source}
                 sourceSegments={external?.segments}
               />
             </View>

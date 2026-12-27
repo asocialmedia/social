@@ -124,7 +124,6 @@ import { useFeedImpressions } from "../state/use-feed-impressions";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { FeedSkeleton } from "./feed-skeleton";
-import { MastodonPost } from "./mastodon-post";
 import { buildMoreEntries, MoreMenu } from "./more-menu";
 import type { MenuAnchor, MoreAction } from "./more-menu";
 import { NewContentPill } from "./new-content-pill";
@@ -283,11 +282,7 @@ const FeedRowItem = memo(
     if (item.kind !== "asm") {
       return (
         <View style={[styles.group, { borderBottomColor: cardBorder }]}>
-          {item.value.source === "mastodon" ? (
-            <MastodonPost post={item.value} />
-          ) : (
-            <BlueskyPostCard onShare={onShare} post={item.value} />
-          )}
+          <BlueskyPostCard onShare={onShare} post={item.value} />
         </View>
       );
     }
@@ -744,7 +739,7 @@ export const FeedList = memo(
         if (ids.size > 0) {
           useFeedExposures.getState().remember(userId ?? "guest", [...ids]);
           for (const id of ids) {
-            if (id.startsWith("at://")) {
+            if (id.includes("://")) {
               continue;
             }
             viewBatcher.mark(id, {
@@ -846,9 +841,7 @@ export const FeedList = memo(
         if (source !== "bluesky") {
           const anchor =
             offset > 16
-              ? [...latestVisibleRef.current].find(
-                  (id) => !id.startsWith("at://")
-                )
+              ? [...latestVisibleRef.current].find((id) => !id.includes("://"))
               : undefined;
           feedCache.rememberAnchor(cacheKey, anchor);
         }

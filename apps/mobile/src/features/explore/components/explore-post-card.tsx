@@ -14,6 +14,7 @@ import {
   ConcealedMediaCover,
 } from "@/features/feed/components/concealed-media-cover";
 import { ExternalVoteAction } from "@/features/feed/components/external-post-actions";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { VoteCluster } from "@/features/feed/components/post-actions";
 import { VideoTile } from "@/features/feed/components/post-media";
 import { extractInlineMeta } from "@/features/feed/lib/feed-types";
@@ -240,6 +241,7 @@ export function ExplorePostCard({
                 key={post.id}
                 apiBase={apiBase}
                 bio={post.content}
+                sourceProvider={post.external?.source}
                 sourceSegments={post.external?.segments}
                 clampLength={180}
                 textSize={styles.content}
@@ -276,9 +278,7 @@ export function ExplorePostCard({
                       "Anonymous"}
                   </Text>
                   {post.external ? (
-                    <Text style={{ color: theme.dividerText, fontSize: 11 }}>
-                      Bluesky
-                    </Text>
+                    <ExternalSourceIcon source={post.external.source} />
                   ) : (
                     <UserBadge
                       badge={post.user?.badge}

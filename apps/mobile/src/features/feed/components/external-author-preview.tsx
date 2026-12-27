@@ -1,4 +1,8 @@
-import { externalAuthorSchema } from "@asm/protocols/discovery";
+import {
+  externalAuthorSchema,
+  mastodonAuthorSchema,
+  externalProvider,
+} from "@asm/protocols/discovery";
 import { Host, BottomSheet, Column } from "@expo/ui";
 import { useRouter } from "expo-router";
 import { Text, View } from "react-native";
@@ -39,9 +43,12 @@ function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
   const query = useProtocolResource(
     `bluesky-profile:${actor}`,
     async (signal) =>
-      externalAuthorSchema.parse(
+      (externalProvider(actor) === "mastodon"
+        ? mastodonAuthorSchema
+        : externalAuthorSchema
+      ).parse(
         await networkRequest(
-          `/api/protocols/bluesky/profile?${new URLSearchParams({ actor })}`,
+          `/api/protocols/${externalProvider(actor)}/profile?${new URLSearchParams({ actor })}`,
           { signal }
         )
       )
@@ -61,7 +68,8 @@ function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
                   className="text-lg font-semibold"
                   style={{ color: theme.inputText }}
                 >
-                  {author.displayName} · Bluesky
+                  {author.displayName} ·{" "}
+                  {author.source === "mastodon" ? "Mastodon" : "Bluesky"}
                 </Text>
                 <Text selectable style={{ color: theme.dividerText }}>
                   @{author.handle}

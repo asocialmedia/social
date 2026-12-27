@@ -34,6 +34,7 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { useSessionContext } from "@/features/auth/state/session";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { BioContent } from "@/features/home/components/bio-content";
 import {
   formatJoinedDate,
@@ -160,6 +161,11 @@ const BLUESKY_BUTTON = {
   shadows:
     "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px #0758bf, 0 1px 1px rgba(255, 255, 255, 0.45), 0 4px 10px -3px rgba(0, 70, 180, 0.35)",
 } as const;
+const MASTODON_BUTTON = {
+  colors: ["#6364ff", "#563acc"] as [string, string],
+  shadows:
+    "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px #4932b9, 0 1px 1px rgba(255, 255, 255, 0.45), 0 4px 10px -3px rgba(72, 50, 185, 0.35)",
+} as const;
 
 // Web's EditProfileButton, light + dark.
 function getEditButtonStyles(isDark: boolean) {
@@ -213,6 +219,9 @@ export function ProfileHeader({
   const avatar = resolveProfileImageUrl(profile.avatarUrl, apiBase);
   const socials = getSocialLinks(profile);
   const flame = getAuraFlameStyle(profile.aura);
+  const visitButton =
+    external?.source === "mastodon" ? MASTODON_BUTTON : BLUESKY_BUTTON;
+  const providerName = external?.source === "mastodon" ? "Mastodon" : "Bluesky";
   const joined = external ? "" : formatJoinedDate(profile.createdAt);
   const followStyles = getFollowButtonStyles(isDark, isFollowing);
   const grayStyles = getGrayButtonStyles(isDark);
@@ -256,7 +265,7 @@ export function ProfileHeader({
     <Pressable
       accessibilityLabel={
         external
-          ? "Visit on Bluesky"
+          ? `Visit on ${providerName}`
           : `Message ${profile.displayName || profile.username}`
       }
       accessibilityRole={external ? "link" : "button"}
@@ -273,17 +282,16 @@ export function ProfileHeader({
       ]}
     >
       {external ? (
-        // Web's `.btn-3d-bluesky` "Visit on Bluesky" link.
         <Gradient3D
-          colors={BLUESKY_BUTTON.colors}
-          shadows={BLUESKY_BUTTON.shadows}
+          colors={visitButton.colors}
+          shadows={visitButton.shadows}
           style={[styles.messageButton, styles.externalButton]}
         >
-          <BlueskyIcon color="#ffffff" />
+          <ExternalSourceIcon source={external.source} reversed />
           <Text
             style={[styles.messageText, { color: "#ffffff", flexShrink: 1 }]}
           >
-            Visit on Bluesky
+            Visit on {providerName}
           </Text>
         </Gradient3D>
       ) : (
@@ -419,7 +427,7 @@ export function ProfileHeader({
                 {profile.displayName || profile.username}
               </Text>
               {external ? (
-                <BlueskyIcon />
+                <ExternalSourceIcon source={external.source} />
               ) : (
                 <UserBadge
                   badge={profile.badge}
@@ -496,7 +504,7 @@ export function ProfileHeader({
                   </View>
                   <View style={styles.accountRow}>
                     {external ? (
-                      <BlueskyIcon color="#1185fe" />
+                      <ExternalSourceIcon source={external?.source} />
                     ) : (
                       <Image
                         source={asmLogo}
@@ -510,7 +518,7 @@ export function ProfileHeader({
                         color: theme.inputText,
                       }}
                     >
-                      {external ? "Bluesky" : "Asocialmedia"}
+                      {external ? providerName : "Asocialmedia"}
                     </Text>
                   </View>
                 </View>
@@ -598,7 +606,8 @@ export function ProfileHeader({
             <BioContent
               apiBase={apiBase}
               bio={profile.bio}
-              blueskyBio={Boolean(external)}
+              blueskyBio={external?.source === "bluesky"}
+              sourceProvider={external?.source}
               textSize={{ fontSize: 14, lineHeight: 22 }}
             />
           </View>
@@ -653,7 +662,8 @@ export function ProfileHeader({
               <Text
                 style={[styles.externalNoteText, { color: theme.dividerText }]}
               >
-                Interactions with this Bluesky profile stay on asocialmedia.
+                Interactions with this {providerName} profile stay on
+                asocialmedia.
               </Text>
             </View>
           </>

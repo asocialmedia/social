@@ -209,7 +209,8 @@ function ShareDialog({
   const { url, caption } = shareDetails();
   const messagePreview =
     post && !post.moderated
-      ? post.content?.trim() || (post.external ? "Bluesky post" : "Shared post")
+      ? post.content?.trim() ||
+        (post.external ? "External post" : "Shared post")
       : "Shared post";
   const headerThumbnail = shareThumbnail(apiBase, post, thumbnail);
   const qrSvgRef = useRef<{
@@ -645,7 +646,14 @@ function ShareDialog({
                         "",
                       avatarUrl:
                         post.external?.author.avatarUrl ?? post.user?.avatarUrl,
-                      network: post.external ? "Bluesky" : "ASM",
+                      network: post.external
+                        ? (
+                            {
+                              mastodon: "Mastodon",
+                              bluesky: "Bluesky",
+                            } as const
+                          )[post.external.source]
+                        : "ASM",
                     }
               }
               preview={article?.caption ?? messagePreview}

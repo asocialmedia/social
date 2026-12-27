@@ -234,10 +234,12 @@ export function BioContent({
   textColor,
   textSize,
   sourceSegments,
+  sourceProvider,
   blueskyBio = false,
 }: {
   blueskyBio?: boolean;
   sourceSegments?: TextSegment[];
+  sourceProvider?: "bluesky" | "mastodon";
   apiBase: string;
   bio: string;
   // Long bodies collapse behind Show more/less, mirroring web's ~6-line
@@ -267,6 +269,13 @@ export function BioContent({
   );
   const clampsAtAll = clampLines !== undefined || clampLength !== undefined;
   const full = useMemo<BioSegment[]>(() => {
+    if (sourceProvider === "mastodon") {
+      return segmentBioContent(bio).map((segment): BioSegment =>
+        segment.type === "mention"
+          ? { type: "text", text: `@${segment.username}` }
+          : segment
+      );
+    }
     const source = sourceSegments
       ? externalInlineSegments(sourceSegments)
       : segmentBioContent(bio, blueskyBio);
@@ -280,7 +289,14 @@ export function BioContent({
             : segment
         )
       : source;
-  }, [bio, blueskyBio, sourceSegments, compactBlankLines, clampsAtAll]);
+  }, [
+    bio,
+    blueskyBio,
+    sourceProvider,
+    sourceSegments,
+    compactBlankLines,
+    clampsAtAll,
+  ]);
   // Web's line-clamp cuts at whole lines; the native port cuts at whole
   // segments instead, so a collapsed body never slices a pill or a line of
   // text in half the way the old maxHeight clip did. Show more appears only
@@ -299,7 +315,7 @@ export function BioContent({
   const [titles, setTitles] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (sourceSegments) {
+    if (sourceSegments || sourceProvider === "mastodon") {
       return;
     }
     const urls: string[] = [];
@@ -345,7 +361,7 @@ export function BioContent({
     return () => {
       cancelled = true;
     };
-  }, [apiBase, full, sourceSegments]);
+  }, [apiBase, full, sourceSegments, sourceProvider]);
 
   return (
     <View

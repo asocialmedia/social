@@ -215,10 +215,11 @@ export function VoteCluster({
   const idleColor = inactiveColor ?? theme.dividerText;
   let countLabel = `Aura: ${aura}`;
   if (likeCount !== undefined) {
+    const provider = postId.startsWith("https://") ? "Mastodon" : "Bluesky";
     countLabel =
       likeCount === null
-        ? "Likes on Bluesky unavailable"
-        : `Likes on Bluesky: ${likeCount}`;
+        ? `Likes on ${provider} unavailable`
+        : `Likes on ${provider}: ${likeCount}`;
   }
   return (
     <View style={styles.voteCluster}>
