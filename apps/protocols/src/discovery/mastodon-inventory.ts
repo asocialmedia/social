@@ -115,30 +115,35 @@ export function createMastodonRefresh(
     if (shutdown.aborted || Date.now() < next) {
       return;
     }
-    next = Date.now() + 60_000;
     const owner = crypto.randomUUID();
     try {
       if ((await redis.set(leaseKey, owner, "EX", 60, "NX")) !== "OK") {
         return;
       }
+      next = Date.now() + 60_000;
       const signal = AbortSignal.any([shutdown, AbortSignal.timeout(8000)]);
       const { items, failed, backoff } = await read(signal);
-      signal.throwIfAborted();
+      // Cancellation vetoes publication, but the current owner still owes the server its pause.
+      const cancelled = signal.aborted;
       const count = await redis.eval(
         `
 if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
 if tonumber(ARGV[3])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber(ARGV[3]))) end
+if ARGV[4]=='cancelled' then return -1 end
 redis.call('SET',KEYS[2],ARGV[2],'EX',90)
 return 1`,
         2,
         leaseKey,
         mastodonInventoryKey,
         owner,
-        JSON.stringify(items),
-        backoff
+        cancelled ? "" : JSON.stringify(items),
+        backoff,
+        cancelled ? "cancelled" : "publish"
       );
       if (count === 1) {
         report(items.length, failed);
+      } else if (count === -1 && !shutdown.aborted) {
+        report(0, Math.max(1, failed));
       }
     } catch {
       if (!shutdown.aborted) {

@@ -1,9 +1,13 @@
 import { afterAll, expect, test } from "bun:test";
+import { once } from "node:events";
 
 import { mastodonInventoryKey } from "@asm/protocols/discovery";
 import Redis from "ioredis";
 
-import { createMastodonRefresh } from "./mastodon-inventory";
+import {
+  createMastodonRefresh,
+  mastodonCandidates,
+} from "./mastodon-inventory";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1" || !process.env.REDIS_URL) {
   throw new Error("Use the isolated integration runner");
@@ -44,4 +48,69 @@ test("replicas coalesce public reads and an expired owner cannot replace the new
   );
   await abandoned();
   expect(await redis.get(mastodonInventoryKey)).toBe("replacement");
+});
+
+test("a throttled batch that hits the deadline preserves the snapshot and pauses other replicas", async () => {
+  await redis.del(lease);
+  await redis.set(mastodonInventoryKey, "previous", "EX", 90);
+  const replica = redis.duplicate();
+  const { signal } = new AbortController();
+  try {
+    const refresh = createMastodonRefresh(
+      redis,
+      signal,
+      () => {},
+      (deadline) =>
+        mastodonCandidates(deadline, async (url) => {
+          if (url.includes("trends/statuses")) {
+            return new Response(null, {
+              status: 429,
+              headers: { "Retry-After": "300" },
+            });
+          }
+          await once(deadline, "abort");
+          throw deadline.reason;
+        })
+    );
+    await refresh();
+    expect(await replica.get(mastodonInventoryKey)).toBe("previous");
+    expect(await replica.ttl(lease)).toBeGreaterThanOrEqual(290);
+    let reads = 0;
+    const retry = createMastodonRefresh(
+      replica,
+      signal,
+      () => {},
+      () => {
+        reads += 1;
+        return Promise.resolve({ items: [], failed: 0, backoff: 0 });
+      }
+    );
+    await retry();
+    expect(reads).toBe(0);
+    await redis.del(lease);
+    await retry();
+    expect(reads).toBe(1);
+  } finally {
+    await replica.quit();
+  }
+}, 15_000);
+
+test("a cancelled worker cannot extend the replacement owner's lease", async () => {
+  await redis.del(lease);
+  const controller = new AbortController();
+  const refresh = createMastodonRefresh(
+    redis,
+    controller.signal,
+    () => {},
+    async () => {
+      await redis.set(lease, "next", "PX", 20_000);
+      await redis.set(mastodonInventoryKey, "new", "EX", 90);
+      controller.abort();
+      return { items: [], failed: 1, backoff: 300_000 };
+    }
+  );
+  await refresh();
+  expect(await redis.get(lease)).toBe("next");
+  expect(await redis.pttl(lease)).toBeLessThanOrEqual(20_000);
+  expect(await redis.get(mastodonInventoryKey)).toBe("new");
 });
