@@ -13,7 +13,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import type { VideoPlayer } from "expo-video";
-import { Pause, Play, Sparkles, Volume2, VolumeX } from "lucide-react-native";
+import { Pause, Play, Volume2, VolumeX } from "lucide-react-native";
 import {
   createContext,
   useCallback,
@@ -42,7 +42,6 @@ import { useReducedMotion } from "react-native-reanimated";
 import errorImage from "@/assets/images/error.png";
 import noMediaImage from "@/assets/images/nomedia.png";
 import nosearchImage from "@/assets/images/nosearch.png";
-import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useNetworkPlayback } from "@/features/network/state/use-network-playback";
@@ -108,6 +107,7 @@ import {
 import { useMediaPreviewStore } from "../state/media-preview-store";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { useVideoMuteStore } from "../state/video-mute-store";
+import { AiGeneratedBadge } from "./ai-generated-badge";
 import { ConcealedMediaCover } from "./concealed-media-cover";
 import { MediaHold, MediaPostContext } from "./media-hold";
 
@@ -329,7 +329,7 @@ function SingleImage({
             : [styles.single, { aspectRatio: ratio }]
         }
       />
-      {media.aiGenerated ? <AiBadge source={media.aiGeneratedSource} /> : null}
+      <AiGeneratedBadge media={media} />
     </View>
   );
   if (!onPressMedia) {
@@ -399,7 +399,7 @@ function GridImage({
         source={{ uri: mediaGridImageUrl(apiBase, media) }}
         style={styles.gridTileImage}
       />
-      {media.aiGenerated ? <AiBadge source={media.aiGeneratedSource} /> : null}
+      <AiGeneratedBadge media={media} />
     </>
   );
   if (!onPressMedia) {
@@ -454,73 +454,10 @@ const PLAY_TOGGLE_SHADOWS =
 const FRAME_SHADOWS = "0 1px 2px rgba(0, 0, 0, 0.05)";
 const FRAME_SHADOWS_DARK = "0 1px 2px rgba(0, 0, 0, 0.25)";
 
-// AI badge: web's violet dual-border 3D (same recipe as the mute-active
-// vote button), reserved for special labels.
-const AI_BADGE_SHADOWS =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(70, 40, 170, 0.95), 0 1px 1px rgba(255, 255, 255, 0.4), 0 3px 5px rgba(0, 0, 0, 0.25)";
-const AI_BADGE_SHADOWS_DARK = AI_BADGE_SHADOWS;
-
 // Web's poster reveal: opacity over 500ms on cubic-bezier(0.16, 1, 0.3, 1);
 // the top-right badge follows the CSS default `ease` over 300ms.
 const POSTER_FADE = Easing.bezier(0.16, 1, 0.3, 1);
 const CSS_EASE = Easing.bezier(0.25, 0.1, 0.25, 1);
-
-// AI-generated marker over media surfaces, ported from web's
-// AiGeneratedBadge: violet 3D pill, bottom-left of the frame (lifted above
-// the mute pill on video tiles). The flag arrives on Media.aiGenerated.
-// Web's tooltip copy; native shows it on tap since there is no hover.
-export function aiBadgeCopy(source?: "bluesky-label") {
-  return source === "bluesky-label"
-    ? {
-        explanation:
-          "This Bluesky post carries an AI-generated label. This is a content declaration, not verified media provenance.",
-        label: "AI-generated content (Bluesky label)",
-      }
-    : {
-        explanation:
-          "This media’s provenance declares AI generation or AI editing.",
-        label: "AI-generated content",
-      };
-}
-
-function AiBadge({
-  bottom = 8,
-  source,
-}: {
-  bottom?: number;
-  source?: "bluesky-label";
-}) {
-  const { isDark } = useAppTheme();
-  const copy = aiBadgeCopy(source);
-  return (
-    <Pressable
-      accessibilityHint={copy.explanation}
-      accessibilityLabel={copy.label}
-      accessibilityRole="button"
-      hitSlop={6}
-      onPress={() => {
-        toast({ description: copy.explanation, title: "AI Generated" });
-      }}
-      style={[
-        styles.aiBadge,
-        {
-          bottom,
-          boxShadow: isDark ? AI_BADGE_SHADOWS_DARK : AI_BADGE_SHADOWS,
-        },
-      ]}
-    >
-      <LinearGradient
-        colors={["#7c5cff", "#5a3ae0"]}
-        end={{ x: 0.5, y: 1 }}
-        start={{ x: 0.5, y: 0 }}
-        style={styles.aiGradient}
-      >
-        <Sparkles color="#ffffff" size={12} />
-        <Text style={styles.aiText}>AI Generated</Text>
-      </LinearGradient>
-    </Pressable>
-  );
-}
 
 // Animates one value toward 1 while `on`, back to 0 when not.
 function useFade(on: boolean, duration: number, easing: (t: number) => number) {
@@ -1000,9 +937,7 @@ export function VideoTile({
         </Pressable>
         <VideoTimePill player={player} />
       </Animated.View>
-      {media.aiGenerated ? (
-        <AiBadge bottom={44} source={media.aiGeneratedSource} />
-      ) : null}
+      <AiGeneratedBadge bottom={44} media={media} />
       <VideoCaptions
         compact={tile}
         cues={cues}
@@ -1309,6 +1244,7 @@ export function AudioRow({
         },
       ]}
     >
+      <AiGeneratedBadge inline media={media} />
       <View style={styles.audioTop}>
         <Pressable
           accessibilityLabel={playing ? "Pause audio" : "Play audio"}
@@ -2023,28 +1959,6 @@ function mediaCell(
 }
 
 const styles = StyleSheet.create({
-  aiBadge: {
-    alignItems: "center",
-    borderRadius: 9999,
-    height: 24,
-    justifyContent: "center",
-    left: 8,
-    position: "absolute",
-  },
-  aiGradient: {
-    alignItems: "center",
-    borderRadius: 9999,
-    flexDirection: "row",
-    gap: 4,
-    height: 24,
-    paddingHorizontal: 8,
-  },
-  aiText: {
-    color: "#ffffff",
-    fontFamily: "SofiaProBold",
-    fontSize: 10,
-    fontWeight: "normal",
-  },
   audioHead: {
     alignItems: "center",
     flexDirection: "row",

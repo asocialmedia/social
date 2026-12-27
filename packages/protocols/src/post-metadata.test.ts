@@ -9,6 +9,7 @@ import {
   externalRegionalRelevance,
   externalTopicMatch,
   mergeTopicWeights,
+  restoreExternalAiBadges,
 } from "./post-metadata";
 import { postFixture } from "./testing/fixtures";
 
@@ -262,4 +263,69 @@ test("regional relevance uses declared regional languages and content, never a l
     )
   ).toBe(0);
   expect(externalRegionalRelevance(post(), "invalid_locale")).toBe(0);
+});
+
+test("explicit AI label variants survive normalization and snapshots without admitting warning labels", () => {
+  for (const val of [
+    "ai_generated",
+    "AI-Generated-Content",
+    "aigenerated",
+    "ai-generated-media",
+  ]) {
+    const parsed = postViewSchema.parse({ ...postFixture, labels: [{ val }] });
+    const normalized = normalizePost(parsed);
+    expect(externalAiDeclaration(externalPostSchema.parse(normalized))).toBe(
+      true
+    );
+    expect(() =>
+      normalizePost({ ...parsed, labels: [{ val }, { val: "!warn" }] })
+    ).toThrow();
+  }
+  for (const label of [
+    "no-ai-generated",
+    "ai",
+    "ai-art",
+    "ai-generated?",
+    "ai-assisted",
+    "promotion",
+    "bot",
+  ]) {
+    expect(externalAiDeclaration({ labels: [label] })).toBe(false);
+  }
+});
+
+test("cached badge repair only touches matching media of the declaring post", () => {
+  const url = "https://cdn.bsky.app/source.jpg";
+  const external = {
+    ...post(),
+    selfLabels: ["ai-generated"],
+    media: [{ type: "image" as const, alt: "", url }],
+  };
+  const row = {
+    id: external.id,
+    external,
+    attachments: [{ id: url }, { id: "other" }],
+  };
+  const repaired = restoreExternalAiBadges(row);
+  expect(repaired?.[0]).toMatchObject({
+    aiGenerated: true,
+    aiGeneratedSource: "bluesky-label",
+  });
+  expect(repaired?.[1]).toBe(row.attachments[1]);
+  expect(row.attachments[0]).not.toHaveProperty("aiGenerated");
+  expect(
+    restoreExternalAiBadges({ ...row, attachments: repaired })
+  ).toBeUndefined();
+  expect(restoreExternalAiBadges({ ...row, id: "unrelated" })).toBeUndefined();
+  expect(
+    restoreExternalAiBadges({
+      ...row,
+      external: {
+        ...external,
+        selfLabels: [],
+        quote: external,
+        author: { ...external.author, labels: ["ai-generated"] },
+      },
+    })
+  ).toBeUndefined();
 });

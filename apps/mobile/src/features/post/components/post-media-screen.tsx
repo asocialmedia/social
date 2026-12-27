@@ -20,7 +20,6 @@ import {
   MessageSquare,
   Pause,
   Play,
-  Sparkles,
   Speech,
   Subtitles,
   Volume2,
@@ -53,14 +52,13 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
   ALT_BADGE_GRADIENT,
   ALT_BADGE_SHADOWS,
-  AI_BADGE_SHADOWS,
   DARK_CHIP_GRADIENT,
   ORANGE_BUTTON_SHADOWS as ACCENT_CHIP_SHADOWS,
   ORANGE_GRADIENT,
-  PURPLE_GRADIENT,
 } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import {
   ExternalBookmarkAction,
@@ -171,20 +169,6 @@ function formatPlaybackTime(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
   const secs = Math.floor(totalSeconds % 60);
   return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
-
-function AiBadge({ label = "AI Generated" }: { label?: string }) {
-  return (
-    <Gradient3D
-      colors={PURPLE_GRADIENT}
-      radius={9999}
-      shadows={AI_BADGE_SHADOWS}
-      style={styles.aiBadge}
-    >
-      <Sparkles color="#ffffff" size={12} />
-      <Text style={styles.aiText}>{label}</Text>
-    </Gradient3D>
-  );
 }
 
 function AltBadge({ text }: { text: string }) {
@@ -842,6 +826,8 @@ export function PostMediaScreen({
     [post]
   );
   const currentMedia = media[currentIndex];
+  const showAiBadge =
+    currentMedia?.aiGenerated === true && !isAudioMedia(currentMedia);
 
   const requireLogin = useCallback(() => {
     router.push("/(auth)/login");
@@ -1292,10 +1278,12 @@ export function PostMediaScreen({
               </View>
             ) : null}
 
-            {currentMedia.aiGenerated ||
+            {showAiBadge ||
             (currentMedia.altText ?? currentMedia.generatedAltText) ? (
               <View style={styles.badges}>
-                {currentMedia.aiGenerated ? <AiBadge /> : null}
+                {showAiBadge ? (
+                  <AiGeneratedBadge inline media={currentMedia} />
+                ) : null}
                 {(currentMedia.altText ?? currentMedia.generatedAltText) ? (
                   <AltBadge
                     text={
@@ -1527,19 +1515,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     gap: 8,
-  },
-  aiBadge: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 4,
-    height: 24,
-    paddingHorizontal: 8,
-  },
-  aiText: {
-    color: "#ffffff",
-    fontFamily: "SofiaProBold",
-    fontSize: 10,
-    fontWeight: "normal",
   },
   altBadge: {
     alignItems: "center",

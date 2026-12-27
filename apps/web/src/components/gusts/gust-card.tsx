@@ -788,13 +788,7 @@ export const GustCard: React.FC<GustCardProps> = ({
           {/* First row of the info stack: sits bottom-left above the author
               block, where every other surface shows the provenance badge. */}
           <div>
-            <AiGeneratedBadge
-              media={{
-                aiGenerated: attachments.some((a) => a.aiGenerated) ?? false,
-                aiGeneratedSource: attachments.find((a) => a.aiGenerated)
-                  ?.aiGeneratedSource,
-              }}
-            />
+            <AiGeneratedBadge className="w-fit" media={videoMedia} />
           </div>
           <div className="flex items-center gap-3">
             {external ? (

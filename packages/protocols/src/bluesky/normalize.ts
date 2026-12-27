@@ -9,6 +9,7 @@ import type {
   ExternalThread,
   TextSegment,
 } from "../contracts";
+import { isAiDeclarationLabel } from "../post-metadata";
 import { isAuthenticationNotice } from "./auth-feeds";
 import { postViewSchema, threadViewPostSchema } from "./schemas";
 import type { BlueskyPost, BlueskyProfile } from "./schemas";
@@ -56,7 +57,7 @@ function publicLabels(
   if (
     values.some(
       (value) =>
-        value !== "ai-generated" &&
+        !isAiDeclarationLabel(value) &&
         !(
           allowExplicitMedia &&
           ["porn", "sexual", "graphic-media", "nudity"].includes(value)

@@ -56,6 +56,7 @@ import { iconButton } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
+import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { FeedPager } from "@/features/feed/components/feed-pager";
 import { NewContentPill } from "@/features/feed/components/new-content-pill";
@@ -1394,6 +1395,7 @@ function ExploreGustTile({
         colors={["transparent", "rgba(0,0,0,0.92)"]}
         style={styles.gustOverlay}
       >
+        <AiGeneratedBadge inline media={media} />
         <View style={styles.gustAuthorRow}>
           <UserAvatar size={24} url={post.user?.avatarUrl} />
           <View style={styles.gustAuthorCopy}>

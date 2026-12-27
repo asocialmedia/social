@@ -1,6 +1,7 @@
 // Quoted-content cards for the feed: the response parent row, the Hacker
 // News story card, and the community share card. Ports of web's
 // ResponseParentRow, HNStoryCard and CommunityShareCard (post-card.tsx).
+import { parentPreviewAiBadge } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -20,6 +21,7 @@ import { UserAvatar } from "@/components/avatar/user-avatar";
 import { panel3d } from "@/components/surface/recipes";
 import { CommunityAvatar } from "@/features/communities/components/community-avatar";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
+import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { openExternalUrl as openUrlSafely } from "@/lib/interaction/open-url";
@@ -147,6 +149,7 @@ export function ResponseParentRow({
   const name = parent.user?.displayName || parent.user?.username || "unknown";
   const username = parent.user?.username;
   const firstMedia = parent.attachments?.[0];
+  const aiBadge = parentPreviewAiBadge(parent, external);
   const parentPostId = parent.id || post.parentPostId;
   const embeds = parseStoredEmbeds(parent.embeds);
 
@@ -302,6 +305,7 @@ export function ResponseParentRow({
               />
             </View>
           ) : null}
+          {aiBadge ? <AiGeneratedBadge inline media={aiBadge} /> : null}
           {firstMedia ? (
             <View
               pointerEvents="none"

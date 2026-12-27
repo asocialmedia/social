@@ -82,6 +82,7 @@ beforeAll(async () => {
     Array.from({ length: 4 }, (_, index) =>
       prisma.orm.public.PostMedia.create({
         _type: "IMAGE",
+        aiGenerated: index === 0,
         height: 1280,
         id: randomUUID(),
         mimeType: "image/png",
@@ -155,6 +156,9 @@ describe("embedded parent visibility", () => {
     const mapped = mapPostData(reply);
     expect(mapped.parentPost?.explicitContent).toBe(true);
     expect(mapped.parentPost?.attachments).toHaveLength(4);
+    expect(
+      mapped.parentPost?.attachments.filter((media) => media.aiGenerated)
+    ).toHaveLength(1);
     const original = await getPostDataQuery(prisma.orm, OWNER_ID)
       .where({ id: _privateParentId })
       .first();

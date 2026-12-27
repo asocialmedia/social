@@ -381,6 +381,7 @@ function buildPostDataQuery(orm: PrismaOrm, loggedInUserId: string) {
             "height",
             "mimeType",
             "ocrText",
+            "aiGenerated",
             "altText",
             "thumbnailKey",
             "hasHls"
@@ -439,6 +440,7 @@ export function getPostDataQuery(
 
 export interface PostParentData {
   attachments: {
+    aiGenerated?: boolean | null;
     altText?: string | null;
     thumbnailKey?: string | null;
     hasHls?: boolean;
@@ -499,6 +501,7 @@ export interface PostData extends Omit<
     thumbnailKey: string | null;
     attributionPublic?: boolean;
     aiGenerated?: boolean | null;
+    aiGeneratedSource?: "bluesky-label";
     altText?: string | null;
     generatedAltText?: string | null;
     originalProvenanceId?: string | null;
@@ -611,6 +614,7 @@ export function mapPostData(post: PostQueryData): PostData {
               ...(promotionalImageText(media.ocrText)
                 ? { promotionalImage: true }
                 : {}),
+              aiGenerated: media.aiGenerated,
               altText: media.altText,
               thumbnailKey: media.thumbnailKey,
               hasHls: media.hasHls,
