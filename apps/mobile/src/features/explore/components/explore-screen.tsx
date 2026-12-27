@@ -141,6 +141,7 @@ import { ExploreCommunities, ExploreSearchField } from "./explore-search-parts";
 import { LoadingGustTile, ExploreLoadingSkeleton } from "./explore-skeleton";
 import { ExploreTrends } from "./explore-trends";
 import { ExploreUserCard } from "./explore-user-card";
+import { ExplorePeopleScreen } from "./people/explore-people-screen";
 
 type ExploreItem =
   | { kind: "post"; post: FeedPost }
@@ -235,50 +236,63 @@ export function ExploreScreen() {
         discovery={discovery}
         onChange={selectTab}
       />
-      {showGuestBar ? <ExploreGuestSearch /> : null}
+      {showGuestBar && activeTab !== "people" ? <ExploreGuestSearch /> : null}
       {memoryReady ? (
         <FeedPager
           activeIndex={activeIndex}
           onIndexChange={changeIndex}
           publishOnSettle
         >
-          {tabs.map((tab, index) =>
-            index === 0 ? (
-              <View
-                key={`discovery:${user?.id ?? "guest"}`}
-                style={styles.root}
-              >
-                {(["for-you", "trending"] as const).map((feed) => (
-                  <View
-                    key={feed}
-                    pointerEvents={feed === discovery ? "auto" : "none"}
-                    accessibilityElementsHidden={feed !== discovery}
-                    importantForAccessibility={
-                      feed === discovery ? "auto" : "no-hide-descendants"
-                    }
-                    style={[
-                      StyleSheet.absoluteFill,
-                      { opacity: feed === discovery ? 1 : 0 },
-                    ]}
-                  >
-                    <ExploreDiscoveryContent
-                      activeTab={feed}
-                      selected={feed === discovery}
-                      isActive={
-                        isFocused && activeIndex === 0 && feed === discovery
+          {tabs.map((tab, index) => {
+            if (index === 0) {
+              return (
+                <View
+                  key={`discovery:${user?.id ?? "guest"}`}
+                  style={styles.root}
+                >
+                  {(["for-you", "trending"] as const).map((feed) => (
+                    <View
+                      key={feed}
+                      pointerEvents={feed === discovery ? "auto" : "none"}
+                      accessibilityElementsHidden={feed !== discovery}
+                      importantForAccessibility={
+                        feed === discovery ? "auto" : "no-hide-descendants"
                       }
-                      enabled={
-                        isFocused &&
-                        feed === discovery &&
-                        Math.abs(activeIndex) <= 1
-                      }
-                      selectTab={selectTab}
-                      bottomInset={showGuestBar ? 176 : 96}
-                    />
-                  </View>
-                ))}
-              </View>
-            ) : (
+                      style={[
+                        StyleSheet.absoluteFill,
+                        { opacity: feed === discovery ? 1 : 0 },
+                      ]}
+                    >
+                      <ExploreDiscoveryContent
+                        activeTab={feed}
+                        selected={feed === discovery}
+                        isActive={
+                          isFocused && activeIndex === 0 && feed === discovery
+                        }
+                        enabled={
+                          isFocused &&
+                          feed === discovery &&
+                          Math.abs(activeIndex) <= 1
+                        }
+                        selectTab={selectTab}
+                        bottomInset={showGuestBar ? 176 : 96}
+                      />
+                    </View>
+                  ))}
+                </View>
+              );
+            }
+            if (tab.value === "people") {
+              return (
+                <ExplorePeopleScreen
+                  key={`people:${user?.id ?? "guest"}`}
+                  isActive={isFocused && index === activeIndex}
+                  enabled={isFocused && Math.abs(index - activeIndex) <= 1}
+                  bottomInset={showGuestBar ? 176 : 96}
+                />
+              );
+            }
+            return (
               <ExploreTabContent
                 key={`${tab.value}:${user?.id ?? "guest"}`}
                 activeTab={tab.value}
@@ -287,8 +301,8 @@ export function ExploreScreen() {
                 selectTab={selectTab}
                 bottomInset={showGuestBar ? 176 : 96}
               />
-            )
-          )}
+            );
+          })}
         </FeedPager>
       ) : (
         <ActivityIndicator color="#f97316" style={styles.root} />

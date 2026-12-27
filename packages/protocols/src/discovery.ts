@@ -208,6 +208,7 @@ const count = z.number().int().nonnegative();
 export const externalAuthorSchema = z.object({
   avatarUrl: link.optional(),
   bannerUrl: link.optional(),
+  createdAt: z.iso.datetime({ offset: true }).optional(),
   description: z.string().optional(),
   displayName: z.string(),
   handle: z.string(),
@@ -643,3 +644,30 @@ export {
   mixWorldSnapshot,
 } from "./world-mix";
 export type { WorldMixCandidate, WorldRotationState } from "./world-mix";
+
+export {
+  DEFAULT_EXPLORE_PEOPLE_LIMIT,
+  MAX_EXPLORE_PEOPLE_LIMIT,
+  MAX_PEOPLE_QUERY_LENGTH,
+  NEW_JOINER_DAYS,
+  NEW_JOINER_MS,
+  decodePeopleCursor,
+  encodePeopleCursor,
+  explorePeopleCursorSchema,
+  explorePeopleResponseSchema,
+  explorePeopleSourceFilterSchema,
+  explorePersonCommunityRoleSchema,
+  explorePersonSchema,
+  explorePersonSourceSchema,
+  interleavePeople,
+  isNewJoinerDate,
+  joinedAgoLabel,
+  personKey,
+} from "./people";
+export type {
+  ExplorePeopleCursor,
+  ExplorePeopleResponse,
+  ExplorePeopleSourceFilter,
+  ExplorePerson,
+  ExplorePersonSource,
+} from "./people";

@@ -4,7 +4,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { StateStorage } from "zustand/middleware";
 
 export type HomeTab = "following" | "latest" | "personalized" | "trending";
-export type ExploreTab = "for-you" | "gusts" | "trending";
+export type ExploreTab = "for-you" | "gusts" | "people" | "trending";
 export type ProfileTab =
   | "posts"
   | "gusts"
@@ -54,6 +54,7 @@ export const HOME_TABS: ReadonlySet<HomeTab> = new Set([
 export const EXPLORE_TABS: ReadonlySet<ExploreTab> = new Set([
   "for-you",
   "gusts",
+  "people",
   "trending",
 ]);
 export const PROFILE_TABS: ReadonlySet<ProfileTab> = new Set([
@@ -70,6 +71,7 @@ export const PROFILE_TABS: ReadonlySet<ProfileTab> = new Set([
 const EXPLORE_GUEST_TABS: ReadonlySet<ExploreTab> = new Set([
   "trending",
   "gusts",
+  "people",
 ]);
 const PROFILE_GUEST_TABS: ReadonlySet<ProfileTab> = new Set([
   "posts",
