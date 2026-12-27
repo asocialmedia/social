@@ -4,6 +4,7 @@ export {
   externalTopicMatch,
   externalRegionalRelevance,
   externalAiDeclaration,
+  parentPreviewAiBadge,
   restoreExternalAiBadges,
   mergeTopicWeights,
 } from "./post-metadata";
@@ -63,6 +64,8 @@ export interface ExternalPost {
   segments: TextSegment[];
   createdAt: string;
   indexedAt: string;
+  // Unix milliseconds at upstream read, preserved across inventory and cache hits.
+  countersObservedAt?: number;
   languages: string[];
   labels: string[];
   selfLabels?: string[];

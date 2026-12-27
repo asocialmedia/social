@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 
 import {
   recordPromotionObservations,
@@ -195,4 +196,154 @@ test("public story batches coalesce revisions and recover from an expired lease"
   expect(await claimWorldPromotions()).toHaveLength(0);
   const result = await promotionPolicy([story]);
   expect(result.suppressed.has(story.id)).toBe(true);
+});
+
+const hash = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+
+// These fixtures use the deployed v1 tuple independently of the new identity builder.
+function deployedKey(
+  id: string,
+  author: string,
+  revision: string | null,
+  text: string,
+  media: string[]
+) {
+  const tuple = [hash(author), revision, text, "", null, media];
+  return `promotion:v1:post:${hash(id)}:${hash(JSON.stringify(tuple))}`;
+}
+
+test("a native image classified before rollout stays suppressed only for its exact revision", async () => {
+  const image = { id: crypto.randomUUID() };
+  const item = {
+    id: crypto.randomUUID(),
+    userId: crypto.randomUUID(),
+    content: "",
+    attachments: [image],
+  };
+  const key = deployedKey(item.id, `asm:${item.userId}`, null, "", [image.id]);
+  await cacheRedis.set(key, JSON.stringify({ model: sales }), "EX", 3600);
+  const policy = await promotionPolicy([item]);
+  expect(policy.suppressed.has(item.id)).toBe(true);
+  expect(await cacheRedis.ttl(key)).toBeLessThanOrEqual(3600);
+  expect(await cacheRedis.get(promotionDecisionKey(item))).toBeNull();
+  const changed = await promotionPolicy([
+    { ...item, content: "A different caption" },
+    { ...item, userId: crypto.randomUUID() },
+    { ...item, attachments: [{ id: "replacement" }] },
+    { ...item, attachments: [image, { id: "extra" }] },
+    {
+      ...item,
+      embeds: [{ url: "https://new.test/story", title: "New story" }],
+    },
+  ]);
+  expect(changed.suppressed.size).toBe(0);
+  await recordPromotionObservations([{ post: item, model: null }]);
+  const observed = await promotionPolicy([item]);
+  expect(observed.suppressed.has(item.id)).toBe(true);
+  await recordPromotionObservations([
+    { post: item, model: { ...sales, editorial: 0.98 } },
+  ]);
+  const reconsidered = await promotionPolicy([item]);
+  expect(reconsidered.suppressed.size).toBe(0);
+});
+
+test("legacy Bluesky scores remain scoped to their revision and expire independently of observations", async () => {
+  const item = {
+    id: crypto.randomUUID(),
+    author: { id: crypto.randomUUID() },
+    revision: "cid-one",
+    text: "",
+    media: [{ url: "https://media.test/a" }],
+  };
+  const key = deployedKey(
+    item.id,
+    `bsky:${item.author.id}`,
+    item.revision,
+    "",
+    [item.media[0].url]
+  );
+  const viewer = crypto.randomUUID();
+  const native = post(crypto.randomUUID(), 4);
+  await recordPromotionObservations([
+    { post: item, model: null },
+    { post: native, model: sales },
+  ]);
+  await cacheRedis.set(key, JSON.stringify({ model: sales }), "EX", 1800);
+  const policy = await promotionPolicy([native, item], viewer);
+  expect([...policy.suppressed]).toEqual([native.id, item.id]);
+  const revised = await promotionPolicy([{ ...item, revision: "cid-two" }]);
+  expect(revised.suppressed.size).toBe(0);
+  await cacheRedis.del(key);
+  const expired = await promotionPolicy([item]);
+  expect(expired.suppressed.size).toBe(0);
+});
+
+test("partial observations retain confirmed offers until superseded by new evidence", async () => {
+  const item = {
+    id: crypto.randomUUID(),
+    userId: crypto.randomUUID(),
+    content: "Maintenance services",
+    embeds: [{ url: "https://studio.test/contact", title: "Maintenance" }],
+  };
+  const offers = `promotion:v1:offers:${hash(`asm:${item.userId}`)}`;
+  await recordPromotionObservations([
+    { post: item, model: null, evidence: "service_offer" },
+  ]);
+  expect(await cacheRedis.zcard(offers)).toBe(1);
+  await recordPromotionObservations([{ post: item, model: null }]);
+  expect(await cacheRedis.zcard(offers)).toBe(1);
+  await recordPromotionObservations([
+    { post: item, model: { ...sales, commercial: 0.1 } },
+  ]);
+  expect(await cacheRedis.zcard(offers)).toBe(1);
+  await recordPromotionObservations([
+    { post: item, model: null, evidence: "commentary" },
+  ]);
+  expect(await cacheRedis.zcard(offers)).toBe(0);
+  await recordPromotionObservations([
+    { post: item, model: { ...sales, editorial: 0.95 } },
+  ]);
+  await recordPromotionObservations([
+    { post: item, model: null, evidence: "service_offer" },
+  ]);
+  expect(await cacheRedis.zcard(offers)).toBe(0);
+  await recordPromotionObservations([
+    {
+      post: item,
+      model: sales,
+      evidence: "service_offer",
+      fillMissingOnly: true,
+    },
+  ]);
+  expect(await cacheRedis.zcard(offers)).toBe(0);
+  const retained = await promotionPolicy([item]);
+  expect(retained.suppressed.size).toBe(0);
+});
+
+test("a v1 native image score binds to the hydrated preview and survives text-only backfill", async () => {
+  const image = { id: crypto.randomUUID() };
+  const item = {
+    id: crypto.randomUUID(),
+    userId: crypto.randomUUID(),
+    content: "",
+    attachments: [image],
+    embeds: [{ url: "https://studio.test/work", title: "Our portfolio" }],
+  };
+  const key = deployedKey(item.id, `asm:${item.userId}`, null, "", [image.id]);
+  await cacheRedis.set(key, JSON.stringify({ model: sales }), "EX", 1800);
+  const initial = await promotionPolicy([item]);
+  expect(initial.suppressed.has(item.id)).toBe(true);
+  await recordPromotionObservations([
+    { post: item, model: null, evidence: "insufficient" },
+  ]);
+  const backfilled = await promotionPolicy([item]);
+  expect(backfilled.suppressed.has(item.id)).toBe(true);
+  const edited = { ...item, embeds: [{ ...item.embeds[0], title: "Review" }] };
+  const changed = await promotionPolicy([edited]);
+  expect(changed.suppressed.size).toBe(0);
+  expect(await cacheRedis.pttl(`${key}:bound`)).toBeLessThanOrEqual(1_800_000);
+  await cacheRedis.del(key);
+  const expired = await promotionPolicy([item]);
+  expect(expired.suppressed.size).toBe(0);
 });

@@ -573,9 +573,10 @@ test("Trending fills with qualified engagement while Latest keeps quiet recent p
   const fresh = Array.from({ length: 20 }, (_, i) =>
     inventoryPost(i, "TypeScript", i < 5 ? 0 : 10)
   );
+  const popularCreatedAt = new Date(Date.now() - 3_600_000).toISOString();
   const popular = Array.from({ length: 20 }, (_, i) => ({
     ...inventoryPost(i + 20, "TypeScript", 5000),
-    createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+    createdAt: popularCreatedAt,
   }));
   const ad = {
     ...inventoryPost(42, "TypeScript", 500_000),
@@ -688,10 +689,16 @@ test("a full source page duplicating local Trending inventory does not stop repl
 test("a small Trending head can include a fast refill without replaying the seed or leaking quiet posts", async () => {
   const seed = inventoryPost(1);
   const additional = inventoryPost(2, "TypeScript", 200);
+  const published = new Map([[seed.id, seed]]);
   const inventory = new DiscoveryInventory(
     {
-      read: () => Promise.resolve([seed]),
-      put: async () => {},
+      read: () => Promise.resolve([...published.values()]),
+      put: (items) => {
+        for (const item of items) {
+          published.set(item.id, item);
+        }
+        return Promise.resolve();
+      },
       invalidate: async () => {},
     },
     new MemoryDiscoveryStore(),
@@ -717,6 +724,59 @@ test("a small Trending head can include a fast refill without replaying the seed
   expect(head?.items).toEqual([additional, seed]);
   expect(head?.cursor).toBeNull();
 });
+
+test.each([1, 20])(
+  "a refill with %i local posts returns only committed revisions",
+  async (count) => {
+    const seeds = Array.from({ length: count }, (_, i) => inventoryPost(i));
+    const deleted = inventoryPost(30);
+    const stale = inventoryPost(31);
+    const current = { ...stale, revision: "updated" };
+    const changedTopic = inventoryPost(32);
+    let rows = seeds;
+    const inventory = new DiscoveryInventory(
+      {
+        read: (ids) =>
+          Promise.resolve(rows.filter((post) => !ids || ids.includes(post.id))),
+        put: () => {
+          // The seeds and one arrival were deleted while the source was in flight.
+          rows = [current, inventoryPost(32, "gardening")];
+          return Promise.resolve();
+        },
+        invalidate: async () => {},
+      },
+      new MemoryDiscoveryStore(),
+      () =>
+        Promise.resolve({
+          cursor: null,
+          items: [deleted, stale, changedTopic],
+          partial: false,
+        })
+    );
+    const head =
+      count === 20
+        ? await inventory.read(
+            "trending",
+            undefined,
+            "en",
+            ["TypeScript"],
+            "all",
+            false
+          )
+        : null;
+    if (count === 20) {
+      expect(head?.cursor).toBeString();
+    }
+    const page = await inventory.read(
+      "trending",
+      head?.cursor ?? undefined,
+      "en",
+      ["TypeScript"],
+      "all"
+    );
+    expect(page?.items).toEqual([current]);
+  }
+);
 
 test("a slow sparse Trending refill keeps its local results and remains retryable", async () => {
   const seed = inventoryPost(1);
@@ -845,6 +905,11 @@ test("Bluesky Trending favors direct interests over keyword piles and incidental
     ...inventoryPost(2),
     tags: ["TypeScript", ...Array.from({ length: 25 }, (_, i) => `tag${i}`)],
   };
+  const facetStuffed = {
+    ...inventoryPost(4, "TypeScript", 30),
+    tags: [],
+    facets: { tags: stuffed.tags, links: [], mentions: [] },
+  };
   const preview = {
     ...inventoryPost(3, "unrelated"),
     externalLink: {
@@ -855,7 +920,7 @@ test("Bluesky Trending favors direct interests over keyword piles and incidental
   };
   const inventory = new DiscoveryInventory(
     {
-      read: () => Promise.resolve([stuffed, preview, tagged]),
+      read: () => Promise.resolve([stuffed, facetStuffed, preview, tagged]),
       put: async () => {},
       invalidate: async () => {},
     },
@@ -869,7 +934,7 @@ test("Bluesky Trending favors direct interests over keyword piles and incidental
     "all"
   );
   expect(page?.items[0]?.id).toBe(tagged.id);
-  expect(page?.items).toHaveLength(3);
+  expect(page?.items).toHaveLength(4);
 });
 
 test("a partially filled Trending continuation uses available top-ups, retaining the source position", async () => {
@@ -878,7 +943,10 @@ test("a partially filled Trending continuation uses available top-ups, retaining
   const inventory = new DiscoveryInventory(
     {
       read: () => Promise.resolve(local),
-      put: async () => {},
+      put: (items) => {
+        local.push(...items);
+        return Promise.resolve();
+      },
       invalidate: async () => {},
     },
     new MemoryDiscoveryStore(),

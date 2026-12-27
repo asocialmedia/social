@@ -1,4 +1,4 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 
 import {
   cacheRedis,
@@ -17,11 +17,15 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 const userId = crypto.randomUUID();
 const postId = `00000000-${crypto.randomUUID().slice(9)}`;
 const classified: string[] = [];
+let unavailable: string | undefined;
+const { promotionInput } =
+  await import("../../analyze/classification/promotion");
 mock.module("../../analyze/classification/promotion", () => ({
+  promotionInput,
   classifyPromotions: (posts: PromotionCandidate[]) =>
     new Map(
       posts
-        .filter((post) => post.userId === userId)
+        .filter((post) => post.userId === userId && post.id !== unavailable)
         .map((post) => {
           classified.push(post.id);
           return [post, "service_offer"];
@@ -39,24 +43,27 @@ afterAll(async () => {
   cacheRedis.disconnect();
 });
 
-test("public article backfill ignores moderated posts, matches hydrated attachments and skips completed revisions", async () => {
+beforeAll(async () => {
   await prisma.orm.public.Users.create({
     id: userId,
     email: `${userId}@example.test`,
     username: userId,
     displayName: "Article test",
   });
-  const fields = {
-    userId,
-    content: "We provide tailored services. Contact us today!",
-    embeds: [
-      {
-        type: "link",
-        title: "Consultancy services",
-        url: "https://consulting.example/",
-      },
-    ],
-  };
+});
+const fields = {
+  userId,
+  content: "We provide tailored services. Contact us today!",
+  embeds: [
+    {
+      type: "link",
+      title: "Consultancy services",
+      url: "https://consulting.example/",
+    },
+  ],
+};
+
+test("public article backfill ignores moderated posts, matches hydrated attachments and skips completed revisions", async () => {
   await prisma.orm.public.Posts.create({ ...fields, id: postId });
   await prisma.orm.public.Posts.create({
     ...fields,
@@ -91,4 +98,32 @@ test("public article backfill ignores moderated posts, matches hydrated attachme
   }
   const result = await promotionPolicy([mapPostData(hydrated)]);
   expect(result.suppressed.has(postId)).toBe(true);
+});
+
+test("a partial page retains the cursor, reuses successes and skips redacted inputs", async () => {
+  const cursorKey = "promotion:v2:backfill";
+  const ids = Array.from(
+    { length: 32 },
+    (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`
+  );
+  await Promise.all(
+    ids.map((id, index) =>
+      prisma.orm.public.Posts.create({
+        ...fields,
+        id,
+        content: index === 0 ? "studio.example/contact" : fields.content,
+      })
+    )
+  );
+  await cacheRedis.del(cursorKey);
+  classified.length = 0;
+  unavailable = ids.at(30);
+  await promotionBackfill();
+  expect(classified).toHaveLength(30);
+  expect(await cacheRedis.get(cursorKey)).toBeNull();
+  unavailable = undefined;
+  await promotionBackfill();
+  expect(classified).toHaveLength(31);
+  expect(classified.at(-1)).toBe(ids[30]);
+  expect(await cacheRedis.get(cursorKey)).toBe(ids[31]);
 });

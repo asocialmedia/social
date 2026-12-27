@@ -100,6 +100,26 @@ describe("response source community rail", () => {
     expect(html).toContain("/network/bluesky/profile?actor=did%3Aplc%3Aalice");
     expect(html).toContain("bg-border -mt-1 -mb-3 w-0.5 flex-1");
     expect(html).not.toContain("/users/source-author");
+    const declared = renderSource(
+      <ResponseParentRow
+        parent={{
+          ...parent,
+          id: source.id,
+          explicitContent: true,
+          attachments: [{ id: "photo", type: "IMAGE" }],
+        }}
+        parentPostId={source.id}
+        external={{ ...source, selfLabels: ["ai-generated"] }}
+      />
+    );
+    expect(declared.match(/AI Generated/g)).toHaveLength(1);
+    expect(declared).toContain(
+      'aria-label="AI-generated content (Bluesky label)"'
+    );
+    expect(declared).toContain("blur-lg");
+    expect(declared.indexOf("AI Generated")).toBeLessThan(
+      declared.indexOf("blur-lg")
+    );
   });
   test("keeps the community rail inside the source, before the global response", () => {
     const html = renderSource(
@@ -157,9 +177,37 @@ describe("response source community rail", () => {
       />
     );
     expect(hidden).toContain("opacity-60 blur-lg saturate-50");
+    expect(hidden).not.toContain("AI Generated");
     expect(normal).not.toContain("blur-lg");
   });
 
+  test("native parents label confirmed media outside the cover and only once in a visible gallery", () => {
+    const source = {
+      ...parent,
+      attachments: [
+        { id: "first", type: "IMAGE" as const, aiGenerated: false },
+        { id: "second", type: "IMAGE" as const, aiGenerated: true },
+      ],
+    };
+    for (const Component of [ResponseParentCard, ResponseParentRow]) {
+      const hidden = renderSource(
+        <Component
+          parent={{ ...source, explicitContent: true }}
+          parentPostId={source.id}
+        />
+      );
+      expect(hidden).toContain("blur-lg");
+      expect(hidden.match(/AI Generated/g)).toHaveLength(1);
+      expect(hidden).toContain('aria-label="AI-generated content"');
+      expect(hidden.indexOf("AI Generated")).toBeLessThan(
+        hidden.indexOf("blur-lg")
+      );
+    }
+    const visible = renderSource(
+      <ResponseParentRow parent={source} parentPostId={source.id} />
+    );
+    expect(visible.match(/AI Generated/g)).toHaveLength(1);
+  });
   test("a global source has a thread connector without a community rail", () => {
     const html = renderSource(
       <ResponseParentRow

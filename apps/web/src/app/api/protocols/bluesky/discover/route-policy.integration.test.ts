@@ -533,17 +533,16 @@ test("Trending can prioritize observed growth over a larger lifetime total on a 
     items: [plateau, rising],
     partial: false,
   });
-  await recordTrendGrowth(
-    cacheRedis,
-    [
-      {
-        ...rising,
-        upstreamCounts: { ...rising.upstreamCounts, likes: 10 },
-      },
-    ],
-    now - 360_000
-  );
-  await recordTrendGrowth(cacheRedis, [rising], now - 60_000);
+  await recordTrendGrowth(cacheRedis, [
+    {
+      ...rising,
+      countersObservedAt: now - 360_000,
+      upstreamCounts: { ...rising.upstreamCounts, likes: 10 },
+    },
+  ]);
+  await recordTrendGrowth(cacheRedis, [
+    { ...rising, countersObservedAt: now - 60_000 },
+  ]);
   const response = await GET(
     new Request(
       "http://localhost/api/protocols/bluesky/discover?mode=trending",

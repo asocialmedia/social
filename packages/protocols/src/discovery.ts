@@ -257,6 +257,7 @@ export const externalPostSchema: z.ZodType<ExternalPost> = z.lazy(() =>
       .optional(),
     id: z.string().startsWith("at://"),
     indexedAt: z.iso.datetime({ offset: true }),
+    countersObservedAt: z.number().int().nonnegative().optional(),
     labels: z.array(z.string()),
     languages: z.array(z.string()),
     media: z

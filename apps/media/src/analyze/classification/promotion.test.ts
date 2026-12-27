@@ -89,3 +89,21 @@ test("reject malformed, partial, duplicated, out-of-range or incompatible answer
     parsePromotionResults({ version: 2, items: [row] }, 1)
   ).toThrow();
 });
+
+test("schemeless destinations in authored text and preview titles never reach the classifier", () => {
+  const input = promotionInput({
+    ...candidate,
+    content: "Version 2.3 at studio.example/contact (商店。中国) //host/path",
+    embeds: [
+      {
+        ...candidate.embeds[0],
+        title: "Support: studio.example:443/book 192.0.2.1/path [::1]/info",
+      },
+    ],
+  });
+  expect(input?.text).toBe("Version 2.3 at");
+  expect(input?.card).toBe("Support:");
+  expect(
+    promotionInput({ ...candidate, content: "studio.example" })
+  ).toBeNull();
+});

@@ -1,5 +1,6 @@
 import type { PostParentData } from "@asm/db";
 // oxlint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+import { parentPreviewAiBadge } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { ImageOff } from "lucide-react";
 import Image from "next/image";
@@ -11,7 +12,7 @@ import { CommunityAttribution } from "@/components/communities/card/community-at
 import { MediaPreviews } from "@/components/home/feedview/media-previews";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
-import { BlueskyAiBadge } from "@/components/media/ai-generated-badge";
+import { AiGeneratedBadge } from "@/components/media/ai-generated-badge";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import PostLinkEmbeds from "@/components/posts/embeds/link-embeds";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
@@ -114,6 +115,7 @@ export function ResponseParentRow({
   const displayName = parent.user?.displayName || username;
 
   const embeds = parseStoredEmbeds(parent.embeds);
+  const aiBadge = parentPreviewAiBadge(parent, external);
   return (
     <div className="relative" data-response-source={parentPostId}>
       {parent.community ? (
@@ -205,8 +207,8 @@ export function ResponseParentRow({
               />
             </div>
           ) : null}
-          {!parent.attachments?.length && external ? (
-            <BlueskyAiBadge className="mt-2" post={external} />
+          {aiBadge ? (
+            <AiGeneratedBadge className="mt-2 w-fit" media={aiBadge} />
           ) : null}
           {parent.attachments?.length ? (
             <div className="surface-3d mt-2.5 overflow-hidden rounded-xl! p-1">
@@ -268,6 +270,7 @@ export function ResponseParentRow({
 // Tonal elevation (surface + self-colored edge) rather than an accent bar.
 export default function ResponseParentCard({
   className,
+  external,
   parent,
   parentPostId,
 }: ResponseParentCardProps) {
@@ -302,6 +305,7 @@ export default function ResponseParentCard({
 
   const username = parent.user?.username ?? "unknown";
   const displayName = parent.user?.displayName || username;
+  const aiBadge = parentPreviewAiBadge(parent, external, true);
   const thumbnails = parent.attachments.filter(
     (media) => media.type === "IMAGE" || media.type === "VIDEO"
   );
@@ -338,6 +342,9 @@ export default function ResponseParentCard({
         </span>
       </div>
 
+      {aiBadge ? (
+        <AiGeneratedBadge className="mt-1.5 w-fit" media={aiBadge} />
+      ) : null}
       <div className="mt-1.5 flex items-start gap-2">
         {parent.isGust ? <span className="chip-3d text-xs">Gust</span> : null}
         {thumbnails.length ? (

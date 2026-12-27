@@ -4,7 +4,10 @@ import type { cacheRedis } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { abortable, externalTrendEvidence } from "@asm/protocols/discovery";
 
-type Observation = Pick<ExternalPost, "id" | "revision" | "upstreamCounts">;
+type Observation = Pick<
+  ExternalPost,
+  "id" | "revision" | "upstreamCounts" | "countersObservedAt"
+>;
 const lifetime = 1800;
 
 // Two observed samples per slot, at most 65,536 slots. A collision loses an
@@ -29,13 +32,10 @@ function sample(post: Observation) {
 // Only new highs move the clock or renew expiry. Roll the baseline after a
 // completed five-minute window, keeping the previous high as the next anchor.
 const observe = `
-local at=tonumber(ARGV[1])
 local now=tonumber(redis.call('TIME')[1])
-local expires=at+tonumber(ARGV[2])
-if at>now+5 or expires<=now then return 0 end
-for i,key in ipairs(KEYS) do
- local digest=ARGV[2*i+1]
- local units=tonumber(ARGV[2*i+2])
+local function update(key,digest,units,at)
+ local expires=at+tonumber(ARGV[1])
+ if at>now+5 or expires<=now then return end
  local old=redis.call('GET',key)
  if not old then
   redis.call('SET', key, table.concat({digest,at,units,at,units},':'), 'EXAT',expires)
@@ -47,26 +47,35 @@ for i,key in ipairs(KEYS) do
   end
  end
 end
+for i,key in ipairs(KEYS) do
+ update(key,ARGV[3*i-1],tonumber(ARGV[3*i]),tonumber(ARGV[3*i+1]))
+end
 return 1`;
 
 export async function recordTrendGrowth(
   store: Pick<typeof cacheRedis, "eval">,
-  posts: readonly Observation[],
-  observedAt: number
+  posts: readonly Observation[]
 ) {
   if (!posts.length) {
     return;
   }
   try {
-    const rows = posts.slice(0, 32).map(sample);
+    const rows = posts.slice(0, 32).flatMap((post) => {
+      const at = post.countersObservedAt;
+      return at !== undefined && Number.isSafeInteger(at)
+        ? [{ ...sample(post), at: Math.floor(at / 1000) }]
+        : [];
+    });
+    if (!rows.length) {
+      return;
+    }
     await abortable(
       store.eval(
         observe,
         rows.length,
         ...rows.map((row) => row.key),
-        Math.floor(observedAt / 1000),
         lifetime,
-        ...rows.flatMap((row) => [row.digest, row.units])
+        ...rows.flatMap((row) => [row.digest, row.units, row.at])
       ),
       AbortSignal.timeout(150)
     );

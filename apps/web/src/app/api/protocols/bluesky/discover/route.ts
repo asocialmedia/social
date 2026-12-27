@@ -299,14 +299,8 @@ export function GET(request: Request) {
         }
       });
     };
-    let observedAt: number | undefined;
     const readForViewer = async () => {
       if (prepared && !sourceStatus) {
-        // Prepared IDs have just been rehydrated from the live, fenced
-        // inventory. Reusing their preparation time makes replays idempotent.
-        if (!prepared.page.partial) {
-          observedAt = prepared.at;
-        }
         return prepared.page;
       }
       if (sourceStatus) {
@@ -333,12 +327,7 @@ export function GET(request: Request) {
         ? AbortSignal.any([request.signal, deadline])
         : request.signal;
       try {
-        const startedAt = Date.now();
-        const result = await abortable(read(signal), signal);
-        if (!cursor && !result.partial) {
-          observedAt = startedAt;
-        }
-        return result;
+        return await abortable(read(signal), signal);
       } catch (error) {
         if (
           !mixed ||
@@ -655,10 +644,13 @@ export function GET(request: Request) {
     } else if (!reason && !items.length) {
       reason = "no_eligible_matches";
     }
-    // Only sample successful primary reads after eligibility. Never advance a
-    // counter from a cached payload, retry cursor, supplemental row or impression.
-    const sampledAt = observedAt;
-    if (sampledAt) {
+    // A prepared page may contain counters sampled at several different times.
+    if (
+      !cursor &&
+      !page.partial &&
+      !sourceStatus &&
+      page.items.some((post) => post.countersObservedAt !== undefined)
+    ) {
       after(async () => {
         const primary = new Set(page.items);
         const eligible = filtered.filter(
@@ -668,7 +660,7 @@ export function GET(request: Request) {
             (!includeExplicit ||
               (!post.media.length && !post.externalLink?.thumbnailUrl))
         );
-        await recordTrendGrowth(cacheRedis, eligible, sampledAt);
+        await recordTrendGrowth(cacheRedis, eligible);
       });
     }
     after(async () => {

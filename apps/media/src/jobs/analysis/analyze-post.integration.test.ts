@@ -1,8 +1,11 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
+  cacheRedis,
   closePrisma,
+  promotionDecisionKey,
   prisma,
+  recordPromotionObservations,
   redis,
   retrieveSemanticCandidates,
   semanticBuckets,
@@ -23,11 +26,17 @@ let embeddingFailure = false;
 let editDuringInference = false;
 const markerKey = () => `media:clef:post:${postId}`;
 const lockKey = () => `lock:post-aggregate:${postId}`;
+const probabilities = {
+  commercial: 0.98,
+  solicitation: 0.9,
+  editorial: 0.01,
+  creative: 0.01,
+};
 const classify = mock(() => {
   if (classificationFailure) {
     throw new Error("Clef disabled; classification pending");
   }
-  return { tags: ["anime"] };
+  return { tags: ["anime"], probabilities };
 });
 const generateEmbedding = mock(async () => {
   if (editDuringInference) {
@@ -55,7 +64,7 @@ mock.module("../../analyze/classification/clef", () => ({
   evaluateClef: classify,
 }));
 
-const { processPostAnalyze, postAnalysisFingerprint } =
+const { processPostAnalyze, postAnalysisFingerprint, retryPromotionWrites } =
   await import("./analyze-post");
 const analyze = () => processPostAnalyze({ postId });
 const read = () => prisma.orm.public.Posts.first({ id: postId });
@@ -182,3 +191,52 @@ test("a competing Redis lock defers analysis without changing the post", async (
   expect(await read()).toMatchObject({ embedding: null, semanticTags: [] });
   expect(classify).not.toHaveBeenCalled();
 });
+
+test.each(["unchanged", "edited", "rescored"])(
+  "promotion cache failure preserves analysis and retries only missing scores (%s)",
+  async (state) => {
+    const key = promotionDecisionKey({ id: postId, userId, content });
+    const queue = "media:promotion:retry:v1";
+    try {
+      // Force WRONGTYPE on the promotion script without breaking durable Redis.
+      await cacheRedis.lpush(key, "wrong type");
+      await analyze();
+      expect(await redis.get(markerKey())).toBe(
+        postAnalysisFingerprint(content)
+      );
+      expect(await retrieveSemanticCandidates(model, vector)).toContain(postId);
+      const pending = await redis.zrange(queue, 0, -1);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).not.toContain(content);
+      await expect(retryPromotionWrites()).rejects.toThrow();
+      expect(await redis.zcard(queue)).toBe(1);
+      await cacheRedis.del(key);
+      if (state === "edited") {
+        await prisma.orm.public.Posts.where({ id: postId }).updateFirst({
+          content: "New content",
+        });
+      }
+      const newer = { ...probabilities, commercial: 0.1 };
+      if (state === "rescored") {
+        await recordPromotionObservations([
+          { post: { id: postId, userId, content }, model: newer },
+        ]);
+      }
+      await retryPromotionWrites();
+      expect(await redis.zcard(queue)).toBe(0);
+      const saved = await cacheRedis.get(key);
+      if (state === "edited") {
+        expect(saved).toBeNull();
+      } else {
+        expect(JSON.parse(saved ?? "null")).toMatchObject({
+          model: state === "rescored" ? newer : probabilities,
+        });
+      }
+      expect(classify).toHaveBeenCalledTimes(1);
+      expect(generateEmbedding).toHaveBeenCalledTimes(1);
+    } finally {
+      await cacheRedis.del(key);
+      await redis.del(queue);
+    }
+  }
+);

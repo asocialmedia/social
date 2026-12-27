@@ -44,6 +44,7 @@ export type PromotionEvidence = (typeof PROMOTION_EVIDENCE)[number];
 
 export { promotionCard } from "@asm/protocols/discovery";
 
+const maxOfferEditorial = 0.07;
 export function promotionEvidenceSuppresses(
   evidence: unknown,
   features: ReturnType<typeof promotionFeatures>,
@@ -53,7 +54,7 @@ export function promotionEvidenceSuppresses(
     (evidence === "service_offer" || evidence === "custom_solution") &&
     Boolean(features.domain) &&
     !features.protected &&
-    (!model || model.editorial <= 0.07)
+    (!model || model.editorial <= maxOfferEditorial)
   );
 }
 const week = 604_800;
@@ -103,6 +104,7 @@ function identity(post: PromotionCandidate) {
   return {
     author,
     id,
+    hasCard: Boolean(preview),
     revision,
     features,
     campaign,
@@ -128,28 +130,38 @@ local function observe(key,member,flag)
  else redis.call('zrem',key,member) end
  return redis.call('zcard',key)
 end
-local n=observe(KEYS[1],ARGV[2],true)
-local offers=observe(KEYS[2],ARGV[2],ARGV[3]=='1')
-local copies=0
-local sellers=0
-if ARGV[4]~='' then copies=observe(KEYS[3],ARGV[2],true) end
-if ARGV[5]~='' then
- if ARGV[3]=='1' then sellers=observe(KEYS[4],ARGV[6],true)
- else sellers=redis.call('zcount',KEYS[4],now-604800,'+inf') end
-end
 local model=cjson.decode(ARGV[7])
+local modelConfirmed=ARGV[3]=='1'
 local evidence=ARGV[9]
 local previous=redis.call('get',KEYS[5])
 if previous then
  local old=cjson.decode(previous)
- if model==cjson.null then model=old.model end
- if evidence=='' then evidence=old.evidence end
+ local fill=ARGV[13]=='1'
+ local hasModel=old.model and old.model~=cjson.null
+ local hasEvidence=old.evidence and old.evidence~=''
+ if fill and (model==cjson.null or hasModel) and (evidence=='' or hasEvidence) then return 0 end
+ if (model==cjson.null or fill) and hasModel then
+  model=old.model
+  modelConfirmed=old.modelConfirmed==true
+ end
+ if evidence=='' or (fill and hasEvidence) then evidence=old.evidence end
+end
+local offer=evidence=='service_offer' or evidence=='custom_solution'
+local confirmed=modelConfirmed or (offer and ARGV[11]=='1' and (model==cjson.null or model.editorial<=tonumber(ARGV[12])))
+local n=observe(KEYS[1],ARGV[2],true)
+local offers=observe(KEYS[2],ARGV[2],confirmed)
+local copies=0
+local sellers=0
+if ARGV[4]~='' then copies=observe(KEYS[3],ARGV[2],true) end
+if ARGV[5]~='' then
+ if confirmed then sellers=observe(KEYS[4],ARGV[6],true)
+ else sellers=redis.call('zcount',KEYS[4],now-604800,'+inf') end
 end
 local ttl=tonumber(ARGV[8])
 if evidence=='service_offer' or evidence=='custom_solution' or (model and model~=cjson.null) then
  ttl=tonumber(ARGV[10])
 end
-local record=cjson.encode({historyUntil=now+604800,repeated=copies>=3, commercialAccount=n>=6 and offers/n>=0.75,commercialDomain=sellers>=5, campaign=ARGV[4], model=model,evidence=evidence})
+local record=cjson.encode({historyUntil=now+604800,repeated=copies>=3, commercialAccount=n>=6 and offers/n>=0.75,commercialDomain=sellers>=5, campaign=ARGV[4], model=model,modelConfirmed=modelConfirmed,evidence=evidence})
 redis.call('set',KEYS[5],record,'EX',ttl)
 if ARGV[4]~='' then redis.call('set',KEYS[6],ARGV[4],'EX',604800) else redis.call('del',KEYS[6]) end
 return 1`;
@@ -159,17 +171,17 @@ export async function recordPromotionObservations(
     post: PromotionCandidate;
     model: PromotionModel | null;
     evidence?: PromotionEvidence;
+    fillMissingOnly?: boolean;
   }[]
 ) {
   const batch = cacheRedis.pipeline();
   let count = 0;
-  for (const { post, model, evidence } of rows.slice(0, 200)) {
+  for (const { post, model, evidence, fillMissingOnly } of rows.slice(0, 200)) {
     if (!post.author?.id && !post.userId) {
       continue;
     }
     const { author, id, revision, features, campaign, domain } = identity(post);
-    const confirmed =
-      promotionEvidenceSuppresses(evidence, features, model) ||
+    const modelConfirmed =
       assessPromotion(features, model) === "suppress" ||
       (!features.protected &&
         features.solicitation &&
@@ -186,14 +198,17 @@ export async function recordPromotionObservations(
       `${prefix}index:${id}`,
       Math.floor(Date.now() / 1000),
       id,
-      confirmed ? "1" : "0",
+      modelConfirmed ? "1" : "0",
       campaign,
       domain,
       author,
       JSON.stringify(model),
       post.author ? week : horizon,
       evidence ?? "",
-      horizon
+      horizon,
+      features.domain && !features.protected ? "1" : "0",
+      maxOfferEditorial,
+      fillMissingOnly ? "1" : "0"
     );
     count += 1;
   }
@@ -229,6 +244,68 @@ export async function campaignFeedback(
     .exec();
 }
 
+// Native CLEF scored text or the first image, never the preview. Bind those
+// exact inputs to only one hydrated v2 revision, including the absence of a
+// preview. A later card edit must not inherit the fallback. Never renew v1.
+const nativeDecision = `
+local current=redis.call('get',KEYS[1])
+local legacy=redis.call('get',KEYS[2])
+if not legacy then return {current,false} end
+local ttl=redis.call('pttl',KEYS[2])
+if ttl<=0 then return {current,false} end
+local bound=redis.call('get',KEYS[3])
+if not bound then
+ redis.call('set',KEYS[3],ARGV[1],'PX',ttl)
+elseif bound~=ARGV[1] then
+ return {current,false}
+end
+return {current,legacy}`;
+
+// During a rolling upgrade the old classifier can still publish v1 scores.
+// Native v1 omitted cards and only saw the first attachment. Bluesky binds
+// card contents to the record CID. Never carry a score across an ambiguous edit.
+function decisionKeys(
+  post: PromotionCandidate,
+  key: ReturnType<typeof identity>
+) {
+  const current = `${decisions}${key.id}:${key.revision}`;
+  const compatible = post.author
+    ? Boolean(post.revision)
+    : post.userId &&
+      !post.id.startsWith("world:") &&
+      (post.attachments?.length ?? 0) <= 1;
+  if (!compatible) {
+    return [current];
+  }
+  const revision = digest(
+    JSON.stringify([
+      key.author,
+      post.revision,
+      post.text ?? post.content ?? "",
+      post.externalLink?.url ?? "",
+      post.externalLink?.thumbnailUrl,
+      post.media?.map((item) => item.url) ??
+        post.attachments?.map((item) => item.id) ??
+        [],
+    ])
+  );
+  return [current, `${prefix}post:${key.id}:${revision}`];
+}
+
+function decodeDecision(raw: unknown) {
+  if (typeof raw !== "string") {
+    return;
+  }
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return value;
+    }
+  } catch {
+    // Ignore corrupt entries without dropping decisions for other posts.
+  }
+}
+
 export async function promotionPolicy(
   posts: readonly PromotionCandidate[],
   viewer?: string
@@ -242,8 +319,20 @@ export async function promotionPolicy(
   try {
     const keys = posts.map(identity);
     const read = cacheRedis.pipeline();
-    for (const key of keys) {
-      read.get(`${decisions}${key.id}:${key.revision}`);
+    for (const [i, key] of keys.entries()) {
+      const versions = decisionKeys(posts[i], key);
+      if (!posts[i].author && versions[1]) {
+        read.eval(
+          nativeDecision,
+          3,
+          versions[0],
+          versions[1],
+          `${versions[1]}:bound`,
+          key.revision
+        );
+      } else {
+        read.mget(...versions);
+      }
       if (viewer && key.campaign) {
         read.zcount(
           `${prefix}dismiss:${digest(viewer)}:${key.campaign}`,
@@ -265,19 +354,28 @@ export async function promotionPolicy(
       if (viewer && key.campaign) {
         index += 1;
       }
-      if (typeof raw !== "string") {
+      if (!Array.isArray(raw)) {
         continue;
       }
-      let entry: unknown;
-      try {
-        entry = JSON.parse(raw);
-      } catch {
+      const current = decodeDecision(raw[0]);
+      const previous = decodeDecision(raw[1]);
+      // A legacy card verdict can supply model scores only, never history
+      // for a destination missing from its original identity.
+      const entry =
+        current ??
+        (previous && key.hasCard && !posts[i].author
+          ? { model: Reflect.get(previous, "model") }
+          : previous);
+      if (!entry) {
         continue;
       }
-      if (!entry || typeof entry !== "object") {
-        continue;
-      }
-      const model = promotionModel(Reflect.get(entry, "model"));
+      // A fresh observation may contain only text evidence. Use an older model
+      // only until its original Redis expiry, without copying it into v2.
+      const model =
+        promotionModel(Reflect.get(entry, "model")) ??
+        (current && previous
+          ? promotionModel(Reflect.get(previous, "model"))
+          : null);
       const action = assessPromotion(key.features, model, {
         repeated:
           Number(Reflect.get(entry, "historyUntil")) > Date.now() / 1000 &&
@@ -286,7 +384,7 @@ export async function promotionPolicy(
         commercialDomain: Reflect.get(entry, "commercialDomain") === true,
         dismissedCampaign: dismissals >= 2,
       });
-      const evidence = Reflect.get(entry, "evidence");
+      const evidence = current && Reflect.get(current, "evidence");
       if (
         action === "suppress" ||
         promotionEvidenceSuppresses(evidence, key.features, model)
