@@ -104,16 +104,32 @@ export function restoreFeedSnapshot(text: string, viewer: string) {
         }
       }
     }
-    if (Date.now() - query.state.dataUpdatedAt < FEED_WAKE_AGE_MS) {
-      continue;
-    }
     // Keep the previous head visible, but never let an intersection observer replay an expired cursor.
     const [head] = data.pages;
     if (!head) {
       continue;
     }
+    // Older clients stripped all three cursor fields, even for APIs that
+    // only return one. Their local writes may have renewed dataUpdatedAt.
+    const stripped =
+      head.cursor === null &&
+      head.nextCursor === null &&
+      head.nextPosition === null;
+    if (
+      !stripped &&
+      head.needsHeadRefresh !== true &&
+      Date.now() - query.state.dataUpdatedAt < FEED_WAKE_AGE_MS
+    ) {
+      continue;
+    }
     data.pages = [
-      { ...head, cursor: null, nextCursor: null, nextPosition: null },
+      {
+        ...head,
+        cursor: null,
+        nextCursor: null,
+        nextPosition: null,
+        needsHeadRefresh: true,
+      },
     ];
     data.pageParams = data.pageParams.slice(0, 1);
     query.state.isInvalidated = true;

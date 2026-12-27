@@ -1,8 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 // Generic cache walker: for every query in the cache, deep-walk its data and
-// call `patch` on matching leaves. Returns the old data unchanged when nothing
-// matched/ changed, so React Query does not notify subscribers for no-ops.
+// call `patch` on matching leaves. Returning the same reference still marks
+// queries fresh in React Query. Skip the write when nothing changed.
 function updateCacheByPredicate(
   queryClient: QueryClient,
   isMatch: (record: Record<string, unknown>) => boolean,
@@ -10,9 +10,10 @@ function updateCacheByPredicate(
 ): void {
   queryClient.setQueriesData({ queryKey: [] }, (oldData) => {
     if (!oldData || typeof oldData !== "object") {
-      return oldData;
+      return;
     }
-    return walk(oldData, isMatch, patch);
+    const updated = walk(oldData, isMatch, patch);
+    return updated === oldData ? undefined : updated;
   });
 }
 
@@ -351,13 +352,13 @@ export function removePostFromFeedCache(
     pages: { nextCursor: string | null; posts: { id: string }[] }[];
   }>({ queryKey: queryKey as unknown[] }, (oldData) => {
     if (!oldData?.pages) {
-      return oldData;
+      return;
     }
     const hasPost = oldData.pages.some((page) =>
       page.posts?.some((post) => post.id === postId)
     );
     if (!hasPost) {
-      return oldData;
+      return;
     }
     removed = true;
     return {

@@ -170,3 +170,18 @@ test("unified bookmarks supply the external post only to their viewer", () => {
       ?.asm
   ).toEqual(next);
 });
+
+test("an interaction on another post cannot renew a dormant discovery page", async () => {
+  const client = new QueryClient();
+  const key = ["bluesky-discovery", "trending", "alice", "en"];
+  client.setQueryData(
+    key,
+    { pages: [{ items: [post] }], pageParams: [null] },
+    { updatedAt: 1 }
+  );
+  await client.invalidateQueries({ queryKey: key });
+  applyExternalStateToCaches(client, "alice", `${uri}-other`, next);
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(key)?.dataUpdatedAt).toBe(1);
+  client.clear();
+});

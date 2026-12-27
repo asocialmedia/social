@@ -7,6 +7,8 @@ import {
   InfiniteQueryObserver,
 } from "@tanstack/react-query";
 
+import { applyAuraToCaches } from "./cache-sync";
+import { FEED_QUERY_BEHAVIOR } from "./feed-cache";
 import {
   shouldPersistFeed,
   FEED_SNAPSHOT_AGE,
@@ -142,4 +144,104 @@ test("a days-old home feed renders during refresh and reads only the head", asyn
     target.clear();
     source.clear();
   }
+});
+
+test("a restored Trending tab replaces its stripped cursor even after local updates mark it fresh", async () => {
+  const source = new QueryClient();
+  const client = new QueryClient();
+  const key = ["bluesky-discovery", "trending", "alice"];
+  const initial = { level: 0, cursor: null };
+  const expired = { level: 0, cursor: "expired" };
+  const next = { level: 0, cursor: "next" };
+  source.setQueryData(
+    key,
+    {
+      pages: [
+        { items: [{ id: "old" }], cursor: "expired", nextPosition: expired },
+        { items: [], cursor: null, nextPosition: null },
+      ],
+      pageParams: [initial, expired],
+    },
+    { updatedAt: Date.now() - 3_600_000 }
+  );
+  const snapshot = serializeFeedSnapshot({
+    buster: "test",
+    timestamp: Date.now(),
+    clientState: dehydrate(source),
+  });
+  hydrate(client, restoreFeedSnapshot(snapshot, "alice").clientState);
+  const original = client.getQueryState(key);
+  applyAuraToCaches(client, "unrelated", 10, 1);
+  expect(client.getQueryState(key)?.dataUpdatedAt).toBe(
+    original?.dataUpdatedAt
+  );
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  // A genuine local edit also clears the query's invalidation flag.
+  client.setQueryData<{ pages: object[] }>(
+    key,
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => ({
+          ...page,
+          items: [{ id: "edited" }],
+        })),
+      }
+  );
+  expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  const calls: (string | null)[] = [];
+  const observer = new InfiniteQueryObserver(client, {
+    ...FEED_QUERY_BEHAVIOR,
+    queryKey: key,
+    initialPageParam: initial as { level: number; cursor: string | null },
+    queryFn: ({ pageParam }) => {
+      calls.push(pageParam.cursor);
+      return Promise.resolve({
+        items: [{ id: pageParam.cursor ?? "fresh" }],
+        cursor: pageParam.cursor ? null : "next",
+        nextPosition: pageParam.cursor ? null : next,
+      });
+    },
+    getNextPageParam: (page) => page.nextPosition,
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    expect(calls).toEqual([null]);
+    await observer.refetch({ cancelRefetch: false });
+    expect(observer.getCurrentResult().hasNextPage).toBe(true);
+    await observer.fetchNextPage();
+    expect(calls).toEqual([null, "next"]);
+    expect(observer.getCurrentResult().hasNextPage).toBe(false);
+    expect(observer.getCurrentResult().isStale).toBe(false);
+  } finally {
+    unsubscribe();
+    source.clear();
+    client.clear();
+  }
+});
+
+test("a recently rewritten legacy preview is revalidated but a genuine terminal page stays fresh", () => {
+  const source = new QueryClient();
+  const key = ["bluesky-discovery", "trending", "alice"];
+  const terminal = { items: [], cursor: null, nextPosition: null };
+  for (const legacy of [true, false]) {
+    source.setQueryData(key, {
+      pages: [legacy ? { ...terminal, nextCursor: null } : terminal],
+      pageParams: [null],
+    });
+    const restored = restoreFeedSnapshot(
+      serializeFeedSnapshot({
+        buster: "test",
+        timestamp: Date.now(),
+        clientState: dehydrate(source),
+      }),
+      "alice"
+    );
+    const [{ state }] = restored.clientState.queries;
+    expect(state.isInvalidated).toBe(legacy);
+    expect(FEED_QUERY_BEHAVIOR.staleTime({ state })).toBe(
+      legacy ? 0 : Infinity
+    );
+  }
+  source.clear();
 });

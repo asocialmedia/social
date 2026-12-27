@@ -149,6 +149,9 @@ export function applyExternalStateToCaches(
     {
       predicate: ({ queryKey }) => isExternalViewerQuery(queryKey, viewer),
     },
-    (data: unknown) => patchExternalState(data, uri, state)
+    (data: unknown) => {
+      const updated = patchExternalState(data, uri, state);
+      return updated === data ? undefined : updated;
+    }
   );
 }
