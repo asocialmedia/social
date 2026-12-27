@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -36,6 +37,21 @@ test("local push keys stay in private overrides and cannot be overwritten by a s
     writeFileSync(auth, "PORT=3001");
     const run = () =>
       spawnSync(process.execPath, [file], { cwd: root, encoding: "utf8" });
+    if (process.platform !== "win32") {
+      const shared = join(root, "shared.env");
+      symlinkSync(shared, web);
+      for (const dangling of [true, false]) {
+        if (!dangling) writeFileSync(shared, "PORT=3000");
+        const rejected = run();
+        expect(rejected.status).not.toBe(0);
+        expect(rejected.stderr).toContain("regular environment file");
+        expect(readlinkSync(web)).toBe(shared);
+        expect(readFileSync(auth, "utf8") === "PORT=3001").toBe(true);
+        if (dangling) expect(existsSync(shared)).toBe(false);
+        else expect(readFileSync(shared, "utf8")).toBe("PORT=3000");
+      }
+      rmSync(web);
+    }
     const rollback = spawnSync(
       process.execPath,
       [

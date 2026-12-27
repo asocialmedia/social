@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
-  existsSync,
+  lstatSync,
   readFileSync,
   writeFileSync,
   renameSync,
   rmSync,
-  statSync,
 } from "node:fs";
 import { resolve } from "node:path";
 
@@ -14,12 +13,25 @@ import { generateVAPIDKeys } from "web-push";
 const paths = ["auth", "web"].map((app) =>
   resolve(import.meta.dir, "../../apps", app, ".env.development.local")
 );
-const files = paths.map((path) => ({
-  path,
-  text: existsSync(path) ? readFileSync(path, "utf8") : "",
-  mode: existsSync(path) ? statSync(path).mode : undefined,
-  staged: path + "." + randomUUID() + ".tmp",
-}));
+function environmentFile(path: string) {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat && !stat.isFile()) {
+    throw new Error(
+      "Expected a regular environment file. Linked files must be configured manually."
+    );
+  }
+  return stat;
+}
+
+const files = paths.map((path) => {
+  const stat = environmentFile(path);
+  return {
+    path,
+    text: stat ? readFileSync(path, "utf8") : "",
+    mode: stat?.mode,
+    staged: path + "." + randomUUID() + ".tmp",
+  };
+});
 if (
   files.some(({ text }) =>
     /^\s*(?:export\s+)?VAPID_(?:PUBLIC|PRIVATE)_KEY\s*=/mu.test(text)
@@ -35,10 +47,7 @@ const pair = `VAPID_PUBLIC_KEY="${keys.publicKey}"\nVAPID_PRIVATE_KEY="${keys.pr
 export function saveKeys(replace = renameSync) {
   const committed: typeof files = [];
   try {
-    for (const { path, staged, text } of files) {
-      if (existsSync(path) && !statSync(path).isFile()) {
-        throw new Error("Expected a regular environment file");
-      }
+    for (const { staged, text } of files) {
       writeFileSync(
         staged,
         text + (text && !text.endsWith("\n") ? "\n" : "") + pair,
@@ -46,11 +55,13 @@ export function saveKeys(replace = renameSync) {
       );
     }
     for (const file of files) {
+      environmentFile(file.path);
       replace(file.staged, file.path);
       committed.push(file);
     }
   } catch (error) {
     for (const { path, text, mode, staged } of committed.reverse()) {
+      environmentFile(path);
       if (mode === undefined) {
         rmSync(path);
       } else {
