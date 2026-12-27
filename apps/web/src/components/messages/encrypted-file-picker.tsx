@@ -23,7 +23,6 @@ export function EncryptedFilePicker({
   label,
   onClear,
   onSelect,
-  resetAfterSelect = false,
 }: {
   accept?: string;
   disabled?: boolean;
@@ -31,7 +30,6 @@ export function EncryptedFilePicker({
   label: ReactNode;
   onClear?: () => void;
   onSelect: (file: File | undefined) => void;
-  resetAfterSelect?: boolean;
 }) {
   const [dragging, setDragging] = useState(false);
   const badgeLabel = accept.replace(/^\./, "").toUpperCase();
@@ -57,10 +55,9 @@ export function EncryptedFilePicker({
               disabled={disabled}
               type="file"
               onChange={(event) => {
-                const chosen = event.target.files?.[0];
-                if (resetAfterSelect) {
-                  event.target.value = "";
-                }
+                const chosen = event.currentTarget.files?.[0];
+                // Keep the File in caller state so the browser can select it again.
+                event.currentTarget.value = "";
                 onSelect(chosen);
               }}
               onDragLeave={() => setDragging(false)}

@@ -189,7 +189,6 @@ function Receiver({ userId }: { userId: string }) {
                     Save an unencrypted ZIP from a transferred file
                   </>
                 }
-                resetAfterSelect
                 onSelect={(chosen) => {
                   if (chosen) {
                     void save(chosen);
@@ -208,7 +207,6 @@ function Receiver({ userId }: { userId: string }) {
                     View a private text export here
                   </>
                 }
-                resetAfterSelect
                 onSelect={(chosen) => {
                   if (chosen) {
                     void view(chosen);
