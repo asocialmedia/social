@@ -27,17 +27,23 @@ test("only new observed highs earn growth, never cursor replays, rollbacks or ed
   const initial = sample(20);
   const rising = sample(52);
   try {
-    await recordTrendGrowth(cacheRedis, [initial], now - 600_000);
+    await recordTrendGrowth(cacheRedis, [
+      { ...initial, countersObservedAt: now - 600_000 },
+    ]);
     expect(await readTrendGrowth(cacheRedis, [initial], now)).toEqual(
       new Map()
     );
-    await recordTrendGrowth(cacheRedis, [sample(20, 80_000)], now - 360_000);
+    await recordTrendGrowth(cacheRedis, [
+      { ...sample(20, 80_000), countersObservedAt: now - 360_000 },
+    ]);
     expect(await readTrendGrowth(cacheRedis, [initial], now)).toEqual(
       new Map()
     );
     await Promise.all(
       Array.from({ length: 6 }, () =>
-        recordTrendGrowth(cacheRedis, [rising], now - 300_000)
+        recordTrendGrowth(cacheRedis, [
+          { ...rising, countersObservedAt: now - 300_000 },
+        ])
       )
     );
     const first = await readTrendGrowth(cacheRedis, [rising], now);
@@ -47,9 +53,15 @@ test("only new observed highs earn growth, never cursor replays, rollbacks or ed
     expect(stored).not.toContain(id);
     expect(stored).not.toContain(revision);
     expect(await cacheRedis.ttl(key)).toBeLessThanOrEqual(1501);
-    await recordTrendGrowth(cacheRedis, [sample(4)], now - 200_000);
-    await recordTrendGrowth(cacheRedis, [sample(9999)], now - 301_000);
-    await recordTrendGrowth(cacheRedis, [rising], now);
+    await recordTrendGrowth(cacheRedis, [
+      { ...sample(4), countersObservedAt: now - 200_000 },
+    ]);
+    await recordTrendGrowth(cacheRedis, [
+      { ...sample(9999), countersObservedAt: now - 301_000 },
+    ]);
+    await recordTrendGrowth(cacheRedis, [
+      { ...rising, countersObservedAt: now },
+    ]);
     expect(await cacheRedis.get(key)).toBe(stored);
     expect(await readTrendGrowth(cacheRedis, [rising], now)).toEqual(first);
     expect(await readTrendGrowth(cacheRedis, [initial], now)).toEqual(
@@ -65,7 +77,9 @@ test("only new observed highs earn growth, never cursor replays, rollbacks or ed
     expect(
       await readTrendGrowth(cacheRedis, [rising], now + 1_801_000)
     ).toEqual(new Map());
-    await recordTrendGrowth(cacheRedis, [sample(54)], now);
+    await recordTrendGrowth(cacheRedis, [
+      { ...sample(54), countersObservedAt: now },
+    ]);
     const next = await readTrendGrowth(cacheRedis, [sample(54)], now);
     expect(next.get(id)).toBeLessThan(first.get(id) ?? 0);
     await cacheRedis.set(key, "malformed", "EX", 1);
@@ -73,4 +87,24 @@ test("only new observed highs earn growth, never cursor replays, rollbacks or ed
   } finally {
     await cacheRedis.del(key);
   }
+});
+
+test("a mixed-age page records only genuinely observed growth", async () => {
+  const now = Date.now();
+  const posts = Array.from({ length: 4 }, (_, index) => ({
+    id: `mixed-age-test-${index}`,
+    revision: "v1",
+    upstreamCounts: { likes: 10, replies: 0, quotes: 0, reposts: 0 },
+    countersObservedAt: now - 90_000,
+  }));
+  await recordTrendGrowth(cacheRedis, posts);
+  const times = [undefined, now - 60_000, now + 90_000, now];
+  const updated = posts.map((p, i) => ({
+    ...p,
+    upstreamCounts: { ...p.upstreamCounts, likes: 25 },
+    countersObservedAt: times[i],
+  }));
+  await recordTrendGrowth(cacheRedis, updated);
+  const growth = await readTrendGrowth(cacheRedis, updated, now);
+  expect([...growth.keys()]).toEqual([posts[3].id]);
 });

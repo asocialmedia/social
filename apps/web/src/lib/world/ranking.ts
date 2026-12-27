@@ -321,6 +321,7 @@ export function scoreArticles(
     const comments = hn ? (item.comments ?? 0) : 0;
     const engagement = Math.max(opened, points + comments);
     if (
+      !search &&
       sort === "Trending" &&
       (!Number.isFinite(engagement) ||
         engagement < MIN_BLUESKY_TRENDING_ENGAGEMENT)

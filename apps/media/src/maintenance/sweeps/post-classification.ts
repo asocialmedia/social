@@ -9,21 +9,36 @@ import {
 import { Queue } from "bullmq";
 
 import { embeddingModelId } from "../../analyze/embedding/embedding";
-import { postAnalysisFingerprint } from "../../jobs/analysis/analyze-post";
+import {
+  postAnalysisFingerprint,
+  retryPromotionWrites,
+} from "../../jobs/analysis/analyze-post";
+import { mediaLogger } from "../../observability/log";
 import { workerEnv } from "../../runtime/env";
 
 let cursor: string | undefined;
 
 // Reconcile missed enqueues and edits without loading the whole post corpus.
 export async function postClassificationSweep(): Promise<{ enqueued: number }> {
+  if (workerEnv.CLASSIFY_ENABLED) {
+    try {
+      await retryPromotionWrites();
+    } catch {
+      mediaLogger.warn({}, "Promotion writes deferred to the next sweep");
+    }
+  }
   if (
     workerEnv.BACKFILL_ENABLED &&
     workerEnv.CLASSIFY_ENABLED &&
     workerEnv.CLASSIFIER_URL &&
     workerEnv.CLASSIFIER_API_TOKEN
   ) {
-    const { promotionBackfill } = await import("./promotion-backfill");
-    await promotionBackfill();
+    try {
+      const { promotionBackfill } = await import("./promotion-backfill");
+      await promotionBackfill();
+    } catch {
+      mediaLogger.warn({}, "Promotion backfill deferred to the next sweep");
+    }
   }
   if (
     !workerEnv.BACKFILL_ENABLED ||

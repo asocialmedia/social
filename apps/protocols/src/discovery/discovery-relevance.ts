@@ -1,4 +1,7 @@
-import { createExternalTopicMatcher } from "@asm/protocols/contracts";
+import {
+  createExternalTopicMatcher,
+  externalPostTopics,
+} from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   isFreshDiscoveryTimestamp,
@@ -99,8 +102,7 @@ export function discoveryRelevance(
     // One strong match suffices. Extra tags must not buy a higher rank.
     const match = createExternalTopicMatcher(post);
     const strength = topics.length ? Math.max(0, ...topics.map(match)) : 1;
-    const tags = new Set((post.tags ?? []).map((tag) => tag.toLowerCase()))
-      .size;
+    const tags = externalPostTopics(post).length;
     const specificity =
       (0.4 + 0.6 * strength) / Math.sqrt(Math.max(1, tags / 6));
     return (

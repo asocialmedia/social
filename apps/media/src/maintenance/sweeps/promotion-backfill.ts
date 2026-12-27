@@ -3,13 +3,15 @@ import {
   cacheRedis,
   communityVisibilityWhere,
   prisma,
-  promotionCard,
   promotionDecisionKey,
   recordPromotionObservations,
   toPrismaDateTime,
 } from "@asm/db";
 
-import { classifyPromotions } from "../../analyze/classification/promotion";
+import {
+  classifyPromotions,
+  promotionInput,
+} from "../../analyze/classification/promotion";
 
 // Resume a bounded public-inventory scan after restarts, independently of the
 // CLEF completion marker and without recharging the image or language models.
@@ -37,7 +39,7 @@ export async function promotionBackfill() {
     .all();
   const candidates = rows
     .map(({ postMedias, ...post }) => ({ ...post, attachments: postMedias }))
-    .filter(promotionCard);
+    .filter(promotionInput);
   if (candidates.length) {
     const known = await cacheRedis.mget(
       ...candidates.map(promotionDecisionKey)
@@ -58,9 +60,16 @@ export async function promotionBackfill() {
     await recordPromotionObservations(
       missing.flatMap((post) => {
         const value = evidence.get(post);
-        return value ? [{ post, model: null, evidence: value }] : [];
+        return value
+          ? [{ post, model: null, evidence: value, fillMissingOnly: true }]
+          : [];
       })
     );
+    // A partial batch is retryable. Next sweep reuses completed decisions,
+    // and input filtering keeps unsupported rows from pinning the cursor.
+    if (missing.some((post) => !evidence.has(post))) {
+      return;
+    }
   }
   await (rows.length === 32
     ? cacheRedis.set(cursorKey, rows[31].id, "EX", 86_400)

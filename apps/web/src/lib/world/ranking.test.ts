@@ -496,6 +496,31 @@ test("World Trending uses independent activity and Latest uses publication time"
   expect(rank("Latest")).toEqual(["views", "opens", "discussion", "fake"]);
 });
 
+test("Trending search finds quiet stories without bypassing exclusions or loosening directory eligibility", () => {
+  const items = [
+    article("quiet", ["anime"]),
+    { ...article("small", ["anime"], "hackernews"), hnId: 81, points: 3 },
+    article("avoided", ["sports"]),
+    article("hidden", ["anime"]),
+  ];
+  const rank = (search: boolean) =>
+    rankArticles(
+      items,
+      context,
+      {},
+      new Map([["hidden", -1]]),
+      now,
+      false,
+      new Set(),
+      "Trending",
+      search
+    )
+      .map((item) => item.key)
+      .toSorted();
+  expect(rank(false)).toEqual([]);
+  expect(rank(true)).toEqual(["quiet", "small"]);
+});
+
 test("Home can find active matching stories beyond a quiet or promotional first sample", () => {
   const quiet = Array.from({ length: 800 }, (_, i) =>
     article(String(i), ["anime"])
