@@ -595,30 +595,40 @@ export default function ClientWorld() {
           </div>
         </Tabs>
       </div>
-      <aside className="border-border/60 hidden h-screen w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l p-3 xl:flex">
-        <WorldSearch
-          isSearching={isSearching}
-          onOpenStory={openStory}
-          onSearch={changeSearch}
-          onSelectCategory={handleSelectCategoryFromSearch}
-          onSelectSource={handleSelectSourceFromSearch}
-          onSubmitSearch={submitSearch}
-          query={query}
-          stories={visible}
-        />
-        {feed.data ? (
-          <WorldSidebar
-            updated={feed.dataUpdatedAt}
-            selected={selected}
+      <aside className="border-border/60 hidden h-screen w-72 shrink-0 flex-col border-l xl:flex">
+        <div className="relative z-40 shrink-0 p-3 pb-0">
+          <WorldSearch
+            isSearching={isSearching}
+            onOpenStory={openStory}
+            onSearch={changeSearch}
+            onSelectCategory={handleSelectCategoryFromSearch}
+            onSelectSource={handleSelectSourceFromSearch}
+            onSubmitSearch={submitSearch}
+            query={query}
             stories={visible}
-            overview={first?.overview}
-            opens={first?.opens ?? {}}
-            onOpen={openStory}
           />
-        ) : (
-          !feed.isError && <WorldSidebarSkeleton />
-        )}
-        {user && <PostHistoryCard mediaQuery="(min-width: 80rem)" />}
+        </div>
+        <div className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 pt-4">
+          {feed.data ? (
+            <WorldSidebar
+              updated={feed.dataUpdatedAt}
+              selected={selected}
+              showAllSources={selected === "all" && activeCategory === "All"}
+              stories={visible}
+              overview={first?.overview}
+              opens={first?.opens ?? {}}
+              onOpen={openStory}
+              onSelectSource={handleSelectSourceFromSearch}
+            />
+          ) : (
+            !feed.isError && (
+              <WorldSidebarSkeleton
+                showAllSources={selected === "all" && activeCategory === "All"}
+              />
+            )
+          )}
+          {user && <PostHistoryCard mediaQuery="(min-width: 80rem)" />}
+        </div>
       </aside>
       <MobileBottomNav />
     </>

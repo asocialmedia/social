@@ -11,11 +11,13 @@ import type {
   WorldStory,
 } from "@asm/ui/lib/world-stories";
 import { Input } from "@asm/ui/shadui/input";
+import { formatDistanceToNowStrict } from "date-fns";
 import {
   ArrowUpRight,
   Check,
   ChevronDown,
   Clock,
+  CornerDownLeft,
   EyeOff,
   Flame,
   History,
@@ -562,163 +564,185 @@ export function WorldSearch({
       {showDropdown ? (
         <div
           aria-label="World search suggestions"
-          className="panel-3d absolute top-full right-0 left-0 z-40 mt-2 max-h-96 overflow-y-auto rounded-2xl p-2"
+          className="panel-3d absolute top-full right-0 left-0 z-40 mt-2 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl xl:left-auto xl:w-104"
         >
           {lower ? (
-            <div className="flex flex-col gap-2">
-              {matchingOutlets.length > 0 && onSelectSource ? (
-                <section aria-label="Matching outlets">
-                  <p className="text-muted-foreground px-2 pb-1 text-[10px] font-semibold tracking-wider uppercase">
-                    Outlets
-                  </p>
-                  <div className="flex flex-col gap-0.5">
-                    {matchingOutlets.map((outlet) => (
-                      <button
-                        key={outlet}
-                        type="button"
-                        className="hover:bg-accent/50 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors"
-                        onClick={() => {
-                          onSelectSource(outlet);
-                          setOpen(false);
-                          input.current?.blur();
-                        }}
-                      >
-                        <OutletMark small source={outlet} />
-                        <span className="min-w-0 flex-1">
-                          <span className="text-foreground block truncate text-xs font-semibold">
-                            {outlets[outlet]}
+            <>
+              <div className="hide-native-scrollbar flex max-h-96 flex-col gap-3 overflow-y-auto p-2.5">
+                {matchingOutlets.length > 0 && onSelectSource ? (
+                  <section aria-label="Matching outlets">
+                    <p className="text-muted-foreground px-2 pb-1.5 text-[10px] font-semibold tracking-wider uppercase">
+                      Outlets
+                    </p>
+                    <div className="flex flex-col gap-1">
+                      {matchingOutlets.map((outlet) => (
+                        <button
+                          key={outlet}
+                          type="button"
+                          className="group sidebar-row-hover flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 text-left active:translate-y-px"
+                          onClick={() => {
+                            onSelectSource(outlet);
+                            setOpen(false);
+                            input.current?.blur();
+                          }}
+                        >
+                          <OutletMark medium source={outlet} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] leading-tight font-semibold">
+                              {outlets[outlet]}
+                            </span>
+                            <span className="text-muted-foreground block truncate text-[11px] leading-tight group-hover:text-inherit group-hover:opacity-80">
+                              {outletThemes[outlet].category}
+                            </span>
                           </span>
-                          <span className="text-muted-foreground block truncate text-[10px]">
-                            {outletThemes[outlet].category}
+                          <ArrowUpRight
+                            aria-hidden
+                            className="text-muted-foreground size-3.5 shrink-0 opacity-60 group-hover:text-inherit group-hover:opacity-100"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+                {matchingCategories.length > 0 && onSelectCategory ? (
+                  <section aria-label="Matching categories">
+                    <p className="text-muted-foreground px-2 pb-1.5 text-[10px] font-semibold tracking-wider uppercase">
+                      Categories
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 px-1">
+                      {matchingCategories.map((category) => (
+                        <button
+                          key={category}
+                          type="button"
+                          className="chip-3d-raised sidebar-row-hover text-foreground inline-flex cursor-pointer items-center gap-1.5 rounded-lg! px-2.5 py-1.5 text-xs font-medium active:translate-y-px"
+                          onClick={() => {
+                            onSelectCategory(category);
+                            setOpen(false);
+                            input.current?.blur();
+                          }}
+                        >
+                          <LayoutGrid aria-hidden className="size-3.5" />
+                          <span>{category}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+                {matchingStories.length > 0 ? (
+                  <section aria-label="Matching stories">
+                    <p className="text-muted-foreground px-2 pb-1.5 text-[10px] font-semibold tracking-wider uppercase">
+                      Stories
+                    </p>
+                    <div className="flex flex-col gap-1">
+                      {matchingStories.map((story) => (
+                        <a
+                          key={story.key}
+                          href={story.url}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                          className="group sidebar-row-hover flex items-start gap-2.5 rounded-xl px-2 py-2 active:translate-y-px"
+                          onClick={() => {
+                            onOpenStory?.(story);
+                            pushRecentSearch(trimmed);
+                            setOpen(false);
+                          }}
+                        >
+                          <span className="mt-0.5 shrink-0">
+                            <OutletMark medium source={story.source} />
                           </span>
-                        </span>
-                        <ArrowUpRight
-                          aria-hidden
-                          className="text-muted-foreground size-3.5 shrink-0"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-              {matchingCategories.length > 0 && onSelectCategory ? (
-                <section aria-label="Matching categories">
-                  <p className="text-muted-foreground px-2 pb-1 text-[10px] font-semibold tracking-wider uppercase">
-                    Categories
-                  </p>
-                  <div className="flex flex-wrap gap-1.5 px-1.5">
-                    {matchingCategories.map((category) => (
-                      <button
-                        key={category}
-                        type="button"
-                        className="chip-3d-raised text-foreground inline-flex cursor-pointer items-center gap-1.5 rounded-lg! px-2 py-1 text-xs font-medium"
-                        onClick={() => {
-                          onSelectCategory(category);
-                          setOpen(false);
-                          input.current?.blur();
-                        }}
-                      >
-                        <LayoutGrid aria-hidden className="size-3" />
-                        <span>{category}</span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-              {matchingStories.length > 0 ? (
-                <section aria-label="Matching stories">
-                  <p className="text-muted-foreground px-2 pb-1 text-[10px] font-semibold tracking-wider uppercase">
-                    Stories
-                  </p>
-                  <div className="flex flex-col gap-0.5">
-                    {matchingStories.map((story) => (
-                      <a
-                        key={story.key}
-                        href={story.url}
-                        rel="noopener noreferrer"
-                        target="_blank"
-                        className="hover:bg-accent/50 flex items-start gap-2 rounded-xl px-2 py-1.5 transition-colors"
-                        onClick={() => {
-                          onOpenStory?.(story);
-                          pushRecentSearch(trimmed);
-                          setOpen(false);
-                        }}
-                      >
-                        <span className="mt-0.5 shrink-0">
-                          <OutletMark small source={story.source} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="text-foreground line-clamp-2 block text-xs leading-snug font-medium">
-                            {story.title}
+                          <span className="min-w-0 flex-1">
+                            <span className="line-clamp-2 text-[13px] leading-snug font-medium">
+                              {story.title}
+                            </span>
+                            <span className="text-muted-foreground mt-0.5 block truncate text-[11px] group-hover:text-inherit group-hover:opacity-80">
+                              {outlets[story.source]}
+                              {story.published > 0
+                                ? ` · ${formatDistanceToNowStrict(story.published)}`
+                                : ""}
+                            </span>
                           </span>
-                          <span className="text-muted-foreground block truncate text-[10px]">
-                            {outlets[story.source]}
-                          </span>
-                        </span>
-                      </a>
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-              <button
-                type="button"
-                className="border-border/60 text-foreground hover:bg-accent/50 flex w-full cursor-pointer items-center gap-2 rounded-xl border-t px-2 pt-2 pb-1.5 text-left text-xs font-semibold transition-colors"
-                onClick={() => submit(trimmed)}
-              >
-                <Search
-                  aria-hidden
-                  className="text-primary size-3.5 shrink-0"
-                />
-                <span className="truncate">
-                  Search all outlets for “{trimmed}”
-                </span>
-              </button>
-            </div>
+                          <ArrowUpRight
+                            aria-hidden
+                            className="text-muted-foreground mt-1 size-3.5 shrink-0 opacity-40 group-hover:text-inherit group-hover:opacity-100"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+              </div>
+              <div className="border-border/60 border-t bg-[hsl(var(--background))]/50 p-2">
+                <button
+                  type="button"
+                  className="group sidebar-row-hover flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left active:translate-y-px"
+                  onClick={() => submit(trimmed)}
+                >
+                  <span className="orange-3d-surface flex size-7 shrink-0 items-center justify-center rounded-lg bg-linear-to-b from-[#ff9500] to-[#e65500] text-white">
+                    <Search aria-hidden className="size-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
+                    Search all outlets for “{trimmed}”
+                  </span>
+                  <span className="chip-3d-raised text-muted-foreground group-hover:text-foreground inline-flex shrink-0 items-center gap-1 rounded-md! px-1.5 py-0.5 text-[10px] font-semibold">
+                    <CornerDownLeft aria-hidden className="size-2.5" />
+                    <span>Enter</span>
+                  </span>
+                </button>
+              </div>
+            </>
           ) : (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-3 p-2.5">
               {recent.length > 0 ? (
                 <section aria-label="Recent searches">
-                  <div className="flex items-center justify-between px-2 pb-1">
+                  <div className="flex items-center justify-between px-2 pb-1.5">
                     <p className="text-muted-foreground text-[10px] font-semibold tracking-wider uppercase">
                       Recent
                     </p>
                     <button
                       type="button"
-                      className="text-muted-foreground hover:text-foreground cursor-pointer text-[10px] font-medium"
+                      className="text-muted-foreground hover:text-foreground cursor-pointer text-[10px] font-semibold"
                       onClick={clearRecentSearches}
                     >
                       Clear
                     </button>
                   </div>
-                  <div className="flex flex-col gap-0.5">
+                  <div className="flex flex-col gap-1">
                     {recent.map((item) => (
                       <button
                         key={item}
                         type="button"
-                        className="hover:bg-accent/50 flex w-full cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs transition-colors"
+                        className="group sidebar-row-hover flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[13px] font-medium active:translate-y-px"
                         onClick={() => submit(item)}
                       >
-                        <History
+                        <span className="chip-3d-raised text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-md!">
+                          <History aria-hidden className="size-3" />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{item}</span>
+                        <CornerDownLeft
                           aria-hidden
-                          className="text-muted-foreground size-3.5 shrink-0"
+                          className="text-muted-foreground size-3 shrink-0 opacity-0 group-hover:text-inherit group-hover:opacity-80"
                         />
-                        <span className="text-foreground truncate">{item}</span>
                       </button>
                     ))}
                   </div>
                 </section>
               ) : null}
               {onSelectCategory && browsableCategories.length > 0 ? (
-                <section aria-label="Browse categories">
-                  <p className="text-muted-foreground px-2 pb-1 text-[10px] font-semibold tracking-wider uppercase">
+                <section
+                  aria-label="Browse categories"
+                  className={
+                    recent.length > 0 ? "border-border/60 border-t pt-2.5" : ""
+                  }
+                >
+                  <p className="text-muted-foreground px-2 pb-1.5 text-[10px] font-semibold tracking-wider uppercase">
                     Browse categories
                   </p>
-                  <div className="flex flex-wrap gap-1.5 px-1.5 pb-1">
+                  <div className="flex flex-wrap gap-1.5 px-1 pb-0.5">
                     {browsableCategories.map((category) => (
                       <button
                         key={category}
                         type="button"
-                        className="chip-3d-raised text-foreground inline-flex cursor-pointer items-center gap-1.5 rounded-lg! px-2 py-1 text-xs font-medium"
+                        className="chip-3d-raised sidebar-row-hover text-foreground inline-flex cursor-pointer items-center gap-1.5 rounded-lg! px-2.5 py-1.5 text-xs font-medium active:translate-y-px"
                         onClick={() => {
                           onSelectCategory(category);
                           setOpen(false);

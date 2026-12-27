@@ -150,8 +150,11 @@ test("World sidebar scopes stats and scores to visible stories", () => {
   const popular = sidebar("all", { a: 1, b: 5 });
   expect(popular.indexOf("Compiler")).toBeLessThan(popular.indexOf("Moon"));
   expect(popular).not.toContain("Recents");
+  expect(popular).toContain("All Sources");
+  expect(popular).toContain("BBC News");
   const individual = sidebar("hackernews", { a: 1, b: 5 });
   expect(individual).not.toContain("Moon");
+  expect(individual).not.toContain("All Sources");
   expect(individual).toContain("53 points");
   expect(individual).toContain("Comments");
   expect(individual).toContain("12");

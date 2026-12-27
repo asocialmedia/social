@@ -85,9 +85,11 @@ function storyHost(url: string): string {
 export function OutletMark({
   source,
   small,
+  medium,
 }: {
   source: Outlet;
   small?: boolean;
+  medium?: boolean;
 }) {
   // The bundled toi.ico asset is empty transparent pixels, so draw a crisp
   // monogram instead of a blank white square.
@@ -96,7 +98,9 @@ export function OutletMark({
       <span
         className={cn(
           "font-black tracking-tighter text-[#dc2626]",
-          small ? "text-[7px]" : "text-[11px]"
+          small && "text-[7px]",
+          medium && "text-[9px]",
+          !small && !medium && "text-[11px]"
         )}
       >
         TOI
@@ -116,7 +120,9 @@ export function OutletMark({
       aria-hidden
       className={cn(
         "chip-3d flex shrink-0 items-center justify-center overflow-hidden bg-white/95",
-        small ? "size-4 rounded-md! p-px" : "size-10 rounded-full! p-1.5"
+        small && "size-4 rounded-md! p-px",
+        medium && "size-7 rounded-lg! p-1",
+        !small && !medium && "size-10 rounded-full! p-1.5"
       )}
     >
       {mark}
