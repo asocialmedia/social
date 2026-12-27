@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -35,6 +36,30 @@ test("local push keys stay in private overrides and cannot be overwritten by a s
     writeFileSync(auth, "PORT=3001");
     const run = () =>
       spawnSync(process.execPath, [file], { cwd: root, encoding: "utf8" });
+    const rollback = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `
+      const {saveKeys} = await import("./scripts/local-setup/generate-vapid-keys.ts");
+      const {renameSync} = require("node:fs");
+      let writes = 0;
+      try {
+        saveKeys((from,to) => {
+          if (++writes === 2) throw new Error("simulated write failure");
+          renameSync(from,to);
+        });
+        process.exit(1);
+      } catch (error) {
+        if (error.message !== "simulated write failure") process.exit(2);
+      }
+    `,
+      ],
+      { cwd: root }
+    );
+    expect(rollback.status).toBe(0);
+    expect(readFileSync(auth, "utf8") === "PORT=3001").toBe(true);
+    expect(existsSync(web)).toBe(false);
     const first = run();
     expect(first.status).toBe(0);
     const pair = readFileSync(web, "utf8");
