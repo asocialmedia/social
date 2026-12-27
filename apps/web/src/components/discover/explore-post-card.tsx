@@ -10,6 +10,7 @@ import { useState } from "react";
 
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
+import { AiGeneratedBadge } from "@/components/media/ai-generated-badge";
 import AuraVoteButton from "@/components/posts/actions/aura-vote-button";
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import {
@@ -269,6 +270,12 @@ const ExplorePostCard: React.FC<ExplorePostCardProps> = ({ post }) => {
             >
               {mediaContent}
             </div>
+            {media ? (
+              <AiGeneratedBadge
+                className="absolute bottom-2 left-2"
+                media={media}
+              />
+            ) : null}
           </div>
         ) : null}
 

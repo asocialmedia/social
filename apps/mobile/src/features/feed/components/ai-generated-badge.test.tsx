@@ -1,0 +1,61 @@
+import { expect, mock, test } from "bun:test";
+
+import { createElement } from "react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+function Surface({
+  children,
+  accessibilityLabel,
+  accessibilityHint,
+}: {
+  children?: ReactNode;
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
+}) {
+  return createElement(
+    "span",
+    { "aria-label": accessibilityLabel, title: accessibilityHint },
+    children
+  );
+}
+mock.module("react-native", () => ({
+  Pressable: Surface,
+  Text: Surface,
+  StyleSheet: { create: (styles: object) => styles },
+}));
+mock.module("lucide-react-native", () => ({ Sparkles: () => null }));
+mock.module("@/components/surface/gradient-3d", () => ({
+  Gradient3D: Surface,
+}));
+mock.module("@/components/feedback/toast", () => ({ toast: () => {} }));
+
+const { AiGeneratedBadge, BlueskyAiBadge } =
+  await import("./ai-generated-badge");
+
+test("Android labels native provenance and explains the source of external declarations", () => {
+  const native = renderToStaticMarkup(
+    <AiGeneratedBadge media={{ aiGenerated: true }} />
+  );
+  expect(native).toContain("AI Generated");
+  expect(native).toContain('aria-label="AI-generated content"');
+  expect(native).not.toContain("Bluesky label");
+  const external = renderToStaticMarkup(
+    <BlueskyAiBadge post={{ labels: [], selfLabels: ["ai-generated"] }} />
+  );
+  expect(external).toContain(
+    'aria-label="AI-generated content (Bluesky label)"'
+  );
+  expect(external).toContain("not verified media provenance");
+});
+
+test("Android omits the pill when evidence is absent or negative", () => {
+  for (const aiGenerated of [false, null, undefined]) {
+    expect(
+      renderToStaticMarkup(<AiGeneratedBadge media={{ aiGenerated }} />)
+    ).toBe("");
+  }
+  expect(
+    renderToStaticMarkup(<BlueskyAiBadge post={{ labels: ["promotion"] }} />)
+  ).toBe("");
+});

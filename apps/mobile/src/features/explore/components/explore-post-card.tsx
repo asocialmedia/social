@@ -6,6 +6,10 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import noMediaImage from "@/assets/images/nomedia.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import {
+  AiGeneratedBadge,
+  BlueskyAiBadge,
+} from "@/features/feed/components/ai-generated-badge";
+import {
   ConcealedImageCover,
   ConcealedMediaCover,
 } from "@/features/feed/components/concealed-media-cover";
@@ -225,6 +229,12 @@ export function ExplorePostCard({
             </View>
           ) : null}
           <View style={styles.body}>
+            {media && (media.type !== "VIDEO" || post.explicitContent) ? (
+              <AiGeneratedBadge inline media={media} />
+            ) : null}
+            {!media && post.external ? (
+              <BlueskyAiBadge post={post.external} />
+            ) : null}
             {post.content ? (
               <BioContent
                 key={post.id}

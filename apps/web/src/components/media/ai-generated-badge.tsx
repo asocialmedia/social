@@ -7,6 +7,8 @@
 // for special labels, so it reads as distinct from the orange action
 // buttons while staying unmistakably part of the system.
 
+import type { ExternalPost } from "@asm/protocols/contracts";
+import { externalAiDeclaration } from "@asm/protocols/contracts";
 import {
   Tooltip,
   TooltipContent,
@@ -27,7 +29,7 @@ interface AiGeneratedBadgeProps {
 }
 
 export function AiGeneratedBadge({ className, media }: AiGeneratedBadgeProps) {
-  if (!media.aiGenerated) {
+  if (media.aiGenerated !== true) {
     return null;
   }
 
@@ -90,4 +92,19 @@ export function AiGeneratedBadge({ className, media }: AiGeneratedBadgeProps) {
       </Tooltip>
     </TooltipProvider>
   );
+}
+
+export function BlueskyAiBadge({
+  post,
+  className,
+}: {
+  post: ExternalPost;
+  className?: string;
+}) {
+  return externalAiDeclaration(post) ? (
+    <AiGeneratedBadge
+      className={cn("w-fit", className)}
+      media={{ aiGenerated: true, aiGeneratedSource: "bluesky-label" }}
+    />
+  ) : null;
 }

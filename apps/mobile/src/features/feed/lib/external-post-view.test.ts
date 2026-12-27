@@ -14,6 +14,7 @@ import {
   externalPostView,
   getExternalPostView,
 } from "./external-post-view";
+import { normalizePostData } from "./feed-types";
 import { mediaDownloadDescriptor } from "./media-download";
 import {
   mediaGridImageUrl,
@@ -286,4 +287,33 @@ test("gallery downloads send only a post identity and attachment index to ASM", 
   expect(url.searchParams.get("uri")).toBe(post.id);
   expect(url.searchParams.get("index")).toBe("1");
   expect(result.url).not.toContain("video.bsky.app");
+});
+
+test("cached Android feed and fullscreen video rows recover the declaration source", () => {
+  const external: ExternalPost = {
+    ...post,
+    selfLabels: ["ai_generated"],
+    media: [
+      { type: "video", url: "https://video.bsky.app/clip.m3u8", alt: "" },
+    ],
+  };
+  const fresh = externalPostView(external);
+  const stale = {
+    ...fresh,
+    attachments: [
+      { id: external.media[0].url, type: "VIDEO", aiGenerated: false },
+    ],
+  };
+  const repaired = normalizePostData(stale);
+  expect(repaired.attachments?.[0]).toMatchObject({
+    aiGenerated: true,
+    aiGeneratedSource: "bluesky-label",
+  });
+  expect(normalizePostData(repaired)).toBe(repaired);
+  expect(stale.attachments[0]?.aiGenerated).toBe(false);
+  rememberExternalPost(external, "badge-viewer");
+  expect(cachedExternalMedia(external.id, "badge-viewer")?.attachments).toEqual(
+    fresh.attachments
+  );
+  forgetExternalPost(external.id, "badge-viewer");
 });

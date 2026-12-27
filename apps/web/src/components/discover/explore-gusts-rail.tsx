@@ -21,6 +21,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
+import {
+  AiGeneratedBadge,
+  BlueskyAiBadge,
+} from "@/components/media/ai-generated-badge";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
 import { getAuraFlameClass } from "@/lib/aura/aura";
@@ -158,6 +162,9 @@ const GustRailCard = ({
       </div>
 
       <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/90 via-black/40 to-transparent p-2.5 pt-6 text-white">
+        {videoMedia ? (
+          <AiGeneratedBadge className="mb-2 w-fit" media={videoMedia} />
+        ) : null}
         <div className="flex items-center gap-1.5">
           <UserAvatar
             avatarUrl={gust.user?.avatarUrl}
@@ -236,6 +243,7 @@ function ExternalGustRailCard({ post }: { post: ExternalPost }) {
         className="absolute top-1/2 left-1/2 size-8 -translate-1/2 fill-white text-white drop-shadow"
       />
       <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/90 via-black/50 to-transparent p-2.5 pt-8 text-white">
+        <BlueskyAiBadge className="mb-2" post={post} />
         <div className="flex min-w-0 items-center gap-1.5">
           <UserAvatar
             avatarUrl={post.author.avatarUrl}

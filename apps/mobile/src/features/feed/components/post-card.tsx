@@ -18,6 +18,7 @@ import type { GestureResponderEvent } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { BlueskyAiBadge } from "@/features/feed/components/ai-generated-badge";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
 import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
@@ -570,6 +571,9 @@ export const PostCard = memo(
                     </View>
                   ) : null}
 
+                  {!attachments.length && post.external ? (
+                    <BlueskyAiBadge post={post.external} />
+                  ) : null}
                   {hasMeta ? (
                     <View style={styles.meta}>
                       {extraTags.map((tag) => (

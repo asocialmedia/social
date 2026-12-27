@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import UserAvatar from "@/components/layouts/user/user-avatar";
+import { BlueskyAiBadge } from "@/components/media/ai-generated-badge";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { ExternalLikeButton } from "@/components/protocols/external-like-button";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
@@ -157,6 +158,7 @@ export function ExploreNetworkPost({
             </div>
           ) : null}
           <div className="space-y-3 p-3">
+            <BlueskyAiBadge post={post} />
             <p className="line-clamp-4 text-sm leading-snug">
               {post.text || post.externalLink?.title || "Media post"}
             </p>

@@ -7,6 +7,7 @@
 // `.toSorted(`. All ordering here goes through insertionOrder below, which
 // calls neither.
 
+import { restoreExternalAiBadges } from "@asm/protocols/contracts";
 import type {
   ExternalPost,
   RecommendationSource,
@@ -221,6 +222,10 @@ export function normalizePostData(post: FeedPost): FeedPost {
     if (!Array.isArray(post[key])) {
       ensure()[key] = [];
     }
+  }
+  const attachments = restoreExternalAiBadges(post);
+  if (attachments) {
+    ensure().attachments = attachments;
   }
   const count = post._count;
   if (

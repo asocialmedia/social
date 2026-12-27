@@ -11,6 +11,7 @@ import { CommunityAttribution } from "@/components/communities/card/community-at
 import { MediaPreviews } from "@/components/home/feedview/media-previews";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
+import { BlueskyAiBadge } from "@/components/media/ai-generated-badge";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import PostLinkEmbeds from "@/components/posts/embeds/link-embeds";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
@@ -203,6 +204,9 @@ export function ResponseParentRow({
                 sourceSegments={external?.segments}
               />
             </div>
+          ) : null}
+          {!parent.attachments?.length && external ? (
+            <BlueskyAiBadge className="mt-2" post={external} />
           ) : null}
           {parent.attachments?.length ? (
             <div className="surface-3d mt-2.5 overflow-hidden rounded-xl! p-1">

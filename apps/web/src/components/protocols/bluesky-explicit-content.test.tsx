@@ -265,3 +265,144 @@ test("Gusts preserve the source of an external AI declaration in their media bad
   expect(html).toContain('aria-label="AI-generated content (Bluesky label)"');
   client.clear();
 });
+
+test("the first render restores a cached declaration and labels a text-only post once", () => {
+  const client = new QueryClient();
+  const fresh = externalPostView({
+    ...source,
+    labels: [],
+    selfLabels: ["ai_generated"],
+  });
+  const stale = {
+    ...fresh,
+    attachments: fresh.attachments.map(({ id, type, thumbnailKey }) => ({
+      id,
+      type,
+      thumbnailKey,
+    })),
+  };
+  const textOnly = externalPostView({
+    ...source,
+    labels: ["ai-generated"],
+    media: [],
+  });
+  for (const post of [stale, textOnly]) {
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PostCard post={post} />
+      </QueryClientProvider>
+    );
+    expect(
+      html.match(/aria-label="AI-generated content \(Bluesky label\)"/g)
+    ).toHaveLength(1);
+    expect(html).not.toContain("This post has explicit media.");
+  }
+  client.clear();
+});
+
+test("native attachment badges require true provenance independently of promotion", () => {
+  const client = new QueryClient();
+  const base = {
+    ...externalPostView({ ...source, labels: [] }),
+    id: "native",
+    external: undefined,
+  };
+  for (const type of ["IMAGE", "AUDIO"] as const) {
+    for (const aiGenerated of [true, false, null]) {
+      const post = {
+        ...base,
+        attachments: [
+          {
+            id: "asset",
+            aiGenerated,
+            type,
+            thumbnailKey: null,
+            promotionalImage: true,
+          },
+        ],
+      };
+      const html = renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <PostCard post={post} />
+        </QueryClientProvider>
+      );
+      expect(html.includes('aria-label="AI-generated content"')).toBe(
+        aiGenerated === true
+      );
+      expect(html).not.toContain("Bluesky label");
+    }
+  }
+  client.clear();
+});
+
+test("a native Gust only labels the playing video, independent of other attachments", () => {
+  const client = new QueryClient();
+  const base = {
+    ...externalPostView({ ...source, labels: [] }),
+    id: "native-gust",
+    external: undefined,
+  };
+  for (const aiGenerated of [true, false]) {
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <GustCard
+          isActive={false}
+          isMuted
+          onOpenComments={() => {}}
+          onToggleMute={() => {}}
+          post={{
+            ...base,
+            attachments: [
+              {
+                id: "image",
+                type: "IMAGE",
+                thumbnailKey: null,
+                aiGenerated: !aiGenerated,
+              },
+              { id: "video", type: "VIDEO", thumbnailKey: null, aiGenerated },
+            ],
+          }}
+          shouldMountVideo={false}
+        />
+      </QueryClientProvider>
+    );
+    expect(html.includes('aria-label="AI-generated content"')).toBe(
+      aiGenerated
+    );
+  }
+  client.clear();
+});
+
+test("a quoted text declaration stays on its own row", () => {
+  const client = new QueryClient();
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <PostCard
+        post={externalPostView({
+          ...source,
+          labels: [],
+          quote: {
+            ...source,
+            id: `${source.id}-quote`,
+            media: [],
+            labels: ["ai-generated"],
+          },
+        })}
+      />
+    </QueryClientProvider>
+  );
+  const window = new Window();
+  window.document.body.innerHTML = html;
+  expect(
+    window.document.querySelectorAll(
+      '[aria-label="AI-generated content (Bluesky label)"]'
+    )
+  ).toHaveLength(1);
+  expect(
+    window.document.querySelector(
+      '[data-response-source] [aria-label="AI-generated content (Bluesky label)"]'
+    )
+  ).not.toBeNull();
+  client.clear();
+  window.close();
+});

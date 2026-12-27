@@ -11,10 +11,8 @@ export const SYNTHETIC_DIGITAL_SOURCE_TYPES = [
   "compositeWithTrainedAlgorithmicMedia",
 ] as const;
 
-// Substring matchers (lowercased) against claim_generator /
-// claim_generator_info.name / action softwareAgent values. Deliberately broad:
-// a false positive costs an extra evidence entry, a miss hides a synthetic
-// post. Extend as new generators ship.
+// Match generator names as tokens so conventional tools such as LumaFusion
+// cannot acquire a badge just because their names contain a shorter model name.
 export const KNOWN_AI_GENERATORS = [
   "dall-e",
   "dalle",
@@ -55,10 +53,13 @@ export const KNOWN_AI_GENERATORS = [
   "grok",
 ] as const;
 
-// Free-text signals scanned inside structured assertion data only (never
-// captions or thumbnails). OpenAI's manifests, for example, carry a
-// stds.schema-org.CustomMetadata assertion labelled "AI Generated".
-const AI_ASSERTION_PATTERNS = [/ai[-_ ]?generated/i, /generative\s+ai/i];
+const generatorPatterns = KNOWN_AI_GENERATORS.map((name) => ({
+  name,
+  pattern: new RegExp(
+    `(?:^|[^a-z0-9])${name.replaceAll(".", "\\.")}${name.endsWith(".") ? "" : "(?![a-z])"}`,
+    "i"
+  ),
+}));
 
 export interface AiEvidence {
   /** What kind of signal fired. */
@@ -136,7 +137,7 @@ function classifyDigitalSourceType(value: string): AiEvidence["kind"] | null {
 export function detectAiFromXmp(xmp?: string): AiProvenanceVerdict {
   const evidence: AiEvidence[] = [];
   for (const match of (xmp ?? "").matchAll(
-    /(?:[A-Za-z_][\w.-]*:)?DigitalSourceType(?:\s*=\s*["']|\s*>\s*)(?<source>https?:\/\/cv\.iptc\.org\/newscodes\/digitalsourcetype\/[A-Za-z]+)(?=["'<\s])/g
+    /(?:<|\s)(?:[A-Za-z_][\w.-]*:)?DigitalSourceType(?:\s+rdf:resource)?(?:\s*=\s*["']|\s*>\s*)(?<source>https?:\/\/cv\.iptc\.org\/newscodes\/digitalsourcetype\/[A-Za-z]+)(?=\s*["'<])/g
   )) {
     const source = match.groups?.source;
     if (source && classifyDigitalSourceType(source)) {
@@ -156,8 +157,9 @@ export function detectAiFromXmp(xmp?: string): AiProvenanceVerdict {
 }
 
 function classifyGeneratorText(value: string): string | null {
-  const lowered = value.toLowerCase();
-  return KNOWN_AI_GENERATORS.find((needle) => lowered.includes(needle)) ?? null;
+  return (
+    generatorPatterns.find(({ pattern }) => pattern.test(value))?.name ?? null
+  );
 }
 
 /**
@@ -184,7 +186,9 @@ export function detectAiFromManifestStore(
     }
 
     // Generator identity: claim_generator string and its info array.
-    const claimGenerator = asString(manifest.claim_generator);
+    const claimGenerator = asString(
+      manifest.claim_generator ?? manifest.claimGenerator
+    );
     if (claimGenerator) {
       const needle = classifyGeneratorText(claimGenerator);
       if (needle) {
@@ -196,7 +200,8 @@ export function detectAiFromManifestStore(
         });
       }
     }
-    const claimInfo = manifest.claim_generator_info;
+    const claimInfo =
+      manifest.claim_generator_info ?? manifest.claimGeneratorInfo;
     if (Array.isArray(claimInfo)) {
       for (const rawInfo of claimInfo) {
         const info = asRecord(rawInfo);
@@ -222,7 +227,9 @@ export function detectAiFromManifestStore(
       : [];
     for (const action of collectActions(assertions)) {
       const actionName = asString(action.action) ?? "unknown-action";
-      const dst = asString(action.digitalSourceType);
+      const dst = asString(
+        action.digitalSourceType ?? action.digital_source_type
+      );
       if (dst && classifyDigitalSourceType(dst) === "digitalSourceType") {
         evidence.push({
           detail: `${actionName} declared ${dst}`,
@@ -230,9 +237,8 @@ export function detectAiFromManifestStore(
           source: dst,
         });
       }
-      const softwareAgent =
-        asString(action.softwareAgent) ??
-        asString(asRecord(action.softwareAgent)?.name);
+      const agent = action.softwareAgent ?? action.software_agent;
+      const softwareAgent = asString(agent) ?? asString(asRecord(agent)?.name);
       if (softwareAgent) {
         const needle = classifyGeneratorText(softwareAgent);
         if (needle) {
@@ -246,28 +252,38 @@ export function detectAiFromManifestStore(
       }
     }
 
-    // Structured assertion payloads: scan their data for explicit labels.
+    // Inspect structured values only. Searching serialized JSON also matches
+    // an aiGenerated key set to false, a caption, or a publisher's name.
     for (const rawAssertion of assertions) {
       const assertion = asRecord(rawAssertion);
       const label = asString(assertion?.label);
-      if (!label || label.toLowerCase().endsWith(".actions")) {
+      const data = asRecord(assertion?.data);
+      if (!label || !data) {
         continue;
       }
-      let serialized: string;
-      try {
-        serialized = JSON.stringify(assertion?.data ?? null);
-      } catch {
-        continue;
-      }
-      if (!serialized) {
-        continue;
-      }
-      const pattern = AI_ASSERTION_PATTERNS.find((regex) =>
-        regex.test(serialized)
+      const source = asString(
+        data["Iptc4xmpExt:DigitalSourceType"] ??
+          data.digitalSourceType ??
+          data.DigitalSourceType ??
+          data.additionalType
       );
-      if (pattern) {
+      if (source && classifyDigitalSourceType(source)) {
         evidence.push({
-          detail: `assertion ${label} matches ${String(pattern)}`,
+          detail: `${label} declared ${source}`,
+          kind: "digitalSourceType",
+          source,
+        });
+      }
+      if (
+        data.aiGenerated === true ||
+        data.ai_generated === true ||
+        (label === "stds.schema-org.CustomMetadata" &&
+          /^(?:ai[-_ ]?generated|generative ai)$/iu.test(
+            asString(data.name)?.trim() ?? ""
+          ))
+      ) {
+        evidence.push({
+          detail: `AI generation declared by ${label}`,
           kind: "assertion",
           source: label,
         });

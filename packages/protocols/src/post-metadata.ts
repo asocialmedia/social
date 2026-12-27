@@ -182,10 +182,63 @@ export function externalRegionalRelevance(
     : 0;
 }
 
-// ai-generated is an explicit custom declaration, not a standard global AT Protocol label.
-// Topic tags, bot labels, and prose about AI are not evidence of AI-generated media.
+// Only explicit post labels count. Never infer generation from topics, prose,
+// author labels, promotions or a quoted post.
+export function isAiDeclarationLabel(value: string): boolean {
+  return /^ai[-_ ]?generated(?:[-_ ](?:content|media))?$/iu.test(value.trim());
+}
+
 export function externalAiDeclaration(
   post: Pick<ExternalPost, "labels" | "selfLabels">
 ): boolean {
-  return [...post.labels, ...(post.selfLabels ?? [])].includes("ai-generated");
+  return [post.labels, post.selfLabels].some(
+    (labels) =>
+      Array.isArray(labels) &&
+      labels.some(
+        (label) => typeof label === "string" && isAiDeclarationLabel(label)
+      )
+  );
+}
+
+// Older persisted presentation rows can retain the source declaration but
+// lack the attachment flag. Only repair media belonging to this exact post.
+export function restoreExternalAiBadges<
+  T extends {
+    id: string;
+    aiGenerated?: boolean | null;
+    aiGeneratedSource?: "bluesky-label";
+  },
+>(post: {
+  id: string;
+  external?: ExternalPost;
+  attachments?: T[];
+}): T[] | undefined {
+  const { attachments, external } = post;
+  if (
+    !external ||
+    external.id !== post.id ||
+    !Array.isArray(attachments) ||
+    !Array.isArray(external.media) ||
+    !externalAiDeclaration(external)
+  ) {
+    return;
+  }
+  let repaired: T[] | undefined;
+  for (const [index, media] of attachments.entries()) {
+    if (
+      !media ||
+      (media.aiGenerated === true &&
+        media.aiGeneratedSource === "bluesky-label") ||
+      !external.media.some((source) => source.url === media.id)
+    ) {
+      continue;
+    }
+    repaired ??= [...attachments];
+    repaired[index] = {
+      ...media,
+      aiGenerated: true,
+      aiGeneratedSource: "bluesky-label",
+    };
+  }
+  return repaired;
 }

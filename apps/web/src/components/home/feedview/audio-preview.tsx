@@ -3,6 +3,7 @@
 import { Pause, Play } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
+import { AiGeneratedBadge } from "@/components/media/ai-generated-badge";
 import {
   EQ_BAR_COUNT,
   EQ_FALLBACK_HEIGHTS,
@@ -220,6 +221,7 @@ export const AudioPreview = memo(
         )}
         onClick={(e) => e.stopPropagation()}
       >
+        {!fill && <AiGeneratedBadge className="mb-2 w-fit" media={media} />}
         <div className="flex items-center gap-3 sm:gap-4">
           <button
             aria-label={isPlaying ? "Pause audio" : "Play audio"}

@@ -20,6 +20,7 @@ import { UserAvatar } from "@/components/avatar/user-avatar";
 import { panel3d } from "@/components/surface/recipes";
 import { CommunityAvatar } from "@/features/communities/components/community-avatar";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
+import { BlueskyAiBadge } from "@/features/feed/components/ai-generated-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { openExternalUrl as openUrlSafely } from "@/lib/interaction/open-url";
@@ -302,6 +303,7 @@ export function ResponseParentRow({
               />
             </View>
           ) : null}
+          {!firstMedia && external ? <BlueskyAiBadge post={external} /> : null}
           {firstMedia ? (
             <View
               pointerEvents="none"

@@ -1,4 +1,5 @@
 import type { PostData } from "@asm/db";
+import { restoreExternalAiBadges } from "@asm/protocols/contracts";
 
 import { postHasExplicitMedia } from "@/lib/protocols/content-labels";
 import type { Media } from "@/lib/types";
@@ -152,6 +153,10 @@ export function normalizePostData<T extends PostData>(post: T): T {
     }
   }
 
+  const attachments = restoreExternalAiBadges(rawPost);
+  if (attachments) {
+    next = { ...next, attachments };
+  }
   if (!rawPost.explicitContent && postHasExplicitMedia(rawPost)) {
     next = { ...next, explicitContent: true };
   }

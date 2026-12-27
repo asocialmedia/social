@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { detectAiFromManifestStore, isStampableForC2Pa } from "./provenance";
+import {
+  detectAiFromManifestStore,
+  detectAiFromXmp,
+  isStampableForC2Pa,
+} from "./provenance";
 
 const TRAINED_AI =
   "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia";
@@ -130,6 +134,91 @@ describe("detectAiFromManifestStore", () => {
       },
     });
     expect(verdict.aiGenerated).toBe(false);
+  });
+
+  test("recognizes structured AI declarations and alternate field spellings", () => {
+    for (const manifest of [
+      { claimGeneratorInfo: [{ name: "OpenAI GPT-Image" }] },
+      { claimGenerator: "Midjourney Renderer" },
+      {
+        assertions: [
+          {
+            label: "c2pa.actions.v2",
+            data: { actions: [{ digital_source_type: TRAINED_AI }] },
+          },
+        ],
+      },
+      {
+        assertions: [
+          {
+            label: "c2pa.actions",
+            data: { actions: [{ software_agent: { name: "Adobe Firefly" } }] },
+          },
+        ],
+      },
+      {
+        assertions: [
+          { label: "cc.asocialmedia.provenance", data: { aiGenerated: true } },
+        ],
+      },
+      {
+        assertions: [
+          {
+            label: "c2pa.metadata",
+            data: { "Iptc4xmpExt:DigitalSourceType": TRAINED_AI },
+          },
+        ],
+      },
+    ]) {
+      expect(
+        detectAiFromManifestStore({ manifests: { manifest } }).aiGenerated
+      ).toBe(true);
+    }
+    expect(
+      detectAiFromXmp(
+        `<Iptc4xmpExt:DigitalSourceType rdf:resource="${TRAINED_AI}"/>`
+      ).aiGenerated
+    ).toBe(true);
+  });
+
+  test("negative declarations, prose, promotions and incidental names never mark an upload", () => {
+    const verdict = detectAiFromManifestStore({
+      manifests: {
+        active: {
+          claim_generator: "LumaFusion 5",
+          assertions: [
+            {
+              label: "cc.asocialmedia.provenance",
+              data: {
+                aiGenerated: false,
+                promotionalImage: true,
+                uploaderDisplayName: "AI Generated",
+              },
+            },
+            {
+              label: "stds.schema-org.CustomMetadata",
+              data: {
+                name: "Not AI Generated",
+                description: "An article about generative AI",
+              },
+            },
+            {
+              label: "c2pa.actions.v2",
+              data: {
+                actions: [
+                  { digitalSourceType: CAPTURE, reason: "AI generated?" },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(verdict.evidence).toEqual([]);
+    expect(verdict.aiGenerated).toBe(false);
+    expect(
+      detectAiFromXmp(`<x OtherDigitalSourceType="${TRAINED_AI}"/>`).aiGenerated
+    ).toBe(false);
   });
 
   test("malformed manifests never throw", () => {

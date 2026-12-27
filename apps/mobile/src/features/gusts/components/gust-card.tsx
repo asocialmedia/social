@@ -28,7 +28,6 @@ import {
   MessageSquare,
   MoreHorizontal,
   Share2,
-  Sparkles,
   Volume2,
   VolumeX,
 } from "lucide-react-native";
@@ -53,6 +52,7 @@ import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { subscribeEddieCreated } from "@/features/eddies/lib/eddie-events";
+import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ExternalLikeAction } from "@/features/feed/components/external-like-action";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
@@ -118,9 +118,6 @@ const PRIMARY = "#f66b15";
 // Three lines of text-xs leading-relaxed (12px x 1.625).
 const CAPTION_LINE = 19.5;
 const CAPTION_CLAMP_HEIGHT = CAPTION_LINE * 3;
-const AI_BADGE_SHADOWS =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(70, 40, 170, 0.95), 0 1px 1px rgba(255, 255, 255, 0.4), 0 3px 5px rgba(0, 0, 0, 0.25)";
-
 export interface GustCardProps {
   apiBase: string;
   onRecommendationEvent?: (event: EngagementEvent) => void;
@@ -606,9 +603,6 @@ export function GustCard({
   const altText = (post.attachments ?? []).find(
     (media) => media?.altText
   )?.altText;
-  const aiGenerated = (post.attachments ?? []).some(
-    (media) => media?.aiGenerated
-  );
   const needsToggle = captionNeedsToggle(content);
   const flame = getAuraFlameStyle(vote.aura);
   const views = usePostViews(post.id, post.viewCount ?? 0);
@@ -847,25 +841,7 @@ export function GustCard({
             pointerEvents={eddiesOpen ? "none" : "box-none"}
             style={[styles.info, eddiesOpen && styles.hidden]}
           >
-            {aiGenerated ? (
-              <View style={styles.aiRow}>
-                <View
-                  accessibilityLabel="AI-generated content"
-                  style={[styles.aiBadge, { boxShadow: AI_BADGE_SHADOWS }]}
-                >
-                  <LinearGradient
-                    colors={["#7c5cff", "#5a3ae0"]}
-                    end={{ x: 0.5, y: 1 }}
-                    start={{ x: 0.5, y: 0 }}
-                    style={styles.aiFill}
-                  >
-                    <Sparkles color="#ffffff" size={12} />
-                    <Text style={styles.aiText}>AI Generated</Text>
-                  </LinearGradient>
-                </View>
-              </View>
-            ) : null}
-
+            {video ? <AiGeneratedBadge inline media={video} /> : null}
             <View style={styles.authorRow}>
               <Pressable
                 accessibilityLabel={`Open ${name}'s profile`}
@@ -1152,27 +1128,6 @@ const TEXT_SHADOW = {
 } as const;
 
 const styles = StyleSheet.create({
-  aiBadge: {
-    borderRadius: 9999,
-    height: 24,
-    overflow: "hidden",
-  },
-  aiFill: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 4,
-    height: 24,
-    paddingHorizontal: 8,
-  },
-  aiRow: {
-    flexDirection: "row",
-  },
-  aiText: {
-    color: "#ffffff",
-    fontFamily: "SofiaProBold",
-    fontSize: 10,
-    fontWeight: "normal",
-  },
   altPanel: {
     backgroundColor: "rgba(255, 255, 255, 0.1)",
     borderRadius: 8,
