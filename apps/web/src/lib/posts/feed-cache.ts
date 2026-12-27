@@ -13,19 +13,32 @@ import { browserGcTime } from "@/lib/query-retention";
 // skeleton, no top-of-feed reset) instead of refetching.
 export const FEED_CACHE_RETENTION_MS = browserGcTime(30 * 60 * 1000);
 
-// Shared cache lifecycle for the timeline feeds (home tabs, following, gusts).
-// staleTime is `Infinity` so time passing - or flipping back and forth between
-// tabs - never replaces a cached list on its own; only an explicit
-// invalidateQueries (publish, moderation, response) or the first load fetches.
-// refetchOnMount stays true so those invalidations are picked up when an
-// unmounted tab remounts. New posts from other people surface through the head
-// probe in useNewContentProbe instead.
+// A local interaction can clear React Query's invalidation flag. An expired
+// snapshot still needs a real first page before it can paginate again.
+function feedStaleTime({ state }: { state: { data: unknown } }) {
+  const { data } = state;
+  if (
+    data &&
+    typeof data === "object" &&
+    "pages" in data &&
+    Array.isArray(data.pages)
+  ) {
+    const [head] = data.pages;
+    if (head?.needsHeadRefresh === true) {
+      return 0;
+    }
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+// Normal tab switches keep their scroll position. Expired previews stay
+// visible during the replacement read, which supplies the new cursor.
 export const FEED_QUERY_BEHAVIOR = {
   gcTime: FEED_CACHE_RETENTION_MS,
   refetchOnMount: true,
   refetchOnReconnect: false,
   refetchOnWindowFocus: false,
-  staleTime: Number.POSITIVE_INFINITY,
+  staleTime: feedStaleTime,
 } as const;
 
 // Tie freshness to the cache entry so pagination and local row edits never advance it.

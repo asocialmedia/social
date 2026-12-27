@@ -190,7 +190,6 @@ export function useBlueskyFeed(
     queryKey,
     refetchOnWindowFocus: false,
     retry: false,
-    staleTime: Infinity,
   });
   useFeedRecovery({
     enabled:
@@ -260,7 +259,7 @@ export function useBlueskyFeed(
                   pageParams: current.pageParams.slice(0, -1),
                   pages: current.pages.slice(0, -1),
                 }
-              : current
+              : undefined
           );
         }
       }
