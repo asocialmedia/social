@@ -19,6 +19,97 @@ export const outlets = {
 export type Outlet = keyof typeof outlets;
 export const sources = Object.keys(outlets) as Outlet[];
 
+export interface OutletTheme {
+  accent: string;
+  category: string;
+  tint: string;
+}
+
+// Uniform brand metadata shared by web and mobile World cards so every outlet
+// stays distinctly identifiable without altering card structure or hierarchy.
+export const outletThemes: Record<Outlet, OutletTheme> = {
+  bbc: {
+    accent: "#dc2626",
+    category: "World",
+    tint: "rgba(220, 38, 38, 0.14)",
+  },
+  atlantic: {
+    accent: "#e11d48",
+    category: "Essays",
+    tint: "rgba(225, 29, 72, 0.14)",
+  },
+  nasa: {
+    accent: "#2563eb",
+    category: "Space",
+    tint: "rgba(37, 99, 235, 0.14)",
+  },
+  anime: {
+    accent: "#db2777",
+    category: "Anime",
+    tint: "rgba(219, 39, 119, 0.14)",
+  },
+  eurogamer: {
+    accent: "#0284c7",
+    category: "Gaming",
+    tint: "rgba(2, 132, 199, 0.14)",
+  },
+  variety: {
+    accent: "#d97706",
+    category: "Culture",
+    tint: "rgba(217, 119, 6, 0.14)",
+  },
+  lobsters: {
+    accent: "#c2410c",
+    category: "Tech",
+    tint: "rgba(194, 65, 12, 0.14)",
+  },
+  science: {
+    accent: "#0d9488",
+    category: "Science",
+    tint: "rgba(13, 148, 136, 0.14)",
+  },
+  hackernews: {
+    accent: "#f97316",
+    category: "Tech",
+    tint: "rgba(249, 115, 22, 0.14)",
+  },
+  guardian: {
+    accent: "#3b82f6",
+    category: "World",
+    tint: "rgba(59, 130, 246, 0.14)",
+  },
+  toi: {
+    accent: "#ef4444",
+    category: "News",
+    tint: "rgba(239, 68, 68, 0.14)",
+  },
+  verge: {
+    accent: "#c026d3",
+    category: "Tech",
+    tint: "rgba(192, 38, 211, 0.14)",
+  },
+  wired: {
+    accent: "#a1a1aa",
+    category: "Tech",
+    tint: "rgba(161, 161, 170, 0.14)",
+  },
+  insider: {
+    accent: "#0891b2",
+    category: "Business",
+    tint: "rgba(8, 145, 178, 0.14)",
+  },
+  wsj: {
+    accent: "#ca8a04",
+    category: "Markets",
+    tint: "rgba(202, 138, 4, 0.14)",
+  },
+  ign: {
+    accent: "#ef4444",
+    category: "Gaming",
+    tint: "rgba(239, 68, 68, 0.14)",
+  },
+};
+
 export interface WorldStory {
   key: string;
   source: Outlet;

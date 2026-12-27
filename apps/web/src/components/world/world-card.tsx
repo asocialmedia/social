@@ -1,14 +1,15 @@
 "use client";
 
+import { Button } from "@asm/ui/shadui/button";
 import { Card } from "@asm/ui/shadui/card";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNowStrict } from "date-fns";
 import {
   ArrowUpRight,
-  Atom,
   Bookmark,
   ChevronUp,
   Eye,
+  Hash,
   MessageCircle,
   Repeat2,
 } from "lucide-react";
@@ -21,66 +22,22 @@ import {
   embedImageProxyUrl,
   youtubeEmbedThumbnail,
 } from "@/components/posts/embeds/embed-utils";
+import { ORANGE_GRADIENT_CLASS } from "@/components/settings/settings-section-card";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { linkPreviewQueryOptions } from "@/lib/link-embeds/preview-query";
 import { cn, formatNumber } from "@/lib/utils";
-import { outlets, worldImageUrl } from "@/lib/world/stories";
+import { outlets, outletThemes, worldImageUrl } from "@/lib/world/stories";
 import type { Outlet, WorldStory } from "@/lib/world/stories";
 import { useComposerStore } from "@/store/composer-store";
 
 import { useSaveStory } from "./bookmarks";
+import { RssIndicator } from "./rss-indicator";
 
-const brands = {
-  guardian: { name: "", headline: "text-lg leading-snug" },
-  toi: { name: "uppercase", headline: "text-[1.45rem] leading-tight" },
-  verge: {
-    name: "font-black tracking-tighter",
-    headline: "text-2xl leading-tight tracking-tight font-black",
-  },
-  wired: { name: "tracking-widest", headline: "text-xl leading-tight " },
-  insider: {
-    name: "tracking-tight",
-    headline: "text-[1.35rem] leading-tight border-l-2 border-cyan-600 pl-3",
-  },
-  wsj: { name: "", headline: "text-2xl leading-tight" },
-  ign: { name: "font-black", headline: "text-xl font-black leading-tight" },
-  atlantic: {
-    name: "text-lg italic",
-    headline: "text-[1.75rem] leading-[1.1]",
-  },
-  bbc: {
-    name: "tracking-tight",
-    headline: "border-l-[3px] border-red-600 pl-3 text-xl leading-tight",
-  },
-  nasa: {
-    name: "tracking-[.2em]",
-    headline: "text-2xl leading-tight",
-  },
-  anime: {
-    name: "tracking-tight",
-    headline: "text-2xl leading-tight font-black italic",
-  },
-  eurogamer: {
-    name: "italic",
-    headline: "text-xl leading-tight font-black",
-  },
-  variety: {
-    name: "text-lg italic",
-    headline: "text-[1.45rem] leading-tight",
-  },
-  science: {
-    name: "tracking-tight",
-    headline: "text-[1.35rem] leading-tight",
-  },
-  lobsters: {
-    name: "",
-    headline: "text-lg leading-snug",
-  },
-  hackernews: {
-    name: "tracking-tight",
-    headline: "text-lg leading-snug",
-  },
-};
+const ORANGE_BUTTON_CLASS = cn(
+  "h-9 shrink-0 rounded-xl px-3.5 text-xs font-semibold",
+  ORANGE_GRADIENT_CLASS,
+  "hover:from-[#ffa629] hover:to-[#f56a14] active:translate-y-px"
+);
 
 export const logos: Record<Outlet, string> = {
   guardian: "guardian.ico",
@@ -101,6 +58,14 @@ export const logos: Record<Outlet, string> = {
   hackernews: "hackernews.svg",
 };
 
+function storyHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./iu, "");
+  } catch {
+    return "";
+  }
+}
+
 export function OutletMark({
   source,
   small,
@@ -108,22 +73,37 @@ export function OutletMark({
   source: Outlet;
   small?: boolean;
 }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "chip-3d flex shrink-0 items-center justify-center overflow-hidden",
-        small ? "size-4 rounded-md!" : "size-8 rounded-lg!"
-      )}
-    >
+  // The bundled toi.ico asset is empty transparent pixels, so draw a crisp
+  // monogram instead of a blank white square.
+  const mark =
+    source === "toi" ? (
+      <span
+        className={cn(
+          "font-black tracking-tighter text-[#dc2626]",
+          small ? "text-[7px]" : "text-[11px]"
+        )}
+      >
+        TOI
+      </span>
+    ) : (
       <Image
         alt=""
         unoptimized
         width={32}
         height={32}
-        className="size-full object-contain"
+        className="size-full rounded-[4px] object-contain"
         src={`/world/${logos[source]}`}
       />
+    );
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "chip-3d flex shrink-0 items-center justify-center overflow-hidden bg-white/95",
+        small ? "size-4 rounded-md! p-px" : "size-10 rounded-full! p-1.5"
+      )}
+    >
+      {mark}
     </span>
   );
 }
@@ -172,246 +152,82 @@ function StoryBody({
   onVisit?: (event: React.MouseEvent) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { source, summary, title, image, tags, author } = story;
-  const heading = (
-    <h2
-      className={cn(
-        "font-bold tracking-tight text-balance",
-        brands[source].headline
-      )}
-    >
-      <a
-        onClick={onVisit}
-        onAuxClick={onVisit}
-        href={story.url}
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        {title}
-      </a>
-    </h2>
-  );
-  const photo = (
-    <div
-      className={cn(
-        "grid w-full min-w-0 transition-[grid-template-rows] duration-300 motion-reduce:transition-none",
-        image || pending ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-      )}
-    >
-      <div className="min-h-0 overflow-hidden">
+  const { summary, title, image, tags } = story;
+  const visibleTags = tags.slice(0, 3);
+
+  return (
+    <div className="space-y-2.5">
+      <h2 className="text-foreground text-[1.05rem] leading-snug font-bold tracking-tight text-balance sm:text-[1.125rem]">
         <a
-          href={image ? story.url : undefined}
-          aria-label={title}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-hidden={!image}
-          tabIndex={image ? 0 : -1}
+          className="transition-opacity hover:opacity-80"
           onClick={onVisit}
           onAuxClick={onVisit}
-          className={cn(
-            "bg-muted relative block w-full overflow-hidden",
-            source === "atlantic" ? "rounded-sm" : "rounded-xl",
-            "aspect-video",
-            source === "nasa" && "aspect-[4/3]",
-            source === "guardian" && "aspect-[5/4]",
-            source === "variety" && "aspect-[2.35]"
-          )}
+          href={story.url}
+          rel="noopener noreferrer"
+          target="_blank"
         >
-          {pending && (
-            <span className="bg-foreground/5 absolute inset-0 motion-safe:animate-pulse" />
-          )}
-          {image && (
-            <PhotoLayer key={image} url={image} onError={onImageError} />
-          )}
+          {title}
         </a>
-      </div>
-    </div>
-  );
-  const excerpt = summary && (
-    <p className="text-muted-foreground text-[15px] leading-relaxed">
-      {expanded || summary.length <= 440
-        ? summary
-        : `${summary.slice(0, 420).replace(/\s+\S*$/, "")}…`}
-      {summary.length > 440 && (
-        <button
-          type="button"
-          className="text-foreground ml-1 text-sm font-semibold"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? "Show less" : "Show more"}
-        </button>
-      )}
-    </p>
-  );
-  const byline = author && (
-    <span className="text-muted-foreground text-xs font-medium">
-      By {author}
-    </span>
-  );
-  const labels = tags.length > 0 && (
-    <div className="flex flex-wrap gap-2">
-      {tags.slice(0, 3).map((tag) => (
-        <span
-          className="chip-3d rounded-md! px-2 py-1 text-[11px] font-semibold"
-          key={tag}
-        >
-          {tag}
-        </span>
-      ))}
-    </div>
-  );
-  switch (source) {
-    case "guardian": {
-      return (
-        <div className="grid gap-2">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <div className="grid min-w-0 flex-1 gap-1.5">
-              {heading}
-              {byline}
-            </div>
-            {(image || pending) && (
-              <div className="w-24 shrink-0 sm:w-28">{photo}</div>
+      </h2>
+
+      {summary ? (
+        <p className="text-muted-foreground text-[15px] leading-relaxed">
+          {expanded || summary.length <= 280
+            ? summary
+            : `${summary.slice(0, 260).replace(/\s+\S*$/u, "")}…`}
+          {summary.length > 280 && (
+            <button
+              type="button"
+              className="text-foreground ml-1.5 cursor-pointer text-sm font-semibold"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? "Show less" : "Show more"}
+            </button>
+          )}
+        </p>
+      ) : null}
+
+      <div
+        className={cn(
+          "grid w-full min-w-0 transition-[grid-template-rows] duration-300 motion-reduce:transition-none",
+          image || pending ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <a
+            href={image ? story.url : undefined}
+            aria-label={title}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-hidden={!image}
+            tabIndex={image ? 0 : -1}
+            onClick={onVisit}
+            onAuxClick={onVisit}
+            className="embed-panel-3d bg-muted relative block aspect-video w-full overflow-hidden rounded-xl!"
+          >
+            {pending && (
+              <span className="bg-foreground/5 absolute inset-0 motion-safe:animate-pulse" />
             )}
-          </div>
-          {excerpt}
-          {labels}
+            {image && (
+              <PhotoLayer key={image} url={image} onError={onImageError} />
+            )}
+          </a>
         </div>
-      );
-    }
-    case "toi":
-    case "wired":
-    case "insider":
-    case "wsj":
-    case "ign":
-    case "verge": {
-      const lead = source === "ign" || source === "verge";
-      return (
-        <div className="grid gap-3">
-          {lead && photo}
-          {heading}
-          {byline}
-          {excerpt}
-          {!lead && photo}
-          {labels}
-        </div>
-      );
-    }
-    case "bbc": {
-      return (
-        <div className="grid gap-3">
-          <div className="grid flex-1 gap-2">
-            {heading}
-            {excerpt}
-          </div>
-          {photo}
-        </div>
-      );
-    }
-    case "atlantic": {
-      return (
-        <div className="grid gap-4 border-t border-current/15 pt-4">
-          <div className="grid flex-1 gap-2">
-            {heading}
-            {excerpt}
-            {byline}
-          </div>
-          {photo}
-        </div>
-      );
-    }
-    case "nasa": {
-      return (
-        <div className="grid gap-3">
-          {photo}
-          {labels}
-          {heading}
-          {excerpt}
-        </div>
-      );
-    }
-    case "science": {
-      return (
-        <div className="relative isolate grid gap-3 overflow-hidden rounded-xl bg-linear-to-br from-teal-500/15 to-transparent p-4">
-          <Atom
-            aria-hidden
-            className="absolute -top-10 -right-9 -z-10 size-44 rotate-12 text-teal-500/15"
-            strokeWidth={1}
-          />
-          {heading}
-          {excerpt}
-          {photo}
-        </div>
-      );
-    }
-    case "anime": {
-      return (
-        <div className="relative isolate grid gap-3 overflow-hidden rounded-xl bg-linear-to-br from-fuchsia-500/15 to-pink-500/5 p-4">
-          <div className="absolute inset-y-0 right-0 -z-10 w-1/3 bg-[radial-gradient(circle,#ec489942_1.3px,transparent_1.5px)] mask-l-from-10% bg-size-[7px_7px]" />
-          {photo}
-          {labels}
-          {heading}
-          {excerpt}
-        </div>
-      );
-    }
-    case "eurogamer": {
-      return (
-        <div className="grid gap-3">
-          {photo}
-          {heading}
-          {labels}
-          {excerpt}
-          {byline}
-        </div>
-      );
-    }
-    case "variety": {
-      return (
-        <div className="grid justify-items-center gap-3 text-center">
-          <div className="h-px w-16 bg-amber-500" />
-          {heading}
-          {byline}
-          {photo}
-          {excerpt}
-        </div>
-      );
-    }
-    case "lobsters": {
-      return (
-        <div className="grid gap-3">
-          {labels}
-          {heading}
-          {excerpt}
-          {photo}
-          <span className="text-muted-foreground text-xs">
-            @{author} · {new URL(story.url).hostname}
-          </span>
-        </div>
-      );
-    }
-    case "hackernews": {
-      return (
-        <div className="flex items-start gap-3">
-          <div className="chip-3d flex shrink-0 flex-col items-center rounded-xl! px-3 py-1 font-bold tabular-nums">
-            <ChevronUp className="size-5 text-orange-500" />
-            {story.points}
-          </div>
-          <div className="grid gap-1.5">
-            {heading}
-            {excerpt}
-            {photo}
-            <span className="text-muted-foreground text-xs">
-              {author} · {new URL(story.url).hostname}
+      </div>
+
+      {visibleTags.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {visibleTags.map((tag) => (
+            <span className="meta-chip meta-chip-tag" key={tag}>
+              <Hash aria-hidden="true" className="meta-chip-accent size-3.5" />
+              <span className="truncate">{tag}</span>
             </span>
-          </div>
+          ))}
         </div>
-      );
-    }
-    default: {
-      return null;
-    }
-  }
+      ) : null}
+    </div>
+  );
 }
 
 export function WorldCard({
@@ -425,11 +241,12 @@ export function WorldCard({
   story: WorldStory;
   saved?: boolean;
 }) {
-  const { source, title, url, published, media, discussion } = story;
+  const { source, title, url, published, media, discussion, author } = story;
   const { isLoggedIn, goToLogin } = useRequireAuth();
   const save = useSaveStory(story, Boolean(saved));
   const shareStory = useComposerStore((state) => state.shareStory);
   const name = outlets[source];
+  const { accent } = outletThemes[source];
   const { ref, inView } = useInView({
     rootMargin: "1000px",
     triggerOnce: true,
@@ -465,11 +282,16 @@ export function WorldCard({
       onOpen?.(story);
     }
   }
-  const Surface = joined ? "div" : Card;
+
+  const host = storyHost(url);
+  const hasDiscussion =
+    Boolean(discussion) && (source === "lobsters" || source === "hackernews");
+
+  const Surface = joined ? "article" : Card;
   return (
     <Surface
       className={cn(
-        "grid min-w-0 gap-3 p-4 wrap-anywhere",
+        "relative flex min-w-0 flex-col gap-3 px-4 py-4 wrap-anywhere",
         joined
           ? "bg-[hsl(var(--background-alt))] transition-colors duration-150 hover:bg-[hsl(var(--muted))]"
           : "rounded-2xl! sm:p-5"
@@ -477,35 +299,56 @@ export function WorldCard({
       data-source={source}
       ref={ref}
     >
-      <header className="flex items-center gap-2.5">
+      {/* Absolute left accent rail matches HN & community posts on the main
+          feed without shifting avatar alignment down the column. */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+        style={{ backgroundColor: accent }}
+      />
+
+      <header className="flex items-center gap-3">
         <OutletMark source={source} />
-        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-          <span className={cn("text-sm font-bold", brands[source].name)}>
-            {name}
-          </span>
-          {published ? (
-            <time
-              className="text-muted-foreground text-xs"
-              dateTime={new Date(published).toISOString()}
-            >
-              {formatDistanceToNowStrict(published, { addSuffix: true })}
-            </time>
-          ) : null}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-foreground truncate text-sm font-bold">
+              {name}
+            </span>
+            <RssIndicator href={`/world?source=${source}`} publisher={name} />
+          </div>
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
+            {host ? <span className="truncate">{host}</span> : null}
+            {author && author.length <= 36 ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="truncate">{author}</span>
+              </>
+            ) : null}
+            {published ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <time dateTime={new Date(published).toISOString()}>
+                  {formatDistanceToNowStrict(published, { addSuffix: true })}
+                </time>
+              </>
+            ) : null}
+          </div>
         </div>
         <button
           aria-label={saved ? "Remove bookmark" : "Save story"}
           aria-pressed={Boolean(saved)}
-          className="icon-btn-3d flex size-8 shrink-0 items-center justify-center disabled:opacity-50"
+          className="icon-btn-3d flex size-8 shrink-0 cursor-pointer items-center justify-center disabled:opacity-50"
           disabled={saved === undefined || save.isPending}
           onClick={() => (isLoggedIn ? save.mutate() : goToLogin())}
           type="button"
         >
           <Bookmark
-            className={cn("size-4", saved && "fill-amber-400 text-amber-600")}
+            className={cn("size-4", saved && "fill-amber-400 text-amber-500")}
           />
         </button>
       </header>
-      <div className="min-w-0">
+
+      <div className="min-w-0 pl-[52px]">
         <StoryBody
           story={{ ...story, image, summary }}
           onVisit={visit}
@@ -514,73 +357,99 @@ export function WorldCard({
             setFailedImages((previous) => [...previous, failed])
           }
         />
-      </div>
-      {media && (
-        <a
-          className="text-primary text-sm hover:underline"
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={visit}
-        >
-          Open {media.kind} at {name}
-        </a>
-      )}
-      <footer className="flex flex-wrap items-center gap-2">
-        {discussion && (source === "lobsters" || source === "hackernews") ? (
+
+        {media && (
           <a
-            className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-xs font-medium"
-            href={discussion}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            <MessageCircle className="size-4" />
-            {story.comments === undefined
-              ? "Discussion"
-              : `${story.comments} ${story.comments === 1 ? "comment" : "comments"}`}
-          </a>
-        ) : (
-          <a
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs font-semibold"
-            onClick={visit}
-            onAuxClick={visit}
+            className="text-primary mt-2.5 inline-flex items-center gap-1 text-xs font-semibold"
             href={url}
-            rel="noopener noreferrer"
             target="_blank"
+            rel="noopener noreferrer"
+            onClick={visit}
           >
-            Read article <ArrowUpRight className="size-4" />
+            Open {media.kind} at {name}
+            <ArrowUpRight className="size-3.5" />
           </a>
         )}
-        {story.viewCount !== undefined && (
-          <span
-            title="Publisher views"
-            className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums"
-          >
-            <Eye className="size-4" />
-            {formatNumber(story.viewCount)}
-          </span>
-        )}
-        <button
-          aria-label="Post to feed"
-          title="Post to feed"
-          type="button"
-          className="icon-btn-3d text-muted-foreground hover:text-foreground ml-auto inline-flex size-8 items-center justify-center active:translate-y-px"
-          onClick={() =>
-            isLoggedIn ? shareStory(`${title} — ${name}\n${url}`) : goToLogin()
-          }
-        >
-          <Repeat2 className="size-4 sm:size-4.5" />
-        </button>
-        <ShareButton
-          className="icon-btn-3d hover:text-foreground size-8 sm:size-8"
-          description={summary ? `${title} — ${summary.slice(0, 200)}` : title}
-          dialogTitle={`Share from ${name}`}
-          externalPost
-          shareUrl={url}
-          thumbnail={image ? embedImageProxyUrl(image) : undefined}
-          title={`${title} — ${name}`}
-        />
-      </footer>
+
+        <footer className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {story.points === undefined ? null : (
+              <span className="chip-3d-raised text-foreground inline-flex h-9 items-center gap-1 rounded-xl px-3 text-xs font-semibold tabular-nums">
+                <ChevronUp
+                  aria-hidden="true"
+                  className="size-3.5 text-orange-500"
+                />
+                {formatNumber(story.points)} pts
+              </span>
+            )}
+            {hasDiscussion ? (
+              <Button
+                asChild
+                className="h-9 rounded-xl px-3.5 text-xs font-semibold"
+                size="sm"
+                variant="surface"
+              >
+                <a href={discussion} rel="noopener noreferrer" target="_blank">
+                  <MessageCircle aria-hidden="true" className="size-3.5" />
+                  {story.comments === undefined
+                    ? "Discussion"
+                    : `${story.comments} ${story.comments === 1 ? "comment" : "comments"}`}
+                </a>
+              </Button>
+            ) : (
+              <Button asChild className={ORANGE_BUTTON_CLASS} size="sm">
+                <a
+                  onClick={visit}
+                  onAuxClick={visit}
+                  href={url}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  Read article
+                  <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                </a>
+              </Button>
+            )}
+            {story.viewCount === undefined ? null : (
+              <span
+                title="Publisher views"
+                className="text-muted-foreground inline-flex items-center gap-1 px-1 text-xs tabular-nums"
+              >
+                <Eye className="size-3.5" />
+                {formatNumber(story.viewCount)}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Button
+              aria-label="Post to feed"
+              className={ORANGE_BUTTON_CLASS}
+              size="sm"
+              type="button"
+              onClick={() =>
+                isLoggedIn
+                  ? shareStory(`${title} — ${name}\n${url}`)
+                  : goToLogin()
+              }
+            >
+              <Repeat2 aria-hidden="true" className="size-3.5" />
+              Post to feed
+            </Button>
+            <ShareButton
+              className="icon-btn-3d hover:text-foreground size-9 sm:size-9"
+              description={
+                summary ? `${title} — ${summary.slice(0, 200)}` : title
+              }
+              dialogTitle={`Share from ${name}`}
+              externalPost
+              shareUrl={url}
+              thumbnail={image ? embedImageProxyUrl(image) : undefined}
+              title={`${title} — ${name}`}
+            />
+          </div>
+        </footer>
+      </div>
     </Surface>
   );
 }

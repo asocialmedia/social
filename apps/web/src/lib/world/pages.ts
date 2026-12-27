@@ -273,7 +273,7 @@ export async function worldPage(
         : await eligibleWorldStories(highlights, viewer);
     result.overview = {
       stats,
-      popular: visible.slice(0, 5).map(publicStory),
+      popular: visible.slice(0, 10).map(publicStory),
       ranked: top.length > 0,
     };
     result.opens = Object.fromEntries(
