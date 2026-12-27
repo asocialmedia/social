@@ -50,10 +50,13 @@ describe("Prisma sync deployment artifact", () => {
     const setup = await Bun.file(
       path.join(repositoryRoot, ".github/actions/setup-quality/action.yml")
     ).text();
-    const cacheSteps = `${workflow}\n${setup}`.match(
+    expect(setup).not.toContain("Restore node_modules");
+    expect(setup).toContain("run: bun install --frozen-lockfile");
+    expect(setup).not.toContain("node-modules-restore");
+    const cacheSteps = workflow.match(
       /^ +- name: Restore node_modules\n[\s\S]*?(?=\n +- name:)/gm
     );
-    expect(cacheSteps).toHaveLength(2);
+    expect(cacheSteps).toHaveLength(1);
     for (const step of cacheSteps ?? []) {
       expect(step).toContain("hashFiles('bunfig.toml')");
       expect(step).toContain("hashFiles('bun.lock')");

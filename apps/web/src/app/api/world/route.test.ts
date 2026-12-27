@@ -1,9 +1,13 @@
 import { expect, mock, test } from "bun:test";
 
+import type { WorldStory } from "@asm/ui/lib/world-stories";
+
 let allowed = true;
 let available = true;
 let calls = 0;
+const suppressed = new Set<string>();
 mock.module("@asm/db", () => ({
+  promotionPolicy: () => Promise.resolve({ suppressed }),
   cacheRedis: {
     hmget: () => Promise.resolve([]),
     eval: () => Promise.resolve("1"),
@@ -21,6 +25,11 @@ mock.module("@/lib/world/feed", () => ({
         ? [
             {
               key: "a".repeat(64),
+              source: "bbc",
+              author: "Staff",
+              summary: "The latest reporting from the newsroom.",
+              tags: [],
+              published: Date.now(),
               title: "Public story",
               image: "https://publisher.example/test.png",
               url: "https://publisher.example/article",
@@ -28,7 +37,7 @@ mock.module("@/lib/world/feed", () => ({
                 kind: "video",
                 url: "https://publisher.example/video.mp4",
               },
-            },
+            } satisfies WorldStory,
           ]
         : [],
       delayed: [],
@@ -37,10 +46,10 @@ mock.module("@/lib/world/feed", () => ({
 }));
 const { GET, POST } = await import("./route");
 const request = new Request("http://localhost/api/world");
-test("the mixed feed is public and cacheable", async () => {
+test("the public feed rechecks promotion decisions on every read", async () => {
   const result = await GET(request);
   expect(result.status).toBe(200);
-  expect(result.headers.get("cache-control")).toContain("s-maxage=60");
+  expect(result.headers.get("cache-control")).toBe("no-store");
   expect(await result.json()).toMatchObject({
     stories: [
       {
@@ -50,6 +59,19 @@ test("the mixed feed is public and cacheable", async () => {
       },
     ],
   });
+});
+test("a late promotion verdict removes the story and prevents counting opens", async () => {
+  const key = "a".repeat(64);
+  suppressed.add(`world:${key}`);
+  try {
+    const result = await GET(request);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ stories: [] });
+    const blocked = await open(key);
+    expect(blocked.status).toBe(404);
+  } finally {
+    suppressed.clear();
+  }
 });
 test("limited requests never reach publishers or poison shared caches", async () => {
   allowed = false;

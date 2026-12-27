@@ -904,3 +904,27 @@ test("verified growth breaks Trending ties and is bounded in both worker and fal
     rankExternalForViewer(pair, profile, { mode: "personalized", now })
   );
 });
+
+test("a second active post beats stale backfill, while a third waits for other authors", () => {
+  const now = Date.now();
+  const posts = Array.from({ length: 4 }, (_, index) => {
+    const base = post(
+      String(index),
+      ["First results", "New images", "Another mission", "Archive"][index] ??
+        "Fixture"
+    );
+    return {
+      ...base,
+      author: { ...base.author, id: index === 3 ? "other" : "same" },
+      createdAt: new Date(
+        now - (index === 3 ? 72 : 1) * 3_600_000
+      ).toISOString(),
+      upstreamCounts: { likes: 200 - index },
+    };
+  });
+  const result = rankExternalForViewer(posts, profile, {
+    mode: "trending",
+    now,
+  });
+  expect(result.map((entry) => entry.id)).toEqual(["0", "1", "3", "2"]);
+});

@@ -75,9 +75,14 @@ pub fn order(task: &Task, signals: &External) -> Vec<usize> {
                 f64::from(counts.sum::<u16>()) / tags.len().max(1) as f64
             };
             let repeat = conversations[usize::from(conversation[0])];
-            let penalty = f64::from(authors[usize::from(*author)]) * 8.
-                + saturation * 0.8
-                + f64::from(repeat) * thread_cost;
+            // Let a second breakout compete with stale inventory, then escalate the cost.
+            let previous = authors[usize::from(*author)];
+            let author_cost = if signals.evidence.is_some() && previous > 0 {
+                2.5 + f64::from(previous - 1) * 8.
+            } else {
+                f64::from(previous) * 8.
+            };
+            let penalty = author_cost + saturation * 0.8 + f64::from(repeat) * thread_cost;
             let score = scores[i] - penalty;
             if score > best {
                 best = score;
@@ -127,6 +132,13 @@ mod tests {
         evidence.pop();
         assert!(!task.valid());
     }
+    #[test]
+    fn two_breakouts_can_beat_stale_inventory_but_an_author_cannot_take_over() {
+        let task: Task = serde_json::from_str(r#"{"config":{"pageSize":4},"rows":[[0,[],[0]],[0,[],[1]],[0,[],[2]],[1,[],[3]]],"external":{"scores":[0,0,0,0],"trending":true,"evidence":[[1,200,0,0,0],[1,199,0,0,0],[1,198,0,0,0],[72,197,0,0,0]]}}"#).unwrap();
+        assert!(task.valid());
+        assert_eq!(task.rank(), [0, 1, 3, 2]);
+    }
+
     #[test]
     fn external_repeats_and_bounds() {
         let mut task: Task = serde_json::from_str(r#"{"config":{"pageSize":4},"rows":[[0,[0],[0]],[0,[1],[1]],[1,[0],[0]],[2,[1],[2]]],"external":{"scores":[10,9,8,7],"trending":false}}"#).unwrap();

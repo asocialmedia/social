@@ -634,6 +634,57 @@ test("unscoped discovery preserves the public engagement floor in all modes", as
   expect(personalized?.items).toEqual([popular]);
 });
 
+test("a full source page duplicating local Trending inventory does not stop replenishment", async () => {
+  const local = Array.from({ length: 20 }, (_, i) => inventoryPost(i));
+  const additions = Array.from({ length: 20 }, (_, i) =>
+    inventoryPost(30 + i, "TypeScript", 120)
+  );
+  const positions: (string | undefined)[] = [];
+  const published = new Map(local.map((p) => [p.id, p]));
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([...published.values()]),
+      put: (items) => {
+        for (const item of items) {
+          published.set(item.id, item);
+        }
+        return Promise.resolve();
+      },
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore(),
+    (_, cursor) => {
+      positions.push(cursor);
+      return Promise.resolve({
+        items: cursor ? additions : local,
+        cursor: cursor ? "end" : "next",
+        partial: false,
+      });
+    }
+  );
+  const first = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  await Bun.sleep(0);
+  expect(positions).toEqual([undefined, "next"]);
+  expect(published.size).toBe(40);
+  const second = await inventory.read(
+    "trending",
+    first?.cursor ?? undefined,
+    "en",
+    ["TypeScript"],
+    "all",
+    false
+  );
+  expect(second?.items.map((item) => item.id)).toEqual(
+    additions.map((item) => item.id)
+  );
+});
+
 test("a small Trending head can include a fast refill without replaying the seed or leaking quiet posts", async () => {
   const seed = inventoryPost(1);
   const additional = inventoryPost(2, "TypeScript", 200);

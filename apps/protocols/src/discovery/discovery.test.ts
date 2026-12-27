@@ -1952,3 +1952,52 @@ test("a single Latest search can fill a page and retain its buffer without a sec
   expect(tail.items).toHaveLength(10);
   expect(limits).toEqual([30]);
 });
+
+test("Trending samples one topical generator beyond top search without replacing buffered primary posts", async () => {
+  const entries = Array.from({ length: 21 }, (_, i) => ({
+    ...post(i, `did:web:search${i}.test`),
+    text: "Astronomy discovery",
+  }));
+  const breakout = {
+    ...post(45, "did:web:breakout.test"),
+    text: "Astronomy evidence",
+    upstreamCounts: { likes: 400, replies: 0, quotes: 0, reposts: 0 },
+  };
+  let samples = 0;
+  const discovery = new BlueskyDiscovery({
+    allowsRecommendations: async () => true,
+    getAuthorFeed: async () => ({ cursor: null, items: [] }),
+    getProfile: async () => profile,
+    searchPosts: async () => ({ cursor: "more", items: entries }),
+    getSuggestedFeeds: async (options) => {
+      expect(options?.query).toBe("astronomy");
+      return {
+        cursor: null,
+        items: [{ displayName: "Astronomy", uri: publicFeed }],
+      };
+    },
+    getFeed: async () => {
+      samples += 1;
+      return {
+        cursor: "more",
+        items: [breakout, post(60), ...entries.slice(0, 1)],
+      };
+    },
+  });
+  const first = await discovery.read("trending", undefined, "en", [
+    "astronomy",
+  ]);
+  expect(first.items).toHaveLength(20);
+  expect(samples).toBe(0);
+  const second = await discovery.read(
+    "trending",
+    first.cursor ?? undefined,
+    "en",
+    ["astronomy"]
+  );
+  expect(samples).toBe(1);
+  expect(second.items.map((row) => row.id)).toEqual([
+    breakout.id,
+    ...entries.slice(20).map((entry) => entry.id),
+  ]);
+});
