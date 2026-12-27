@@ -4,6 +4,7 @@ export {
   externalTopicMatch,
   externalRegionalRelevance,
   externalAiDeclaration,
+  parentPreviewAiBadge,
   restoreExternalAiBadges,
   mergeTopicWeights,
 } from "./post-metadata";

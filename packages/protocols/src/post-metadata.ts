@@ -200,6 +200,31 @@ export function externalAiDeclaration(
   );
 }
 
+// Concealed and compact parent previews bypass the gallery and need one inline marker.
+export function parentPreviewAiBadge(
+  parent: {
+    attachments?: readonly {
+      aiGenerated?: boolean | null;
+      aiGeneratedSource?: "bluesky-label";
+    }[];
+    explicitContent?: boolean;
+  },
+  external?: Pick<ExternalPost, "labels" | "selfLabels">,
+  compact = false
+) {
+  if (!compact && !parent.explicitContent && parent.attachments?.length) {
+    return;
+  }
+  if (external) {
+    return externalAiDeclaration(external)
+      ? { aiGenerated: true, aiGeneratedSource: "bluesky-label" as const }
+      : undefined;
+  }
+  return parent.attachments?.find(
+    (attachment) => attachment.aiGenerated === true
+  );
+}
+
 // Older persisted presentation rows can retain the source declaration but
 // lack the attachment flag. Only repair media belonging to this exact post.
 export function restoreExternalAiBadges<

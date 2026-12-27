@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 
+import { parentPreviewAiBadge } from "@asm/protocols/contracts";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -58,4 +59,32 @@ test("Android omits the pill when evidence is absent or negative", () => {
   expect(
     renderToStaticMarkup(<BlueskyAiBadge post={{ labels: ["promotion"] }} />)
   ).toBe("");
+});
+
+test("Android parent covers get one inline marker while visible galleries own their labels", () => {
+  const parent = {
+    explicitContent: true,
+    attachments: [{ aiGenerated: null }, { aiGenerated: true }],
+  };
+  const native = parentPreviewAiBadge(parent);
+  const declared = parentPreviewAiBadge(parent, { labels: ["ai-generated"] });
+  expect(
+    native && renderToStaticMarkup(<AiGeneratedBadge inline media={native} />)
+  ).toContain('aria-label="AI-generated content"');
+  expect(
+    declared &&
+      renderToStaticMarkup(<AiGeneratedBadge inline media={declared} />)
+  ).toContain('aria-label="AI-generated content (Bluesky label)"');
+  expect(
+    parentPreviewAiBadge({ ...parent, explicitContent: false })
+  ).toBeUndefined();
+  expect(
+    parentPreviewAiBadge(parent, { labels: ["promotion"] })
+  ).toBeUndefined();
+  expect(
+    parentPreviewAiBadge(
+      { attachments: [] },
+      { labels: [], selfLabels: ["ai-generated"] }
+    )
+  ).toEqual(declared);
 });
