@@ -295,18 +295,24 @@ test("forged source identity and banned accounts cannot retain records", async (
   await prisma.orm.public.Users.where({ id: otherId }).updateFirst({
     banned: true,
   });
-  await expect(
-    mutateExternalPost({
-      action: "bookmark",
-      active: true,
-      post: original,
-      uri: original.id,
-      userId: otherId,
-    })
-  ).rejects.toMatchObject({ status: 403 });
-  await expect(
-    prisma.transaction((tx) => retainExternalResponse(tx, original, otherId))
-  ).rejects.toMatchObject({ status: 403 });
+  try {
+    await expect(
+      mutateExternalPost({
+        action: "bookmark",
+        active: true,
+        post: original,
+        uri: original.id,
+        userId: otherId,
+      })
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      prisma.transaction((tx) => retainExternalResponse(tx, original, otherId))
+    ).rejects.toMatchObject({ status: 403 });
+  } finally {
+    await prisma.orm.public.Users.where({ id: otherId }).updateFirst({
+      banned: false,
+    });
+  }
   expect(await findExternalPost(original.id)).toBeNull();
 });
 
@@ -460,6 +466,42 @@ test("scoped status 42 on two origins yields two saved references and Eddie root
   expect(b.items).toHaveLength(1);
   expect(a.items[0]?.id).not.toBe(b.items[0]?.id);
   await expect(reply(second)).rejects.toMatchObject({ status: 409 });
+  const child = {
+    action: "comment" as const,
+    content: "Nested",
+    uri: first.id,
+    post: first,
+    requestId: crypto.randomUUID(),
+    userId: otherId,
+    parentId: a.items[0]?.id,
+  };
+  await expect(
+    mutateExternalPost({ ...child, parentId: b.items[0]?.id })
+  ).rejects.toMatchObject({ status: 404 });
+  await Promise.all([mutateExternalPost(child), mutateExternalPost(child)]);
+  await expect(
+    mutateExternalPost({ ...child, parentId: undefined })
+  ).rejects.toMatchObject({ status: 409 });
+  const nested = await externalComments(first.id);
+  expect(nested.items).toHaveLength(2);
+  expect(nested.items[1]?.parentId).toBe(child.parentId);
+  const remove = {
+    action: "delete_comment" as const,
+    uri: first.id,
+    commentId: nested.items[1]?.id,
+    userId,
+  };
+  await mutateExternalPost(remove);
+  const afterUnauthorizedDelete = await externalComments(first.id);
+  expect(afterUnauthorizedDelete.items[1]?.deleted).toBe(false);
+  await mutateExternalPost({ ...remove, userId: otherId });
+  await expect(
+    mutateExternalPost({
+      ...child,
+      requestId: crypto.randomUUID(),
+      parentId: remove.commentId,
+    })
+  ).rejects.toMatchObject({ status: 404 });
   await expect(
     bookmark({ ...first, author: second.author })
   ).rejects.toMatchObject({ status: 400 });

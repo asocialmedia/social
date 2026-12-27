@@ -13,30 +13,36 @@ export const externalStateSchema = z.object({
   comments: z.number().int().nonnegative(),
   responses: z.number().int().nonnegative().optional(),
 });
-export const externalMutationSchema = z.discriminatedUnion("action", [
-  z
-    .object({
-      action: z.enum(["bookmark", "amplify"]),
-      active: z.boolean(),
-      uri: externalUriSchema,
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal("comment"),
-      content: z.string().trim().min(1).max(1500),
-      requestId: z.uuid(),
-      uri: externalUriSchema,
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal("delete_comment"),
-      commentId: z.uuid(),
-      uri: externalUriSchema,
-    })
-    .strict(),
-]);
+export function mutationForUri(uriSchema: z.ZodType<string>) {
+  return z.discriminatedUnion("action", [
+    z
+      .object({
+        action: z.enum(["bookmark", "amplify"]),
+        active: z.boolean(),
+        uri: uriSchema,
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("comment"),
+        content: z.string().trim().min(1).max(1500),
+        requestId: z.uuid(),
+        parentId: z.uuid().optional(),
+        uri: uriSchema,
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("delete_comment"),
+        commentId: z.uuid(),
+        uri: uriSchema,
+      })
+      .strict(),
+  ]);
+}
+export const externalMutationSchema = mutationForUri(externalUriSchema).refine(
+  (input) => input.action !== "comment" || input.parentId === undefined
+);
 export type ExternalMutation = z.infer<typeof externalMutationSchema>;
 
 export const externalCommentSchema = z.object({
@@ -49,7 +55,7 @@ export const externalCommentSchema = z.object({
   id: z.string(),
   parentId: z.string().nullable().optional(),
   rootId: z.string().nullable().optional(),
-  source: z.enum(["asm", "bluesky"]).default("asm"),
+  source: z.enum(["asm", "bluesky", "mastodon"]).default("asm"),
   uri: z.string().optional(),
   user: z.object({
     avatarUrl: z.string().nullable().optional(),
@@ -63,6 +69,7 @@ export const externalCommentSchema = z.object({
 export type ExternalComment = z.infer<typeof externalCommentSchema>;
 
 export const externalCommentPageSchema = z.object({
+  partial: z.boolean().optional(),
   cursor: z
     .object({ createdAt: z.string(), id: z.string() })
     .nullable()

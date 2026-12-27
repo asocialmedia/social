@@ -206,6 +206,7 @@ export async function mutateExternalPost(input: {
   active?: boolean;
   content?: string;
   requestId?: string;
+  parentId?: string;
   commentId?: string;
 }) {
   const id = externalPostId(input.uri);
@@ -308,9 +309,26 @@ export async function mutateExternalPost(input: {
       if (
         existing &&
         (existing.externalPostId !== id ||
+          existing.parentId !== (input.parentId ?? null) ||
           existing.content !== input.content.trim())
       ) {
         throw new ExternalInteractionError(409, "idempotency_conflict");
+      }
+      if (input.parentId && !existing) {
+        if (snapshot?.source !== "mastodon") {
+          throw new ExternalInteractionError(400, "invalid_parent");
+        }
+        const parent = await tx.orm.public.ExternalComments.where({
+          id: input.parentId,
+          externalPostId: id,
+          deleted: false,
+        })
+          .where((row) => row.user.some(visibleAccount(input.userId)))
+          .select("id")
+          .first();
+        if (!parent) {
+          throw new ExternalInteractionError(404, "parent_unavailable");
+        }
       }
       const saved = await tx.orm.public.ExternalComments.upsert({
         conflictOn: ["requestId", "userId"],
@@ -318,12 +336,14 @@ export async function mutateExternalPost(input: {
           content: input.content.trim(),
           externalPostId: id,
           requestId: input.requestId,
+          parentId: input.parentId ?? null,
           userId: input.userId,
         },
         update: {},
       });
       if (
         saved.externalPostId !== id ||
+        saved.parentId !== (input.parentId ?? null) ||
         saved.content !== input.content.trim()
       ) {
         throw new ExternalInteractionError(409, "idempotency_conflict");
@@ -381,7 +401,7 @@ export async function externalComments(
   let query = prisma.orm.public.ExternalComments.where({
     externalPostId: externalPostId(uri),
   })
-    .select("id", "content", "userId", "createdAt", "deleted")
+    .select("id", "content", "userId", "createdAt", "deleted", "parentId")
     .include("votes", (votes) =>
       votes.combine({
         up: votes.where({ value: 1 }).count(),
