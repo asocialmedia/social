@@ -286,7 +286,7 @@ export async function worldPage(
       : [],
   ]);
   const votes = new Map(signals.map((row) => [row.storyKey, row.value]));
-  const candidates = scoreArticles(
+  const rawCandidates = scoreArticles(
     filtered,
     context,
     opens,
@@ -297,14 +297,48 @@ export async function worldPage(
     sort,
     search
   );
+  // Ensure every outlet (especially weekly magazines and pinned sources) enters
+  // the 1200-item mixer head slice instead of being starved by high-volume wires.
+  let candidates = rawCandidates;
+  if (search && sort === "Mixed") {
+    const relevanceOrder = new Map(
+      filtered.map((item, index) => [item.key, index])
+    );
+    candidates = rawCandidates.toSorted(
+      (a, b) =>
+        (relevanceOrder.get(a.post.id) ?? Number.MAX_SAFE_INTEGER) -
+        (relevanceOrder.get(b.post.id) ?? Number.MAX_SAFE_INTEGER)
+    );
+  } else if (!previous && sort === "Mixed" && source === "all") {
+    const reserved = new Set<string>();
+    const perOutlet = new Map<Outlet, number>();
+    const reservedRows: typeof rawCandidates = [];
+    for (const row of rawCandidates) {
+      const outlet = row.post.item.source;
+      const cap = pinnedSet.has(outlet) ? 24 : 12;
+      const used = perOutlet.get(outlet) ?? 0;
+      if (used < cap) {
+        perOutlet.set(outlet, used + 1);
+        reserved.add(row.post.id);
+        reservedRows.push(row);
+      }
+    }
+    candidates = [
+      ...reservedRows,
+      ...rawCandidates.filter((row) => !reserved.has(row.post.id)),
+    ];
+  }
   // Apply current policy before diversifying the head. Leave the rest as keys
   // only, and verify them when requested instead of issuing 24k Redis reads.
   const head =
-    !previous && (sort === "Mixed" || trending)
+    !previous && !search && (sort === "Mixed" || trending)
       ? Math.min(1200, candidates.length)
       : 0;
   const items = candidates.map((row) => row.post.item);
-  const sorted = previous || head ? items : sortWorld(items, sort, opens, now);
+  const sorted =
+    previous || head || (search && sort === "Mixed")
+      ? items
+      : sortWorld(items, sort, opens, now);
   let scanned = Math.min(head || checkLimit, sorted.length);
   const window = sorted.slice(0, scanned);
   const eligible = search ? window : await eligibleWorldStories(window, viewer);
@@ -319,7 +353,8 @@ export async function worldPage(
     .slice(0, head ? scanned : 0)
     .filter((row) => checked.has(row.post.id));
   const diversity = articleDiversity(home);
-  const useWorldMixer = sort === "Mixed" && source === "all" && pool.length > 0;
+  const useWorldMixer =
+    !search && sort === "Mixed" && source === "all" && pool.length > 0;
   const rotation =
     useWorldMixer && !cursor && !opts.live
       ? await readRotationState(opts.rotationScope)

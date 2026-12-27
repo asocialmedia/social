@@ -48,15 +48,25 @@ export function WorldSidebar({
   const hasRank = typeof ranked === "boolean" ? ranked : ranked.length > 0;
   const topStories = popular.slice(0, 10);
 
-  const statStyles = [
-    { bar: "segment-3d-orange", color: "text-orange-500", icon: Newspaper },
-    { bar: "segment-3d-bluesky", color: "text-sky-500", icon: Radio },
-    {
-      bar: "segment-3d",
-      color: "text-muted-foreground",
-      icon: hn ? MessageCircle : Flame,
-    },
-  ] as const;
+  const statStyles = all
+    ? ([
+        { bar: "segment-3d-orange", color: "text-orange-500", icon: Newspaper },
+        { bar: "segment-3d-bluesky", color: "text-sky-500", icon: Radio },
+        { bar: "segment-3d", color: "text-muted-foreground", icon: Clock },
+      ] as const)
+    : ([
+        { bar: "segment-3d-orange", color: "text-orange-500", icon: Newspaper },
+        {
+          bar: "segment-3d-bluesky",
+          color: "text-sky-500",
+          icon: hn ? Flame : Clock,
+        },
+        {
+          bar: "segment-3d",
+          color: "text-muted-foreground",
+          icon: hn ? MessageCircle : Clock,
+        },
+      ] as const);
   const statEntries = Object.entries(stats).map(([label, value], index) => {
     const style = statStyles[index] ?? statStyles[2];
     return { ...style, label, value };

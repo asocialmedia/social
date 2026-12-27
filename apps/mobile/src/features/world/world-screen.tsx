@@ -4,6 +4,7 @@ import {
   categoryOfOutlet,
   outlets,
   outletsInCategory,
+  outletThemes,
   sources,
   worldCategories,
 } from "@asm/ui/lib/world-stories";
@@ -566,64 +567,132 @@ export function WorldScreen() {
           >
             Outlets ({pinned.length} pinned · {muted.length} muted)
           </Text>
-          <ScrollView style={{ maxHeight: 200 }}>
-            {sources.map((outlet) => {
-              const isPinned = pinned.includes(outlet);
-              const isMuted = muted.includes(outlet);
-              return (
-                <View
-                  className="flex-row items-center justify-between py-1.5"
-                  key={outlet}
-                >
-                  <Text
-                    numberOfLines={1}
+          <ScrollView style={{ maxHeight: 240 }}>
+            {sources
+              .toSorted(
+                (a, b) =>
+                  Number(muted.includes(a)) -
+                  Number(pinned.includes(a)) -
+                  (Number(muted.includes(b)) - Number(pinned.includes(b)))
+              )
+              .map((outlet) => {
+                const isPinned = pinned.includes(outlet);
+                const isMuted = muted.includes(outlet);
+                return (
+                  <View
+                    className="flex-row items-center gap-2.5 rounded-xl px-2 py-2"
+                    key={outlet}
                     style={{
-                      color: isMuted ? theme.dividerText : theme.inputText,
-                      flex: 1,
-                      fontFamily: "SofiaProReg",
-                      fontSize: 13,
-                      textDecorationLine: isMuted ? "line-through" : "none",
+                      backgroundColor: isPinned
+                        ? "rgba(249,115,22,0.1)"
+                        : "transparent",
+                      opacity: isMuted ? 0.6 : 1,
                     }}
                   >
-                    {outlets[outlet]}
-                  </Text>
-                  <View className="flex-row items-center gap-2">
-                    <Pressable
-                      accessibilityLabel={`Pin ${outlets[outlet]}`}
-                      accessibilityRole="button"
-                      onPress={() => togglePin(outlet)}
+                    <View
                       style={{
-                        borderColor: isPinned ? "#f97316" : theme.cardBorder,
-                        borderRadius: 8,
-                        borderWidth: 1,
-                        padding: 6,
+                        alignItems: "center",
+                        backgroundColor: "rgba(255,255,255,0.95)",
+                        borderRadius: 6,
+                        height: 24,
+                        justifyContent: "center",
+                        overflow: "hidden",
+                        padding: 2,
+                        width: 24,
                       }}
                     >
-                      <Pin
-                        color={isPinned ? "#f97316" : theme.dividerText}
-                        size={14}
-                      />
-                    </Pressable>
-                    <Pressable
-                      accessibilityLabel={`Mute ${outlets[outlet]}`}
-                      accessibilityRole="button"
-                      onPress={() => toggleMute(outlet)}
-                      style={{
-                        borderColor: isMuted ? "#ef4444" : theme.cardBorder,
-                        borderRadius: 8,
-                        borderWidth: 1,
-                        padding: 6,
-                      }}
-                    >
-                      <EyeOff
-                        color={isMuted ? "#ef4444" : theme.dividerText}
-                        size={14}
-                      />
-                    </Pressable>
+                      {outlet === "toi" ? (
+                        <Text
+                          style={{
+                            color: "#dc2626",
+                            fontFamily: "SofiaProBold",
+                            fontSize: 8,
+                          }}
+                        >
+                          TOI
+                        </Text>
+                      ) : (
+                        <Image
+                          contentFit="contain"
+                          source={{
+                            uri: `${apiBase}/world/${logoFiles[outlet] ?? `${outlet}.png`}`,
+                          }}
+                          style={{
+                            borderRadius: 3,
+                            height: "100%",
+                            width: "100%",
+                          }}
+                        />
+                      )}
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          color: isMuted ? theme.dividerText : theme.inputText,
+                          fontFamily: "SofiaProMed",
+                          fontSize: 13,
+                          textDecorationLine: isMuted ? "line-through" : "none",
+                        }}
+                      >
+                        {outlets[outlet]}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          color: theme.dividerText,
+                          fontFamily: "SofiaProReg",
+                          fontSize: 11,
+                        }}
+                      >
+                        {outletThemes[outlet].category}
+                      </Text>
+                    </View>
+                    <View className="flex-row items-center gap-1.5">
+                      <Pressable
+                        accessibilityLabel={`Pin ${outlets[outlet]}`}
+                        accessibilityRole="button"
+                        onPress={() => togglePin(outlet)}
+                        style={{
+                          backgroundColor: isPinned
+                            ? "#ed7312"
+                            : theme.containerBg,
+                          borderColor: isPinned ? "#ed7312" : theme.cardBorder,
+                          borderCurve: "continuous",
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          padding: 7,
+                        }}
+                      >
+                        <Pin
+                          color={isPinned ? "white" : theme.dividerText}
+                          size={14}
+                        />
+                      </Pressable>
+                      <Pressable
+                        accessibilityLabel={`Mute ${outlets[outlet]}`}
+                        accessibilityRole="button"
+                        onPress={() => toggleMute(outlet)}
+                        style={{
+                          backgroundColor: isMuted
+                            ? "rgba(239,68,68,0.16)"
+                            : theme.containerBg,
+                          borderColor: isMuted ? "#ef4444" : theme.cardBorder,
+                          borderCurve: "continuous",
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          padding: 7,
+                        }}
+                      >
+                        <EyeOff
+                          color={isMuted ? "#ef4444" : theme.dividerText}
+                          size={14}
+                        />
+                      </Pressable>
+                    </View>
                   </View>
-                </View>
-              );
-            })}
+                );
+              })}
           </ScrollView>
         </DialogPanel>
       )}

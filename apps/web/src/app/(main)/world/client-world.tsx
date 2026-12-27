@@ -10,7 +10,7 @@ import {
 import type { WorldCategory } from "@asm/ui/lib/world-stories";
 import { Separator } from "@asm/ui/shadui/separator";
 import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { LayoutGrid, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -269,15 +269,23 @@ export default function ClientWorld() {
     }
     setQuery(value);
   }
+  const submitSearch = useCallback((value: string) => {
+    const trimmed = value.trim();
+    scroll.current?.scrollTo({ top: 0 });
+    setSearch(trimmed);
+  }, []);
   useEffect(() => {
-    const timer = setTimeout(
-      () => {
-        scroll.current?.scrollTo({ top: 0 });
-        setSearch(query.trim());
-      },
-      query.trim() ? 200 : 0
-    );
-    return () => clearTimeout(timer);
+    const trimmed = query.trim();
+    if (trimmed.length !== 1) {
+      const timer = setTimeout(
+        () => {
+          scroll.current?.scrollTo({ top: 0 });
+          setSearch(trimmed);
+        },
+        trimmed ? 250 : 0
+      );
+      return () => clearTimeout(timer);
+    }
   }, [query]);
   useFeedSwipeNavigation(
     scroll,
@@ -351,6 +359,7 @@ export default function ClientWorld() {
       page.nextCursor && !used.includes(page.nextCursor)
         ? page.nextCursor
         : undefined,
+    placeholderData: keepPreviousData,
     staleTime: 300_000,
     retry: false,
     refetchOnWindowFocus: false,
@@ -362,6 +371,26 @@ export default function ClientWorld() {
     [feed.data]
   );
   const total = first?.total ?? 0;
+  const isSearching = feed.isPlaceholderData && feed.isFetching;
+  const handleSelectSourceFromSearch = useCallback(
+    (outlet: Outlet) => {
+      setQuery("");
+      setSearch("");
+      setCategory(categoryOfOutlet(outlet));
+      select(outlet);
+      setMobileSearch(false);
+    },
+    [select]
+  );
+  const handleSelectCategoryFromSearch = useCallback(
+    (next: WorldCategory) => {
+      setQuery("");
+      setSearch("");
+      selectCategory(next);
+      setMobileSearch(false);
+    },
+    [selectCategory]
+  );
   return (
     <>
       <div className="border-border/60 mx-auto flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
@@ -457,7 +486,16 @@ export default function ClientWorld() {
           ) : null}
           {(mobileSearch || query) && (
             <div className="border-border/60 border-b p-2 xl:hidden">
-              <WorldSearch query={query} onSearch={changeSearch} />
+              <WorldSearch
+                isSearching={isSearching}
+                onOpenStory={openStory}
+                onSearch={changeSearch}
+                onSelectCategory={handleSelectCategoryFromSearch}
+                onSelectSource={handleSelectSourceFromSearch}
+                onSubmitSearch={submitSearch}
+                query={query}
+                stories={visible}
+              />
             </div>
           )}
           <div className="relative min-h-0 flex-1">
@@ -492,8 +530,9 @@ export default function ClientWorld() {
               )}
               {feed.data && search && (
                 <output className="text-muted-foreground border-border/60 block border-b px-4 py-3 text-sm wrap-anywhere">
-                  {total} {total === 1 ? "result" : "results"} for “{search}” in{" "}
-                  {selected === "all" ? "all outlets" : outlets[selected]}
+                  {isSearching
+                    ? `Searching for “${search}”…`
+                    : `${total} ${total === 1 ? "result" : "results"} for “${search}” in ${selected === "all" ? "all outlets" : outlets[selected]}`}
                 </output>
               )}
               {feed.data && search && !visible.length ? (
@@ -501,29 +540,42 @@ export default function ClientWorld() {
                   <button
                     className="btn-3d-gray px-3 py-2 text-sm"
                     type="button"
-                    onClick={() => changeSearch("")}
+                    onClick={() => {
+                      changeSearch("");
+                      submitSearch("");
+                    }}
                   >
                     Clear search
                   </button>
                 </div>
               ) : (
                 feed.data && (
-                  <Stories
-                    onOpen={openStory}
-                    key={JSON.stringify([
-                      selected,
-                      activeCategory,
-                      sort,
-                      search,
-                      pinnedParam,
-                      mutedParam,
-                    ])}
-                    stories={visible}
-                    more={feed.hasNextPage && !feed.isFetching && !feed.isError}
-                    load={() => {
-                      void feed.fetchNextPage({ cancelRefetch: false });
-                    }}
-                  />
+                  <div
+                    className={
+                      isSearching
+                        ? "opacity-70 transition-opacity duration-150"
+                        : "transition-opacity duration-150"
+                    }
+                  >
+                    <Stories
+                      onOpen={openStory}
+                      key={JSON.stringify([
+                        selected,
+                        activeCategory,
+                        sort,
+                        search,
+                        pinnedParam,
+                        mutedParam,
+                      ])}
+                      stories={visible}
+                      more={
+                        feed.hasNextPage && !feed.isFetching && !feed.isError
+                      }
+                      load={() => {
+                        void feed.fetchNextPage({ cancelRefetch: false });
+                      }}
+                    />
+                  </div>
                 )
               )}
               {feed.isFetchingNextPage && (
@@ -544,7 +596,16 @@ export default function ClientWorld() {
         </Tabs>
       </div>
       <aside className="border-border/60 hidden h-screen w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l p-3 xl:flex">
-        <WorldSearch query={query} onSearch={changeSearch} />
+        <WorldSearch
+          isSearching={isSearching}
+          onOpenStory={openStory}
+          onSearch={changeSearch}
+          onSelectCategory={handleSelectCategoryFromSearch}
+          onSelectSource={handleSelectSourceFromSearch}
+          onSubmitSearch={submitSearch}
+          query={query}
+          stories={visible}
+        />
         {feed.data ? (
           <WorldSidebar
             updated={feed.dataUpdatedAt}

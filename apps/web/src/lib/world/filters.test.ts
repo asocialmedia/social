@@ -43,6 +43,38 @@ test("searches across fields, outlets and pages before applying the result limit
   expect(searchWorld([sun, moon], "all", "bbc weather")).toEqual([sun]);
 });
 
+test("ranks title matches ahead of summary and URL matches", () => {
+  const inUrl: WorldStory = {
+    ...moon,
+    key: "url",
+    title: "Evening digest",
+    summary: "Daily round up",
+    url: "https://example.org/quantum-report",
+    published: now,
+  };
+  const inSummary: WorldStory = {
+    ...moon,
+    key: "summary",
+    title: "Lab notes",
+    summary: "Quantum computing breakthrough",
+    url: "https://example.org/lab",
+    published: now - 1000,
+  };
+  const inTitle: WorldStory = {
+    ...moon,
+    key: "title",
+    title: "Quantum error correction milestone",
+    summary: "Researchers cut noise",
+    url: "https://example.org/qec",
+    published: now - 86_400_000,
+  };
+  expect(searchWorld([inUrl, inSummary, inTitle], "all", "quantum")).toEqual([
+    inTitle,
+    inSummary,
+    inUrl,
+  ]);
+});
+
 test("mixed keeps the original order and chronological sorts put missing dates last", () => {
   const missing = { ...sun, published: 0, key: "unknown" };
   const stories = [sun, missing, moon];
