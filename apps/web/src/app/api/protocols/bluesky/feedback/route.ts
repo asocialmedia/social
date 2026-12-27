@@ -18,7 +18,8 @@ function handle(request: Request, remove: boolean) {
     );
     if (
       !feedback.success ||
-      !feedback.data.postId.startsWith(`at://${feedback.data.authorId}/`)
+      (feedback.data.authorId.startsWith("did:") &&
+        !feedback.data.postId.startsWith(`at://${feedback.data.authorId}/`))
     ) {
       throw new ProtocolGatewayError(400, "invalid_preference");
     }
@@ -39,7 +40,10 @@ function handle(request: Request, remove: boolean) {
       ).catch(() => null);
     }
     const event = remove ? "UNDO_NOT_INTERESTED" : "NOT_INTERESTED";
-    reportFeedFeedback("bluesky", { [event]: 1 });
+    reportFeedFeedback(
+      feedback.data.authorId.startsWith("did:") ? "bluesky" : "mastodon",
+      { [event]: 1 }
+    );
     return Response.json({ saved: true });
   });
 }

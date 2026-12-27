@@ -87,7 +87,10 @@ export async function POST(request: Request) {
         return false;
       }
       if (!kind) {
-        if (receipt.source !== "bluesky" || !receipt.historySurface) {
+        if (
+          (receipt.source !== "bluesky" && receipt.source !== "mastodon") ||
+          !receipt.historySurface
+        ) {
           return false;
         }
         const ids = deliveries.get(receipt.historySurface) ?? new Set<string>();

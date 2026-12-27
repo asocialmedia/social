@@ -11,7 +11,7 @@ export {
 
 export interface ExternalAuthor {
   id: string;
-  source: "bluesky";
+  source: "bluesky" | "mastodon";
   handle: string;
   displayName: string;
   url: string;
@@ -57,7 +57,7 @@ export interface ExternalPost {
   };
   id: string;
   revision: string;
-  source: "bluesky";
+  source: "bluesky" | "mastodon";
   url: string;
   author: ExternalAuthor;
   text: string;

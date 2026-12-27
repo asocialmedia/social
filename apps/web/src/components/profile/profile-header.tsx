@@ -453,7 +453,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
           <PostLinkedContent
             className="mt-3 overflow-hidden text-sm/5.5 sm:text-[15px]/relaxed"
             content={liveUserData.bio}
-            source={external?.source}
+            source={external?.source === "bluesky" ? "bluesky" : undefined}
             linkBadge="chip"
           />
         ) : null}

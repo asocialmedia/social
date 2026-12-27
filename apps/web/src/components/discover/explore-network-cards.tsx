@@ -11,6 +11,7 @@ import { useState } from "react";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import { BlueskyAiBadge } from "@/components/media/ai-generated-badge";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { BlueskyPostCard } from "@/components/protocols/bluesky-post-card";
 import { ExternalLikeButton } from "@/components/protocols/external-like-button";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
 import { SuggestedFollowButton } from "@/components/recommendations/suggested-follow-button";
@@ -94,6 +95,9 @@ export function ExploreNetworkPost({
     )
   ) {
     return null;
+  }
+  if (post.source === "mastodon") {
+    return <BlueskyPostCard post={post} exposureFeed={exposureFeed} />;
   }
   return (
     <RecommendationTracker

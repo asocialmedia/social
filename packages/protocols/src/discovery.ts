@@ -3,13 +3,18 @@
 import { z } from "zod";
 
 import { isAuthenticationNotice } from "./bluesky/auth-feeds";
-import type { ExternalPost } from "./contracts";
+import type { ExternalAuthor, ExternalPost } from "./contracts";
 import {
   feedSourceStatusSchema,
   mixRankedNetworks,
   isFreshDiscoveryTimestamp,
 } from "./feed-authority";
 import { isFeedPromotion } from "./feed-promotion";
+import {
+  mastodonPostSchema,
+  mastodonAuthorId,
+  mastodonPostId,
+} from "./mastodon";
 import {
   abortable,
   canRetryRead,
@@ -19,6 +24,7 @@ import {
   waitForReadRetry,
 } from "./transport";
 
+export { mastodonPostSchema, mastodonInventoryKey } from "./mastodon";
 export { normalizeHashtag, hasHashtag } from "./hashtags";
 
 export {
@@ -172,7 +178,7 @@ export function externalReplyTarget(post: ExternalPost) {
   };
 }
 
-export const externalFeedbackSchema = z.object({
+const blueskyFeedbackSchema = z.object({
   authorId: z
     .string()
     .regex(/^did:[a-z]+:[A-Za-z0-9._:%-]+$/)
@@ -183,6 +189,16 @@ export const externalFeedbackSchema = z.object({
     .max(512),
   scope: z.enum(["post", "author"]),
 });
+export const externalFeedbackSchema = z.union([
+  blueskyFeedbackSchema,
+  z
+    .object({
+      authorId: mastodonAuthorId,
+      postId: mastodonPostId,
+      scope: z.enum(["post", "author"]),
+    })
+    .refine((x) => x.postId.startsWith(`${x.authorId}/statuses/`)),
+]);
 export type ExternalFeedback = z.infer<typeof externalFeedbackSchema>;
 
 export function externalFeedbackKey(feedback: ExternalFeedback): string {
@@ -205,7 +221,7 @@ const link = z
   .url()
   .refine((value) => ["https:", "http:"].includes(new URL(value).protocol));
 const count = z.number().int().nonnegative();
-export const externalAuthorSchema = z.object({
+export const externalAuthorSchema: z.ZodType<ExternalAuthor> = z.object({
   avatarUrl: link.optional(),
   bannerUrl: link.optional(),
   description: z.string().optional(),
@@ -312,6 +328,9 @@ export const discoveryPageSchema = z.object({
   partial: z.boolean(),
   sourceStatus: feedSourceStatusSchema.optional(),
 });
+const mixedDiscoveryPageSchema = discoveryPageSchema.extend({
+  items: z.array(z.union([mastodonPostSchema, externalPostSchema])).max(50),
+});
 export type DiscoveryPage = z.infer<typeof discoveryPageSchema>;
 
 export type MixedFeedItem<T> =
@@ -340,14 +359,20 @@ export function mixFeedItems<T>(
   const remote: MixedFeedItem<T>[] =
     options.source === "asm"
       ? []
-      : [...new Map(external.map((post) => [post.id, post])).values()].map(
-          (value) => ({
-            createdAt: value.createdAt,
-            id: `bluesky:${value.id}`,
-            kind: "bluesky",
-            value,
-          })
-        );
+      : [
+          ...new Map(
+            external
+              .filter(
+                (post) => options.source === "all" || post.source !== "mastodon"
+              )
+              .map((post) => [post.id, post])
+          ).values(),
+        ].map((value) => ({
+          createdAt: value.createdAt,
+          id: `bluesky:${value.id}`,
+          kind: "bluesky",
+          value,
+        }));
   if (options.latest) {
     // Parse dates once, including for deep feeds with many interleaved pages.
     const now = Date.now();
@@ -425,6 +450,7 @@ export async function readDiscoveryPage(options: {
   topicPage?: number;
   following?: boolean;
   mixed?: boolean;
+  federated?: boolean;
   refresh?: boolean;
   content?: DiscoveryContent;
   profile?: string;
@@ -459,6 +485,9 @@ export async function readDiscoveryPage(options: {
       }
       if (options.mixed && !options.following) {
         query.set("mixed", "1");
+        if (options.federated && options.content !== "video") {
+          query.set("federated", "1");
+        }
       }
       if (options.content) {
         query.set("content", options.content);
@@ -493,7 +522,10 @@ export async function readDiscoveryPage(options: {
           retryAfterMs(response.headers.get("retry-after"))
         );
       }
-      const page = discoveryPageSchema.parse(
+      const schema = query.has("federated")
+        ? mixedDiscoveryPageSchema
+        : discoveryPageSchema;
+      const page: DiscoveryPage = schema.parse(
         await readJsonBounded(response, 2 * 1024 * 1024, controller.signal)
       );
       const seen = new Set<string>();

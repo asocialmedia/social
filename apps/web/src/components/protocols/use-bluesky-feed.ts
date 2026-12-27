@@ -122,6 +122,7 @@ export function useBlueskyFeed(
         following,
         locale,
         mixed,
+        federated: mixed,
         mode,
         profile,
         signal: mixed
@@ -228,6 +229,7 @@ export function useBlueskyFeed(
         following,
         locale,
         mixed,
+        federated: mixed,
         mode:
           !expired && !following && mode === "personalized" ? "latest" : mode,
         profile,
@@ -403,6 +405,8 @@ export function useBlueskyFeed(
               items: page.items.filter(
                 (item) =>
                   (mode === "latest" || !displayExposures.has(item.id)) &&
+                  !excluded.has(`post:${item.id}`) &&
+                  !excluded.has(`author:${item.author.id}`) &&
                   externalNetworkPostAllowed(
                     item,
                     network.settings.preferences,
@@ -417,6 +421,7 @@ export function useBlueskyFeed(
       mode,
       query.data,
       displayExposures,
+      excluded,
       network.settings.preferences,
       network.settings.topicScope,
     ]

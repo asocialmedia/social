@@ -98,6 +98,7 @@ export function createBlueskyFeed(
     try {
       const options = {
         ...readContext,
+        federated: readContext.mixed,
         baseUrl: apiBase,
         cursor,
         fetch: baseFetch,
@@ -236,6 +237,7 @@ export function createBlueskyFeed(
     try {
       const page = await readDiscoveryPage({
         ...readContext,
+        federated: readContext.mixed,
         baseUrl: apiBase,
         cursor: null,
         fetch: baseFetch,

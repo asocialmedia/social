@@ -22,6 +22,7 @@ import {
   discoveryTopicsSchema,
   feedAuthorityKeys,
   matchesAvoidedTopic,
+  mastodonInventoryKey,
 } from "@asm/protocols/discovery";
 import type {
   DiscoveryContent,
@@ -1078,4 +1079,90 @@ test("a single supplementary character cannot invalidate the learning receipt fo
   expect(observation.topics).toContain("漫画");
   expect(observation.topics).toContain("🚀🌙");
   expect(observation.topics).not.toContain("🎨");
+});
+
+const getMixedDiscovery = async (query: string) => {
+  const res = await GET(
+    new Request(`http://localhost/api/protocols/bluesky/discover?${query}`)
+  );
+  expect(res.status).toBe(200);
+  return res.json() as Promise<DiscoveryPage>;
+};
+
+test("mixed discovery ranks eligible Mastodon supplements without leaking them to old clients, other profiles or continuations", async () => {
+  const stamp = new Date().toISOString();
+  const federated = (name: string, text: string) => {
+    const url = `https://mastodon.social/@${name}`;
+    const id = `https://mastodon.social/users/${name}`;
+    return {
+      ...post("mastodon", text),
+      tags: [],
+      source: "mastodon",
+      revision: stamp,
+      createdAt: stamp,
+      indexedAt: stamp,
+      countersObservedAt: Date.now(),
+      id: `${id}/statuses/1`,
+      url: `${url}/1`,
+      author: {
+        id,
+        url,
+        handle: `${name}@mastodon.social`,
+        displayName: name,
+        labels: [],
+        upstreamCounts: {},
+        source: "mastodon",
+      },
+    };
+  };
+  const allowed = federated(
+    "alice",
+    "Software debugging with a deterministic profiler"
+  );
+  const unrelated = federated("bob", "Election news and politics");
+  const expired = {
+    ...federated("carol", "Open source software projects"),
+    countersObservedAt: Date.now() - 100_000,
+  };
+  const low = federated(
+    "dawn",
+    "Software release notes and performance benchmarks"
+  );
+  low.upstreamCounts.likes = 0;
+  keys.add(mastodonInventoryKey);
+  await redis.set(
+    mastodonInventoryKey,
+    JSON.stringify([allowed, unrelated, expired, low]),
+    "EX",
+    60
+  );
+  const head = await getMixedDiscovery("mode=latest&mixed=1&federated=1");
+  expect(head.cursor).toBe(upstream.cursor);
+  expect(head.items.map((x) => x.id)).toContain(upstream.items[1].id);
+  expect(
+    head.items.filter((x) => x.source === "mastodon").map((x) => x.id)
+  ).toEqual([allowed.id, low.id]);
+  const ranked = await getMixedDiscovery("mode=trending&mixed=1&federated=1");
+  const supplement = ranked.items.find((x) => x.source === "mastodon");
+  expect(supplement?.id).toBe(allowed.id);
+  expect(ranked.items.map((x) => x.id)).not.toContain(low.id);
+  expect(supplement?.networkRecommendationToken).toBeString();
+  const receipt = await verifyNetworkObservation(
+    viewerId,
+    supplement?.networkRecommendationToken ?? ""
+  );
+  expect(receipt.source).toBe("mastodon");
+  const legacy = await getMixedDiscovery("mode=latest&mixed=1");
+  const only = await getMixedDiscovery("mode=latest&federated=1");
+  const next = await getMixedDiscovery(
+    `mode=latest&mixed=1&federated=1&cursor=${head.cursor}`
+  );
+  for (const page of [legacy, only, next]) {
+    expect(page.items.every((item) => item.source === "bluesky")).toBe(true);
+  }
+  await redis.set(mastodonInventoryKey, "malformed", "EX", 60);
+  const fallback = await getMixedDiscovery("mode=latest&mixed=1&federated=1");
+  expect(fallback.items.map((x) => x.id)).toEqual(
+    legacy.items.map((x) => x.id)
+  );
 });

@@ -57,7 +57,23 @@ export function serializeFeedSnapshot(saved: PersistedClient) {
         state: {
           ...query.state,
           data: {
-            pages: data.pages.slice(0, 3),
+            pages: data.pages.slice(0, 3).map((page) => {
+              if (
+                !page ||
+                typeof page !== "object" ||
+                !("items" in page) ||
+                !Array.isArray(page.items)
+              ) {
+                return page;
+              }
+              // Do not turn a short-lived public snapshot into a week of offline copies.
+              const items = page.items.filter(
+                (post) => post?.source !== "mastodon"
+              );
+              return items.length === page.items.length
+                ? page
+                : { ...page, items, needsHeadRefresh: true };
+            }),
             pageParams: data.pageParams.slice(0, 3),
           },
         },

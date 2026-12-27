@@ -366,7 +366,8 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     sessionUser?.id ?? "guest",
     "all",
     false,
-    "explore"
+    "explore",
+    true
   );
   const remoteSearch = useQuery({
     enabled:

@@ -124,6 +124,7 @@ import { useFeedImpressions } from "../state/use-feed-impressions";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { FeedSkeleton } from "./feed-skeleton";
+import { MastodonPost } from "./mastodon-post";
 import { buildMoreEntries, MoreMenu } from "./more-menu";
 import type { MenuAnchor, MoreAction } from "./more-menu";
 import { NewContentPill } from "./new-content-pill";
@@ -282,7 +283,11 @@ const FeedRowItem = memo(
     if (item.kind === "bluesky") {
       return (
         <View style={[styles.group, { borderBottomColor: cardBorder }]}>
-          <BlueskyPostCard onShare={onShare} post={item.value} />
+          {item.value.source === "mastodon" ? (
+            <MastodonPost post={item.value} />
+          ) : (
+            <BlueskyPostCard onShare={onShare} post={item.value} />
+          )}
         </View>
       );
     }

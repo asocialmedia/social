@@ -140,7 +140,7 @@ export function reportFeedServing(input: {
 }
 
 export function reportFeedFeedback(
-  source: "asm" | "bluesky",
+  source: "asm" | "bluesky" | "mastodon",
   eventCounts: Record<string, number>
 ) {
   for (const [event, count] of Object.entries(eventCounts)) {

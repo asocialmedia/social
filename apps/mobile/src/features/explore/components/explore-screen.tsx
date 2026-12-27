@@ -59,6 +59,7 @@ import { useSessionContext } from "@/features/auth/state/session";
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { FeedPager } from "@/features/feed/components/feed-pager";
+import { MastodonPost } from "@/features/feed/components/mastodon-post";
 import { NewContentPill } from "@/features/feed/components/new-content-pill";
 import type { PillAuthor } from "@/features/feed/components/new-content-pill";
 import { FeedMediaScope } from "@/features/feed/components/post-media";
@@ -73,6 +74,7 @@ import {
   setFeedMediaActive,
   setVisiblePostIds,
 } from "@/features/feed/lib/visible-posts";
+import { useExternalExclusions } from "@/features/feed/state/feed-source-store";
 import {
   EXPLORE_TABS,
   resolveExploreTab,
@@ -404,7 +406,11 @@ const ExploreTabContent = memo(
       enabled && isActive && !deferredSearch && activeTab !== "people",
       viewerId,
       false,
-      { content: activeTab === "gusts" ? "video" : "all", surface: "explore" }
+      {
+        mixed: activeTab !== "gusts",
+        content: activeTab === "gusts" ? "video" : "all",
+        surface: "explore",
+      }
     );
     const remoteClips = useBlueskyFeed(
       "trending",
@@ -499,9 +505,15 @@ const ExploreTabContent = memo(
         deferredSearch,
       ]
     );
+    const excluded = useExternalExclusions(viewerId ?? "guest");
     const externalPosts = (
       deferredSearch ? remoteSearch.bluesky.posts : remote.posts
     )
+      .filter(
+        (post) =>
+          !excluded.has(`post:${post.id}`) &&
+          !excluded.has(`author:${post.author.id}`)
+      )
       .map(externalPostView)
       .map((post) =>
         activeTab === "gusts" ? { ...post, isGust: true } : post
@@ -957,6 +969,9 @@ const ExploreTabContent = memo(
           );
         }
         if (item.kind === "post") {
+          if (item.post.external?.source === "mastodon") {
+            return <MastodonPost post={item.post.external} />;
+          }
           return (
             <ExplorePostCard
               onPress={() =>

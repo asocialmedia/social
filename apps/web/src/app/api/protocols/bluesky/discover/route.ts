@@ -51,6 +51,7 @@ import {
   ProtocolGatewayError,
   protocolRoute,
 } from "@/lib/protocols/gateway";
+import { readMastodonCandidates } from "@/lib/protocols/mastodon-candidates";
 import {
   discoveryActivity,
   focusedDiscoveryTopics,
@@ -171,10 +172,18 @@ export function GET(request: Request) {
     } else if (level.data === 2) {
       topics = [];
     }
+    const mixed = query.get("mixed") === "1";
+    const federated =
+      mixed &&
+      query.get("federated") === "1" &&
+      content.data === "all" &&
+      !cursor &&
+      level.data === 0;
     void redis
       .publish(
         DISCOVERY_WATCH_CHANNEL,
         JSON.stringify({
+          ...(federated ? { federated: true } : {}),
           content: content.data,
           explicit: includeExplicit,
           locale: locale.data,
@@ -208,7 +217,6 @@ export function GET(request: Request) {
       includeExplicit,
       content.data
     );
-    const mixed = query.get("mixed") === "1";
     const authority = await readFeedAuthority();
     let sourceStatus = mixed ? authority.bluesky : undefined;
     const refresh = query.get("refresh") === "1";
@@ -442,7 +450,7 @@ export function GET(request: Request) {
         )
         .slice(0, 20);
     };
-    const [adjacent, page, excluded, social, followed, history] =
+    const [adjacent, page, excluded, social, followed, history, mastodon] =
       await Promise.all([
         readAdjacent().catch(() => []),
         readForViewer(),
@@ -480,6 +488,7 @@ export function GET(request: Request) {
         rankedViewer && !cursor
           ? readServedIds(rankedViewer, servedSurface, 200)
           : [],
+        federated ? readMastodonCandidates(redis, request.signal) : [],
       ]);
     // A supplemental snapshot must never overwrite a newer primary result.
     const primaryIds = new Set(
@@ -500,6 +509,7 @@ export function GET(request: Request) {
         [
           ...(followed?.items ?? []),
           ...page.items,
+          ...mastodon.filter((post) => !recentlyServed.has(post.id)),
           ...(social?.items ?? []),
           ...adjacent.filter((post) => relatedIds.has(post.id)),
         ].map((post) => [post.id, post])
@@ -510,7 +520,9 @@ export function GET(request: Request) {
     const pendingGrowth =
       mode.data === "trending" ? readTrendGrowth(cacheRedis, candidates) : null;
     const hidden = await hiddenExternalTargets(
-      candidates.map((post) => post.id)
+      candidates.flatMap((post) =>
+        post.source === "mastodon" ? [post.id, post.author.id] : [post.id]
+      )
     );
     const stopFiltering = timing.start("filtering");
     const now = Date.now();
@@ -522,7 +534,9 @@ export function GET(request: Request) {
       mode.data === "trending" ||
       (mode.data !== "latest" && coldStart);
     const matching = filterExternalRecommendations(
-      candidates.filter((post) => !hidden.has(post.id)),
+      candidates.filter(
+        (post) => !hidden.has(post.id) && !hidden.has(post.author.id)
+      ),
       excluded
     ).filter(
       (post) =>
@@ -627,7 +641,16 @@ export function GET(request: Request) {
         (post) => externalNetworkInterestScore(post, exploreSeeds) > 0
       );
     }
-    items = boundDiscoveryPage(items, page.items, relatedIds);
+    // Add only a few of the highest-ranked supplements. Cursor ownership
+    // and duplicate precedence stay with the original discovery page.
+    let supplements = 0;
+    items = boundDiscoveryPage(
+      items.filter(
+        (post) => post.source !== "mastodon" || (supplements += 1) <= 4
+      ),
+      page.items,
+      relatedIds
+    );
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
         (a, b) =>
@@ -649,13 +672,14 @@ export function GET(request: Request) {
       !cursor &&
       !page.partial &&
       !sourceStatus &&
-      page.items.some((post) => post.countersObservedAt !== undefined)
+      (mastodon.length > 0 ||
+        page.items.some((post) => post.countersObservedAt !== undefined))
     ) {
       after(async () => {
         const primary = new Set(page.items);
         const eligible = filtered.filter(
           (post) =>
-            primary.has(post) &&
+            (primary.has(post) || post.source === "mastodon") &&
             !blueskyMediaIsExplicit(post) &&
             (!includeExplicit ||
               (!post.media.length && !post.externalLink?.thumbnailUrl))
@@ -680,7 +704,9 @@ export function GET(request: Request) {
     const states = await timing.measure("hydration", () =>
       discoveryMetadata("bluesky-engagements", request.signal, () =>
         externalPostStates(
-          items.map((post) => post.id),
+          items
+            .filter((post) => post.source === "bluesky")
+            .map((post) => post.id),
           session?.user.id
         )
       )
@@ -709,7 +735,10 @@ export function GET(request: Request) {
                   () =>
                     signNetworkObservation(viewer, {
                       authorId: post.author.id,
-                      historySurface,
+                      historySurface:
+                        post.source === "mastodon"
+                          ? servedSurface
+                          : historySurface,
                       hasImage: post.media.some(
                         (media) => media.type === "image"
                       ),
@@ -735,10 +764,15 @@ export function GET(request: Request) {
     });
     stopSerialization();
     for (const [stage, count] of Object.entries({
+      mastodon_candidates: mastodon.length,
+      mastodon_delivered: items.filter((post) => post.source === "mastodon")
+        .length,
       primary: page.items.length,
       adjacent: adjacent.length,
       unique: candidates.length,
-      visible: candidates.filter((post) => !hidden.has(post.id)).length,
+      visible: candidates.filter(
+        (post) => !hidden.has(post.id) && !hidden.has(post.author.id)
+      ).length,
       promotion_rules: matching.length - ordinary.length,
       promotion_policy: ordinary.length - eligibleCandidates.length,
       eligible: eligibleCandidates.length,

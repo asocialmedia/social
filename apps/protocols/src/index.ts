@@ -456,6 +456,19 @@ export async function startProtocols() {
       await import("./discovery/discovery-warmup");
     const { DISCOVERY_WATCH_CHANNEL } =
       await import("@asm/protocols/discovery");
+    const { createMastodonRefresh } =
+      await import("./discovery/mastodon-inventory");
+    let mastodonActiveUntil = 0;
+    const refreshMastodon = createMastodonRefresh(
+      redis,
+      abort.signal,
+      (accepted, failed) => {
+        logger.info(
+          { event: "discovery.mastodon", accepted, failed },
+          "Mastodon inventory refresh"
+        );
+      }
+    );
     const publisher = redis;
     const reportWarmupFailure = createDiscoveryWarmupFailureReporter(logger);
     const runWarmup = createDiscoveryWarmupRunner();
@@ -554,6 +567,15 @@ export async function startProtocols() {
           live.watch(watch);
           const parsed = discoveryWatchSchema.safeParse(watch);
           if (parsed.success && parsed.data.content === "all") {
+            if (
+              watch &&
+              typeof watch === "object" &&
+              "federated" in watch &&
+              watch.federated === true
+            ) {
+              mastodonActiveUntil = Date.now() + 180_000;
+              void refreshMastodon();
+            }
             live.watch({ ...parsed.data, content: "video" });
             if (parsed.data.mode === "personalized") {
               // Mix fresh arrivals into the same temporary inventory without delaying the ranked reader.
@@ -671,6 +693,9 @@ export async function startProtocols() {
         // Keep an engagement-qualified shared pool warm even without viewer watches.
         live.watch({ locale: "all", mode: "latest", topics: [] });
         renewPublicWatchAt = Date.now() + 60_000;
+      }
+      if (Date.now() < mastodonActiveUntil) {
+        void refreshMastodon();
       }
       void live.tick().catch(() => {
         // A failed reconciliation is retried by the next tick.
