@@ -7,12 +7,19 @@ import {
   externalAuthorSchema,
 } from "@asm/protocols/discovery";
 
+import { useSessionContext } from "@/features/auth/state/session";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
 
+export function externalProfileKey(actor: string, viewer?: string) {
+  return externalProvider(actor) === "mastodon"
+    ? `mastodon-profile:${viewer ?? "guest"}:${actor}`
+    : `bluesky-profile:${actor}`;
+}
 export function useBlueskyProfile(actor: string, enabled = true) {
+  const { user } = useSessionContext();
   return useProtocolResource(
-    `bluesky-profile:${actor}`,
+    externalProfileKey(actor, user?.id),
     async (signal) =>
       (externalProvider(actor) === "mastodon"
         ? mastodonAuthorSchema

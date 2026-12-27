@@ -37,6 +37,7 @@ import { useAppTheme } from "@/theme";
 import { readVisibleAuthorPage } from "../lib/author-page";
 import { cachedExternalAuthor } from "../lib/external-cache";
 import type { FeedPost } from "../lib/feed-types";
+import { externalProfileKey } from "../state/use-bluesky-profile";
 import { useExternalFollow } from "../state/use-external-follow";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { FeedErrorState } from "./feed-error-state";
@@ -103,7 +104,7 @@ function ExternalProfileContent({ actor }: { actor: string }) {
   const [sharingProfile, setSharingProfile] = useState(false);
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
   const cached = cachedExternalAuthor(actor);
-  const profileKey = `bluesky-profile:${actor}`;
+  const profileKey = externalProfileKey(actor, user?.id);
   if (cached) {
     seedProtocolResource(profileKey, cached);
   }
@@ -121,7 +122,10 @@ function ExternalProfileContent({ actor }: { actor: string }) {
       ),
     Boolean(actor)
   );
-  const author = profile.data;
+  const author =
+    profile.error && externalProvider(actor) === "mastodon"
+      ? undefined
+      : profile.data;
   const follow = useExternalFollow(author?.id ?? actor, Boolean(author));
   const feed = useProtocolPages<ExternalPost, string>(
     `bluesky-author-feed:${network.viewer}:${actor}:${tab}:${network.scope}`,
@@ -163,7 +167,7 @@ function ExternalProfileContent({ actor }: { actor: string }) {
     <View style={{ backgroundColor: theme.containerBg, flex: 1 }}>
       <FlatList
         showsVerticalScrollIndicator={false}
-        data={posts}
+        data={author ? posts : []}
         keyExtractor={(post) => post.id}
         contentInsetAdjustmentBehavior="never"
         contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}

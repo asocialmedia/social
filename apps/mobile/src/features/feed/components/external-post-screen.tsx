@@ -93,6 +93,9 @@ function ExternalPostContent({ uri }: { uri: string }) {
         }
       } catch {
         if (!signal?.aborted) {
+          if (uri.startsWith("https://")) {
+            setData(null);
+          }
           setError(true);
         }
       }
@@ -231,7 +234,9 @@ function ExternalPostContent({ uri }: { uri: string }) {
             }
           />
         ) : null}
-        {showDiscussion && !offline ? (
+        {showDiscussion &&
+        !offline &&
+        (!uri.startsWith("https://") || data?.post) ? (
           <View>
             <ExternalDiscussion
               asm={data?.post?.asm}
