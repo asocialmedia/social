@@ -1,3 +1,5 @@
+import { mastodonOperation } from "./mastodon-read";
+
 const publicOperations = new Set([
   "app.bsky.actor.getProfile",
   "app.bsky.actor.searchActors",
@@ -79,6 +81,9 @@ export function publicReadTarget(raw: string): URL | undefined {
     ) {
       return;
     }
+    if (url.pathname.startsWith("/api/v1/")) {
+      return raw === url.href && mastodonOperation(url) ? url : undefined;
+    }
     const operation = url.pathname.slice("/xrpc/".length);
     if (!url.pathname.startsWith("/xrpc/")) {
       return;
@@ -97,4 +102,10 @@ export function publicReadTarget(raw: string): URL | undefined {
   } catch {
     // Invalid targets are rejected before performing network I/O.
   }
+}
+
+export function publicReadOperation(target: URL) {
+  return target.pathname.startsWith("/api/v1/")
+    ? `mastodon.${mastodonOperation(target)}`
+    : target.pathname.slice(6);
 }

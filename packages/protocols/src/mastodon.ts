@@ -9,6 +9,12 @@ export const mastodonInstance = z.enum([
   "fosstodon.org",
 ]);
 export type MastodonInstance = z.infer<typeof mastodonInstance>;
+export function mastodonInventoryFor(instance: MastodonInstance) {
+  return instance === "mastodon.social"
+    ? mastodonInventoryKey
+    : `${mastodonInventoryKey}:${instance}`;
+}
+
 export const mastodonLocalId = z.string().regex(/^[0-9]{1,24}$/);
 const actorPattern = /^https:\/\/(?<host>[a-z.]+)\/users\/[A-Za-z0-9_]{1,64}$/;
 export const mastodonAuthorId = z

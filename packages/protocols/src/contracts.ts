@@ -1,3 +1,4 @@
+export { isPrivateOrReservedHost } from "./public-host";
 export {
   createExternalTopicMatcher,
   externalPostTopics,

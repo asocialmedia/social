@@ -27,6 +27,7 @@ import {
 export {
   mastodonPostSchema,
   mastodonInventoryKey,
+  mastodonInventoryFor,
   externalObjectIdentity,
   mastodonActorForPost,
   mastodonInstance,

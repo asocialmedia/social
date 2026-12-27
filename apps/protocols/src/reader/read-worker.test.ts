@@ -6,6 +6,7 @@ import { BlueskyClient } from "@asm/protocols/bluesky";
 import type { ProtocolDiagnostic } from "@asm/protocols/contracts";
 
 import { readConfig } from "../runtime/config";
+import { fetchMastodon } from "./mastodon-read";
 import { createReadWorkerApp } from "./read-worker";
 import { publicReadTarget } from "./read-worker-policy";
 import { createReadWorkerPool } from "./read-worker-pool";
@@ -1389,4 +1390,128 @@ test("slower capacity is skipped until its active reads finish", async () => {
     "worker.example",
     "worker.example",
   ]);
+});
+
+test("Mastodon readers accept only bounded public operations on approved instances", () => {
+  const base = "https://mastodon.social/api/v1";
+  for (const path of [
+    "trends/statuses?limit=40&offset=80",
+    "trends/tags?limit=10",
+    "timelines/tag/software?local=true&limit=20&since_id=42",
+    "statuses/42",
+    "statuses/42/context",
+    "accounts/lookup?acct=artist",
+    "accounts/123/statuses?limit=20&exclude_reblogs=true&max_id=99",
+  ]) {
+    expect(publicReadTarget(`${base}/${path}`)?.href).toBe(`${base}/${path}`);
+  }
+  for (const path of [
+    "trends/statuses?limit=999",
+    "statuses/42?access_token=bad",
+    "statuses/42/boost",
+    "statuses/42/../43",
+    "timelines/tag/%2Fprivate?local=true&limit=20",
+    "timelines/tag/%FF?local=true&limit=20",
+    "accounts/lookup?acct=artist&acct=other",
+    "accounts/lookup?acct=artist@remote.test",
+    "accounts/verify_credentials",
+    "timelines/home",
+  ]) {
+    expect(publicReadTarget(`${base}/${path}`)).toBeUndefined();
+  }
+  for (const host of [
+    "localhost",
+    "127.0.0.1",
+    "169.254.169.254",
+    "mastodon.social.evil.test",
+    "mastodon.social@evil.test",
+  ]) {
+    expect(
+      publicReadTarget(`https://${host}/api/v1/statuses/42`)
+    ).toBeUndefined();
+  }
+});
+
+test("one Mastodon throttle covers both pool nodes without throttling another instance or Bluesky", async () => {
+  const calls: string[] = [];
+  const pool = createReadWorkerPool({
+    nodes: [node],
+    logger: logger(),
+    fetch: async (raw, init) => {
+      const url = new URL(raw).searchParams.get("url") ?? raw;
+      calls.push(url);
+      expect(init.redirect).toBe("error");
+      if (url.includes("mastodon.social")) {
+        return Response.json(
+          {},
+          {
+            status: 429,
+            headers: { "retry-after": "300", "x-asm-read-worker": "1" },
+          }
+        );
+      }
+      return response([]);
+    },
+  });
+  const throttled = await pool.fetch(
+    "https://mastodon.social/api/v1/trends/tags?limit=10",
+    {}
+  );
+  expect(throttled.status).toBe(429);
+  expect(throttled.headers.get("retry-after")).toBe("300");
+  expect(
+    (await pool.fetch("https://mastodon.social/api/v1/statuses/42", {})).status
+  ).toBe(429);
+  expect(calls).toHaveLength(1);
+  expect(
+    (await pool.fetch("https://mastodon.online/api/v1/statuses/42", {})).ok
+  ).toBe(true);
+  expect((await pool.fetch(profile, {})).ok).toBe(true);
+});
+
+test("mixed or non-public DNS answers cannot reach a socket", async () => {
+  const origin = "https://mastodon.social/api/v1/trends/tags?limit=10";
+  await Promise.all(
+    [
+      "127.0.0.1",
+      "10.1.1.1",
+      "169.254.169.254",
+      "::1",
+      "fc00::1",
+      "::ffff:127.0.0.1",
+    ].map(async (address) => {
+      await expect(
+        fetchMastodon(origin, {}, async () => [
+          { address: "1.1.1.1", family: 4 },
+          { address, family: address.includes(":") ? 6 : 4 },
+        ])
+      ).rejects.toThrow("destination unavailable");
+    })
+  );
+});
+
+test("authenticated Mastodon envelopes strip viewer headers and keep the worker credential local", async () => {
+  const target = "https://mastodon.social/api/v1/statuses/42/context";
+  const reads: RequestInit[] = [];
+  const worker = createReadWorkerApp({
+    token,
+    id: node.id,
+    logger: logger(),
+    fetch: async (url, init) => {
+      expect(url).toBe(target);
+      reads.push(init);
+      return Response.json({ descendants: [] });
+    },
+  });
+  const unauthorized = await worker.app.handle(request(target, "invalid"));
+  expect(unauthorized.status).toBe(401);
+  const accepted = request(target);
+  accepted.headers.set("cookie", "test=private");
+  accepted.headers.set("accept-language", "private");
+  expect((await worker.app.handle(accepted)).status).toBe(200);
+  expect(reads).toHaveLength(1);
+  expect(Object.fromEntries(new Headers(reads[0]?.headers))).toEqual({
+    accept: "application/json",
+  });
+  expect(reads[0]?.redirect).toBe("error");
 });

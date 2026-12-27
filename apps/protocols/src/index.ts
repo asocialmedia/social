@@ -454,21 +454,28 @@ export async function startProtocols() {
       await import("./discovery/discovery-live");
     const { warmDiscoveryInventory, createDiscoveryWarmupRunner } =
       await import("./discovery/discovery-warmup");
-    const { DISCOVERY_WATCH_CHANNEL } =
+    const { DISCOVERY_WATCH_CHANNEL, mastodonInstance } =
       await import("@asm/protocols/discovery");
-    const { createMastodonRefresh } =
+    const { createMastodonRefresh, mastodonCandidates } =
       await import("./discovery/mastodon-inventory");
     let mastodonActiveUntil = 0;
-    const refreshMastodon = createMastodonRefresh(
-      redis,
-      abort.signal,
-      (accepted, failed) => {
-        logger.info(
-          { event: "discovery.mastodon", accepted, failed },
-          "Mastodon inventory refresh"
-        );
-      }
+    const mastodonRefreshers = mastodonInstance.options.map((instance) =>
+      createMastodonRefresh(
+        redis,
+        abort.signal,
+        (accepted, failed) => {
+          logger.info(
+            { event: "discovery.mastodon", instance, accepted, failed },
+            "Mastodon inventory refresh"
+          );
+        },
+        (signal, since) =>
+          mastodonCandidates(signal, pool?.fetch, instance, since),
+        instance
+      )
     );
+    const refreshMastodon = () =>
+      Promise.allSettled(mastodonRefreshers.map((refresh) => refresh()));
     const publisher = redis;
     const reportWarmupFailure = createDiscoveryWarmupFailureReporter(logger);
     const runWarmup = createDiscoveryWarmupRunner();

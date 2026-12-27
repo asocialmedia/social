@@ -1,7 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
 import { once } from "node:events";
 
-import { mastodonInventoryKey } from "@asm/protocols/discovery";
+import {
+  mastodonInventoryKey,
+  mastodonInventoryFor,
+} from "@asm/protocols/discovery";
 import Redis from "ioredis";
 
 import {
@@ -113,4 +116,76 @@ test("a cancelled worker cannot extend the replacement owner's lease", async () 
   expect(await redis.get(lease)).toBe("next");
   expect(await redis.pttl(lease)).toBeLessThanOrEqual(20_000);
   expect(await redis.get(mastodonInventoryKey)).toBe("new");
+});
+
+test("an origin pause does not suppress another instance or overwrite its inventory", async () => {
+  const secondary = mastodonInventoryFor("mastodon.online");
+  const secondaryLease = `${secondary}:lease`;
+  const { signal } = new AbortController();
+  await redis.set(lease, "paused", "EX", 300);
+  await redis.set(mastodonInventoryKey, "paused inventory", "EX", 60);
+  try {
+    const refresh = createMastodonRefresh(
+      redis,
+      signal,
+      () => {},
+      () => Promise.resolve({ items: [], failed: 0, backoff: 0 }),
+      "mastodon.online"
+    );
+    await refresh();
+    expect(await redis.get(secondary)).toBe("[]");
+    expect(await redis.get(mastodonInventoryKey)).toBe("paused inventory");
+    expect(await redis.ttl(lease)).toBeGreaterThan(290);
+    expect(await redis.ttl(secondaryLease)).toBeLessThanOrEqual(60);
+  } finally {
+    await redis.del(secondary, secondaryLease);
+  }
+});
+
+test("the incremental cursor survives replica handoff and advances only with a fenced publication", async () => {
+  const origin = "fosstodon.org";
+  const inventory = mastodonInventoryFor(origin);
+  const cursorKey = `${inventory}:cursor`;
+  const lock = `${inventory}:lease`;
+  const first = "9007199254740993";
+  const second = "9007199254740994";
+  const old = new AbortController();
+  await redis.set(cursorKey, first, "EX", 60);
+  const cursors: (string | undefined)[] = [];
+  const refresh = (cancel: boolean) =>
+    createMastodonRefresh(
+      redis,
+      cancel ? old.signal : new AbortController().signal,
+      () => {},
+      (signal, since) => {
+        cursors.push(since);
+        return mastodonCandidates(
+          signal,
+          (url) => {
+            if (url.includes("timelines/public")) {
+              if (cancel) {
+                old.abort();
+              }
+              return Promise.resolve(
+                Response.json([{ id: first }, { id: second }])
+              );
+            }
+            return Promise.resolve(Response.json([]));
+          },
+          origin,
+          since
+        );
+      },
+      origin
+    );
+  try {
+    await refresh(true)();
+    expect(await redis.get(cursorKey)).toBe(first);
+    await redis.del(lock);
+    await refresh(false)();
+    expect(cursors).toEqual([first, first]);
+    expect(await redis.get(cursorKey)).toBe(second);
+  } finally {
+    await redis.del(cursorKey, lock, inventory);
+  }
 });
