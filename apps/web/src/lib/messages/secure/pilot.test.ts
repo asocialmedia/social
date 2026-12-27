@@ -131,7 +131,20 @@ test("DM and Den opt-in requires an explicit exclusive scope and the same produc
   expect(await pilotOrigin(second, settings, "pilot", pin)).toEqual(
     new URL(env.APP_URL)
   );
+  const legacy = `c${"a1".repeat(12)}`;
+  expect(await pilotOrigin(legacy, settings, "pilot", pin)).toEqual(
+    new URL(env.APP_URL)
+  );
   const rejected = await Promise.all([
+    pilotOrigin(legacy.slice(1), settings, "pilot", pin),
+    pilotOrigin(legacy.toUpperCase(), settings, "pilot", pin),
+    pilotOrigin(`${legacy}a`, settings, "pilot", pin),
+    pilotOrigin(
+      legacy,
+      { ...env, ASM_DELIVERY_PILOT_ROOM: legacy },
+      "pilot",
+      pin
+    ),
     pilotOrigin("community", settings, "pilot", pin),
     pilotOrigin(second, settings, undefined, pin),
     pilotOrigin(second, settings, "pilot", undefined),
