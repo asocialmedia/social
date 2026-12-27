@@ -535,6 +535,24 @@ test("Mastodon writes use the authoritative post, retry once, stay local and sur
       ],
     },
   });
+  const vote = await import("@/app/api/comments/[commentId]/vote/route");
+  const commentId = data.comments.items[0]?.id ?? "";
+  const params = { params: Promise.resolve({ commentId }) };
+  const voteUrl = `http://localhost/api/comments/${commentId}/vote?external=1`;
+  const cast = () =>
+    vote.POST(
+      new Request(voteUrl, {
+        method: "POST",
+        body: JSON.stringify({ value: 1 }),
+      }),
+      params
+    );
+  const voted = await cast();
+  expect(await voted.json()).toEqual({ aura: 1, userVote: 1 });
+  const votedThread = await get();
+  expect(await votedThread.json()).toMatchObject({
+    comments: { items: [{ aura: 1, userVote: 1 }, { parentId: commentId }] },
+  });
   const legacy = await call("kind=bookmarks");
   expect(await legacy.json()).toMatchObject({ items: [] });
   const saved = await call("kind=bookmarks&federated=1");
@@ -542,6 +560,13 @@ test("Mastodon writes use the authoritative post, retry once, stay local and sur
     items: [{ uri, post: { id: uri, asm: { bookmarked: true } } }],
   });
   providerPosts.clear();
+  const withheldVote = await cast();
+  expect(withheldVote.status).toBe(404);
+  const removedVote = await vote.DELETE(
+    new Request(voteUrl, { method: "DELETE" }),
+    params
+  );
+  expect(await removedVote.json()).toEqual({ aura: 0, userVote: 0 });
   expect(await statusOf({ action: "amplify", active: true })).toBe(410);
   expect(
     await statusOf({
