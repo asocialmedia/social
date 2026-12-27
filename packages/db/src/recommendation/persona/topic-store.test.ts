@@ -40,3 +40,29 @@ test("only changed public inputs are recomputed across readers and corrupt entri
     })
   ).toEqual(first);
 });
+
+test("stale single-code-point topics are recomputed and never replace valid multilingual tags", async () => {
+  let cached = JSON.stringify(["🎨", "old"]);
+  const store = {
+    mget: () => Promise.resolve([cached]),
+    pipeline: () => ({
+      set: (_key: string, value: string) => {
+        cached = value;
+      },
+      exec: () => Promise.resolve([]),
+    }),
+  };
+  const inputs = [
+    {
+      id: "unicode",
+      text: "",
+      declared: ["🎨", "漫画", "🚀🌙", "𠀀", "𠀀文"],
+      languages: ["ja"],
+      shared: true,
+    },
+  ];
+  const fresh = await topicFeatures(inputs, store);
+  expect(fresh.get("unicode")).toEqual(["漫画", "🚀🌙", "𠀀文"]);
+  expect(JSON.parse(cached)).toEqual(fresh.get("unicode"));
+  expect(await topicFeatures(inputs, store)).toEqual(fresh);
+});
