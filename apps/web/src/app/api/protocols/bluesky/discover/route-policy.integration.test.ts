@@ -37,6 +37,7 @@ import { discoveryTopics } from "@/lib/protocols/recommendations";
 import type { readBlueskyDiscovery } from "@/lib/protocols/service";
 import { recordTrendGrowth } from "@/lib/protocols/trend-growth";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
+import { verifyNetworkObservation } from "@/lib/recommendations/network-observation";
 import {
   recordServedIds,
   servedSetKey,
@@ -1056,4 +1057,25 @@ test("Bluesky Trending preparation isolates its cursors and only admits evidence
     primary: [rising.id],
     cursor: upstream.cursor,
   });
+});
+
+test("a single supplementary character cannot invalidate the learning receipt for a matching post", async () => {
+  const item = {
+    ...post("unicode", "Software release"),
+    tags: ["🎨", "software", "漫画", "🚀🌙"],
+  };
+  upstream = { items: [item], cursor: null, partial: false };
+  const response = await GET(
+    new Request("http://localhost/api/protocols/bluesky/discover?mode=latest")
+  );
+  const page: DiscoveryPage = await response.json();
+  expect(page.items[0]?.id).toBe(item.id);
+  const token = page.items[0]?.networkRecommendationToken;
+  expect(token).toBeString();
+  const observation = await verifyNetworkObservation(viewerId, token ?? "");
+  expect(observation.postId).toBe(item.id);
+  expect(observation.topics).toContain("software");
+  expect(observation.topics).toContain("漫画");
+  expect(observation.topics).toContain("🚀🌙");
+  expect(observation.topics).not.toContain("🎨");
 });
