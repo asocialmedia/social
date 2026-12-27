@@ -9,6 +9,7 @@ import {
   readDiscoveryPage,
 } from "@asm/protocols/discovery";
 
+import { mastodonUrl, mastodonOperation } from "../reader/mastodon-read";
 import { mastodonCandidates } from "./mastodon-inventory";
 import { createMastodonResource, publicDescendants } from "./mastodon-resource";
 import {
@@ -477,4 +478,72 @@ test("an unsupported remote row is isolated without accepting a malformed root",
   expect(
     mastodonThreadSchema.safeParse({ post: unknown, items: [reply] }).success
   ).toBe(false);
+});
+
+test("media reads require reviewed operations, a local photo and the exact status revision", () => {
+  const url = mastodonUrl("mastodon.social", {
+    kind: "posts",
+    id: "123",
+    onlyMedia: true,
+  });
+  expect(mastodonOperation(new URL(url))).toBe("posts");
+  expect(url).toContain("only_media=true");
+  expect(mastodonOperation(new URL(`${url  }&only_media=true`))).toBeUndefined();
+  const image = {
+    type: "image",
+    id: "111222333",
+    url: "https://files.mastodon.social/media_attachments/files/111/222/333/original/abc.jpeg",
+    description: "Photo description",
+    meta: { original: { width: 800, height: 600 } },
+  };
+  const raw = { ...status, content: "", media_attachments: [image] };
+  expect(normalizeMastodonStatus(raw, observedAt)).toBeNull();
+  const read = (patch: Record<string, unknown>) =>
+    normalizeMastodonStatus(
+      { ...raw, ...patch },
+      observedAt,
+      "mastodon.social",
+      "detail"
+    );
+  const post = read({});
+  expect(post?.media[0]).toMatchObject({
+    type: "image",
+    alt: image.description,
+    width: 800,
+    height: 600,
+  });
+  expect(post?.media[0]?.url).toContain(
+    "/api/protocols/mastodon/attachment?uri="
+  );
+  expect(JSON.stringify(post)).not.toContain("files.mastodon.social");
+  expect(
+    mastodonPostSchema.safeParse({
+      ...post,
+      revision: new Date().toISOString(),
+    }).success
+  ).toBe(false);
+  expect(
+    mastodonPostSchema.safeParse({
+      ...post,
+      media: [{ ...post?.media[0], url: image.url }],
+    }).success
+  ).toBe(false);
+  for (const patch of [
+    { id: "1" },
+    { type: "video" },
+    { remote_url: image.url },
+    { url: image.url.replace("files.", "cdn.") },
+    { url: image.url.replace(".social/", ".online/") },
+  ]) {
+    expect(read({ media_attachments: [{ ...image, ...patch }] })).toBeNull();
+  }
+  for (const patch of [
+    { sensitive: true },
+    { visibility: "direct" },
+    { spoiler_text: "CW" },
+    { local_only: true },
+    { content: "<img src=x>" },
+  ]) {
+    expect(read(patch)).toBeNull();
+  }
 });

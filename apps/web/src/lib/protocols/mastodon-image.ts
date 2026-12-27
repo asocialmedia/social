@@ -7,7 +7,10 @@ import {
   externalMediaVerdicts,
   mediaSafetyInput,
 } from "@asm/db";
-import { mastodonImageSource } from "@asm/protocols/discovery";
+import {
+  mastodonImageSource,
+  mastodonAttachmentSource,
+} from "@asm/protocols/discovery";
 import sharp from "sharp";
 
 import { fetchEmbedImage } from "@/lib/link-embeds/server";
@@ -15,7 +18,7 @@ import { fetchEmbedImage } from "@/lib/link-embeds/server";
 const digest = (data: string | Uint8Array) =>
   createHash("sha256").update(data).digest("hex");
 const pending = new Map<string, Promise<Buffer | null>>();
-async function load(url: string, banner: boolean) {
+async function load(url: string, banner: boolean, text: string) {
   const pointer = `asm:mastodon:asset:${digest(url)}`;
   let reference = await cacheRedis.get(pointer);
   if (!reference) {
@@ -36,15 +39,23 @@ return 1`,
     if (!image || image.body.length > 2 * 1024 * 1024) {
       return null;
     }
-    const bytes = await sharp(image.body, { limitInputPixels: 16_000_000 })
-      .rotate()
-      .resize(banner ? 1200 : 256, banner ? 600 : 256, {
-        fit: "inside",
-        withoutEnlargement: true,
-      })
-      .jpeg({ quality: 82 })
-      .timeout({ seconds: 3 })
-      .toBuffer();
+    const postImage = url.includes("/media_attachments/");
+    const height = banner ? 600 : 256;
+    const render = (width: number, maxHeight: number, quality: number) =>
+      sharp(image.body, { limitInputPixels: 16_000_000 })
+        .rotate()
+        .resize(width, maxHeight, { fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality })
+        .timeout({ seconds: 3 })
+        .toBuffer();
+    let bytes = await render(
+      banner ? 1200 : 256,
+      postImage ? 1200 : height,
+      82
+    );
+    if (postImage && bytes.length > 196_608) {
+      bytes = await render(768, 768, 75);
+    }
     if (bytes.length > 196_608) {
       return null;
     }
@@ -55,7 +66,7 @@ return 1`,
   if (!/^mastodon:[a-f0-9]{64}$/u.test(reference)) {
     return null;
   }
-  const input = mediaSafetyInput([reference], "");
+  const input = mediaSafetyInput([reference], text);
   const verdicts = await externalMediaVerdicts([input], { enqueueLimit: 1 });
   let verdict = verdicts.get(input.key);
   for (const ms of [150, 300, 600, 1200, 1800]) {
@@ -77,22 +88,29 @@ return 1`,
     ? bytes
     : null;
 }
-export async function mastodonImage(url: string, banner: boolean) {
-  if (!mastodonImageSource.safeParse(url).success) {
+export async function mastodonImage(
+  url: string,
+  banner: boolean,
+  context?: string
+) {
+  const schema =
+    context === undefined ? mastodonImageSource : mastodonAttachmentSource;
+  if (!schema.safeParse(url).success) {
     return null;
   }
-  const inflight = pending.get(url);
+  const key = digest(JSON.stringify([url, banner, context]));
+  const inflight = pending.get(key);
   if (inflight) {
     return inflight;
   }
   if (pending.size >= 8) {
     return null;
   }
-  const work = load(url, banner).catch(() => null);
-  pending.set(url, work);
+  const work = load(url, banner, context ?? "").catch(() => null);
+  pending.set(key, work);
   try {
     return await work;
   } finally {
-    pending.delete(url);
+    pending.delete(key);
   }
 }

@@ -6,6 +6,8 @@ import {
   mastodonAuthorSchema,
   mastodonImageSource,
   mastodonImagePath,
+  mastodonAttachmentSource,
+  mastodonAttachmentPath,
   mastodonPostId,
   mastodonInstance,
   mastodonMediaHost,
@@ -36,6 +38,16 @@ const accountSchema = z.object({
   suspended: z.literal(false).optional(),
   limited: z.literal(false).optional(),
 });
+const attachment = z.object({
+  type: z.literal("image"),
+  id: mastodonLocalId,
+  url: mastodonAttachmentSource,
+  description: z.string().max(2000).nullable(),
+  remote_url: z.null().optional(),
+  meta: z.object({
+    original: z.object({ width: z.number(), height: z.number() }),
+  }),
+});
 const status = z.object({
   id: mastodonLocalId,
   account: accountSchema,
@@ -45,11 +57,11 @@ const status = z.object({
   spoiler_text: z.literal(""),
   in_reply_to_id: z.null(),
   in_reply_to_account_id: z.null(),
-  media_attachments: z.array(z.never()).max(0),
+  media_attachments: z.array(attachment).max(4),
   reblog: z.null(),
   quote: z.null(),
   poll: z.null(),
-  content: z.string().min(1).max(12_000),
+  content: z.string().max(12_000),
   created_at: timestamp,
   edited_at: timestamp.nullable(),
   language: z.string().max(16).nullable(),
@@ -187,7 +199,8 @@ export function normalizeMastodonAccount(
 export function normalizeMastodonStatus(
   input: unknown,
   observedAt: number,
-  instance: MastodonInstance = "mastodon.social"
+  instance: MastodonInstance = "mastodon.social",
+  surface: "discovery" | "detail" = "discovery"
 ): ExternalPost | null {
   const parsed = status.safeParse(input);
   if (!parsed.success) {
@@ -207,6 +220,18 @@ export function normalizeMastodonStatus(
     return null;
   }
   const text = plainText(row.content);
+  if (
+    (!text && row.content.trim()) ||
+    (surface === "discovery" && row.media_attachments.length) ||
+    row.media_attachments.some(
+      (image) =>
+        !image.url.startsWith(`https://${mastodonMediaHost(instance)}/`) ||
+        new URL(image.url).pathname.split("/").slice(3, -2).join("") !==
+          image.id
+    )
+  ) {
+    return null;
+  }
   const post = mastodonPostSchema.safeParse({
     source: "mastodon",
     id: row.uri,
@@ -236,7 +261,13 @@ export function normalizeMastodonStatus(
     countersObservedAt: observedAt,
     languages: row.language ? [row.language] : [],
     tags: row.tags.map((tag) => tag.name),
-    media: [],
+    media: row.media_attachments.map((image, index) => ({
+      type: "image",
+      url: mastodonAttachmentPath(row.uri, revision, index),
+      alt: image.description ?? "",
+      width: image.meta.original.width,
+      height: image.meta.original.height,
+    })),
     labels: [],
     upstreamCounts: {
       likes: row.favourites_count,
@@ -248,6 +279,12 @@ export function normalizeMastodonStatus(
   return post.success && !isFeedPromotion(post.data) ? post.data : null;
 }
 
+export function mastodonAttachmentSources(input: unknown) {
+  return (
+    status.safeParse(input).data?.media_attachments.map((image) => image.url) ??
+    []
+  );
+}
 const parentSchema = z.object({
   in_reply_to_id: mastodonLocalId,
   in_reply_to_account_id: mastodonLocalId,
@@ -277,6 +314,7 @@ export function normalizeMastodonReply(
 // A receiving server can attest to local moderation and parent IDs, never to
 // the current body, author metadata, counts or availability at the origin.
 const remoteReply = status.extend({
+  media_attachments: z.array(z.never()).max(0),
   ...parentSchema.shape,
   uri: mastodonPostId,
 });

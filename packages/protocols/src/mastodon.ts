@@ -139,8 +139,21 @@ export function externalDetailPath(uri: string) {
   return `/network/${externalProvider(uri)}?uri=${encodeURIComponent(uri)}`;
 }
 
-// Keep public text separate from AT records. Never accept embedded markup, media,
-// client-supplied interest overrides or a link to a different host or identity.
+export const mastodonAttachmentSource = z
+  .string()
+  .max(512)
+  .regex(
+    /^https:\/\/(?:files\.(?:mastodon\.social|mastodon\.online|fosstodon\.org)|media\.mastodon\.de)\/media_attachments\/files\/(?:\d{3}\/){3,8}original\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/u
+  );
+export function mastodonAttachmentPath(
+  uri: string,
+  revision: string,
+  index: number
+) {
+  return `/api/protocols/mastodon/attachment?uri=${encodeURIComponent(uri)}&revision=${encodeURIComponent(revision)}&index=${index}`;
+}
+// Published media always refers to the owning status and its exact revision.
+
 export const mastodonPostSchema = z
   .object({
     source: z.literal("mastodon"),
@@ -157,7 +170,7 @@ export const mastodonPostSchema = z
       .optional(),
     url: z.string(),
     author: mastodonAuthorSchema,
-    text: z.string().min(1).max(3000),
+    text: z.string().max(3000),
     segments: z.array(z.object({ text: z.string() })).length(1),
     createdAt: z.iso.datetime({ offset: true }),
     indexedAt: z.iso.datetime({ offset: true }),
@@ -165,7 +178,17 @@ export const mastodonPostSchema = z
     revision: z.iso.datetime({ offset: true }),
     languages: z.array(z.string().max(16)).max(1),
     tags: z.array(z.string().max(80)).max(8),
-    media: z.array(z.never()).max(0),
+    media: z
+      .array(
+        z.strictObject({
+          type: z.literal("image"),
+          url: z.string().max(512),
+          alt: z.string().max(2000),
+          width: z.number().int().positive().max(16_000),
+          height: z.number().int().positive().max(16_000),
+        })
+      )
+      .max(4),
     labels: z.array(z.string()).max(0),
     upstreamCounts: z.object({
       likes: counter,
@@ -190,6 +213,11 @@ export const mastodonPostSchema = z
       Date.parse(post.revision) <= Date.parse(post.indexedAt) + 5000 &&
       post.id === `${post.author.id}/statuses/${id}` &&
       post.url === `${post.author.url}/${id}` &&
+      (post.text.length > 0 || post.media.length > 0) &&
+      post.media.every(
+        (image, index) =>
+          image.url === mastodonAttachmentPath(post.id, post.revision, index)
+      ) &&
       post.segments[0]?.text === post.text
     );
   });
@@ -215,6 +243,7 @@ export const mastodonResourceSchema = z.object({
     })
     .optional(),
   post: mastodonPostSchema.nullable().optional(),
+  attachments: z.array(mastodonAttachmentSource).max(4).optional(),
   items: z
     .array(
       mastodonPostSchema.safeExtend({ replyTo: mastodonPostId.optional() })

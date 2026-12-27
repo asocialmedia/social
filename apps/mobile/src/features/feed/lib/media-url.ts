@@ -33,6 +33,9 @@ export function mediaImageUrl(
   media: FeedMedia,
   pixelWidth = 1200
 ): string {
+  if (media.id.startsWith("/api/protocols/mastodon/attachment?")) {
+    return new URL(media.id, apiBase).href;
+  }
   if (media.id.startsWith("https://")) {
     return media.id;
   }
@@ -51,6 +54,9 @@ export function mediaGridImageUrl(
   media: FeedMedia,
   pixelWidth = 800
 ): string {
+  if (media.id.startsWith("/api/protocols/mastodon/attachment?")) {
+    return new URL(media.id, apiBase).href;
+  }
   if (media.id.startsWith("https://")) {
     return media.thumbnailKey ?? media.id;
   }

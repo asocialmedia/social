@@ -14,6 +14,7 @@ import { mastodonUrl } from "../reader/mastodon-read";
 import type { MastodonRead } from "../reader/mastodon-read";
 import {
   normalizeMastodonAccount,
+  mastodonAttachmentSources,
   normalizeMastodonStatus,
   normalizeMastodonReply,
   remoteReplyReference,
@@ -163,13 +164,14 @@ return 1`,
               kind: "posts",
               id: account.localId,
               before: query.cursor,
+              onlyMedia: query.tab === "media" ? true : undefined,
             })
           );
         const items = rows.flatMap((row) => {
           const post =
             query.tab === "replies"
               ? normalizeMastodonReply(row, instance)?.post
-              : normalizeMastodonStatus(row, Date.now(), instance);
+              : normalizeMastodonStatus(row, Date.now(), instance, "detail");
           return post?.author.id === query.actor &&
             post.reading?.accountId === account.localId &&
             (query.tab !== "media" || post.media.length)
@@ -190,7 +192,7 @@ return 1`,
       const id = mastodonLocalId.parse(query.uri.split("/").at(-1));
       const raw = await read({ kind: "status", id });
       const post =
-        normalizeMastodonStatus(raw, Date.now(), instance) ??
+        normalizeMastodonStatus(raw, Date.now(), instance, "detail") ??
         normalizeMastodonReply(raw, instance)?.post;
       if (post && post.id !== query.uri) {
         return { post: null, items: [] };
@@ -227,7 +229,7 @@ return 0`,
         return { post: null, items: [] };
       }
       if (query.kind === "status") {
-        return { post, items: [] };
+        return { post, items: [], attachments: mastodonAttachmentSources(raw) };
       }
       try {
         const context = await read({ kind: "context", id });

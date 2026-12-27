@@ -30,6 +30,7 @@ const operation = z.discriminatedUnion("kind", [
     kind: z.literal("posts"),
     id: mastodonLocalId,
     before: mastodonLocalId.optional(),
+    onlyMedia: z.literal(true).optional(),
   }),
 ]);
 
@@ -62,7 +63,7 @@ export function mastodonUrl(instance: MastodonInstance, input: MastodonRead) {
       return `${base}/accounts/lookup?acct=${read.name}`;
     }
     case "posts": {
-      return `${base}/accounts/${read.id}/statuses?limit=20&exclude_reblogs=true${read.before ? `&max_id=${read.before}` : ""}`;
+      return `${base}/accounts/${read.id}/statuses?limit=20&exclude_reblogs=true${read.onlyMedia ? "&only_media=true" : ""}${read.before ? `&max_id=${read.before}` : ""}`;
     }
     default: {
       throw new Error("Invalid Mastodon read");
@@ -108,6 +109,7 @@ export function mastodonOperation(
             kind: "posts",
             id: value,
             before: query.get("max_id") ?? undefined,
+            onlyMedia: query.get("only_media") === "true" ? true : undefined,
           };
   }
   const read = operation.safeParse(candidate);
