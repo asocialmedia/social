@@ -1,8 +1,10 @@
 import {
   registerFeedActivity,
+  promotionPolicy,
   consumeRateLimit,
   getClientIpFromRequest,
 } from "@asm/db";
+import type { DiscoveryPage } from "@asm/protocols/discovery";
 import { abortable } from "@asm/protocols/discovery";
 import { after } from "next/server";
 
@@ -24,17 +26,90 @@ import {
 import {
   discoveryActivity,
   preparedDiscovery,
+  focusedDiscoveryTopics,
 } from "@/lib/protocols/prepared-discovery";
 import {
   discoveryTopics,
   relatedFeedTopics,
 } from "@/lib/protocols/recommendations";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
-import { interestTrendingTopics } from "@/lib/recommendations/interest-trending";
+import {
+  interestTrendingTopics,
+  isTrendingEvidence,
+} from "@/lib/recommendations/interest-trending";
 import {
   networkFeedContext,
   networkRegionalLocale,
 } from "@/lib/recommendations/network-context";
+
+async function readTrendingGroup(
+  terms: string[],
+  locale: string,
+  signal: AbortSignal,
+  index: number,
+  prepared: boolean,
+  refresh: boolean
+) {
+  // Sidebar topics stay public-safe even when a viewer has opted into adult media.
+  const [trending, personalized] = await Promise.all([
+    cachedDiscoveryHead(discoveryCacheKey("trending", locale, terms)),
+    prepared
+      ? null
+      : cachedDiscoveryHead(discoveryCacheKey("personalized", locale, terms)),
+  ]);
+  const pages = [trending, personalized].filter((entry) => entry !== null);
+  if (prepared) {
+    return pages;
+  }
+  const read = (cursor?: string) => {
+    signal.throwIfAborted();
+    // Only the direct and first related group may start upstream work.
+    return abortable(
+      readBlueskyDiscovery(
+        "trending",
+        cursor,
+        signal,
+        crypto.randomUUID(),
+        locale,
+        terms,
+        false,
+        "all",
+        index > 1 || Boolean(cursor)
+      ),
+      signal
+    );
+  };
+  let head: DiscoveryPage | undefined = trending?.page;
+  if (
+    refresh ||
+    !pages.some(({ page }) =>
+      page.items.some((item) => isTrendingEvidence(item, Date.now()))
+    )
+  ) {
+    const at = Date.now();
+    try {
+      head = await read();
+      pages.push({ at, page: head });
+    } catch (error) {
+      if (!pages.length) {
+        throw error;
+      }
+      return pages.map((entry) => ({
+        ...entry,
+        page: { ...entry.page, partial: true },
+      }));
+    }
+  }
+  // One inventory continuation can corroborate sparse topics without another public search.
+  if (index === 0 && head?.cursor && !signal.aborted) {
+    const at = Date.now();
+    const next = await read(head.cursor).catch(() => null);
+    if (next?.items.length) {
+      pages.push({ at, page: next });
+    }
+  }
+  return pages;
+}
 
 export async function GET(request: Request) {
   const headers = { "cache-control": "private, no-store", vary: "Cookie" };
@@ -73,18 +148,12 @@ export async function GET(request: Request) {
   const interests = context.selected.interests.length
     ? context.selected.interests
     : discoveryTopics(context.profile, [], context.topicScope);
-  const topics = discoveryTopics(
-    context.profile,
-    interests,
-    context.topicScope
-  );
+  const topics = focusedDiscoveryTopics(context);
   const focused = interests.length > 0;
   const neighbors = nativeOnly
     ? []
     : relatedFeedTopics(context).filter(safeTrendLabel).slice(0, 15);
   const locale = networkRegionalLocale(context, "en");
-  // Sidebar labels are public discovery surfaces even for opted-in adults.
-  const explicit = false;
   const activity =
     focused &&
     !nativeOnly &&
@@ -108,82 +177,68 @@ export async function GET(request: Request) {
             const prepared = activity
               ? await preparedDiscovery(activity, context, true)
               : null;
-            const evidence = prepared
-              ? interestTrendingTopics(
-                  [...prepared.page.items, ...prepared.related],
-                  {
-                    ...context,
-                    neighbors,
-                    selected: { ...context.selected, interests },
-                  }
-                )
+            const preparedPosts = prepared
+              ? [...prepared.page.items, ...prepared.related]
               : [];
-            if (prepared && evidence.length && !refresh) {
-              return {
-                items: evidence,
-                partial: prepared.page.partial || prepared.relatedPartial,
-              };
-            }
             const signal = AbortSignal.any([
               request.signal,
               AbortSignal.timeout(750),
             ]);
-            const readHead = async (terms: string[], inventoryOnly = false) => {
-              const cached = await cachedDiscoveryHead(
-                discoveryCacheKey("personalized", locale, terms, explicit)
+            const warm =
+              !refresh &&
+              preparedPosts.some((post) =>
+                isTrendingEvidence(post, Date.now())
               );
-              return (
-                cached?.page ??
-                abortable(
-                  readBlueskyDiscovery(
-                    "personalized",
-                    undefined,
-                    signal,
-                    crypto.randomUUID(),
-                    locale,
-                    terms,
-                    explicit,
-                    "all",
-                    inventoryOnly
-                  ),
-                  signal
-                )
-              );
-            };
-            // Read deeper pools from existing inventory only, under the same deadline.
-            const results = await Promise.allSettled([
-              readHead(topics),
+            const groups = [
+              topics,
               ...Array.from(
                 { length: Math.ceil(neighbors.length / 5) },
-                (_, index) =>
-                  readHead(neighbors.slice(index * 5, index * 5 + 5), index > 0)
+                (_, index) => neighbors.slice(index * 5, index * 5 + 5)
               ),
-            ]);
-            const pages = results.flatMap((result) =>
-              result.status === "fulfilled" ? [result.value] : []
+            ].filter((terms) => terms.length);
+            const results = await Promise.allSettled(
+              groups.map((terms, index) =>
+                readTrendingGroup(terms, locale, signal, index, warm, refresh)
+              )
             );
-            if (!pages.length && evidence.length) {
-              return { items: evidence, partial: true };
+            const pages = results.flatMap((result) =>
+              result.status === "fulfilled" ? result.value : []
+            );
+            if (prepared) {
+              pages.push({
+                at: prepared.at,
+                page: {
+                  items: preparedPosts,
+                  cursor: null,
+                  partial: prepared.page.partial || prepared.relatedPartial,
+                },
+              });
             }
-            if (!pages.length) {
+            if (groups.length && !pages.length) {
               throw new Error("Trending discovery unavailable");
             }
+            // Check each revision once. A newer rejected edit must not revive a cached version.
+            const unique = new Map(
+              pages
+                .toSorted((a, b) => a.at - b.at)
+                .flatMap(({ page }) =>
+                  page.items.map((post) => [post.id, post] as const)
+                )
+            );
+            const candidates = [...unique.values()];
+            const policy = await promotionPolicy(candidates, session?.user.id);
             return {
               items: interestTrendingTopics(
-                [
-                  ...pages.flatMap((page) => page.items),
-                  ...(prepared?.page.items ?? []),
-                  ...(prepared?.related ?? []),
-                ],
-                {
-                  ...context,
-                  neighbors,
-                  selected: { ...context.selected, interests },
-                }
+                candidates.filter(
+                  (post) =>
+                    !policy.suppressed.has(post.id) &&
+                    !policy.demoted.has(post.id)
+                ),
+                { ...context, neighbors, selected: { interests } }
               ),
               partial:
-                pages.length < results.length ||
-                pages.some((page) => page.partial),
+                results.some((result) => result.status === "rejected") ||
+                pages.some(({ page }) => page.partial),
             };
           })()
         : Promise.resolve({ items: [], partial: false }),

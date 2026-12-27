@@ -651,3 +651,44 @@ test("native head preparation fences duplicate work and never counts a backgroun
     await redis.del(key, `${key}:lease`);
   }
 }, 15_000);
+
+test("Trending preparation has isolated ranking and cannot become a personalized cursor", async () => {
+  await choose(["software"]);
+  const query = new URLSearchParams({
+    surface: "home",
+    take: "20",
+    mode: "trending",
+  });
+  const options = nativeRefreshOptions(
+    query,
+    userId,
+    "default",
+    settings.revision,
+    "post",
+    "trending"
+  );
+  const personalized = nativeRefreshOptions(
+    query,
+    userId,
+    "default",
+    settings.revision,
+    "post"
+  );
+  const key = preparationKey(options);
+  expect(key).not.toEqual(preparationKey(personalized));
+  expect(personalized.nativeQuery).not.toContain("trending");
+  try {
+    expect(await prepareNetworkHead(options)).toBe(true);
+    const generation = await redis.get(key);
+    expect(generation).toBeTruthy();
+    generations.add(generation ?? "");
+    const cursor = `nf1.${generation}.0`;
+    const trending = await read("trending", "post", cursor);
+    expect(trending.status).toBe(200);
+    expect(trending.page.posts.length).toBeGreaterThan(0);
+    const other = await read("personalized", "post", cursor);
+    expect(other.status).toBe(410);
+  } finally {
+    await redis.del(key, `${key}:lease`);
+  }
+}, 15_000);

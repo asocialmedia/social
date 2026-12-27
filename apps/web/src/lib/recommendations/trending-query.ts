@@ -1,3 +1,3 @@
 export function trendingFeedQueryKey(userId?: string) {
-  return ["trending-feed", "v6", userId ?? "guest"] as const;
+  return ["trending-feed", "v7", userId ?? "guest"] as const;
 }

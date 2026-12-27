@@ -4,7 +4,38 @@
 // at most a couple of consecutive slots per author, and a hard cap on the
 // share of the page any single author may occupy.
 
+export type NativeMomentum = readonly [
+  hours: number,
+  votes: number,
+  saves: number,
+  comments: number,
+  responses: number,
+  relevance: number,
+  seen: number,
+  demotion: number,
+];
+
+// Same formula as crates/ranking/src/lib.rs. No views or frozen aggregate score.
+export function nativeMomentumScore([
+  age,
+  votes,
+  saves,
+  comments,
+  responses,
+  relevance,
+  seen,
+  demotion,
+]: NativeMomentum) {
+  const endorsements = votes + 2.5 * saves;
+  const activity =
+    endorsements + Math.min(comments + 1.5 * responses, 2 + endorsements);
+  const confidence = activity / (activity + 3);
+  const pace = (activity * confidence) / (1 + age / 6) ** 1.2;
+  return Math.log1p(pace) * (1 + relevance) * (1 - seen) - demotion;
+}
+
 export interface ScoredCandidate<T> {
+  momentum?: NativeMomentum;
   post: T;
   features?: readonly number[];
   native?: readonly [number, number, number, number, number];
@@ -294,15 +325,28 @@ export function encodeRankTask<T extends RankablePost>(
   const topic = labels();
   const media = labels();
   const hasNative = candidates.some((item) => item.native !== undefined);
+  const unique =
+    new Set(candidates.map((item) => item.post.id)).size === candidates.length;
+  const hasMomentum =
+    unique &&
+    candidates.length > 0 &&
+    candidates.every(
+      (item) =>
+        item.momentum !== undefined &&
+        !item.native &&
+        !item.features &&
+        item.sourceMask === undefined
+    );
   const canScore =
     (!hasNative || candidates.every((item) => item.native !== undefined)) &&
     candidates.every((item) => item.features?.length === 11) &&
-    new Set(candidates.map((item) => item.post.id)).size === candidates.length;
-  const sorted = canScore
-    ? candidates.toSorted((a, b) =>
-        a.post.id < b.post.id ? -1 : Number(a.post.id > b.post.id)
-      )
-    : ordered(candidates);
+    unique;
+  const sorted =
+    canScore || hasMomentum
+      ? candidates.toSorted((a, b) =>
+          a.post.id < b.post.id ? -1 : Number(a.post.id > b.post.id)
+        )
+      : ordered(candidates);
   const features = canScore ? sorted.map((item) => item.features) : undefined;
   const native =
     canScore && hasNative ? sorted.map((item) => item.native) : undefined;
@@ -324,6 +368,7 @@ export function encodeRankTask<T extends RankablePost>(
       sources,
       weights,
       native,
+      momentum: hasMomentum ? sorted.map((item) => item.momentum) : undefined,
     }),
   };
 }

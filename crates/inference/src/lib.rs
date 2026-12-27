@@ -1,3 +1,4 @@
+pub mod promotion;
 use anyhow::{Result, ensure};
 use image::{DynamicImage, ImageDecoder, ImageFormat};
 use std::io::Cursor;

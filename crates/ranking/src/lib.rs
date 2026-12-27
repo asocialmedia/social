@@ -55,6 +55,26 @@ fn score(f: &[f64; 11]) -> f64 {
         + f[7] * 14.;
     (base * f[8] * f[9] * f[10]).min(100.)
 }
+// Cumulative interactions estimate pace, not a time series. Discount tiny samples
+// and bound discussion lift so one long argument cannot dominate a quiet feed.
+fn momentum(
+    [
+        age,
+        votes,
+        saves,
+        comments,
+        responses,
+        relevance,
+        seen,
+        demotion,
+    ]: [f64; 8],
+) -> f64 {
+    let endorsements = votes + 2.5 * saves;
+    let activity = endorsements + (comments + 1.5 * responses).min(2. + endorsements);
+    let confidence = activity / (activity + 3.);
+    let pace = activity * confidence / (1. + age / 6.).powf(1.2);
+    (pace.ln_1p() * (1. + relevance) * (1. - seen)) - demotion
+}
 pub trait Rank {
     fn rank(&self) -> Vec<usize>;
 }
@@ -68,7 +88,10 @@ impl Rank for Task {
         }
         let c = &self.config;
         let mut remaining: Vec<_> = (0..self.rows.len()).collect();
-        if let Some(features) = &self.features {
+        if let Some(rows) = &self.momentum {
+            let scores: Vec<_> = rows.iter().copied().map(momentum).collect();
+            remaining.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
+        } else if let Some(features) = &self.features {
             let scores: Vec<_> = features
                 .par_iter()
                 .enumerate()
@@ -170,6 +193,19 @@ impl Rank for Task {
 mod tests {
     use super::*;
     use contracts::permutation;
+    #[test]
+    fn native_trending_uses_live_evidence_and_preserves_ties() {
+        let mut task: Task = serde_json::from_str(r#"{"config":{"pageSize":4,"maxSingleAuthorShare":1},"rows":[[0,[],[]],[1,[],[]],[2,[],[]],[3,[],[]]],"momentum":[[1,1,0,0,0,0,0,0],[3,7,1,0,0,0,0,0],[1200,40,3,0,0,0,0,0],[1,1,0,0,0,0,0,0]]}"#).unwrap();
+        assert!(task.valid());
+        assert_eq!(task.rank(), [1, 0, 3, 2]);
+        let rows = task.momentum.as_mut().unwrap();
+        rows[1][7] = 15.;
+        assert_eq!(task.rank(), [0, 3, 2, 1]);
+        task.momentum.as_mut().unwrap()[0][2] = -1.;
+        assert!(!task.valid());
+        task.momentum = Some(vec![]);
+        assert!(!task.valid());
+    }
     #[test]
     fn diversity_and_completion() {
         let mut t:Task=serde_json::from_str(r#"{"config":{"pageSize":3,"maxConsecutivePerAuthor":1},"rows":[[0,[],[1]],[0,[],[1]],[1,[],[2]]]}"#).unwrap();

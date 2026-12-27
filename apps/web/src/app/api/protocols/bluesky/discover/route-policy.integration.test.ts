@@ -1,11 +1,13 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
+  cacheRedis,
   closePrisma,
   closeQueueConnections,
   EXTERNAL_MEDIA_SAFETY_QUEUE,
   externalMediaSafetyInput,
   getQueue,
+  recordPromotionObservations,
   recordSharedTopicRelations,
   recordNetworkSignal,
   readNetworkPreferences,
@@ -33,6 +35,7 @@ import {
 } from "@/lib/protocols/discovery-cache";
 import { discoveryTopics } from "@/lib/protocols/recommendations";
 import type { readBlueskyDiscovery } from "@/lib/protocols/service";
+import { recordTrendGrowth } from "@/lib/protocols/trend-growth";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 import {
   recordServedIds,
@@ -40,6 +43,7 @@ import {
 } from "@/lib/recommendations/served-set";
 import { setAdultBirthday } from "@/lib/test-support/adult-viewer";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
+import { protocolRequestHeaders } from "@/lib/test-support/protocol-request-headers";
 
 const users = disposableUsers("Bluesky discovery policy");
 let viewerId: string;
@@ -516,6 +520,114 @@ test("quiet external posts cannot qualify for trending discovery", async () => {
   expect(page.items.map((entry) => entry.id)).toEqual([upstream.items[1]?.id]);
 });
 
+test("Trending can prioritize observed growth over a larger lifetime total on a cached page", async () => {
+  const now = Date.now();
+  const rising = post("rising-software", "Software release notes");
+  const plateau = {
+    ...post("steady-software", "Software developer conference"),
+    createdAt: rising.createdAt,
+    upstreamCounts: { ...rising.upstreamCounts, likes: 52 },
+  };
+  await seedHead("trending", {
+    cursor: null,
+    items: [plateau, rising],
+    partial: false,
+  });
+  await recordTrendGrowth(
+    cacheRedis,
+    [
+      {
+        ...rising,
+        upstreamCounts: { ...rising.upstreamCounts, likes: 10 },
+      },
+    ],
+    now - 360_000
+  );
+  await recordTrendGrowth(cacheRedis, [rising], now - 60_000);
+  const response = await GET(
+    new Request(
+      "http://localhost/api/protocols/bluesky/discover?mode=trending",
+      { headers: protocolRequestHeaders() }
+    )
+  );
+  const result: DiscoveryPage = await response.json();
+  expect(result.items.map((entry) => entry.id)).toEqual([
+    rising.id,
+    plateau.id,
+  ]);
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("a signed-in cold-start Latest page includes quiet posts in scope, unlike Trending", async () => {
+  const headers = protocolRequestHeaders();
+  const fresh = {
+    ...post("fresh", "A software walkthrough for first-time developers"),
+    createdAt: new Date(Date.now() - 10_000).toISOString(),
+    upstreamCounts: { likes: 0, quotes: 0, replies: 0, reposts: 0 },
+  };
+  const active = post("active", "Software security conference highlights");
+  upstream.items = [active, fresh, post("off-topic", "Elections and politics")];
+  const [latest, trending] = await Promise.all(
+    ["latest", "trending"].map(async (mode) => {
+      const response = await GET(
+        new Request(
+          `http://localhost/api/protocols/bluesky/discover?mode=${mode}`,
+          { headers }
+        )
+      );
+      const result: DiscoveryPage = await response.json();
+      return result.items.map((entry) => entry.id);
+    })
+  );
+  expect(latest).toEqual([fresh.id, active.id]);
+  expect(trending).toEqual([active.id]);
+});
+
+test("late promotion decisions and cold service pitches are removed from cached heads and live continuations", async () => {
+  const headers = protocolRequestHeaders();
+  const late = post(
+    "late",
+    "Software services. Contact us today! https://example.test"
+  );
+  const pitch = {
+    ...post("pitch", "We build custom software platforms for businesses."),
+    externalLink: {
+      description: "",
+      title: "Software development company",
+      url: "https://studio.example",
+    },
+  };
+  const clean = post("clean", "An introduction to software testing");
+  upstream.items = [late, pitch, clean];
+  await seedHead("personalized", upstream);
+  await recordPromotionObservations([
+    {
+      post: late,
+      model: {
+        commercial: 0.99,
+        solicitation: 0.99,
+        editorial: 0.01,
+        creative: 0.01,
+      },
+    },
+  ]);
+  const fetchPage = async (query: string) => {
+    const response = await GET(
+      new Request(`http://localhost/api/protocols/bluesky/discover?${query}`, {
+        headers,
+      })
+    );
+    const page: DiscoveryPage = await response.json();
+    expect(response.status).toBe(200);
+    expect(page.items.map((entry) => entry.id)).toEqual([clean.id]);
+    expect(page.cursor).toBe(upstream.cursor);
+  };
+  await fetchPage("mode=personalized");
+  expect(read).not.toHaveBeenCalled();
+  await fetchPage(`mode=latest&cursor=${crypto.randomUUID()}`);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 test("Explore gates discovery by the active interests and exclusions", async () => {
   preferences.avoidedTopics = ["politics"];
   await syncPreferences();
@@ -743,6 +855,45 @@ test("a graphless profile blends learned inventory while keeping exact paginatio
   expect(page.items.map((item) => item.id)).toEqual([related.id]);
 });
 
+test("preparation omits both service pitches and model-confirmed offers without advancing the cursor", async () => {
+  const { discoveryActivity, prepareDiscovery } =
+    await import("@/lib/protocols/prepared-discovery");
+  const { preparationKey } = await import("@asm/db");
+  const context = await networkFeedContext(viewerId);
+  const activity = discoveryActivity(viewerId, context, "en", "all");
+  const key = `${preparationKey(activity)}:bluesky`;
+  keys.add(key);
+  keys.add(`${key}:lease`);
+  const service = {
+    ...post("pitch", "We provide software services. Contact us today!"),
+    externalLink: {
+      description: "",
+      title: "Software services",
+      url: "https://studio.example",
+    },
+  };
+  const confirmed = post("confirmed", "Software prints in my shop now!");
+  await recordPromotionObservations([
+    {
+      post: confirmed,
+      model: {
+        commercial: 0.94,
+        solicitation: 0.9,
+        editorial: 0.01,
+        creative: 0.01,
+      },
+    },
+  ]);
+  const clean = post("ordinary", "Software testing conference schedule");
+  upstream.items = [service, clean, confirmed];
+  expect(await prepareDiscovery(activity)).toBe(true);
+  const saved = await redis.get(key);
+  expect(JSON.parse(saved ?? "null")).toMatchObject({
+    primary: [clean.id],
+    cursor: upstream.cursor,
+  });
+});
+
 test("one active profile publishes references once and a later author fence invalidates its head", async () => {
   const { discoveryActivity, prepareDiscovery, preparedDiscovery } =
     await import("@/lib/protocols/prepared-discovery");
@@ -867,4 +1018,43 @@ test("Trending adds engaged learned neighbors without displacing an exact post o
   expect(result.items.map((p) => p.id)).toEqual([first.id, related.id]);
   expect(result.cursor).toBe(upstream.cursor);
   expect(result.items[1]?.discoveryContext?.level).toBe(1);
+});
+
+test("Bluesky Trending preparation isolates its cursors and only admits evidenced activity", async () => {
+  const { discoveryActivity, prepareDiscovery } =
+    await import("@/lib/protocols/prepared-discovery");
+  const { preparationKey } = await import("@asm/db");
+  const context = await networkFeedContext(viewerId);
+  const activity = discoveryActivity(
+    viewerId,
+    context,
+    "en",
+    "all",
+    "trending"
+  );
+  const key = `${preparationKey(activity)}:bluesky`;
+  keys.add(key);
+  keys.add(`${key}:lease`);
+  expect(preparationKey(activity)).not.toEqual(
+    preparationKey(discoveryActivity(viewerId, context, "en", "all"))
+  );
+  const quiet = {
+    ...post("quiet", "Software testing"),
+    upstreamCounts: { likes: 1 },
+  };
+  const rising = {
+    ...post("rising", "Software development"),
+    upstreamCounts: { likes: 250 },
+  };
+  upstream = {
+    items: [quiet, rising],
+    cursor: crypto.randomUUID(),
+    partial: false,
+  };
+  expect(await prepareDiscovery(activity)).toBe(true);
+  const saved = await redis.get(key);
+  expect(JSON.parse(saved ?? "null")).toMatchObject({
+    primary: [rising.id],
+    cursor: upstream.cursor,
+  });
 });

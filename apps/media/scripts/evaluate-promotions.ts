@@ -1,3 +1,4 @@
+import { PROMOTION_EVIDENCE, promotionEvidenceSuppresses } from "@asm/db";
 import {
   assessPromotion,
   isFeedPromotion,
@@ -12,7 +13,9 @@ import { classificationReport } from "../src/analyze/embedding/evaluation";
 const row = z.object({
   reviewed: z.literal(true),
   label: z.enum(["ordinary", "promotion"]),
-  source: z.enum(["asm", "bluesky"]),
+  source: z.enum(["asm", "bluesky", "world"]),
+  title: z.string().max(2048).optional(),
+  evidence: z.enum(PROMOTION_EVIDENCE).optional(),
   language: z.string().regex(/^[a-z]{2,3}$/),
   text: z.string().max(8192),
   url: z.string().max(4096).optional(),
@@ -43,7 +46,7 @@ const report = classificationReport(
     const features = promotionFeatures(item.text, item.url, item.image);
     const post = {
       text: item.text,
-      externalLink: { url: item.url },
+      externalLink: { url: item.url, title: item.title },
       media: [{ ocrText: item.ocr }],
     };
     return {
@@ -55,6 +58,7 @@ const report = classificationReport(
       expectedExplicit: item.label === "promotion",
       predictedExplicit:
         isFeedPromotion(post) ||
+        promotionEvidenceSuppresses(item.evidence, features, model) ||
         assessPromotion(features, model) === "suppress",
     };
   })
@@ -65,6 +69,9 @@ console.log(
   JSON.stringify(
     {
       ...report,
+      reviewedPreviews: rows.filter(
+        (item) => item.evidence === "merchant_preview"
+      ).length,
       precision: detected ? truePositive / detected : null,
       recall: truePositive / (truePositive + falseNegative),
     },

@@ -767,3 +767,164 @@ test("Trending gives recent engagement a chance against a day of accumulated rea
     }).map((item) => item.id)
   ).toEqual(["hot", "old"]);
 });
+
+test("Trending separates recent traction from chronological order, reply volume and stale popularity", () => {
+  const now = Date.parse("2026-10-19T12:00:00Z");
+  const rows = [
+    ["newest", 0, 10, 0],
+    ["argument", 1, 0, 40_000],
+    ["rising", 20, 40, 0],
+    ["archive", 1440, 1000, 0],
+  ] as const;
+  const items = rows.map(([id, minutes, likes, replies]) => {
+    const base = post(id, id);
+    return {
+      ...base,
+      author: { ...base.author, id },
+      createdAt: new Date(now - minutes * 60_000).toISOString(),
+      upstreamCounts: { likes, replies },
+    };
+  });
+  const ranked = rankExternalForViewer(items, profile, {
+    mode: "trending",
+    now,
+  });
+  expect(ranked.map((row) => row.id)).toEqual([
+    "rising",
+    "archive",
+    "newest",
+    "argument",
+  ]);
+});
+
+test("Trending corroborates independent authors and spaces a shared thread without dropping rows", () => {
+  const items = ["one", "two", "three", "four"].map((id, index) => {
+    const base = post(id, id);
+    return {
+      ...base,
+      author: { ...base.author, id },
+      tags: ["umbrella", index < 2 ? id : "shared"],
+      replyRoot: index < 2 ? "thread" : id,
+      upstreamCounts: { likes: 50 },
+    };
+  });
+  const ranked = rankExternalForViewer(items, profile, {
+    mode: "trending",
+    now: Date.parse(items[0].createdAt),
+  });
+  expect(ranked.map((row) => row.id)).toEqual(["three", "one", "four", "two"]);
+});
+
+test("Trending may prefer a well-matched post to a marginally more popular generic item", () => {
+  const popular = {
+    ...post("popular", "Announcements"),
+    upstreamCounts: { likes: 90 },
+  };
+  const relevant = {
+    ...post("personal", "Astronomy"),
+    upstreamCounts: { likes: 75 },
+  };
+  const ranked = rankExternalForViewer([popular, relevant], profile, {
+    mode: "trending",
+    now: Date.parse(relevant.createdAt),
+  });
+  expect(ranked[0]?.id).toBe("personal");
+});
+
+test("Trending sends numeric evidence only, invalid permutations fall back without losing posts", async () => {
+  const rows = Array.from({ length: 200 }, (_, index) => ({
+    ...post(`private-id-${index}`, `private text ${index}`),
+    upstreamCounts: {
+      likes: 10 + index,
+      replies: index % 4,
+      quotes: 2,
+      reposts: 3,
+    },
+  }));
+  const options = {
+    now: Date.parse(rows[0].createdAt),
+    mode: "trending",
+  } as const;
+  let dispatched = false;
+  const actual = await scheduleExternalForViewer(
+    rows,
+    profile,
+    options,
+    (payload, size) => {
+      dispatched = true;
+      expect(payload).not.toContain("private");
+      const { external } = JSON.parse(payload);
+      expect(external.evidence).toHaveLength(size);
+      expect(external.evidence[0]).toEqual([0, 209, 3, 3, 2]);
+      expect(external.scores.every((value: number) => value === 0)).toBe(true);
+      return Promise.resolve(Array.from({ length: size }, () => 0));
+    }
+  );
+  expect(dispatched).toBe(true);
+  expect(actual).toEqual(rankExternalForViewer(rows, profile, options));
+});
+
+test("verified growth breaks Trending ties and is bounded in both worker and fallback scoring", async () => {
+  const rows = Array.from({ length: 200 }, (_, i) => ({
+    ...post(`post-${i}`, `Topic ${i}`),
+    upstreamCounts: { likes: 80, replies: 0, quotes: 0, reposts: 0 },
+  }));
+  const now = Date.parse(rows[0].createdAt);
+  const trendGrowth = new Map([
+    [rows[42].id, 10],
+    [rows[7].id, Number.NaN],
+    [rows[4].id, -1],
+  ]);
+  const options = { mode: "trending", now, trendGrowth } as const;
+  let sent = false;
+  const local = await scheduleExternalForViewer(
+    rows,
+    profile,
+    options,
+    (payload) => {
+      sent = true;
+      const { external } = JSON.parse(payload);
+      expect(external.scores[0]).toBe(1.5);
+      expect(
+        external.scores.slice(1).every((score: number) => score === 0)
+      ).toBe(true);
+      return Promise.resolve(null);
+    }
+  );
+  expect(sent).toBe(true);
+  expect(local[0].id).toBe(rows[42].id);
+  const pair = rows.slice(0, 2);
+  expect(
+    rankExternalForViewer(pair, profile, {
+      mode: "personalized",
+      now,
+      trendGrowth: new Map([[pair[1].id, 1.5]]),
+    })
+  ).toEqual(
+    rankExternalForViewer(pair, profile, { mode: "personalized", now })
+  );
+});
+
+test("a second active post beats stale backfill, while a third waits for other authors", () => {
+  const now = Date.now();
+  const posts = Array.from({ length: 4 }, (_, index) => {
+    const base = post(
+      String(index),
+      ["First results", "New images", "Another mission", "Archive"][index] ??
+        "Fixture"
+    );
+    return {
+      ...base,
+      author: { ...base.author, id: index === 3 ? "other" : "same" },
+      createdAt: new Date(
+        now - (index === 3 ? 72 : 1) * 3_600_000
+      ).toISOString(),
+      upstreamCounts: { likes: 200 - index },
+    };
+  });
+  const result = rankExternalForViewer(posts, profile, {
+    mode: "trending",
+    now,
+  });
+  expect(result.map((entry) => entry.id)).toEqual(["0", "1", "3", "2"]);
+});

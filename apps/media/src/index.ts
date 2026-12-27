@@ -61,6 +61,8 @@ if (import.meta.main) {
     EXTERNAL_SAFETY_CONCURRENCY,
   } = await import("./queues/analysis-queues");
   const { processPostAnalyze } = await import("./jobs/analysis/analyze-post");
+  const { processWorldPromotions } =
+    await import("./jobs/safety/world-promotions");
   const { warmExternalMediaSafety } =
     await import("./jobs/safety/warm-external-media-safety");
   const { processMediaScan } = await import("./jobs/scanning/scan");
@@ -179,6 +181,9 @@ if (import.meta.main) {
     try {
       if (await redis.set("asm:media:warm-safety:v1", "1", "PX", 4500, "NX")) {
         await warmExternalMediaSafety();
+        await processWorldPromotions().catch(() =>
+          mediaLogger.warn({}, "World promotion batch unavailable")
+        );
       }
     } catch (error) {
       mediaLogger.warn(

@@ -112,13 +112,16 @@ export function isPromotionCommentary(text: string, businessContact = false) {
     .trim();
   return (
     commentary.test(body) ||
+    /\b(?:reported (?:it |this |them |the (?:pitch|ad) )?as spam|(?:emergency|disaster) relief|(?:free|no[- ]cost) (?:emergency |support )?(?:services|shelter|assistance|aid) for (?:victims|those affected|survivors|[a-z-]+ survivors)|(?:open[- ]source|coding|software) tutorial)\b/iu.test(
+      body
+    ) ||
     (!businessContact &&
       (/\b(?:can|could|would) (?:i|we|you|they)\b(?! can\b)/i.test(body) ||
         /\b(?:where|when|how) (?:can|could|would|do|does|did|should) (?:i|we|you|they)\b/i.test(
           body
         ))) ||
     /[?？¿]\s*$/u.test(body) ||
-    /["“«‘](?:shop now|buy now|order now|use (?:my )?code|#ad|sponsored by|promo code)/iu.test(
+    /["“«‘](?:shop now|buy now|order now|use (?:my )?code|#ad|sponsored by|promo code|contact us today|call us today|request a quote|we (?:provide|offer|build|develop|design) )/iu.test(
       body
     ) ||
     /\b(?:the|this|that|an) (?:ad|advertisement|banner|coupon|commercial|slogan|promo code|discount code) (?:says|said|reads|is|was|for|from|shows|claims|promises|didn't|doesn't)\b/i.test(

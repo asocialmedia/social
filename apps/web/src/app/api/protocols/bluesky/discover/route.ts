@@ -62,6 +62,10 @@ import {
   scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
+import {
+  readTrendGrowth,
+  recordTrendGrowth,
+} from "@/lib/protocols/trend-growth";
 import { discoveryMetadata } from "@/lib/recommendations/discovery-metadata";
 import { exploreTopics } from "@/lib/recommendations/explore-topics";
 import {
@@ -210,7 +214,7 @@ export function GET(request: Request) {
     const refresh = query.get("refresh") === "1";
     const active =
       session?.user.id &&
-      mode.data === "personalized" &&
+      mode.data !== "latest" &&
       !exploring &&
       level.data === 0 &&
       !cursor &&
@@ -218,7 +222,13 @@ export function GET(request: Request) {
       process.env.ASM_FEED_REFRESH === "1" &&
       process.env.ASM_SCHEDULER_URL &&
       process.env.ASM_SCHEDULER_TOKEN
-        ? discoveryActivity(session.user.id, network, locale.data, content.data)
+        ? discoveryActivity(
+            session.user.id,
+            network,
+            locale.data,
+            content.data,
+            mode.data
+          )
         : undefined;
     if (active) {
       after(async () => {
@@ -289,8 +299,14 @@ export function GET(request: Request) {
         }
       });
     };
+    let observedAt: number | undefined;
     const readForViewer = async () => {
       if (prepared && !sourceStatus) {
+        // Prepared IDs have just been rehydrated from the live, fenced
+        // inventory. Reusing their preparation time makes replays idempotent.
+        if (!prepared.page.partial) {
+          observedAt = prepared.at;
+        }
         return prepared.page;
       }
       if (sourceStatus) {
@@ -317,7 +333,12 @@ export function GET(request: Request) {
         ? AbortSignal.any([request.signal, deadline])
         : request.signal;
       try {
-        return await abortable(read(signal), signal);
+        const startedAt = Date.now();
+        const result = await abortable(read(signal), signal);
+        if (!cursor && !result.partial) {
+          observedAt = startedAt;
+        }
+        return result;
       } catch (error) {
         if (
           !mixed ||
@@ -495,32 +516,28 @@ export function GET(request: Request) {
         ].map((post) => [post.id, post])
       ).values(),
     ];
+    // This lookup races the existing visibility and safety checks. Never wait
+    // for an optional trend signal on the response path.
+    const pendingGrowth =
+      mode.data === "trending" ? readTrendGrowth(cacheRedis, candidates) : null;
     const hidden = await hiddenExternalTargets(
       candidates.map((post) => post.id)
     );
-    const stopFeatures = timing.start("inference");
-    const metadata = await topicFeatures(
-      candidates.map((post) => ({
-        id: post.id,
-        text: `${post.text} ${post.externalLink?.title ?? ""} ${post.media.map((media) => media.alt).join(" ")}`,
-        declared: externalPostTopics(post),
-        languages: post.languages,
-        shared: true,
-      })),
-      cacheRedis
-    );
-    stopFeatures();
     const stopFiltering = timing.start("filtering");
     const now = Date.now();
     const notBefore = feedHistoryStart(exploring ? "explore" : mode.data, now);
-    const eligibleCandidates = filterExternalRecommendations(
+    // Latest is chronological even for a new signed-in reader. Guests still
+    // need proven engagement, as do ranked cold starts and Trending.
+    const requireEngagement =
+      !viewer ||
+      mode.data === "trending" ||
+      (mode.data !== "latest" && coldStart);
+    const matching = filterExternalRecommendations(
       candidates.filter((post) => !hidden.has(post.id)),
       excluded
     ).filter(
       (post) =>
-        !isFeedPromotion(post) &&
-        ((!coldStart && mode.data !== "trending") ||
-          isExternalTrendingPost(post)) &&
+        (!requireEngagement || isExternalTrendingPost(post)) &&
         (content.data !== "video" ||
           post.media.some((media) => media.type === "video")) &&
         (includeExplicit ? true : !blueskyMediaIsExplicit(post)) &&
@@ -548,6 +565,13 @@ export function GET(request: Request) {
         ) &&
         isFreshDiscoveryTimestamp(post.createdAt, now, notBefore)
     );
+    // Recheck after merging every source, including already prepared pages.
+    // A late decision must not reserve a slot or influence feature extraction.
+    const ordinary = matching.filter((post) => !isFeedPromotion(post));
+    const policy = await promotionPolicy(ordinary, viewer);
+    const eligibleCandidates = ordinary.filter(
+      (post) => !policy.suppressed.has(post.id)
+    );
     stopFiltering();
     const filtered = await timing.measure("safety", () =>
       filterExternalMediaSafety(eligibleCandidates, {
@@ -556,7 +580,21 @@ export function GET(request: Request) {
         includeExplicit,
       })
     );
-    const policy = await promotionPolicy(filtered, session?.user.id);
+    const stopFeatures = timing.start("inference");
+    const metadata = await topicFeatures(
+      filtered.map((post) => ({
+        id: post.id,
+        text: `${post.text} ${post.externalLink?.title ?? ""} ${post.media.map((media) => media.alt).join(" ")}`,
+        declared: externalPostTopics(post),
+        languages: post.languages,
+        shared: true,
+      })),
+      cacheRedis
+    );
+    stopFeatures();
+    const trendGrowth = pendingGrowth
+      ? await Promise.race([pendingGrowth, undefined])
+      : undefined;
     const stopRanking = timing.start("ranking");
     const primaryInterests = exploring
       ? exploreSeeds
@@ -581,6 +619,7 @@ export function GET(request: Request) {
               socialProof: social?.weights,
               topicScope: network.topicScope,
               topics: metadata,
+              trendGrowth,
               video: content.data === "video",
             },
             (payload, size) =>
@@ -599,7 +638,6 @@ export function GET(request: Request) {
         (post) => externalNetworkInterestScore(post, exploreSeeds) > 0
       );
     }
-    items = items.filter((post) => !policy.suppressed.has(post.id));
     items = boundDiscoveryPage(items, page.items, relatedIds);
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
@@ -616,6 +654,22 @@ export function GET(request: Request) {
       reason = "safety_pending_or_restricted";
     } else if (!reason && !items.length) {
       reason = "no_eligible_matches";
+    }
+    // Only sample successful primary reads after eligibility. Never advance a
+    // counter from a cached payload, retry cursor, supplemental row or impression.
+    const sampledAt = observedAt;
+    if (sampledAt) {
+      after(async () => {
+        const primary = new Set(page.items);
+        const eligible = filtered.filter(
+          (post) =>
+            primary.has(post) &&
+            !blueskyMediaIsExplicit(post) &&
+            (!includeExplicit ||
+              (!post.media.length && !post.externalLink?.thumbnailUrl))
+        );
+        await recordTrendGrowth(cacheRedis, eligible, sampledAt);
+      });
     }
     after(async () => {
       await Promise.all(
@@ -693,8 +747,13 @@ export function GET(request: Request) {
       adjacent: adjacent.length,
       unique: candidates.length,
       visible: candidates.filter((post) => !hidden.has(post.id)).length,
+      promotion_rules: matching.length - ordinary.length,
+      promotion_policy: ordinary.length - eligibleCandidates.length,
       eligible: eligibleCandidates.length,
       safe: filtered.length,
+      measured_growth: trendGrowth
+        ? filtered.filter((post) => trendGrowth.has(post.id)).length
+        : 0,
       delivered: items.length,
       authors: new Set(items.map((post) => post.author.id)).size,
       related: items.filter((post) => relatedIds.has(post.id)).length,

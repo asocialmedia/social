@@ -499,39 +499,33 @@ test("a failed lease release cannot pin the in-flight refill after storage recov
   expect(attempts).toBe(2);
 });
 
-test.each(["personalized", "trending"] as const)(
-  "%s makes space for new qualifying authors",
-  async (mode) => {
-    const old = Array.from({ length: 25 }, (_, index) => ({
-      ...inventoryPost(index, "TypeScript", 5000),
-      createdAt: new Date(Date.now() - 8 * 3_600_000).toISOString(),
-    }));
-    const fresh = Array.from({ length: 6 }, (_, i) =>
-      inventoryPost(i + 50, "TypeScript", 12)
-    );
-    const quiet = inventoryPost(90, "TypeScript", 0);
-    const inventory = new DiscoveryInventory(
-      {
-        read: () => Promise.resolve([...old, ...fresh, quiet]),
-        put: async () => {},
-        invalidate: async () => {},
-      },
-      new MemoryDiscoveryStore()
-    );
-    const page = await inventory.read(
-      mode,
-      undefined,
-      "en",
-      ["TypeScript"],
-      "all"
-    );
-    expect(page?.items).toHaveLength(20);
-    expect(page?.items.filter((post) => fresh.includes(post))).toHaveLength(5);
-    if (mode === "trending") {
-      expect(page?.items).not.toContain(quiet);
-    }
-  }
-);
+test("personalized makes space for new qualifying authors", async () => {
+  const old = Array.from({ length: 25 }, (_, index) => ({
+    ...inventoryPost(index, "TypeScript", 5000),
+    createdAt: new Date(Date.now() - 8 * 3_600_000).toISOString(),
+  }));
+  const fresh = Array.from({ length: 6 }, (_, i) =>
+    inventoryPost(i + 50, "TypeScript", 12)
+  );
+  const quiet = inventoryPost(90, "TypeScript", 0);
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([...old, ...fresh, quiet]),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore()
+  );
+  const page = await inventory.read(
+    "personalized",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  expect(page?.items).toHaveLength(20);
+  expect(page?.items.filter((post) => fresh.includes(post))).toHaveLength(5);
+});
 
 test("permuting the same interests preserves the continuation while replacing an interest invalidates it", async () => {
   const posts = Array.from({ length: 45 }, (_, i) => inventoryPost(i));
@@ -573,4 +567,343 @@ test("permuting the same interests preserves the continuation while replacing an
       "all"
     )
   ).toBeNull();
+});
+
+test("Trending fills with qualified engagement while Latest keeps quiet recent posts", async () => {
+  const fresh = Array.from({ length: 20 }, (_, i) =>
+    inventoryPost(i, "TypeScript", i < 5 ? 0 : 10)
+  );
+  const popular = Array.from({ length: 20 }, (_, i) => ({
+    ...inventoryPost(i + 20, "TypeScript", 5000),
+    createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+  }));
+  const ad = {
+    ...inventoryPost(42, "TypeScript", 500_000),
+    text: "TypeScript books. DM to order",
+  };
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([ad, ...fresh, ...popular]),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore()
+  );
+  const trending = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  const latest = await inventory.read(
+    "latest",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  expect(trending?.items.map((item) => item.id)).toEqual(
+    popular.map((item) => item.id)
+  );
+  expect(latest?.items.map((item) => item.id)).toEqual(
+    fresh.map((item) => item.id)
+  );
+});
+
+test("unscoped discovery preserves the public engagement floor in all modes", async () => {
+  const quiet = inventoryPost(1, "news", 0);
+  const popular = inventoryPost(2, "news", 100);
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([popular, quiet]),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore()
+  );
+  const read = (mode: "latest" | "trending" | "personalized") =>
+    inventory.read(mode, undefined, "en", [], "all");
+  const [latest, trending, personalized] = await Promise.all([
+    read("latest"),
+    read("trending"),
+    read("personalized"),
+  ]);
+  expect(latest?.items).toEqual([popular]);
+  expect(trending?.items).toEqual([popular]);
+  expect(personalized?.items).toEqual([popular]);
+});
+
+test("a full source page duplicating local Trending inventory does not stop replenishment", async () => {
+  const local = Array.from({ length: 20 }, (_, i) => inventoryPost(i));
+  const additions = Array.from({ length: 20 }, (_, i) =>
+    inventoryPost(30 + i, "TypeScript", 120)
+  );
+  const positions: (string | undefined)[] = [];
+  const published = new Map(local.map((p) => [p.id, p]));
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([...published.values()]),
+      put: (items) => {
+        for (const item of items) {
+          published.set(item.id, item);
+        }
+        return Promise.resolve();
+      },
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore(),
+    (_, cursor) => {
+      positions.push(cursor);
+      return Promise.resolve({
+        items: cursor ? additions : local,
+        cursor: cursor ? "end" : "next",
+        partial: false,
+      });
+    }
+  );
+  const first = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  await Bun.sleep(0);
+  expect(positions).toEqual([undefined, "next"]);
+  expect(published.size).toBe(40);
+  const second = await inventory.read(
+    "trending",
+    first?.cursor ?? undefined,
+    "en",
+    ["TypeScript"],
+    "all",
+    false
+  );
+  expect(second?.items.map((item) => item.id)).toEqual(
+    additions.map((item) => item.id)
+  );
+});
+
+test("a small Trending head can include a fast refill without replaying the seed or leaking quiet posts", async () => {
+  const seed = inventoryPost(1);
+  const additional = inventoryPost(2, "TypeScript", 200);
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([seed]),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore(),
+    () =>
+      Promise.resolve({
+        items: [
+          seed,
+          additional,
+          inventoryPost(3, "TypeScript", 0),
+          inventoryPost(4, "gardening", 100),
+        ],
+        cursor: null,
+        partial: false,
+      })
+  );
+  const head = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  expect(head?.items).toEqual([additional, seed]);
+  expect(head?.cursor).toBeNull();
+});
+
+test("a slow sparse Trending refill keeps its local results and remains retryable", async () => {
+  const seed = inventoryPost(1);
+  const pending = Promise.withResolvers<{
+    items: ExternalPost[];
+    cursor: null;
+    partial: false;
+  }>();
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([seed]),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore(),
+    () => pending.promise,
+    false,
+    10
+  );
+  const head = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  expect(head?.items).toEqual([seed]);
+  expect(head?.cursor).toBeString();
+  expect(head?.partial).toBe(true);
+  pending.resolve({ items: [], cursor: null, partial: false });
+});
+
+test("a deep historical inventory still warms the recent Trending pool", async () => {
+  const history = Array.from({ length: 45 }, (_, index) => ({
+    ...inventoryPost(index),
+    createdAt: new Date(Date.now() - 20 * 86_400_000).toISOString(),
+  }));
+  let reads = 0;
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve(history),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore(),
+    () => {
+      reads += 1;
+      return Promise.resolve({ items: [], cursor: null, partial: false });
+    }
+  );
+  await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all",
+    false
+  );
+  expect(reads).toBe(0);
+  const head = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  await Bun.sleep(0);
+  expect(head?.items).toHaveLength(20);
+  expect(reads).toBe(1);
+});
+
+test("Trending replenishes a single-author burst and spreads later pages without losing posts", async () => {
+  const { author } = inventoryPost(1);
+  const burst = Array.from({ length: 46 }, (_, i) => ({
+    ...inventoryPost(i, "TypeScript", 800),
+    author,
+    id: `at://${author.id}/app.bsky.feed.post/burst${i}`,
+  }));
+  const others = Array.from({ length: 30 }, (_, i) =>
+    inventoryPost(100 + i, "TypeScript", 250)
+  );
+  const store = [...burst];
+  let reads = 0;
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([...store]),
+      put: (posts) => {
+        store.push(...posts);
+        return Promise.resolve();
+      },
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore(),
+    () => {
+      reads += 1;
+      return Promise.resolve({ items: others, cursor: null, partial: false });
+    }
+  );
+  const head = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  await Bun.sleep(0);
+  expect(reads).toBe(1);
+  const page = await inventory.read(
+    "trending",
+    head?.cursor ?? undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  expect(page?.items).toHaveLength(20);
+  expect(
+    new Set(page?.items.map((item) => item.author.id)).size
+  ).toBeGreaterThanOrEqual(19);
+  const seen = new Set(head?.items.map((item) => item.id));
+  expect(page?.items.some((item) => seen.has(item.id))).toBe(false);
+});
+
+test("Bluesky Trending favors direct interests over keyword piles and incidental preview mentions", async () => {
+  const tagged = inventoryPost(1);
+  const stuffed = {
+    ...inventoryPost(2),
+    tags: ["TypeScript", ...Array.from({ length: 25 }, (_, i) => `tag${i}`)],
+  };
+  const preview = {
+    ...inventoryPost(3, "unrelated"),
+    externalLink: {
+      title: "TypeScript",
+      description: "",
+      url: "https://example.org",
+    },
+  };
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([stuffed, preview, tagged]),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore()
+  );
+  const page = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  expect(page?.items[0]?.id).toBe(tagged.id);
+  expect(page?.items).toHaveLength(3);
+});
+
+test("a partially filled Trending continuation uses available top-ups, retaining the source position", async () => {
+  const local = Array.from({ length: 23 }, (_, i) => inventoryPost(i));
+  const next = Array.from({ length: 20 }, (_, i) => inventoryPost(100 + i));
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve(local),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore(),
+    () => Promise.resolve({ items: next, cursor: "deeper", partial: false })
+  );
+  const first = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all",
+    false
+  );
+  const page = await inventory.read(
+    "trending",
+    first?.cursor ?? undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  expect(page?.items).toHaveLength(20);
+  expect(page?.cursor).toBeTruthy();
+  expect(
+    page?.items.some((post) =>
+      first?.items.some((other) => post.id === other.id)
+    )
+  ).toBe(false);
 });

@@ -100,6 +100,8 @@ export {
 
 export {
   externalTrendingEngagement,
+  externalTrendingMomentum,
+  externalTrendEvidence,
   trendingStrength,
   isExternalTrendingPost,
   MIN_BLUESKY_TRENDING_ENGAGEMENT,
@@ -592,7 +594,11 @@ export {
 } from "./feed-coordinator";
 export type { FeedRenderState } from "./feed-coordinator";
 export { canFollowPostAuthor } from "./feed-coordinator";
-export { isFeedPromotion, promotionalImageText } from "./feed-promotion";
+export {
+  isFeedPromotion,
+  promotionCard,
+  promotionalImageText,
+} from "./feed-promotion";
 export { groupFeedUpdates, toggleUpdateGroup } from "./feed-updates";
 export {
   assessPromotion,
@@ -614,9 +620,15 @@ export {
 } from "./birthday-picker";
 export type { BirthdayField } from "./birthday-picker";
 
-export { rankFeed, rankSnapshot, encodeRankTask } from "./rank-feed";
+export {
+  rankFeed,
+  rankSnapshot,
+  encodeRankTask,
+  nativeMomentumScore,
+} from "./rank-feed";
 export type {
   FeedDiversityConfig,
   ScoredCandidate,
+  NativeMomentum,
   RankablePost,
 } from "./rank-feed";

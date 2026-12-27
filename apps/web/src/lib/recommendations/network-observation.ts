@@ -15,6 +15,17 @@ const observationSchema = z.object({
 });
 export type NetworkObservation = z.infer<typeof observationSchema>;
 
+// Only these field names and validation codes may reach the source health log.
+export class ObservationValidationError extends Error {
+  constructor(
+    field: keyof NetworkObservation | "receipt" | "token",
+    code: string
+  ) {
+    super(`observation.${field}.${code}`);
+    this.name = "ObservationValidationError";
+  }
+}
+
 function signingKey() {
   const secret = process.env.BETTER_AUTH_SECRET;
   if (!secret) {
@@ -26,20 +37,49 @@ function signingKey() {
 // A badge can stay unopened throughout the discovery window. Learning still expires after 15 minutes.
 const learningLifetime = "15m";
 const deliveryLifetime = "7d";
-export function signNetworkObservation(
+// Both externalPostSchema and the network events API reject longer tokens.
+const tokenLimit = 8000;
+export async function signNetworkObservation(
   userId: string,
   observation: NetworkObservation
 ): Promise<string> {
-  const receipt = observationSchema.parse(observation);
+  const result = observationSchema.safeParse(observation);
+  if (!result.success) {
+    const [issue] = result.error.issues;
+    const field = observationSchema.keyof().safeParse(issue?.path[0]);
+    throw new ObservationValidationError(
+      field.success ? field.data : "receipt",
+      issue?.code ?? "invalid"
+    );
+  }
+  const receipt = result.data;
   const supportsDelivery =
     receipt.source === "bluesky" && receipt.historySurface;
-  return new SignJWT({ ...receipt })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuer("asm:network-observation")
-    .setAudience(userId)
-    .setIssuedAt()
-    .setExpirationTime(supportsDelivery ? deliveryLifetime : learningLifetime)
-    .sign(signingKey());
+  const sign = (topics: string[]) =>
+    new SignJWT({ ...receipt, topics })
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuer("asm:network-observation")
+      .setAudience(userId)
+      .setIssuedAt()
+      .setExpirationTime(supportsDelivery ? deliveryLifetime : learningLifetime)
+      .sign(signingKey());
+  const token = await sign(receipt.topics);
+  if (token.length <= tokenLimit) {
+    return token;
+  }
+  // A long DID appears twice, and a multilingual topic may take several bytes
+  // per character. Trim only optional tail topics, preserving every binding.
+  let excess = Math.ceil(((token.length - tokenLimit) * 3) / 4);
+  const topics = [...receipt.topics];
+  const encoder = new TextEncoder();
+  while (topics.length && excess > 0) {
+    excess -= encoder.encode(JSON.stringify(topics.pop())).length;
+  }
+  const compact = await sign(topics);
+  if (compact.length > tokenLimit) {
+    throw new ObservationValidationError("token", "too_big");
+  }
+  return compact;
 }
 
 export async function verifyNetworkObservation(

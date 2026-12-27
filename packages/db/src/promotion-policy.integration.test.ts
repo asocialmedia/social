@@ -5,8 +5,13 @@ import {
   recordPromotionObservations,
   promotionPolicy,
   campaignFeedback,
+  promotionDecisionKey,
 } from "./promotion-policy";
 import { cacheRedis } from "./redis";
+import {
+  claimWorldPromotions,
+  enqueueWorldPromotions,
+} from "./world-promotions";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Requires disposable Redis");
@@ -21,7 +26,7 @@ const sales = {
 const post = (userId: string, n: number) => ({
   id: crypto.randomUUID(),
   userId,
-  content: `Shop our new designs today ${n} https://studio.test/shop`,
+  content: `Shop our new designs today ${n} https://${userId}.test/shop`,
 });
 test("mixed batches align cached decisions by revision and ignore edits and editorial overrides", async () => {
   const user = crypto.randomUUID();
@@ -102,24 +107,174 @@ test("independent sellers and repeated offers demote only current pitches", asyn
   expect(result.suppressed.size).toBe(0);
 });
 
-const decisionTtl = async (id: string) => {
-  const hash = createHash("sha256").update(id).digest("hex");
-  const [key] = await cacheRedis.keys(`promotion:v1:post:${hash}:*`);
-  return cacheRedis.ttl(key);
-};
-
-test("native promotion decisions last through classification while external decisions expire in a week", async () => {
+test("retain native and external decisions for the full lookback without extending ordinary external observations", async () => {
   const native = post(crypto.randomUUID(), 1);
   const external = {
     id: crypto.randomUUID(),
     author: { id: crypto.randomUUID() },
     text: native.content,
   };
+  const unclassified = { ...external, id: crypto.randomUUID() };
   await recordPromotionObservations([
     { post: native, model: sales },
     { post: external, model: sales },
+    { post: unclassified, model: null },
   ]);
-  expect(await decisionTtl(native.id)).toBeGreaterThanOrEqual(30 * 86_400 - 5);
-  expect(await decisionTtl(external.id)).toBeLessThanOrEqual(7 * 86_400);
-  expect(await decisionTtl(external.id)).toBeGreaterThan(7 * 86_400 - 5);
+  const ttls = await Promise.all(
+    [native, external].map((item) => cacheRedis.ttl(promotionDecisionKey(item)))
+  );
+  expect(Math.min(...ttls)).toBeGreaterThan(93 * 86_400 - 5);
+  expect(
+    await cacheRedis.ttl(promotionDecisionKey(unclassified))
+  ).toBeLessThanOrEqual(7 * 86_400);
+});
+
+test("batch decisions are revision-specific, stable across attachment ordering and merge with later CLEF evidence", async () => {
+  const link = {
+    url: "https://example.test/services",
+    title: "Consultancy services",
+  };
+  const offer = {
+    ...post(crypto.randomUUID(), 1),
+    content: "We provide maintenance services. Contact us today!",
+    embeds: [link],
+    attachments: [{ id: "a" }, { id: "b" }],
+  };
+  const amended = {
+    ...offer,
+    embeds: [{ ...link, title: "Engineering guide" }],
+  };
+  const review = {
+    ...offer,
+    id: crypto.randomUUID(),
+    content: "A guide to maintenance",
+  };
+  await recordPromotionObservations([
+    { post: offer, model: null, evidence: "service_offer" },
+    { post: review, model: null, evidence: "merchant_preview" },
+  ]);
+  const reordered = { ...offer, attachments: offer.attachments.toReversed() };
+  await recordPromotionObservations([{ post: reordered, model: null }]);
+  const result = await promotionPolicy([review, reordered]);
+  expect([...result.suppressed]).toEqual([offer.id]);
+  const changed = await promotionPolicy([
+    amended,
+    { ...offer, attachments: [{ id: "a" }] },
+  ]);
+  expect(changed.suppressed.size).toBe(0);
+  await recordPromotionObservations([
+    { post: offer, model: { ...sales, editorial: 0.92 } },
+  ]);
+  const reconsidered = await promotionPolicy([offer]);
+  expect(reconsidered.suppressed.size).toBe(0);
+});
+
+test("public story batches coalesce revisions and recover from an expired lease", async () => {
+  const story = {
+    id: `world:${crypto.randomUUID()}`,
+    userId: "world:news",
+    content: "We offer design services. Contact us today!",
+    externalLink: {
+      url: "https://studio.test/article",
+      title: "Design company",
+    },
+  };
+  await enqueueWorldPromotions([story, story, { ...story, id: "asm:no" }]);
+  const jobs = await claimWorldPromotions();
+  expect(jobs).toHaveLength(1);
+  expect(await claimWorldPromotions()).toHaveLength(0);
+  const payload = JSON.stringify(jobs[0].post);
+  await cacheRedis.zadd("promotion:v2:world", 0, payload);
+  expect(await jobs[0].ack()).toBe(0);
+  const next = await claimWorldPromotions();
+  expect(next).toHaveLength(1);
+  await recordPromotionObservations([
+    { post: next[0].post, model: null, evidence: "service_offer" },
+  ]);
+  expect(await next[0].ack()).toBe(1);
+  await enqueueWorldPromotions([story]);
+  expect(await claimWorldPromotions()).toHaveLength(0);
+  const result = await promotionPolicy([story]);
+  expect(result.suppressed.has(story.id)).toBe(true);
+});
+
+const hash = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+
+// These fixtures use the deployed v1 tuple independently of the new identity builder.
+function deployedKey(
+  id: string,
+  author: string,
+  revision: string | null,
+  text: string,
+  media: string[]
+) {
+  const tuple = [hash(author), revision, text, "", null, media];
+  return `promotion:v1:post:${hash(id)}:${hash(JSON.stringify(tuple))}`;
+}
+
+test("a native image classified before rollout stays suppressed only for its exact revision", async () => {
+  const image = { id: crypto.randomUUID() };
+  const item = {
+    id: crypto.randomUUID(),
+    userId: crypto.randomUUID(),
+    content: "",
+    attachments: [image],
+  };
+  const key = deployedKey(item.id, `asm:${item.userId}`, null, "", [image.id]);
+  await cacheRedis.set(key, JSON.stringify({ model: sales }), "EX", 3600);
+  const policy = await promotionPolicy([item]);
+  expect(policy.suppressed.has(item.id)).toBe(true);
+  expect(await cacheRedis.ttl(key)).toBeLessThanOrEqual(3600);
+  expect(await cacheRedis.get(promotionDecisionKey(item))).toBeNull();
+  const changed = await promotionPolicy([
+    { ...item, content: "A different caption" },
+    { ...item, userId: crypto.randomUUID() },
+    { ...item, attachments: [{ id: "replacement" }] },
+    { ...item, attachments: [image, { id: "extra" }] },
+    {
+      ...item,
+      embeds: [{ url: "https://new.test/story", title: "New story" }],
+    },
+  ]);
+  expect(changed.suppressed.size).toBe(0);
+  await recordPromotionObservations([{ post: item, model: null }]);
+  const observed = await promotionPolicy([item]);
+  expect(observed.suppressed.has(item.id)).toBe(true);
+  await recordPromotionObservations([
+    { post: item, model: { ...sales, editorial: 0.98 } },
+  ]);
+  const reconsidered = await promotionPolicy([item]);
+  expect(reconsidered.suppressed.size).toBe(0);
+});
+
+test("legacy Bluesky scores remain scoped to their revision and expire independently of observations", async () => {
+  const item = {
+    id: crypto.randomUUID(),
+    author: { id: crypto.randomUUID() },
+    revision: "cid-one",
+    text: "",
+    media: [{ url: "https://media.test/a" }],
+  };
+  const key = deployedKey(
+    item.id,
+    `bsky:${item.author.id}`,
+    item.revision,
+    "",
+    [item.media[0].url]
+  );
+  const viewer = crypto.randomUUID();
+  const native = post(crypto.randomUUID(), 4);
+  await recordPromotionObservations([
+    { post: item, model: null },
+    { post: native, model: sales },
+  ]);
+  await cacheRedis.set(key, JSON.stringify({ model: sales }), "EX", 1800);
+  const policy = await promotionPolicy([native, item], viewer);
+  expect([...policy.suppressed]).toEqual([native.id, item.id]);
+  const revised = await promotionPolicy([{ ...item, revision: "cid-two" }]);
+  expect(revised.suppressed.size).toBe(0);
+  await cacheRedis.del(key);
+  const expired = await promotionPolicy([item]);
+  expect(expired.suppressed.size).toBe(0);
 });

@@ -29,9 +29,10 @@ import {
   NetworkPreferenceConflictError,
   toPrismaDateTime,
 } from "@asm/db";
-import type { PostData, UserProfile, RefreshOptions } from "@asm/db";
+import type { PostData, PostsPage, UserProfile, RefreshOptions } from "@asm/db";
 import {
   isFeedPromotion,
+  nativeMomentumScore,
   networkInterestTerms,
   SharedReadCache,
   BoundedReadQueue,
@@ -39,6 +40,7 @@ import {
   isDiscoveryColdStart,
   feedHistoryStart,
 } from "@asm/protocols/discovery";
+import type { NativeMomentum } from "@asm/protocols/discovery";
 import { z } from "zod";
 
 import { feedPostView } from "@/lib/posts/feed-post-view";
@@ -185,9 +187,13 @@ export function nativeRefreshOptions(
   userId: string,
   profileId: string,
   revision: number,
-  contentKind: "post" | "gust"
+  contentKind: "post" | "gust",
+  mode: "personalized" | "trending" = "personalized"
 ): RefreshOptions {
   const params = new URLSearchParams({ profile: profileId });
+  if (mode === "trending") {
+    params.set("mode", mode);
+  }
   for (const name of ["surface", "source", "locale", "take"]) {
     const value = query.get(name);
     if (value !== null) {
@@ -217,12 +223,14 @@ export async function prepareNetworkHead(options: RefreshOptions) {
     query.get("profile") ?? undefined
   );
   const kind = options.contentKind ?? "post";
+  const mode = query.get("mode") === "trending" ? "trending" : "personalized";
   const current = nativeRefreshOptions(
     query,
     options.userId,
     context.selected.id,
     context.revision,
-    kind
+    kind,
+    mode
   );
   const key = preparationKey(current);
   if (key !== preparationKey(options)) {
@@ -235,14 +243,14 @@ export async function prepareNetworkHead(options: RefreshOptions) {
   const response = await buildNetworkNativeFeed(
     request,
     options.userId,
-    "personalized",
+    mode,
     kind,
     context,
     feedTiming(request),
     { key, owner }
   );
   const roots = cleanTopics(context.selected.interests);
-  if (roots.length) {
+  if (mode === "personalized" && roots.length) {
     const index = Math.floor(Date.now() / 60_000) % roots.length;
     await prepareTopicOrder(roots[index]).catch(() => false);
   }
@@ -323,7 +331,7 @@ async function readNetworkNativeFeed(
         ? redis.get(`rec:suggestions:version:${userId}`).catch(() => null)
         : "guest",
     ]);
-    const key = `rec:native-head:v12:{${createHash("sha256")
+    const key = `rec:native-head:v13:{${createHash("sha256")
       .update(
         JSON.stringify([
           userId,
@@ -343,7 +351,7 @@ async function readNetworkNativeFeed(
       )
       .digest("hex")}}`;
     const activity =
-      mode === "personalized" &&
+      mode !== "latest" &&
       userId &&
       process.env.ASM_FEED_REFRESH === "1" &&
       process.env.ASM_SCHEDULER_URL &&
@@ -354,13 +362,16 @@ async function readNetworkNativeFeed(
             userId,
             context.selected.id,
             context.revision,
-            contentKind
+            contentKind,
+            mode
           )
         : undefined;
-    const body = await timing.measure("cache", () =>
+    let built = false;
+    let body = await timing.measure("cache", () =>
       headCache.read(
         key,
         async () => {
+          built = true;
           const prepared = activity
             ? await redis.getdel(preparationKey(activity)).catch(() => null)
             : null;
@@ -395,6 +406,18 @@ async function readNetworkNativeFeed(
         request.signal
       )
     );
+    if (!built) {
+      // A classifier decision can arrive during the cache TTL. Retain the
+      // generation and consumed cursor so filtered slots cannot repeat a page.
+      const cached: PostsPage = JSON.parse(body);
+      const policy = await promotionPolicy(cached.posts, userId);
+      const visible = cached.posts.filter(
+        (post) => !policy.suppressed.has(post.id) && !isFeedPromotion(post)
+      );
+      if (visible.length !== cached.posts.length) {
+        body = JSON.stringify({ ...cached, posts: visible });
+      }
+    }
     if (activity) {
       const { after } = await import("next/server");
       after(async () => {
@@ -815,7 +838,8 @@ async function buildNetworkNativeFeed(
     stopInference();
     const stopRanking = timing.start("ranking");
     const followedAuthorIds = new Set(social.followedIds);
-    const freshSince = Date.now() - 6 * 3_600_000;
+    const rankedAt = Date.parse(anchor);
+    const freshSince = rankedAt - 6 * 3_600_000;
     const enriched = posts.map((post) => {
       const topics = inferredTopics.get(post.id) ?? [];
       let fit: number;
@@ -886,6 +910,32 @@ async function buildNetworkNativeFeed(
           auraBoost;
       const scale = exploring ? 0.35 : 1;
       const demotion = policy.demoted.has(post.id) ? 15 : 0;
+      // Recompute from hydrated counts at the snapshot anchor. The seven-day
+      // aggregate flush stops aging archived rows, so it is only a retrieval hint.
+      const momentum: NativeMomentum | undefined =
+        mode === "trending"
+          ? [
+              Math.min(
+                2232,
+                Math.max(0, (rankedAt - post.createdAt.getTime()) / 3_600_000)
+              ),
+              post._count.vote,
+              post._count.bookmarks,
+              post._count.comments,
+              post._count.responses,
+              Math.min(
+                1,
+                Math.max(
+                  0,
+                  0.7 * (1 - Math.exp(-fit / 2)) +
+                    geographicAffinity * 0.1 +
+                    (socialById.get(post.id)?.weight ?? 0) * 0.2
+                )
+              ),
+              servedSet.has(post.id) ? 0.65 : 0,
+              demotion,
+            ]
+          : undefined;
       const native = [
         scale,
         fit,
@@ -895,6 +945,7 @@ async function buildNetworkNativeFeed(
       ] as const;
       return {
         features: prepared?.features,
+        momentum,
         native,
         authorId: post.userId,
         fit,
@@ -912,14 +963,12 @@ async function buildNetworkNativeFeed(
         mediaKeys: post.attachments.map((media) => media.id),
         post,
         get score() {
+          if (momentum) {
+            return nativeMomentumScore(momentum);
+          }
           return (
             servedPenalty(
-              mode === "trending"
-                ? Math.min(3, fit) +
-                    trend * 8 +
-                    geographicAffinity * 0.4 +
-                    (socialById.get(post.id)?.weight ?? 0) * 2
-                : (prepared?.score ?? 0) * scale + fit * 20 + guestQualityBoost,
+              (prepared?.score ?? 0) * scale + fit * 20 + guestQualityBoost,
               post.id
             ) - demotion
           );
@@ -944,7 +993,10 @@ async function buildNetworkNativeFeed(
     // An exact duplicate needs a local winner before its text is discarded.
     // Otherwise Rust can order the numeric rows without a local score sort.
     let eligible = enriched;
-    if (!sendFeatures || deduplicate().length !== enriched.length) {
+    if (
+      (!sendFeatures && mode !== "trending") ||
+      deduplicate().length !== enriched.length
+    ) {
       enriched.sort(
         (a, b) =>
           (mode === "latest" ? 0 : b.score - a.score) ||
@@ -962,6 +1014,7 @@ async function buildNetworkNativeFeed(
         : await scheduleRanking(
             eligible.map((item) => ({
               post: item,
+              momentum: item.momentum,
               features: sendFeatures ? item.features : undefined,
               native: sendFeatures ? item.native : undefined,
               get score() {
@@ -972,10 +1025,10 @@ async function buildNetworkNativeFeed(
             {
               // Guests keep the stricter mix: no follow graph exists to explain
               // a repeated author, so an unfamiliar reader sees more variety.
-              maxConsecutivePerAuthor: userId ? 2 : 1,
-              maxSingleAuthorShare: userId ? 0.3 : 0.15,
+              maxConsecutivePerAuthor: userId && mode !== "trending" ? 2 : 1,
+              maxSingleAuthorShare: userId && mode !== "trending" ? 0.3 : 0.15,
               maxSingleTopicShare: userId ? 0.6 : 0.35,
-              pageSize: eligible.length,
+              pageSize: mode === "trending" ? pageSize : eligible.length,
             },
             undefined,
             Boolean(preparation),

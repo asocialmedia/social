@@ -6,6 +6,8 @@ import {
   abortable,
   blueskyMediaIsExplicit,
   hasRestrictedDiscoveryLabels,
+  isAuthenticationNotice,
+  isFeedPromotion,
   isExternalTrendingPost,
 } from "@asm/protocols/discovery";
 import type {
@@ -74,6 +76,7 @@ export function matchesInventoryWatch(
   ) {
     return false;
   }
+  // The unscoped pool also supplies guest previews, which require proven engagement.
   if (
     (mode === "trending" || !topics.length) &&
     !isExternalTrendingPost(post)
@@ -83,8 +86,16 @@ export function matchesInventoryWatch(
   if (!matchesDiscoveryLanguage(post, locale)) {
     return false;
   }
-  const match = createExternalTopicMatcher(post);
-  return !topics.length || topics.some((topic) => match(topic) > 0);
+  if (topics.length) {
+    const match = createExternalTopicMatcher({
+      ...post,
+      text: post.text.replaceAll(/https?:\/\/\S+|@\S+/giu, " "),
+    });
+    if (!topics.some((topic) => match(topic) > 0)) {
+      return false;
+    }
+  }
+  return !isAuthenticationNotice(post.text) && !isFeedPromotion(post);
 }
 
 export class DiscoveryInventory {
@@ -239,6 +250,9 @@ export class DiscoveryInventory {
           const signal = AbortSignal.timeout(8000);
           let nextPosition = position;
           const arrivals = new Map<string, ExternalPost>();
+          // A top-search page can be identical to the local Latest inventory.
+          // Keep refreshed counters, but only new eligible IDs satisfy the refill target.
+          const localIds = new Set(candidates.map((post) => post.id));
           const latest = await this.continuations.get(progressKey);
           if (latest) {
             const progress = continuationSchema.parse(JSON.parse(latest));
@@ -303,7 +317,9 @@ export class DiscoveryInventory {
               }
             }
             if (
-              arrivals.size >= 20 ||
+              (arrivals.size >= 20 &&
+                [...arrivals.keys()].filter((id) => !localIds.has(id)).length >=
+                  20) ||
               !page.cursor ||
               page.cursor === nextPosition ||
               attempt === 2
@@ -332,11 +348,28 @@ export class DiscoveryInventory {
       this.replenishing.set(key, pending);
       return pending;
     };
-    // Replenish while at least a page remains, before the reader consumes the inventory.
+    // A sparse Trending head can use a fast shared refill. Slow reads keep
+    // warming in the background without holding up the validated local page.
+    const sparseTrendingPage =
+      mode === "trending" && candidates.length > 0 && candidates.length < 20;
+    // Historical results remain eligible, but must not conceal a shortage of recent evidence.
+    const staleTrendingHead =
+      replenish &&
+      mode === "trending" &&
+      !cursor &&
+      candidates.length > 40 &&
+      new Set(
+        candidates
+          .filter((post) => Date.parse(post.createdAt) >= now - 6 * 3_600_000)
+          .map((post) => post.author.id)
+      ).size < 20;
     if (
       replenish &&
+      !sparseTrendingPage &&
       candidates.length > 0 &&
-      candidates.length <= 40 &&
+      (candidates.length <= 40 ||
+        staleTrendingHead ||
+        (mode === "trending" && cursor && candidates.length <= 80)) &&
       this.readSource &&
       (!sourceStarted || sourceCursor)
     ) {
@@ -349,8 +382,7 @@ export class DiscoveryInventory {
     // A sparse local page must not hide deeper source pages from the reader.
     if (
       replenish &&
-      cursor &&
-      candidates.length === 0 &&
+      (sparseTrendingPage || (cursor && candidates.length === 0)) &&
       this.readSource &&
       (!sourceStarted || sourceCursor)
     ) {
@@ -361,7 +393,11 @@ export class DiscoveryInventory {
         }
         const page = await abortable(
           pending,
-          AbortSignal.timeout(this.sourceTimeoutMs)
+          AbortSignal.timeout(
+            sparseTrendingPage
+              ? Math.min(cursor ? 450 : 150, this.sourceTimeoutMs)
+              : this.sourceTimeoutMs
+          )
         );
         candidates = [
           ...new Map(
@@ -394,9 +430,8 @@ export class DiscoveryInventory {
             : discoveryRelevance(post, topics, locale, mode),
       }))
       .toSorted((a, b) => b.score - a.score);
-    // Reserve a quarter of a ranked head for recent eligible arrivals. Keep
-    // pagination score-ordered and apply the same author cap in both groups.
-    if (!cursor && mode !== "latest" && ranked.length > 20) {
+    // Only personalized exploration reserves slots by recency. Trending already weighs age in its score.
+    if (!cursor && mode === "personalized" && ranked.length > 20) {
       const recent = ranked
         .filter(({ post }) => Date.parse(post.createdAt) >= now - 30 * 60_000)
         .toSorted(
@@ -419,11 +454,26 @@ export class DiscoveryInventory {
           Number(reserved.has(b.post.id)) - Number(reserved.has(a.post.id))
       );
     }
+    // Earlier pages are part of the same session. Charge recent authors a
+    // soft cost, retaining every candidate when a niche has few contributors.
+    if (cursor && mode === "trending") {
+      const recent = new Map<string, number>();
+      for (const id of seen.slice(-40)) {
+        const did = id.split("/", 3).at(2);
+        if (did) {
+          recent.set(did, (recent.get(did) ?? 0) + 1);
+        }
+      }
+      for (const entry of ranked) {
+        entry.score /= 1 + (recent.get(entry.post.author.id) ?? 0);
+      }
+      ranked.sort((a, b) => b.score - a.score);
+    }
     const selected: ExternalPost[] = [];
     const authors = new Map<string, number>();
     while (ranked.length && selected.length < 20) {
       const index =
-        cursor || mode === "latest"
+        (cursor && mode !== "trending") || mode === "latest"
           ? 0
           : ranked.findIndex(
               ({ post }) => (authors.get(post.author.id) ?? 0) < 2

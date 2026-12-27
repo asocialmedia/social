@@ -237,3 +237,24 @@ test("a deferred mixed feed renders older ASM content without a source banner", 
   expect(html).not.toContain("Bluesky is temporarily unavailable");
   client.clear();
 });
+
+test("Trending never renders a restored chronological outage archive", () => {
+  const client = new QueryClient();
+  const native = {
+    ...externalPostView(source),
+    external: undefined,
+    id: "chronological-backfill",
+    _count: { bookmarks: 10, comments: 5, vote: 20, responses: 0 },
+  };
+  client.setQueryData(["home-asm-archive", "trending", "guest", networkScope], {
+    pageParams: [null],
+    pages: [{ nextCursor: null, posts: [native] }],
+  });
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <HomeFeed variant="trending" />
+    </QueryClientProvider>
+  );
+  expect(html).not.toContain('data-post-id="chronological-backfill"');
+  client.clear();
+});

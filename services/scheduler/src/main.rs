@@ -355,7 +355,13 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
     let (parts, body) = request.into_parts();
     let path = parts.uri.path().trim_start_matches("/reader");
     let is_read = path == "/v1/worker/read";
-    let data = axum::body::to_bytes(body, 4 * 1024 * 1024)
+    let promotion = path == "/v1/promotion/batch";
+    let limit = if promotion {
+        contracts::promotion::MAX_BYTES
+    } else {
+        4 * 1024 * 1024
+    };
+    let data = axum::body::to_bytes(body, limit)
         .await
         .map_err(|_| Code::PAYLOAD_TOO_LARGE)?;
     let _grant = if is_read || path == "/v1/classify" {
@@ -389,7 +395,13 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
             .client
             .request(parts.method.clone(), url)
             .bearer_auth(&node.secret)
-            .timeout(Duration::from_millis(if is_read { 1200 } else { 12500 }))
+            .timeout(Duration::from_millis(if is_read {
+                1200
+            } else if promotion {
+                450
+            } else {
+                12500
+            }))
             .body(data.clone());
         for key in ["content-type", "accept-language", "x-asm-worker-envelope"] {
             if let Some(value) = parts.headers.get(key) {
@@ -425,11 +437,16 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
                 let data = bounded(response, if is_read { 8 * 1024 * 1024 } else { 16384 }).await?;
                 if headers.contains_key("x-asm-worker-busy") {
                     node.window.failed();
-                } else if path != "/v1/model" && status.is_success() {
+                } else if !promotion && path != "/v1/model" && status.is_success() {
                     node.observed(sent.elapsed());
                 }
                 return Ok((status, headers, data).into_response());
             }
+        }
+        // Text scoring has independent capacity. A rejected background batch
+        // must not trip the image-safety circuit breaker.
+        if promotion {
+            return Err(BUSY);
         }
         pool.failed(i);
         skip = Some(i);
@@ -484,6 +501,14 @@ async fn main() -> Result<()> {
                 &secret,
                 12,
                 14000,
+            ))
+            .merge(protected(
+                Router::new()
+                    .route("/v1/promotion/batch", post(proxy))
+                    .with_state(pool.clone()),
+                &secret,
+                1,
+                1000,
             ))
             .merge(protected(
                 Router::new()

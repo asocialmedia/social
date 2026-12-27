@@ -19,8 +19,45 @@ export function isExternalTrendingPost(
   return externalTrendingEngagement(post) >= MIN_BLUESKY_TRENDING_ENGAGEMENT;
 }
 
-// Give a fast-rising story a chance against a day of accumulated reactions.
-// Both retrieval and final reranking use the same age curve.
+function boundedCount(value?: number) {
+  return Number.isFinite(value)
+    ? Math.min(2 ** 32 - 1, Math.max(0, Math.floor(value ?? 0)))
+    : 0;
+}
+
+// Match the bounded, numeric-only TrendEvidence tuple accepted by the Rust scheduler.
+export function externalTrendEvidence(
+  counts: ExternalPost["upstreamCounts"],
+  hours: number
+) {
+  return [
+    Number.isFinite(hours) ? Math.min(93 * 24, Math.max(0, hours)) : 93 * 24,
+    boundedCount(counts.likes),
+    boundedCount(counts.reposts),
+    boundedCount(counts.replies),
+    boundedCount(counts.quotes),
+  ] as const;
+}
+
+// Keep in sync with crates/ranking/src/external.rs. Cumulative counts can estimate
+// pace but cannot measure acceleration. Cap replies so a controversy alone cannot win.
+export function externalTrendingMomentum(
+  counts: ExternalPost["upstreamCounts"],
+  hours: number
+) {
+  const [age, likes, reposts, replies, quotes] = externalTrendEvidence(
+    counts,
+    hours
+  );
+  const endorsements = likes + 2 * reposts + 1.5 * quotes;
+  const activity =
+    endorsements + Math.min(0.5 * replies, 2 + 0.5 * endorsements);
+  const confidence = activity / (activity + 10);
+  const pace = (activity * confidence) / (1 + age / 2) ** 1.5;
+  const strength = Math.log1p(pace) / (1 + age / 36) ** 0.6;
+  return (12 * strength) / (strength + 4);
+}
+
 export function trendingStrength(engagement: number, hours: number) {
   return (
     Math.log1p(Math.max(0, engagement)) / (1 + Math.max(0, hours) / 6) ** 0.85

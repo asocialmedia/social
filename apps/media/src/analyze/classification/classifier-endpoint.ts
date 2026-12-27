@@ -4,7 +4,10 @@ const localClassifierHosts = new Set([
   "asmdev-classifier",
 ]);
 
-export type ClassifierRoute = "/v1/model" | "/v1/classify";
+export type ClassifierRoute =
+  | "/v1/model"
+  | "/v1/classify"
+  | "/v1/promotion/batch";
 
 // Preserve any reverse-proxy path prefix (such as /classifier) while enforcing
 // HTTPS outside the local development hosts and rejecting embedded credentials.

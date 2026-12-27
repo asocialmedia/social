@@ -64,7 +64,7 @@ export function createFeedWatchdog(reconnect: () => void, timeoutMs = 65_000) {
 // A burst schedules one read; arrivals during that read schedule one follow-up.
 export function createFeedReadScheduler(
   read: () => Promise<unknown>,
-  delayMs = 1500
+  delayMs: number | (() => number) = 1500
 ) {
   let stopped = false;
   let running = false;
@@ -78,21 +78,24 @@ export function createFeedReadScheduler(
     if (running || timer) {
       return;
     }
-    timer = setTimeout(async () => {
-      timer = undefined;
-      dirty = false;
-      running = true;
-      try {
-        await read();
-      } catch {
-        // The consumer retains its content and owns retry/error presentation.
-      } finally {
-        running = false;
-        if (dirty) {
-          schedule();
+    timer = setTimeout(
+      async () => {
+        timer = undefined;
+        dirty = false;
+        running = true;
+        try {
+          await read();
+        } catch {
+          // The consumer retains its content and owns retry/error presentation.
+        } finally {
+          running = false;
+          if (dirty) {
+            schedule();
+          }
         }
-      }
-    }, delayMs);
+      },
+      typeof delayMs === "function" ? delayMs() : delayMs
+    );
   };
   return {
     schedule,

@@ -56,3 +56,11 @@ Configure the classifier token before starting the service. The process defaults
 The model card declares MIT licensing; its base SwiftFormer configuration declares Apache-2.0. See the pinned upstream model card and base architecture license for notices. Author-reported accuracy is not production acceptance evidence, and gore data is underrepresented in the published training dataset.
 
 Sources: [model card](https://huggingface.co/OwenElliott/image-safety-classifier-xs), [pinned metadata](https://huggingface.co/api/models/OwenElliott/image-safety-classifier-xs/revision/54f4560bd9c5ee92d45dc30418a8f8680e80de6d) and [SwiftFormer](https://github.com/Amshaker/SwiftFormer).
+
+## Promotion evidence
+
+Deploy classifier replicas first, then the scheduler, media and web. The authenticated internal `POST /v1/promotion/batch` route uses the existing classifier credentials. Media points `MEDIA_CLASSIFIER_URL` at the scheduler with the scheduler classifier token in `MEDIA_CLASSIFIER_API_TOKEN`, or at a private classifier with its matching token. Keep the existing proxy prefix and allow this POST route only on the private network. No new public route, token, model or service is required. Enable `MEDIA_CLASSIFY_ENABLED=1` for ingestion and `MEDIA_BACKFILL_ENABLED=1` for the 93-day public-post sweep. The Rust text checks do not call CLEF or change either CLEF opt-in.
+
+Version 1 accepts at most 32 entries and 128 KiB of JSON. Send a request-local, zero-based key, normalized public text, a redacted title from a verified destination and the commentary guard. The response covers every key exactly once. A service offer and a custom commercial solution can suppress eligible feed entries subject to editorial safeguards. A merchant preview alone is observation only. Inspect the route-specific HTTP counters and media promotion spans. The single text admission slot operates separately from the image queue. Failed requests leave any existing decision intact.
+
+Run the existing service smoke suite through the scheduler to check authentication, evidence and image safety together. During rollback revert web and media before the scheduler and classifiers. The previous campaign feedback keys are separate from the new versioned decision keys, so do not flush Redis.

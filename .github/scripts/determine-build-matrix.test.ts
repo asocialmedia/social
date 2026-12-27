@@ -259,7 +259,8 @@ test("each service gets two native builds and one deployment, preserving custom 
 test.each([
   ["crates/ranking/src/lib.rs", "recsys"],
   ["crates/database/src/lib.rs", "scheduler"],
-  ["crates/contracts/src/lib.rs", "recsys scheduler"],
+  ["crates/contracts/src/lib.rs", "classifier recsys scheduler"],
+  ["crates/contracts/src/promotion.rs", "classifier recsys scheduler"],
   ["crates/telemetry/src/lib.rs", "classifier recsys scheduler"],
   ["crates/inference/src/lib.rs", "classifier"],
   [".github/workflows/ci.yml", ""],

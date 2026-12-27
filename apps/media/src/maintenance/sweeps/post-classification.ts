@@ -17,6 +17,15 @@ let cursor: string | undefined;
 // Reconcile missed enqueues and edits without loading the whole post corpus.
 export async function postClassificationSweep(): Promise<{ enqueued: number }> {
   if (
+    workerEnv.BACKFILL_ENABLED &&
+    workerEnv.CLASSIFY_ENABLED &&
+    workerEnv.CLASSIFIER_URL &&
+    workerEnv.CLASSIFIER_API_TOKEN
+  ) {
+    const { promotionBackfill } = await import("./promotion-backfill");
+    await promotionBackfill();
+  }
+  if (
     !workerEnv.BACKFILL_ENABLED ||
     !workerEnv.CLASSIFY_ENABLED ||
     !workerEnv.CLEF_ENABLED ||

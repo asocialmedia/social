@@ -2,6 +2,8 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import { externalPostTopics } from "@asm/protocols/contracts";
 import {
   isExternalTrendingPost,
+  isFeedPromotion,
+  externalTrendingMomentum,
   blueskyMediaIsExplicit,
   matchesAvoidedTopic,
   networkInterestScore,
@@ -16,7 +18,18 @@ import type { NetworkFeedContext } from "./network-context";
 const momentum = (values: Map<string, number>) =>
   [...values.values()].reduce((sum, value) => sum + Math.min(4, value), 0);
 
-// Count observed popular posts; a selected interest alone is never evidence of a trend.
+export function isTrendingEvidence(post: ExternalPost, now: number) {
+  const age = now - Date.parse(post.createdAt);
+  return (
+    age >= -60_000 &&
+    age <= 48 * 3_600_000 &&
+    isExternalTrendingPost(post) &&
+    !blueskyMediaIsExplicit(post) &&
+    !isFeedPromotion(post)
+  );
+}
+
+// A selection alone is never evidence of a trend.
 export function interestTrendingTopics(
   posts: ExternalPost[],
   context: Pick<NetworkFeedContext, "preferences" | "topicScope"> & {
@@ -29,24 +42,26 @@ export function interestTrendingTopics(
     string,
     {
       posts: Set<string>;
-      authors: Set<string>;
       interests: Set<string>;
       root: boolean;
       recentAuthors: Map<string, number>;
     }
   >();
+  // Related subjects aid retrieval. Only the subject itself and its aliases substantiate its count.
+  const directScope = context.topicScope && {
+    ...context.topicScope,
+    interests: context.topicScope.aliases ?? {},
+  };
+  const selected = new Set(
+    context.selected.interests.map((interest) => interest.toLowerCase())
+  );
   const visited = new Set<string>();
   const mentions = new Map<string, Set<string>>();
-  const authors = new Map<string, string>();
+  const observations = new Map<string, { author: string; velocity: number }>();
   for (const post of posts) {
-    const age = now - Date.parse(post.createdAt);
     if (
       visited.has(post.id) ||
-      !Number.isFinite(age) ||
-      age < -60_000 ||
-      age > 48 * 3_600_000 ||
-      blueskyMediaIsExplicit(post) ||
-      !isExternalTrendingPost(post) ||
+      !isTrendingEvidence(post, now) ||
       !externalNetworkPostAllowed(post, context.preferences, context.topicScope)
     ) {
       continue;
@@ -56,28 +71,34 @@ export function interestTrendingTopics(
     if (tags.some((tag) => !safeTrendLabel(tag))) {
       continue;
     }
+    const text = post.text
+      .slice(0, 4000)
+      .normalize("NFKC")
+      .replaceAll(/https?:\/\/\S+|@\S+/giu, " ");
     const matches = (interest: string) =>
-      networkInterestScore(post.text, tags, [interest], context.topicScope) > 0;
+      networkInterestScore(text, tags, [interest], directScope) > 0;
     const roots = context.selected.interests.filter(matches);
     const matched = [...roots, ...(context.neighbors ?? []).filter(matches)];
     if (!matched.length) {
       continue;
     }
     // A second author can corroborate an observed tag without writing a hashtag.
-    authors.set(post.id, post.author.id);
-    const words =
-      post.text
-        .slice(0, 4000)
-        .normalize("NFKC")
-        .toLowerCase()
-        .replaceAll(/https?:\/\/\S+|@\S+/gu, " ")
-        .match(/[\p{L}\p{N}\p{M}_-]{4,}/gu) ?? [];
+    const velocity = externalTrendingMomentum(
+      post.upstreamCounts,
+      (now - Date.parse(post.createdAt)) / 3_600_000
+    );
+    observations.set(post.id, { author: post.author.id, velocity });
+    const words = text.toLowerCase().match(/[\p{L}\p{N}\p{M}_-]{4,}/gu) ?? [];
     for (const word of new Set(words.slice(0, 100))) {
       const ids = mentions.get(word) ?? new Set<string>();
       ids.add(post.id);
       mentions.set(word, ids);
     }
-    for (const topic of new Set([...matched, ...tags])) {
+    // A tag identical to an ambiguous selection still has to meet its contextual qualifiers.
+    for (const topic of new Set([
+      ...matched,
+      ...tags.filter((tag) => !selected.has(tag)),
+    ])) {
       const normalized = topic.trim().toLowerCase().replace(/^#+/u, "");
       if (
         !normalized ||
@@ -91,7 +112,6 @@ export function interestTrendingTopics(
         continue;
       }
       const entry = topics.get(normalized) ?? {
-        authors: new Set<string>(),
         interests: new Set<string>(),
         posts: new Set<string>(),
         root: false,
@@ -101,18 +121,11 @@ export function interestTrendingTopics(
         (interest) => interest.toLowerCase() === normalized
       );
       // Count the strongest observation per author, so bursts from one account cannot dominate.
-      const velocity =
-        Math.log1p(
-          Math.max(0, post.upstreamCounts.likes ?? 0) +
-            2 * Math.max(0, post.upstreamCounts.reposts ?? 0)
-        ) /
-        (1 + Math.max(0, age) / 3_600_000);
       entry.recentAuthors.set(
         post.author.id,
         Math.max(entry.recentAuthors.get(post.author.id) ?? 0, velocity)
       );
       entry.posts.add(post.id);
-      entry.authors.add(post.author.id);
       for (const interest of matched) {
         entry.interests.add(interest);
       }
@@ -124,20 +137,24 @@ export function interestTrendingTopics(
       continue;
     }
     for (const id of mentions.get(topic) ?? []) {
-      const author = authors.get(id);
-      if (author) {
+      const observation = observations.get(id);
+      if (observation) {
+        const { author, velocity } = observation;
+        entry.recentAuthors.set(
+          author,
+          Math.max(entry.recentAuthors.get(author) ?? 0, velocity)
+        );
         entry.posts.add(id);
-        entry.authors.add(author);
       }
     }
   }
   const evidence = new Set<string>();
   return [...topics]
-    .filter(([, entry]) => entry.root || entry.authors.size >= 2)
+    .filter(([, entry]) => entry.root || entry.recentAuthors.size >= 2)
     .toSorted(
       ([, a], [, b]) =>
         Number(b.root) - Number(a.root) ||
-        b.authors.size - a.authors.size ||
+        b.recentAuthors.size - a.recentAuthors.size ||
         momentum(b.recentAuthors) - momentum(a.recentAuthors) ||
         b.posts.size - a.posts.size
     )

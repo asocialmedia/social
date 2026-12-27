@@ -1045,7 +1045,7 @@ test("an invalid continuation does not cool down a healthy feed head", async () 
     fetch: async (raw) => {
       const url = new URL(raw);
       requested.push(url.search);
-      return url.searchParams.has("cursor")
+      return url.searchParams.get("cursor") === "expired"
         ? Response.json({ error: "InvalidCursor" }, { status: 400 })
         : Response.json({ feed: [] });
     },
@@ -1054,8 +1054,15 @@ test("an invalid continuation does not cool down a healthy feed head", async () 
   await expect(
     client.getFeed(feed, { cursor: "expired" })
   ).rejects.toMatchObject({ code: "invalid_input" });
+  await expect(
+    client.getFeed(feed, { cursor: "expired" })
+  ).rejects.toMatchObject({ code: "invalid_input" });
   await expect(client.getFeed(feed)).resolves.toMatchObject({ items: [] });
-  expect(requested).toHaveLength(2);
+  await expect(client.getFeed(feed, { cursor: "good" })).resolves.toMatchObject(
+    { items: [] }
+  );
+  expect(requested).toHaveLength(3);
+  client.close();
 });
 
 test("invalid public generators cool down across cursors while other feeds stay available", async () => {
@@ -1263,4 +1270,71 @@ test("an unavailable profile with a definitive rejection withholds only that aut
   await expect(client.getProfile(authorDid)).rejects.toMatchObject({
     code: "invalid_input",
   });
+});
+
+test("unresolvable generators leave cached catalogs until the quarantine expires", async () => {
+  const dead = `at://${authorDid}/app.bsky.feed.generator/missing`;
+  const live = `at://${authorDid}/app.bsky.feed.generator/active`;
+  const diagnostics: unknown[] = [];
+  let now = 0;
+  let calls = 0;
+  const client = new BlueskyClient({
+    now: () => now,
+    maxRetries: 0,
+    observe: (event) => diagnostics.push(event),
+    fetch: async (raw) => {
+      const url = new URL(raw);
+      if (url.pathname.endsWith("/app.bsky.feed.getSuggestedFeeds")) {
+        return Response.json({
+          cursor: "next",
+          feeds: [dead, live].map((uri) => ({
+            cid: postFixture.cid,
+            creator: profileFixture,
+            did: authorDid,
+            displayName: "Example",
+            indexedAt: postFixture.indexedAt,
+            uri,
+          })),
+        });
+      }
+      if (url.searchParams.get("feed") === dead) {
+        calls += 1;
+        return Response.json(
+          {
+            error: "InvalidRequest",
+            message: `Could not resolve feed ${dead}`,
+          },
+          { status: 400 }
+        );
+      }
+      return Response.json({ feed: [] });
+    },
+  });
+  try {
+    const initial = await client.getSuggestedFeeds();
+    expect(initial.items).toHaveLength(2);
+    await expect(client.getFeed(dead)).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    const page = await client.getSuggestedFeeds();
+    expect(page.items.map((item) => item.uri)).toEqual([live]);
+    expect(page.cursor).toBe("next");
+    await expect(client.getFeed(live)).resolves.toMatchObject({ items: [] });
+    now = 300_001;
+    await expect(client.getFeed(dead)).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    expect(calls).toBe(1);
+    expect(JSON.stringify(diagnostics)).toContain("unresolved_generator");
+    expect(JSON.stringify(diagnostics)).not.toContain(authorDid);
+    now = 3_600_001;
+    const recovered = await client.getSuggestedFeeds();
+    expect(recovered.items).toHaveLength(2);
+    await expect(client.getFeed(dead)).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    expect(calls).toBe(2);
+  } finally {
+    client.close();
+  }
 });

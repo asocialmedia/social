@@ -10,12 +10,14 @@ import {
 
 import {
   closePrisma,
+  recordPromotionObservations,
   consumeRateLimit,
   redis,
   preparationKey,
   saveNetworkPreferences,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import type { DiscoveryPage } from "@asm/protocols/discovery";
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 
 import type { TrendingItem } from "@/components/home/sidebars/right/trending-actions";
@@ -59,10 +61,15 @@ const globalRead = mock((_refresh: boolean, _includeBluesky: boolean) =>
     ? Promise.reject(new Error("all global sources unavailable"))
     : Promise.resolve({ items: globalItems, topAura: [], unavailable: [] })
 );
-const discovery = mock(() =>
-  offline
-    ? Promise.reject(new Error("upstream unavailable"))
-    : Promise.resolve({ cursor: null, items: posts, partial })
+const discovery = mock(
+  (
+    ..._args: Parameters<
+      typeof import("@/lib/protocols/service").readBlueskyDiscovery
+    >
+  ): Promise<DiscoveryPage> =>
+    offline
+      ? Promise.reject(new Error("upstream unavailable"))
+      : Promise.resolve({ cursor: null, items: posts, partial })
 );
 const sharedBluesky = mock(() =>
   Promise.resolve(globalItems.filter((item) => item.type === "bluesky_topic"))
@@ -97,7 +104,11 @@ function requireViewer() {
   return session.user.id;
 }
 
-async function seedHead(items: ExternalPost[], isPartial: boolean) {
+async function seedHead(
+  items: ExternalPost[],
+  isPartial: boolean,
+  mode: "personalized" | "trending" = "personalized"
+) {
   const selected = await networkFeedContext(requireViewer(), "default");
   const topics = discoveryTopics(
     selected.profile,
@@ -105,7 +116,7 @@ async function seedHead(items: ExternalPost[], isPartial: boolean) {
     selected.topicScope
   );
   const key = discoveryCacheKey(
-    "personalized",
+    mode,
     networkRegionalLocale(selected, "en"),
     topics
   );
@@ -489,5 +500,94 @@ test.each(["primary", "related"])(
       await redis.zrem(`${prefix}:time`, item.id);
       await redis.hdel(`${prefix}:posts`, item.id);
     }
+  }
+);
+
+test("sidebar merges independent warm Trending and personalized evidence without double counting", async () => {
+  const shared = post("shared", "Anime festival", ["festival"]);
+  const next = post("next", "Anime festival", ["festival"]);
+  await seedHead([shared], false);
+  await seedHead([shared, next], false, "trending");
+  const response = await GET(request("?part=bluesky"));
+  const data = await response.json();
+  expect(discovery).not.toHaveBeenCalled();
+  expect(data.items.map((item: { topic: string }) => item.topic)).toEqual([
+    "anime",
+    "festival",
+  ]);
+  expect(data.items[0].description).toBe(
+    "2 popular posts in recent recommendations"
+  );
+});
+
+test("a quiet personalized head cannot mask Trending and its single inventory continuation", async () => {
+  await seedHead(
+    [
+      {
+        ...post("quiet"),
+        upstreamCounts: { likes: 0, quotes: 0, replies: 0, reposts: 0 },
+      },
+    ],
+    false
+  );
+  const cursor = crypto.randomUUID();
+  const first = post("first", "Anime convention", ["convention"]);
+  discovery.mockResolvedValueOnce({ items: [first], partial: false, cursor });
+  discovery.mockResolvedValueOnce({
+    items: [first, post("second", "Anime convention", ["convention"])],
+    partial: false,
+    cursor: crypto.randomUUID(),
+  });
+  const response = await GET(request("?part=bluesky"));
+  const data = await response.json();
+  expect(
+    discovery.mock.calls.map((call) => [call[0], call[1], call[8]])
+  ).toEqual([
+    ["trending", undefined, false],
+    ["trending", cursor, true],
+  ]);
+  expect(data.items.map((item: { topic: string }) => item.topic)).toEqual([
+    "anime",
+    "convention",
+  ]);
+  expect(data.items[0].description).toBe(
+    "2 popular posts in recent recommendations"
+  );
+});
+
+test.each([false, true])(
+  "sidebar evidence excludes local pitches and model-suppressed images (cached=%s)",
+  async (cached) => {
+    const commercial = post(crypto.randomUUID(), "Anime festival", [
+      "festival",
+    ]);
+    commercial.media = [
+      { type: "image", alt: "Poster", url: "https://example.org/poster.jpg" },
+    ];
+    await recordPromotionObservations([
+      {
+        post: commercial,
+        model: {
+          commercial: 0.99,
+          solicitation: 0.99,
+          creative: 0.99,
+          editorial: 0.01,
+        },
+      },
+    ]);
+    posts = [
+      post("clean", "Anime festival", ["festival"]),
+      commercial,
+      post("ad", "Anime prints. DM to order", ["festival"]),
+    ];
+    if (cached) {
+      await seedHead(posts, false, "trending");
+    }
+    const response = await GET(request("?part=bluesky"));
+    const data = await response.json();
+    expect(data.items).toHaveLength(1);
+    expect(data.items[0].description).toBe(
+      "1 popular post in recent recommendations"
+    );
   }
 );

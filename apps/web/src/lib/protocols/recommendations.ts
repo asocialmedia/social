@@ -10,7 +10,8 @@ import {
   matchesAvoidedTopic,
   networkInterestTerms,
   isExternalTrendingPost,
-  trendingStrength,
+  externalTrendEvidence,
+  externalTrendingMomentum,
 } from "@asm/protocols/discovery";
 import type { NetworkTopicScope } from "@asm/protocols/discovery";
 
@@ -192,6 +193,7 @@ function scoreExternalForViewer(
     locale?: string;
     now?: number;
     mode?: "personalized" | "trending";
+    trendGrowth?: ReadonlyMap<string, number>;
     topics?: ReadonlyMap<string, string[]>;
     interests?: readonly string[];
     topicScope?: NetworkTopicScope;
@@ -251,10 +253,36 @@ function scoreExternalForViewer(
         ...formats.map((format) => profile.formatAffinities?.[format] ?? 0)
       ) * 0.3;
     value += externalRegionalRelevance(post, options.locale ?? "all") * 0.2;
-    // Context breaks weak-interest ties without letting popularity overwhelm deliberate preferences.
     const hours = Math.max(0, (now - Date.parse(post.createdAt)) / 3_600_000);
-    value += 0.15 / (1 + hours / 24);
     const counts = post.upstreamCounts;
+    value -= post.replyTo ? 0.1 : 0;
+    value +=
+      Math.min(1, Math.max(0, options.socialProof?.get(post.id) ?? 0)) * 2;
+    const seen = options.recentlyServed?.has(post.id) ? 3 : 0;
+    if (options.mode === "trending") {
+      const observed = options.trendGrowth?.get(post.id) ?? 0;
+      const growth = Number.isFinite(observed)
+        ? Math.max(0, Math.min(1.5, observed))
+        : 0;
+      // Favor direct matches over incidental mentions, with diminishing returns for keyword lists.
+      const affinity =
+        Math.min(1, fit) * 2 +
+        Math.max(0, Math.min(3, fit) - 1) * 0.4 +
+        2 * Math.tanh(value / 3);
+      // An old topic match is not evidence of renewed activity. Retain negative feedback in full.
+      const hasEndorsement =
+        (counts.likes ?? 0) + (counts.reposts ?? 0) + (counts.quotes ?? 0) > 0;
+      const credit =
+        (hasEndorsement ? 1 : 0.25) / (1 + Math.max(0, hours - 6) / 24);
+      const prior =
+        Math.min(0, affinity) + Math.max(0, affinity) * credit + growth - seen;
+      return {
+        prior,
+        hours,
+        score: prior + externalTrendingMomentum(counts, hours),
+      };
+    }
+    value += 0.15 / (1 + hours / 24);
     const engagement =
       (counts.likes ?? 0) +
       (counts.reposts ?? 0) * 2 +
@@ -266,19 +294,13 @@ function scoreExternalForViewer(
       value +=
         Math.min(4, Math.log1p(engagement) * 0.5) / (1 + hours / 24) ** 0.8;
     }
-    value -= post.replyTo ? 0.1 : 0;
-    value +=
-      Math.min(1, Math.max(0, options.socialProof?.get(post.id) ?? 0)) * 2;
-    return options.mode === "trending"
-      ? trendingStrength(engagement, hours) * 8 +
-          Math.min(3, fit) +
-          Math.max(-1, Math.min(1, value * 0.05)) -
-          (options.recentlyServed?.has(post.id) ? 3 : 0)
-      : Math.min(1, fit) * 4 +
-          Math.max(0, Math.min(3, fit) - 1) * 0.5 +
-          2 / (1 + hours / 2) +
-          value -
-          (options.recentlyServed?.has(post.id) ? 3 : 0);
+    const personalized =
+      Math.min(1, fit) * 4 +
+      Math.max(0, Math.min(3, fit) - 1) * 0.5 +
+      2 / (1 + hours / 2) +
+      value -
+      seen;
+    return { prior: personalized, hours, score: personalized };
   };
   return uniqueFeedContent(
     posts
@@ -294,8 +316,13 @@ function scoreExternalForViewer(
       )
       .map(({ post, fit }) => ({
         post,
-        score: score(post, fit),
-        tags: [...new Set(options.topics?.get(post.id) ?? post.tags)],
+        ...score(post, fit),
+        tags: [
+          ...new Set([
+            ...(options.topics?.get(post.id) ?? []),
+            ...(post.tags ?? []),
+          ]),
+        ],
         conversation: post.replyRoot ?? post.replyTo ?? post.id,
       }))
       .toSorted(
@@ -343,7 +370,15 @@ function encodeExternalRanking(
       item.tags.map(topic),
       [conversation(item.conversation)],
     ]),
-    external: { scores: candidates.map((item) => item.score), trending },
+    external: {
+      scores: candidates.map((item) => item.prior),
+      trending,
+      evidence: trending
+        ? candidates.map((item) =>
+            externalTrendEvidence(item.post.upstreamCounts, item.hours)
+          )
+        : undefined,
+    },
   });
 }
 
@@ -364,11 +399,44 @@ export async function scheduleExternalForViewer(
       encodeExternalRanking(candidates, options.mode === "trending"),
       candidates.length
     );
-    if (order) {
+    if (
+      order &&
+      order.length === candidates.length &&
+      new Set(order).size === order.length &&
+      order.every(
+        (index) =>
+          Number.isInteger(index) && index >= 0 && index < candidates.length
+      )
+    ) {
       return order.map((index) => candidates[index].post);
     }
   }
   return diversifyExternal(candidates, options);
+}
+
+// Reward independent coverage, discounting tags shared by the whole batch.
+function corroborateTrends(candidates: ExternalCandidates) {
+  const coverage = new Map<string, Set<string>>();
+  const authors = new Set<string>();
+  for (const { post, tags } of candidates) {
+    authors.add(post.author.id);
+    for (const tag of tags) {
+      const support = coverage.get(tag) ?? new Set<string>();
+      support.add(post.author.id);
+      coverage.set(tag, support);
+    }
+  }
+  for (const candidate of candidates) {
+    let best = 0;
+    for (const tag of candidate.tags) {
+      const count = coverage.get(tag)?.size ?? 0;
+      best = Math.max(
+        best,
+        Math.min(3, count - 1) * (1 - count / authors.size)
+      );
+    }
+    candidate.score = Math.round((candidate.score + best * 0.2) * 1e6) / 1e6;
+  }
 }
 
 function diversifyExternal(
@@ -379,27 +447,34 @@ function diversifyExternal(
   const authors = new Map<string, number>();
   const topics = new Map<string, number>();
   const conversations = new Set<string>();
+  const trending = options.mode === "trending";
+  const threadCost = trending ? 2.5 : 1;
+  if (trending) {
+    corroborateTrends(candidates);
+  }
   while (candidates.length) {
     let selected = 0;
     let best = -Infinity;
     for (let index = 0; index < candidates.length; index += 1) {
       const candidate = candidates[index];
       // A shared umbrella topic should not drown out a new subtopic.
-      const counts = candidate.tags.map((tag) =>
-        Math.min(3, topics.get(tag) ?? 0)
-      );
-      const saturation =
-        options.mode === "trending"
-          ? Math.max(0, ...counts)
-          : counts.reduce((sum, count) => sum + count, 0) /
-            Math.max(1, counts.length);
+      let total = 0;
+      let strongest = 0;
+      for (const tag of candidate.tags) {
+        const count = Math.min(3, topics.get(tag) ?? 0);
+        total += count;
+        strongest = Math.max(strongest, count);
+      }
+      const mean = total / Math.max(1, candidate.tags.length);
+      const saturation = trending ? (strongest + mean) / 2 : mean;
+      // A second independent breakout can beat a stale backfill. Keep a steep cost beyond two.
+      const previous = authors.get(candidate.post.author.id) ?? 0;
+      const authorCost =
+        trending && previous > 0 ? 2.5 + (previous - 1) * 8 : previous * 8;
       const repetition =
-        (authors.get(candidate.post.author.id) ?? 0) * 8 +
+        authorCost +
         saturation * 0.8 +
-        (options.mode !== "trending" &&
-        conversations.has(candidate.conversation)
-          ? 1
-          : 0);
+        (conversations.has(candidate.conversation) ? threadCost : 0);
       const value = candidate.score - repetition;
       if (value > best) {
         best = value;

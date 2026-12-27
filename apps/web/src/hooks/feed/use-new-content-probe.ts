@@ -230,6 +230,7 @@ export function useNewContentProbe<T extends NewContentItem>({
       }
     };
 
+    let nextEventAt = 0;
     const eventProbe = async () => {
       if (controller.signal.aborted) {
         return;
@@ -243,9 +244,15 @@ export function useNewContentProbe<T extends NewContentItem>({
         scheduler.schedule();
         return;
       }
+      if (eventSource === "bluesky") {
+        nextEventAt = Date.now() + (ranked ? 15_000 : 6000);
+      }
       await probe();
     };
-    const scheduler = createFeedReadScheduler(eventProbe);
+    // Firehose hints are frequent. Coalesce them while keeping explicit refresh immediate.
+    const scheduler = createFeedReadScheduler(eventProbe, () =>
+      Math.max(1500, nextEventAt - Date.now())
+    );
     scheduleRef.current = scheduler.schedule;
     const onVisible = () => {
       if (!eventSource && headExpired()) {

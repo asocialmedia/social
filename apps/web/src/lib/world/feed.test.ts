@@ -358,3 +358,31 @@ test("a full new edition keeps prior coverage through day 90 within the same bou
   ]);
   expect(stories[0].title).toBe("Issue 0");
 });
+
+test("only the publishing replica enqueues articles and queue failure preserves the issue", async () => {
+  let snapshot: string | null = null;
+  const store = {
+    claim: () => Promise.resolve(true),
+    commit: (_key: string, _owner: string, value: string) => {
+      snapshot = value;
+      return Promise.resolve(true);
+    },
+    get: () => Promise.resolve(snapshot),
+    release: () => Promise.resolve(),
+  };
+  const queued: number[] = [];
+  const reader = () =>
+    createReader(
+      () => new Response(xml),
+      store,
+      (rows) => {
+        queued.push(rows.length);
+        return Promise.reject(new Error("queue temporarily unavailable"));
+      }
+    );
+  const first = await reader()("science");
+  const second = await reader()("science");
+  expect(first.stories.length).toBeGreaterThan(0);
+  expect(second.stories).toEqual(first.stories);
+  expect(queued).toEqual([first.stories.length]);
+});

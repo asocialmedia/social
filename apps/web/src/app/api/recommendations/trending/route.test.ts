@@ -100,6 +100,7 @@ test("a later contextual interest match promotes a topic regardless of post orde
   expect(topics.map((topic) => topic.topic)).toContain("ai");
   const ai = topics.find((topic) => topic.topic === "ai");
   const reversedAi = reversed.find((topic) => topic.topic === "ai");
+  expect(ai?.description).toBe("1 popular post in recent recommendations");
   expect(ai?.description).toBe(reversedAi?.description);
   expect(ai?.matchedInterests?.toSorted()).toEqual(
     reversedAi?.matchedInterests?.toSorted()
@@ -166,4 +167,44 @@ test("an observed co-tag can be corroborated in relevant text but not links or h
   expect(
     interestTrendingTopics(items, context()).map((row) => row.topic)
   ).toEqual(["anime", "festival"]);
+});
+
+test("incidental links, handles and promotional posts cannot create or inflate a sidebar topic", () => {
+  const items = [
+    post("sale", "Anime prints. DM to order", ["anime"]),
+    post("handle", "@anime.test reviews", []),
+    post("url", "https://example.org/anime", []),
+    post("clean", "Anime festival", []),
+  ];
+  const topics = interestTrendingTopics(items, context());
+  expect(topics).toHaveLength(1);
+  expect(topics[0]?.description).toBe(
+    "1 popular post in recent recommendations"
+  );
+});
+
+test("taxonomy descendants cannot inflate root counts and explicit aliases still count", () => {
+  const scoped = {
+    ...context(),
+    topicScope: {
+      interests: { anime: ["anime", "animation", "cosplay"] },
+      aliases: { anime: ["animation"] },
+      avoided: {},
+      version: "test",
+    },
+    neighbors: ["cosplay"],
+  };
+  const topics = interestTrendingTopics(
+    [
+      post("root", "Anime news", []),
+      post("alias", "Animation news", []),
+      post("neighbor", "Cosplay news", []),
+      post("another", "Cosplay festival", []),
+    ],
+    scoped
+  );
+  expect(topics.map((topic) => [topic.topic, topic.description])).toEqual([
+    ["anime", "2 popular posts in recent recommendations"],
+    ["cosplay", "2 popular posts in recent recommendations"],
+  ]);
 });
