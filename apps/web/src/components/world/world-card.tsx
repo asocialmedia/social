@@ -139,26 +139,31 @@ function PhotoLayer({
 }) {
   const [ready, setReady] = useState(false);
   return (
-    // oxlint-disable-next-line next/no-img-element -- The preview proxy already serves the image.
-    <img
-      alt=""
-      className={cn(
-        "absolute inset-0 size-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
-        ready ? "opacity-100" : "opacity-0"
+    <>
+      {!ready && (
+        <span className="bg-foreground/5 absolute inset-0 motion-safe:animate-pulse" />
       )}
-      loading="lazy"
-      decoding="async"
-      onLoad={(event) => {
-        const element = event.currentTarget;
-        void element
-          .decode()
-          .catch(() => null)
-          .then(() => setReady(true));
-      }}
-      onError={() => onError(url)}
-      referrerPolicy="no-referrer"
-      src={embedImageProxyUrl(url)}
-    />
+      {/* oxlint-disable-next-line next/no-img-element -- The preview proxy already serves the image. */}
+      <img
+        alt=""
+        className={cn(
+          "absolute inset-0 size-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
+          ready ? "opacity-100" : "opacity-0"
+        )}
+        loading="lazy"
+        decoding="async"
+        onLoad={(event) => {
+          const element = event.currentTarget;
+          void element
+            .decode()
+            .catch(() => null)
+            .then(() => setReady(true));
+        }}
+        onError={() => onError(url)}
+        referrerPolicy="no-referrer"
+        src={embedImageProxyUrl(url)}
+      />
+    </>
   );
 }
 
@@ -311,7 +316,7 @@ export function WorldCard({
   const guarded = worldImageUrl(story.key);
   const image =
     !imageMissing &&
-    (story.image || alternative) &&
+    (imageReady || story.image || alternative) &&
     !failedImages.includes(guarded)
       ? guarded
       : undefined;

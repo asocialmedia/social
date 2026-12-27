@@ -112,6 +112,7 @@ export function WorldScreen() {
   const [height, setHeight] = useState(56);
   const [refreshing, setRefreshing] = useState(false);
   const pending = useRef(new Set<string>());
+  const prefsDirty = useRef(false);
   const list = useRef<FlatList<WorldEntry>>(null);
   const network = useNetworkSettings();
   const activeCategory: WorldCategory =
@@ -120,10 +121,11 @@ export function WorldScreen() {
     activeCategory === "All" ? [] : outletsInCategory(activeCategory);
 
   useEffect(() => {
+    let active = true;
     void (async () => {
       try {
         const raw = await SecureStore.getItemAsync(PREFS_KEY);
-        if (!raw) {
+        if (!active || prefsDirty.current || !raw) {
           return;
         }
         const parsed = JSON.parse(raw) as {
@@ -144,10 +146,14 @@ export function WorldScreen() {
         // Ignore unavailable secure store.
       }
     })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const persistPrefs = useCallback(
     (nextPinned: Outlet[], nextMuted: Outlet[]) => {
+      prefsDirty.current = true;
       setPinned(nextPinned);
       setMuted(nextMuted);
       void SecureStore.setItemAsync(
@@ -650,8 +656,13 @@ export function WorldScreen() {
                     </View>
                     <View className="flex-row items-center gap-1.5">
                       <Pressable
-                        accessibilityLabel={`Pin ${outlets[outlet]}`}
+                        accessibilityLabel={
+                          isPinned
+                            ? `Unpin ${outlets[outlet]}`
+                            : `Pin ${outlets[outlet]}`
+                        }
                         accessibilityRole="button"
+                        accessibilityState={{ selected: isPinned }}
                         onPress={() => togglePin(outlet)}
                         style={{
                           backgroundColor: isPinned
@@ -670,8 +681,13 @@ export function WorldScreen() {
                         />
                       </Pressable>
                       <Pressable
-                        accessibilityLabel={`Mute ${outlets[outlet]}`}
+                        accessibilityLabel={
+                          isMuted
+                            ? `Unmute ${outlets[outlet]}`
+                            : `Mute ${outlets[outlet]}`
+                        }
                         accessibilityRole="button"
+                        accessibilityState={{ selected: isMuted }}
                         onPress={() => toggleMute(outlet)}
                         style={{
                           backgroundColor: isMuted

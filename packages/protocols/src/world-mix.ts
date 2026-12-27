@@ -263,13 +263,23 @@ function gapCategoryPenalty(gap: number): number {
   return 0;
 }
 
+function sortByPostId<T extends RankablePost>(
+  candidates: WorldMixCandidate<T>[]
+): WorldMixCandidate<T>[] {
+  return candidates.toSorted((a, b) =>
+    a.post.id < b.post.id ? -1 : Number(a.post.id > b.post.id)
+  );
+}
+
 // Identifies near-duplicate breaking stories across distinct outlets so the UI
 // can show "Also covered by ..." pills on each cluster lead.
 export function findWorldClusters<T extends RankablePost>(
   candidates: WorldMixCandidate<T>[]
 ): Map<string, string[]> {
+  // Sort by post ID so cluster leads match mixWorldSnapshot and encodeWorldMixTask.
+  const ordered = sortByPostId(candidates);
   const outletAges = new Map<string, number[]>();
-  for (const entry of candidates) {
+  for (const entry of ordered) {
     const bucket = outletAges.get(entry.post.authorId) ?? [];
     bucket.push(entry.ageHours);
     outletAges.set(entry.post.authorId, bucket);
@@ -278,17 +288,16 @@ export function findWorldClusters<T extends RankablePost>(
   for (const [outlet, ages] of outletAges) {
     outletCadence.set(outlet, medianCadence(ages));
   }
-  const intrinsic = candidates.map((entry) =>
+  const intrinsic = ordered.map((entry) =>
     intrinsicScore(
       entry,
       outletAges.get(entry.post.authorId)?.length ?? 1,
       outletCadence.get(entry.post.authorId) ?? 1
     )
   );
-  const byBase = Array.from(
-    { length: candidates.length },
-    (_, i) => i
-  ).toSorted((a, b) => (intrinsic[b] ?? 0) - (intrinsic[a] ?? 0) || a - b);
+  const byBase = Array.from({ length: ordered.length }, (_, i) => i).toSorted(
+    (a, b) => (intrinsic[b] ?? 0) - (intrinsic[a] ?? 0) || a - b
+  );
   const leaders: {
     hi: number;
     leadId: string;
@@ -296,7 +305,7 @@ export function findWorldClusters<T extends RankablePost>(
     outlets: Set<string>;
   }[] = [];
   for (const i of byBase) {
-    const entry = candidates[i];
+    const entry = ordered[i];
     if (!entry) {
       continue;
     }
@@ -322,8 +331,8 @@ export function findWorldClusters<T extends RankablePost>(
   const result = new Map<string, string[]>();
   for (const leader of leaders) {
     if (leader.outlets.size > 1) {
-      const leadOutlet = candidates.find((c) => c.post.id === leader.leadId)
-        ?.post.authorId;
+      const leadOutlet = ordered.find((c) => c.post.id === leader.leadId)?.post
+        .authorId;
       result.set(
         leader.leadId,
         [...leader.outlets].filter((outlet) => outlet !== leadOutlet)
@@ -570,8 +579,10 @@ export function mixWorldSnapshot<T extends RankablePost>(
   candidates: WorldMixCandidate<T>[],
   rotation?: WorldRotationState
 ): T[] {
-  return mixWorldOrder(candidates, rotation).flatMap((index) => {
-    const item = candidates[index]?.post;
+  // Match encodeWorldMixTask's post ID sort so remote and local tie-breaks agree.
+  const sorted = sortByPostId(candidates);
+  return mixWorldOrder(sorted, rotation).flatMap((index) => {
+    const item = sorted[index]?.post;
     return item ? [item] : [];
   });
 }
@@ -604,9 +615,7 @@ export function encodeWorldMixTask<T extends RankablePost>(
   const topic = denseLabels();
   const media = denseLabels();
   const category = denseLabels();
-  const sorted = candidates.toSorted((a, b) =>
-    a.post.id < b.post.id ? -1 : Number(a.post.id > b.post.id)
-  );
+  const sorted = sortByPostId(candidates);
   const rows = sorted.map(({ post }) => [
     outlet.id(post.authorId),
     post.semanticTags?.slice(0, 2).map(topic.id) ?? [],

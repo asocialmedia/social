@@ -99,10 +99,12 @@ test("images only reserve 16:9 space when RSS or cache confirms an image exists"
     expect(withImage).toContain("grid-rows-[1fr]");
     expect(withImage).toContain("transition-opacity");
 
-    // Cache says ready even before RSS image field arrives -> shows skeleton.
+    // Cache says ready even before RSS image field arrives -> requests cached
+    // thumbnail URL and keeps a loading skeleton until it decodes.
     const ready = render(source, "", false, { imageStatus: "ready" });
     expect(ready).toContain("grid-rows-[1fr]");
     expect(ready).toContain("animate-pulse");
+    expect(ready).toContain(`/api/world/image?key=${"a".repeat(64)}`);
 
     // Cache says missing -> never reserves a skeleton or renders an image box.
     const missing = render(source, "", true, {

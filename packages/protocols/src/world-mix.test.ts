@@ -110,6 +110,29 @@ test("findWorldClusters detects multi-outlet corroboration and picks one lead", 
   expect(clusters.has("other")).toBe(false);
 });
 
+test("findWorldClusters and mixWorldSnapshot break ties identically regardless of input order", () => {
+  const a = makeCandidate({
+    ageHours: 2,
+    authorId: "bbc",
+    category: "World",
+    id: "a",
+    simhash: [0xaa_bb_cc_dd, 0x11_22_33_44],
+  });
+  const b = makeCandidate({
+    ageHours: 2,
+    authorId: "npr",
+    category: "World",
+    id: "b",
+    simhash: [0xaa_bb_cc_dd, 0x11_22_33_44],
+  });
+  expect(mixWorldSnapshot([b, a])).toEqual(mixWorldSnapshot([a, b]));
+  expect(mixWorldSnapshot([b, a])[0]?.id).toBe("a");
+  expect([...findWorldClusters([b, a]).entries()]).toEqual([
+    ...findWorldClusters([a, b]).entries(),
+  ]);
+  expect(findWorldClusters([b, a]).get("a")).toEqual(["npr"]);
+});
+
 test("mixWorldSnapshot prevents bursty outlets and categories from dominating page 1", () => {
   const candidates: WorldMixCandidate[] = [
     ...Array.from({ length: 12 }, (_, i) =>

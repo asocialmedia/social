@@ -372,7 +372,7 @@ function getRecentSnapshot(): readonly string[] {
     }
     return cachedRecentSnapshot;
   } catch {
-    return EMPTY_RECENT;
+    return cachedRecentSnapshot;
   }
 }
 
@@ -383,12 +383,17 @@ function getServerRecentSnapshot(): readonly string[] {
 function writeRecentSearches(next: readonly string[]) {
   const cleaned = next.slice(0, MAX_RECENT_SEARCHES);
   const raw = JSON.stringify(cleaned);
-  cachedRecentRaw = raw;
   cachedRecentSnapshot = cleaned;
   try {
     window.localStorage.setItem(RECENT_SEARCHES_KEY, raw);
+    cachedRecentRaw = raw;
   } catch {
-    // Storage may be unavailable in restricted contexts.
+    // Keep the in-memory snapshot when storage writes fail.
+    try {
+      cachedRecentRaw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
+    } catch {
+      cachedRecentRaw = raw;
+    }
   }
   for (const listener of recentListeners) {
     listener();

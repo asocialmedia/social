@@ -88,18 +88,31 @@ async function readRotationState(
   }
 }
 
-async function recordRotationState(
-  scope: string | undefined,
+const validSources = new Set<string>(sources);
+
+function decayCounts(
+  counts: Readonly<Record<string, number>> = {}
+): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(counts)
+      .map(([key, value]) => [key, Math.floor(value / 2)] as const)
+      .filter(([, value]) => value > 0)
+  );
+}
+
+export function nextRotationState(
   previous: WorldRotationState | undefined,
-  served: WorldEntry[]
-): Promise<void> {
-  if (!scope || !served.length) {
-    return;
+  served: Pick<WorldEntry, "source">[]
+): WorldRotationState | undefined {
+  if (!served.length) {
+    return undefined;
   }
-  const recentOutlets: Record<string, number> = { ...previous?.recentOutlets };
-  const recentCategories: Record<string, number> = {
-    ...previous?.recentCategories,
-  };
+  const recentOutlets: Record<string, number> = decayCounts(
+    previous?.recentOutlets
+  );
+  const recentCategories: Record<string, number> = decayCounts(
+    previous?.recentCategories
+  );
   for (const item of served) {
     const { category } = outletThemes[item.source];
     recentOutlets[item.source] = Math.min(
@@ -111,8 +124,21 @@ async function recordRotationState(
       (recentCategories[category] ?? 0) + 1
     );
   }
-  // Cap map sizes and cool older entries by keeping counts bounded.
-  const next: WorldRotationState = { recentCategories, recentOutlets };
+  return { recentCategories, recentOutlets };
+}
+
+async function recordRotationState(
+  scope: string | undefined,
+  previous: WorldRotationState | undefined,
+  served: WorldEntry[]
+): Promise<void> {
+  if (!scope) {
+    return;
+  }
+  const next = nextRotationState(previous, served);
+  if (!next) {
+    return;
+  }
   await abortable(
     cacheRedis.set(
       `asm:world:recent:${scope}:v1`,
@@ -126,6 +152,7 @@ async function recordRotationState(
 interface Window {
   keys: string[];
   expires: number;
+  clusters?: Record<string, string[]>;
 }
 const windows = new Map<string, Window>();
 const ttl = 1800;
@@ -133,9 +160,48 @@ function hash(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-async function remember(scope: string, keys: string[]) {
+function sanitizeClusters(
+  value: unknown
+): Record<string, string[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const entries: [string, string[]][] = [];
+  for (const [key, list] of Object.entries(value)) {
+    if (
+      !/^[a-f0-9]{64}$/u.test(key) ||
+      !Array.isArray(list) ||
+      entries.length >= 1200
+    ) {
+      continue;
+    }
+    const outletsList = list
+      .filter(
+        (item): item is string =>
+          typeof item === "string" && validSources.has(item)
+      )
+      .slice(0, 4);
+    if (outletsList.length > 0) {
+      entries.push([key, outletsList]);
+    }
+  }
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+async function remember(
+  scope: string,
+  keys: string[],
+  clusters?: ReadonlyMap<string, string[]>
+) {
   const id = hash([scope, keys]);
-  const entry = { keys, expires: Date.now() + ttl * 1000 };
+  const savedClusters = clusters
+    ? sanitizeClusters(Object.fromEntries(clusters))
+    : undefined;
+  const entry: Window = {
+    keys,
+    expires: Date.now() + ttl * 1000,
+    ...(savedClusters ? { clusters: savedClusters } : {}),
+  };
   if (windows.size >= 128) {
     windows.delete(windows.keys().next().value ?? "");
   }
@@ -146,7 +212,7 @@ async function remember(scope: string, keys: string[]) {
   ).catch(() => null);
   return id;
 }
-async function resume(id: string, scope: string) {
+async function resume(id: string, scope: string): Promise<Window | null> {
   let entry = windows.get(id);
   if (!entry) {
     const value = await abortable(
@@ -163,7 +229,12 @@ async function resume(id: string, scope: string) {
             (key) => typeof key === "string" && /^[a-f0-9]{64}$/u.test(key)
           )
         ) {
-          entry = parsed;
+          const clusters = sanitizeClusters(parsed.clusters);
+          entry = {
+            keys: parsed.keys,
+            expires: parsed.expires,
+            ...(clusters ? { clusters } : {}),
+          };
         }
       } catch {
         return null;
@@ -171,7 +242,7 @@ async function resume(id: string, scope: string) {
     }
   }
   return entry && entry.expires > Date.now() && hash([scope, entry.keys]) === id
-    ? entry.keys
+    ? entry
     : null;
 }
 
@@ -245,7 +316,8 @@ export async function worldPage(
   const size = home ? 10 : 18;
   const [token, offsetText] = cursor?.split(".") ?? ["", "0"];
   const offset = Number(offsetText);
-  const previous = cursor ? await resume(token, scope) : null;
+  const saved = cursor ? await resume(token, scope) : null;
+  const previous = saved?.keys ?? null;
   if (cursor && (!previous || offset >= previous.length)) {
     return null;
   }
@@ -309,7 +381,7 @@ export async function worldPage(
         (relevanceOrder.get(a.post.id) ?? Number.MAX_SAFE_INTEGER) -
         (relevanceOrder.get(b.post.id) ?? Number.MAX_SAFE_INTEGER)
     );
-  } else if (!previous && sort === "Mixed" && source === "all") {
+  } else if (!home && !previous && sort === "Mixed" && source === "all") {
     const reserved = new Set<string>();
     const perOutlet = new Map<Outlet, number>();
     const reservedRows: typeof rawCandidates = [];
@@ -354,12 +426,14 @@ export async function worldPage(
     .filter((row) => checked.has(row.post.id));
   const diversity = articleDiversity(home);
   const useWorldMixer =
-    !search && sort === "Mixed" && source === "all" && pool.length > 0;
+    !home && !search && sort === "Mixed" && source === "all" && pool.length > 0;
   const rotation =
     useWorldMixer && !cursor && !opts.live
       ? await readRotationState(opts.rotationScope)
       : undefined;
-  let clusters = new Map<string, string[]>();
+  let clusters = new Map<string, string[]>(
+    saved?.clusters ? Object.entries(saved.clusters) : []
+  );
   let orderedHead: (typeof pool)[number]["post"][];
   if (useWorldMixer) {
     const mixCandidates = pool.map((row) => {
@@ -422,10 +496,10 @@ export async function worldPage(
       page.push(item);
     }
   }
-  const id = token || (end < keys.length ? await remember(scope, keys) : "");
+  const id =
+    token || (end < keys.length ? await remember(scope, keys, clusters) : "");
   const hydrated = home ? await enrich(page, viewer) : page;
   const statuses = await worldImageStatuses(hydrated);
-  const validSources = new Set<string>(sources);
   const result: WorldPage = {
     stories: hydrated.map((item, index) => {
       const others = (clusters.get(item.key) ?? [])

@@ -101,7 +101,7 @@ function getPrefsSnapshot(): OutletPrefs {
     }
     return cachedPrefsSnapshot;
   } catch {
-    return EMPTY_PREFS;
+    return cachedPrefsSnapshot;
   }
 }
 
@@ -111,12 +111,17 @@ function getServerPrefsSnapshot(): OutletPrefs {
 
 function writeOutletPrefs(next: OutletPrefs) {
   const raw = JSON.stringify(next);
-  cachedPrefsRaw = raw;
   cachedPrefsSnapshot = next;
   try {
     window.localStorage.setItem(PREFS_KEY, raw);
+    cachedPrefsRaw = raw;
   } catch {
-    // Storage may be unavailable in restricted contexts.
+    // Keep the in-memory snapshot when storage writes fail.
+    try {
+      cachedPrefsRaw = window.localStorage.getItem(PREFS_KEY);
+    } catch {
+      cachedPrefsRaw = raw;
+    }
   }
   for (const listener of prefsListeners) {
     listener();
@@ -264,16 +269,27 @@ export default function ClientWorld() {
     [selected, select]
   );
   function changeSearch(value: string) {
-    if (!query.trim() && value.trim() && selected !== "all") {
-      select("all");
+    if (!query.trim() && value.trim()) {
+      if (selected !== "all") {
+        select("all");
+      }
+      if (category !== "All") {
+        setCategory("All");
+      }
     }
     setQuery(value);
   }
-  const submitSearch = useCallback((value: string) => {
-    const trimmed = value.trim();
-    scroll.current?.scrollTo({ top: 0 });
-    setSearch(trimmed);
-  }, []);
+  const submitSearch = useCallback(
+    (value: string) => {
+      const trimmed = value.trim();
+      scroll.current?.scrollTo({ top: 0 });
+      if (trimmed) {
+        selectCategory("All");
+      }
+      setSearch(trimmed);
+    },
+    [selectCategory]
+  );
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length !== 1) {
@@ -460,7 +476,7 @@ export default function ClientWorld() {
                     ? "orange-3d-surface inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg! bg-linear-to-b from-[#ff9500] to-[#e65500] px-2.5 py-1.5 text-xs font-semibold text-white"
                     : "chip-3d-raised text-muted-foreground hover:text-foreground inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg! px-2.5 py-1.5 text-xs font-medium"
                 }
-                onClick={() => select("all")}
+                onClick={() => selectCategory(activeCategory)}
                 type="button"
               >
                 <LayoutGrid aria-hidden="true" className="size-3.5 shrink-0" />

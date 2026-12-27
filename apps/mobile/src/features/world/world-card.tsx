@@ -122,7 +122,9 @@ export function WorldCard({
     preview?.imageUrl ?? youtubeEmbedThumbnail(preview?.videoId);
   const guarded = worldImageUrl(story.key);
   const image =
-    !imageMissing && (story.image || alternative) && !failed.includes(guarded)
+    !imageMissing &&
+    (imageReady || story.image || alternative) &&
+    !failed.includes(guarded)
       ? guarded
       : undefined;
   const thumbnail = image ? embedImageUrl(api, image) : undefined;
