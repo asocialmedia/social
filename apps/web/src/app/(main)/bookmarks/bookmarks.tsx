@@ -226,10 +226,12 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }: { pageParam: string | null }) => {
       const response = await kyInstance
-        .get(
-          amplified ? "/api/posts/liked" : "/api/posts/bookmarked",
-          pageParam ? { searchParams: { cursor: pageParam } } : {}
-        )
+        .get(amplified ? "/api/posts/liked" : "/api/posts/bookmarked", {
+          searchParams: {
+            federated: "1",
+            ...(pageParam ? { cursor: pageParam } : {}),
+          },
+        })
         .json<PostsPage & { unavailableBluesky?: number }>();
       return response;
     },

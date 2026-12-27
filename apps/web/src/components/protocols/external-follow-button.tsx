@@ -1,5 +1,6 @@
 "use client";
 
+import { externalProvider } from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import { DropdownMenuItem } from "@asm/ui/shadui/dropdown-menu";
 import {
@@ -48,7 +49,7 @@ export function ExternalFollowButton({
         : { following: initialFollowing },
     queryFn: async ({ signal }) => {
       const response = await fetch(
-        `/api/protocols/bluesky/follows?${new URLSearchParams({ actor: did })}`,
+        `/api/protocols/${externalProvider(did)}/follows?${new URLSearchParams({ actor: did })}`,
         { signal }
       );
       if (!response.ok) {
@@ -66,12 +67,15 @@ export function ExternalFollowButton({
     { previous: z.infer<typeof followState> | undefined }
   >({
     mutationFn: async (active: boolean) => {
-      const response = await fetch("/api/protocols/bluesky/follows", {
-        body: JSON.stringify({ active, actor: did }),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-        signal: AbortSignal.timeout(20_000),
-      });
+      const response = await fetch(
+        `/api/protocols/${externalProvider(did)}/follows`,
+        {
+          body: JSON.stringify({ active, actor: did }),
+          headers: { "content-type": "application/json" },
+          method: "POST",
+          signal: AbortSignal.timeout(20_000),
+        }
+      );
       if (!response.ok) {
         const body: unknown = await response.json();
         const limited =
@@ -81,7 +85,7 @@ export function ExternalFollowButton({
           body.error === "follow_limit";
         throw new Error(
           limited
-            ? "You can follow up to 100 Bluesky accounts."
+            ? "You can follow up to 100 external accounts."
             : "Couldn't update follow. Please try again."
         );
       }
@@ -105,7 +109,7 @@ export function ExternalFollowButton({
     onSuccess: async (next) => {
       toast({
         description: next.following
-          ? "Posts from this Bluesky account can appear in Following."
+          ? "Posts from this account can appear in Following."
           : "Removed from your asocialmedia follows.",
         title: next.following ? "Following in asocialmedia" : "Unfollowed",
       });
@@ -164,7 +168,7 @@ export function ExternalFollowButton({
           mutation.mutate(!state.data?.following);
         }
       }}
-      title="Follow on asocialmedia. No linked Bluesky account required."
+      title="Follow on asocialmedia. No linked account required."
       variant={state.data?.following ? "premium-neutral" : "premium"}
     >
       {label}

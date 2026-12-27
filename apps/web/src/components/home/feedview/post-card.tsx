@@ -41,7 +41,6 @@ import {
 } from "@/components/posts/embeds/embed-utils";
 import PostLinkEmbeds from "@/components/posts/embeds/link-embeds";
 import { usePostLinkPreviews } from "@/components/posts/embeds/use-post-link-previews";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { ExternalAuthorTooltip } from "@/components/protocols/external-author-tooltip";
 import {
   ExternalBookmarkButton,
@@ -53,6 +52,7 @@ import {
   ExternalResponseParent,
   ExternalResponseParentRow,
 } from "@/components/protocols/external-response-parent";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { ResponseParentRow } from "@/components/responses/response-parent-card";
 import { PostMeta } from "@/components/tags/post-meta";
 import { RssIndicator } from "@/components/world/rss-indicator";
@@ -141,6 +141,7 @@ function PostAuthorTooltip({
   if (post.world) {
     return children;
   }
+
   return post.external ? (
     <ExternalAuthorTooltip author={post.external.author}>
       {children}
@@ -230,7 +231,7 @@ const PostHeader: React.FC<PostHeaderProps> = ({
             </PostAuthorTooltip>
             {sourceIcon ??
               (post.external ? (
-                <BlueskyIcon />
+                <ExternalSourceIcon source={post.external.source} />
               ) : (
                 <UserBadge
                   badge={authorBadge}
@@ -301,7 +302,7 @@ const PostHeader: React.FC<PostHeaderProps> = ({
         </PostAuthorTooltip>
         {sourceIcon ??
           (post.external ? (
-            <BlueskyIcon />
+            <ExternalSourceIcon source={post.external.source} />
           ) : (
             <UserBadge
               badge={authorBadge}
@@ -649,6 +650,7 @@ const PostContent: React.FC<PostContentProps> = ({
                 {/* URLs inside the content render as inline badges (platform
                   logo + resolved embed title) instead of raw URLs. */}
                 <PostLinkedContent
+                  source={post.external?.source}
                   sourceSegments={post.external?.segments}
                   className={
                     detail && !isThreadChild

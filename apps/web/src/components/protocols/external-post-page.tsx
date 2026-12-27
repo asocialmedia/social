@@ -11,6 +11,7 @@ import ClientPost, {
   HeaderBannerWash,
 } from "@/app/(main)/posts/[postId]/client-post";
 import { useSession } from "@/app/(main)/session-provider";
+import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import MediaRouteSkeleton from "@/components/layouts/skeletons/media-route-skeleton";
 import PostDetailSkeleton from "@/components/layouts/skeletons/post-detail-skeleton";
 import kyInstance from "@/lib/ky";
@@ -47,7 +48,12 @@ export function ExternalPostPage({
   const externalPostData = query.data;
 
   useEffect(() => {
-    if (!isLoggedIn || !externalPostData || mediaIndex === null) {
+    if (
+      !isLoggedIn ||
+      !externalPostData ||
+      externalPostData.source === "mastodon" ||
+      mediaIndex === null
+    ) {
       return;
     }
     const recordVisit = async () => {
@@ -77,9 +83,10 @@ export function ExternalPostPage({
   const fallbackTitle = externalAuthor?.displayName
     ? `${externalAuthor.displayName}'s Post`
     : "Post";
+  const providerName = uri.startsWith("https://") ? "Mastodon" : "Bluesky";
   const fallbackSubtitle = externalAuthor?.handle
     ? `@${externalAuthor.handle}`
-    : "Bluesky";
+    : providerName;
 
   if (query.isPending) {
     return params.has("media") ? (
@@ -151,19 +158,38 @@ export function ExternalPostPage({
         </div>
       </div>
       <div className="mx-4 my-5">
-        <BlueskyUnavailable
-          retrying={query.isFetching}
-          onRetry={
-            query.isError
-              ? () => {
-                  void query.refetch();
-                }
-              : undefined
-          }
-        />
+        {uri.startsWith("https://") ? (
+          <FeedErrorState
+            title="Mastodon post unavailable"
+            message="This post couldn’t be verified on its original server."
+            isRetrying={query.isFetching}
+            onRetry={
+              query.isError
+                ? () => {
+                    void query.refetch();
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <BlueskyUnavailable
+            retrying={query.isFetching}
+            onRetry={
+              query.isError
+                ? () => {
+                    void query.refetch();
+                  }
+                : undefined
+            }
+          />
+        )}
       </div>
-      {query.isSuccess ? <ExternalDiscussion post={{ id: uri }} /> : null}
-      {uri ? <ExternalResponses uri={uri} hideWhenEmpty /> : null}
+      {query.isSuccess && uri.startsWith("at://") ? (
+        <ExternalDiscussion post={{ id: uri }} />
+      ) : null}
+      {uri.startsWith("at://") ? (
+        <ExternalResponses uri={uri} hideWhenEmpty />
+      ) : null}
     </main>
   );
 }

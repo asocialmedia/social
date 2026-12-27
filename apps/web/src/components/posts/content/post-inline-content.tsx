@@ -148,7 +148,7 @@ export function PostInlineContent({
   source,
 }: {
   sourceSegments?: TextSegment[];
-  source?: "asm" | "bluesky";
+  source?: "asm" | "bluesky" | "mastodon";
   className?: string;
   compactBlankLines?: boolean;
   content: string;
@@ -160,6 +160,12 @@ export function PostInlineContent({
   // username and returns the node to render in its place.
   renderMention?: (username: string) => ReactNode;
 }) {
+  const externalMention =
+    source === "mastodon"
+      ? (username: string) => <span>@{username}</span>
+      : (username: string) => (
+          <BlueskyMention actor={username} username={username} />
+        );
   const segments = sourceSegments
     ? sourceSegments.flatMap((segment) =>
         segment.href
@@ -186,12 +192,14 @@ export function PostInlineContent({
             <InlineRichText
               key={`text-${index}`}
               compactBlankLines={compactBlankLines}
-              external={Boolean(sourceSegments) || source === "bluesky"}
+              external={
+                Boolean(sourceSegments) ||
+                source === "bluesky" ||
+                source === "mastodon"
+              }
               renderMention={
-                sourceSegments || source === "bluesky"
-                  ? (username) => (
-                      <BlueskyMention actor={username} username={username} />
-                    )
+                sourceSegments || source === "bluesky" || source === "mastodon"
+                  ? externalMention
                   : renderMention
               }
               text={segment.text ?? ""}

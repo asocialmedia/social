@@ -40,8 +40,8 @@ import UserBadge from "@/components/layouts/user/user-badge";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import CommunityRoleSummary from "@/components/profile/community-role-summary";
 import { ProfileMutualAvatars } from "@/components/profile/profile-mutual-avatars";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { ExternalFollowButton } from "@/components/protocols/external-follow-button";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { SafetyDialog } from "@/components/safety-dialog";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import type { PrivateUserData } from "@/hooks/users/use-user-data";
@@ -195,15 +195,16 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
       userId={liveUserData.id}
     />
   );
+  const providerName = external?.source === "mastodon" ? "Mastodon" : "Bluesky";
   const contactAction = external ? (
     <a
-      className="btn-3d-bluesky inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[13px] whitespace-nowrap sm:text-sm"
+      className={`${external.source === "mastodon" ? "btn-3d-mastodon" : "btn-3d-bluesky"} inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[13px] whitespace-nowrap sm:text-sm`}
       href={external.url}
       rel="noopener noreferrer"
       target="_blank"
     >
-      <BlueskyIcon className="text-white" tooltip={false} />
-      Visit on Bluesky
+      <ExternalSourceIcon source={external.source} reversed />
+      Visit on {providerName}
     </a>
   ) : (
     <Link
@@ -297,7 +298,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
             <h1 className="flex flex-wrap items-center gap-1.5 text-base/5 font-bold wrap-anywhere sm:text-2xl">
               {liveUserData.displayName || liveUserData.username}
               {external ? (
-                <BlueskyIcon />
+                <ExternalSourceIcon source={external.source} />
               ) : (
                 <UserBadge
                   badge={liveUserData.badge}
@@ -351,7 +352,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                             />
                             <span className="chip-3d inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium">
                               {external ? (
-                                <BlueskyIcon tooltip={false} />
+                                <ExternalSourceIcon source={external.source} />
                               ) : (
                                 <Image
                                   alt=""
@@ -360,7 +361,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                                   src="/favicon/android-chrome-192x192.png"
                                 />
                               )}
-                              {external ? "Bluesky" : "Asocialmedia"}
+                              {external ? providerName : "Asocialmedia"}
                             </span>
                           </div>
                           <DialogTitle className="break-words">
@@ -453,7 +454,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
           <PostLinkedContent
             className="mt-3 overflow-hidden text-sm/5.5 sm:text-[15px]/relaxed"
             content={liveUserData.bio}
-            source={external?.source === "bluesky" ? "bluesky" : undefined}
+            source={external?.source}
             linkBadge="chip"
           />
         ) : null}
@@ -540,9 +541,9 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
             <Info className="size-3.5 shrink-0" />
             <span
               className="truncate"
-              title="This profile is from Bluesky. Interactions here stay on asocialmedia."
+              title={`This profile is from ${providerName}. Interactions here stay on asocialmedia.`}
             >
-              This profile is from Bluesky. Interactions here stay on
+              This profile is from {providerName}. Interactions here stay on
               asocialmedia.
             </span>
           </p>

@@ -1,6 +1,9 @@
 "use client";
 
-import { externalPostSchema } from "@asm/protocols/discovery";
+import {
+  externalDetailPath,
+  mixedExternalPostSchema,
+} from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -18,7 +21,7 @@ const schema = z.object({
     .object({ externalPostId: z.string(), updatedAt: z.string() })
     .nullable(),
   items: z.array(
-    z.object({ post: externalPostSchema.nullable(), uri: z.string() })
+    z.object({ post: mixedExternalPostSchema.nullable(), uri: z.string() })
   ),
 });
 export function ExternalLibrary() {
@@ -38,7 +41,7 @@ export function ExternalLibrary() {
         query.set("cursor", JSON.stringify(pageParam));
       }
       const response = await fetch(
-        `/api/protocols/bluesky/interactions?${query}`,
+        `/api/protocols/bluesky/interactions?federated=1&${query}`,
         { signal }
       );
       if (!response.ok) {
@@ -83,7 +86,7 @@ export function ExternalLibrary() {
           ) : (
             <Link
               className="text-muted-foreground block border-b p-4 text-sm"
-              href={`/network/bluesky?uri=${encodeURIComponent(item.uri)}`}
+              href={externalDetailPath(item.uri)}
               key={item.uri}
             >
               Source post unavailable. Open asocialmedia discussion.

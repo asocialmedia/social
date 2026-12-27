@@ -95,3 +95,29 @@ test("a connected heart renders the account's saved like state and upstream coun
   expect(html).toContain("fill-current");
   expect(html).toContain(">13</span>");
 });
+
+test("Mastodon displays the upstream count without mounting Bluesky account or mutation hooks", () => {
+  const html = renderToStaticMarkup(
+    <ExternalLikeButton
+      post={{
+        ...post,
+        source: "mastodon",
+        author: {
+          ...post.author,
+          source: "mastodon",
+          id: "https://mastodon.social/users/team",
+          handle: "team@mastodon.social",
+          url: "https://mastodon.social/@team",
+        },
+        url: "https://mastodon.social/@team/42",
+        id: "https://mastodon.social/users/team/statuses/42",
+      }}
+    />
+  );
+  expect(html).toContain('aria-disabled="true"');
+  expect(html).toContain('aria-label="Likes on Mastodon: 12. Read only."');
+  expect(html).toContain("opacity-50");
+  expect(html).toContain(">12</span>");
+  expect(html).not.toContain("aria-pressed");
+  expect(html).not.toContain("data-bluesky-like");
+});

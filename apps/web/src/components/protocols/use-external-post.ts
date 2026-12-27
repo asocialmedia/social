@@ -2,8 +2,9 @@
 
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
+  externalProvider,
   externalCommentPageSchema,
-  externalPostSchema,
+  mixedExternalPostSchema,
 } from "@asm/protocols/discovery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -26,6 +27,9 @@ export function useExternalPost(
   return useQuery({
     enabled: Boolean(uri),
     initialData: () => {
+      if (externalProvider(uri) === "mastodon") {
+        return;
+      }
       for (const [, data] of client.getQueriesData({
         predicate: ({ queryKey }) => isExternalViewerQuery(queryKey, viewer),
       })) {
@@ -46,11 +50,11 @@ export function useExternalPost(
       const data = z
         .object({
           comments: z.unknown().optional(),
-          post: externalPostSchema.nullable(),
+          post: mixedExternalPostSchema.nullable(),
         })
         .parse(
           await readProtocolResource(
-            `/api/protocols/bluesky/interactions?${params}`,
+            `/api/protocols/${externalProvider(uri)}/interactions?${params}`,
             signal
           )
         );
@@ -60,7 +64,7 @@ export function useExternalPost(
         client.setQueryData(
           ["external-discussion", uri, viewer],
           (current: unknown) =>
-            current ?? {
+            (externalProvider(uri) === "mastodon" ? undefined : current) ?? {
               pageParams: [null],
               pages: [comments],
             }

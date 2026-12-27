@@ -14,7 +14,7 @@ export function externalActionToast(input: ExternalMutation) {
   if (input.action === "amplify") {
     return {
       description: input.active
-        ? "You boosted this Bluesky post in asocialmedia."
+        ? `You boosted this ${input.uri.startsWith("https://") ? "Mastodon" : "Bluesky"} post in asocialmedia.`
         : "You can amplify it again anytime.",
       icon: <Flame color="#ff7a00" fill="#ff7a00" />,
       styles: { badge: "flame-only" },

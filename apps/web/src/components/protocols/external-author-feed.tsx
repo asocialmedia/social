@@ -1,7 +1,9 @@
 "use client";
 
+import { externalProvider, authorFeedDisplay } from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import { Separator } from "@asm/ui/shadui/separator";
+import noMediaImage from "@assets/general/nomedia.png";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment } from "react";
 
@@ -10,7 +12,7 @@ import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton";
 import LoadMoreSkeleton from "@/components/layouts/skeletons/load-more-skeleton";
-import { useFeedRecovery } from "@/hooks/feed/use-feed-recovery";
+import EmptyFeedState from "@/components/profile/empty-feed-state";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { FEED_QUERY_BEHAVIOR } from "@/lib/posts/feed-cache";
 import { readAuthorFeedWindow } from "@/lib/protocols/read-author-feed";
@@ -61,39 +63,18 @@ export function ExternalAuthorFeed({
             params.set("cursor", cursor);
           }
           return await readProtocolResource(
-            `/api/protocols/bluesky/profile?${params}`,
+            `/api/protocols/${externalProvider(actor)}/profile?${params}`,
             signal
           );
         },
         pageParam,
-        known
+        known,
+        externalProvider(actor) === "mastodon" ? 1 : 30
       );
     },
     queryKey,
     retry: false,
   });
-  useFeedRecovery({
-    enabled: Boolean(query.data) && Boolean(query.hasNextPage),
-    failed: query.isError,
-    fetching: query.isFetching,
-    resetKey: JSON.stringify(queryKey),
-    retry: () => query.fetchNextPage({ cancelRefetch: false }),
-    updatedAt: query.dataUpdatedAt,
-  });
-  if (query.isPending) {
-    return <FeedViewSkeleton />;
-  }
-  if (query.isError && !query.data) {
-    return (
-      <FeedErrorState
-        message="Couldn't load this account’s posts."
-        isRetrying={query.isFetching}
-        onRetry={() => {
-          void query.refetch();
-        }}
-      />
-    );
-  }
   const posts = [
     ...new Map(
       query.data?.pages
@@ -101,11 +82,58 @@ export function ExternalAuthorFeed({
         .map((post) => [post.id, post])
     ).values(),
   ];
+  const display = authorFeedDisplay({
+    tab,
+    count: posts.length,
+    failed: query.isError,
+    loading:
+      query.isPending ||
+      query.isFetchingNextPage ||
+      (!posts.length && query.isFetching),
+    more: query.hasNextPage,
+  });
+  const loadOlder = () => {
+    if (query.hasNextPage && !query.isFetching) {
+      void query.fetchNextPage({ cancelRefetch: false });
+    }
+  };
+  const retry = () => {
+    if (query.isFetchNextPageError) {
+      loadOlder();
+    } else {
+      void query.refetch();
+    }
+  };
+  const moreButton = (label: string) => (
+    <Button
+      className="mx-auto block"
+      onClick={loadOlder}
+      variant="premium-neutral"
+    >
+      {label}
+    </Button>
+  );
+  if (display.kind === "empty") {
+    return (
+      <EmptyFeedState
+        title={display.title}
+        description={display.description}
+        image={tab === "media" ? noMediaImage : undefined}
+        action={display.action ? moreButton(display.action) : undefined}
+      />
+    );
+  }
+  if (!posts.length && display.kind === "loading") {
+    return <FeedViewSkeleton />;
+  }
+  const automatic =
+    display.kind === "more" && Boolean(query.data?.pages.at(-1)?.items.length);
   return (
     <InfiniteScrollContainer
+      paused={!automatic}
       onBottomReached={() => {
-        if (query.hasNextPage && !query.isFetching) {
-          void query.fetchNextPage();
+        if (automatic) {
+          loadOlder();
         }
       }}
     >
@@ -115,33 +143,17 @@ export function ExternalAuthorFeed({
           <BlueskyPostCard post={post} />
         </Fragment>
       ))}
-      {posts.length ? null : (
-        <p className="text-muted-foreground px-4 py-10 text-center text-sm">
-          No posts to show here.
-        </p>
-      )}
-      {query.isFetchingNextPage ? <LoadMoreSkeleton /> : null}
-      {query.isError ? (
+      {display.kind === "loading" ? <LoadMoreSkeleton /> : null}
+      {display.kind === "error" ? (
         <FeedErrorState
-          compact
-          message="Couldn’t load more posts from this profile."
+          compact={posts.length > 0}
+          message={display.message}
           isRetrying={query.isFetching}
-          onRetry={() => {
-            void query.fetchNextPage({ cancelRefetch: false });
-          }}
+          onRetry={retry}
         />
       ) : null}
-      {query.hasNextPage ? (
-        <Button
-          className="mx-auto my-4 block"
-          disabled={query.isFetching}
-          onClick={() => {
-            void query.fetchNextPage();
-          }}
-          variant="premium-neutral"
-        >
-          Load more posts
-        </Button>
+      {display.kind === "more" ? (
+        <div className="my-4">{moreButton(`Load more ${tab}`)}</div>
       ) : null}
     </InfiniteScrollContainer>
   );

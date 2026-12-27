@@ -1,3 +1,4 @@
+import { externalDetailPath } from "@asm/protocols/discovery";
 import { siteConfig } from "@asm/ui/meta/site";
 
 export function absoluteUrl(path: string): string {
@@ -84,7 +85,7 @@ function postPathPrefix(post: PostUrlTarget): string {
 // Default URL uses short post ID (8-char prefix) with human-readable content slug
 export function getPostPath(post: PostUrlTarget): string {
   if (post.external) {
-    return `/network/bluesky?uri=${encodeURIComponent(post.external.id)}`;
+    return `${externalDetailPath(post.external.id)}`;
   }
   if (!post || !post.id) {
     return "/";
@@ -111,7 +112,7 @@ export function getPostMediaPath(
   index: number | string
 ): string {
   if (post.external) {
-    return `/network/bluesky?uri=${encodeURIComponent(post.external.id)}&media=${index}`;
+    return `${externalDetailPath(post.external.id)}&media=${index}`;
   }
   if (!post || !post.id) {
     return "/";

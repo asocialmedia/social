@@ -228,7 +228,7 @@ const ClientPost: React.FC<ClientPostProps> = ({
   // refresh it right away so the list updates without a manual reload. Guests
   // don't have visit history, so skip the request entirely.
   useEffect(() => {
-    if (!isLoggedIn) {
+    if (!isLoggedIn || post.external?.source === "mastodon") {
       return;
     }
     const recordVisit = async () => {

@@ -36,6 +36,7 @@ import { useComposerStore } from "@/store/composer-store";
 
 import { BlueskyIcon } from "./bluesky-icon";
 import { ExternalLikeButton } from "./external-like-button";
+import { MastodonIcon } from "./mastodon-icon";
 import { useExternalFeedback } from "./use-external-feedback";
 import { useExternalInteractions } from "./use-external-interactions";
 
@@ -119,6 +120,9 @@ export function ExternalRespondButton({ post }: { post: ExternalPost }) {
   const auth = useRequireAuth();
   const openComposer = useComposerStore((state) => state.openComposer);
   const interaction = useExternalInteractions(post);
+  if (post.source === "mastodon") {
+    return null;
+  }
   return (
     <RespondAction
       count={interaction.state.responses ?? 0}
@@ -151,7 +155,7 @@ export function ExternalShareButton({
         name: post.author.displayName || post.author.handle,
         handle: post.author.handle,
         avatarUrl: post.author.avatarUrl,
-        network: "Bluesky",
+        network: post.source === "mastodon" ? "Mastodon" : "Bluesky",
       }}
       thumbnail={blueskyMediaIsExplicit(post) ? undefined : thumbnail}
       externalPost
@@ -233,8 +237,15 @@ export function ExternalPostMenu({
             className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
           >
             <a href={post.url} rel="noopener noreferrer" target="_blank">
-              <BlueskyIcon tooltip={false} />
-              Open on Bluesky
+              {post.source === "mastodon" ? (
+                <>
+                  <MastodonIcon /> Open original
+                </>
+              ) : (
+                <>
+                  <BlueskyIcon tooltip={false} /> Open on Bluesky
+                </>
+              )}
             </a>
           </DropdownMenuItem>
         </DropdownMenuContent>

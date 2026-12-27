@@ -15,11 +15,11 @@ export function ExternalProfilePage() {
   if (query.isPending) {
     return <ProfileSkeleton />;
   }
-  if (!query.data) {
+  if (!query.data || (query.isError && query.data.source === "mastodon")) {
     return (
       <main className="mx-auto flex flex-1 items-center justify-center">
         <FeedErrorState
-          message="Couldn't load this Bluesky profile."
+          message="Couldn't load this profile."
           isRetrying={query.isFetching}
           onRetry={() => {
             void query.refetch();
@@ -33,7 +33,7 @@ export function ExternalProfilePage() {
       {query.isError ? (
         <FeedErrorState
           compact
-          message="Couldn't refresh this Bluesky profile. Showing cached details."
+          message="Couldn't refresh this profile. Showing cached details."
           isRetrying={query.isFetching}
           onRetry={() => {
             void query.refetch();
