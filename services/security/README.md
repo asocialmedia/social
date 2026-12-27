@@ -186,7 +186,7 @@ Removing a participant invalidates the previous group. A fresh invitation requir
 
 ### Optional witnessed device directory
 
-On x86-64, keep the workspace Cargo flags when building the directory. The nightly build uses the serial backend for AKD’s curve25519-dalek 4 dependency per [RustSec 2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html). The build fails if an override drops this setting. Keep the advisory visible until AKD upgrades.
+The directory uses the published AKD 0.13.1 code with its core crate under `crates/directory/vendor/akd_core`. The manifest uses curve25519-dalek 5.1 and ed25519-dalek 3 to address [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html). Preserve the serial backend on x86-64 and remove the workspace patch when upstream supports the patched dependencies. Run the directory proof and restart tests before changing versions.
 
 This development option covers device lookups for private DMs and Dens. It leaves login, community chats and existing message history unchanged. Keep the existing in-person device and peer verification steps.
 
@@ -306,3 +306,9 @@ Main CI publishes the relay and directory together when their sources, shared cr
 Keep each service on one replica with stop-first updates, a separate persistent volume at `/data`, and no domains or published ports. The relay owns `asm-private-relay-ipc-v1` at `/run/asm-relay`. The directory mounts this volume and owns `asm-private-directory-ipc-v1` at `/run/asm-directory`. Use `ASM_PRIVATE_TRANSPORT=unix` on both services and the co-located web gateway. Only the two socket volumes and the delivery and lookup credential files belong on web. The socket group is 1001. Protect the database volumes, signing key, VRF material and journal credential separately. Never move either service to an ephemeral host.
 
 Set the Actions variable `NEXT_PUBLIC_ASM_DIRECTORY_KEY` to the canonical public JWK for the deployed signer before building a pilot web release. CI validates and encodes the public key. The Docker build enables the pilot only when the key is present. Validate the mounted sockets, host origin and erasure path on every deletion worker before offering rooms. Alpha cannot reach the Beta sockets over loopback. Preserve the delivery state and credentials across rollback and restore tests.
+
+## Historical secret findings
+
+The full-history Gitleaks scan uses 40-character commit IDs. Each entry in `.gitleaksignore` applies only to a specific historical commit, file, rule and line. These nine entries cover one public Android origin, one storage object path, two idempotency fixtures, two examples of the same documentation credential, the old FCM test signing fixture and two copies of the retired development VAPID key. A new commit that introduces the same material should fail scanning. Treat previously committed credentials as public.
+
+For local web push, run `bun scripts/local-setup/generate-vapid-keys.ts` once per checkout. The script creates a fresh pair in the auth and web development overrides without printing the keys. It refuses to replace an existing pair. Re-enable local push subscriptions after replacing the development key. Production uses separate credentials.

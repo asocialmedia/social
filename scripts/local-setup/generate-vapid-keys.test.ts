@@ -1,0 +1,55 @@
+import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+test("local push keys stay in private overrides and cannot be overwritten by a second run", () => {
+  const root = mkdtempSync(join(tmpdir(), "asm-push-"));
+  try {
+    const scripts = join(root, "scripts/local-setup");
+    mkdirSync(scripts, { recursive: true });
+    symlinkSync(
+      resolve(import.meta.dir, "../../node_modules"),
+      join(root, "node_modules"),
+      "junction"
+    );
+    const file = join(scripts, "generate-vapid-keys.ts");
+    copyFileSync(join(import.meta.dir, "generate-vapid-keys.ts"), file);
+    const paths = ["auth", "web"].map((app) => {
+      const dir = join(root, "apps", app);
+      mkdirSync(dir, { recursive: true });
+      return join(dir, ".env.development.local");
+    });
+    const [auth, web] = paths;
+    if (!auth || !web) throw new Error("Missing fixture");
+    writeFileSync(auth, "PORT=3001");
+    const run = () =>
+      spawnSync(process.execPath, [file], { cwd: root, encoding: "utf8" });
+    const first = run();
+    expect(first.status).toBe(0);
+    const pair = readFileSync(web, "utf8");
+    expect(
+      /^VAPID_PUBLIC_KEY="[^"]+"\nVAPID_PRIVATE_KEY="[^"]+"\n$/u.test(pair)
+    ).toBe(true);
+    expect(readFileSync(auth, "utf8") === "PORT=3001\n" + pair).toBe(true);
+    expect(first.stdout + first.stderr).not.toContain("VAPID_PRIVATE_KEY");
+    if (process.platform !== "win32") {
+      for (const path of paths)
+        expect(statSync(path).mode.toString(8).slice(-3)).toBe("600");
+    }
+    expect(run().status).not.toBe(0);
+    expect(readFileSync(web, "utf8") === pair).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

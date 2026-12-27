@@ -1,22 +1,36 @@
-// Generates the VAPID keypair web push needs, printing the three env vars to
-// paste into the deployment's environment (or .env for local testing).
-//
-// Run once per deployment: rotating the pair invalidates every existing
-// subscription, so browsers re-subscribe on their next visit (the client reads
-// the new public key from GET /api/push/public-key and the stale subscription
-// is replaced when enableWebPush runs again).
-//
-// Usage: bun scripts/local-setup/generate-vapid-keys.ts
-import webpush from "web-push";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
-const keys = webpush.generateVAPIDKeys();
+import { generateVAPIDKeys } from "web-push";
 
+const paths = ["auth", "web"].map((app) =>
+  resolve(import.meta.dir, "../../apps", app, ".env.development.local")
+);
+const files = paths.map((path) => ({
+  path,
+  text: existsSync(path) ? readFileSync(path, "utf8") : "",
+}));
+if (
+  files.some(({ text }) =>
+    /^\s*(?:export\s+)?VAPID_(?:PUBLIC|PRIVATE)_KEY\s*=/mu.test(text)
+  )
+) {
+  throw new Error(
+    "Local VAPID configuration already exists. Both files were left unchanged."
+  );
+}
+
+const keys = generateVAPIDKeys();
+const pair = `VAPID_PUBLIC_KEY="${keys.publicKey}"\nVAPID_PRIVATE_KEY="${keys.privateKey}"\n`;
+for (const { path, text } of files) {
+  if (existsSync(path)) {
+    chmodSync(path, 0o600);
+  }
+  writeFileSync(path, (text && !text.endsWith("\n") ? "\n" : "") + pair, {
+    flag: "a",
+    mode: 0o600,
+  });
+}
 process.stdout.write(
-  [
-    "# Web push (VAPID). Keep the private key server-side only.",
-    `VAPID_PUBLIC_KEY="${keys.publicKey}"`,
-    `VAPID_PRIVATE_KEY="${keys.privateKey}"`,
-    'VAPID_SUBJECT="mailto:hello@asocialmedia.cc"',
-    "",
-  ].join("\n")
+  "Saved a shared development push key pair in the ignored auth and web environment overrides.\n"
 );

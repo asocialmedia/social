@@ -9,7 +9,7 @@ describe("parseIdempotencyKey", () => {
   });
 
   test("accepts url-safe keys between 16 and 128 characters", () => {
-    const key = "abcDEF0123456789_-xy";
+    const key = crypto.randomUUID();
     expect(parseIdempotencyKey(key)).toEqual({ key, ok: true });
   });
 
