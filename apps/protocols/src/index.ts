@@ -571,18 +571,29 @@ export async function startProtocols() {
       } else {
         try {
           const watch: unknown = JSON.parse(raw);
-          live.watch(watch);
           const parsed = discoveryWatchSchema.safeParse(watch);
-          if (parsed.success && parsed.data.content === "all") {
+          if (parsed.success) {
             if (
               watch &&
               typeof watch === "object" &&
-              process.env.ASM_MASTODON_READS === "1" &&
+              process.env.ASM_MASTODON_READS !== "0" &&
               "federated" in watch &&
               watch.federated === true
             ) {
               mastodonActiveUntil = Date.now() + 180_000;
               void refreshMastodon();
+            }
+            if (
+              watch &&
+              typeof watch === "object" &&
+              "mastodonOnly" in watch &&
+              watch.mastodonOnly === true
+            ) {
+              return;
+            }
+            live.watch(watch);
+            if (parsed.data.content !== "all") {
+              return;
             }
             live.watch({ ...parsed.data, content: "video" });
             if (parsed.data.mode === "personalized") {
@@ -724,7 +735,7 @@ export async function startProtocols() {
     await import("./discovery/mastodon-resource");
   const app = createProtocolsApp({
     mastodon:
-      process.env.ASM_MASTODON_READS === "1" && redis && pool
+      process.env.ASM_MASTODON_READS !== "0" && redis && pool
         ? createMastodonResource(redis, pool.fetch)
         : undefined,
     client: effectiveClient,

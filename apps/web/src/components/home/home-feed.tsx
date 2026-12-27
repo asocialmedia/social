@@ -1,13 +1,15 @@
 "use client";
 import type { PostData, PostsPage } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
-import type { FeedSource } from "@asm/protocols/discovery";
 import {
+  includesNativeSource,
+  externalSelection,
   discoveryMode,
   feedAvailability,
   filterExternalRecommendations,
   isExternalTrendingPost,
 } from "@asm/protocols/discovery";
+import type { FeedSource } from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import noFeedImage from "@assets/general/nofeed.png";
 import {
@@ -162,7 +164,7 @@ export default function HomeFeed({
     "all",
     false,
     "home",
-    source === "all"
+    externalSelection(source)
   );
   const externalPosts = useMemo(
     () =>
@@ -297,7 +299,7 @@ export default function HomeFeed({
     status: globalStatus,
     dataUpdatedAt,
   } = useInfiniteQuery({
-    enabled: globalEnabled && source !== "bluesky" && network.ready,
+    enabled: globalEnabled && includesNativeSource(source) && network.ready,
     getNextPageParam: (lastPage: PostsPage) => lastPage.nextCursor,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
@@ -328,7 +330,9 @@ export default function HomeFeed({
   });
   useFeedRecovery({
     enabled:
-      source !== "bluesky" && Boolean(data) && Boolean(globalHasNextPage),
+      includesNativeSource(source) &&
+      Boolean(data) &&
+      Boolean(globalHasNextPage),
     failed: globalStatus === "error",
     fetching: isFetching,
     resetKey: hashKey(queryKey),
@@ -416,12 +420,12 @@ export default function HomeFeed({
   // The first global fetch after the community segment finishes; counted as a
   // pending page so the end-of-feed marker does not flash before it lands.
   const globalInitialLoading =
-    source !== "bluesky" && globalEnabled && globalStatus === "pending";
+    includesNativeSource(source) && globalEnabled && globalStatus === "pending";
   const externalInitialLoading =
     allowExternal && includeBluesky && external.isPending;
   const initialSourceLoading = globalInitialLoading || externalInitialLoading;
   const hasNextPage =
-    (source !== "bluesky" &&
+    (includesNativeSource(source) &&
       (communityStillLeading ||
         globalInitialLoading ||
         Boolean(globalHasNextPage))) ||
@@ -445,7 +449,7 @@ export default function HomeFeed({
       globalStatus === "success" &&
       !excludePostId &&
       !communitySlug &&
-      source !== "bluesky",
+      includesNativeSource(source),
     eventSource: "asm",
     fetchHead: async (signal, expired) => {
       // Cheap first, and only where it is sound: one row answers "did anything
@@ -530,7 +534,7 @@ export default function HomeFeed({
       ) {
         void external.fetchNextPage({ cancelRefetch: false });
       }
-      if (source === "bluesky") {
+      if (!includesNativeSource(source)) {
         return;
       }
       const segment = nextFeedSegment({
@@ -584,7 +588,7 @@ export default function HomeFeed({
   // Merge the probed posts straight into the head of the cached feed, then
   // optionally bring the viewer up to meet them.
   const revealNewPosts = useCallback(() => {
-    if (source !== "bluesky") {
+    if (includesNativeSource(source)) {
       clearNewItems();
       prependPostsToFeedCache(queryClient, queryKey, newPosts);
     }
@@ -621,7 +625,7 @@ export default function HomeFeed({
         void external.refetch();
       }
     }
-    if (source !== "bluesky" && globalStatus === "error") {
+    if (includesNativeSource(source) && globalStatus === "error") {
       if (globalHasNextPage) {
         void fetchNextPage({ cancelRefetch: false });
       } else {
@@ -671,11 +675,12 @@ export default function HomeFeed({
     worldStories.length > 0 ||
     showCommunitySection ||
     archivePosts.length > 0 ||
-    (source !== "bluesky" && visibleGlobalPosts.length > 0) ||
+    (includesNativeSource(source) && visibleGlobalPosts.length > 0) ||
     (allowExternal && source !== "asm" && externalPosts.length > 0);
   const sourceFailed =
     (useArchive && archive.isError) ||
-    (source !== "bluesky" && (communityFailed || globalStatus === "error")) ||
+    (includesNativeSource(source) &&
+      (communityFailed || globalStatus === "error")) ||
     (allowExternal && includeBluesky && external.isError);
 
   const waitingForBluesky =
@@ -692,7 +697,7 @@ export default function HomeFeed({
       external.isPending ||
       waitingForBluesky ||
       (external.isFetching && !external.isFetchingNextPage),
-    nativeEnabled: source !== "bluesky",
+    nativeEnabled: includesNativeSource(source),
     nativeError:
       communityFailed ||
       globalStatus === "error" ||
@@ -705,7 +710,7 @@ export default function HomeFeed({
   const restoredHead = useMemo(
     () =>
       restoredFeedIds(
-        source === "bluesky" ? [] : visibleGlobalPosts.slice(0, 1),
+        includesNativeSource(source) ? visibleGlobalPosts.slice(0, 1) : [],
         source === "asm" ? [] : externalPosts.slice(0, 1)
       ).size > 0,
     [source, visibleGlobalPosts, externalPosts]
@@ -713,18 +718,18 @@ export default function HomeFeed({
   const headNotice = useSeamlessFeedHead<PresentedPost>({
     preserveRestoredHead: restoredHead,
     count:
-      (source === "bluesky" ? 0 : newPosts.length) +
+      (includesNativeSource(source) ? newPosts.length : 0) +
       (source === "asm" ? 0 : external.newItems.length),
     enabled: network.ready && !excludePostId && !communitySlug,
     merge: revealNewPosts,
     paging: isFetchingNextGlobalPage || external.isFetchingNextPage,
     pendingItems: [
-      ...(source === "bluesky" ? [] : newPosts),
+      ...(includesNativeSource(source) ? newPosts : []),
       ...(source === "asm" ? [] : external.newItems.map(externalPostView)),
     ],
     probe: () =>
       Promise.all([
-        source === "bluesky" ? Promise.resolve() : probeNow(),
+        includesNativeSource(source) ? probeNow() : Promise.resolve(),
         source === "asm" ? Promise.resolve() : external.probeNow(),
       ]),
     refreshing:
@@ -896,7 +901,7 @@ export default function HomeFeed({
     (useArchive && archive.isFetchingNextPage) ||
     (allowExternal && includeBluesky && external.isFetchingNextPage);
   const sourceFetching =
-    (source !== "bluesky" && (isFetching || isFetchingCommunity)) ||
+    (includesNativeSource(source) && (isFetching || isFetchingCommunity)) ||
     (allowExternal && includeBluesky && external.isFetching);
   const feedComplete =
     !hasNextPage &&
@@ -909,7 +914,7 @@ export default function HomeFeed({
 
   let nextSkeletonSource: FeedSource = "all";
   if (external.isFetchingNextPage) {
-    nextSkeletonSource = "bluesky";
+    nextSkeletonSource = source === "mastodon" ? "mastodon" : "bluesky";
   } else if (isFetchingNextGlobalPage) {
     nextSkeletonSource = source;
   }
@@ -999,7 +1004,9 @@ export default function HomeFeed({
         {!offline && initialSourceLoading && !hasGuestBootstrap ? (
           <LoadMoreSkeleton
             count={1}
-            source={externalInitialLoading ? "bluesky" : source}
+            source={
+              externalInitialLoading && source === "all" ? "bluesky" : source
+            }
           />
         ) : null}
         {!offline && isFetchingNextPage && !initialSourceLoading ? (
@@ -1015,7 +1022,7 @@ export default function HomeFeed({
           (useArchive && archive.isError) ||
           (globalStatus === "error" && archivePosts.length === 0) ||
           (external.isError && externalPosts.length > 0) ||
-          source === "bluesky") ? (
+          !includesNativeSource(source)) ? (
           <FeedErrorState
             compact
             message="Some posts couldn’t load. Your loaded posts are still here—please try again."

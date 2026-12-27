@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   if (
     !actor ||
     !(kind === "avatar" || kind === "banner") ||
-    process.env.ASM_MASTODON_READS !== "1"
+    process.env.ASM_MASTODON_READS === "0"
   ) {
     return unavailable();
   }

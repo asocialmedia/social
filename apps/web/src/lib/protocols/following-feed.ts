@@ -120,9 +120,9 @@ export async function mergeFollowingPage(
   };
 }
 
-async function activeAuthors(userId: string, federated: boolean) {
+async function activeAuthors(userId: string, federated: boolean | "mastodon") {
   const [primary, additional] = await Promise.all([
-    externalFollowAuthors(userId),
+    federated === "mastodon" ? [] : externalFollowAuthors(userId),
     federated ? externalFollowAuthors(userId, "mastodon") : [],
   ]);
   return [...primary, ...additional].filter(
@@ -139,7 +139,7 @@ export async function readFollowingFeed(
   refresh = false,
   includeExplicit = false,
   cachedOnly = false,
-  federated = false
+  federated: boolean | "mastodon" = false
 ) {
   const authors = await activeAuthors(userId, federated);
   const mixed = authors.some(

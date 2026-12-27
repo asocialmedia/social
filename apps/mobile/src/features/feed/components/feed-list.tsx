@@ -1,4 +1,5 @@
 import {
+  includesNativeSource,
   groupFeedUpdates,
   toggleUpdateGroup,
   activeNetworkInterests,
@@ -360,7 +361,7 @@ export const FeedList = memo(
         (variant !== "following" || Boolean(userId)),
       userId,
       variant === "following",
-      { mixed: source === "all" }
+      { mixed: source === "all", mastodonOnly: source === "mastodon" }
     );
     const rowScope = `${variant}:${userId ?? "guest"}:${network.scope}:${source}:${network.locale}`;
     const { offline, restores } = useConnectivity();
@@ -526,8 +527,8 @@ export const FeedList = memo(
       status,
       undoDismiss,
     } = useFeedTab({
-      active: isActive && source !== "bluesky",
-      enabled: enabled && source !== "bluesky",
+      active: isActive && includesNativeSource(source),
+      enabled: enabled && includesNativeSource(source),
       source,
       userId,
       variant,
@@ -546,7 +547,7 @@ export const FeedList = memo(
         return;
       }
       lastRestore.current = restores;
-      if (source !== "bluesky") {
+      if (includesNativeSource(source)) {
         void refresh();
       }
       if (includeBluesky) {
@@ -838,7 +839,7 @@ export const FeedList = memo(
     const saveOffset = useCallback(
       (offset: number) => {
         scrollMemory.set(memoryKey, Math.max(0, offset));
-        if (source !== "bluesky") {
+        if (includesNativeSource(source)) {
           const anchor =
             offset > 16
               ? [...latestVisibleRef.current].find((id) => !id.includes("://"))
@@ -872,7 +873,7 @@ export const FeedList = memo(
     );
     const acceptExternalHead = external.acceptNew;
     const acceptFeedHead = useCallback(() => {
-      if (source !== "bluesky") {
+      if (includesNativeSource(source)) {
         showNewPosts();
       }
       if (source !== "asm") {
@@ -891,7 +892,7 @@ export const FeedList = memo(
           ),
           native: mergeUnreadFeedHead(
             previous.scope === noticeScope ? previous.native : [],
-            source === "bluesky" ? [] : newItems
+            includesNativeSource(source) ? newItems : []
           ),
           scope: noticeScope,
         }));
@@ -915,7 +916,7 @@ export const FeedList = memo(
       setUnreadHead({ external: [], native: [], scope: noticeScope });
     }, [acceptFeedHead, noticeScope, refreshing, status, external.loadingMore]);
     const pendingHeadCount =
-      (source === "bluesky" ? 0 : newItems.length) +
+      (includesNativeSource(source) ? newItems.length : 0) +
       (source === "asm" ? 0 : external.newItems.length);
     useEffect(() => {
       headNoticeResetRef.current = () =>
@@ -932,7 +933,7 @@ export const FeedList = memo(
         feedRenderPolicy({
           active: isActive,
           initialLoading:
-            (source !== "bluesky" && status === "loading") ||
+            (includesNativeSource(source) && status === "loading") ||
             (source !== "asm" && external.status === "loading"),
           offset: scrollOffset.get(),
           paging: status === "loading-more" || external.loadingMore,
@@ -1254,7 +1255,7 @@ export const FeedList = memo(
 
     useEffect(() => {
       const hasVisiblePosts =
-        (source !== "bluesky" && posts.length > 0) ||
+        (includesNativeSource(source) && posts.length > 0) ||
         (source !== "asm" && externalPosts.length > 0);
       if (!hasVisiblePosts) {
         restoredScroll.current = false;
@@ -1269,7 +1270,7 @@ export const FeedList = memo(
       const anchor =
         // A disk anchor only identifies a native post. Restoring it without
         // the matching Bluesky pages can jump Latest back several days.
-        source === "bluesky" || mixedLatest
+        !includesNativeSource(source) || mixedLatest
           ? undefined
           : feedCache.get(cacheKey).anchorId;
       if (anchor && !scrollMemory.has(memoryKey)) {
@@ -1374,7 +1375,7 @@ export const FeedList = memo(
     const externalPending =
       includeBluesky && (external.status === "loading" || waitingForBluesky);
     const nativePending =
-      source !== "bluesky" &&
+      includesNativeSource(source) &&
       (status === "loading" || (status === "idle" && enabled));
     // Only defer an old, partial first paint. Never hide an established
     // timeline during foreground refresh, pagination or a network failure.
@@ -1432,12 +1433,12 @@ export const FeedList = memo(
           externalEnabled: source !== "asm",
           externalError: external.status === "error",
           externalLoading: externalPending,
-          nativeEnabled: source !== "bluesky",
+          nativeEnabled: includesNativeSource(source),
           nativeError: status === "error",
           nativeLoading: nativePending,
         });
     const combinedHasMore =
-      (source !== "bluesky" && hasMore) ||
+      (includesNativeSource(source) && hasMore) ||
       (source !== "asm" && external.hasMore);
     const sourcesPending = nativePending || externalPending;
     const delivery = useRef({
@@ -1497,12 +1498,12 @@ export const FeedList = memo(
       };
       void report();
     }, [isActive, rowScope, rows, source, sourcesPending, userId, variant]);
-    const nativeFailed = source !== "bluesky" && status === "error";
+    const nativeFailed = includesNativeSource(source) && status === "error";
     const externalFailed = source !== "asm" && external.status === "error";
     const sourceDeferred = source === "all" && Boolean(external.sourceStatus);
     const sourceFailed = nativeFailed || externalFailed;
     const sourceFetching =
-      (source !== "bluesky" &&
+      (includesNativeSource(source) &&
         (status === "loading-more" || status === "refreshing")) ||
       (source !== "asm" && (external.loadingMore || external.refreshing));
     // Stable callbacks, so the memoized header/footer below keep identity
@@ -1533,7 +1534,7 @@ export const FeedList = memo(
     }, [externalFailed, nativeFailed, retryExternal, retryNative]);
 
     const showLoader =
-      (source !== "bluesky" && status === "loading-more") ||
+      (includesNativeSource(source) && status === "loading-more") ||
       (source !== "asm" && external.loadingMore) ||
       sourcesPending;
     // Web's feedComplete: no more pages, nothing loading or fetching, and
@@ -1560,7 +1561,7 @@ export const FeedList = memo(
     // Keep retry separate from paging a healthy network during a partial outage.
     const fetchExternal = external.fetchNext;
     const continueAvailable = useCallback(() => {
-      if (source !== "bluesky" && !nativeFailed && hasMore) {
+      if (includesNativeSource(source) && !nativeFailed && hasMore) {
         fetchNext();
       } else if (
         source !== "asm" &&
@@ -1596,7 +1597,11 @@ export const FeedList = memo(
               compact
               key="bluesky"
               isRetrying={external.loadingMore}
-              message="Bluesky posts couldn’t load right now. Please try again in a moment."
+              message={
+                source === "mastodon"
+                  ? "Couldn’t load Mastodon posts. Please try again."
+                  : "Couldn’t load external posts. Please try again."
+              }
               onRetry={retryExternal}
             />
           );
@@ -1620,6 +1625,7 @@ export const FeedList = memo(
       retryExternal,
       retryNative,
       variant,
+      source,
     ]);
     // Header/footer elements are rebuilt only when their inputs change, so
     // the list does not re-mount its chrome on every scroll render. These
@@ -1680,7 +1686,7 @@ export const FeedList = memo(
       if (manualContinuation) {
         return <LoadMoreButton onPress={continueAvailable} />;
       }
-      if (sparseTail && source !== "bluesky") {
+      if (sparseTail && includesNativeSource(source)) {
         return <LoadMoreButton onPress={fetchNext} />;
       }
       if (sourceDeferred) {
@@ -1877,12 +1883,14 @@ export const FeedList = memo(
     const nativeAuthors: PillAuthor[] = pillAuthors(unreadNative);
     const externalAuthors: PillAuthor[] = pillAuthors(unreadExternal);
     const splitPills = variant === "following";
-    const nativeNewCount = source === "bluesky" ? 0 : unreadNative.length;
+    const nativeNewCount = includesNativeSource(source)
+      ? unreadNative.length
+      : 0;
     const externalNewCount = source === "asm" ? 0 : unreadExternal.length;
     const mergedAuthors: PillAuthor[] = [
       ...new Map(
         [
-          ...(source === "bluesky" ? [] : nativeAuthors),
+          ...(includesNativeSource(source) ? nativeAuthors : []),
           ...(source === "asm" ? [] : externalAuthors),
         ].map((author) => [author.id, author] as const)
       ).values(),
@@ -1944,7 +1952,7 @@ export const FeedList = memo(
                 }
                 if (
                   pageNative &&
-                  source !== "bluesky" &&
+                  includesNativeSource(source) &&
                   !sparseTail &&
                   status !== "error"
                 ) {

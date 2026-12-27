@@ -1,4 +1,5 @@
 import {
+  includesNativeSource,
   isFeedPromotion,
   networkPostAllowed,
   networkPostRecommended,
@@ -104,7 +105,7 @@ export function useFeedTab({
   const active = (activeOverride ?? enabled) && network.ready;
   const request = useMemo(
     () =>
-      variant === "following" || source === "bluesky"
+      variant === "following" || !includesNativeSource(source)
         ? network.request
         : { ...network.request, source },
     [network.request, source, variant]
@@ -128,7 +129,7 @@ export function useFeedTab({
   useEffect(() => {
     if (active && userId) {
       selectBackgroundFeed(
-        enabled && source !== "bluesky"
+        enabled && includesNativeSource(source)
           ? { cacheKey, userId, variant, network: request }
           : null
       );

@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   const params = requestSchema.safeParse(
     Object.fromEntries(new URL(request.url).searchParams)
   ).data;
-  if (!params || process.env.ASM_MASTODON_READS !== "1") {
+  if (!params || process.env.ASM_MASTODON_READS === "0") {
     return unavailable();
   }
   const { uri, revision } = params;

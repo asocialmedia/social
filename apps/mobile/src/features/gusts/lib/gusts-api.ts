@@ -16,9 +16,9 @@ import { getWithTimeout } from "@/lib/network/http-get";
 export type GustTab = "following" | "latest" | "personalized";
 
 export function gustFeedSource(
-  selected: "all" | "asm" | "bluesky",
+  selected: "all" | "asm" | "bluesky" | "mastodon",
   initialId: string | null
-): "all" | "asm" | "bluesky" {
+): "all" | "asm" | "bluesky" | "mastodon" {
   if (!initialId) {
     return selected;
   }

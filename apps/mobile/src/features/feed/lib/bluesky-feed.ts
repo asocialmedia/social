@@ -23,6 +23,7 @@ export interface BlueskyReadContext {
   profile?: string;
   surface?: "home" | "explore";
   mixed?: boolean;
+  mastodonOnly?: boolean;
 }
 
 interface DiscoveryState {

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  externalSubscription,
   readDiscoveryPage,
   readDiscoveryWindow,
   isExternalTrendingPost,
@@ -60,14 +61,16 @@ export function useBlueskyFeed(
   content: DiscoveryContent = "all",
   following = false,
   surface: "home" | "explore" = "home",
-  mixed = false
+  selection: boolean | "mastodon" = false
 ) {
+  const mastodonOnly = selection === "mastodon";
+  const mixed = Boolean(selection);
   const queryClient = useQueryClient();
   const excluded = useExternalExclusions(viewer);
   const { locale, ready } = useDiscoveryLocale();
   const network = useNetworkSettings();
   const profile = network.settings.preferences.activeProfileId;
-  const progressive = !following && mode !== "latest";
+  const progressive = !mastodonOnly && !following && mode !== "latest";
   let exposureSurface: "home" | "gusts" | "explore" =
     content === "video" ? "gusts" : "home";
   if (surface === "explore") {
@@ -85,9 +88,19 @@ export function useBlueskyFeed(
       content,
       "progressive-v9",
       surface,
-      ...(mixed ? ["mixed"] : []),
+      ...(mixed ? [mastodonOnly ? "mastodon" : "mixed"] : []),
     ],
-    [following, mode, viewer, locale, network.scope, content, surface, mixed]
+    [
+      following,
+      mode,
+      viewer,
+      locale,
+      network.scope,
+      content,
+      surface,
+      mixed,
+      mastodonOnly,
+    ]
   );
   const recoveryScope = JSON.stringify(queryKey);
   const [recovery, setRecovery] = useState<{
@@ -123,6 +136,7 @@ export function useBlueskyFeed(
         locale,
         mixed,
         federated: mixed,
+        mastodonOnly,
         mode,
         profile,
         signal: mixed
@@ -213,7 +227,11 @@ export function useBlueskyFeed(
     recovery?.scope === recoveryScope && recovery.pageStatus === failedPage
       ? recovery.retryAt
       : failedPage?.retryAt;
-  const eventSource = following ? "bluesky-following" : "bluesky";
+  const eventSource = externalSubscription(
+    following,
+    Boolean(mixed),
+    Boolean(mastodonOnly)
+  );
   const probe = useNewContentProbe({
     feedQueryKey: queryKey,
     enabled: enabled && network.ready && Boolean(query.data),
@@ -230,6 +248,7 @@ export function useBlueskyFeed(
         locale,
         mixed,
         federated: mixed,
+        mastodonOnly,
         mode:
           !expired && !following && mode === "personalized" ? "latest" : mode,
         profile,
@@ -292,7 +311,7 @@ export function useBlueskyFeed(
       !following && surface === "home"
         ? () => readFeedHeadUpdatedAt(queryClient, queryKey)
         : undefined,
-    resetKey: `${following}:${mode}:${viewer}:${locale}:${network.scope}:${content}:${surface}`,
+    resetKey: `${selection}:${following}:${mode}:${viewer}:${locale}:${network.scope}:${content}:${surface}`,
     visible: query.data?.pages.flatMap((page) => page.items) ?? [],
   });
   const { refetch } = query;

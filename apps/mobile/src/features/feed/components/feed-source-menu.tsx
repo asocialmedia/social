@@ -3,7 +3,7 @@
 // not "All networks", opening a `panel-3d` "Feed tuning" popover anchored under
 // it. Signed in, the popover leads with the recommendation profile pills (the
 // active one an orange pill), a Manage link and the interests summary; then the
-// three source rows (All networks, asocialmedia filled orange, Bluesky filled
+// four source rows (All networks, asocialmedia filled orange, Bluesky filled
 // Bluesky blue when chosen) and, on Following, the cross-network footnote.
 import type { FeedSource } from "@asm/protocols/discovery";
 import { Image } from "expo-image";
@@ -49,10 +49,12 @@ import {
   useFeedSourceStore,
 } from "../state/feed-source-store";
 import { BlueskyIcon } from "./bluesky-icon";
+import { MastodonIcon } from "./mastodon-icon";
 import type { MenuAnchor } from "./more-menu";
 
 // text-primary, hsl(22.93 92.59% 52.35%).
 const PRIMARY = "#f66b15";
+const MASTODON_GRADIENT = ["#6364ff", "#563acc"] as const;
 const BLUESKY_GRADIENT = ["#159dff", "#0866df"] as const;
 const PANEL_WIDTH = 304;
 const SIDE_OFFSET = 8;
@@ -82,7 +84,7 @@ const SOURCE_OPTIONS: readonly {
   value: FeedSource;
 }[] = [
   {
-    description: "asocialmedia and Bluesky together",
+    description: "asocialmedia, Bluesky and Mastodon",
     label: "All networks",
     value: "all",
   },
@@ -95,6 +97,11 @@ const SOURCE_OPTIONS: readonly {
     description: "Public AT Protocol discovery",
     label: "Bluesky",
     value: "bluesky",
+  },
+  {
+    description: "Public posts from the Fediverse",
+    label: "Mastodon",
+    value: "mastodon",
   },
 ];
 
@@ -127,6 +134,8 @@ function SourceRow({
         tintColor={filled ? "#ffffff" : undefined}
       />
     );
+  } else if (value === "mastodon") {
+    mark = <MastodonIcon reversed={filled} />;
   } else if (value === "bluesky") {
     // Web's `text-sky-500` idle tone; white on its own blue fill.
     mark = <BlueskyIcon color={filled ? "#ffffff" : "#0ea5e9"} />;
@@ -145,9 +154,11 @@ function SourceRow({
   );
   let surface: ReactNode;
   if (filled) {
+    const externalGradient =
+      value === "mastodon" ? MASTODON_GRADIENT : BLUESKY_GRADIENT;
     surface = (
       <Gradient3D
-        colors={value === "asm" ? ORANGE_GRADIENT : BLUESKY_GRADIENT}
+        colors={value === "asm" ? ORANGE_GRADIENT : externalGradient}
         radius={12}
         shadows={
           value === "asm"
@@ -482,8 +493,8 @@ export function FeedSourceMenu({
 
               {following ? (
                 <Text style={[styles.footnote, { color: theme.dividerText }]}>
-                  Following shows ASM users and Bluesky accounts you follow in
-                  ASM. No linked Bluesky account required.
+                  Following shows asocialmedia, Bluesky and Mastodon accounts
+                  you follow here.
                 </Text>
               ) : null}
             </ScrollView>

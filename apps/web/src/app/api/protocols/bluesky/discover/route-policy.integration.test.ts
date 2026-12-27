@@ -1128,6 +1128,34 @@ function federated(
   };
 }
 
+test("Mastodon-only discovery applies the same profile rules without an AT read or fallback", async () => {
+  const allowed = federated(
+    "goose",
+    "Software debugging with a deterministic profiler"
+  );
+  const unrelated = federated("gander", "Election news and politics");
+  keys.add(mastodonInventoryKey);
+  await redis.set(
+    mastodonInventoryKey,
+    JSON.stringify([allowed, unrelated]),
+    "EX",
+    60
+  );
+  delete process.env.ASM_MASTODON_READS;
+  const request = "mode=latest&source=mastodon&mixed=1&federated=1";
+  const page = await getMixedDiscovery(request);
+  expect(page.items.map((item) => item.id)).toEqual([allowed.id]);
+  expect(page.cursor).toBeNull();
+  const legacy = await getMixedDiscovery("mode=latest&source=mastodon");
+  expect(legacy.items).toEqual([]);
+  const video = await getMixedDiscovery(`${request}&content=video`);
+  expect(video.items).toEqual([]);
+  process.env.ASM_MASTODON_READS = "0";
+  const disabled = await getMixedDiscovery(request);
+  expect(disabled.items).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
+});
+
 test("mixed discovery ranks eligible Mastodon supplements without leaking them to old clients, other profiles or repeating them on continuations", async () => {
   const allowed = federated(
     "alice",

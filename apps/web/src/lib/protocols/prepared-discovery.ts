@@ -281,7 +281,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
       )
     ),
     load(options, context, 236).catch(() => null),
-    options.bluesky.federated && process.env.ASM_MASTODON_READS === "1"
+    options.bluesky.federated && process.env.ASM_MASTODON_READS !== "0"
       ? readMastodonCandidates(redis, AbortSignal.timeout(100))
       : [],
   ]);

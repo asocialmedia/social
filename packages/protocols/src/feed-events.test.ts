@@ -125,3 +125,12 @@ test("World hints wake RSS consumers without probing unrelated feeds", () => {
     feedChangeSchema.safeParse({ source: "network", revision: -1 }).success
   ).toBe(false);
 });
+
+test("Mastodon follow changes reach only matching external subscriptions", () => {
+  const change = { source: "mastodon-following" as const };
+  expect(shouldReadFeed(change, "external-following")).toBe(true);
+  expect(shouldReadFeed(change, "external")).toBe(true);
+  expect(shouldReadFeed(change, "mastodon-following")).toBe(true);
+  expect(shouldReadFeed(change, "bluesky-following")).toBe(false);
+  expect(shouldReadFeed(change, "asm")).toBe(false);
+});

@@ -1,7 +1,11 @@
 "use client";
 
 import type { PostsPage } from "@asm/db";
-import { feedAvailability } from "@asm/protocols/discovery";
+import {
+  includesNativeSource,
+  externalSelection,
+  feedAvailability,
+} from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import noFeedImage from "@assets/general/nofeed.png";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,7 +45,9 @@ export default function FollowingFeed() {
     network.ready && Boolean(user) && source !== "asm",
     user?.id ?? "guest",
     "all",
-    true
+    true,
+    "home",
+    externalSelection(source)
   );
   const externalPosts =
     external.data?.pages.flatMap((page) => page.items) ?? [];
@@ -60,7 +66,7 @@ export default function FollowingFeed() {
     isFetchingNextPage,
     status,
   } = useInfiniteQuery({
-    enabled: network.ready && source !== "bluesky",
+    enabled: network.ready && includesNativeSource(source),
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }: { pageParam: string | null }) =>
@@ -85,7 +91,8 @@ export default function FollowingFeed() {
   // avatar badge. Reveal them on a badge click or an upward return to the head.
   const { clearNewItems, newItems, probeNow } = useNewContentProbe({
     feedQueryKey: queryKey,
-    enabled: network.ready && source !== "bluesky" && status === "success",
+    enabled:
+      network.ready && includesNativeSource(source) && status === "success",
     eventSource: "asm",
     fetchHead: async (signal) => {
       const fresh = await kyInstance
@@ -112,7 +119,7 @@ export default function FollowingFeed() {
         void external.fetchNextPage({ cancelRefetch: false });
       }
       if (
-        source !== "bluesky" &&
+        includesNativeSource(source) &&
         hasNextPage &&
         !isFetching &&
         (manual || status !== "error")
@@ -124,7 +131,7 @@ export default function FollowingFeed() {
   );
 
   const mergeNewPosts = useCallback(() => {
-    if (source !== "bluesky") {
+    if (includesNativeSource(source)) {
       clearNewItems();
       prependPostsToFeedCache(queryClient, queryKey, newItems);
     }
@@ -135,18 +142,18 @@ export default function FollowingFeed() {
 
   const headNotice = useSeamlessFeedHead<PresentedPost>({
     count:
-      (source === "bluesky" ? 0 : newItems.length) +
+      (includesNativeSource(source) ? newItems.length : 0) +
       (source === "asm" ? 0 : external.newItems.length),
     enabled: network.ready,
     merge: mergeNewPosts,
     paging: isFetchingNextPage || external.isFetchingNextPage,
     pendingItems: [
-      ...(source === "bluesky" ? [] : newItems),
+      ...(includesNativeSource(source) ? newItems : []),
       ...(source === "asm" ? [] : external.newItems.map(externalPostView)),
     ],
     probe: () =>
       Promise.all([
-        source === "bluesky" ? Promise.resolve() : probeNow(),
+        includesNativeSource(source) ? probeNow() : Promise.resolve(),
         source === "asm" ? Promise.resolve() : external.probeNow(),
       ]),
     refreshing:
@@ -167,7 +174,7 @@ export default function FollowingFeed() {
     post.external ? [post.external] : []
   );
 
-  const nativeHasMore = source !== "bluesky" && hasNextPage;
+  const nativeHasMore = includesNativeSource(source) && hasNextPage;
   const externalHasMore = source !== "asm" && external.hasNextPage;
   const manualContinuation =
     (nativeHasMore || externalHasMore) &&
@@ -182,12 +189,12 @@ export default function FollowingFeed() {
     ) : null;
   const availability = feedAvailability({
     count:
-      (source === "bluesky" ? 0 : posts.length) +
+      (includesNativeSource(source) ? posts.length : 0) +
       (source === "asm" ? 0 : externalPosts.length),
     externalEnabled: source !== "asm",
     externalError: external.isError,
     externalLoading: external.isPending,
-    nativeEnabled: source !== "bluesky",
+    nativeEnabled: includesNativeSource(source),
     nativeError: status === "error",
     nativeLoading: status === "pending",
   });
@@ -251,7 +258,7 @@ export default function FollowingFeed() {
   return (
     <div className="relative" ref={feedRootRef}>
       <FeedPullStatus state={headNotice.pullState} />
-      {source !== "bluesky" && unreadNative.length > 0 ? (
+      {includesNativeSource(source) && unreadNative.length > 0 ? (
         <div className="pointer-events-none sticky top-3 z-20 flex justify-center">
           <NewContentPill
             authors={[
@@ -289,7 +296,11 @@ export default function FollowingFeed() {
       {source !== "asm" && external.isError ? (
         <FeedErrorState
           compact
-          message="Bluesky posts couldn’t load right now. Please try again in a moment."
+          message={
+            source === "mastodon"
+              ? "Couldn’t load Mastodon posts. Please try again."
+              : "Couldn’t load external posts. Please try again."
+          }
           isRetrying={external.isFetching}
           onRetry={() => {
             if (external.hasNextPage) {
@@ -300,7 +311,7 @@ export default function FollowingFeed() {
           }}
         />
       ) : null}
-      {source !== "bluesky" && status === "error" ? (
+      {includesNativeSource(source) && status === "error" ? (
         <FeedErrorState
           compact
           message="Some posts couldn’t load right now. Please try again."

@@ -1,6 +1,10 @@
 "use client";
 import type { GustsPage, PostData } from "@asm/db";
-import { filterExternalRecommendations } from "@asm/protocols/discovery";
+import {
+  includesNativeSource,
+  externalSelection,
+  filterExternalRecommendations,
+} from "@asm/protocols/discovery";
 import {
   advanceGustHeader,
   followingGustAvatars,
@@ -306,11 +310,10 @@ const GustStream = ({
   const excluded = useExternalExclusions(user?.id ?? "guest");
   const respectNativeInterests = isPersonalized && source !== "asm";
   const includeNative =
-    !externalId &&
-    (Boolean(initialPostId) || source !== "bluesky" || gustTab === "following");
+    !externalId && (Boolean(initialPostId) || includesNativeSource(source));
   const includeExternal =
     !gatedPersonalized &&
-    gustTab !== "following" &&
+    (gustTab !== "following" || Boolean(user)) &&
     !initialPostId &&
     source !== "asm";
   useEffect(() => {
@@ -325,7 +328,10 @@ const GustStream = ({
     gustTab === "personalized" ? "personalized" : "latest",
     includeExternal,
     user?.id ?? "guest",
-    "video"
+    "video",
+    gustTab === "following",
+    "home",
+    externalSelection(source)
   );
 
   const queryKey = useMemo(

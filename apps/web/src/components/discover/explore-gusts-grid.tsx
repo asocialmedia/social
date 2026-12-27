@@ -216,7 +216,8 @@ export const ExploreGustsGrid: React.FC = () => {
     user?.id ?? "guest",
     "video",
     false,
-    "explore"
+    "explore",
+    true
   );
 
   const queryKey = ["explore-gusts-grid", user?.id ?? "guest", network.scope];

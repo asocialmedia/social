@@ -179,17 +179,20 @@ export function GET(request: Request) {
       topics = [];
     }
     const mixed = query.get("mixed") === "1";
+    const mastodonOnly = query.get("source") === "mastodon";
     const federated =
-      process.env.ASM_MASTODON_READS === "1" &&
+      process.env.ASM_MASTODON_READS !== "0" &&
       mixed &&
       query.get("federated") === "1" &&
-      content.data === "all" &&
       level.data === 0;
+    if (mastodonOnly && !federated) {
+      return Response.json({ items: [], cursor: null, partial: false });
+    }
     void redis
       .publish(
         DISCOVERY_WATCH_CHANNEL,
         JSON.stringify({
-          ...(federated ? { federated: true } : {}),
+          ...(federated ? { federated: true, mastodonOnly } : {}),
           content: content.data,
           explicit: includeExplicit,
           locale: locale.data,
@@ -200,7 +203,12 @@ export function GET(request: Request) {
       .catch(() => {
         // Foreground reads remain usable if watch registration is unavailable.
       });
-    if (level.data === 0 && mode.data !== "latest" && neighbors.length) {
+    if (
+      !mastodonOnly &&
+      level.data === 0 &&
+      mode.data !== "latest" &&
+      neighbors.length
+    ) {
       void redis
         .publish(
           DISCOVERY_WATCH_CHANNEL,
@@ -224,9 +232,10 @@ export function GET(request: Request) {
       content.data
     );
     const authority = await readFeedAuthority();
-    let sourceStatus = mixed ? authority.bluesky : undefined;
+    let sourceStatus = mixed && !mastodonOnly ? authority.bluesky : undefined;
     const refresh = query.get("refresh") === "1";
     const active =
+      !mastodonOnly &&
       session?.user.id &&
       mode.data !== "latest" &&
       !exploring &&
@@ -257,7 +266,7 @@ export function GET(request: Request) {
       : null;
     const cached =
       prepared ??
-      (cursor
+      (cursor || mastodonOnly
         ? null
         : await timing.measure("cache", () =>
             cachedHead(cacheKey, request.signal, () =>
@@ -479,6 +488,8 @@ export function GET(request: Request) {
             mode.data,
             includeExplicit,
             exploring,
+            mastodonOnly,
+            content.data,
             topics,
           ],
           redis
@@ -486,12 +497,12 @@ export function GET(request: Request) {
       : undefined;
     const [adjacent, page, excluded, social, followed, history, mastodon] =
       await Promise.all([
-        readAdjacent().catch(() => []),
-        readForViewer(),
+        mastodonOnly ? [] : readAdjacent().catch(() => []),
+        mastodonOnly ? deferredPage() : readForViewer(),
         viewer
           ? readExternalFeedback(viewer)
           : Promise.resolve(new Set<string>()),
-        viewer && !sourceStatus
+        viewer && !mastodonOnly && !sourceStatus
           ? timing.measure("graph", () =>
               abortable(
                 socialExternalRecommendations(
@@ -504,7 +515,7 @@ export function GET(request: Request) {
               ).catch(() => null)
             )
           : null,
-        viewer && !sourceStatus
+        viewer && !mastodonOnly && !sourceStatus
           ? timing.measure("graph", () =>
               abortable(
                 followedExternalRecommendations(
@@ -690,13 +701,16 @@ export function GET(request: Request) {
     const competitive = new Set(
       items.slice(0, Math.max(1, primaryCount * 2)).map((post) => post.id)
     );
-    items = boundDiscoveryPage(
-      items.filter(
-        (post) => post.source !== "mastodon" || competitive.has(post.id)
-      ),
-      page.items,
-      relatedIds
-    );
+    const pending = mastodonOnly ? items.slice(25) : [];
+    items = mastodonOnly
+      ? items.slice(0, 25)
+      : boundDiscoveryPage(
+          items.filter(
+            (post) => post.source !== "mastodon" || competitive.has(post.id)
+          ),
+          page.items,
+          relatedIds
+        );
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
         (a, b) =>
@@ -706,7 +720,11 @@ export function GET(request: Request) {
     if (mode.data !== "latest") {
       items = spaceRepeatedPrompts(items, (post) => post.text);
     }
-    if (page.cursor && window && page.cursor !== cursor) {
+    let nextCursor = page.cursor;
+    if (window && pending.length) {
+      nextCursor = crypto.randomUUID();
+      await window.save(nextCursor, pending, items);
+    } else if (page.cursor && window && page.cursor !== cursor) {
       const boundary =
         mode.data === "latest" && items.length
           ? Math.min(...items.map((post) => Date.parse(post.createdAt)))
@@ -769,6 +787,7 @@ export function GET(request: Request) {
     const stopSerialization = timing.start("serialization");
     const response = Response.json({
       ...page,
+      cursor: nextCursor,
       discoveryLevel: level.data,
       items: await Promise.all(
         items.map(async (post) => ({

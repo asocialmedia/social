@@ -143,7 +143,8 @@ export function GET(request: Request) {
                     if (
                       (change.data.source === "network" &&
                         !change.data.viewerId) ||
-                      (change.data.source === "bluesky-following" &&
+                      ((change.data.source === "bluesky-following" ||
+                        change.data.source === "mastodon-following") &&
                         !session?.user.id) ||
                       (change.data.viewerId &&
                         change.data.viewerId !== session?.user.id) ||

@@ -37,3 +37,14 @@ test("rapid preferences persist in order even if an earlier write fails", async 
   await last;
   expect(writes).toEqual(["bluesky", "all"]);
 });
+
+test("a persisted Mastodon selection is restored on Android", async () => {
+  const restore = mock(() => {});
+  const store = createSourcePersistence(
+    () => Promise.resolve("mastodon"),
+    () => Promise.resolve(),
+    restore
+  );
+  await store.hydrate();
+  expect(restore).toHaveBeenCalledWith("mastodon");
+});

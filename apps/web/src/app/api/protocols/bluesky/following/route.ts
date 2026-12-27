@@ -28,9 +28,13 @@ export function GET(request: Request) {
     const network = await networkFeedContext(session.user.id);
     const query = new URL(request.url).searchParams;
     const federated =
-      process.env.ASM_MASTODON_READS === "1" &&
+      process.env.ASM_MASTODON_READS !== "0" &&
       query.get("mixed") === "1" &&
       query.get("federated") === "1";
+    const mastodonOnly = query.get("source") === "mastodon";
+    if (mastodonOnly && !federated) {
+      return Response.json({ items: [], cursor: null, partial: false });
+    }
     const page = await readFollowingFeed(
       session.user.id,
       query.get("cursor") ?? undefined,
@@ -40,7 +44,7 @@ export function GET(request: Request) {
       query.get("refresh") === "1",
       network.preferences.showExplicitContent,
       false,
-      federated
+      mastodonOnly ? "mastodon" : federated
     );
     const [excluded, blocked] = await Promise.all([
       readExternalFeedback(session.user.id),
@@ -52,10 +56,13 @@ export function GET(request: Request) {
       includeExplicit: network.preferences.showExplicitContent,
     });
     const policy = await promotionPolicy(visible, session.user.id);
-    const hidden = await hiddenExternalTargets(visible.map((post) => post.id));
+    const hidden = await hiddenExternalTargets(
+      visible.flatMap((post) => [post.id, post.author.id])
+    );
     const items = visible.filter(
       (post) =>
         !hidden.has(post.id) &&
+        !hidden.has(post.author.id) &&
         !policy.suppressed.has(post.id) &&
         !isFeedPromotion(post) &&
         !excluded.has(`post:${post.id}`) &&

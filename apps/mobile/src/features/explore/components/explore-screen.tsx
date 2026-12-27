@@ -407,7 +407,7 @@ const ExploreTabContent = memo(
       viewerId,
       false,
       {
-        mixed: activeTab !== "gusts",
+        mixed: true,
         content: activeTab === "gusts" ? "video" : "all",
         surface: "explore",
       }
@@ -421,7 +421,7 @@ const ExploreTabContent = memo(
         activeTab !== "people",
       viewerId,
       false,
-      { content: "video", surface: "explore" }
+      { content: "video", surface: "explore", mixed: true }
     );
     // Web's useDiscoverySuggestions feeds the account cards in the stream,
     // for guests too, and it is the

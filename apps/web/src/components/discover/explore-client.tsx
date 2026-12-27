@@ -219,7 +219,8 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     sessionUser?.id ?? "guest",
     "video",
     false,
-    "explore"
+    "explore",
+    true
   );
   const trendingRemoteGusts = useMemo(
     () =>

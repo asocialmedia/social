@@ -8,6 +8,8 @@ import {
   authorFeedDisplay,
   discoveryPageSchema,
   mixFeedItems,
+  readDiscoveryPage,
+  externalSelection,
   externalFeedbackSchema,
   externalFeedbackKey,
   filterExternalRecommendations,
@@ -218,3 +220,45 @@ test.each(["posts", "replies", "media"] as const)(
     expect(authorFeedDisplay({ ...empty, count: 1 }).kind).toBe("done");
   }
 );
+
+test("All networks includes both external sources and each network can be read alone", () => {
+  const federated = {
+    ...external,
+    id: "https://mastodon.social/users/reader/statuses/42",
+    source: "mastodon" as const,
+  };
+  const native = [{ id: "local", createdAt: external.createdAt }];
+  const rows = [external, federated];
+  expect(externalSelection("all")).toBe(true);
+  expect(mixFeedItems(native, rows, options).map((item) => item.kind)).toEqual([
+    "asm",
+    "bluesky",
+    "mastodon",
+  ]);
+  for (const source of ["asm", "bluesky", "mastodon"] as const) {
+    expect(
+      mixFeedItems(native, rows, { ...options, source }).map(
+        (item) => item.kind
+      )
+    ).toEqual([source]);
+  }
+});
+
+test("A Mastodon selection sends capabilities and rejects AT results from older servers", async () => {
+  const page = await readDiscoveryPage({
+    mastodonOnly: true,
+    cursor: null,
+    mode: "latest",
+    signal: new AbortController().signal,
+    fetch(url) {
+      const query = new URL(url, "https://example.org").searchParams;
+      expect(query.get("source")).toBe("mastodon");
+      expect(query.get("mixed")).toBe("1");
+      expect(query.get("federated")).toBe("1");
+      return Promise.resolve(
+        Response.json({ items: [external], cursor: null, partial: false })
+      );
+    },
+  });
+  expect(page.items).toEqual([]);
+});

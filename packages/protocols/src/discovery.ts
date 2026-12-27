@@ -148,6 +148,7 @@ export {
   PROTOCOL_INVALIDATIONS_CHANNEL,
   feedChangeSchema,
   shouldReadFeed,
+  externalSubscription,
   createFeedWatchdog,
   createFeedReadScheduler,
 } from "./feed-events";
@@ -191,7 +192,17 @@ export const discoveryTopicsSchema = z
       .regex(/^[\p{L}\p{M}\p{N} _-]+$/u)
   )
   .max(5);
-export type FeedSource = "all" | "asm" | "bluesky";
+export type FeedSource = "all" | "asm" | "bluesky" | "mastodon";
+
+export function includesNativeSource(
+  source: FeedSource
+): source is "asm" | "all" {
+  return source === "asm" || source === "all";
+}
+
+export function externalSelection(source: FeedSource) {
+  return source === "mastodon" ? "mastodon" : source === "all";
+}
 
 export function externalReplyTarget(post: ExternalPost) {
   return {
@@ -384,15 +395,14 @@ export function mixFeedItems<T>(
     source: FeedSource;
   }
 ): MixedFeedItem<T>[] {
-  const local: MixedFeedItem<T>[] =
-    options.source === "bluesky"
-      ? []
-      : native.map((value) => ({
-          createdAt: options.createdAt(value),
-          id: `asm:${options.id(value)}`,
-          kind: "asm",
-          value,
-        }));
+  const local: MixedFeedItem<T>[] = includesNativeSource(options.source)
+    ? native.map((value) => ({
+        createdAt: options.createdAt(value),
+        id: `asm:${options.id(value)}`,
+        kind: "asm",
+        value,
+      }))
+    : [];
   const remote: MixedFeedItem<T>[] =
     options.source === "asm"
       ? []
@@ -400,7 +410,8 @@ export function mixFeedItems<T>(
           ...new Map(
             external
               .filter(
-                (post) => options.source === "all" || post.source !== "mastodon"
+                (post) =>
+                  options.source === "all" || post.source === options.source
               )
               .map((post) => [post.id, post])
           ).values(),
@@ -453,7 +464,8 @@ export function mixFeedItems<T>(
 }
 
 export const feedSourceLabels: Record<FeedSource, string> = {
-  all: "All sources",
+  all: "All networks",
+  mastodon: "Mastodon",
   asm: "ASM",
   bluesky: "Bluesky",
 };
@@ -488,6 +500,7 @@ export async function readDiscoveryPage(options: {
   following?: boolean;
   mixed?: boolean;
   federated?: boolean;
+  mastodonOnly?: boolean;
   refresh?: boolean;
   content?: DiscoveryContent;
   profile?: string;
@@ -520,9 +533,15 @@ export async function readDiscoveryPage(options: {
       if (options.refresh) {
         query.set("refresh", "1");
       }
-      if (options.mixed && (!options.following || options.federated)) {
+      if (
+        options.mastodonOnly ||
+        (options.mixed && (!options.following || options.federated))
+      ) {
         query.set("mixed", "1");
-        if (options.federated && options.content !== "video") {
+        if (options.mastodonOnly) {
+          query.set("source", "mastodon");
+        }
+        if (options.federated || options.mastodonOnly) {
           query.set("federated", "1");
         }
       }
@@ -569,7 +588,11 @@ export async function readDiscoveryPage(options: {
       return {
         ...page,
         items: page.items.filter((item) => {
-          if (seen.has(item.id) || isFeedPromotion(item)) {
+          if (
+            (options.mastodonOnly && item.source !== "mastodon") ||
+            seen.has(item.id) ||
+            isFeedPromotion(item)
+          ) {
             return false;
           }
           seen.add(item.id);

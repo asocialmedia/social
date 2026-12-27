@@ -14,7 +14,7 @@ export async function readMastodonResource(
 ) {
   const service = process.env.PROTOCOLS_SERVICE_URL;
   const token = process.env.PROTOCOLS_INTERNAL_TOKEN;
-  if (process.env.ASM_MASTODON_READS !== "1" || !service || !token) {
+  if (process.env.ASM_MASTODON_READS === "0" || !service || !token) {
     throw new ProtocolGatewayError(503, "not_configured");
   }
   const url = new URL("/v1/mastodon", service);

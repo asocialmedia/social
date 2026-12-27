@@ -13,6 +13,8 @@ export const feedChangeSchema = z.object({
     "asm",
     "bluesky",
     "bluesky-following",
+    "mastodon",
+    "mastodon-following",
     "world",
     "network",
     "connected",
@@ -22,17 +24,52 @@ export const feedChangeSchema = z.object({
 });
 export type FeedChange = z.infer<typeof feedChangeSchema>;
 
+export type FeedSubscription =
+  | Exclude<FeedChange["source"], "connected">
+  | "external"
+  | "external-following";
+
+export function externalSubscription(
+  following: boolean,
+  mixed: boolean,
+  mastodonOnly: boolean
+) {
+  if (mastodonOnly) {
+    return following ? "mastodon-following" : "mastodon";
+  }
+  if (mixed) {
+    return following ? "external-following" : "external";
+  }
+  return following ? "bluesky-following" : "bluesky";
+}
+
 export function shouldReadFeed(
   change: FeedChange,
-  source: Exclude<FeedChange["source"], "connected">,
+  source: FeedSubscription,
   mode?: string
-) {
+): boolean {
+  if (source === "external" || source === "external-following") {
+    const following = source === "external-following";
+    return (
+      shouldReadFeed(
+        change,
+        following ? "bluesky-following" : "bluesky",
+        mode
+      ) ||
+      shouldReadFeed(
+        change,
+        following ? "mastodon-following" : "mastodon",
+        mode
+      )
+    );
+  }
   if (change.source === "connected") {
     return true;
   }
   if (
     change.source !== source &&
-    !(source === "bluesky" && change.source === "bluesky-following")
+    !(source === "bluesky" && change.source === "bluesky-following") &&
+    !(source === "mastodon" && change.source === "mastodon-following")
   ) {
     return false;
   }
@@ -40,7 +77,7 @@ export function shouldReadFeed(
     !mode ||
     !change.mode ||
     change.mode === mode ||
-    (source === "bluesky" &&
+    ((source === "bluesky" || source === "mastodon") &&
       mode === "personalized" &&
       change.mode === "latest")
   );
