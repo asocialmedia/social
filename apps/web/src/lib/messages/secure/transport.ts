@@ -8,7 +8,7 @@ const sockets = {
 };
 
 export function privateRequest(
-  service: keyof typeof sockets,
+  service: keyof typeof sockets | "erase",
   port: number,
   options: {
     body: string;
@@ -16,7 +16,11 @@ export function privateRequest(
     signal: AbortSignal;
   }
 ) {
-  const endpoint = service === "relay" ? "/v1" : "/v1/witness";
+  const endpoint = {
+    relay: "/v1",
+    directory: "/v1/witness",
+    erase: "/v1/erase-account",
+  }[service];
   const url = `http://127.0.0.1:${port}${endpoint}`;
   const request = {
     ...options,
@@ -25,7 +29,13 @@ export function privateRequest(
     redirect: "error",
   } as const;
   if (process.env.ASM_PRIVATE_TRANSPORT === "unix") {
-    return dispatchFetch(url, { ...request, dispatcher: sockets[service] });
+    return dispatchFetch(url, {
+      ...request,
+      dispatcher: sockets[service === "erase" ? "relay" : service],
+    });
+  }
+  if (service === "erase") {
+    throw new Error("Erasure requires a local socket");
   }
   return fetch(url, request);
 }

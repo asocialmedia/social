@@ -1,0 +1,58 @@
+import { expect, mock, test } from "bun:test";
+import { createHash, randomBytes } from "node:crypto";
+
+const token = randomBytes(32).toString("hex");
+const dispatch = mock(() => new Response(null, { status: 204 }));
+const lookup = mock(() => ({ purgeAt: new Date(Date.now() + 60_000) }));
+mock.module("@asm/db", () => ({
+  prisma: {
+    orm: {
+      public: { AccountDeletionRequests: { where: () => ({ first: lookup }) } },
+    },
+  },
+  fromPrismaDateTime: (date: Date) => date,
+}));
+mock.module("@/lib/messages/secure/transport", () => ({
+  privateRequest: dispatch,
+}));
+const { POST } = await import("./route");
+
+test("only authenticated, due erasures reach the relay", async () => {
+  const before = { ...process.env };
+  try {
+    process.env.ASM_PRIVATE_TRANSPORT = "unix";
+    process.env.ASM_ERASURE_TOKEN_SHA256 = createHash("sha256")
+      .update(token)
+      .digest("hex");
+    const send = (value: string) =>
+      POST(
+        new Request("https://asocialmedia.cc/api/internal/relay/erase", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${value}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ actor: "fixture" }),
+        })
+      );
+    const denied = await send(token.slice(1));
+    expect(denied.status).toBe(401);
+    expect(lookup).not.toHaveBeenCalled();
+    const early = await send(token);
+    expect(early.status).toBe(409);
+    expect(dispatch).not.toHaveBeenCalled();
+    lookup.mockResolvedValue({ purgeAt: new Date(0) });
+    const done = await send(token);
+    expect(done.status).toBe(204);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  } finally {
+    for (const key of ["ASM_PRIVATE_TRANSPORT", "ASM_ERASURE_TOKEN_SHA256"]) {
+      if (before[key] === undefined) {
+        Reflect.deleteProperty(process.env, key);
+      } else {
+        process.env[key] = before[key];
+      }
+    }
+    mock.restore();
+  }
+});
