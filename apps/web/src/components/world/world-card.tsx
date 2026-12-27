@@ -56,6 +56,22 @@ export const logos: Record<Outlet, string> = {
   anime: "anime.ico",
   lobsters: "lobsters.png",
   hackernews: "hackernews.svg",
+  arstechnica: "arstechnica.png",
+  mittech: "mittech.png",
+  quanta: "quanta.png",
+  dezeen: "dezeen.png",
+  colossal: "colossal.png",
+  pitchfork: "pitchfork.png",
+  bandcamp: "bandcamp.png",
+  lithub: "lithub.png",
+  aeon: "aeon.png",
+  atlasobscura: "atlasobscura.png",
+  thehindu: "thehindu.png",
+  npr: "npr.png",
+  grist: "grist.png",
+  petapixel: "petapixel.png",
+  krebs: "krebs.png",
+  bbcsport: "bbcsport.png",
 };
 
 function storyHost(url: string): string {

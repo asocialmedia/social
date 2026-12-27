@@ -1,9 +1,20 @@
 import { createHash } from "node:crypto";
 
-import { cacheRedis, prisma, rawQuery, scheduleRanking } from "@asm/db";
-import { abortable, rankSnapshot } from "@asm/protocols/discovery";
+import {
+  cacheRedis,
+  prisma,
+  rawQuery,
+  scheduleRanking,
+  scheduleWorldMix,
+} from "@asm/db";
+import {
+  abortable,
+  headlineSimhash,
+  rankSnapshot,
+} from "@asm/protocols/discovery";
 import { searchWorld, sortWorld, worldStats } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
+import { outletThemes } from "@asm/ui/lib/world-stories";
 import type {
   Outlet,
   WorldEntry,
@@ -213,10 +224,38 @@ export async function worldPage(
     .slice(0, head ? scanned : 0)
     .filter((row) => checked.has(row.post.id));
   const diversity = articleDiversity(home);
-  const orderedHead =
-    pool.length < 512
-      ? rankSnapshot(pool, diversity)
-      : await scheduleRanking(pool, diversity);
+  let orderedHead: typeof pool extends (infer U)[]
+    ? U extends { post: infer P }
+      ? P[]
+      : never
+    : never;
+  if (sort === "Mixed" && source === "all" && pool.length > 0) {
+    const mixCandidates = pool.map((row) => {
+      const { item } = row.post;
+      const opened = opens[item.key] ?? 0;
+      const hn = item.source === "hackernews" && item.hnId;
+      const engagement = Math.max(
+        opened,
+        hn ? (item.points ?? 0) + (item.comments ?? 0) : 0
+      );
+      return {
+        ageHours: Math.max(0, now - item.published) / 3_600_000,
+        baseScore: row.score,
+        category: outletThemes[item.source].category,
+        engagement: Math.log1p(Math.max(0, engagement)),
+        hasImage: Boolean(item.image),
+        hasSummary: item.summary.trim().length >= 40,
+        post: row.post,
+        simhash: headlineSimhash(item.title),
+      };
+    });
+    orderedHead = await scheduleWorldMix(mixCandidates, diversity);
+  } else {
+    orderedHead =
+      pool.length < 512
+        ? rankSnapshot(pool, diversity)
+        : await scheduleRanking(pool, diversity);
+  }
   const ordered = [
     ...(head ? orderedHead.map((row) => row.item) : eligible),
     ...sorted.slice(scanned),
