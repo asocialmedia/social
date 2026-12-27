@@ -70,6 +70,7 @@ function report() {
 export interface RefreshOptions extends GetPersonalizedFeedOptions {
   nativeQuery?: string;
   bluesky?: {
+    federated?: true;
     profile: string;
     locale: string;
     content: "all" | "video";

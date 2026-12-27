@@ -10,6 +10,7 @@ import {
   and,
   prisma,
 } from "@asm/db";
+import { mastodonAuthorId } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { parseJsonBody } from "@/lib/messages/server";
@@ -50,7 +51,9 @@ export async function GET(request?: Request) {
         blockedUsers: rows.slice(0, BLOCK_LIST_LIMIT).map((row) => ({
           id: row.authorDid,
           username: row.authorDid,
-          displayName: "Bluesky",
+          displayName: mastodonAuthorId.safeParse(row.authorDid).success
+            ? "Mastodon"
+            : "Bluesky",
           blockedAt: fromPrismaDateTime(row.createdAt).toISOString(),
         })),
       },
@@ -131,6 +134,10 @@ export async function POST(request: Request) {
   const blockedId = body?.userId;
   if (typeof blockedId !== "string" || blockedId.length === 0) {
     return Response.json({ error: "userId is required" }, { status: 400 });
+  }
+  if (mastodonAuthorId.safeParse(blockedId).success) {
+    await setExternalBlock(user.id, blockedId, true);
+    return Response.json({ ok: true });
   }
   if (blockedId.startsWith("did:")) {
     if (!/^did:(?:plc|web):[A-Za-z0-9._:%-]{1,248}$/u.test(blockedId)) {

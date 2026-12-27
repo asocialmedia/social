@@ -10,6 +10,8 @@ import {
   redis,
   toPrismaDateTime,
   upsertExternalPostSnapshot,
+  mutateExternalPost,
+  externalPostId,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 
@@ -32,6 +34,10 @@ const lookup = mock((_uris: string[]): Promise<ExternalPost[]> =>
   Promise.resolve([])
 );
 mock.module("@/lib/protocols/service", () => ({ readBlueskyPosts: lookup }));
+let originPost: ExternalPost | null = null;
+mock.module("@/lib/protocols/mastodon-service", () => ({
+  readMastodonResource: () => Promise.resolve({ post: originPost }),
+}));
 const { GET } = await import("./route");
 
 beforeEach(async () => {
@@ -209,5 +215,60 @@ test("blocked authors cannot be restored by the bookmark repair path", async () 
   const page = await next.json();
   expect(page.posts).toEqual([]);
   expect(page).not.toHaveProperty("unavailableBluesky");
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+test("web and Android library reads hydrate a canonical Mastodon reference only with negotiated capability", async () => {
+  const now = new Date().toISOString();
+  const uri = "https://mastodon.social/users/artist/statuses/426";
+  originPost = {
+    id: uri,
+    source: "mastodon",
+    url: "https://mastodon.social/@artist/426",
+    author: {
+      id: "https://mastodon.social/users/artist",
+      source: "mastodon",
+      handle: "artist@mastodon.social",
+      url: "https://mastodon.social/@artist",
+      displayName: "Artist",
+      labels: [],
+      upstreamCounts: {},
+    },
+    text: "A public status",
+    segments: [{ text: "A public status" }],
+    upstreamCounts: { likes: 0, replies: 0, reposts: 0, quotes: 0 },
+    createdAt: now,
+    indexedAt: now,
+    revision: now,
+    countersObservedAt: Date.now(),
+    languages: [],
+    tags: [],
+    labels: [],
+    media: [],
+  };
+  externalIds.push(externalPostId(uri));
+  await mutateExternalPost({
+    action: "bookmark",
+    active: true,
+    post: originPost,
+    userId: reader,
+    uri,
+  });
+  const legacy = await feed();
+  expect(await legacy.json()).toMatchObject({ posts: [] });
+  const target = "http://localhost/api/posts/bookmarked?federated=1";
+  const request = () => GET(new Request(target));
+  const mixed = await request();
+  expect(await mixed.json()).toMatchObject({
+    posts: [
+      { id: uri, external: { source: "mastodon", asm: { bookmarked: true } } },
+    ],
+  });
+  originPost = null;
+  const unavailable = await request();
+  expect(await unavailable.json()).toMatchObject({
+    posts: [],
+    unavailableMastodon: 1,
+  });
   expect(lookup).not.toHaveBeenCalled();
 });

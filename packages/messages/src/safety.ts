@@ -73,13 +73,15 @@ export const reasons: Record<string, string[]> = {
   Other: ["Other concern"],
 };
 export function replyReportKind(id: string, postId: string) {
-  if (id.startsWith("at://")) {
+  if (id.startsWith("at://") || id.startsWith("https://")) {
     return "external";
   }
   if (postId.startsWith("world:")) {
     return "worldReply";
   }
-  return postId.startsWith("at://") ? "externalReply" : "reply";
+  return postId.startsWith("at://") || postId.startsWith("https://")
+    ? "externalReply"
+    : "reply";
 }
 export function reportReasons(kind: string) {
   return Object.keys(reasons).filter(
@@ -236,7 +238,11 @@ export function caseActions(
         return row.canReassign ? ["assign"] : [];
       }
       const choices = ["release", "assign", "note", "escalate", "dismiss"];
-      if (!row.target.startsWith("at://") && !row.target.startsWith("did:")) {
+      if (
+        !row.target.startsWith("https://") &&
+        !row.target.startsWith("at://") &&
+        !row.target.startsWith("did:")
+      ) {
         choices.push("warn");
         if (row.canRestrict !== false) {
           choices.push(...restrictionActions);
@@ -245,7 +251,10 @@ export function caseActions(
       if (/^(?:post|gust|communityPost):/u.test(row.target)) {
         choices.push("remove", "lockReplies", "sensitive");
       }
-      if (row.canRestrict !== false && /^(?:at:\/\/|did:)/u.test(row.target)) {
+      if (
+        row.canRestrict !== false &&
+        /^(?:https:\/\/|at:\/\/|did:)/u.test(row.target)
+      ) {
         choices.push("hideLocal");
       }
       return choices;

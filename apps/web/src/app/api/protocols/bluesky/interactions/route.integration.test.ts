@@ -61,6 +61,13 @@ mock.module("@/lib/protocols/service", () => ({
   readBlueskyPosts: lookup,
   readBlueskyThread: thread,
 }));
+const mastodonRead = mock((_input: { uri: string }) =>
+  Promise.resolve({ post: providerPosts.get(_input.uri) ?? null, items: [] })
+);
+mock.module("@/lib/protocols/mastodon-service", () => ({
+  readMastodonResource: mastodonRead,
+}));
+const mastodon = await import("../../mastodon/interactions/route");
 const { GET, POST } = await import("./route");
 
 async function createUser(id: string): Promise<void> {
@@ -432,4 +439,117 @@ test("guest discussions never read source presence and map the provider reply tr
     },
   });
   expect(lookup).not.toHaveBeenCalled();
+});
+
+test("Mastodon writes use the authoritative post, retry once, stay local and survive a library reload", async () => {
+  const actor = "https://mastodon.social/users/team";
+  const uri = `${actor}/statuses/42`;
+  const now = new Date().toISOString();
+  const source: ExternalPost = {
+    id: uri,
+    source: "mastodon",
+    url: "https://mastodon.social/@team/42",
+    author: {
+      id: actor,
+      source: "mastodon",
+      handle: "team@mastodon.social",
+      url: "https://mastodon.social/@team",
+      displayName: "Team",
+      labels: [],
+      upstreamCounts: {},
+    },
+    text: "A public status",
+    segments: [{ text: "A public status" }],
+    upstreamCounts: { likes: 0, replies: 0, reposts: 0, quotes: 0 },
+    createdAt: now,
+    indexedAt: now,
+    revision: now,
+    countersObservedAt: Date.now(),
+    languages: [],
+    tags: [],
+    labels: [],
+    media: [],
+  };
+  fixtures.add(uri);
+  providerPosts.set(uri, source);
+  const base = "http://localhost/api/protocols/mastodon/interactions";
+  const write = (data: object) => {
+    const headers = protocolRequestHeaders();
+    headers.set("content-type", "application/json");
+    headers.set("origin", "http://localhost");
+    return mastodon.POST(
+      new Request(base, {
+        headers,
+        method: "POST",
+        body: JSON.stringify({ uri, ...data }),
+      })
+    );
+  };
+  const statusOf = async (data: object) => {
+    const result = await write(data);
+    return result.status;
+  };
+  const comment = {
+    action: "comment",
+    requestId: crypto.randomUUID(),
+    content: "An ASM Eddie",
+  };
+  expect(await statusOf({ ...comment, post: source })).toBe(400);
+  expect(await statusOf(comment)).toBe(200);
+  expect(await statusOf(comment)).toBe(200);
+  const bookmark = await write({ action: "bookmark", active: true });
+  expect(await bookmark.json()).toMatchObject({
+    comments: 1,
+    bookmarked: true,
+  });
+  const get = () =>
+    mastodon.GET(
+      new Request(`${base}?${new URLSearchParams({ uri })}`, {
+        headers: protocolRequestHeaders(),
+      })
+    );
+  const response = await get();
+  const data = (await response.json()) as {
+    comments: { items: { id: string }[] };
+  };
+  expect(data.comments.items).toHaveLength(1);
+  expect(data.comments.items[0]).toMatchObject({
+    content: comment.content,
+    source: "asm",
+  });
+  const child = {
+    ...comment,
+    requestId: crypto.randomUUID(),
+    parentId: data.comments.items[0]?.id,
+    content: "A nested ASM Eddie",
+  };
+  expect(await statusOf(child)).toBe(200);
+  expect(await statusOf(child)).toBe(200);
+  const reload = await get();
+  expect(await reload.json()).toMatchObject({
+    post: { asm: { comments: 2 } },
+    comments: {
+      items: [
+        { id: child.parentId },
+        { parentId: child.parentId, content: child.content, source: "asm" },
+      ],
+    },
+  });
+  const legacy = await call("kind=bookmarks");
+  expect(await legacy.json()).toMatchObject({ items: [] });
+  const saved = await call("kind=bookmarks&federated=1");
+  expect(await saved.json()).toMatchObject({
+    items: [{ uri, post: { id: uri, asm: { bookmarked: true } } }],
+  });
+  providerPosts.clear();
+  expect(await statusOf({ action: "amplify", active: true })).toBe(410);
+  expect(
+    await statusOf({
+      action: "delete_comment",
+      commentId: data.comments.items[0]?.id,
+    })
+  ).toBe(200);
+  expect(await statusOf({ action: "bookmark", active: false })).toBe(200);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(thread).not.toHaveBeenCalled();
 });

@@ -51,7 +51,7 @@ import {
   ProtocolGatewayError,
   protocolRoute,
 } from "@/lib/protocols/gateway";
-import { readMastodonCandidates } from "@/lib/protocols/mastodon-candidates";
+import { mastodonWindow } from "@/lib/protocols/mastodon-candidates";
 import {
   discoveryActivity,
   focusedDiscoveryTopics,
@@ -178,7 +178,6 @@ export function GET(request: Request) {
       mixed &&
       query.get("federated") === "1" &&
       content.data === "all" &&
-      !cursor &&
       level.data === 0;
     void redis
       .publish(
@@ -236,7 +235,8 @@ export function GET(request: Request) {
             network,
             locale.data,
             content.data,
-            mode.data
+            mode.data,
+            federated
           )
         : undefined;
     if (active) {
@@ -451,6 +451,21 @@ export function GET(request: Request) {
         )
         .slice(0, 20);
     };
+    const window = federated
+      ? mastodonWindow(
+          [
+            viewer ?? "guest",
+            network.selected.id,
+            network.revision,
+            locale.data,
+            mode.data,
+            includeExplicit,
+            exploring,
+            topics,
+          ],
+          redis
+        )
+      : undefined;
     const [adjacent, page, excluded, social, followed, history, mastodon] =
       await Promise.all([
         readAdjacent().catch(() => []),
@@ -489,7 +504,7 @@ export function GET(request: Request) {
         rankedViewer && !cursor
           ? readServedIds(rankedViewer, servedSurface, 200)
           : [],
-        federated ? readMastodonCandidates(redis, request.signal) : [],
+        window?.read(cursor, request.signal, prepared?.federated) ?? [],
       ]);
     // A supplemental snapshot must never overwrite a newer primary result.
     const primaryIds = new Set(
@@ -505,12 +520,20 @@ export function GET(request: Request) {
         )
         .map((post) => post.id)
     );
+    const oldest =
+      mode.data === "latest" && page.cursor && page.items.length
+        ? Math.min(...page.items.map((post) => Date.parse(post.createdAt)))
+        : 0;
     const candidates = [
       ...new Map(
         [
           ...(followed?.items ?? []),
           ...page.items,
-          ...mastodon.filter((post) => !recentlyServed.has(post.id)),
+          ...mastodon.filter(
+            (post) =>
+              !recentlyServed.has(post.id) &&
+              Date.parse(post.createdAt) >= oldest
+          ),
           ...(social?.items ?? []),
           ...adjacent.filter((post) => relatedIds.has(post.id)),
         ].map((post) => [post.id, post])
@@ -642,12 +665,16 @@ export function GET(request: Request) {
         (post) => externalNetworkInterestScore(post, exploreSeeds) > 0
       );
     }
-    // Add only a few of the highest-ranked supplements. Cursor ownership
-    // and duplicate precedence stay with the original discovery page.
-    let supplements = 0;
+    // Keep every primary result and admit competitive supplements up to the remaining page capacity.
+    const primaryCount = items.filter(
+      (post) => post.source === "bluesky"
+    ).length;
+    const competitive = new Set(
+      items.slice(0, Math.max(1, primaryCount * 2)).map((post) => post.id)
+    );
     items = boundDiscoveryPage(
       items.filter(
-        (post) => post.source !== "mastodon" || (supplements += 1) <= 4
+        (post) => post.source !== "mastodon" || competitive.has(post.id)
       ),
       page.items,
       relatedIds
@@ -660,6 +687,17 @@ export function GET(request: Request) {
     }
     if (mode.data !== "latest") {
       items = spaceRepeatedPrompts(items, (post) => post.text);
+    }
+    if (page.cursor && window && page.cursor !== cursor) {
+      const boundary =
+        mode.data === "latest" && items.length
+          ? Math.min(...items.map((post) => Date.parse(post.createdAt)))
+          : Number.POSITIVE_INFINITY;
+      await window.save(
+        page.cursor,
+        mastodon.filter((post) => Date.parse(post.createdAt) <= boundary),
+        items
+      );
     }
     stopRanking();
     let reason: string | undefined = sourceStatus?.reason;

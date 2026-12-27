@@ -18,6 +18,7 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   externalPostSchema,
   externalUriSchema,
+  mastodonActorForPost,
   defaultNetworkPreferences,
 } from "@asm/protocols/discovery";
 
@@ -28,6 +29,7 @@ import { externalPostView } from "@/lib/posts/presentation";
 import type { PresentedPost } from "@/lib/posts/presentation";
 import { postsForReader } from "@/lib/posts/reader-content-policy";
 import { consumeProtocolBudget } from "@/lib/protocols/budget";
+import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import { readBlueskyPosts } from "@/lib/protocols/service";
 
 async function recoverSavedPosts(
@@ -157,6 +159,7 @@ export async function savedLibrary(
     }
   }
 
+  let unavailableMastodon = 0;
   let unavailableBluesky = 0;
   const bskyItems: { post: PresentedPost; timestamp: number }[] = [];
   if (externalEngagements.length > 0) {
@@ -169,7 +172,19 @@ export async function savedLibrary(
     ]);
     const saved = new Map<string, ExternalPost>();
     const missing: string[] = [];
+    const federated: string[] = [];
     for (const { externalPost: entry } of externalEngagements) {
+      const actor = entry && mastodonActorForPost(entry.uri);
+      if (
+        entry &&
+        actor &&
+        url.searchParams.get("federated") === "1" &&
+        !blocked.has(actor) &&
+        !hidden.has(entry.uri)
+      ) {
+        federated.push(entry.uri);
+        continue;
+      }
       if (
         !entry ||
         hidden.has(entry.uri) ||
@@ -190,7 +205,21 @@ export async function savedLibrary(
         missing.push(entry.uri);
       }
     }
-    const recovered = await recoverSavedPosts(missing, user.id, request.signal);
+    const [recovered] = await Promise.all([
+      recoverSavedPosts(missing, user.id, request.signal),
+      Promise.allSettled(
+        federated.slice(0, 12).map(async (uri) => {
+          const resource = await readMastodonResource(
+            { kind: "status", uri },
+            AbortSignal.any([request.signal, AbortSignal.timeout(3000)])
+          );
+          if (resource.post?.id === uri) {
+            saved.set(uri, resource.post);
+          }
+        })
+      ),
+    ]);
+    unavailableMastodon = federated.filter((uri) => !saved.has(uri)).length;
     unavailableBluesky = missing.filter((uri) => !recovered.has(uri)).length;
     const visibleUris = [...saved.keys(), ...recovered.keys()];
     const statePages = await Promise.all(
@@ -241,6 +270,7 @@ export async function savedLibrary(
       (!post.external || safe.has(post.external.id))
   );
   const data = {
+    ...(unavailableMastodon ? { unavailableMastodon } : {}),
     ...(unavailableBluesky ? { unavailableBluesky } : {}),
     nextCursor: null,
     posts: hydrated,

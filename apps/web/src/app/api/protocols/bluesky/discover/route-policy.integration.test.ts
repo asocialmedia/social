@@ -1098,7 +1098,7 @@ const getMixedDiscovery = async (query: string) => {
   return res.json() as Promise<DiscoveryPage>;
 };
 
-test("mixed discovery ranks eligible Mastodon supplements without leaking them to old clients, other profiles or continuations", async () => {
+test("mixed discovery ranks eligible Mastodon supplements without leaking them to old clients, other profiles or repeating them on continuations", async () => {
   const stamp = new Date().toISOString();
   const federated = (name: string, text: string) => {
     const url = `https://mastodon.social/@${name}`;
@@ -1138,10 +1138,17 @@ test("mixed discovery ranks eligible Mastodon supplements without leaking them t
     "Software release notes and performance benchmarks"
   );
   low.upstreamCounts.likes = 0;
+  const later = {
+    ...federated(
+      "rustacean",
+      "Software compiler optimizations and memory allocation"
+    ),
+    createdAt: new Date(Date.now() - 90_000).toISOString(),
+  };
   keys.add(mastodonInventoryKey);
   await redis.set(
     mastodonInventoryKey,
-    JSON.stringify([allowed, unrelated, expired, low]),
+    JSON.stringify([allowed, unrelated, expired, low, later]),
     "EX",
     60
   );
@@ -1180,10 +1187,33 @@ test("mixed discovery ranks eligible Mastodon supplements without leaking them t
   expect(receipt.source).toBe("mastodon");
   const legacy = await getMixedDiscovery("mode=latest&mixed=1");
   const only = await getMixedDiscovery("mode=latest&federated=1");
+  const original = upstream;
+  upstream = {
+    cursor: crypto.randomUUID(),
+    partial: false,
+    items: [
+      {
+        ...post("nextpage", "Software concurrency with virtual threads"),
+        createdAt: new Date(Date.now() - 120_000).toISOString(),
+      },
+    ],
+  };
   const next = await getMixedDiscovery(
     `mode=latest&mixed=1&federated=1&cursor=${head.cursor}`
   );
-  for (const page of [legacy, only, next]) {
+  expect(next.items.map((item) => item.id)).toContain(later.id);
+  expect(next.items.map((item) => item.id)).toContain(upstream.items[0].id);
+  expect(
+    next.items.some((item) =>
+      head.items.some((previous) => previous.id === item.id)
+    )
+  ).toBe(false);
+  const times = [...head.items, ...next.items].map((item) =>
+    Date.parse(item.createdAt)
+  );
+  expect(times).toEqual(times.toSorted((a, b) => b - a));
+  upstream = original;
+  for (const page of [legacy, only]) {
     expect(page.items.every((item) => item.source === "bluesky")).toBe(true);
   }
   await redis.set(mastodonInventoryKey, "malformed", "EX", 60);

@@ -1,8 +1,11 @@
 import {
   hiddenExternalTargets,
+  externalFollowAuthors,
+  externalBlockIds,
   promotionPolicy,
   externalPostStates,
   filterExternalMediaSafety,
+  redis,
 } from "@asm/db";
 import { isFeedPromotion } from "@asm/protocols/discovery";
 
@@ -15,6 +18,7 @@ import {
   ProtocolGatewayError,
   protocolRoute,
 } from "@/lib/protocols/gateway";
+import { readMastodonCandidates } from "@/lib/protocols/mastodon-candidates";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 
 export function GET(request: Request) {
@@ -35,7 +39,30 @@ export function GET(request: Request) {
       network.preferences.showExplicitContent
     );
     const excluded = await readExternalFeedback(session.user.id);
-    const visible = await filterExternalMediaSafety(page.items, {
+    const query = new URL(request.url).searchParams;
+    const federated =
+      process.env.ASM_MASTODON_READS === "1" &&
+      query.get("mixed") === "1" &&
+      query.get("federated") === "1" &&
+      !query.has("cursor");
+    const authors = federated
+      ? await externalFollowAuthors(session.user.id, "mastodon")
+      : [];
+    const following = new Set(authors.map((author) => author.did));
+    const blocked = await externalBlockIds(session.user.id);
+    const optional = following.size
+      ? await readMastodonCandidates(redis, request.signal)
+      : [];
+    const combined = [
+      ...page.items,
+      ...optional
+        .filter(
+          (post) =>
+            following.has(post.author.id) && !blocked.has(post.author.id)
+        )
+        .slice(0, Math.max(0, 50 - page.items.length)),
+    ];
+    const visible = await filterExternalMediaSafety(combined, {
       feed: true,
       includeExplicit: network.preferences.showExplicitContent,
     });
@@ -60,7 +87,12 @@ export function GET(request: Request) {
     );
     return Response.json({
       ...page,
-      items: items.map((post) => ({ ...post, asm: states.get(post.id) })),
+      items: (optional.length
+        ? items.toSorted(
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          )
+        : items
+      ).map((post) => ({ ...post, asm: states.get(post.id) })),
     });
   });
 }

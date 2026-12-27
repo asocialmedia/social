@@ -5,6 +5,7 @@ import {
   and,
   prisma,
 } from "@asm/db";
+import { mastodonAuthorId } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { lockRelationship } from "@/lib/moderation/relationships";
@@ -35,13 +36,14 @@ export async function GET(
   }
   const { userId } = await ctx.params;
   const db = prisma.orm.public;
-  const outgoing = userId.startsWith("did:")
-    ? await db.ExternalBlocks.select("createdAt")
-        .where({ userId: viewer, authorDid: userId })
-        .first()
-    : await db.Blocks.select("createdAt")
-        .where({ blockerId: viewer, blockedId: userId })
-        .first();
+  const outgoing =
+    userId.startsWith("did:") || mastodonAuthorId.safeParse(userId).success
+      ? await db.ExternalBlocks.select("createdAt")
+          .where({ userId: viewer, authorDid: userId })
+          .first()
+      : await db.Blocks.select("createdAt")
+          .where({ blockerId: viewer, blockedId: userId })
+          .first();
   return Response.json(
     { blocked: Boolean(outgoing) },
     { headers: { "Cache-Control": "private, no-store" } }
@@ -58,7 +60,7 @@ export async function DELETE(
   }
 
   const { userId } = await ctx.params;
-  if (userId.startsWith("did:")) {
+  if (userId.startsWith("did:") || mastodonAuthorId.safeParse(userId).success) {
     await setExternalBlock(user.id, userId, false);
     return Response.json({ ok: true });
   }
