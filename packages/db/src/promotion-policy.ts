@@ -103,6 +103,7 @@ function identity(post: PromotionCandidate) {
   return {
     author,
     id,
+    hasCard: Boolean(preview),
     revision,
     features,
     campaign,
@@ -229,6 +230,52 @@ export async function campaignFeedback(
     .exec();
 }
 
+// During a rolling upgrade the old classifier can still publish v1 scores.
+// Native v1 omitted cards and only saw the first attachment. Bluesky binds
+// card contents to the record CID. Never carry a score across an ambiguous edit.
+function decisionKeys(
+  post: PromotionCandidate,
+  key: ReturnType<typeof identity>
+) {
+  const current = `${decisions}${key.id}:${key.revision}`;
+  const compatible = post.author
+    ? Boolean(post.revision)
+    : post.userId &&
+      !post.id.startsWith("world:") &&
+      !key.hasCard &&
+      (post.attachments?.length ?? 0) <= 1;
+  if (!compatible) {
+    return [current];
+  }
+  const revision = digest(
+    JSON.stringify([
+      key.author,
+      post.revision,
+      post.text ?? post.content ?? "",
+      post.externalLink?.url ?? "",
+      post.externalLink?.thumbnailUrl,
+      post.media?.map((item) => item.url) ??
+        post.attachments?.map((item) => item.id) ??
+        [],
+    ])
+  );
+  return [current, `${prefix}post:${key.id}:${revision}`];
+}
+
+function decodeDecision(raw: unknown) {
+  if (typeof raw !== "string") {
+    return;
+  }
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return value;
+    }
+  } catch {
+    // Ignore corrupt entries without dropping decisions for other posts.
+  }
+}
+
 export async function promotionPolicy(
   posts: readonly PromotionCandidate[],
   viewer?: string
@@ -242,8 +289,8 @@ export async function promotionPolicy(
   try {
     const keys = posts.map(identity);
     const read = cacheRedis.pipeline();
-    for (const key of keys) {
-      read.get(`${decisions}${key.id}:${key.revision}`);
+    for (const [i, key] of keys.entries()) {
+      read.mget(...decisionKeys(posts[i], key));
       if (viewer && key.campaign) {
         read.zcount(
           `${prefix}dismiss:${digest(viewer)}:${key.campaign}`,
@@ -265,19 +312,22 @@ export async function promotionPolicy(
       if (viewer && key.campaign) {
         index += 1;
       }
-      if (typeof raw !== "string") {
+      if (!Array.isArray(raw)) {
         continue;
       }
-      let entry: unknown;
-      try {
-        entry = JSON.parse(raw);
-      } catch {
+      const current = decodeDecision(raw[0]);
+      const previous = decodeDecision(raw[1]);
+      const entry = current ?? previous;
+      if (!entry) {
         continue;
       }
-      if (!entry || typeof entry !== "object") {
-        continue;
-      }
-      const model = promotionModel(Reflect.get(entry, "model"));
+      // A fresh observation may contain only text evidence. Use an older model
+      // only until its original Redis expiry, without copying it into v2.
+      const model =
+        promotionModel(Reflect.get(entry, "model")) ??
+        (current && previous
+          ? promotionModel(Reflect.get(previous, "model"))
+          : null);
       const action = assessPromotion(key.features, model, {
         repeated:
           Number(Reflect.get(entry, "historyUntil")) > Date.now() / 1000 &&
@@ -286,7 +336,7 @@ export async function promotionPolicy(
         commercialDomain: Reflect.get(entry, "commercialDomain") === true,
         dismissedCampaign: dismissals >= 2,
       });
-      const evidence = Reflect.get(entry, "evidence");
+      const evidence = current && Reflect.get(current, "evidence");
       if (
         action === "suppress" ||
         promotionEvidenceSuppresses(evidence, key.features, model)
