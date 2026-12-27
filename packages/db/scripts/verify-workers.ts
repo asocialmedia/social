@@ -157,17 +157,28 @@ if (process.env.READER_WORKERS === "http://127.0.0.1:19117") {
     };
     const probe = await fetch(`${base}/reader/ready`, { headers });
     assert.equal(probe.headers.get("x-asm-read-worker"), "1");
-    const target =
-      "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=did:plc:local";
-    const reply = await fetch(
-      `${base}/reader/v1/worker/read?${new URLSearchParams({ url: target })}`,
-      { headers }
+    const targets = [
+      "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=did:plc:local",
+      "https://mastodon.social/api/v1/statuses/42/context",
+      "https://mastodon.online/api/v1/statuses/42/context",
+      "https://fosstodon.org/api/v1/trends/tags?limit=10",
+    ];
+    await Promise.all(
+      targets.map(async (target) => {
+        const reply = await fetch(
+          `${base}/reader/v1/worker/read?${new URLSearchParams({ url: target })}`,
+          { headers }
+        );
+        assert.equal(reply.status, 200);
+        assert.deepEqual(await reply.json(), {
+          path: "/v1/worker/read",
+          url: target,
+        });
+      })
     );
-    assert.equal(reply.status, 200);
-    assert.deepEqual(await reply.json(), {
-      path: "/v1/worker/read",
-      url: target,
-    });
+    console.info(
+      "Verified concurrent Bluesky and Mastodon scheduler routing with isolated reader credentials"
+    );
   } finally {
     await reader.stop(true);
   }
