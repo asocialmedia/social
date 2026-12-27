@@ -176,7 +176,10 @@ export class BlueskyClient {
   private readonly observe?: ProtocolObserver;
   private readonly repositoryFetch: ProtocolFetch;
   private readonly rpc: Client;
-  private readonly pending = new Map<string, Promise<unknown>>();
+  private readonly pending = new Map<
+    string,
+    Promise<{ value: unknown; observedAt: number }>
+  >();
   private readonly unavailable = new Map<
     string,
     { until: number; code: "restricted" | "unavailable" | "invalid_input" }
@@ -547,14 +550,17 @@ export class BlueskyClient {
     );
     // A public catalog can keep recommending a deleted generator. Reserve the
     // bounded discovery slots for working sources, including on catalog cache hits.
-    const now = this.options.now();
-    const items = page.feeds.filter((feed) => {
-      const failure = this.unavailable.get(
-        resourceKey("app.bsky.feed.getFeed", { feed: feed.uri })
-      );
-      return !isAuthFeed(feed) && (!failure || failure.until <= now);
-    });
+    const items = page.feeds.filter(
+      (feed) => !isAuthFeed(feed) && !this.isFeedQuarantined(feed.uri)
+    );
     return { cursor: page.cursor ?? null, items };
+  }
+
+  isFeedQuarantined(uri: string) {
+    const failure = this.unavailable.get(
+      resourceKey("app.bsky.feed.getFeed", { feed: uri })
+    );
+    return !!failure && failure.until > this.options.now();
   }
 
   async searchPosts(
@@ -572,7 +578,7 @@ export class BlueskyClient {
       throw new ProtocolError("invalid_input", "Invalid post search");
     }
     const video = parsed.data.hasVideo === true;
-    const page = await this.request(
+    const { value: page, observedAt } = await this.requestWithTime(
       video ? "app.bsky.feed.searchPostsV2" : "app.bsky.feed.searchPosts",
       {
         limit: String(parsed.data.limit),
@@ -604,7 +610,10 @@ export class BlueskyClient {
         continue;
       }
       try {
-        items.push(normalizePost(post.data, 0, this.allowExplicitMedia));
+        items.push({
+          ...normalizePost(post.data, 0, this.allowExplicitMedia),
+          countersObservedAt: observedAt,
+        });
       } catch (error) {
         // Poison posts are skipped; completeness is handled by callers.
         if (error instanceof ProtocolError) {
@@ -633,7 +642,7 @@ export class BlueskyClient {
     if (!parsed.success) {
       throw new ProtocolError("invalid_input", "Invalid Bluesky posts");
     }
-    const page = await this.request(
+    const { value: page, observedAt } = await this.requestWithTime(
       "app.bsky.feed.getPosts",
       { uris: JSON.stringify([...new Set(parsed.data)].toSorted()) },
       postsSchema,
@@ -652,7 +661,10 @@ export class BlueskyClient {
         continue;
       }
       try {
-        posts.push(normalizePost(post.data, 0, this.allowExplicitMedia));
+        posts.push({
+          ...normalizePost(post.data, 0, this.allowExplicitMedia),
+          countersObservedAt: observedAt,
+        });
       } catch (error) {
         if (requireComplete) {
           throw error instanceof ProtocolError
@@ -707,7 +719,7 @@ export class BlueskyClient {
       limit: String(parsed.data.limit),
       ...(parsed.data.cursor ? { cursor: parsed.data.cursor } : {}),
     };
-    const page = await this.request(
+    const { value: page, observedAt } = await this.requestWithTime(
       operation,
       params,
       feedPageSchema,
@@ -722,7 +734,10 @@ export class BlueskyClient {
       }
       try {
         const normalized = normalizePost(post.data, 0, this.allowExplicitMedia);
-        unique.set(normalized.id, normalized);
+        unique.set(normalized.id, {
+          ...normalized,
+          countersObservedAt: observedAt,
+        });
       } catch (error) {
         if (!(error instanceof ProtocolError)) {
           throw error;
@@ -739,6 +754,23 @@ export class BlueskyClient {
     ttlMs: number,
     language?: string
   ): Promise<z.output<Schema>> {
+    const result = await this.requestWithTime(
+      operation,
+      parameters,
+      schema,
+      ttlMs,
+      language
+    );
+    return result.value;
+  }
+
+  private async requestWithTime<Schema extends z.ZodType>(
+    operation: string,
+    parameters: Record<string, string>,
+    schema: Schema,
+    ttlMs: number,
+    language?: string
+  ): Promise<{ value: z.output<Schema>; observedAt: number }> {
     const start = this.options.now();
     const query = new URLSearchParams(parameters);
     query.sort();
@@ -768,7 +800,16 @@ export class BlueskyClient {
         outcome: "cache_hit",
       });
       try {
-        return schema.parse(JSON.parse(cached));
+        const entry = z
+          .object({
+            observedAt: z.number().int().nonnegative(),
+            value: z.unknown(),
+          })
+          .parse(JSON.parse(cached));
+        return {
+          observedAt: entry.observedAt,
+          value: schema.parse(entry.value),
+        };
       } catch {
         this.invalidate();
       }
@@ -815,6 +856,7 @@ export class BlueskyClient {
           const value = this.readQueue
             ? await this.readQueue.run(load, this.shutdown.signal)
             : await load();
+          const observedAt = this.options.now();
           const validated = schema.safeParse(value);
           if (!validated.success) {
             throw new ProtocolError(
@@ -823,11 +865,15 @@ export class BlueskyClient {
             );
           }
           if (this.generation === generation) {
-            this.cache.set(key, JSON.stringify(validated.data), ttlMs);
+            this.cache.set(
+              key,
+              JSON.stringify({ value: validated.data, observedAt }),
+              ttlMs
+            );
           }
           circuit.failures = 0;
           circuit.circuitUntil = 0;
-          return validated.data;
+          return { value: validated.data, observedAt };
         } catch (error) {
           if (
             error instanceof ProtocolError &&
@@ -915,13 +961,14 @@ export class BlueskyClient {
       this.pending.set(key, pending);
     }
     try {
-      const value = schema.parse(await pending);
+      const result = await pending;
+      const value = schema.parse(result.value);
       this.report({
         durationMs: this.options.now() - start,
         operation,
         outcome: "success",
       });
-      return value;
+      return { value, observedAt: result.observedAt };
     } catch (error) {
       const failure =
         error instanceof ProtocolError

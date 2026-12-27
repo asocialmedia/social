@@ -30,6 +30,7 @@ struct Node {
     url: Url,
     secret: String,
     slots: Arc<Semaphore>,
+    promotion_slot: Arc<Semaphore>,
     weight: usize,
     window: coordination::Window,
     until: Mutex<Instant>,
@@ -108,6 +109,7 @@ impl Pool {
                 url,
                 weight,
                 slots: Arc::new(Semaphore::new(weight)),
+                promotion_slot: Arc::new(Semaphore::new(1)),
                 window: coordination::Window::new(weight),
                 secret: if common::token_configured(&key) {
                     token(&key)?
@@ -137,6 +139,19 @@ impl Pool {
     }
     fn pick(&self, skip: Option<usize>) -> Option<(usize, OwnedSemaphorePermit)> {
         self.select(skip, None, false)
+    }
+    // The classifier admits one text batch independently of image inference.
+    // Respect node cooldowns without consuming the image lane's permits.
+    fn pick_promotion(&self) -> Option<(usize, OwnedSemaphorePermit)> {
+        let start = self.cursor.fetch_add(1, Relaxed) % self.nodes.len();
+        (0..self.nodes.len()).find_map(|offset| {
+            let i = (start + offset) % self.nodes.len();
+            let node = &self.nodes[i];
+            if *node.until.lock().unwrap() > Instant::now() {
+                return None;
+            }
+            Some((i, node.promotion_slot.clone().try_acquire_owned().ok()?))
+        })
     }
     fn select(
         &self,
@@ -386,7 +401,12 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
     let mut skip = None;
     for _ in 0..2 {
         let sent = Instant::now();
-        let (i, _permit) = pool.pick(skip).ok_or(BUSY)?;
+        let (i, _permit) = if promotion {
+            pool.pick_promotion()
+        } else {
+            pool.pick(skip)
+        }
+        .ok_or(BUSY)?;
         let node = &pool.nodes[i];
         let mut url = node.url.clone();
         url.set_path(path);
@@ -435,7 +455,7 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
                     headers.insert("x-asm-classifier-capacity", healthy.into());
                 }
                 let data = bounded(response, if is_read { 8 * 1024 * 1024 } else { 16384 }).await?;
-                if headers.contains_key("x-asm-worker-busy") {
+                if !promotion && headers.contains_key("x-asm-worker-busy") {
                     node.window.failed();
                 } else if !promotion && path != "/v1/model" && status.is_success() {
                     node.observed(sent.elapsed());
@@ -560,6 +580,7 @@ mod tests {
                     secret: String::new(),
                     weight,
                     slots: Arc::new(Semaphore::new(weight)),
+                    promotion_slot: Arc::new(Semaphore::new(1)),
                     window: coordination::Window::new(weight),
                     until: Mutex::new(Instant::now()),
                     latency: 0.into(),
@@ -669,6 +690,62 @@ mod tests {
                 .iter()
                 .all(|n| n.slots.available_permits() == n.weight)
         );
+    }
+    #[test]
+    fn promotion_slots_respect_cooldown_and_are_independent_of_image_load() {
+        let workers = pool();
+        workers.failed(0);
+        let _images: Vec<_> = (0..4).map(|_| workers.pick(None).unwrap()).collect();
+        assert!(workers.pick(None).is_none());
+        let (i, slot) = workers.pick_promotion().unwrap();
+        assert_eq!(i, 1);
+        assert!(workers.pick_promotion().is_none());
+        drop(slot);
+        assert_eq!(workers.pick_promotion().unwrap().0, 1);
+    }
+    #[tokio::test]
+    async fn background_promotions_do_not_block_image_safety_on_a_single_slot_node() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut workers = pool();
+        workers.nodes.truncate(1);
+        workers.gate = Gate::new(1);
+        let node = &mut workers.nodes[0];
+        node.weight = 1;
+        node.slots = Arc::new(Semaphore::new(1));
+        node.window = coordination::Window::new(1);
+        node.url = format!("http://{}", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        node.secret = "classifier-test".into();
+        let pool = Arc::new(workers);
+        let started = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let upstream = Router::new()
+            .route("/v1/classify", post(|| async { Code::OK }))
+            .route(
+                "/v1/promotion/batch",
+                post({
+                    let started = started.clone();
+                    let release = release.clone();
+                    move || async move {
+                        started.notify_one();
+                        release.notified().await;
+                        BUSY
+                    }
+                }),
+            );
+        let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+        let request = |path| Request::post(path).body(axum::body::Body::empty()).unwrap();
+        let pending = tokio::spawn(proxy(State(pool.clone()), request("/v1/promotion/batch")));
+        tokio::time::timeout(Duration::from_secs(2), started.notified())
+            .await
+            .unwrap();
+        let image = proxy(State(pool.clone()), request("/v1/classify")).await;
+        release.notify_one();
+        assert_eq!(pending.await.unwrap().unwrap_err(), BUSY);
+        assert_eq!(image.unwrap().status(), Code::OK);
+        assert!(pool.pick(None).is_some());
+        server.abort();
     }
     #[tokio::test]
     async fn preserves_reader_capacity_envelopes() {

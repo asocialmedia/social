@@ -443,11 +443,19 @@ export function createCachedBlueskyClient(
           options: { query?: string; cursor?: string; limit?: number } = {}
         ) => {
           const readGen = generation;
-          return await readThrough<
+          const page = await readThrough<
             Awaited<ReturnType<BlueskyClient["getSuggestedFeeds"]>>
           >({
             decode: (value) =>
-              isRecord(value) && Array.isArray(value.items)
+              isRecord(value) &&
+              Array.isArray(value.items) &&
+              value.items.length <= 100 &&
+              value.items.every(
+                (item: unknown) =>
+                  isRecord(item) &&
+                  typeof item.uri === "string" &&
+                  typeof item.displayName === "string"
+              )
                 ? (value as unknown as Awaited<
                     ReturnType<BlueskyClient["getSuggestedFeeds"]>
                   >)
@@ -458,6 +466,14 @@ export function createCachedBlueskyClient(
             targets: [],
             ttlSeconds: suggestedFeedsTtlSeconds,
           });
+          // Another replica can cache a catalog before this client discovers
+          // a broken generator. Apply the local quarantine on every read.
+          return {
+            ...page,
+            items: page.items.filter(
+              (feed) => !target.isFeedQuarantined(feed.uri)
+            ),
+          };
         };
       }
 

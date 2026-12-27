@@ -530,9 +530,14 @@ const styles = StyleSheet.create({
   dialogCopy: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 18 },
   dialogHint: { fontFamily: "SofiaProReg", fontSize: 11, marginTop: -6 },
   followsRow: {
+    alignSelf: "stretch",
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
     borderTopColor: "rgba(255,255,255,0.2)",
     borderTopWidth: 1,
-    paddingTop: 16,
+    marginBottom: -20,
+    marginHorizontal: -20,
+    overflow: "hidden",
   },
   footer: {
     borderTopColor: "rgba(255,255,255,0.2)",

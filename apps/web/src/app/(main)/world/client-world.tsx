@@ -19,7 +19,10 @@ import { useWorldBookmarkKeys } from "@/components/world/bookmarks";
 import { useWorldUpdates } from "@/components/world/use-world-updates";
 import { WorldCard } from "@/components/world/world-card";
 import { WorldSearch, WorldSortMenu } from "@/components/world/world-controls";
-import { WorldSidebar } from "@/components/world/world-sidebar";
+import {
+  WorldSidebar,
+  WorldSidebarSkeleton,
+} from "@/components/world/world-sidebar";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { useHnBookmarkStates } from "@/hooks/posts/use-hn-bookmark-states";
@@ -352,7 +355,7 @@ export default function ClientWorld() {
       </div>
       <aside className="border-border/60 hidden h-screen w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l p-3 xl:flex">
         <WorldSearch query={query} onSearch={changeSearch} />
-        {feed.data && (
+        {feed.data ? (
           <WorldSidebar
             updated={feed.dataUpdatedAt}
             selected={selected}
@@ -361,6 +364,8 @@ export default function ClientWorld() {
             opens={first?.opens ?? {}}
             onOpen={openStory}
           />
+        ) : (
+          !feed.isError && <WorldSidebarSkeleton />
         )}
         {user && <PostHistoryCard mediaQuery="(min-width: 80rem)" />}
       </aside>

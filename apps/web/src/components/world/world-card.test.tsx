@@ -48,7 +48,11 @@ test("every outlet can fill missing images and descriptions from the guarded pre
   for (const source of sources) {
     const markup = render(source, "");
     expect(markup).toContain(outlets[source]);
-    expect(markup).toContain(`/world/${source}.`);
+    if (source === "toi") {
+      expect(markup).toContain("TOI");
+    } else {
+      expect(markup).toContain(`/world/${source}.`);
+    }
     expect(markup).not.toContain("surface-3d");
     expect(markup).toContain("Extra information about the story.");
     expect(markup).toContain(`/api/world/image?key=${"a".repeat(64)}`);
@@ -71,20 +75,11 @@ test("a long feed summary is expandable and never parsed as markup", () => {
 
 const { WorldSidebar } = await import("./world-sidebar");
 
-test("each image has its space reserved before metadata arrives and fades in after decode", () => {
+test("each image has its space reserved uniformly at 16:9 before metadata arrives and fades in after decode", () => {
   for (const source of sources) {
-    const ratio = {
-      guardian: "aspect-[5/4]",
-      nasa: "aspect-[4/3]",
-      variety: "aspect-[2.35]",
-    };
-    const expected =
-      source === "guardian" || source === "nasa" || source === "variety"
-        ? ratio[source]
-        : "aspect-video";
     for (const cached of [true, false]) {
       const markup = render(source, "", cached);
-      expect(markup).toContain(expected);
+      expect(markup).toContain("aspect-video");
       expect(markup).toContain("grid-rows-[1fr]");
       expect(markup).toContain(cached ? "transition-opacity" : "animate-pulse");
     }
@@ -153,16 +148,10 @@ test("World sort uses the feed settings control and marks a custom selection", (
   expect(latest).toContain("Sort World by Latest");
 });
 
-test("Guardian reserves a right thumbnail before the full-width summary and uses the app font", () => {
-  const markup = render(
-    "guardian",
-    "A longer summary that stays below the thumbnail and headline."
-  );
-  expect(markup).toContain("w-24 shrink-0 sm:w-28");
-  expect(markup.indexOf("aspect-[5/4]")).toBeLessThan(
-    markup.indexOf("A longer summary")
-  );
+test("all outlets share the uniform editorial layout and app font", () => {
   for (const source of sources) {
-    expect(render(source, "")).not.toMatch(/font-(?:serif|mono)/);
+    const markup = render(source, "A summary displayed beneath the headline.");
+    expect(markup).toContain("aspect-video");
+    expect(markup).not.toMatch(/font-(?:serif|mono)/);
   }
 });

@@ -252,7 +252,7 @@ export function BlueskyConnectCard({
                   Reconnect securely
                 </Button>
                 <a
-                  className="btn-3d-white inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-[#0866df] transition-all"
+                  className="btn-3d-white inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-[#0866df]"
                   href={`https://bsky.app/profile/${cleanHandle}`}
                   rel="noreferrer"
                   target="_blank"
@@ -280,7 +280,7 @@ export function BlueskyConnectCard({
                 Protocol firehose.
               </p>
               <Button
-                className="btn-3d-white inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold text-[#0866df] transition-all disabled:opacity-50 sm:self-center"
+                className="btn-3d-white inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold text-[#0866df] disabled:opacity-50 sm:self-center"
                 disabled={!hasVerifiedEmail}
                 onClick={() => setIsDialogOpen(true)}
                 type="button"
@@ -291,7 +291,7 @@ export function BlueskyConnectCard({
             </div>
           )}
 
-          <div className="border-t border-white/20 pt-4">
+          <div className="-mx-5 -mb-5 border-t border-white/20 sm:-mx-6 sm:-mb-6">
             <ExternalFollowingShortcut embedded />
           </div>
         </div>

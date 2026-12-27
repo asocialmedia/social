@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import {
   and,
   communityVisibilityWhere,
+  PROMOTION_EVIDENCE,
+  promotionDecisionKey,
   promotionCard,
   prisma,
   redis,
@@ -11,7 +13,9 @@ import {
   NATIVE_CLASSIFICATION_SECONDS,
   recordPromotionObservations,
 } from "@asm/db";
+import type { PromotionEvidence } from "@asm/db";
 import { promotionModel } from "@asm/protocols/discovery";
+import { z } from "zod";
 
 import {
   clefSafetyVerdict,
@@ -27,6 +31,7 @@ import {
 } from "../../analyze/embedding/embedding";
 import { embeddingInputFingerprint } from "../../analyze/embedding/fingerprint";
 import { SEMANTIC_CLASSIFICATION_VERSION } from "../../analyze/state/semantic-version";
+import { mediaLogger } from "../../observability/log";
 import { workerEnv } from "../../runtime/env";
 
 export function postAnalysisFingerprint(content: string): string {
@@ -148,6 +153,23 @@ export async function processPostAnalyze({
         : {}),
       semanticTags: tags,
     });
+    if (updated > 0 && embedding.length) {
+      await indexPostEmbedding(
+        postId,
+        embeddingModelId(),
+        embedding,
+        Date.now()
+      );
+    }
+    // Classification is complete independently of embedding availability.
+    if (updated > 0 && !classificationError) {
+      await redis.set(
+        markerKey,
+        fingerprint,
+        "EX",
+        NATIVE_CLASSIFICATION_SECONDS
+      );
+    }
     if (updated > 0) {
       const image = post.postMedias[0]?.semantics;
       const visual = promotionModel(
@@ -165,41 +187,52 @@ export async function processPostAnalyze({
         embeds: post.embeds,
         attachments: post.postMedias,
       };
-      const eligible =
-        workerEnv.CLASSIFIER_URL &&
-        promotionCard(candidate) &&
-        (await prisma.orm.public.Posts.select("id")
-          .where((item) =>
-            and(
-              item.id.eq(postId),
-              item.content.eq(post.content),
-              item.moderated.eq(false),
-              communityVisibilityWhere("")(item)
+      let evidence: PromotionEvidence | undefined;
+      try {
+        const eligible =
+          workerEnv.CLASSIFIER_URL &&
+          promotionCard(candidate) &&
+          (await prisma.orm.public.Posts.select("id")
+            .where((item) =>
+              and(
+                item.id.eq(postId),
+                item.content.eq(post.content),
+                item.moderated.eq(false),
+                communityVisibilityWhere("")(item)
+              )
             )
-          )
-          .first());
-      const batch = eligible
-        ? await classifyPromotions([candidate])
-        : undefined;
-      const evidence = batch?.get(candidate);
-      await recordPromotionObservations([{ post: candidate, model, evidence }]);
-    }
-    if (updated > 0 && embedding.length) {
-      await indexPostEmbedding(
-        postId,
-        embeddingModelId(),
-        embedding,
-        Date.now()
-      );
-    }
-    // Classification is complete independently of embedding availability.
-    if (updated > 0 && !classificationError) {
-      await redis.set(
-        markerKey,
-        fingerprint,
-        "EX",
-        NATIVE_CLASSIFICATION_SECONDS
-      );
+            .first());
+        const batch = eligible
+          ? await classifyPromotions([candidate])
+          : undefined;
+        evidence = batch?.get(candidate);
+        await recordPromotionObservations([
+          { post: candidate, model, evidence },
+        ]);
+      } catch {
+        // Queue only the revision and scores. Do not duplicate content or
+        // charge the language/embedding providers again for a cache outage.
+        try {
+          const pending = JSON.stringify({
+            postId,
+            key: promotionDecisionKey(candidate),
+            model,
+            evidence,
+          });
+          const result = await redis
+            .multi()
+            .zadd(promotionRetries, "NX", Date.now(), pending)
+            .zremrangebyrank(promotionRetries, 0, -1025)
+            .expire(promotionRetries, 86_400)
+            .exec();
+          if (!result || result.some(([error]) => error)) {
+            throw new Error("Could not queue promotion decision");
+          }
+          mediaLogger.warn({}, "Promotion write queued for retry");
+        } catch {
+          mediaLogger.warn({}, "Unable to queue promotion write");
+        }
+      }
     }
     if (
       updated > 0 &&
@@ -223,4 +256,55 @@ export async function processPostAnalyze({
       owner
     );
   }
+}
+
+const promotionRetries = "media:promotion:retry:v1";
+const retrySchema = z.strictObject({
+  postId: z.uuid(),
+  key: z.string().max(200),
+  model: z.unknown().transform(promotionModel),
+  evidence: z.enum(PROMOTION_EVIDENCE).optional(),
+});
+
+// Read without popping so a failed write or process restart keeps the work.
+// Reload the exact revision, skipping deleted, edited and moderated posts.
+export async function retryPromotionWrites() {
+  const raw = await redis.zrange(promotionRetries, 0, 31);
+  if (!raw.length) {
+    return;
+  }
+  const jobs = raw.flatMap((item) => {
+    try {
+      return [retrySchema.parse(JSON.parse(item))];
+    } catch {
+      return [];
+    }
+  });
+  if (jobs.length) {
+    const ids = jobs.map((job) => job.postId);
+    const rows = await prisma.orm.public.Posts.select(
+      "id",
+      "userId",
+      "content",
+      "embeds"
+    )
+      .include("postMedias", (media) => media.select("id"))
+      .where((item) => and(item.id.in(ids), item.moderated.eq(false)))
+      .all();
+    const candidates = new Map(
+      rows.map(({ postMedias, ...row }) => {
+        const post = { ...row, attachments: postMedias };
+        return [promotionDecisionKey(post), post];
+      })
+    );
+    await recordPromotionObservations(
+      jobs.flatMap(({ postId, key, model, evidence }) => {
+        const post = candidates.get(key);
+        return post?.id === postId
+          ? [{ post, model, evidence, fillMissingOnly: true }]
+          : [];
+      })
+    );
+  }
+  await redis.zrem(promotionRetries, ...raw);
 }

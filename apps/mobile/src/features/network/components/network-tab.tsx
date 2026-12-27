@@ -43,6 +43,7 @@ import {
 } from "../lib/network-subpages";
 import type { NetworkSubpage } from "../lib/network-subpages";
 import { useNetworkSettings } from "../state/use-network-settings";
+import { FeedTuningCard } from "./feed-tuning-card";
 import { ContentPanel } from "./network-panels/content-panel";
 import { LanguagesPanel } from "./network-panels/languages-panel";
 import { ModerationPanel } from "./network-panels/moderation-panel";
@@ -236,6 +237,13 @@ export function NetworkTab({
             })}
           </SettingsCard>
         </SectionAnchor>
+        <FeedTuningCard
+          onManageProfiles={() => openSubpage("profiles")}
+          persona={persona}
+          preferences={preferences}
+          ready={network.ready}
+          save={network.save}
+        />
       </>
     );
   }

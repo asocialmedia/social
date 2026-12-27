@@ -74,32 +74,32 @@ export default function PersonalizationSettings() {
               <Label
                 key={option.value}
                 htmlFor={`appearance-${option.value}`}
-                className="settings-choice surface-3d flex h-full cursor-pointer flex-col gap-4 rounded-xl! p-4"
+                className="settings-choice surface-3d flex h-full cursor-pointer flex-col gap-3 rounded-xl! p-4"
                 data-selected={mounted && theme === option.value}
               >
-                <span className="flex w-full items-start justify-between gap-3">
-                  <span
-                    className={cn(
-                      "flex size-10 shrink-0 items-center justify-center rounded-xl",
-                      option.iconClassName
-                    )}
-                  >
-                    <Icon aria-hidden="true" className="size-5" />
+                <span className="flex w-full items-center justify-between gap-3">
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={cn(
+                        "flex size-10 shrink-0 items-center justify-center rounded-xl",
+                        option.iconClassName
+                      )}
+                    >
+                      <Icon aria-hidden="true" className="size-5" />
+                    </span>
+                    <span className="truncate text-sm font-semibold">
+                      {option.label}
+                    </span>
                   </span>
                   <RadioGroupItem
                     aria-label={option.label}
                     id={`appearance-${option.value}`}
                     value={option.value}
-                    className="mt-0.5 shrink-0"
+                    className="shrink-0"
                   />
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold">
-                    {option.label}
-                  </span>
-                  <span className="text-muted-foreground mt-1 block text-xs leading-relaxed font-normal">
-                    {option.description}
-                  </span>
+                <span className="text-muted-foreground block text-xs leading-relaxed font-normal">
+                  {option.description}
                 </span>
               </Label>
             );

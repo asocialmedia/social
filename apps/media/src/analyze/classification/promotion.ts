@@ -35,13 +35,14 @@ export function parsePromotionResults(value: unknown, count: number) {
 
 // The service needs public authored copy and a corroborating card, never a URL,
 // a user profile or persistent ID. Redact before truncating either string.
+const destination =
+  /(?:\/\/|www\.|@|\?[^ ]*=|[\p{L}\p{N}\p{M}][.。](?:\p{L}{2,63}|xn--[a-z0-9-]{1,59})(?![\p{L}\p{N}\p{M}-])|(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]*:[\da-f:]+\])/iu;
+
 function copy(value: string, limit: number) {
   return value
     .normalize("NFKC")
     .replaceAll(/[\p{Cc}\p{Cf}\s]+/gu, " ")
-    .replaceAll(/\S+/gu, (word) =>
-      /(?:https?:\/\/|www\.|@|\?[^ ]*=)/iu.test(word) ? "" : word
-    )
+    .replaceAll(/\S+/gu, (word) => (destination.test(word) ? "" : word))
     .replaceAll(/\+?\d[\d ()-]{6,}\d/gu, " ")
     .replaceAll(/ +/gu, " ")
     .trim()
