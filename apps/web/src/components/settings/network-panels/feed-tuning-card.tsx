@@ -71,7 +71,13 @@ const SOURCE_CARDS: readonly SourceCardSpec[] = [
     idleIconTile: ORANGE_GRADIENT_CLASS,
     label: "asocialmedia",
     renderIcon: () => (
-      <Image alt="" className="h-5 w-auto brightness-0 invert" src={asmLogo} />
+      <Image
+        alt=""
+        className="h-5 w-auto brightness-0 invert"
+        height={24}
+        src={asmLogo}
+        width={32}
+      />
     ),
     selectedIconTile: "chip-3d-on-brand text-white",
     selectedSurface: ORANGE_GRADIENT_CLASS,

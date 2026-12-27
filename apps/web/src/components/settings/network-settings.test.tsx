@@ -175,6 +175,7 @@ test("the hub itself has no back control and lists every section", async () => {
     host.querySelector('[aria-label="Back to network settings"]')
   ).toBeNull();
   for (const title of [
+    "Feed tuning",
     "Profiles",
     "Content & media",
     "Moderation & content filters",
