@@ -147,7 +147,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "asm-classifier"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "anyhow",
  "asm-common",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "asm-recsys"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "anyhow",
  "asm-common",
@@ -274,6 +274,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "hex",
+ "hmac",
  "rusqlite",
  "serde",
  "serde_json",
@@ -283,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "asm-scheduler"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "anyhow",
  "asm-common",

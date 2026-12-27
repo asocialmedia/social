@@ -2,7 +2,12 @@ import { expect, mock, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 
 const token = randomBytes(32).toString("hex");
-const dispatch = mock(() => new Response(null, { status: 204 }));
+const proof = `1700000000.${"a".repeat(32)}.${"b".repeat(64)}`;
+const receipt = "c".repeat(64);
+const dispatch = mock(
+  () =>
+    new Response(null, { status: 204, headers: { "x-asm-erased": receipt } })
+);
 const lookup = mock(() => ({ purgeAt: new Date(Date.now() + 60_000) }));
 mock.module("@asm/db", () => ({
   prisma: {
@@ -21,7 +26,7 @@ test("only authenticated, due erasures reach the relay", async () => {
   const before = { ...process.env };
   try {
     process.env.ASM_PRIVATE_TRANSPORT = "unix";
-    process.env.ASM_ERASURE_TOKEN_SHA256 = createHash("sha256")
+    process.env.ASM_ERASURE_GATEWAY_SHA256 = createHash("sha256")
       .update(token)
       .digest("hex");
     const send = (value: string) =>
@@ -32,7 +37,7 @@ test("only authenticated, due erasures reach the relay", async () => {
             authorization: `Bearer ${value}`,
             "content-type": "application/json",
           },
-          body: JSON.stringify({ actor: "fixture" }),
+          body: JSON.stringify({ actor: "fixture", proof }),
         })
       );
     const denied = await send(token.slice(1));
@@ -44,9 +49,14 @@ test("only authenticated, due erasures reach the relay", async () => {
     lookup.mockResolvedValue({ purgeAt: new Date(0) });
     const done = await send(token);
     expect(done.status).toBe(204);
+    expect(done.headers.get("x-asm-erased")).toBe(receipt);
+    expect(JSON.stringify(dispatch.mock.calls).includes(token)).toBe(false);
+    expect(JSON.stringify(dispatch.mock.calls).includes(`Erase ${proof}`)).toBe(
+      true
+    );
     expect(dispatch).toHaveBeenCalledTimes(1);
   } finally {
-    for (const key of ["ASM_PRIVATE_TRANSPORT", "ASM_ERASURE_TOKEN_SHA256"]) {
+    for (const key of ["ASM_PRIVATE_TRANSPORT", "ASM_ERASURE_GATEWAY_SHA256"]) {
       if (before[key] === undefined) {
         Reflect.deleteProperty(process.env, key);
       } else {

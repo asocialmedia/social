@@ -107,16 +107,38 @@ struct EraseAccount {
     actor: String,
 }
 
+fn receipt(key: &[u8], actor: &str, proof: &str, now: u64) -> Option<String> {
+    use hmac::{Hmac, KeyInit, Mac};
+    use sha2::Sha256;
+    let (stamp, rest) = proof.split_once('.')?;
+    let (nonce, tag) = rest.split_once('.')?;
+    if stamp.len() != 10
+        || now.abs_diff(stamp.parse::<u64>().ok()?) > 30
+        || nonce.len() != 32
+        || !nonce.bytes().all(|b| b.is_ascii_hexdigit())
+        || tag.len() != 64
+    {
+        return None;
+    }
+    let mut request = Hmac::<Sha256>::new_from_slice(key).ok()?;
+    request.update(format!("asm-erase-v1:{actor}:{stamp}:{nonce}").as_bytes());
+    request.verify_slice(&hex::decode(tag).ok()?).ok()?;
+    let mut response = Hmac::<Sha256>::new_from_slice(key).ok()?;
+    response.update(format!("asm-erased-v1:{actor}:{proof}").as_bytes());
+    Some(hex::encode(response.finalize().into_bytes()))
+}
+
 pub async fn handle(
     State(store): State<Store>,
     headers: HeaderMap,
     body: axum::body::Bytes,
-) -> Result<StatusCode> {
+) -> Result<(HeaderMap, StatusCode)> {
     let tokens = store.erasure.as_ref().ok_or(StatusCode::NOT_FOUND)?;
     let auth = headers
         .get("authorization")
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    if !tokens.accepts_header(auth.as_bytes()) {
+    let unix = std::env::var("ASM_PRIVATE_TRANSPORT").as_deref() == Ok("unix");
+    if !unix && !tokens.accepts_header(auth.as_bytes()) {
         return Err(StatusCode::UNAUTHORIZED);
     }
     let EraseAccount { actor } = serde_json::from_slice(&body).map_err(|_| INVALID)?;
@@ -124,10 +146,52 @@ pub async fn handle(
         return Err(INVALID);
     }
     tokio::task::spawn_blocking(move || {
+        let mut response = HeaderMap::new();
+        if unix {
+            let proof = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Erase "))
+                .ok_or(StatusCode::UNAUTHORIZED)?;
+            let key = credentials::token("ASM_RELAY_ERASURE_TOKEN").map_err(|_| FAILED)?;
+            if !store
+                .erasure
+                .as_ref()
+                .is_some_and(|tokens| tokens.accepts_header(format!("Bearer {key}").as_bytes()))
+            {
+                return Err(FAILED);
+            }
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| FAILED)?
+                .as_secs();
+            let tag =
+                receipt(key.as_bytes(), &actor, proof, now).ok_or(StatusCode::UNAUTHORIZED)?;
+            response.insert("x-asm-erased", tag.parse().map_err(|_| FAILED)?);
+        }
         let mut db = store.db.lock().map_err(|_| FAILED)?;
         erase(&mut db, &actor).map_err(|_| FAILED)?;
-        Ok(StatusCode::NO_CONTENT)
+        Ok((response, StatusCode::NO_CONTENT))
     })
     .await
     .map_err(|_| FAILED)?
+}
+
+#[test]
+fn erasure_proof_is_scoped_and_expires() {
+    use hmac::{Hmac, KeyInit, Mac};
+    use sha2::Sha256;
+    let key = [42; 32];
+    let nonce = "b".repeat(32);
+    let mut signer = Hmac::<Sha256>::new_from_slice(&key).unwrap();
+    signer.update(format!("asm-erase-v1:alice:1700000000:{nonce}").as_bytes());
+    let proof = format!(
+        "1700000000.{nonce}.{}",
+        hex::encode(signer.finalize().into_bytes())
+    );
+    let result = receipt(&key, "alice", &proof, 1700000000).unwrap();
+    assert_eq!(receipt(&key, "alice", &proof, 1700000001), Some(result));
+    assert!(receipt(&key, "bob", &proof, 1700000000).is_none());
+    assert!(receipt(&key, "alice", &proof, 1700000031).is_none());
+    assert!(receipt(&[43; 32], "alice", &proof, 1700000000).is_none());
 }

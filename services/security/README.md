@@ -307,6 +307,14 @@ Keep each service on one replica with stop-first updates, a separate persistent 
 
 Set the Actions variable `NEXT_PUBLIC_ASM_DIRECTORY_KEY` to the canonical public JWK for the deployed signer before building a pilot web release. CI validates and encodes the public key. The Docker build enables the pilot only when the key is present. Validate the mounted sockets, host origin and erasure path on every deletion worker before offering rooms. Alpha cannot reach the Beta sockets over loopback. Preserve the delivery state and credentials across rollback and restore tests.
 
+### Account erasure from Alpha to Beta
+
+The earlier loopback instructions apply only to a co-located relay. For Linode, mount the same random erasure secret on the relay and each Alpha deletion worker as `ASM_RELAY_ERASURE_TOKEN_FILE`. Keep it off web and the directory. Use `ASM_PRIVATE_TRANSPORT=unix` on the relay and web. On Alpha set `ASM_RELAY_ERASURE_GATEWAY=beta`, leave `ASM_RELAY_PORT` and inline erasure credentials unset, and mount a separate random gateway credential as `ASM_ERASURE_GATEWAY_TOKEN_FILE`. Use independent 32-byte random values encoded as lowercase hex.
+
+Web needs only the lowercase hex SHA-256 digest of the gateway credential as `ASM_ERASURE_GATEWAY_SHA256` for this route. Hash the text without its final newline. Remove the obsolete `ASM_ERASURE_TOKEN_SHA256` setting. Keep clocks synchronized. Allow Alpha to POST over HTTPS to `https://asocialmedia.cc/api/internal/relay/erase` without redirects. Exclude authorization headers and bodies from logs.
+
+Deploy the relay and web before enabling the Alpha worker. Web checks gateway access and the deletion deadline. The relay checks a worker proof bound to the actor, timestamp and nonce within 30 seconds. Alpha verifies a matching receipt before finalizing. Retries are idempotent. Verify a disposable deletion, an early request and a failed receipt before enabling private delivery. If verification fails, keep deletion requests pending and restore connectivity or matching credentials. Do not unset the worker configuration to skip cleanup.
+
 ## Historical secret findings
 
 The full-history Gitleaks scan uses 40-character commit IDs. Each entry in `.gitleaksignore` applies only to a specific historical commit, file, rule and line. These nine entries cover one public Android origin, one storage object path, two idempotency fixtures, two examples of the same documentation credential, the old FCM test signing fixture and two copies of the retired development VAPID key. A new commit that introduces the same material should fail scanning. Treat previously committed credentials as public.
