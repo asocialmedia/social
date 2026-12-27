@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 
 import { abortable } from "@asm/protocols/discovery";
 
-import { networkContentTopics } from "./network-features";
+import {
+  isNetworkContentTopic,
+  networkContentTopics,
+} from "./network-features";
 
 interface Input {
   id: string;
@@ -28,10 +31,7 @@ function decode(value: string | null | undefined): string[] | undefined {
     if (
       Array.isArray(result) &&
       result.length <= 20 &&
-      result.every(
-        (topic) =>
-          typeof topic === "string" && topic.length >= 2 && topic.length <= 64
-      )
+      result.every(isNetworkContentTopic)
     ) {
       return result;
     }

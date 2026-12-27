@@ -7,6 +7,14 @@ const nlp = winkNLP(model, ["sbd", "pos"]);
 // wink-nlp's declarations misdescribe the internal addon argument; preserve the helper's identity for its runtime dispatcher.
 const lemma = nlp.its.lemma as unknown as typeof nlp.its.normal;
 
+// Receipts require two Unicode code points. A single supplementary character
+// already occupies two UTF-16 units. Keep the existing storage ceiling.
+export function isNetworkContentTopic(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length <= 64 && /^.{2}/su.test(value)
+  );
+}
+
 // Metadata remains authoritative across languages; the lightweight English model only adds weak lexical context.
 export function networkContentTopics(
   text: string,
@@ -32,7 +40,7 @@ export function networkContentTopics(
         .out(lemma)
     : [];
   return [...new Set([...explicit, ...nouns.map(normalizeInterest)])]
-    .filter((topic) => topic.length >= 2 && topic.length <= 64)
+    .filter(isNetworkContentTopic)
     .slice(0, 20);
 }
 
