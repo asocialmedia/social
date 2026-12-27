@@ -31,6 +31,19 @@ export interface CreatePostPayload {
     title: string;
     url?: string | null;
   };
+  worldStory?: {
+    author?: string | null;
+    comments?: number | null;
+    discussion?: string | null;
+    image?: string | null;
+    key?: string | null;
+    points?: number | null;
+    published?: number | null;
+    source: string;
+    summary?: string | null;
+    title: string;
+    url: string;
+  };
   content: string;
   dismissedEmbedUrls?: string[];
   isGust?: boolean;

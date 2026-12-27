@@ -1,4 +1,5 @@
-import { worldImagePath } from "@asm/ui/lib/world-stories";
+import { outlets, worldImagePath } from "@asm/ui/lib/world-stories";
+import type { Outlet } from "@asm/ui/lib/world-stories";
 // Link preview embeds for the feed, ported from web's link-embeds suite
 // (lib/link-embeds/shared validation + posts/embeds cards). Payloads are
 // resolved and validated server-side at publish time and stored on the post
@@ -22,6 +23,14 @@ export interface LinkEmbed {
   // YouTube only: 11-char video id.
   videoAuthor?: string | null;
   videoId?: string | null;
+  // Shared World story metadata persisted inside Posts.embeds JSON.
+  worldAuthor?: string | null;
+  worldComments?: number | null;
+  worldDiscussion?: string | null;
+  worldKey?: string | null;
+  worldPoints?: number | null;
+  worldPublished?: number | null;
+  worldSource?: string | null;
 }
 
 // One faceted or plain-text link inside a Bluesky post body, the input the
@@ -185,6 +194,25 @@ export function parseStoredEmbeds(value: unknown): LinkEmbed[] {
     if (type === "youtube" && !isSafeYoutubeId(videoId)) {
       continue;
     }
+    const worldSource = textOf(record.worldSource);
+    const worldPublished =
+      typeof record.worldPublished === "number" &&
+      Number.isFinite(record.worldPublished) &&
+      record.worldPublished >= 0
+        ? record.worldPublished
+        : null;
+    const worldPoints =
+      typeof record.worldPoints === "number" &&
+      Number.isInteger(record.worldPoints) &&
+      record.worldPoints >= 0
+        ? record.worldPoints
+        : null;
+    const worldComments =
+      typeof record.worldComments === "number" &&
+      Number.isInteger(record.worldComments) &&
+      record.worldComments >= 0
+        ? record.worldComments
+        : null;
     embeds.push({
       description: textOf(record.description),
       imageUrl: textOf(record.imageUrl),
@@ -194,7 +222,35 @@ export function parseStoredEmbeds(value: unknown): LinkEmbed[] {
       url: record.url,
       videoAuthor: textOf(record.videoAuthor),
       videoId,
+      ...(worldSource
+        ? {
+            worldAuthor: textOf(record.worldAuthor),
+            worldComments,
+            worldDiscussion: textOf(record.worldDiscussion),
+            worldKey: textOf(record.worldKey),
+            worldPoints,
+            worldPublished,
+            worldSource,
+          }
+        : {}),
     });
   }
   return embeds;
+}
+
+export function extractWorldEmbed(embeds: LinkEmbed[]): LinkEmbed | null {
+  return (
+    embeds.find(
+      (embed) =>
+        typeof embed.worldSource === "string" &&
+        Object.hasOwn(outlets, embed.worldSource)
+    ) ?? null
+  );
+}
+
+export function worldOutletFromEmbed(embed: LinkEmbed | null): Outlet | null {
+  const source = embed?.worldSource;
+  return typeof source === "string" && Object.hasOwn(outlets, source)
+    ? (source as Outlet)
+    : null;
 }

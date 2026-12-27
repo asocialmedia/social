@@ -1,6 +1,7 @@
 // Composer open/close state, ported from web's store/composer-store.ts.
 // Passing a reply target opens a Respond (a threaded post reply): it forces
 // fleet mode, since responses are always fleets.
+import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { create } from "zustand";
 
 import type {
@@ -178,6 +179,8 @@ export interface ComposerDraft {
   };
   // Set by the Hacker News card's "Reshare as fleet".
   hnStory?: HnShareDraft;
+  // Set by a World card's "Post to feed".
+  worldStory?: WorldStory;
   mentions: MentionPick[];
   tags: string[];
   text: string;

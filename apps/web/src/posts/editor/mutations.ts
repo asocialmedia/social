@@ -1,3 +1,4 @@
+import type { CreatePostInput } from "@asm/auth/validation";
 import { clientLog } from "@asm/config/debug";
 import type { PostsPage, ResponsesPage } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
@@ -29,6 +30,7 @@ interface PostInput {
     score: number;
     descendants: number;
   };
+  worldStory?: CreatePostInput["worldStory"];
   isGust?: boolean;
   mediaIds: string[];
   mentions: string[];
@@ -50,6 +52,7 @@ export function useSubmitPostMutation() {
         content: input.content,
         externalParentUri: input.externalParentUri,
         hnStory: input.hnStory,
+        worldStory: input.worldStory,
         isGust: input.isGust ?? false,
         mediaIds: input.mediaIds,
         mentions: Array.isArray(input.mentions)

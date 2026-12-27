@@ -154,9 +154,7 @@ export function WorldCard({
       router.push("/(auth)/login");
       return;
     }
-    useComposerStore
-      .getState()
-      .openWithContext({ kind: "world", caption: `${caption}\n${url}` });
+    useComposerStore.getState().openWithContext({ kind: "world", story });
   }
 
   const photo =

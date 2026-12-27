@@ -147,6 +147,42 @@ const createPostShape = z.object({
   // so the publish path forces isGust off whenever this is present.
   parentPostId: z.string().optional(),
   tags: z.array(postTagSchema).max(10, "Cannot have more than 10 tags"),
+  worldStory: z
+    .object({
+      author: z.string().max(120).nullish(),
+      comments: z.number().int().nonnegative().nullish(),
+      discussion: z.string().max(2048).nullish(),
+      image: z.string().max(2048).nullish(),
+      key: z.string().max(128).nullish(),
+      points: z.number().int().nonnegative().nullish(),
+      published: z.number().nonnegative().nullish(),
+      source: z.enum([
+        "bbc",
+        "atlantic",
+        "nasa",
+        "anime",
+        "eurogamer",
+        "variety",
+        "lobsters",
+        "science",
+        "hackernews",
+        "guardian",
+        "toi",
+        "verge",
+        "wired",
+        "insider",
+        "wsj",
+        "ign",
+      ]),
+      summary: z.string().max(500).nullish(),
+      title: z
+        .string()
+        .trim()
+        .min(1, "A World attachment needs a title")
+        .max(300),
+      url: z.string().url().max(2048),
+    })
+    .optional(),
 });
 
 export const createPostSchema = createPostShape.refine(
@@ -155,7 +191,7 @@ export const createPostSchema = createPostShape.refine(
     (input.content ?? "").trim().length > 0 ||
     // A pure community reshare carries no caption of its own; the source card
     // supplies the content.
-    Boolean(input.communitySharePostId || input.hnStory),
+    Boolean(input.communitySharePostId || input.hnStory || input.worldStory),
   "A post needs either a caption or an attachment"
 );
 
@@ -186,6 +222,7 @@ export const createGustSchema = createPostShape
       .optional()
       .default(""),
     hnStory: z.undefined().optional(),
+    worldStory: z.undefined().optional(),
   })
   .refine(
     (input) => input.mediaIds.length === 1,

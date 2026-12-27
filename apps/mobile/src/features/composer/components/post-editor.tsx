@@ -56,6 +56,7 @@ import {
 } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
 import { HNStoryCard } from "@/features/feed/components/post-embeds";
+import { WorldShareCard } from "@/features/feed/components/world-share-card";
 import { revealPublishedPost } from "@/features/feed/state/publish-reveal";
 import { recordExternalResponse } from "@/features/feed/state/use-external-interactions";
 import { MAX_POST_ATTACHMENTS } from "@/features/media-upload/lib/upload-policy";
@@ -79,6 +80,7 @@ import {
   composerPublishContext,
   hasFleetContent,
   removeHnStory,
+  removeWorldStory,
 } from "../lib/composer-context";
 import { gustRelations } from "../lib/gust-options";
 import {
@@ -448,7 +450,7 @@ export function PostEditor({
   const modeLocked =
     gustOptions.busy ||
     isResponse ||
-    Boolean(draft.hnStory || draft.communitySharePostId) ||
+    Boolean(draft.hnStory || draft.worldStory || draft.communitySharePostId) ||
     attachments.length > 1 ||
     hasAudioOrGif ||
     (attachments.length === 1 && !hasVideo);
@@ -887,7 +889,7 @@ export function PostEditor({
         <UserAvatar radius={16} size={48} url={viewerAvatar} />
         <View style={styles.column}>
           {captionBlock}
-          {draft.hnStory ? null : (
+          {draft.hnStory || draft.worldStory ? null : (
             <ComposerLinkPreviews
               content={draft.text}
               dismissedUrls={dismissedEmbedUrls}
@@ -898,6 +900,14 @@ export function PostEditor({
               }
             />
           )}
+          {!isGust && draft.worldStory ? (
+            <View style={{ marginTop: 12 }}>
+              <WorldShareCard
+                onRemove={() => setDraft(removeWorldStory(draft))}
+                story={draft.worldStory}
+              />
+            </View>
+          ) : null}
           {!isGust && draft.hnStory ? (
             <View style={{ marginTop: 12 }}>
               <HNStoryCard

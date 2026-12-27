@@ -1,3 +1,4 @@
+import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { create } from "zustand";
 
 import type { Media } from "@/lib/types";
@@ -50,8 +51,9 @@ export interface ComposerReplyTarget {
 }
 
 interface ComposerState {
-  worldDraft: string | null;
-  shareStory: (worldDraft: string) => void;
+  worldStory: WorldStory | null;
+  clearWorldStory: () => void;
+  shareStory: (worldStory: WorldStory) => void;
   clearCommunity: () => void;
   clearCommunityShare: () => void;
   clearReplyTo: () => void;
@@ -71,10 +73,11 @@ interface ComposerState {
 }
 
 export const useComposerStore = create<ComposerState>()((set) => ({
-  worldDraft: null,
-  shareStory: (worldDraft) =>
+  worldStory: null,
+  clearWorldStory: () => set({ worldStory: null }),
+  shareStory: (worldStory) =>
     set({
-      worldDraft,
+      worldStory,
       community: null,
       communityShare: null,
       replyTo: null,
@@ -89,7 +92,7 @@ export const useComposerStore = create<ComposerState>()((set) => ({
       community: null,
       communityShare: null,
       isOpen: false,
-      worldDraft: null,
+      worldStory: null,
       replyTo: null,
     }),
   community: null,
