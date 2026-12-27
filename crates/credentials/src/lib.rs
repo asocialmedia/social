@@ -121,3 +121,46 @@ impl BearerTokens {
         bool::from(current)
     }
 }
+
+#[cfg(unix)]
+pub fn private_listener(path: &str) -> Result<std::os::unix::net::UnixListener> {
+    use std::os::unix::{
+        fs::{FileTypeExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+    };
+    use std::{fs, io::ErrorKind};
+    if let Ok(metadata) = fs::symlink_metadata(path) {
+        ensure!(metadata.file_type().is_socket(), "expected a socket");
+        match UnixStream::connect(path) {
+            Err(error) if error.kind() == ErrorKind::ConnectionRefused => fs::remove_file(path)?,
+            _ => anyhow::bail!("socket already in use"),
+        }
+    }
+    let listener = UnixListener::bind(path)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o660))?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn private_socket_preserves_active_listeners_and_non_socket_files() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let directory = std::env::temp_dir().join(format!("asm-socket-{}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let file = directory.join("socket");
+    let path = file.to_str().unwrap();
+    let first = private_listener(path).unwrap();
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o660
+    );
+    assert!(private_listener(path).is_err());
+    drop(first);
+    drop(private_listener(path).unwrap());
+    fs::remove_file(path).unwrap();
+    fs::write(path, "preserve").unwrap();
+    assert!(private_listener(path).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "preserve");
+    fs::remove_dir_all(directory).unwrap();
+}

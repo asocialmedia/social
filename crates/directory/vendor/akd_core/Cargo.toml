@@ -1,0 +1,127 @@
+[package]
+edition = "2021"
+name = "akd_core"
+version = "0.13.1"
+authors = ["akd contributors"]
+build = "src/build.rs"
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "Core utilities for the akd crate"
+readme = "README.md"
+keywords = [
+    "key-transparency",
+    "akd",
+]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/facebook/akd"
+
+[features]
+bench = [
+    "parallel_vrf",
+    "experimental",
+    "vrf",
+    "tokio/rt-multi-thread",
+]
+curve25519-dalek = []
+default = [
+    "vrf",
+    "experimental",
+]
+ed25519-dalek = []
+experimental = ["dep:blake3"]
+nostd = []
+parallel_vrf = ["tokio"]
+protobuf = ["dep:protobuf"]
+public_tests = ["dep:paste"]
+serde_serialization = [
+    "dep:serde",
+    "dep:serde_bytes",
+    "ed25519-dalek/serde",
+]
+vrf = []
+whatsapp_v1 = ["dep:blake3"]
+
+[lib]
+name = "akd_core"
+path = "src/lib.rs"
+
+[dependencies.async-trait]
+version = "0.1"
+
+[dependencies.blake3]
+version = "1"
+optional = true
+default-features = false
+
+[dependencies.curve25519-dalek]
+version = "5.1"
+
+[dependencies.ed25519-dalek]
+version = "3"
+features = [
+    "digest",
+    "legacy_compatibility",
+]
+
+[dependencies.hex]
+version = "0.4"
+
+[dependencies.paste]
+version = "1"
+optional = true
+
+[dependencies.protobuf]
+version = "3"
+optional = true
+
+[dependencies.rand]
+version = "0.9.3"
+optional = true
+
+[dependencies.serde]
+version = "1"
+features = ["derive"]
+optional = true
+
+[dependencies.serde_bytes]
+version = "0.11"
+optional = true
+
+[dependencies.tokio]
+version = "1"
+features = ["rt"]
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+
+[dev-dependencies.bincode]
+version = "1"
+
+[dev-dependencies.criterion]
+version = "0.5"
+
+[dev-dependencies.itertools]
+version = "0.13"
+
+[dev-dependencies.proptest]
+version = "1"
+
+[dev-dependencies.proptest-derive]
+version = "0.6"
+
+[dev-dependencies.rand]
+version = "0.9.3"
+
+[dev-dependencies.serde]
+version = "1"
+features = ["derive"]
+
+[build-dependencies.protobuf-codegen]
+version = "3"
+
+[build-dependencies.protobuf-parse]
+version = "3"

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -45,36 +46,11 @@ function base(): NotificationRecord {
   };
 }
 
-// A real RSA key is required to sign the assertion (jose validates the PEM);
-// this is a throwaway 2048-bit key generated for the test only.
-const TEST_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----
-MIIEvwIBADANBgkqhkiG9w0BAQEFAASCBKkwggSlAgEAAoIBAQC0L+C1fDVWG/Ub
-9K0v2qr+cscF8azCep4ty12NwDHwOcKli0wX0Y6BRLO7PkoRMLbkOb3KLf/qAJ96
-qvxlr1b041RC+ZE/CYzYeuqbSGvhAu0rBivo+VIkdSlTQCpWoZ0HiYOzxuq1j/+m
-xCY+TTh+DsmQz6OMwDr9Bf65RQhavORGS/fbdcSI3Mq2TRti32sG38tkabO3S7pj
-adh5uqKEZk8K9IuAzTZoBxBCfuYoEiqRhzjrbxCfNoKpnIuIteFHeJrTxjRfn2J0
-jA1BNbPKu8JMbDIR9yOmlOZsNdNknYVBeHatTCMCaZhB+rjpjvdHKSxni2qOwbBl
-YDG64nnVAgMBAAECggEADvas6BVtDn4a4Fv05/T2X1Qj0AwOZ0YsjawGVGfCHeuG
-DR5gzteRyI1uiZ22I/BSN+jNqJUiXAn6NIMvm7gwdfzM+hTkqYH/BtlKU2PzxYdr
-L7f+/IV7+1gZevborTIVqtMSM2NRCYvwVKaUcHcUOm+68II12FH8dBfD3BnuBC7o
-7L4sIiUbXQfruVeR1p4FKRTIcXZeNrR+zwm/oKPMWRmkmnS7XSOWhx3yzCdrB0Ti
-2WhOzZXDsYV3n2NpGsBGe1fOQunAhXKpXTlFqJku2fUKpXQm91+YHJTSADO61QLm
-KJnGfkPfHYhoqgcTinTx0sSu/BBqsjsdCAlE6AYDfwKBgQDcpSSbhQnbVgh+ZzJ+
-WEbmvhn2hAJUYma5BEfStYmK/EywFYoCnct6BYTMsXTy+P7VWFfljfr7Z7JIiqA9
-7c5fMR1d0aenzCNwF8qiXtzsXyYCcjlcpcRn0l46DbcE7ty0vr/fw3huK6Lsx/lJ
-3zMfj81RPDK/0RNPUlJSX8ZNVwKBgQDRDyVMADDnAT0bxxsHPhuwwNB7/PzfMuZ8
-g3Fj2JX8v6zKcJ1F114J3nP3+RM1KxTVIJO3dxvsC72nFurIOTa1NhHI6QA2lSs9
-XlkwSCqROg9P7XI+XIgtcGdgYSRgN4kdTIOG8T3gAAbLuTxePyKb0+8ACOt1NKWw
-QSj391MKswKBgQDTJqLyxY0aPqngNWfn6xjm5lO4SrpkAMsnEcaeCaZ3wFyvQd2S
-BWnc+v0MWmJ9xvUwO9vZzVa7UpAVxbv1p+cPx9O/ncxg0wWy1sHPQxMOjTu1qZPl
-aqmbZYFQ8yELcn755XV/cPOGEvJWwER7gkLNWHN24zH5yN4+0ZwAQrFl/wKBgQCx
-vlbPjzoEraDvBRGNzthsJwMa57V3bydXpcm6QmMDSVP3qleNEdb6PRAMPNB/2+kS
-a2gsDDDJOBI/BdUH9tz0pMvqLW/o+FqTCqx5yGGop9xs8Ey5iKKfP3olD3KF+7Gw
-H2WUTXd2A4/DlfIljzg1lLMXLH5EYEae3Eegy77m0QKBgQDOg6PSIsioQrRcVf5t
-I7Q4M2DQ9PPi1faoL0wTm06yIpijxK2VotHZyiyWI2aKsEEEIV67ES2XUBGcDXZD
-IXBUofLZMqHs8GhfBWTrKxtU0/T/AxVSKC2SVuz4N7wMwlxs5W/wyteR0QziMJho
-aCDxQKzaUeesN5fdOfrIVWs5Ug==
------END PRIVATE KEY-----`;
+const TEST_PRIVATE_KEY = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { format: "pem", type: "pkcs8" },
+  publicKeyEncoding: { format: "pem", type: "spki" },
+}).privateKey;
 
 const TEST_SERVICE_ACCOUNT = {
   client_email: "push@test.iam.gserviceaccount.com",

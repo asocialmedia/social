@@ -186,7 +186,7 @@ Removing a participant invalidates the previous group. A fresh invitation requir
 
 ### Optional witnessed device directory
 
-On x86-64, keep the workspace Cargo flags when building the directory. The nightly build uses the serial backend for AKD’s curve25519-dalek 4 dependency per [RustSec 2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html). The build fails if an override drops this setting. Keep the advisory visible until AKD upgrades.
+The directory uses the published AKD 0.13.1 code with its core crate under `crates/directory/vendor/akd_core`. The manifest uses curve25519-dalek 5.1 and ed25519-dalek 3 to address [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html). Preserve the serial backend on x86-64 and remove the workspace patch when upstream supports the patched dependencies. Run the directory proof and restart tests before changing versions.
 
 This development option covers device lookups for private DMs and Dens. It leaves login, community chats and existing message history unchanged. Keep the existing in-person device and peer verification steps.
 
@@ -298,3 +298,29 @@ On mobile, save the selectable receipt and website address before confirming. Op
 Deploy the updated purge worker before enabling the new receipt UI. Workers that predate receipt tracking remove the request without writing confirmation. A missing or expired record never counts as proof of deletion. The current worker commits a completion marker with account removal after queued media cleanup and any configured relay purge. The marker contains only a namespaced digest and a 30-day expiry and uses the existing reservation sweep. A completed account purge does not attest to backup expiry, deletion of downloaded files or erasure from other devices.
 
 Run `bash scripts/testing/secure-delivery.sh` in the isolated integration environment to check lost responses, expired proofs, cleanup retries and receipt expiry. To test the browser, use a dedicated disposable database with no other worker running. Start a production build on loopback with `APP_URL=http://127.0.0.1:<port>`. With the same app URL and database, set `ASM_TEST_CONTAINERS=1`, `ASM_DELETION_BROWSER=1` and `CHROME_PATH` to the Chromium executable. Run `bun test --env-file=.env.test --timeout=60000 apps/web/src/app/deletion-status/deletion-status.integration.test.ts`. This test runs the real deletion sweep.
+
+## Linode delivery deployment
+
+Main CI publishes the relay and directory together when their sources, shared credentials, Rust toolchain, lockfile or delivery image change. Both applications live on Beta. Use the existing Linode API secrets and the dedicated Actions secrets `DOKPLOY_BETA_RELAY_APP_ID` and `DOKPLOY_BETA_DIRECTORY_APP_ID`. The deploy script checks both targets before updating either, pins each digest, and waits for a new successful relay deployment before starting the directory deployment. Run it with `--check` to validate the targets without changing them.
+
+Keep each service on one replica with stop-first updates, a separate persistent volume at `/data`, and no domains or published ports. The relay owns `asm-private-relay-ipc-v1` at `/run/asm-relay`. The directory mounts this volume and owns `asm-private-directory-ipc-v1` at `/run/asm-directory`. Use `ASM_PRIVATE_TRANSPORT=unix` on both services and the co-located web gateway. Only the two socket volumes and the delivery and lookup credential files belong on web. The socket group is 1001. Protect the database volumes, signing key, VRF material and journal credential separately. Never move either service to an ephemeral host.
+
+Set the Actions variable `NEXT_PUBLIC_ASM_DIRECTORY_KEY` to the canonical public JWK for the deployed signer before building a pilot web release. CI validates and encodes the public key. The Docker build enables the pilot only when the key is present. Validate the mounted sockets, host origin and erasure path on every deletion worker before offering rooms. Alpha cannot reach the Beta sockets over loopback. Preserve the delivery state and credentials across rollback and restore tests.
+
+### Account erasure from Alpha to Beta
+
+The earlier loopback instructions apply only to a co-located relay. For Linode, mount the same random erasure secret on the relay and each Alpha deletion worker as `ASM_RELAY_ERASURE_TOKEN_FILE`. Keep it off web and the directory. Use `ASM_PRIVATE_TRANSPORT=unix` on the relay and web. On Alpha set `ASM_RELAY_ERASURE_GATEWAY=beta`, leave `ASM_RELAY_PORT` and inline erasure credentials unset, and mount a separate random gateway credential as `ASM_ERASURE_GATEWAY_TOKEN_FILE`. Use independent 32-byte random values encoded as lowercase hex.
+
+Web needs only the lowercase hex SHA-256 digest of the gateway credential as `ASM_ERASURE_GATEWAY_SHA256` for this route. Hash the text without its final newline. Remove the obsolete `ASM_ERASURE_TOKEN_SHA256` setting. Keep clocks synchronized. Allow Alpha to POST over HTTPS to `https://asocialmedia.cc/api/internal/relay/erase` without redirects. Exclude authorization headers and bodies from logs.
+
+Deploy the relay and web before enabling the Alpha worker. Web checks gateway access and the deletion deadline. The relay checks a worker proof bound to the actor, timestamp and nonce within 30 seconds. Alpha verifies a matching receipt before finalizing. Retries are idempotent. Verify a disposable deletion, an early request and a failed receipt before enabling private delivery. If verification fails, keep deletion requests pending and restore connectivity or matching credentials. Do not unset the worker configuration to skip cleanup.
+
+For a rolling credential change, install the new credentials on the receivers first. Set the old digest on web in `ASM_ERASURE_GATEWAY_SHA256_PREVIOUS` with `ASM_ERASURE_GATEWAY_SHA256_PREVIOUS_UNTIL`. On the relay mount `ASM_RELAY_ERASURE_TOKEN_PREVIOUS_FILE` and set `ASM_RELAY_ERASURE_TOKEN_PREVIOUS_UNTIL`. Both deadlines are Unix seconds and must be within 24 hours. Restart the receivers, switch the Alpha workers, verify signed receipts and remove the previous settings. The gateway secret and relay signing key must remain distinct.
+
+If web fails over to a host without the Beta socket volumes, erasures stay pending. Restore routing to the healthy gateway and verify retries before confirming deletion. For a partial rollout, stop further updates, compare both image digests with the last successful release and restore a compatible pair with the same persistent volumes and signing keys. Check a witnessed enrollment and a disposable erasure before resuming. Never revert the database delivery version.
+
+## Historical secret findings
+
+The full-history Gitleaks scan uses 40-character commit IDs. Each entry in `.gitleaksignore` applies only to a specific historical commit, file, rule and line. These nine entries cover one public Android origin, one storage object path, two idempotency fixtures, two examples of the same documentation credential, the old FCM test signing fixture and two copies of the retired development VAPID key. A new commit that introduces the same material should fail scanning. Treat previously committed credentials as public.
+
+For local web push, run `bun scripts/local-setup/generate-vapid-keys.ts` once per checkout. The script creates a fresh pair in the auth and web development overrides without printing the keys. It refuses to replace an existing pair. Re-enable local push subscriptions after replacing the development key. Production uses separate credentials.

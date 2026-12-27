@@ -17,6 +17,7 @@ import {
   directoryLabel,
   verifyDirectory,
 } from "../src/lib/messages/secure/directory";
+import { privateRequest } from "../src/lib/messages/secure/transport";
 import { directoryHeader } from "../src/lib/messages/secure/witness";
 
 const root = await mkdtemp(path.join(tmpdir(), "asm-directory-"));
@@ -30,7 +31,11 @@ const key = path.join(root, "signing.pem");
 const children = new Set<{ kill: () => void; exited: Promise<unknown> }>();
 async function start(service: string, env: Record<string, string>) {
   const processHandle = spawn(`.cache/cargo/debug/asm-${service}`, {
-    env: { NODE_ENV: "test", ...env },
+    env: {
+      NODE_ENV: "test",
+      ASM_PRIVATE_TRANSPORT: process.env.ASM_PRIVATE_TRANSPORT,
+      ...env,
+    },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const exited = once(processHandle, "exit");
@@ -41,6 +46,10 @@ async function start(service: string, env: Record<string, string>) {
     exited,
   ]);
   const line = String(value).trim();
+  if (process.env.ASM_PRIVATE_TRANSPORT === "unix") {
+    assert.equal(line, "unix");
+    return { child, port: service === "relay" ? "9781" : "9782" };
+  }
   assert.match(line, /^127\.0\.0\.1:\d+$/u);
   return { child, port: line.slice(10) };
 }
@@ -87,8 +96,8 @@ try {
   assert.ok(nonce);
   const get = () => directoryHeader(owner, nonce, relay);
   const send = async (command: object) => {
-    const response = await fetch(`http://127.0.0.1:${server.port}/v1`, {
-      method: "POST",
+    const response = await privateRequest("relay", Number(server.port), {
+      signal: AbortSignal.timeout(5000),
       headers: { authorization: `Bearer ${relay}` },
       body: JSON.stringify({
         actor: owner,
@@ -104,8 +113,8 @@ try {
     assert.equal(response.status, 200);
     return response.json();
   };
-  const denied = await fetch(`http://127.0.0.1:${witness.port}/v1/witness`, {
-    method: "POST",
+  const denied = await privateRequest("directory", Number(witness.port), {
+    signal: AbortSignal.timeout(5000),
     headers: {
       authorization: `Bearer ${journal}`,
       "content-type": "application/json",

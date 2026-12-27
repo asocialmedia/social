@@ -1,0 +1,9 @@
+6c479e1c6089d5ec764426f435a6e0cd5d8d839b:packages/auth/src/core/passkey-origins.ts:generic-api-key:13
+e5b453b5f52f2e0feabbaa4108d638be35da1240:apps/media-processing/src/sweeps/storage-integrity.test.ts:generic-api-key:388
+a6ff8cf17e1363e3f76eb53f620ba42a47e3c190:apps/auth/.env.development:generic-api-key:32
+a6ff8cf17e1363e3f76eb53f620ba42a47e3c190:apps/web/.env.development:generic-api-key:17
+a6ff8cf17e1363e3f76eb53f620ba42a47e3c190:packages/notifications/src/server/fcm.test.ts:private-key:45
+3beb44c1b64d2f0a6c2e66731470a9b6f8ca06f1:apps/web/src/app/api/posts/route.test.ts:generic-api-key:41
+2d64f8eb383e3c17418f11c7fe1dd4d765c04647:apps/web/src/lib/posts/idempotency.test.ts:generic-api-key:12
+abaf8c482f604c126c68e17bbe2e37bb47c666c3:apps/docs/src/content/setup/verification.mdx:curl-auth-header:145
+abaf8c482f604c126c68e17bbe2e37bb47c666c3:apps/docs/src/content/setup/troubleshooting.mdx:curl-auth-header:487

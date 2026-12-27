@@ -1,6 +1,7 @@
 import { relayCredential } from "@asm/config/relay-credential";
 
 import { directoryLabel } from "./directory";
+import { privateRequest } from "./transport";
 
 export async function directoryHeader(
   owner: string,
@@ -30,10 +31,7 @@ export async function directoryHeader(
   ) {
     throw new Error("Directory unavailable");
   }
-  const response = await fetch(`http://127.0.0.1:${port}/v1/witness`, {
-    method: "POST",
-    redirect: "error",
-    cache: "no-store",
+  const response = await privateRequest("directory", Number(port), {
     signal: AbortSignal.timeout(4500),
     headers: {
       authorization: `Bearer ${token}`,

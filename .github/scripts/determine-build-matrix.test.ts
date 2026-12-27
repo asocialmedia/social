@@ -282,3 +282,19 @@ test("Cargo stamps preserve selective builds but dependency changes rebuild all"
   expect(changed["rust-services"]).toBe("scheduler");
   expect(truncated["rust-services"]).toBe("classifier recsys scheduler");
 });
+
+test("private delivery rebuilds on either service and shared credentials only when affected", async () => {
+  const files = [
+    "crates/relay/src/main.rs",
+    "crates/directory/src/main.rs",
+    "crates/credentials/src/lib.rs",
+    "services/security/Dockerfile",
+    "Cargo.lock",
+  ];
+  const outputs = await Promise.all(files.map((file) => select([file])));
+  for (const output of outputs) {
+    expect(output["private-delivery"]).toBe("true");
+  }
+  const unrelated = await select(["apps/web/src/page.tsx"]);
+  expect(unrelated["private-delivery"]).toBe("false");
+});

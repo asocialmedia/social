@@ -105,6 +105,19 @@ module.exports = async function determineBuildMatrix({
     );
   }
 
+  const privateDelivery =
+    truncated ||
+    changes.some(({ filename, previous_filename }) =>
+      [filename, previous_filename].some(
+        (path) =>
+          path &&
+          /^(?:crates\/(?:relay|directory|credentials)\/|services\/security\/Dockerfile$|Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|\.cargo\/config\.toml$|scripts\/ci\/deploy-private-delivery\.sh$)/u.test(
+            path
+          )
+      )
+    );
+  core.setOutput("private-delivery", String(privateDelivery));
+
   const shouldBuildAll =
     truncated ||
     changes.some(
