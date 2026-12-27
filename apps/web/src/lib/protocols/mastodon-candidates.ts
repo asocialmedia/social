@@ -10,12 +10,26 @@ import {
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
+import { concurrentPublicRead } from "./public-read";
+
+interface InventoryStore {
+  get: (key: string) => Promise<string | null>;
+}
+const inventoryRead = concurrentPublicRead<ExternalPost[], InventoryStore>();
 const snapshot = z.array(mastodonPostSchema).max(24);
 
 // Only the coordinator contacts Mastodon. No remote I/O, profile-specific
 // upstream query or stale-on-error fallback in the reader's request.
-export async function readMastodonCandidates(
-  store: { get: (key: string) => Promise<string | null> },
+export function readMastodonCandidates(
+  store: InventoryStore,
+  signal: AbortSignal
+) {
+  return inventoryRead(store, signal, (sharedSignal) =>
+    loadInventory(store, sharedSignal)
+  );
+}
+async function loadInventory(
+  store: InventoryStore,
   signal: AbortSignal
 ): Promise<ExternalPost[]> {
   const batches = await Promise.all(

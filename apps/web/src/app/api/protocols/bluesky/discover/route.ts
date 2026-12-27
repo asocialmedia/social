@@ -57,6 +57,7 @@ import {
   focusedDiscoveryTopics,
   preparedDiscovery,
 } from "@/lib/protocols/prepared-discovery";
+import { concurrentPublicRead } from "@/lib/protocols/public-read";
 import {
   boundDiscoveryPage,
   relatedFeedTopics,
@@ -85,6 +86,11 @@ import {
   recordServedIds,
 } from "@/lib/recommendations/served-set";
 import { socialExternalRecommendations } from "@/lib/recommendations/social-external";
+
+const publicHead =
+  concurrentPublicRead<Awaited<ReturnType<typeof readBlueskyDiscovery>>>();
+const cachedHead =
+  concurrentPublicRead<Awaited<ReturnType<typeof cachedDiscoveryHead>>>();
 
 const funnel = metrics
   .getMeter("asm-web")
@@ -254,7 +260,9 @@ export function GET(request: Request) {
       (cursor
         ? null
         : await timing.measure("cache", () =>
-            cachedDiscoveryHead(cacheKey, includeExplicit)
+            cachedHead(cacheKey, request.signal, () =>
+              cachedDiscoveryHead(cacheKey, includeExplicit)
+            )
           ));
     const deferredPage = () => ({
       cursor: null,
@@ -278,6 +286,7 @@ export function GET(request: Request) {
         )
       );
       if (!cursor) {
+        signal.throwIfAborted();
         await abortable(
           saveDiscoveryHead(cacheKey, page, startedAt),
           AbortSignal.timeout(150)
@@ -287,6 +296,14 @@ export function GET(request: Request) {
       }
       return page;
     };
+    const foreground = (signal: AbortSignal, inventoryOnly = false) =>
+      cursor || refresh || !mixed
+        ? read(signal, inventoryOnly)
+        : publicHead(
+            `${cacheKey}:${inventoryOnly ? "inventory" : "live"}`,
+            signal,
+            (sharedSignal) => read(sharedSignal, inventoryOnly)
+          );
     const warmHead = () => {
       after(async () => {
         const lockKey = `${cacheKey}:refresh`;
@@ -317,9 +334,10 @@ export function GET(request: Request) {
           request.signal,
           AbortSignal.timeout(650),
         ]);
-        const inventory = await abortable(read(signal, true), signal).catch(
-          () => null
-        );
+        const inventory = await abortable(
+          foreground(signal, true),
+          signal
+        ).catch(() => null);
         if (inventory?.items.length) {
           sourceStatus = undefined;
           return inventory;
@@ -336,7 +354,7 @@ export function GET(request: Request) {
         ? AbortSignal.any([request.signal, deadline])
         : request.signal;
       try {
-        return await abortable(read(signal), signal);
+        return await abortable(foreground(signal), signal);
       } catch (error) {
         if (
           !mixed ||

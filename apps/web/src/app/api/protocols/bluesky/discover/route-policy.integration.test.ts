@@ -1360,7 +1360,7 @@ if (
           upstreamReads: read.mock.calls.length,
           cpuMs: Math.round((cpu.system + cpu.user) / 1000),
           rss: process.memoryUsage().rss,
-        })  }\n`
+        })}\n`
       );
       expect(errors).toBe(0);
       expect(primary).toBe(concurrency * upstream.items.length);
