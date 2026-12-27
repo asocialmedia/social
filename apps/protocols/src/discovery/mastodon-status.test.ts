@@ -563,3 +563,35 @@ test.each(["edited", "private", "missing", "throttled", "suspended", "stale"])(
     expect(result.backoff).toBe(mode === "throttled" ? 300_000 : 0);
   }
 );
+
+test("Mastodon links preserve text, ranges and safe destinations while dropping hostile markup", () => {
+  const post = normalizeMastodonStatus(
+    {
+      ...status,
+      content:
+        '<p> 🦋 &amp; <a href="https://example.org/path?a=1&amp;b=2"><span>article</span></a> <a href="http://127.0.0.1/">private</a> <a href="javascript:alert(1)">unsafe</a> <a href="https://localhost./">local</a></p>',
+    },
+    observedAt
+  );
+  if (!post) {
+    throw new Error("Missing post with links");
+  }
+  expect(post.text).toBe("🦋 & article private unsafe local");
+  expect(post?.segments).toEqual([
+    {
+      text: post?.text,
+      links: [{ start: 5, end: 12, href: "https://example.org/path?a=1&b=2" }],
+    },
+  ]);
+  expect(
+    mastodonPostSchema.safeParse({
+      ...post,
+      segments: [
+        {
+          text: post?.text,
+          links: [{ start: 1, end: 2, href: "https://169.254.169.254/" }],
+        },
+      ],
+    }).success
+  ).toBe(false);
+});

@@ -27,6 +27,7 @@ import {
 export {
   mastodonPostSchema,
   mastodonInventoryKey,
+  mastodonLink,
   mastodonAttachmentSource,
   mastodonAttachmentPath,
   mastodonImageSource,

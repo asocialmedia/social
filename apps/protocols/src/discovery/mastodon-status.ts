@@ -12,6 +12,7 @@ import {
   mastodonInstance,
   mastodonMediaHost,
   mastodonLocalId,
+  mastodonLink,
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -83,6 +84,11 @@ const entities: Record<string, string> = {
   nbsp: " ",
 };
 function plainText(html: string) {
+  return richText(html).text;
+}
+function richText(html: string) {
+  const links: { start: number; end: number; href: string }[] = [];
+  let active = false;
   let text = "";
   let unsupported = false;
   new HTMLRewriter()
@@ -106,6 +112,29 @@ function plainText(html: string) {
         ) {
           unsupported = true;
         }
+        if (element.tagName === "a" && !active) {
+          active = true;
+          const start = text.length;
+          const raw = element.getAttribute("href") ?? "";
+          const href = mastodonLink.safeParse(
+            URL.parse(decodeText(raw))?.href
+          ).data;
+          element.onEndTag(() => {
+            active = false;
+            const label = text.slice(start);
+            if (
+              !href ||
+              links.length >= 16 ||
+              !label.trim() ||
+              label.trimStart().startsWith("#")
+            ) {
+              return;
+            }
+            const first = start + label.length - label.trimStart().length;
+            const end = start + label.trimEnd().length;
+            links.push({ start: first, end, href });
+          });
+        }
         if (["br", "p", "blockquote", "pre"].includes(element.tagName)) {
           text += "\n";
         }
@@ -113,27 +142,37 @@ function plainText(html: string) {
     })
     .onDocument({
       text(chunk) {
-        text += chunk.text;
+        text += decodeText(chunk.text);
       },
     })
     .transform(html);
   if (unsupported) {
-    return "";
+    return { text: "", links: [] };
   }
-  return text
-    .replaceAll(
-      /&(?<entity>#x[\da-f]{1,6}|#\d{1,7}|amp|quot|apos|gt|lt|nbsp);/giu,
-      (raw: string, code: string) => {
-        if (!code.startsWith("#")) {
-          return entities[code] ?? raw;
-        }
-        const point = Number(code.slice(1).replace(/^x/i, "0x"));
-        return point > 0 && point <= 0x10_ff_ff
-          ? String.fromCodePoint(point)
-          : "";
+  const leading = text.length - text.trimStart().length;
+  return {
+    text: text.trim(),
+    links: links.map((link) => ({
+      ...link,
+      start: link.start - leading,
+      end: link.end - leading,
+    })),
+  };
+}
+
+function decodeText(text: string) {
+  return text.replaceAll(
+    /&(?<entity>#x[\da-f]{1,6}|#\d{1,7}|amp|quot|apos|gt|lt|nbsp);/giu,
+    (raw: string, code: string) => {
+      if (!code.startsWith("#")) {
+        return entities[code] ?? raw;
       }
-    )
-    .trim();
+      const point = Number(code.slice(1).replace(/^x/i, "0x"));
+      return point > 0 && point <= 0x10_ff_ff
+        ? String.fromCodePoint(point)
+        : "";
+    }
+  );
 }
 
 function profileImages(
@@ -219,7 +258,7 @@ export function normalizeMastodonStatus(
   ) {
     return null;
   }
-  const text = plainText(row.content);
+  const { text, links } = richText(row.content);
   if (
     (!text && row.content.trim()) ||
     (surface === "discovery" && row.media_attachments.length) ||
@@ -255,7 +294,7 @@ export function normalizeMastodonStatus(
       labels: [],
     },
     text,
-    segments: [{ text }],
+    segments: [{ text, ...(links.length ? { links } : {}) }],
     createdAt: row.created_at,
     indexedAt: new Date(observedAt).toISOString(),
     countersObservedAt: observedAt,

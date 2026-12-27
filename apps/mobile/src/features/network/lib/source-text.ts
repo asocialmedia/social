@@ -1,12 +1,23 @@
+import { expandMastodonLinks } from "@asm/protocols/contracts";
 import type { TextSegment } from "@asm/protocols/contracts";
 
 import type { BioSegment } from "@/features/home/components/profile-utils";
 
-export function externalInlineSegments(source: TextSegment[]): BioSegment[] {
+export function externalInlineSegments(
+  source: TextSegment[],
+  provider?: "bluesky" | "mastodon"
+): BioSegment[] {
   const result: BioSegment[] = [];
-  for (const segment of source) {
+  const mastodon = provider === "mastodon";
+  for (const segment of mastodon ? expandMastodonLinks(source) : source) {
     if (segment.href) {
-      if (segment.text.startsWith("@")) {
+      if (mastodon) {
+        result.push({
+          type: "url",
+          url: segment.href,
+          label: new URL(segment.href).hostname,
+        });
+      } else if (segment.text.startsWith("@")) {
         const match = /(?:bsky\.app\/profile\/|^at:\/\/)(?<actor>[^/?#]+)/.exec(
           segment.href
         );
@@ -33,7 +44,9 @@ export function externalInlineSegments(source: TextSegment[]): BioSegment[] {
         });
       }
       const [token] = match;
-      if (token.startsWith("@")) {
+      if (mastodon && token.startsWith("@")) {
+        result.push({ text: token, type: "text" });
+      } else if (token.startsWith("@")) {
         result.push({
           actor: token.slice(1),
           type: "mention",

@@ -1,5 +1,6 @@
 "use client";
 
+import { expandMastodonLinks } from "@asm/protocols/contracts";
 import type { TextSegment } from "@asm/protocols/contracts";
 import { LinkifyIt } from "linkify-it";
 import { Hash } from "lucide-react";
@@ -166,12 +167,19 @@ export function PostInlineContent({
       : (username: string) => (
           <BlueskyMention actor={username} username={username} />
         );
-  const segments = sourceSegments
-    ? sourceSegments.flatMap((segment) =>
-        segment.href
-          ? [{ text: segment.text, url: segment.href }]
-          : segmentContent(segment.text)
-      )
+  const parts =
+    source === "mastodon" && sourceSegments
+      ? expandMastodonLinks(sourceSegments)
+      : sourceSegments;
+  const segments = parts
+    ? parts.flatMap((segment): ContentSegment[] => {
+        if (segment.href) {
+          return [{ text: segment.text, url: segment.href }];
+        }
+        return source === "mastodon"
+          ? [{ text: segment.text }]
+          : segmentContent(segment.text);
+      })
     : segmentContent(content);
   if (segments.length === 0) {
     segments.push({ text: content });
@@ -206,7 +214,11 @@ export function PostInlineContent({
             />
           );
         }
-        if (sourceSegments && segment.text?.startsWith("@")) {
+        if (
+          source !== "mastodon" &&
+          sourceSegments &&
+          segment.text?.startsWith("@")
+        ) {
           const destination = new URL(segment.url);
           if (
             destination.hostname === "bsky.app" &&
@@ -225,7 +237,7 @@ export function PostInlineContent({
           }
         }
         let title = findEmbedForUrl(segment.url, embeds)?.title;
-        if (linkBadge === "chip") {
+        if (source === "mastodon" || linkBadge === "chip") {
           title = hostLabel(segment.url);
         }
         const linkIndex = segments

@@ -269,7 +269,7 @@ export function BioContent({
   );
   const clampsAtAll = clampLines !== undefined || clampLength !== undefined;
   const full = useMemo<BioSegment[]>(() => {
-    if (sourceProvider === "mastodon") {
+    if (sourceProvider === "mastodon" && !sourceSegments) {
       return segmentBioContent(bio).map((segment): BioSegment =>
         segment.type === "mention"
           ? { type: "text", text: `@${segment.username}` }
@@ -277,7 +277,7 @@ export function BioContent({
       );
     }
     const source = sourceSegments
-      ? externalInlineSegments(sourceSegments)
+      ? externalInlineSegments(sourceSegments, sourceProvider)
       : segmentBioContent(bio, blueskyBio);
     return compactBlankLines || clampsAtAll || sourceSegments
       ? source.map((segment) =>

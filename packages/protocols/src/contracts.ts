@@ -27,6 +27,39 @@ export interface ExternalAuthor {
 export interface TextSegment {
   text: string;
   href?: string;
+  links?: { start: number; end: number; href: string }[];
+}
+
+// Older mixed readers consume one plain segment. New readers expand the
+// verified link ranges without changing the text or guessing an AT identity.
+export function expandMastodonLinks(segments: TextSegment[]): TextSegment[] {
+  const [source] = segments;
+  if (!source?.links?.length) {
+    return segments;
+  }
+  const parts: TextSegment[] = [];
+  let cursor = 0;
+  for (const link of source.links) {
+    if (
+      link.start < cursor ||
+      link.end > source.text.length ||
+      link.end <= link.start
+    ) {
+      return [{ text: source.text }];
+    }
+    if (link.start > cursor) {
+      parts.push({ text: source.text.slice(cursor, link.start) });
+    }
+    parts.push({
+      text: source.text.slice(link.start, link.end),
+      href: link.href,
+    });
+    cursor = link.end;
+  }
+  if (cursor < source.text.length) {
+    parts.push({ text: source.text.slice(cursor) });
+  }
+  return parts;
 }
 
 export interface ExternalMedia {

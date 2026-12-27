@@ -5,6 +5,7 @@ import {
   externalUriSchema,
   mutationForUri,
 } from "./interactions";
+import { isPrivateOrReservedHost } from "./public-host";
 
 export const mastodonInventoryKey = "asm:protocols:{mastodon:v1}:inventory";
 export const mastodonDiscoveryInstances = [
@@ -154,6 +155,48 @@ export function mastodonAttachmentPath(
 }
 // Published media always refers to the owning status and its exact revision.
 
+export const mastodonLink = z
+  .string()
+  .max(2048)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return (
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        !url.port &&
+        url.hostname.includes(".") &&
+        !isPrivateOrReservedHost(url.hostname.replace(/\.$/u, "")) &&
+        url.href === value
+      );
+    } catch {
+      return false;
+    }
+  });
+const mastodonText = z
+  .object({
+    text: z.string().max(3000),
+    links: z
+      .array(
+        z.strictObject({
+          start: z.number().int().nonnegative(),
+          end: z.number().int().positive(),
+          href: mastodonLink,
+        })
+      )
+      .max(16)
+      .optional(),
+  })
+  .refine(
+    ({ text, links }) =>
+      links?.every(
+        ({ start, end }, index) =>
+          start >= (links[index - 1]?.end ?? 0) &&
+          start < end &&
+          end <= text.length
+      ) ?? true
+  );
 export const mastodonPostSchema = z
   .object({
     source: z.literal("mastodon"),
@@ -171,7 +214,7 @@ export const mastodonPostSchema = z
     url: z.string(),
     author: mastodonAuthorSchema,
     text: z.string().max(3000),
-    segments: z.array(z.object({ text: z.string() })).length(1),
+    segments: z.array(mastodonText).length(1),
     createdAt: z.iso.datetime({ offset: true }),
     indexedAt: z.iso.datetime({ offset: true }),
     countersObservedAt: z.number().int().positive(),
