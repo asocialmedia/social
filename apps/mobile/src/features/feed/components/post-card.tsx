@@ -642,6 +642,7 @@ export const PostCard = memo(
                             <PostLinkEmbeds
                               apiBase={apiBase}
                               embeds={plainEmbeds}
+                              largeMedia={Boolean(world)}
                               siteIconUrl={
                                 world
                                   ? (author?.avatarUrl ?? undefined)
@@ -665,6 +666,7 @@ export const PostCard = memo(
                           <PostLinkEmbeds
                             apiBase={apiBase}
                             embeds={plainEmbeds}
+                            largeMedia={Boolean(world)}
                             siteIconUrl={
                               world
                                 ? (author?.avatarUrl ?? undefined)

@@ -253,22 +253,33 @@ export function WorldCard({
   });
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const preferPreview = source === "bbc" || source === "atlantic";
+  const imageMissing = story.imageStatus === "missing";
+  const imageReady = story.imageStatus === "ready";
+  const needsImageProbe = !imageMissing && (preferPreview || !story.image);
   const preview = useQuery({
     ...linkPreviewQueryOptions(url),
     enabled:
       inView &&
-      (preferPreview ||
-        !story.image ||
+      (needsImageProbe ||
         story.summary.length < 100 ||
-        failedImages.length > 0),
+        (!imageMissing && failedImages.length > 0)),
   });
   const alternative =
     preview.data?.imageUrl ?? youtubeEmbedThumbnail(preview.data?.videoId);
   const guarded = worldImageUrl(story.key);
   const image =
-    (story.image || alternative) && !failedImages.includes(guarded)
+    !imageMissing &&
+    (story.image || alternative) &&
+    !failedImages.includes(guarded)
       ? guarded
       : undefined;
+  // Only reserve a skeleton when RSS or the thumbnail cache confirms an image
+  // exists; text-only posts stay compact until a real preview image arrives.
+  const pending =
+    !image &&
+    !imageMissing &&
+    !failedImages.includes(guarded) &&
+    (imageReady || (Boolean(story.image) && preview.isPending));
   const description = preview.data?.description
     ?.replaceAll("&#x27;", "'")
     .replaceAll(" // ", ". ");
@@ -352,7 +363,7 @@ export function WorldCard({
         <StoryBody
           story={{ ...story, image, summary }}
           onVisit={visit}
-          pending={preview.isPending && !image}
+          pending={pending}
           onImageError={(failed) =>
             setFailedImages((previous) => [...previous, failed])
           }

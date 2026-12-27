@@ -154,11 +154,13 @@ function OgCard({
   apiBase,
   compact = false,
   embed,
+  largeMedia = false,
   siteIconUrl,
 }: {
   apiBase: string;
   compact?: boolean;
   embed: LinkEmbed;
+  largeMedia?: boolean;
   siteIconUrl?: string;
 }) {
   const { isDark, theme } = useAppTheme();
@@ -173,7 +175,7 @@ function OgCard({
     host && host.toLowerCase() !== siteLabel.toLowerCase()
   );
 
-  if (showThumb && !compact) {
+  if (largeMedia && showThumb && !compact) {
     return (
       <Pressable
         accessibilityLabel={`Open link: ${embed.title}`}
@@ -270,7 +272,7 @@ function OgCard({
             </Text>
           )}
         </View>
-        {showThumb && compact ? (
+        {showThumb ? (
           <Image
             accessibilityLabel=""
             cachePolicy="memory-disk"
@@ -278,7 +280,7 @@ function OgCard({
             contentFit="cover"
             onError={() => setThumbFailed(true)}
             source={{ uri: embedImageUrl(apiBase, embed.imageUrl ?? "") }}
-            style={styles.ogThumbCompact}
+            style={compact ? styles.ogThumbCompact : styles.ogThumb}
           />
         ) : null}
       </View>
@@ -290,11 +292,13 @@ export function PostLinkEmbeds({
   apiBase,
   compact = false,
   embeds,
+  largeMedia = false,
   siteIconUrl,
 }: {
   apiBase: string;
   compact?: boolean;
   embeds: LinkEmbed[];
+  largeMedia?: boolean;
   siteIconUrl?: string;
 }) {
   const { getMappingKey } = useMappingHelper();
@@ -319,6 +323,7 @@ export function PostLinkEmbeds({
               compact={compact}
               embed={embed}
               key={getMappingKey(embed.url, index)}
+              largeMedia={largeMedia}
               siteIconUrl={siteIconUrl}
             />
           )

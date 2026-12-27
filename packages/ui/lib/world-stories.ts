@@ -224,6 +224,7 @@ export interface WorldStory {
   author: string;
   tags: string[];
   image?: string;
+  imageStatus?: "ready" | "missing" | "unknown";
   media?: { kind: "video" | "audio"; url: string };
   discussion?: string;
   hnId?: number;

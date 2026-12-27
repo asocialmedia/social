@@ -27,6 +27,7 @@ import {
   articleDiversity,
 } from "./ranking";
 import { publicStory } from "./stories";
+import { worldImageStatuses } from "./thumbnails";
 
 interface Options {
   source: Outlet | "all";
@@ -244,9 +245,12 @@ export async function worldPage(
     }
   }
   const id = token || (end < keys.length ? await remember(scope, keys) : "");
+  const hydrated = home ? await enrich(page, viewer) : page;
+  const statuses = await worldImageStatuses(hydrated);
   const result: WorldPage = {
-    stories: (home ? await enrich(page, viewer) : page).map((item) => ({
+    stories: hydrated.map((item, index) => ({
       ...publicStory(item),
+      imageStatus: statuses[index],
       profileRevision: context?.revision,
     })),
     opens: {},

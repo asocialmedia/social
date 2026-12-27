@@ -90,11 +90,12 @@ export function WorldCard({
   const { accent } = outletThemes[source];
   const api = getApiBaseUrl();
   const preferPreview = source === "bbc" || source === "atlantic";
+  const imageMissing = story.imageStatus === "missing";
+  const imageReady = story.imageStatus === "ready";
   const needsPreview =
-    preferPreview ||
-    !story.image ||
+    (!imageMissing && (preferPreview || !story.image)) ||
     story.summary.length < 100 ||
-    failed.length > 0;
+    (!imageMissing && failed.length > 0);
 
   useEffect(() => {
     if (!needsPreview) {
@@ -121,10 +122,16 @@ export function WorldCard({
     preview?.imageUrl ?? youtubeEmbedThumbnail(preview?.videoId);
   const guarded = worldImageUrl(story.key);
   const image =
-    (story.image || alternative) && !failed.includes(guarded)
+    !imageMissing && (story.image || alternative) && !failed.includes(guarded)
       ? guarded
       : undefined;
   const thumbnail = image ? embedImageUrl(api, image) : undefined;
+  // Only reserve a skeleton when RSS or the thumbnail cache confirms an image
+  // exists; text-only posts stay compact until a real preview image arrives.
+  const reserveImage =
+    !imageMissing &&
+    !failed.includes(guarded) &&
+    (imageReady || Boolean(story.image));
   const summary =
     preview?.description && preview.description.length > story.summary.length
       ? preview.description
@@ -158,7 +165,7 @@ export function WorldCard({
   }
 
   const photo =
-    thumbnail || (needsPreview && preview === undefined) ? (
+    thumbnail || (reserveImage && !failed.includes(guarded)) ? (
       <View
         style={[
           styles.mediaFrame,

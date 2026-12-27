@@ -13,6 +13,7 @@ import { YouTubeEmbed } from "./youtube-embed";
 export default function PostLinkEmbeds({
   className,
   embeds,
+  largeMedia = false,
   siteIconUrl,
 }: {
   // Spacing override. The default `mt-2.5` is the gap below the content (or
@@ -20,6 +21,7 @@ export default function PostLinkEmbeds({
   // passes `className=""` and lets the column own the spacing.
   className?: string;
   embeds: LinkEmbed[];
+  largeMedia?: boolean;
   siteIconUrl?: string;
 }) {
   if (!embeds?.length) {
@@ -40,6 +42,7 @@ export default function PostLinkEmbeds({
             <EmbedCard
               embed={embed}
               key={embed.url}
+              largeMedia={largeMedia}
               siteIconUrl={siteIconUrl}
             />
           )
