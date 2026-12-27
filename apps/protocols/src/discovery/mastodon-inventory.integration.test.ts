@@ -8,10 +8,17 @@ import {
 import Redis from "ioredis";
 
 import {
+  currentMastodonPosts,
+  fenceKeys,
+  restrictMastodonTarget,
+} from "./mastodon-fences";
+import { mastodonFixture } from "./mastodon-fixture";
+import {
   createMastodonRefresh,
   mastodonCandidates,
 } from "./mastodon-inventory";
 import { createMastodonResource } from "./mastodon-resource";
+import { normalizeMastodonStatus } from "./mastodon-status";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1" || !process.env.REDIS_URL) {
   throw new Error("Use the isolated integration runner");
@@ -231,5 +238,97 @@ test("a delayed refresh cannot restore a withdrawn status after a verified 404",
       `${key}:withdrawn:42`,
       `${key}:budget`
     );
+  }
+});
+
+test("edits and actor restrictions win over stale profiles, replicated replies and later polling", async () => {
+  const now = Date.now();
+  const old = normalizeMastodonStatus(mastodonFixture, now);
+  const edited = normalizeMastodonStatus(
+    {
+      ...mastodonFixture,
+      edited_at: new Date(now).toISOString(),
+      content: "updated",
+    },
+    now
+  );
+  if (!old || !edited) {
+    throw new Error("Invalid Mastodon fixture");
+  }
+  const generation = `${mastodonInventoryKey}:generation`;
+  const cleanup = [
+    lease,
+    pause,
+    mastodonInventoryKey,
+    generation,
+    ...fenceKeys(old),
+  ];
+  const publish = async (post: NonNullable<typeof edited>) => {
+    await redis.del(lease);
+    await createMastodonRefresh(
+      redis,
+      new AbortController().signal,
+      () => {},
+      () => Promise.resolve({ items: [post], failed: 0, backoff: 0 })
+    )();
+  };
+  try {
+    await redis.del(...cleanup);
+    await publish(old);
+    expect(
+      JSON.parse((await redis.get(mastodonInventoryKey)) ?? "null")
+    ).toEqual([old]);
+    expect(await currentMastodonPosts(redis, [edited])).toEqual([edited]);
+    expect(await redis.get(mastodonInventoryKey)).toBeNull();
+    const copy: typeof old = {
+      ...old,
+      reading: { instance: "mastodon.online", accountId: "3", statusId: "42" },
+    };
+    expect(await currentMastodonPosts(redis, [copy, old])).toEqual([]);
+    await publish(old);
+    expect(await redis.get(mastodonInventoryKey)).toBe("[]");
+    await publish(edited);
+    expect(
+      JSON.parse((await redis.get(mastodonInventoryKey)) ?? "null")
+    ).toEqual([edited]);
+    await restrictMastodonTarget(
+      redis,
+      mastodonInventoryKey,
+      edited.author.id,
+      true
+    );
+    expect(await redis.get(mastodonInventoryKey)).toBeNull();
+    expect(await currentMastodonPosts(redis, [edited])).toEqual([]);
+    await publish(edited);
+    expect(await redis.get(mastodonInventoryKey)).toBe("[]");
+    await restrictMastodonTarget(redis, mastodonInventoryKey, old.id);
+    expect(await redis.ttl(fenceKeys(old)[0])).toBe(-1);
+  } finally {
+    await redis.del(...cleanup);
+  }
+});
+
+test("withdrawal during the first cold refresh prevents publication without retaining arbitrary misses", async () => {
+  const post = normalizeMastodonStatus(mastodonFixture, Date.now());
+  if (!post) {
+    throw new Error("Invalid fixture");
+  }
+  const cleanup = [lease, pause, mastodonInventoryKey, ...fenceKeys(post)];
+  try {
+    await redis.del(...cleanup);
+    await createMastodonRefresh(
+      redis,
+      new AbortController().signal,
+      () => {},
+      async () => {
+        await restrictMastodonTarget(redis, mastodonInventoryKey, post.id);
+        return { items: [post], failed: 0, backoff: 0 };
+      }
+    )();
+    expect(await redis.get(mastodonInventoryKey)).toBe("[]");
+    expect(await redis.ttl(fenceKeys(post)[0])).toBeGreaterThan(90);
+    expect(await currentMastodonPosts(redis, [post])).toEqual([]);
+  } finally {
+    await redis.del(...cleanup);
   }
 });

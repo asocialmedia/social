@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { mastodonUrl, fetchMastodon } from "../reader/mastodon-read";
 import type { MastodonRead } from "../reader/mastodon-read";
+import { acceptRevision, fenceKeys, revisionArgs } from "./mastodon-fences";
 import { normalizeMastodonStatus } from "./mastodon-status";
 
 const tag = z.object({ name: z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u) });
@@ -167,47 +168,43 @@ export function createMastodonRefresh(
           : undefined;
       const { items, failed, backoff, cursor } = await read(signal, since);
       // Cancellation vetoes publication, but the current owner still owes the server its pause.
-      const checked = signal.aborted
-        ? []
-        : await Promise.all(
-            items.map(async (item) =>
-              (await redis.get(
-                `${inventory}:withdrawn:${item.id.split("/").at(-1)}`
-              ))
-                ? null
-                : item
-            )
-          );
-      const eligible = checked.filter((item) => item !== null);
       const cancelled = signal.aborted;
+      const eligible = cancelled ? [] : items;
+      const keys = eligible.flatMap(fenceKeys);
+      const args = eligible.flatMap((post) => [
+        ...revisionArgs(post),
+        JSON.stringify(post),
+      ]);
       const count = await redis.eval(
         `
+${acceptRevision}
 if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
-if tonumber(ARGV[3])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber(ARGV[3]))) end
-if tonumber(ARGV[3])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[3])>0 then redis.call('SET',KEYS[5],'1','PX',ARGV[3]) end
-if ARGV[4]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[6] then return -1 end
-for i=6,#KEYS do if redis.call('EXISTS',KEYS[i])==1 then return -1 end end
-if ARGV[5]~='' then redis.call('SET',KEYS[3],ARGV[5],'EX',3600) end
-redis.call('SET',KEYS[2],ARGV[2],'EX',90)
-return 1`,
-        5 + eligible.length,
+if tonumber(ARGV[2])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber(ARGV[2]))) end
+if tonumber(ARGV[2])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[2])>0 then redis.call('SET',KEYS[5],'1','PX',ARGV[2]) end
+if ARGV[3]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[5] then return -1 end
+local rows={}
+for i=6,#KEYS,3 do
+ if accept(i,ARGV[i],ARGV[i+1]) then table.insert(rows,ARGV[i+2]) end
+end
+if ARGV[4]~='' then redis.call('SET',KEYS[3],ARGV[4],'EX',3600) end
+redis.call('SET',KEYS[2],'['..table.concat(rows,',')..']','EX',90)
+return #rows+1`,
+        5 + keys.length,
         leaseKey,
         inventory,
         cursorKey,
         `${inventory}:generation`,
         `${inventory}:pause`,
-        ...eligible.map(
-          (item) => `${inventory}:withdrawn:${item.id.split("/").at(-1)}`
-        ),
+        ...keys,
         owner,
-        cancelled ? "" : JSON.stringify(eligible),
         backoff,
         cancelled ? "cancelled" : "publish",
         cursor ?? "",
-        generation
+        generation,
+        ...args
       );
-      if (count === 1) {
-        report(eligible.length, failed);
+      if (typeof count === "number" && count > 0) {
+        report(count - 1, failed);
       } else if (count === -1 && !shutdown.aborted) {
         report(0, Math.max(1, failed));
       }

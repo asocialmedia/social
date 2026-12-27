@@ -10,6 +10,7 @@ import {
 } from "@asm/protocols/discovery";
 
 import { mastodonUrl, mastodonOperation } from "../reader/mastodon-read";
+import { mastodonFixture as status } from "./mastodon-fixture";
 import { mastodonCandidates } from "./mastodon-inventory";
 import { createMastodonResource, publicDescendants } from "./mastodon-resource";
 import {
@@ -18,43 +19,6 @@ import {
 } from "./mastodon-status";
 
 const observedAt = Date.now();
-const status = {
-  account: {
-    id: "9007199254740993",
-    username: "team",
-    acct: "team",
-    display_name: "Team",
-    uri: "https://mastodon.social/users/team",
-    url: "https://mastodon.social/@team",
-    discoverable: true,
-    indexable: true,
-    bot: false,
-    group: false,
-    locked: false,
-  },
-  id: "123",
-  url: "https://mastodon.social/@team/123",
-  uri: "https://mastodon.social/users/team/statuses/123",
-  content:
-    '<p>Building &amp; debugging</p><p><a href="https://example.org">#software</a></p>',
-  visibility: "public",
-  language: "en",
-  sensitive: false,
-  spoiler_text: "",
-  media_attachments: [],
-  tags: [{ name: "software" }],
-  in_reply_to_id: null,
-  in_reply_to_account_id: null,
-  quote: null,
-  poll: null,
-  reblog: null,
-  created_at: new Date(observedAt - 10_000).toISOString(),
-  edited_at: null,
-  favourites_count: 7,
-  quotes_count: 1,
-  replies_count: 5,
-  reblogs_count: 2,
-};
 test("canonical local public text carries engagement and cannot be handled as a Bluesky action", () => {
   const post = normalizeMastodonStatus(status, observedAt);
   expect(post?.text).toBe("Building & debugging\n#software");
@@ -246,36 +210,37 @@ test("mixed rows preserve provider identity and stable order without changing AT
   ]);
 });
 
+const publicReply = (id: string, parent: string) => ({
+  ...status,
+  id,
+  uri: `${status.account.uri}/statuses/${id}`,
+  url: `${status.account.url}/${id}`,
+  in_reply_to_id: parent,
+  in_reply_to_account_id: status.account.id,
+});
+
 test("only public descendants with a verified chain reach the read-only upstream thread", () => {
   const root = normalizeMastodonStatus(status, observedAt);
   if (!root) {
     throw new Error("missing fixture");
   }
-  const reply = (id: string, parent: string) => ({
-    ...status,
-    id,
-    uri: `${status.account.uri}/statuses/${id}`,
-    url: `${status.account.url}/${id}`,
-    in_reply_to_id: parent,
-    in_reply_to_account_id: status.account.id,
-  });
   const rows = publicDescendants(
     {
       descendants: [
-        reply("125", "124"),
-        reply("124", "123"),
-        { ...reply("126", "123"), visibility: "private" },
-        reply("127", "126"),
-        { ...reply("128", "123"), in_reply_to_account_id: "9" },
-        reply("124", "123"),
+        publicReply("125", "124"),
+        publicReply("124", "123"),
+        { ...publicReply("126", "123"), visibility: "private" },
+        publicReply("127", "126"),
+        { ...publicReply("128", "123"), in_reply_to_account_id: "9" },
+        publicReply("124", "123"),
       ],
     },
     root,
     "mastodon.social"
   );
   expect(rows.map((row) => [row.id, row.replyTo])).toEqual([
-    [reply("124", "123").uri, root.id],
-    [reply("125", "124").uri, reply("124", "123").uri],
+    [publicReply("124", "123").uri, root.id],
+    [publicReply("125", "124").uri, publicReply("124", "123").uri],
   ]);
 });
 
@@ -398,9 +363,11 @@ test.each([
     let remoteReads = 0;
     const resource = createMastodonResource(
       {
-        eval: (script) =>
+        eval: (script, keys) =>
           Promise.resolve(
-            String(script).startsWith("return redis.call") ? 0 : 1
+            script.includes("local snapshots")
+              ? Array.from({ length: keys / 5 }).fill(1)
+              : 1
           ),
       },
       (url) => {
@@ -488,7 +455,7 @@ test("media reads require reviewed operations, a local photo and the exact statu
   });
   expect(mastodonOperation(new URL(url))).toBe("posts");
   expect(url).toContain("only_media=true");
-  expect(mastodonOperation(new URL(`${url  }&only_media=true`))).toBeUndefined();
+  expect(mastodonOperation(new URL(`${url}&only_media=true`))).toBeUndefined();
   const image = {
     type: "image",
     id: "111222333",

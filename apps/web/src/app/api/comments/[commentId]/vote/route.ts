@@ -88,7 +88,7 @@ async function externalVote(
       const current = await readMastodonResource(
         { kind: "status", uri: root.uri },
         signal ?? AbortSignal.timeout(9000)
-      ).catch(() => { /* empty */ });
+      ).catch(() => null);
       if (!current) {
         return Response.json(
           { error: "Mastodon is temporarily unavailable" },

@@ -13,6 +13,10 @@ import { z } from "zod";
 import { mastodonUrl } from "../reader/mastodon-read";
 import type { MastodonRead } from "../reader/mastodon-read";
 import {
+  currentMastodonPosts,
+  restrictMastodonTarget,
+} from "./mastodon-fences";
+import {
   normalizeMastodonAccount,
   mastodonAttachmentSources,
   normalizeMastodonStatus,
@@ -151,6 +155,16 @@ return 1`,
           instance
         );
         if (!account || account.author.id !== query.actor) {
+          await restrictMastodonTarget(redis, inventory, query.actor, true);
+          return { items: [], cursor: null };
+        }
+        if (
+          await redis.eval(
+            "return redis.call('EXISTS',KEYS[1])",
+            1,
+            `${inventory}:restricted:${query.actor}`
+          )
+        ) {
           return { items: [], cursor: null };
         }
         if (query.kind === "profile") {
@@ -182,7 +196,7 @@ return 1`,
           .data?.id;
         return {
           author: account.author,
-          items,
+          items: await currentMastodonPosts(redis, items),
           cursor:
             last && (!query.cursor || BigInt(last) < BigInt(query.cursor))
               ? last
@@ -198,34 +212,18 @@ return 1`,
         return { post: null, items: [] };
       }
       if (!post) {
-        await redis.eval(
-          `
-local inventory = redis.call('GET',KEYS[2])
-if not inventory then return 0 end
-local rows = cjson.decode(inventory)
-for _,row in ipairs(rows) do
- if row.id==ARGV[1] then
- redis.call('SET',KEYS[3],'1')
- redis.call('INCR',KEYS[1])
- redis.call('DEL',KEYS[2])
- return 1
- end
-end
-return 0`,
-          3,
-          `${inventory}:generation`,
-          inventory,
-          `${inventory}:withdrawn:${id}`,
-          query.uri
-        );
+        if (
+          raw === null ||
+          z
+            .object({ uri: z.literal(query.uri), id: z.literal(id) })
+            .safeParse(raw).success
+        ) {
+          await restrictMastodonTarget(redis, inventory, query.uri);
+        }
         return { post: null, items: [] };
       }
-      const permitted = await redis.eval(
-        "return redis.call('EXISTS',KEYS[1])",
-        1,
-        `${inventory}:withdrawn:${id}`
-      );
-      if (permitted !== 0) {
+      const eligible = await currentMastodonPosts(redis, [post]);
+      if (!eligible.length) {
         return { post: null, items: [] };
       }
       if (query.kind === "status") {
@@ -238,15 +236,41 @@ return 0`,
           post,
           instance,
           read,
-          signal
+          signal,
+          (origin, uri) =>
+            restrictMastodonTarget(redis, mastodonInventoryFor(origin), uri)
         );
+        const descendants = publicDescendants(
+          context,
+          post,
+          instance,
+          remote.verified
+        );
+        const current = await currentMastodonPosts(redis, [
+          post,
+          ...descendants,
+        ]);
+        if (current[0]?.id !== post.id) {
+          return { post: null, items: [] };
+        }
+        const parents = new Set([post.id]);
+        const items = current.slice(1).filter((reply) => {
+          if (!reply.replyTo || !parents.has(reply.replyTo)) {
+            return false;
+          }
+          parents.add(reply.id);
+          return true;
+        });
         return {
           post,
-          items: publicDescendants(context, post, instance, remote.verified),
-          partial: remote.partial,
+          items,
+          partial: remote.partial || items.length < descendants.length,
         };
       } catch {
-        return { post, items: [], partial: true };
+        const current = await currentMastodonPosts(redis, [post]);
+        return current.length
+          ? { post, items: [], partial: true }
+          : { post: null, items: [] };
       }
     } catch {
       return new Response(null, { status: 503 });
@@ -271,7 +295,8 @@ async function verifyRemoteReplies(
     origin: MastodonInstance,
     deadline: AbortSignal
   ) => Promise<unknown>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  withdraw: (origin: MastodonInstance, uri: string) => Promise<void>
 ) {
   const rows = contextSchema.parse(raw).descendants.slice(0, 160);
   const parents = new Map([
@@ -319,10 +344,16 @@ async function verifyRemoteReplies(
         if (!expected) {
           return;
         }
-        const original = normalizeMastodonReply(
-          await read({ kind: "status", id: ref.id }, ref.origin, deadline),
-          ref.origin
+        const rawStatus = await read(
+          { kind: "status", id: ref.id },
+          ref.origin,
+          deadline
         );
+        if (rawStatus === null) {
+          await withdraw(ref.origin, ref.uri);
+          return;
+        }
+        const original = normalizeMastodonReply(rawStatus, ref.origin);
         if (
           !original ||
           original.post.id !== ref.uri ||
