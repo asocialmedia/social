@@ -102,6 +102,12 @@ const postSearchOperations = new Set([
   "app.bsky.feed.searchPostsV2",
 ]);
 
+const unresolvedGenerator = "Public generator could not be resolved";
+
+function resourceKey(operation: string, parameters: Record<string, string>) {
+  return `${operation}:${parameters.feed ?? parameters.actor ?? parameters.repo ?? parameters.q ?? parameters.uri ?? parameters.uris ?? ""}:${parameters.collection ?? ""}`;
+}
+
 const pageOptionsSchema = z.object({
   cursor: z.string().min(1).max(4096).optional(),
   hasVideo: z.boolean().optional(),
@@ -539,7 +545,15 @@ export class BlueskyClient {
       }),
       300_000
     );
-    const items = page.feeds.filter((feed) => !isAuthFeed(feed));
+    // A public catalog can keep recommending a deleted generator. Reserve the
+    // bounded discovery slots for working sources, including on catalog cache hits.
+    const now = this.options.now();
+    const items = page.feeds.filter((feed) => {
+      const failure = this.unavailable.get(
+        resourceKey("app.bsky.feed.getFeed", { feed: feed.uri })
+      );
+      return !isAuthFeed(feed) && (!failure || failure.until <= now);
+    });
     return { cursor: page.cursor ?? null, items };
   }
 
@@ -731,7 +745,7 @@ export class BlueskyClient {
     const key = `${this.generation}:${operation}:${language ?? ""}:${query}`;
     const resource = postSearchOperations.has(operation)
       ? `${operation}:${query}`
-      : `${operation}:${parameters.feed ?? parameters.actor ?? parameters.repo ?? parameters.q ?? parameters.uri ?? parameters.uris ?? ""}:${parameters.collection ?? ""}`;
+      : resourceKey(operation, parameters);
     const continuationResource = `${resource}:cursor:${parameters.cursor ?? ""}`;
     const resourceFailure = [
       this.unavailable.get(resource),
@@ -854,8 +868,7 @@ export class BlueskyClient {
                 operation === "app.bsky.actor.getProfile") &&
                 error.code === "invalid_input") ||
               (operation === "app.bsky.feed.getFeed" &&
-                error.code === "invalid_input" &&
-                !parameters.cursor))
+                error.code === "invalid_input"))
           ) {
             for (const [id, entry] of this.unavailable) {
               if (entry.until <= this.options.now()) {
@@ -872,10 +885,15 @@ export class BlueskyClient {
             if (error.code === "restricted" || error.code === "invalid_input") {
               cooldownMs = 300_000;
             }
+            if (error.message === unresolvedGenerator) {
+              cooldownMs = 3_600_000;
+            }
             const failedResource =
               operation === "app.bsky.feed.getFeed" &&
               parameters.cursor &&
-              error.code === "invalid_response"
+              (error.code === "invalid_response" ||
+                (error.code === "invalid_input" &&
+                  error.message !== unresolvedGenerator))
                 ? continuationResource
                 : resource;
             this.unavailable.set(failedResource, {
@@ -912,12 +930,21 @@ export class BlueskyClient {
               "unavailable",
               "Bluesky is temporarily unavailable"
             );
+      let resourceKind: string | undefined;
+      if (parameters.feed) {
+        resourceKind = parameters.cursor
+          ? "generator_cursor"
+          : "generator_head";
+        if (failure.message === unresolvedGenerator) {
+          resourceKind = "unresolved_generator";
+        }
+      }
       this.report({
         code: failure.code,
         durationMs: this.options.now() - start,
         operation,
         outcome: "error",
-        resource: parameters.feed,
+        resource: resourceKind,
       });
       throw failure;
     }
@@ -1221,6 +1248,27 @@ export class BlueskyClient {
             throw new ProtocolError("capacity", "Read worker is busy", 1);
           }
           if (!response.ok) {
+            if (
+              response.status === 400 &&
+              path.startsWith("/xrpc/app.bsky.feed.getFeed?")
+            ) {
+              const body = await boundedJson(
+                response,
+                Math.min(8192, this.options.maxResponseBytes),
+                signal
+              ).catch(() => null);
+              if (
+                body &&
+                typeof body === "object" &&
+                "error" in body &&
+                body.error === "InvalidRequest" &&
+                "message" in body &&
+                typeof body.message === "string" &&
+                /^could not resolve feed\b/iu.test(body.message)
+              ) {
+                throw new ProtocolError("invalid_input", unresolvedGenerator);
+              }
+            }
             if (
               response.status === 400 &&
               (path.startsWith("/xrpc/com.atproto.repo.getRecord?") ||

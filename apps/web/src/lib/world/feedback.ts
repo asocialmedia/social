@@ -3,6 +3,7 @@ import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 
+import { eligibleWorldStories } from "./eligibility";
 import { rankArticles } from "./ranking";
 
 // Only the active profile's matching publisher tags may influence its recommendations.
@@ -39,6 +40,10 @@ export async function learnWorldAction(
     ?.filter((topic) => topic.length <= 64)
     .slice(0, 20);
   if (!tags?.length) {
+    return false;
+  }
+  const [visible] = await eligibleWorldStories([story], viewer);
+  if (!visible) {
     return false;
   }
   return recordNetworkSignal(

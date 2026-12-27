@@ -1,6 +1,6 @@
 [package]
 name = "asm-classifier"
-version = "0.1.28"
+version = "0.1.29"
 edition = "2024"
 publish = false
 
@@ -9,6 +9,7 @@ name = "classifier"
 path = "src/main.rs"
 
 [dependencies]
+contracts.workspace = true
 axum.workspace = true
 anyhow.workspace = true
 tokio.workspace = true

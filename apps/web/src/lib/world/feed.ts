@@ -1,4 +1,4 @@
-import { cacheRedis } from "@asm/db";
+import { cacheRedis, enqueueWorldPromotions } from "@asm/db";
 import {
   abortable,
   maxFeedHistoryMs,
@@ -9,6 +9,7 @@ import type { SharedReadStore } from "@asm/protocols/discovery";
 import { uniqueArticles } from "@asm/ui/lib/world-stories";
 
 import { parseFeed } from "./parser";
+import { worldPromotionPost } from "./promotion";
 import { sections } from "./sections";
 import { boundedStories, sources } from "./stories";
 import type { Outlet, WorldStory } from "./stories";
@@ -167,7 +168,8 @@ async function sharedRefresh(
   local: Snapshot,
   request: FeedRequest,
   url: string,
-  store?: SharedReadStore
+  store?: SharedReadStore,
+  onPublish?: (stories: WorldStory[]) => Promise<void>
 ) {
   if (!store) {
     return refresh(source, local, request, url);
@@ -225,12 +227,28 @@ async function sharedRefresh(
     const winner = await bounded(store.get(key)).catch(() => null);
     return winner ? (JSON.parse(winner) as Snapshot) : previous;
   }
+  // Only the publisher holding the Redis lease enqueues work. A queue outage
+  // must not discard an otherwise healthy issue or block the feed response.
+  if (
+    published &&
+    !next.failures &&
+    onPublish &&
+    next.stories !== previous.stories
+  ) {
+    void onPublish(next.stories.slice(0, 128)).catch(() => {
+      /* empty */
+    });
+  }
   return next;
 }
 
 type Schedule = (callback: () => Promise<void>) => void;
 
-export function createReader(request: FeedRequest, store?: SharedReadStore) {
+export function createReader(
+  request: FeedRequest,
+  store?: SharedReadStore,
+  onPublish?: (stories: WorldStory[]) => Promise<void>
+) {
   const cache = new Map<string, Snapshot>();
   const pending = new Map<string, Promise<Snapshot>>();
   return (source: Outlet, schedule?: Schedule, url = urls[source]) => {
@@ -252,7 +270,14 @@ export function createReader(request: FeedRequest, store?: SharedReadStore) {
     if (loading) {
       return usable ? previous : loading;
     }
-    const update = sharedRefresh(source, previous, request, url, store)
+    const update = sharedRefresh(
+      source,
+      previous,
+      request,
+      url,
+      store,
+      onPublish
+    )
       .then((snapshot) => {
         cache.set(url, snapshot);
         return snapshot;
@@ -269,7 +294,9 @@ export function createReader(request: FeedRequest, store?: SharedReadStore) {
   };
 }
 const store = createRedisReadStore(cacheRedis);
-const read = createReader(fetch, store);
+const read = createReader(fetch, store, (stories) =>
+  enqueueWorldPromotions(stories.map(worldPromotionPost))
+);
 
 // Refresh at most four publishers at once and read each publisher's feeds
 // sequentially. A failing section cannot evict a healthy edition.

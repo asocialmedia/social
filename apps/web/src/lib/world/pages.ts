@@ -18,6 +18,7 @@ import {
 } from "@/lib/recommendations/served-set";
 
 import articleStateSql from "./article-state.sql" with { type: "text" };
+import { eligibleWorldStories } from "./eligibility";
 import { readOpens } from "./opens";
 import {
   articleWindow,
@@ -153,13 +154,12 @@ export async function worldPage(
   // Continuations use only previously ranked keys. New arrivals cannot displace a page.
   const now = Date.now();
   const surface = `world:${sort}:${context?.selected.id}:${context?.revision}`;
-  const trending = home && sort === "Trending";
+  const trending = sort === "Trending";
+  const search = !home && Boolean(query.trim());
+  const checkLimit = 512;
   let filtered: WorldStory[];
   if (previous) {
-    filtered = articleWindow(
-      stories,
-      previous.slice(offset, offset + size * 4)
-    );
+    filtered = articleWindow(stories, previous.slice(offset), checkLimit);
   } else if (home) {
     filtered = homeCandidates(stories, context, now, sort);
   } else {
@@ -187,32 +187,56 @@ export async function worldPage(
     now,
     home,
     new Set(recent),
-    home ? sort : "Mixed"
+    sort,
+    search
   );
-  // The current window is authoritative. Only a new mixed head needs a permutation.
-  // Rank the bounded head once, then preserve every remaining article for later pages.
+  // Apply current policy before diversifying the head. Leave the rest as keys
+  // only, and verify them when requested instead of issuing 24k Redis reads.
   const head =
     !previous && (sort === "Mixed" || trending)
       ? Math.min(1200, candidates.length)
       : 0;
+  const items = candidates.map((row) => row.post.item);
+  const sorted = previous || head ? items : sortWorld(items, sort, opens, now);
+  let scanned = Math.min(head || checkLimit, sorted.length);
+  const window = sorted.slice(0, scanned);
+  const eligible = search ? window : await eligibleWorldStories(window, viewer);
+  if (eligible.length < size && scanned < sorted.length) {
+    const refill = sorted.slice(scanned, scanned + checkLimit);
+    eligible.push(...(await eligibleWorldStories(refill, viewer)));
+    scanned += refill.length;
+  }
+  const checked = new Set(eligible.map((story) => story.key));
   // Loopback RSS measurements favor local ranking below 512 candidates.
-  const pool = candidates.slice(0, head);
+  const pool = candidates
+    .slice(0, head ? scanned : 0)
+    .filter((row) => checked.has(row.post.id));
   const diversity = articleDiversity(home);
   const orderedHead =
     pool.length < 512
       ? rankSnapshot(pool, diversity)
       : await scheduleRanking(pool, diversity);
-  const ranked = [
-    ...orderedHead.map((row) => row.item),
-    ...candidates.slice(head).map((row) => row.post.item),
+  const ordered = [
+    ...(head ? orderedHead.map((row) => row.item) : eligible),
+    ...sorted.slice(scanned),
   ];
-  const ordered =
-    previous || trending ? ranked : sortWorld(ranked, sort, opens, Date.now());
-  const byKey = new Map(ordered.map((item) => [item.key, item]));
-  const keys = previous ?? ordered.map((item) => item.key);
-  let end = offset;
+  const byKey = new Map(eligible.map((item) => [item.key, item]));
+  // A fully suppressed prefix still needs a positive cursor offset.
+  const emptyPrefix = !previous && !eligible.length && ordered.length > 0;
+  const keys =
+    previous ?? (emptyPrefix ? sorted : ordered).map((item) => item.key);
+  // Missing keys cost no policy reads. Advance only over the hydrated range,
+  // retaining the first unchecked key for the next cursor.
+  let stop = eligible.length;
+  if (previous) {
+    stop =
+      filtered.length === checkLimit
+        ? previous.indexOf(filtered[checkLimit - 1].key, offset) + 1
+        : previous.length;
+  }
+  let end = emptyPrefix ? scanned : offset;
   const page: WorldEntry[] = [];
-  while (end < keys.length && page.length < size && end < offset + size * 4) {
+  while (end < stop && page.length < size) {
     const item = byKey.get(keys[end]);
     end += 1;
     if (item) {
@@ -241,10 +265,15 @@ export async function worldPage(
       stats,
       popular,
       ranked: top,
-    } = worldStats(ordered, source, opens, Date.now());
+    } = worldStats(ordered, source, opens, now);
+    const highlights = popular.slice(0, 5 * 4);
+    const visible =
+      search || highlights.every((item) => checked.has(item.key))
+        ? highlights
+        : await eligibleWorldStories(highlights, viewer);
     result.overview = {
       stats,
-      popular: popular.slice(0, 5).map(publicStory),
+      popular: visible.slice(0, 5).map(publicStory),
       ranked: top.length > 0,
     };
     result.opens = Object.fromEntries(

@@ -69,7 +69,12 @@ function report() {
 }
 export interface RefreshOptions extends GetPersonalizedFeedOptions {
   nativeQuery?: string;
-  bluesky?: { profile: string; locale: string; content: "all" | "video" };
+  bluesky?: {
+    profile: string;
+    locale: string;
+    content: "all" | "video";
+    mode?: "trending";
+  };
 }
 const generalKey = "rec:refresh:general";
 function interestKeys(topics: readonly string[]) {
@@ -238,6 +243,12 @@ export function startFeedRefreshWorker(
           queue_lag_ms: lagMs,
           duration_ms: durationMs,
           surface: options.bluesky ? "bluesky" : surface,
+          mode:
+            options.bluesky?.mode ??
+            (options.nativeQuery &&
+            new URLSearchParams(options.nativeQuery).get("mode") === "trending"
+              ? "trending"
+              : "personalized"),
           published,
         },
         "Feed preparation completed"

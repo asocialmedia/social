@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 import {
   and,
+  communityVisibilityWhere,
+  promotionCard,
   prisma,
   redis,
   indexPostEmbedding,
@@ -17,6 +19,7 @@ import {
   ClefDeferredError,
   evaluateClef,
 } from "../../analyze/classification/clef";
+import { classifyPromotions } from "../../analyze/classification/promotion";
 import { EmbeddingDeferredError } from "../../analyze/embedding/deferred";
 import {
   generateTextEmbedding,
@@ -24,7 +27,6 @@ import {
 } from "../../analyze/embedding/embedding";
 import { embeddingInputFingerprint } from "../../analyze/embedding/fingerprint";
 import { SEMANTIC_CLASSIFICATION_VERSION } from "../../analyze/state/semantic-version";
-import { mediaLogger } from "../../observability/log";
 import { workerEnv } from "../../runtime/env";
 
 export function postAnalysisFingerprint(content: string): string {
@@ -60,6 +62,7 @@ export async function processPostAnalyze({
       "embeddingModel",
       "embeddingFingerprint",
       "embedding",
+      "embeds",
       "content",
       "moderated",
       "semanticTags"
@@ -155,19 +158,31 @@ export async function processPostAnalyze({
       const authored = promotionModel(decision?.probabilities);
       // A review or an artwork caption overrides a sales poster within it.
       const model = post.content.trim() ? authored : visual;
-      await recordPromotionObservations([
-        {
-          post: {
-            id: post.id,
-            userId: post.userId,
-            content: post.content,
-            attachments: post.postMedias.slice(0, 1),
-          },
-          model,
-        },
-      ]).catch(() =>
-        mediaLogger.warn({ source: "asm" }, "Promotion observation skipped")
-      );
+      const candidate = {
+        id: post.id,
+        userId: post.userId,
+        content: post.content,
+        embeds: post.embeds,
+        attachments: post.postMedias,
+      };
+      const eligible =
+        workerEnv.CLASSIFIER_URL &&
+        promotionCard(candidate) &&
+        (await prisma.orm.public.Posts.select("id")
+          .where((item) =>
+            and(
+              item.id.eq(postId),
+              item.content.eq(post.content),
+              item.moderated.eq(false),
+              communityVisibilityWhere("")(item)
+            )
+          )
+          .first());
+      const batch = eligible
+        ? await classifyPromotions([candidate])
+        : undefined;
+      const evidence = batch?.get(candidate);
+      await recordPromotionObservations([{ post: candidate, model, evidence }]);
     }
     if (updated > 0 && embedding.length) {
       await indexPostEmbedding(

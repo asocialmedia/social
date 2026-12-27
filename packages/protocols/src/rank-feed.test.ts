@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { encodeRankTask, rankSnapshot } from "./rank-feed";
+import { encodeRankTask, nativeMomentumScore, rankSnapshot } from "./rank-feed";
 
 const defaults = [30, 20, 15, 10, 10, 10, 5];
 
@@ -77,4 +77,34 @@ test("native dispatch defers local scoring and preserves row alignment without i
     [1, 1, 0, 0, 0],
     [1, 0, 0, 0, 0],
   ]);
+});
+
+test("native Trending sends bounded evidence and preserves local ordering and ties", () => {
+  const signals = [
+    [1, 1, 0, 0, 0, 0, 0, 0],
+    [3, 7, 1, 0, 0, 0, 0, 0],
+    [1200, 40, 3, 0, 0, 0, 0, 0],
+    [1, 1, 0, 0, 0, 0, 0, 0],
+  ] as const;
+  const rows = signals
+    .map((momentum, i) => ({
+      post: { id: `opaque-${i}`, authorId: `private-${i}` },
+      momentum,
+      score: nativeMomentumScore(momentum),
+    }))
+    .toReversed();
+  const config = { pageSize: 4, maxSingleAuthorShare: 1 };
+  const { payload } = encodeRankTask(rows, config);
+  expect(JSON.parse(payload).momentum).toEqual(signals);
+  expect(payload).not.toMatch(/opaque-|private-/);
+  expect(rankSnapshot(rows, config).map((p) => p.id)).toEqual([
+    "opaque-1",
+    "opaque-0",
+    "opaque-3",
+    "opaque-2",
+  ]);
+  expect(nativeMomentumScore([2, 0, 0, 1000, 0, 0, 0, 0])).toBeLessThan(
+    nativeMomentumScore([2, 3, 2, 0, 0, 0, 0, 0])
+  );
+  expect(nativeMomentumScore([2, 0, 0, 0, 0, 1, 0, 0])).toBe(0);
 });

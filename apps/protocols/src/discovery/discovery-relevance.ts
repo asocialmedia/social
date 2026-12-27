@@ -1,8 +1,9 @@
+import { createExternalTopicMatcher } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   isFreshDiscoveryTimestamp,
   externalTopicMatch,
-  trendingStrength,
+  externalTrendingMomentum,
 } from "@asm/protocols/discovery";
 import { francAll } from "franc-min";
 
@@ -93,15 +94,27 @@ export function discoveryRelevance(
     0,
     (Date.now() - Date.parse(post.createdAt)) / 3_600_000
   );
+  if (mode === "trending") {
+    // Let a direct match outrank a popular link-preview or alt-text mention.
+    // One strong match suffices. Extra tags must not buy a higher rank.
+    const match = createExternalTopicMatcher(post);
+    const strength = topics.length ? Math.max(0, ...topics.map(match)) : 1;
+    const tags = new Set((post.tags ?? []).map((tag) => tag.toLowerCase()))
+      .size;
+    const specificity =
+      (0.4 + 0.6 * strength) / Math.sqrt(Math.max(1, tags / 6));
+    return (
+      externalTrendingMomentum(post.upstreamCounts, hours) *
+      specificity *
+      (1 + regionalRelevance(post, locale) * 0.05)
+    );
+  }
   const engagement =
     (post.upstreamCounts.likes ?? 0) +
     (post.upstreamCounts.reposts ?? 0) * 2 +
     (post.upstreamCounts.replies ?? 0) +
     (post.upstreamCounts.quotes ?? 0) * 2;
-  const popularity =
-    mode === "trending"
-      ? trendingStrength(engagement, hours)
-      : Math.log1p(engagement) / (1 + hours / 24);
+  const popularity = Math.log1p(engagement) / (1 + hours / 24);
   const interest = topics.reduce(
     (score, topic, index) =>
       score + externalTopicMatch(post, topic) * (topics.length - index) * 2,

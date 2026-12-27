@@ -147,10 +147,11 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "asm-classifier"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "anyhow",
  "asm-common",
+ "asm-contracts",
  "asm-inference",
  "axum",
  "hex",
@@ -230,6 +231,7 @@ name = "asm-inference"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "asm-contracts",
  "fast_image_resize",
  "image",
  "turbojpeg",
@@ -255,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "asm-recsys"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "asm-common",
@@ -284,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "asm-scheduler"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "asm-common",

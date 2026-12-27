@@ -1,8 +1,9 @@
 import {
   blueskyMediaIsExplicit,
+  externalTrendingMomentum,
   feedHistoryStart,
-  maxFeedHistoryMs,
   matchesAvoidedTopic,
+  matchesNetworkInterests,
   normalizeInterest,
   rankSnapshot,
   MIN_BLUESKY_TRENDING_ENGAGEMENT,
@@ -15,6 +16,7 @@ import type { WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
 
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
+import { isWorldPromotion } from "./promotion";
 import { boundedStories } from "./stories";
 
 function normalize(value: string) {
@@ -45,7 +47,7 @@ function labelsFor(item: WorldStory) {
   return labels;
 }
 
-function relevance(context: NetworkFeedContext | undefined) {
+function relevance(context: NetworkFeedContext | undefined, sort: WorldSort) {
   const topicScope = context?.topicScope;
   const weights = {
     ...context?.profile.tagWeights,
@@ -63,9 +65,11 @@ function relevance(context: NetworkFeedContext | undefined) {
         .slice(0, 32);
   const terms = new Map<string, string>();
   for (const interest of interests) {
+    // Taxonomy descendants aid discovery but cannot substantiate a trend
+    // for a different subject. Keep exact interests and their aliases.
     for (const alias of [
       ...(topicScope?.aliases?.[interest] ?? []),
-      ...(topicScope?.interests[interest] ?? []),
+      ...(sort === "Trending" ? [] : (topicScope?.interests[interest] ?? [])),
     ]) {
       terms.set(normalize(alias), interest);
     }
@@ -179,9 +183,23 @@ function inventory(items: WorldStory[]) {
   return index;
 }
 
-export function articleWindow(items: WorldStory[], keys: string[]) {
+export function articleWindow(
+  items: WorldStory[],
+  keys: string[],
+  limit = keys.length
+) {
   const lookup = inventory(items).keys;
-  return keys.flatMap((key) => lookup.get(key) ?? []);
+  const stories: WorldStory[] = [];
+  for (const key of keys) {
+    const story = lookup.get(key);
+    if (story) {
+      stories.push(story);
+      if (stories.length === limit) {
+        break;
+      }
+    }
+  }
+  return stories;
 }
 
 function homeHistoryStart(sort: WorldSort, now: number) {
@@ -191,7 +209,8 @@ function homeHistoryStart(sort: WorldSort, now: number) {
   return feedHistoryStart(sort === "Latest" ? "latest" : "trending", now);
 }
 
-// Take turns across declared topics before requesting vote state or aggregate counts.
+// Take turns across declared topics. Trending reads the full matched
+// edition so a busy publisher's quiet stories cannot crowd out active ones.
 export function homeCandidates(
   items: WorldStory[],
   context: NetworkFeedContext | undefined,
@@ -199,11 +218,8 @@ export function homeCandidates(
   sort: WorldSort = "Mixed"
 ) {
   const notBefore = homeHistoryStart(sort, now);
-  // Trending verifies independent engagement after this read. Keep the original
-  // fresh budget even when older dates have representatives without activity.
-  const limit =
-    sort === "Trending" ? 512 + maxFeedHistoryMs / 86_400_000 + 1 : 512;
-  const { terms, phrases } = relevance(context);
+  const limit = 512;
+  const { terms, phrases } = relevance(context, sort);
   if (
     !context ||
     (context.preferences.contentLanguages.length &&
@@ -211,16 +227,19 @@ export function homeCandidates(
   ) {
     return [];
   }
+  const inRange = (item: WorldStory) =>
+    item.published >= notBefore && item.published <= now + 300_000;
+  const eligible = (item: WorldStory) =>
+    inRange(item) && !isWorldPromotion(item);
   if (!terms.size) {
+    if (sort === "Trending") {
+      return items.filter(inRange);
+    }
     return boundedStories(
-      items
-        .filter(
-          (item) =>
-            item.published >= notBefore && item.published <= now + 300_000
-        )
-        .toSorted((a, b) => b.published - a.published),
+      items.toSorted((a, b) => b.published - a.published),
       limit,
-      now
+      now,
+      eligible
     );
   }
   const { labels, titles } = inventory(items);
@@ -235,9 +254,14 @@ export function homeCandidates(
       : [];
   });
   groups.unshift(...headlineGroups);
+  if (sort === "Trending") {
+    return [...new Set(groups.flat())].filter(inRange);
+  }
   // Large topic lists keep some historical coverage before round-robin sampling.
   const quota = Math.ceil(limit / Math.max(1, groups.length));
-  const samples = groups.map((group) => boundedStories(group, quota, now));
+  const samples = groups.map((group) =>
+    boundedStories(group, quota, now, eligible)
+  );
   const chosen = new Set<WorldStory>();
   for (const lists of [samples, groups]) {
     for (let i = 0; lists.length && chosen.size < limit; i += 1) {
@@ -245,7 +269,7 @@ export function homeCandidates(
         const item = lists[j][i];
         if (!item || item.published < notBefore) {
           lists.splice(j, 1);
-        } else if (item.published <= now + 300_000) {
+        } else if (eligible(item)) {
           chosen.add(item);
           if (chosen.size >= limit) {
             break;
@@ -265,7 +289,8 @@ export function scoreArticles(
   now: number,
   home: boolean,
   recent: ReadonlySet<string> = new Set(),
-  sort: WorldSort = "Mixed"
+  sort: WorldSort = "Mixed",
+  search = false
 ) {
   const notBefore = homeHistoryStart(sort, now);
   const topicScope = context?.topicScope;
@@ -277,11 +302,34 @@ export function scoreArticles(
   if (home && languages?.length && !languages.includes("en")) {
     return [];
   }
-  const { terms, weights, phrases, negative } = relevance(context);
+  const { terms, weights, phrases, negative } = relevance(context, sort);
   const ranked: { item: WorldEntry; score: number }[] = [];
   for (const item of items) {
+    if (
+      (home || (!search && (sort === "Latest" || sort === "Trending"))) &&
+      (!Number.isFinite(item.published) ||
+        item.published < notBefore ||
+        item.published > now + 300_000)
+    ) {
+      continue;
+    }
+    // Publisher views are not interactions. Count independent opens or HN
+    // activity, never the same opening twice. Recheck on continuations too.
+    const opened = opens[item.key] ?? 0;
+    const hn = item.source === "hackernews" && item.hnId;
+    const points = hn ? (item.points ?? 0) : 0;
+    const comments = hn ? (item.comments ?? 0) : 0;
+    const engagement = Math.max(opened, points + comments);
+    if (
+      sort === "Trending" &&
+      (!Number.isFinite(engagement) ||
+        engagement < MIN_BLUESKY_TRENDING_ENGAGEMENT)
+    ) {
+      continue;
+    }
     const labels = labelsFor(item);
     if (
+      (!search && isWorldPromotion(item)) ||
       labels.some(
         (label) => excluded.has(label) || (home && negative.has(label))
       ) ||
@@ -295,38 +343,20 @@ export function scoreArticles(
       continue;
     }
     const age = Math.max(0, now - item.published) / 3_600_000;
-    if (
-      home &&
-      (!Number.isFinite(item.published) ||
-        item.published < notBefore ||
-        item.published > now + 300_000)
-    ) {
-      continue;
-    }
-    // Publisher views are not interactions. Count independent opens or HN activity,
-    // never the same opening twice. Continuations recheck engagement too.
-    const engagement = Math.max(
-      opens[item.key] ?? 0,
-      item.hnId ? (item.points ?? 0) + (item.comments ?? 0) : 0
-    );
-    if (
-      home &&
-      sort === "Trending" &&
-      (!Number.isFinite(engagement) ||
-        engagement < MIN_BLUESKY_TRENDING_ENGAGEMENT)
-    ) {
-      continue;
-    }
+    const matchesContext = (topic: string) =>
+      (topicScope?.qualifiers?.[topic]?.length ?? 0) < 2 ||
+      matchesNetworkInterests(item.title, labels, [topic], topicScope);
     const matched = [
       ...new Set(
         labels
           .map((tag) => terms.get(tag))
           .filter((tag): tag is string => Boolean(tag))
+          .filter(matchesContext)
       ),
     ];
     const hasLabel = matched.length > 0;
     if (!hasLabel && phrases.size) {
-      matched.push(...headlineMatches(item, phrases));
+      matched.push(...headlineMatches(item, phrases).filter(matchesContext));
     }
     if (
       home &&
@@ -346,14 +376,24 @@ export function scoreArticles(
         total + 1 + Math.max(-0.5, Math.min(1, weights[tag] ?? 0)),
       0
     );
-    const score =
-      home && sort === "Trending"
-        ? trendingStrength(engagement, age) +
-          Math.min(2, affinity) / (1 + age / 6)
-        : (1 +
-            Math.min(4, affinity) * (hasLabel ? 2 : 1) +
-            Math.min(1, Math.log1p(opens[item.key] ?? 0) / 5)) /
-          (1 + age / 36);
+    let score: number;
+    if (sort === "Trending") {
+      // Daily opens and cumulative HN counters have different time windows.
+      // Use the stronger signal and cap the contribution from replies.
+      const discussion = externalTrendingMomentum(
+        { likes: points, replies: comments, reposts: 0, quotes: 0 },
+        age
+      );
+      score =
+        Math.max(trendingStrength(opened, age), discussion) *
+        (1 + Math.min(2, affinity) * 0.15);
+    } else {
+      score =
+        (1 +
+          Math.min(4, affinity) * (hasLabel ? 2 : 1) +
+          Math.min(1, Math.log1p(opened) / 5)) /
+        (1 + age / 36);
+    }
     ranked.push({
       item: { ...item, matched },
       score: recent.has(item.key) ? score * 0.08 : score,
@@ -361,7 +401,13 @@ export function scoreArticles(
   }
   const scores = new Map(ranked.map(({ item, score }) => [item.key, score]));
   const pool = uniqueArticles(
-    ranked.toSorted((a, b) => b.score - a.score).map((row) => row.item)
+    ranked
+      .toSorted((a, b) =>
+        sort === "Latest"
+          ? b.item.published - a.item.published
+          : b.score - a.score
+      )
+      .map((row) => row.item)
   );
   return pool.map((item) => ({
     score: scores.get(item.key) ?? 0,
@@ -383,7 +429,11 @@ export const articleDiversity = (home: boolean) => ({
 });
 
 export function rankArticles(...args: Parameters<typeof scoreArticles>) {
-  return rankSnapshot(scoreArticles(...args), articleDiversity(args[5])).map(
+  const candidates = scoreArticles(...args);
+  if (args[7] === "Latest") {
+    return candidates.map((row) => row.post.item);
+  }
+  return rankSnapshot(candidates, articleDiversity(args[5])).map(
     (row) => row.item
   );
 }

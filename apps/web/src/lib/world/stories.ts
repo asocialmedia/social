@@ -10,10 +10,11 @@ export * from "@asm/ui/lib/world-stories";
 export function boundedStories(
   items: WorldStory[],
   limit: number,
-  now: number
+  now: number,
+  eligible?: (item: WorldStory) => boolean
 ) {
   if (items.length <= limit) {
-    return items;
+    return eligible ? items.filter(eligible) : items;
   }
   const dates = new Set<number>();
   const reserved = new Set<WorldStory>();
@@ -22,7 +23,7 @@ export function boundedStories(
       continue;
     }
     const date = Math.floor(item.published / 86_400_000);
-    if (!dates.has(date)) {
+    if (!dates.has(date) && (!eligible || eligible(item))) {
       dates.add(date);
       reserved.add(item);
       if (reserved.size === limit) {
@@ -34,7 +35,9 @@ export function boundedStories(
     if (reserved.size >= limit) {
       break;
     }
-    reserved.add(item);
+    if (!eligible || eligible(item)) {
+      reserved.add(item);
+    }
   }
   return items.filter((item) => reserved.has(item));
 }

@@ -67,6 +67,35 @@ await Promise.all(Array.from({ length: 6 }, () => rank("rank")));
 await rank("prepare");
 const missingAuth = await fetch(`${base}/v1/rank`, { method: "POST" });
 assert.equal(missingAuth.status, 401);
+const promotions = `${base}/v1/promotion/batch`;
+const denied = await fetch(promotions, { method: "POST" });
+assert.equal(denied.status, 401);
+const offer = {
+  text: "We provide tailored consulting services. Contact us today!",
+  card: "Example consultancy",
+  commentary: false,
+};
+const batch = await fetch(promotions, {
+  method: "POST",
+  headers: { ...auth, "content-type": "application/json" },
+  body: JSON.stringify({
+    version: 1,
+    items: [
+      { ...offer, key: 0 },
+      { ...offer, key: 1, commentary: true },
+      { ...offer, key: 2, card: "" },
+    ],
+  }),
+});
+assert.equal(batch.status, 200);
+assert.deepEqual(await batch.json(), {
+  version: 1,
+  items: [
+    { key: 0, evidence: "service_offer" },
+    { key: 1, evidence: "commentary" },
+    { key: 2, evidence: "insufficient" },
+  ],
+});
 const submit = (body: Uint8Array, mime = "image/png") =>
   fetch(`${base}/v1/classify`, {
     headers: { ...auth, "content-type": mime },

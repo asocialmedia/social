@@ -6,12 +6,14 @@ import path from "node:path";
 import {
   cacheRedis,
   externalMediaSafetyInput,
+  promotionDecisionKey,
   recordPromotionObservations,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { promotionFeatures, promotionModel } from "@asm/protocols/discovery";
 
 import { evaluateClef } from "../../analyze/classification/clef";
+import { classifyPromotions } from "../../analyze/classification/promotion";
 import { withAnalysisLane } from "../../analyze/state/analysis-context";
 import { mediaLogger } from "../../observability/log";
 import { workerEnv } from "../../runtime/env";
@@ -75,15 +77,18 @@ export async function observeInventory(posts: readonly ExternalPost[]) {
   }
   const batch = cacheRedis.pipeline();
   for (const post of unique) {
-    const key = createHash("sha256")
-      .update(JSON.stringify([post.id, post.revision, post.text]))
-      .digest("hex");
+    const key = promotionDecisionKey(post);
     batch.set(`promotion:v1:seen:${key}`, "1", "EX", 180, "NX");
   }
   const claimed = await batch.exec();
   const fresh = unique.filter((_, index) => claimed?.[index]?.[1] === "OK");
+  const evidence = await classifyPromotions(fresh);
   await recordPromotionObservations(
-    fresh.map((post) => ({ post, model: null }))
+    fresh.map((post) => ({
+      post,
+      model: null,
+      evidence: evidence.get(post),
+    }))
   );
   if (!workerEnv.CLEF_ENABLED || !workerEnv.EXTERNAL_CLEF_ENABLED) {
     return;

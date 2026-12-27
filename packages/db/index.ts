@@ -271,7 +271,18 @@ export {
   EXTERNAL_MEDIA_SAFETY_VERSION,
 } from "./src/external-media-safety";
 export {
+  enqueueWorldPromotions,
+  claimWorldPromotions,
+} from "./src/world-promotions";
+
+export {
   campaignFeedback,
+  PROMOTION_EVIDENCE,
+  promotionEvidenceSuppresses,
+  promotionCard,
+  promotionDecisionKey,
+  type PromotionCandidate,
+  type PromotionEvidence,
   promotionPolicy,
   NATIVE_CLASSIFICATION_SECONDS,
   recordPromotionObservations,

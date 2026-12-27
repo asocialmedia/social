@@ -1,4 +1,5 @@
 import { reportRecommendationHealth } from "./health";
+import { ObservationValidationError } from "./network-observation";
 
 // Only optional decorations on already eligible posts may fail independently.
 export async function discoveryMetadata<T>(
@@ -13,12 +14,11 @@ export async function discoveryMetadata<T>(
     return value;
   } catch (error) {
     signal.throwIfAborted();
-    reportRecommendationHealth(
-      source,
-      false,
-      error instanceof Error ? error.name : "unknown",
-      signal
-    );
+    let detail = error instanceof Error ? error.name : "unknown";
+    if (error instanceof ObservationValidationError) {
+      detail = error.message;
+    }
+    reportRecommendationHealth(source, false, detail, signal);
     return undefined;
   }
 }

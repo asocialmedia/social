@@ -14,11 +14,8 @@ import {
   discoveryPageSchema,
   discoveryTopicsSchema,
   externalPostSchema,
-  externalTopicMatch,
   isAuthFeed,
   isAuthFeedUri,
-  isAuthenticationNotice,
-  isExternalTrendingPost,
   blueskyMediaIsExplicit,
   waitForReadRetry,
 } from "@asm/protocols/discovery";
@@ -29,11 +26,8 @@ import type {
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
-import {
-  matchesDiscoveryLanguage,
-  discoveryRelevance,
-  isFreshDiscoveryPost,
-} from "./discovery-relevance";
+import { matchesInventoryWatch } from "./discovery-inventory";
+import { discoveryRelevance } from "./discovery-relevance";
 import { MemoryDiscoveryStore } from "./discovery-store";
 import type { DiscoveryLease, DiscoveryStore } from "./discovery-store";
 
@@ -611,12 +605,27 @@ export class BlueskyDiscovery {
         "No public discovery sources available"
       );
     }
+    const watch = {
+      mode,
+      topics,
+      locale,
+      content,
+      explicit: this.allowExplicit,
+    };
+    const now = Date.now();
+    const seen = new Set(snapshot.seen);
+    const targetPerSource =
+      mode === "trending" && content === "all"
+        ? Math.ceil(20 / snapshot.sources.length)
+        : 1;
     let partial = false;
     let succeeded = 0;
     const blocked = new Set<string>();
     await mapBounded(
       snapshot.sources,
       async (source) => {
+        // Other sources may have delivered the same records on a previous page.
+        source.items = source.items.filter((post) => !seen.has(post.id));
         if (source.exhausted && source.items.length === 0) {
           succeeded += 1;
           return;
@@ -626,9 +635,15 @@ export class BlueskyDiscovery {
             signal,
             AbortSignal.timeout(this.sourceTimeoutMs),
           ]);
+          const buffered = new Set(source.items.map((post) => post.id));
+          // Fill sparse top results within the existing three-read budget. Date windows
+          // are a continuation fallback and never displace a usable recent batch.
           for (
             let attempt = 0;
-            source.items.length === 0 &&
+            (source.items.length === 0 ||
+              (attempt > 0 &&
+                source.cursor &&
+                source.items.length < targetPerSource)) &&
             !source.exhausted &&
             attempt < (content === "video" || mode === "trending" ? 3 : 1);
             attempt += 1
@@ -637,7 +652,7 @@ export class BlueskyDiscovery {
               cursor: source.searchWindow ? undefined : source.cursor,
               hasVideo: content === "video" ? true : undefined,
               language: locale && locale !== "all" ? locale : undefined,
-              limit: this.actors ? 30 : 16,
+              limit: this.actors || snapshot.sources.length === 1 ? 30 : 16,
               since:
                 source.searchWindow?.since ??
                 new Date(
@@ -649,7 +664,7 @@ export class BlueskyDiscovery {
                 : {}),
             };
             if (content === "video" || mode === "trending") {
-              options.limit = 50;
+              options.limit = 50 - source.items.length;
             }
             const search = source.actor.startsWith("search:");
             const feed = source.actor.startsWith("at://") || search;
@@ -685,27 +700,31 @@ export class BlueskyDiscovery {
               read = this.client.getAuthorFeed(source.actor, "posts", options);
             }
             const page = await abortable(read, sourceSignal);
-            source.items = page.items.filter(
-              (post) =>
-                isFreshDiscoveryPost(post) &&
-                (content !== "video" ||
-                  post.media.some((media) => media.type === "video")) &&
+            for (const post of page.items) {
+              if (source.items.length >= 50) {
+                break;
+              }
+              if (
                 (!profile || post.author.id === profile.id) &&
-                !snapshot.seen.includes(post.id) &&
-                ((mode !== "trending" && topics.length > 0) ||
-                  isExternalTrendingPost(post)) &&
-                !isAuthenticationNotice(post.text) &&
-                matchesDiscoveryLanguage(post, locale) &&
-                (!topics.length ||
-                  topics.some((topic) => externalTopicMatch(post, topic) > 0))
-            );
+                !seen.has(post.id) &&
+                !buffered.has(post.id) &&
+                matchesInventoryWatch(post, watch, now)
+              ) {
+                buffered.add(post.id);
+                source.items.push(post);
+              }
+            }
+            const nextCursor =
+              page.cursor && page.cursor !== source.cursor
+                ? page.cursor
+                : undefined;
             if (source.searchWindow) {
               source.searchWindow = earlierSearchWindow(
                 source.searchWindow.since
               );
               source.cursor = undefined;
               source.exhausted = !source.searchWindow;
-            } else if (search && !page.cursor && mode !== "latest") {
+            } else if (search && !nextCursor && mode !== "latest") {
               // The recent search is complete. Sample older matches on continuation,
               // retaining the current batch until its last post has been consumed.
               const history = earlierSearchWindow(options.since);
@@ -732,8 +751,8 @@ export class BlueskyDiscovery {
                 snapshot.windowedSearches.push(source.actor);
               }
             } else {
-              source.cursor = page.cursor ?? undefined;
-              source.exhausted = !page.cursor;
+              source.cursor = nextCursor;
+              source.exhausted = !nextCursor;
             }
           }
           succeeded += 1;
@@ -752,6 +771,18 @@ export class BlueskyDiscovery {
             }
             source.cursor = undefined;
             source.exhausted = !source.searchWindow;
+            partial = true;
+            succeeded += 1;
+            return;
+          }
+          if (
+            source.items.length &&
+            !(
+              error instanceof ProtocolError &&
+              (error.code === "restricted" || error.code === "invalid_input")
+            )
+          ) {
+            // A failed top-up cannot erase validated results from an earlier read.
             partial = true;
             succeeded += 1;
             return;
@@ -845,6 +876,19 @@ export class BlueskyDiscovery {
       (typeof snapshot.sources)[number]
     >();
     const authorCounts = new Map<string, number>();
+    const scores = new Map<ExternalPost, number>();
+    const score = (post: ExternalPost) => {
+      const cached = scores.get(post);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const value =
+        mode === "latest"
+          ? Date.parse(post.createdAt)
+          : discoveryRelevance(post, topics, locale, mode);
+      scores.set(post, value);
+      return value;
+    };
     while (items.length < 20) {
       const candidates = snapshot.sources.flatMap((source) =>
         blocked.has(source.actor)
@@ -860,13 +904,7 @@ export class BlueskyDiscovery {
           !selected ||
           count < selectedCount ||
           (count === selectedCount &&
-            mode === "latest" &&
-            Date.parse(candidate.post.createdAt) >
-              Date.parse(selected?.post.createdAt ?? "")) ||
-          (count === selectedCount &&
-            mode !== "latest" &&
-            discoveryRelevance(candidate.post, topics, locale, mode) >
-              discoveryRelevance(selected.post, topics, locale, mode))
+            score(candidate.post) > score(selected.post))
         ) {
           selected = candidate;
         }
@@ -924,12 +962,6 @@ export class BlueskyDiscovery {
     const permitted = items.filter(
       (post) => !needsPolicy(post) || allowed.has(post.author.id)
     );
-    if (mode === "latest") {
-      items.sort(
-        (first, second) =>
-          Date.parse(second.createdAt) - Date.parse(first.createdAt)
-      );
-    }
     snapshot.seen = snapshot.seen.slice(-400);
     snapshot.page += 1;
     // Sparse video generators retain their position while other public sources get a turn.
@@ -987,21 +1019,20 @@ export class BlueskyDiscovery {
           )
         : permitted;
     const byId = new Map(current.map((post) => [post.id, post]));
-    return {
-      cursor: next,
-      items: permitted.flatMap((post) => {
-        const latest = byId.get(post.id);
-        return latest &&
-          isFreshDiscoveryPost(latest) &&
-          ((mode !== "trending" && topics.length > 0) ||
-            isExternalTrendingPost(latest)) &&
-          (content !== "video" ||
-            latest.media.some((media) => media.type === "video")) &&
-          matchesDiscoveryLanguage(latest, locale)
-          ? [latest]
-          : [];
-      }),
-      partial,
-    };
+    const verified = permitted.flatMap((post) => {
+      const latest = byId.get(post.id);
+      return latest &&
+        latest.author.id === post.author.id &&
+        matchesInventoryWatch(latest, watch, Date.now())
+        ? [latest]
+        : [];
+    });
+    if (mode === "latest") {
+      verified.sort(
+        (first, second) =>
+          Date.parse(second.createdAt) - Date.parse(first.createdAt)
+      );
+    }
+    return { cursor: next, items: verified, partial };
   }
 }

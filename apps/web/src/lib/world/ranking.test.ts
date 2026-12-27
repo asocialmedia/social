@@ -416,3 +416,174 @@ test("Latest orders an article against the newest reply of the next complete mob
   expect(after.tail).toEqual([story]);
   expect(place([0, 3]).tail).toEqual([]);
 });
+
+test.each(["Mixed", "Latest", "Trending"] as const)(
+  "%s rejects publisher ads on Home and World without blocking the outlet's reporting",
+  (sort) => {
+    const stories = [
+      { ...article("title", ["anime"]), title: "Shop now and get 50% off" },
+      {
+        ...article("summary", ["anime"]),
+        summary: "Use my code FANS for 20% off.",
+      },
+      {
+        ...article("disclosed", ["anime"]),
+        title: "[Sponsored] Watch the new series",
+      },
+      article("category", ["anime", "Sponsored Content"]),
+      {
+        ...article("report", ["anime"]),
+        title: "News report: How the anime ad campaign worked",
+        summary: "The ad says “Shop now and get 50% off”.",
+      },
+      {
+        ...article("review", ["anime"]),
+        title: "An independent anime product review",
+        url: "https://example.org/shop/collection",
+      },
+    ];
+    const opens = Object.fromEntries(stories.map((story) => [story.key, 500]));
+    for (const home of [true, false]) {
+      const ranked = rankArticles(
+        stories,
+        context,
+        opens,
+        new Map(),
+        now,
+        home,
+        new Set(),
+        sort
+      );
+      expect(ranked.map((story) => story.key).toSorted()).toEqual([
+        "report",
+        "review",
+      ]);
+    }
+  }
+);
+
+test("World Trending uses independent activity and Latest uses publication time", () => {
+  const items = [
+    { ...article("views", []), viewCount: 90_000 },
+    { ...article("opens", [], "wired"), published: now - 60_000 },
+    {
+      ...article("discussion", [], "hackernews"),
+      published: now - 3_600_000,
+      hnId: 44,
+      points: 400,
+      comments: 50,
+    },
+    {
+      ...article("fake", [], "bbc"),
+      hnId: 42,
+      points: 600,
+      published: now - 7_200_000,
+    },
+    { ...article("old", []), published: now - 93 * 86_400_000 },
+  ];
+  const rank = (sort: "Latest" | "Trending") =>
+    rankArticles(
+      items,
+      undefined,
+      { views: 9, opens: 11, old: 500 },
+      new Map(),
+      now,
+      false,
+      new Set(),
+      sort
+    ).map((item) => item.key);
+  expect(rank("Trending")).toEqual(["discussion", "opens"]);
+  expect(rank("Latest")).toEqual(["views", "opens", "discussion", "fake"]);
+});
+
+test("Home can find active matching stories beyond a quiet or promotional first sample", () => {
+  const quiet = Array.from({ length: 800 }, (_, i) =>
+    article(String(i), ["anime"])
+  );
+  const active = { ...article("active", ["anime"]), published: now - 1000 };
+  const items = [...quiet, active, article("unrelated", ["politics"])];
+  const candidates = homeCandidates(items, context, now, "Trending");
+  const ranked = rankArticles(
+    candidates,
+    context,
+    { active: 25, unrelated: 900 },
+    new Map(),
+    now,
+    true,
+    new Set(),
+    "Trending"
+  );
+  expect(ranked.map((story) => story.key)).toEqual(["active"]);
+  const ads = quiet.map((story) => ({ ...story, title: "Buy now for $10" }));
+  expect(homeCandidates([...ads, active], context, now, "Latest")).toEqual([
+    active,
+  ]);
+});
+
+test("Home Trending requires direct topic evidence and honors ambiguous alias qualifiers", () => {
+  const selected = {
+    ...context,
+    selected: { ...context.selected, interests: ["space flight"] },
+    topicScope: {
+      version: "fixture",
+      aliases: { "space flight": ["launch"] },
+      interests: { "space flight": ["launch", "travel"] },
+      qualifiers: { "space flight": ["space", "flight"] },
+      avoided: {},
+    },
+  };
+  const entries = [
+    {
+      ...article("product", ["launch"]),
+      title: "A new phone launches tomorrow",
+    },
+    {
+      ...article("alias", ["launch"]),
+      title: "Space flight research takes off",
+    },
+    { ...article("neighbor", ["travel"]), title: "A guide to train journeys" },
+  ];
+  const opens = { product: 300, alias: 12, neighbor: 800 };
+  const ranked = rankArticles(
+    entries,
+    selected,
+    opens,
+    new Map(),
+    now,
+    true,
+    new Set(),
+    "Trending"
+  );
+  expect(ranked.map((story) => story.key)).toEqual(["alias"]);
+  const candidates = homeCandidates(entries, selected, now, "Trending");
+  expect(candidates.map((story) => story.key)).not.toContain("neighbor");
+});
+
+test("a large HN reply count alone cannot outrank sustained endorsements", () => {
+  const entries = [
+    {
+      ...article("argument", [], "hackernews"),
+      hnId: 42,
+      points: 1,
+      comments: 2000,
+    },
+    {
+      ...article("endorsed", [], "hackernews"),
+      hnId: 43,
+      points: 30,
+      comments: 6,
+    },
+  ];
+  expect(
+    rankArticles(
+      entries,
+      undefined,
+      {},
+      new Map(),
+      now,
+      false,
+      new Set(),
+      "Trending"
+    ).map((story) => story.key)
+  ).toEqual(["endorsed", "argument"]);
+});

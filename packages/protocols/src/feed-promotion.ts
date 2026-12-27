@@ -1,5 +1,6 @@
 import {
   isPromotionCommentary,
+  promotionDestination,
   promotionFeatures,
   assessPromotion,
 } from "./promotion-intent";
@@ -50,12 +51,7 @@ function copy(value: unknown): string {
   return typeof value === "string" ? value.slice(0, 4096) : "";
 }
 
-function readLinks(post: unknown): {
-  descriptions: string[];
-  siteNames: string[];
-  titles: string[];
-  urls: string[];
-} {
+function linkCandidates(post: unknown) {
   const candidates: unknown[] = [];
   const externalLink = field(post, "externalLink");
   if (externalLink && typeof externalLink === "object") {
@@ -69,6 +65,33 @@ function readLinks(post: unknown): {
       }
     }
   }
+  return candidates;
+}
+
+// Share one revision input between background analysis and feed hydration.
+// Never combine the title of one embed with a different destination.
+export function promotionCard(post: unknown) {
+  for (const item of linkCandidates(post)) {
+    const url = copy(field(item, "url"));
+    if (!url || url.length > 2048 || !promotionDestination("", url).domain) {
+      continue;
+    }
+    const card = [copy(field(item, "title")), copy(field(item, "siteName"))]
+      .join(" ")
+      .normalize("NFKC")
+      .replaceAll(/[\u200B-\u200D\uFEFF]/g, "")
+      .replaceAll(/\s+/gu, " ")
+      .trim()
+      .slice(0, 2048);
+    if (card) {
+      return { card, url };
+    }
+  }
+  return null;
+}
+
+function readLinks(post: unknown) {
+  const candidates = linkCandidates(post);
   return {
     descriptions: candidates
       .map((item) => copy(field(item, "description")))
@@ -81,6 +104,48 @@ function readLinks(post: unknown): {
       .filter(Boolean),
     urls: candidates.map((item) => copy(field(item, "url"))).filter(Boolean),
   };
+}
+
+// Require both an authored sales pitch and a business destination on the same
+// card. A service listing in a preview is common in reviews and public notices.
+function servicePitch(message: string, post: unknown) {
+  const body = message
+    .replaceAll(/https?:\/\/\S+/giu, " ")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+  if (
+    /\b(?:i|my|me|tutorial|public notice|open[- ]source|free (?:support|services|assistance)|review|report|reported|spam|according to|the ad|relief|volunteers|non[- ]profit|criticizes|(?:article|guide) (?:on|about|of))\b/iu.test(
+      body
+    )
+  ) {
+    return false;
+  }
+  const conversionPitch =
+    /\b(?:contact us today|contact us now|call us today|book now|request a quote|schedule a consultation)[.!\s]*$/iu.test(
+      body
+    ) &&
+    /\b(?:we (?:provide|offer|deliver)|our team offers|get personali[sz]ed)\b/iu.test(
+      body
+    ) &&
+    /\b(?:services|solutions|consultations|packages)\b/iu.test(body);
+  const customWork =
+    /\bwe (?:build|develop|design|create) (?:custom|tailored|bespoke)\b/iu.test(
+      body
+    ) &&
+    /\b(?:for (?:businesses|clients|your business)|help businesses)\b/iu.test(
+      body
+    );
+  if (!conversionPitch && !customWork) {
+    return false;
+  }
+  const preview = promotionCard(post);
+  return Boolean(
+    preview &&
+    /\b(?:provider|consultancy|agency|company|services|suppliers)\b/iu.test(
+      preview.card
+    ) &&
+    !/\b(?:relief|charity|nonprofit|public services?)\b/iu.test(preview.card)
+  );
 }
 
 // Require independent sales signals because screenshots can quote articles.
@@ -185,6 +250,9 @@ function score(post: unknown): number {
     .normalize("NFKC")
     .replaceAll(/[\u200B-\u200D\uFEFF]/g, "")
     .trim();
+  if (linkUrl && servicePitch(message, post)) {
+    return -90;
+  }
   // Headlines and accessibility descriptions alone are not the author's endorsement.
   if (
     disclosure.test(message) ||

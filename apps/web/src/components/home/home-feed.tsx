@@ -356,7 +356,9 @@ export default function HomeFeed({
     () => new Set(leadPosts.map((post) => post.id)),
     [leadPosts]
   );
+  // The archive endpoint is chronological and cannot stand in for a ranked feed.
   const useArchive =
+    isLatest &&
     source === "all" &&
     allowExternal &&
     !excludePostId &&
@@ -395,18 +397,18 @@ export default function HomeFeed({
     refetchOnReconnect: (query) => !query.state.data,
   });
   const archivePosts = useMemo(() => {
-    if (source !== "all" || !allowExternal || excludePostId) {
+    if (!isLatest || source !== "all" || !allowExternal || excludePostId) {
       return [];
     }
     const visible = new Set(visibleGlobalPosts.map((post) => post.id));
     return flattenUniquePosts(archive.data?.pages, excludePostId).filter(
-      (post) => !visible.has(post.id) && (!isTrending || isTrendingPost(post))
+      (post) => !visible.has(post.id)
     );
   }, [
     allowExternal,
     archive.data?.pages,
     excludePostId,
-    isTrending,
+    isLatest,
     source,
     visibleGlobalPosts,
   ]);
@@ -992,7 +994,6 @@ export default function HomeFeed({
             showEmpty={false}
             sortBy="newest"
             source="asm"
-            trending={isTrending}
           />
         ) : null}
         {!offline && initialSourceLoading && !hasGuestBootstrap ? (

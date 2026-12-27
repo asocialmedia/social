@@ -49,6 +49,7 @@ export async function mediaMetricSnapshot(): Promise<
     "upload.playable",
     "upload.labeled",
     "classifier.request",
+    "promotion.batch",
     "classifier.cache-hit",
     "classifier.cache-miss",
     "ocr.promotion.scan",

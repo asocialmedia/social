@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { isFeedPromotion } from "./feed-promotion";
+import { isFeedPromotion, promotionCard } from "./feed-promotion";
 import {
   assessPromotion,
   promotionDestination,
@@ -260,4 +260,93 @@ test("service and shipping terms require direct selling context", () => {
   expect(
     isFeedPromotion({ text: "An article about free shipping in my area." })
   ).toBe(false);
+});
+
+test("revision evidence pairs a bounded title with its own destination on both networks", () => {
+  const link = {
+    url: "https://studio.example/services",
+    title: "Ｓoftware\u200B   development",
+    siteName: "Example company",
+  };
+  const expected = {
+    card: "Software development Example company",
+    url: link.url,
+  };
+  expect(promotionCard({ externalLink: link })).toEqual(expected);
+  expect(
+    promotionCard({
+      embeds: [
+        { title: "No URL" },
+        { ...link, url: "https://github.com/example/project" },
+        { url: "https://news.example/story" },
+        link,
+      ],
+    })
+  ).toEqual(expected);
+  expect(promotionCard({ embeds: [null, {}, {}, {}, link] })).toBeNull();
+  expect(
+    promotionCard({ externalLink: { ...link, url: "ftp://studio.example" } })
+  ).toBeNull();
+  expect(
+    promotionCard({ externalLink: { ...link, title: "a".repeat(4096) } })?.card
+      .length
+  ).toBe(2048);
+});
+
+test("service pitches need independent conversion and destination evidence on cold feeds", () => {
+  const link = {
+    type: "link",
+    url: "https://care.example/services",
+    title: "Local support provider",
+  };
+  for (const content of [
+    "Access support services with Example. Get personalised disability support to build independence. Contact us today!",
+    "Get reliable support services. We provide personalised support to promote independence. Contact us today!",
+    "Need better tools? We build custom platforms to help businesses manage their inventory.",
+    "We develop bespoke software for clients. Learn more.",
+    "We offer cleaning services. Call us to\u200Bday! https://care.example",
+  ]) {
+    expect(isFeedPromotion({ content, embeds: [link] })).toBe(true);
+    expect(
+      isFeedPromotion({ external: { text: content, externalLink: link } })
+    ).toBe(true);
+    expect(isFeedPromotion({ text: content })).toBe(false);
+    expect(
+      isFeedPromotion({
+        content,
+        embeds: [
+          { ...link, url: "ftp://care.example" },
+          { url: link.url, title: "Directory" },
+        ],
+      })
+    ).toBe(false);
+  }
+});
+
+test("linked explainers, requests, public aid and quoted pitches retain their context", () => {
+  const externalLink = {
+    url: "https://care.example/services",
+    title: "Best specialist and local provider",
+  };
+  for (const text of [
+    "High or low white blood cell count. What does it mean? A complete blood count can help identify whether the level is outside the expected range.",
+    "How nutrition supports recovery during cancer treatment. Some patients may experience nausea.",
+    "Looking for fresh insights into card games? A guide to tips and strategies.",
+    "News report: The new provider campaign says “Contact us today!” and advertises personalised support services.",
+    "My doctor explained what a high white blood cell count means. This guide really helped my family.",
+    "Where can I get personalised disability support services?",
+    "We provide free support services for flood survivors. Contact us today for shelter.",
+    "We build custom platforms for businesses in this open source tutorial.",
+    "Welcome to the last day of our summit. Here is today's schedule.",
+    "We provide personalised support services. Contact us today! That is the pitch I reported as spam.",
+    "Their new slogan is “We provide cleaning services. Contact us today!”",
+  ]) {
+    expect(isFeedPromotion({ text, externalLink })).toBe(false);
+    expect(isFeedPromotion({ content: text, embeds: [externalLink] })).toBe(
+      false
+    );
+    expect(
+      assessPromotion(promotionFeatures(text, externalLink.url), sales)
+    ).toBe("keep");
+  }
 });

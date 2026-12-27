@@ -1,3 +1,4 @@
+pub mod promotion;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -25,13 +26,22 @@ pub struct Task {
     pub features: Option<Vec<[f64; 11]>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native: Option<Vec<[f64; 5]>>,
+    // Age in hours, upvotes, saves, comments, responses, relevance, seen fraction, demotion.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub momentum: Option<Vec<[f64; 8]>>,
 }
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct External {
     pub scores: Vec<f64>,
     pub trending: bool,
+    // With evidence, scores contain only the viewer's bounded relevance prior.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Vec<TrendEvidence>>,
 }
+// Age in hours, likes, reposts, replies and quotes. Never send raw posts or viewer identities.
+#[derive(Serialize, Deserialize, Clone, Copy)]
+pub struct TrendEvidence(pub f64, pub u32, pub u32, pub u32, pub u32);
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Neighborhood {
@@ -48,6 +58,25 @@ pub fn permutation(order: &[usize], size: usize) -> bool {
 }
 impl Task {
     pub fn valid(&self) -> bool {
+        if let Some(rows) = &self.momentum
+            && (self.external.is_some()
+                || self.neighborhood.is_some()
+                || self.features.is_some()
+                || self.native.is_some()
+                || self.sources.is_some()
+                || rows.len() != self.rows.len()
+                || !rows.iter().all(|row| {
+                    (0.0..=2232.0).contains(&row[0])
+                        && row[1..5]
+                            .iter()
+                            .all(|n| (0.0..=1e9).contains(n) && n.fract() == 0.)
+                        && (0.0..=1.0).contains(&row[5])
+                        && (0.0..=1.0).contains(&row[6])
+                        && (0.0..=100.0).contains(&row[7])
+                }))
+        {
+            return false;
+        }
         if let Some(external) = &self.external {
             let size = self.rows.len();
             return (1..=256).contains(&size)
@@ -59,6 +88,12 @@ impl Task {
                 && self.weights.is_none()
                 && external.scores.len() == size
                 && external.scores.iter().all(|score| score.abs() <= 1e9)
+                && external.evidence.as_ref().is_none_or(|rows| {
+                    external.trending
+                        && rows.len() == size
+                        && external.scores.iter().all(|score| score.abs() <= 8.)
+                        && rows.iter().all(|row| (0.0..=2232.0).contains(&row.0))
+                })
                 && self.rows.iter().all(|(author, tags, conversation)| {
                     usize::from(*author) < size
                         && tags.len() <= 32

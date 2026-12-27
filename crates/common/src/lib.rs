@@ -102,6 +102,7 @@ pub async fn serve(
                 |request: Request, next: Next| async move {
                     let route = match request.uri().path() {
                         "/v1/classify" => "/v1/classify",
+                        "/v1/promotion/batch" => "/v1/promotion/batch",
                         "/v1/model" => "/v1/model",
                         "/v1/prepare" => "/v1/prepare",
                         "/v1/rank" => "/v1/rank",

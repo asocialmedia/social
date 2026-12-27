@@ -24,7 +24,7 @@ const posts = Array.from({ length: 200 }, (_, i): ExternalPost => ({
     upstreamCounts: {},
     url: "https://bsky.app/profile/fixture.test",
   },
-  createdAt: instant,
+  createdAt: new Date(Date.parse(instant) - (i % 24) * 900_000).toISOString(),
   indexedAt: instant,
   id: `private:post:${i}`,
   labels: [],
@@ -36,7 +36,12 @@ const posts = Array.from({ length: 200 }, (_, i): ExternalPost => ({
   source: "bluesky",
   tags: i % 5 === 0 ? [] : [`private:tag:${i % 7}`, "private:common"],
   text: `private:fixture:${i}`,
-  upstreamCounts: { likes: 20 + (i % 3), replies: 0, quotes: 0, reposts: 0 },
+  upstreamCounts: {
+    likes: 20 + (i % 33),
+    replies: i % 8,
+    quotes: i % 4,
+    reposts: i % 9,
+  },
   url: `https://bsky.app/profile/fixture.test/post/${i}`,
 }));
 
@@ -51,6 +56,11 @@ async function verify(mode: "personalized" | "trending") {
     async (body, size) => {
       assert.equal(size, posts.length);
       assert.ok(!body.includes("private:"));
+      const envelope = JSON.parse(body);
+      assert.equal(
+        envelope.external.evidence?.length,
+        mode === "trending" ? size : undefined
+      );
       const response = await fetch("http://127.0.0.1:19116/v1/prepare", {
         method: "POST",
         body,

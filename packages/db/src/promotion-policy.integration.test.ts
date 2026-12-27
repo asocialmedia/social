@@ -1,12 +1,16 @@
 import { afterAll, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 
 import {
   recordPromotionObservations,
   promotionPolicy,
   campaignFeedback,
+  promotionDecisionKey,
 } from "./promotion-policy";
 import { cacheRedis } from "./redis";
+import {
+  claimWorldPromotions,
+  enqueueWorldPromotions,
+} from "./world-promotions";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Requires disposable Redis");
@@ -21,7 +25,7 @@ const sales = {
 const post = (userId: string, n: number) => ({
   id: crypto.randomUUID(),
   userId,
-  content: `Shop our new designs today ${n} https://studio.test/shop`,
+  content: `Shop our new designs today ${n} https://${userId}.test/shop`,
 });
 test("mixed batches align cached decisions by revision and ignore edits and editorial overrides", async () => {
   const user = crypto.randomUUID();
@@ -102,24 +106,93 @@ test("independent sellers and repeated offers demote only current pitches", asyn
   expect(result.suppressed.size).toBe(0);
 });
 
-const decisionTtl = async (id: string) => {
-  const hash = createHash("sha256").update(id).digest("hex");
-  const [key] = await cacheRedis.keys(`promotion:v1:post:${hash}:*`);
-  return cacheRedis.ttl(key);
-};
-
-test("native promotion decisions last through classification while external decisions expire in a week", async () => {
+test("retain native and external decisions for the full lookback without extending ordinary external observations", async () => {
   const native = post(crypto.randomUUID(), 1);
   const external = {
     id: crypto.randomUUID(),
     author: { id: crypto.randomUUID() },
     text: native.content,
   };
+  const unclassified = { ...external, id: crypto.randomUUID() };
   await recordPromotionObservations([
     { post: native, model: sales },
     { post: external, model: sales },
+    { post: unclassified, model: null },
   ]);
-  expect(await decisionTtl(native.id)).toBeGreaterThanOrEqual(30 * 86_400 - 5);
-  expect(await decisionTtl(external.id)).toBeLessThanOrEqual(7 * 86_400);
-  expect(await decisionTtl(external.id)).toBeGreaterThan(7 * 86_400 - 5);
+  const ttls = await Promise.all(
+    [native, external].map((item) => cacheRedis.ttl(promotionDecisionKey(item)))
+  );
+  expect(Math.min(...ttls)).toBeGreaterThan(93 * 86_400 - 5);
+  expect(
+    await cacheRedis.ttl(promotionDecisionKey(unclassified))
+  ).toBeLessThanOrEqual(7 * 86_400);
+});
+
+test("batch decisions are revision-specific, stable across attachment ordering and merge with later CLEF evidence", async () => {
+  const link = {
+    url: "https://example.test/services",
+    title: "Consultancy services",
+  };
+  const offer = {
+    ...post(crypto.randomUUID(), 1),
+    content: "We provide maintenance services. Contact us today!",
+    embeds: [link],
+    attachments: [{ id: "a" }, { id: "b" }],
+  };
+  const amended = {
+    ...offer,
+    embeds: [{ ...link, title: "Engineering guide" }],
+  };
+  const review = {
+    ...offer,
+    id: crypto.randomUUID(),
+    content: "A guide to maintenance",
+  };
+  await recordPromotionObservations([
+    { post: offer, model: null, evidence: "service_offer" },
+    { post: review, model: null, evidence: "merchant_preview" },
+  ]);
+  const reordered = { ...offer, attachments: offer.attachments.toReversed() };
+  await recordPromotionObservations([{ post: reordered, model: null }]);
+  const result = await promotionPolicy([review, reordered]);
+  expect([...result.suppressed]).toEqual([offer.id]);
+  const changed = await promotionPolicy([
+    amended,
+    { ...offer, attachments: [{ id: "a" }] },
+  ]);
+  expect(changed.suppressed.size).toBe(0);
+  await recordPromotionObservations([
+    { post: offer, model: { ...sales, editorial: 0.92 } },
+  ]);
+  const reconsidered = await promotionPolicy([offer]);
+  expect(reconsidered.suppressed.size).toBe(0);
+});
+
+test("public story batches coalesce revisions and recover from an expired lease", async () => {
+  const story = {
+    id: `world:${crypto.randomUUID()}`,
+    userId: "world:news",
+    content: "We offer design services. Contact us today!",
+    externalLink: {
+      url: "https://studio.test/article",
+      title: "Design company",
+    },
+  };
+  await enqueueWorldPromotions([story, story, { ...story, id: "asm:no" }]);
+  const jobs = await claimWorldPromotions();
+  expect(jobs).toHaveLength(1);
+  expect(await claimWorldPromotions()).toHaveLength(0);
+  const payload = JSON.stringify(jobs[0].post);
+  await cacheRedis.zadd("promotion:v2:world", 0, payload);
+  expect(await jobs[0].ack()).toBe(0);
+  const next = await claimWorldPromotions();
+  expect(next).toHaveLength(1);
+  await recordPromotionObservations([
+    { post: next[0].post, model: null, evidence: "service_offer" },
+  ]);
+  expect(await next[0].ack()).toBe(1);
+  await enqueueWorldPromotions([story]);
+  expect(await claimWorldPromotions()).toHaveLength(0);
+  const result = await promotionPolicy([story]);
+  expect(result.suppressed.has(story.id)).toBe(true);
 });

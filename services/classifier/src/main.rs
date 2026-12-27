@@ -1,7 +1,8 @@
+mod promotion;
 use anyhow::{Result, ensure};
 use axum::{
     Extension, Json, Router,
-    extract::{Request, State},
+    extract::{DefaultBodyLimit, Request, State},
     http::{StatusCode as Code, header},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -301,6 +302,14 @@ async fn main() -> Result<()> {
         limit + 1,
         timeout,
     )
+    .merge(protected(
+        Router::new()
+            .route("/v1/promotion/batch", post(promotion::batch))
+            .layer(DefaultBodyLimit::max(contracts::promotion::MAX_BYTES)),
+        &secret,
+        1,
+        500,
+    ))
     .merge(protected(
         Router::new().route("/v1/model", get(info)),
         &secret,

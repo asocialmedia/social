@@ -1,6 +1,12 @@
 import { afterAll, expect, mock, test } from "bun:test";
 
-import { closePrisma, prisma, redis, toPrismaDateTime } from "@asm/db";
+import {
+  closePrisma,
+  prisma,
+  recordPromotionObservations,
+  redis,
+  toPrismaDateTime,
+} from "@asm/db";
 
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
@@ -158,4 +164,52 @@ test("image ads leave Latest without leaking OCR or deleting original posts", as
   expect(page.posts).not.toContainEqual(expect.objectContaining({ id: ad.id }));
   expect(JSON.stringify(page)).not.toContain("Private fixture text");
   expect(await tables.Posts.where({ id: ad.id }).first()).toBeTruthy();
+});
+
+test("Latest honors late service evidence for the exact preview and complete attachment set", async () => {
+  const userId = await users.create();
+  viewer = await users.create();
+  const embeds = [
+    {
+      type: "link",
+      url: "https://studio.example/",
+      title: "Agencia de servicios",
+    },
+  ];
+  const post = await tables.Posts.create({
+    userId,
+    content: "Ofrecemos servicios de consultoría. ¡Contáctanos hoy!",
+    createdAt: toPrismaDateTime(new Date(Date.now() + 180_000)),
+    embeds,
+  });
+  const attachments = await tables.PostMedia.createAll(
+    [1, 2].map((index) => ({
+      id: crypto.randomUUID(),
+      postId: post.id,
+      userId,
+      _type: "IMAGE" as const,
+      status: "READY" as const,
+      mimeType: "image/jpeg",
+      url: `https://example.test/${index}.jpg`,
+    }))
+  );
+  const visible = async () => {
+    const response = await fetchPage();
+    expect(response.status).toBe(200);
+    const page: { posts: { id: string }[] } = await response.json();
+    return page.posts.some((item) => item.id === post.id);
+  };
+  expect(await visible()).toBe(true);
+  await recordPromotionObservations([
+    {
+      post: { ...post, embeds, attachments: attachments.toReversed() },
+      model: null,
+      evidence: "service_offer",
+    },
+  ]);
+  expect(await visible()).toBe(false);
+  await tables.Posts.where({ id: post.id }).updateAndCount({
+    embeds: [{ ...embeds[0], title: "Independent review" }],
+  });
+  expect(await visible()).toBe(true);
 });

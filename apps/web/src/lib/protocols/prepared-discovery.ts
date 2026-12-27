@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { preparationKey, redis, scheduledPermutation } from "@asm/db";
+import {
+  preparationKey,
+  promotionPolicy,
+  redis,
+  scheduledPermutation,
+} from "@asm/db";
 import type { RefreshOptions } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
@@ -11,6 +16,7 @@ import {
   externalNetworkPostAllowed,
   externalPostSchema,
   isFeedPromotion,
+  isExternalTrendingPost,
   matchesAvoidedTopic,
 } from "@asm/protocols/discovery";
 import type { DiscoveryContent } from "@asm/protocols/discovery";
@@ -55,9 +61,15 @@ export function discoveryActivity(
   userId: string,
   context: NetworkFeedContext,
   locale: string,
-  content: DiscoveryContent
+  content: DiscoveryContent,
+  mode: "trending" | "personalized" = "personalized"
 ): RefreshOptions {
-  const bluesky = { profile: context.selected.id, locale, content };
+  const bluesky = {
+    profile: context.selected.id,
+    locale,
+    content,
+    ...(mode === "trending" ? { mode } : {}),
+  };
   return {
     userId,
     bluesky,
@@ -186,7 +198,8 @@ export async function preparedDiscovery(
     load(options, context, sidebar ? 60 : 20),
     AbortSignal.timeout(100)
   ).catch(() => null);
-  const surface = sidebar ? "trending" : "home";
+  const feed = options.bluesky?.mode === "trending" ? "home-trending" : "home";
+  const surface = sidebar ? "trending" : feed;
   lookups.add(1, { surface, outcome: result ? "hit" : "miss" });
   if (result) {
     age.record(Date.now() - result.at, { surface });
@@ -198,6 +211,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
   if (!options.bluesky) {
     return false;
   }
+  const mode = options.bluesky.mode ?? "personalized";
   const locale = discoveryLocaleSchema.parse(options.bluesky.locale);
   const content = discoveryContentSchema.parse(options.bluesky.content);
   const context = await networkFeedContext(
@@ -207,7 +221,9 @@ export async function prepareDiscovery(options: RefreshOptions) {
   const key = snapshotKey(options);
   if (
     key !==
-    snapshotKey(discoveryActivity(options.userId, context, locale, content))
+    snapshotKey(
+      discoveryActivity(options.userId, context, locale, content, mode)
+    )
   ) {
     return false;
   }
@@ -222,7 +238,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
   const signal = AbortSignal.timeout(3000);
   const read = (terms: string[]) =>
     readBlueskyDiscovery(
-      "personalized",
+      mode,
       undefined,
       signal,
       crypto.randomUUID(),
@@ -247,7 +263,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
   ) {
     return false;
   }
-  const primary = page.items.map((post) => post.id);
+  const consumed = new Set(page.items.map((post) => post.id));
   const pool = new Map<string, ExternalPost>();
   for (const post of [
     ...extra.flatMap((batch) => batch?.items ?? []),
@@ -257,9 +273,10 @@ export async function prepareDiscovery(options: RefreshOptions) {
       break;
     }
     if (
-      !primary.includes(post.id) &&
+      !consumed.has(post.id) &&
       !pool.has(post.id) &&
       !isFeedPromotion(post) &&
+      (mode !== "trending" || isExternalTrendingPost(post)) &&
       externalNetworkPostAllowed(
         post,
         context.preferences,
@@ -275,10 +292,27 @@ export async function prepareDiscovery(options: RefreshOptions) {
       pool.set(post.id, post);
     }
   }
+  // The cursor still covers all primary rows. An ineligible primary must
+  // never be reintroduced by a previous snapshot or a related-topic batch.
+  const primaryPosts = page.items.filter(
+    (post) =>
+      !isFeedPromotion(post) &&
+      (mode !== "trending" || isExternalTrendingPost(post))
+  );
+  const { suppressed } = await promotionPolicy(
+    [...primaryPosts, ...pool.values()],
+    options.userId
+  );
+  const primary = primaryPosts
+    .filter((post) => !suppressed.has(post.id))
+    .map((post) => post.id);
+  if (!primary.length) {
+    return false;
+  }
   const ordered = await scheduleExternalForViewer(
-    [...pool.values()],
+    [...pool.values()].filter((post) => !suppressed.has(post.id)),
     context.profile,
-    { locale, interests: neighbors, video: content === "video" },
+    { locale, mode, interests: neighbors, video: content === "video" },
     (payload, size) => scheduledPermutation(payload, size, true, options.userId)
   );
   const value = snapshot.parse({

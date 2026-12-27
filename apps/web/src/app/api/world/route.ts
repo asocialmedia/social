@@ -1,6 +1,7 @@
 import { getClientIpFromRequest, hashViewerId } from "@asm/db";
 import { after } from "next/server";
 
+import { eligibleWorldStories } from "@/lib/world/eligibility";
 import { worldFeed } from "@/lib/world/feed";
 import { readOpens, recordOpen } from "@/lib/world/opens";
 import { worldLimit } from "@/lib/world/rate-limit";
@@ -23,11 +24,12 @@ export async function GET(request: Request) {
   }
   // Bound the legacy single-response feed. Current clients use paged reads.
   const counts = new Map<string, number>();
-  const stories = feed.stories.filter((story) => {
+  const bounded = feed.stories.filter((story) => {
     const count = counts.get(story.source) ?? 0;
     counts.set(story.source, count + 1);
     return count < 50;
   });
+  const stories = await eligibleWorldStories(bounded);
   return Response.json(
     {
       ...feed,
@@ -36,8 +38,7 @@ export async function GET(request: Request) {
     },
     {
       headers: {
-        "Cache-Control":
-          "public, max-age=30, s-maxage=60, stale-while-revalidate=120, stale-if-error=600",
+        "Cache-Control": "no-store",
       },
     }
   );
@@ -59,7 +60,9 @@ export async function POST(request: Request) {
     return new Response(null, { status: 400 });
   }
   const feed = await worldFeed(after);
-  if (!feed.stories.some((story) => story.key === key)) {
+  const story = feed.stories.find((item) => item.key === key);
+  const [visible] = story ? await eligibleWorldStories([story]) : [];
+  if (!visible) {
     return new Response(null, { status: 404 });
   }
   try {

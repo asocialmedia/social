@@ -49,3 +49,31 @@ test("a Next response disconnect does not trigger a source outage", () => {
   );
   expect(warn).not.toHaveBeenCalled();
 });
+
+test("receipt warnings retain the field and code without emitting sensitive metadata", async () => {
+  const { discoveryMetadata } = await import("./discovery-metadata");
+  const { signNetworkObservation } = await import("./network-observation");
+  warn.mockClear();
+  const result = await discoveryMetadata(
+    "bluesky-receipts",
+    new AbortController().signal,
+    () =>
+      signNetworkObservation("private-reader", {
+        authorId: "private-author",
+        hasImage: false,
+        hasVideo: false,
+        postId: "private-post",
+        profileId: "default",
+        publicContent: true,
+        revision: 1,
+        source: "bluesky",
+        topics: ["private-topic".repeat(20)],
+      })
+  );
+  expect(result).toBeUndefined();
+  expect(warn).toHaveBeenCalledWith(
+    { source: "bluesky-receipts", error: "observation.topics.too_big" },
+    expect.any(String)
+  );
+  expect(JSON.stringify(warn.mock.calls)).not.toContain("private-");
+});

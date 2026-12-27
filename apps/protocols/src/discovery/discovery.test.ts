@@ -1820,3 +1820,135 @@ test.each(["latest", "personalized", "trending"] as const)(
     );
   }
 );
+
+test("sparse Trending scans at most three pages, deduplicates and keeps top order", async () => {
+  const calls: (string | undefined)[] = [];
+  const discovery = new BlueskyDiscovery({
+    allowsRecommendations: async () => true,
+    getAuthorFeed: async () => ({ cursor: null, items: [] }),
+    getProfile: async () => profile,
+    searchPosts: async (_query, sort, options) => {
+      expect(sort).toBe("top");
+      calls.push(options?.cursor);
+      const index = calls.length;
+      return {
+        cursor: String(index),
+        items: [
+          { ...post(0), text: "Anime review" },
+          {
+            ...post(index, `did:web:author${index}.test`),
+            text: "Anime news",
+            upstreamCounts: { ...post(0).upstreamCounts, likes: index * 100 },
+          },
+          { ...post(99), text: "Anime prints. DM to order" },
+          {
+            ...post(100),
+            text: "Anime",
+            upstreamCounts: { ...post(0).upstreamCounts, likes: 1 },
+          },
+          { ...post(101), text: "Gardening" },
+          {
+            ...post(102),
+            text: "See @anime.example and https://example.org/anime",
+          },
+        ],
+      };
+    },
+  });
+  const page = await discovery.read("trending", undefined, "en", ["anime"]);
+  expect(calls).toEqual([undefined, "1", "2"]);
+  expect(page.items.map((item) => item.upstreamCounts.likes)).toEqual([
+    300, 200, 100, 10,
+  ]);
+  expect(page.cursor).toBeString();
+});
+
+test("failed Trending top-ups retain earlier evidence and retry the failed cursor", async () => {
+  const calls: (string | undefined)[] = [];
+  const discovery = new BlueskyDiscovery({
+    allowsRecommendations: async () => true,
+    getAuthorFeed: async () => ({ cursor: null, items: [] }),
+    getProfile: async () => profile,
+    searchPosts: async (_query, _sort, options) => {
+      calls.push(options?.cursor);
+      if (calls.length === 2) {
+        throw new ProtocolError("unavailable", "Temporarily unavailable");
+      }
+      return {
+        cursor: options?.cursor ? null : "more",
+        items: [{ ...post(calls.length), text: "Anime news" }],
+      };
+    },
+  });
+  const page = await discovery.read("trending", undefined, "en", ["anime"]);
+  expect(page.items.map((item) => item.id)).toEqual([post(1).id]);
+  expect(page.partial).toBe(true);
+  const next = await discovery.read(
+    "trending",
+    page.cursor ?? undefined,
+    "en",
+    ["anime"]
+  );
+  expect(next.items.map((item) => item.id)).toEqual([post(3).id]);
+  expect(calls).toEqual([undefined, "more", "more"]);
+});
+
+test("Latest returns the selected posts chronologically after author balancing", async () => {
+  const discovery = new BlueskyDiscovery({
+    allowsRecommendations: async () => true,
+    getAuthorFeed: async () => ({ cursor: null, items: [] }),
+    getProfile: async () => profile,
+    searchPosts: async () => ({
+      cursor: null,
+      items: [post(1), post(2), post(3, "did:web:other.test")],
+    }),
+  });
+  const page = await discovery.read("latest", undefined, "en", ["example"]);
+  expect(page.items.map((item) => item.createdAt)).toEqual(
+    [1, 2, 3].map((index) => post(index).createdAt)
+  );
+});
+
+test("continuation revalidation removes edits that lose the requested topic", async () => {
+  const items = Array.from({ length: 21 }, (_, index) => post(index));
+  const discovery = new BlueskyDiscovery({
+    allowsRecommendations: async () => true,
+    getAuthorFeed: async () => ({ cursor: null, items: [] }),
+    getProfile: async () => profile,
+    getPosts: async (ids) =>
+      items
+        .filter((item) => ids.includes(item.id))
+        .map((item) => ({ ...item, text: "Edited unrelated text" })),
+    searchPosts: async () => ({ cursor: null, items }),
+  });
+  const first = await discovery.read("latest", undefined, "en", ["example"]);
+  const next = await discovery.read("latest", first.cursor ?? undefined, "en", [
+    "example",
+  ]);
+  expect(next.items).toEqual([]);
+});
+
+test("a single Latest search can fill a page and retain its buffer without a second request", async () => {
+  const limits: number[] = [];
+  const discovery = new BlueskyDiscovery({
+    allowsRecommendations: async () => true,
+    getAuthorFeed: async () => ({ cursor: null, items: [] }),
+    getProfile: async () => profile,
+    searchPosts: async (_query, sort, options) => {
+      expect(sort).toBe("latest");
+      const limit = options?.limit ?? 0;
+      limits.push(limit);
+      return {
+        cursor: null,
+        items: Array.from({ length: limit }, (_, index) => post(index)),
+      };
+    },
+  });
+  const head = await discovery.read("latest", undefined, "en", ["example"]);
+  expect(head.items).toHaveLength(20);
+  const tail = await discovery.read("latest", head.cursor ?? undefined, "en", [
+    "example",
+  ]);
+  expect(tail.items).toHaveLength(10);
+  expect(limits).toEqual([30]);
+});
