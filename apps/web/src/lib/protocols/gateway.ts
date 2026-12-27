@@ -80,6 +80,9 @@ export async function protocolRoute(
   const isSearch = operation === "search";
   const isFeed = operation === "discovery";
   const route = new URL(request.url).pathname;
+  const source = route.startsWith("/api/protocols/mastodon/")
+    ? "Mastodon"
+    : "Bluesky";
   if (!isFeed && (isSearch ? activeSearches >= 256 : active >= 128)) {
     getWebLogger()?.warn(
       {
@@ -93,7 +96,7 @@ export async function protocolRoute(
       "Protocol gateway capacity exhausted"
     );
     return Response.json(
-      { error: "Bluesky is busy. Try again shortly." },
+      { error: `${source} is busy. Try again shortly.` },
       { headers: { ...headers, "retry-after": "2" }, status: 503 }
     );
   }
@@ -150,9 +153,12 @@ export async function protocolRoute(
       failure = new ProtocolGatewayError(503, `${stage}_timeout`);
     }
     ({ code } = failure);
-    let message = "Bluesky is temporarily unavailable";
+    let message = `${source} is temporarily unavailable`;
     if (failure.status === 410) {
-      message = "Refresh to load a new Bluesky feed";
+      message =
+        source === "Mastodon"
+          ? "This Mastodon post is unavailable."
+          : "Refresh to load a new Bluesky feed";
     } else if (failure.status === 429) {
       message = "Too many requests. Try again shortly.";
     } else if (failure.status < 500) {

@@ -143,7 +143,7 @@ export async function downloadImage(raw: string, output: string) {
 // World thumbnails are normalized by the guarded web downloader. A digest references
 // the exact JPEG the client will see. No publisher URL passes the worker allowlist.
 export async function readWorldThumbnail(reference: string, output: string) {
-  if (!/^world:[a-f0-9]{64}$/u.test(reference)) {
+  if (!/^(?:world|mastodon):[a-f0-9]{64}$/u.test(reference)) {
     throw new Error("Invalid World thumbnail reference");
   }
   const bytes = await cacheRedis.getBuffer(`asm:thumbnail:${reference}`);
@@ -151,7 +151,7 @@ export async function readWorldThumbnail(reference: string, output: string) {
     !bytes ||
     bytes.length > 196_608 ||
     !bytes.length ||
-    createHash("sha256").update(bytes).digest("hex") !== reference.slice(6)
+    createHash("sha256").update(bytes).digest("hex") !== reference.split(":")[1]
   ) {
     throw new ExternalMediaDownloadDeferredError(
       "World thumbnail expired",
@@ -164,9 +164,11 @@ export async function readWorldThumbnail(reference: string, output: string) {
 
 export async function processExternalMediaSafety(raw: unknown) {
   const input = externalSafetyJobSchema.parse(raw);
-  const world = input.images.some((url) => url.startsWith("world:"));
+  const cachedImage = input.images.some(
+    (url) => url.startsWith("world:") || url.startsWith("mastodon:")
+  );
   if (
-    world &&
+    cachedImage &&
     (input.images.length !== 1 ||
       mediaSafetyInput(input.images, input.text).key !== input.key)
   ) {
@@ -199,7 +201,7 @@ export async function processExternalMediaSafety(raw: unknown) {
         input.images.slice(offset, offset + 4).map(async (url, index) => {
           const output = path.join(directory, `${offset + index}.jpg`);
           try {
-            const download = world ? readWorldThumbnail : downloadImage;
+            const download = cachedImage ? readWorldThumbnail : downloadImage;
             await download(url, output);
           } catch (error) {
             if (
@@ -271,7 +273,7 @@ export async function processExternalMediaSafety(raw: unknown) {
     );
     await releaseExternalMediaSafetyClaim(input);
     // A thumbnail verdict changes no story membership. Avoid refreshing every reader.
-    if (!world) {
+    if (!cachedImage) {
       await redis.publish(
         FEED_EVENTS_CHANNEL,
         JSON.stringify({ source: "bluesky" })

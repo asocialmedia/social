@@ -1,0 +1,355 @@
+import type { ExternalPost } from "@asm/protocols/contracts";
+import type { MastodonInstance } from "@asm/protocols/discovery";
+import {
+  mastodonResourceQuery,
+  mastodonInstance,
+  mastodonInventoryFor,
+  mastodonLocalId,
+  readJsonBounded,
+  retryAfterMs,
+} from "@asm/protocols/discovery";
+import { z } from "zod";
+
+import { mastodonUrl } from "../reader/mastodon-read";
+import type { MastodonRead } from "../reader/mastodon-read";
+import {
+  normalizeMastodonAccount,
+  normalizeMastodonStatus,
+  normalizeMastodonReply,
+  remoteReplyReference,
+} from "./mastodon-status";
+
+const contextSchema = z.object({ descendants: z.array(z.unknown()).max(1000) });
+type Reply = NonNullable<ReturnType<typeof normalizeMastodonReply>>;
+export function publicDescendants(
+  raw: unknown,
+  root: ExternalPost,
+  instance: MastodonInstance,
+  remote = new Map<string, Reply>()
+) {
+  const rows = contextSchema.parse(raw).descendants;
+  const pending = rows.slice(0, 160).flatMap((row) => {
+    const local = normalizeMastodonReply(row, instance);
+    if (local) {
+      return [local];
+    }
+    const ref = remoteReplyReference(row, instance);
+    const verified = ref && remote.get(ref.uri);
+    return verified && verified.post.reading?.statusId === ref?.reading.statusId
+      ? [verified]
+      : [];
+  });
+  const seen = new Set([root.id]);
+  const parents = new Map([[root.reading?.statusId, root]]);
+  const items: ExternalPost[] = [];
+  for (let depth = 0; depth < 12 && items.length < 80; depth += 1) {
+    const level = pending.filter(({ parent }) => parents.has(parent));
+    const before = items.length;
+    for (const { parent, parentAccount, post } of level) {
+      const original = parents.get(parent);
+      if (
+        !original ||
+        original.reading?.accountId !== parentAccount ||
+        seen.has(post.id) ||
+        parents.has(post.reading?.statusId)
+      ) {
+        continue;
+      }
+      seen.add(post.id);
+      parents.set(post.reading?.statusId, post);
+      items.push({ ...post, replyTo: original.id });
+      if (items.length === 80) {
+        break;
+      }
+    }
+    if (items.length === before) {
+      break;
+    }
+  }
+  return items;
+}
+
+export function createMastodonResource(
+  redis: {
+    eval: (
+      script: string,
+      keys: number,
+      ...values: (string | number)[]
+    ) => Promise<unknown>;
+  },
+  request: (url: string, init: RequestInit) => Promise<Response>
+) {
+  return async (req: Request) => {
+    const input = mastodonResourceQuery.safeParse(
+      Object.fromEntries(new URL(req.url).searchParams)
+    );
+    if (!input.success) {
+      return new Response(null, { status: 400 });
+    }
+    const query = input.data;
+    const identity = "uri" in query ? query.uri : query.actor;
+    const instance = mastodonInstance.parse(new URL(identity).hostname);
+    const inventory = mastodonInventoryFor(instance);
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(8000)]);
+    async function read(
+      op: MastodonRead,
+      origin = instance,
+      deadline = signal
+    ) {
+      const budget = mastodonInventoryFor(origin);
+      deadline.throwIfAborted();
+      const allowed = await redis.eval(
+        `
+if redis.call('EXISTS',KEYS[1])==1 then return 0 end
+local n=redis.call('INCR',KEYS[2])
+if n==1 then redis.call('EXPIRE',KEYS[2],60) end
+if n>36 then return 0 end
+return 1`,
+        2,
+        `${budget}:pause`,
+        `${budget}:budget`
+      );
+      if (allowed !== 1) {
+        throw new Error("Origin paused");
+      }
+      const response = await request(mastodonUrl(origin, op), {
+        headers: { accept: "application/json" },
+        redirect: "error",
+        signal: deadline,
+      });
+      if (response.ok) {
+        return readJsonBounded(response, 2 * 1024 * 1024, deadline);
+      }
+      await response.body?.cancel();
+      if (response.status === 404 || response.status === 410) {
+        return null;
+      }
+      if ([429, 401, 403].includes(response.status)) {
+        const pause =
+          response.status === 429
+            ? (retryAfterMs(response.headers.get("retry-after")) ?? 300_000)
+            : 900_000;
+        await redis.eval(
+          "if redis.call('PTTL',KEYS[1])<tonumber(ARGV[1]) then redis.call('SET',KEYS[1],'1','PX',ARGV[1]) end",
+          1,
+          `${budget}:pause`,
+          Math.max(1000, pause)
+        );
+      }
+      throw new Error("Origin unavailable");
+    }
+    try {
+      if ("actor" in query) {
+        const name = query.actor.split("/").at(-1) ?? "";
+        const account = normalizeMastodonAccount(
+          await read(
+            query.actor.includes("/ap/users/")
+              ? { kind: "accountById", id: name }
+              : { kind: "account", name }
+          ),
+          instance
+        );
+        if (!account || account.author.id !== query.actor) {
+          return { items: [], cursor: null };
+        }
+        if (query.kind === "profile") {
+          return { author: account.author, items: [], images: account.images };
+        }
+        const rows = z
+          .array(z.unknown())
+          .max(20)
+          .parse(
+            await read({
+              kind: "posts",
+              id: account.localId,
+              before: query.cursor,
+            })
+          );
+        const items = rows.flatMap((row) => {
+          const post =
+            query.tab === "replies"
+              ? normalizeMastodonReply(row, instance)?.post
+              : normalizeMastodonStatus(row, Date.now(), instance);
+          return post?.author.id === query.actor &&
+            post.reading?.accountId === account.localId &&
+            (query.tab !== "media" || post.media.length)
+            ? [post]
+            : [];
+        });
+        const last = z.object({ id: mastodonLocalId }).safeParse(rows.at(-1))
+          .data?.id;
+        return {
+          author: account.author,
+          items,
+          cursor:
+            last && (!query.cursor || BigInt(last) < BigInt(query.cursor))
+              ? last
+              : null,
+        };
+      }
+      const id = mastodonLocalId.parse(query.uri.split("/").at(-1));
+      const raw = await read({ kind: "status", id });
+      const post =
+        normalizeMastodonStatus(raw, Date.now(), instance) ??
+        normalizeMastodonReply(raw, instance)?.post;
+      if (post && post.id !== query.uri) {
+        return { post: null, items: [] };
+      }
+      if (!post) {
+        await redis.eval(
+          `
+local inventory = redis.call('GET',KEYS[2])
+if not inventory then return 0 end
+local rows = cjson.decode(inventory)
+for _,row in ipairs(rows) do
+ if row.id==ARGV[1] then
+ redis.call('SET',KEYS[3],'1')
+ redis.call('INCR',KEYS[1])
+ redis.call('DEL',KEYS[2])
+ return 1
+ end
+end
+return 0`,
+          3,
+          `${inventory}:generation`,
+          inventory,
+          `${inventory}:withdrawn:${id}`,
+          query.uri
+        );
+        return { post: null, items: [] };
+      }
+      const permitted = await redis.eval(
+        "return redis.call('EXISTS',KEYS[1])",
+        1,
+        `${inventory}:withdrawn:${id}`
+      );
+      if (permitted !== 0) {
+        return { post: null, items: [] };
+      }
+      if (query.kind === "status") {
+        return { post, items: [] };
+      }
+      try {
+        const context = await read({ kind: "context", id });
+        const remote = await verifyRemoteReplies(
+          context,
+          post,
+          instance,
+          read,
+          signal
+        );
+        return {
+          post,
+          items: publicDescendants(context, post, instance, remote.verified),
+          partial: remote.partial,
+        };
+      } catch {
+        return { post, items: [], partial: true };
+      }
+    } catch {
+      return new Response(null, { status: 503 });
+    }
+  };
+}
+
+const parentIdentity = z.object({
+  id: mastodonLocalId,
+  uri: z.string(),
+  account: z.object({ id: mastodonLocalId, uri: z.string() }),
+  visibility: z.literal("public"),
+  reblog: z.null(),
+  local_only: z.literal(false).optional(),
+});
+async function verifyRemoteReplies(
+  raw: unknown,
+  root: ExternalPost,
+  instance: MastodonInstance,
+  read: (
+    op: MastodonRead,
+    origin: MastodonInstance,
+    deadline: AbortSignal
+  ) => Promise<unknown>,
+  signal: AbortSignal
+) {
+  const rows = contextSchema.parse(raw).descendants.slice(0, 160);
+  const parents = new Map([
+    [
+      root.reading?.statusId,
+      {
+        uri: root.id,
+        actor: root.author.id,
+        accountId: root.reading?.accountId,
+      },
+    ],
+  ]);
+  const refs = new Map<
+    string,
+    NonNullable<ReturnType<typeof remoteReplyReference>>
+  >();
+  for (const row of rows) {
+    const ref = remoteReplyReference(row, instance);
+    if (ref) {
+      refs.set(ref.uri, ref);
+      parents.set(ref.reading.statusId, {
+        uri: ref.uri,
+        actor: ref.actor,
+        accountId: ref.reading.accountId,
+      });
+    } else {
+      const reply = normalizeMastodonReply(row, instance)?.post;
+      if (reply) {
+        parents.set(reply.reading?.statusId, {
+          uri: reply.id,
+          actor: reply.author.id,
+          accountId: reply.reading?.accountId,
+        });
+      }
+    }
+  }
+  const verified = new Map<string, Reply>();
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+  const reads = await Promise.allSettled(
+    [...refs.values()]
+      .filter((ref) => parents.get(ref.parent)?.accountId === ref.parentAccount)
+      .slice(0, 4)
+      .map(async (ref) => {
+        const expected = parents.get(ref.parent);
+        if (!expected) {
+          return;
+        }
+        const original = normalizeMastodonReply(
+          await read({ kind: "status", id: ref.id }, ref.origin, deadline),
+          ref.origin
+        );
+        if (
+          !original ||
+          original.post.id !== ref.uri ||
+          original.post.author.id !== ref.actor
+        ) {
+          return;
+        }
+        const parent = parentIdentity.safeParse(
+          await read(
+            { kind: "status", id: original.parent },
+            ref.origin,
+            deadline
+          )
+        ).data;
+        if (
+          !parent ||
+          parent.id !== original.parent ||
+          parent.account.id !== original.parentAccount ||
+          parent.uri !== expected.uri ||
+          parent.account.uri !== expected.actor
+        ) {
+          return;
+        }
+        verified.set(ref.uri, {
+          post: { ...original.post, reading: ref.reading },
+          parent: ref.parent,
+          parentAccount: ref.parentAccount,
+        });
+      })
+  );
+  return { verified, partial: reads.some((r) => r.status === "rejected") };
+}

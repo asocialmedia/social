@@ -24,6 +24,7 @@ const operation = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("status"), id: mastodonLocalId }),
   z.strictObject({ kind: z.literal("context"), id: mastodonLocalId }),
+  z.strictObject({ kind: z.literal("accountById"), id: mastodonLocalId }),
   z.strictObject({ kind: z.literal("account"), name: accountName }),
   z.strictObject({
     kind: z.literal("posts"),
@@ -53,6 +54,9 @@ export function mastodonUrl(instance: MastodonInstance, input: MastodonRead) {
     case "status":
     case "context": {
       return `${base}/statuses/${read.id}${read.kind === "context" ? "/context" : ""}`;
+    }
+    case "accountById": {
+      return `${base}/accounts/${read.id}`;
     }
     case "account": {
       return `${base}/accounts/lookup?acct=${read.name}`;
@@ -94,6 +98,8 @@ export function mastodonOperation(
         : { kind: "tag", tag: decodeURIComponent(child ?? ""), since };
   } else if (resource === "statuses") {
     candidate = { kind: child === "context" ? "context" : "status", id: value };
+  } else if (resource === "accounts" && value !== "lookup" && !child) {
+    candidate = { kind: "accountById", id: value };
   } else if (resource === "accounts") {
     candidate =
       value === "lookup"

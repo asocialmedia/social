@@ -1,12 +1,21 @@
 import { z } from "zod";
 
-import { externalStateSchema, externalUriSchema } from "./interactions";
+import {
+  externalStateSchema,
+  externalUriSchema,
+  mutationForUri,
+} from "./interactions";
 
 export const mastodonInventoryKey = "asm:protocols:{mastodon:v1}:inventory";
-export const mastodonInstance = z.enum([
+export const mastodonDiscoveryInstances = [
   "mastodon.social",
   "mastodon.online",
   "fosstodon.org",
+] as const;
+// Additional approved origins can resolve public conversations without joining discovery.
+export const mastodonInstance = z.enum([
+  ...mastodonDiscoveryInstances,
+  "mastodon.de",
 ]);
 export type MastodonInstance = z.infer<typeof mastodonInstance>;
 export function mastodonInventoryFor(instance: MastodonInstance) {
@@ -16,7 +25,8 @@ export function mastodonInventoryFor(instance: MastodonInstance) {
 }
 
 export const mastodonLocalId = z.string().regex(/^[0-9]{1,24}$/);
-const actorPattern = /^https:\/\/(?<host>[a-z.]+)\/users\/[A-Za-z0-9_]{1,64}$/;
+const actorPattern =
+  /^https:\/\/(?<host>[a-z.]+)\/(?:users\/[A-Za-z0-9_]{1,64}|ap\/users\/[0-9]{1,24})$/;
 export const mastodonAuthorId = z
   .string()
   .max(128)
@@ -64,6 +74,71 @@ const counter = z
   .nonnegative()
   .max(2 ** 32 - 1);
 
+export const mastodonMutationSchema = mutationForUri(mastodonPostId);
+export function mastodonMediaHost(instance: MastodonInstance) {
+  return instance === "mastodon.de" ? "media.mastodon.de" : `files.${instance}`;
+}
+export const mastodonImageSource = z
+  .string()
+  .max(512)
+  .regex(
+    /^https:\/\/(?:files\.(?:mastodon\.social|mastodon\.online|fosstodon\.org)|media\.mastodon\.de)\/accounts\/(?:avatars|headers)\/(?:\d{3}\/){3,8}(?:original|static)\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/u
+  );
+export function mastodonImagePath(actor: string, kind: "avatar" | "banner") {
+  return `/api/protocols/mastodon/image?kind=${kind}&actor=${encodeURIComponent(actor)}`;
+}
+export const mastodonAuthorSchema = z
+  .object({
+    source: z.literal("mastodon"),
+    id: mastodonAuthorId,
+    avatarUrl: z.string().max(512).optional(),
+    bannerUrl: z.string().max(512).optional(),
+    handle: z.string(),
+    url: z.string(),
+    displayName: z.string().min(1).max(120),
+    labels: z.array(z.string()).max(0),
+    description: z.string().max(3000).optional(),
+    upstreamCounts: z.object({
+      followers: counter.optional(),
+      following: counter.optional(),
+      posts: counter.optional(),
+    }),
+  })
+  .refine((author) => {
+    const host = actorPattern.exec(author.id)?.groups?.host;
+    const [name = ""] = author.handle.split("@");
+    if (
+      !/^[A-Za-z0-9_]{1,64}$/.test(name) ||
+      (!author.id.includes("/ap/users/") &&
+        !author.id.endsWith(`/users/${name}`))
+    ) {
+      return false;
+    }
+    return (
+      (!author.avatarUrl ||
+        author.avatarUrl === mastodonImagePath(author.id, "avatar")) &&
+      (!author.bannerUrl ||
+        author.bannerUrl === mastodonImagePath(author.id, "banner")) &&
+      author.url === `https://${host}/@${name}` &&
+      author.handle === `${name}@${host}`
+    );
+  });
+
+export function externalProvider(id: string) {
+  return mastodonAuthorId.safeParse(id).success ||
+    mastodonPostId.safeParse(id).success
+    ? "mastodon"
+    : "bluesky";
+}
+
+export function externalProfilePath(actor: string) {
+  return `/network/${externalProvider(actor)}/profile?actor=${encodeURIComponent(actor)}`;
+}
+
+export function externalDetailPath(uri: string) {
+  return `/network/${externalProvider(uri)}?uri=${encodeURIComponent(uri)}`;
+}
+
 // Keep public text separate from AT records. Never accept embedded markup, media,
 // client-supplied interest overrides or a link to a different host or identity.
 export const mastodonPostSchema = z
@@ -81,15 +156,7 @@ export const mastodonPostSchema = z
       })
       .optional(),
     url: z.string(),
-    author: z.object({
-      source: z.literal("mastodon"),
-      id: mastodonAuthorId,
-      handle: z.string(),
-      url: z.string(),
-      displayName: z.string().min(1).max(120),
-      labels: z.array(z.string()).max(0),
-      upstreamCounts: z.object({}),
-    }),
+    author: mastodonAuthorSchema,
     text: z.string().min(1).max(3000),
     segments: z.array(z.object({ text: z.string() })).length(1),
     createdAt: z.iso.datetime({ offset: true }),
@@ -110,18 +177,65 @@ export const mastodonPostSchema = z
   })
   .refine((post) => {
     const origin = actorPattern.exec(post.author.id)?.groups?.host;
-    const name = post.author.id.split("/").at(-1);
+
     const id = post.id.split("/").at(-1);
     return (
       (post.reading
-        ? post.reading.instance !== origin || post.reading.statusId === id
+        ? post.reading.instance !== origin ||
+          (post.reading.statusId === id &&
+            (!post.author.id.includes("/ap/users/") ||
+              post.author.id.endsWith(`/${post.reading.accountId}`)))
         : origin === "mastodon.social") &&
       Date.parse(post.revision) >= Date.parse(post.createdAt) &&
       Date.parse(post.revision) <= Date.parse(post.indexedAt) + 5000 &&
       post.id === `${post.author.id}/statuses/${id}` &&
-      post.author.url === `https://${origin}/@${name}` &&
-      post.author.handle === `${name}@${origin}` &&
       post.url === `${post.author.url}/${id}` &&
       post.segments[0]?.text === post.text
     );
   });
+
+export const mastodonResourceQuery = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("status"), uri: mastodonPostId }),
+  z.strictObject({ kind: z.literal("thread"), uri: mastodonPostId }),
+  z.strictObject({ kind: z.literal("profile"), actor: mastodonAuthorId }),
+  z.strictObject({
+    kind: z.literal("feed"),
+    actor: mastodonAuthorId,
+    tab: z.enum(["posts", "replies", "media"]),
+    cursor: mastodonLocalId.optional(),
+  }),
+]);
+export type MastodonResourceQuery = z.infer<typeof mastodonResourceQuery>;
+export const mastodonResourceSchema = z.object({
+  author: mastodonAuthorSchema.optional(),
+  images: z
+    .object({
+      avatar: mastodonImageSource.optional(),
+      banner: mastodonImageSource.optional(),
+    })
+    .optional(),
+  post: mastodonPostSchema.nullable().optional(),
+  items: z
+    .array(
+      mastodonPostSchema.safeExtend({ replyTo: mastodonPostId.optional() })
+    )
+    .max(80),
+  cursor: mastodonLocalId.nullable().optional(),
+  partial: z.boolean().optional(),
+});
+
+// During rolling upgrades, an unfamiliar reply must not take down a known root.
+// Descendants of omitted rows are also excluded at the viewer safety boundary.
+export const mastodonThreadSchema = mastodonResourceSchema
+  .extend({
+    items: z
+      .array(
+        mastodonResourceSchema.shape.items.element.optional().catch(undefined)
+      )
+      .max(80),
+  })
+  .transform((resource) => ({
+    ...resource,
+    partial: resource.partial || resource.items.includes(undefined),
+    items: resource.items.filter((item) => item !== undefined),
+  }));

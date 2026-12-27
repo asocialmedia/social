@@ -11,14 +11,16 @@ import {
   createMastodonRefresh,
   mastodonCandidates,
 } from "./mastodon-inventory";
+import { createMastodonResource } from "./mastodon-resource";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1" || !process.env.REDIS_URL) {
   throw new Error("Use the isolated integration runner");
 }
 const redis = new Redis(process.env.REDIS_URL);
+const pause = `${mastodonInventoryKey}:pause`;
 const lease = `${mastodonInventoryKey}:lease`;
 afterAll(async () => {
-  await redis.del(mastodonInventoryKey, lease);
+  await redis.del(mastodonInventoryKey, lease, pause);
   await redis.quit();
 });
 test("replicas coalesce public reads and an expired owner cannot replace the newer inventory", async () => {
@@ -38,7 +40,7 @@ test("replicas coalesce public reads and an expired owner cannot replace the new
   expect(calls).toBe(1);
   expect(await redis.ttl(lease)).toBeGreaterThan(60);
   expect(await redis.ttl(mastodonInventoryKey)).toBeGreaterThan(0);
-  await redis.del(lease);
+  await redis.del(lease, pause);
   const abandoned = createMastodonRefresh(
     redis,
     signal,
@@ -54,7 +56,7 @@ test("replicas coalesce public reads and an expired owner cannot replace the new
 });
 
 test("a throttled batch that hits the deadline preserves the snapshot and pauses other replicas", async () => {
-  await redis.del(lease);
+  await redis.del(lease, pause);
   await redis.set(mastodonInventoryKey, "previous", "EX", 90);
   const replica = redis.duplicate();
   const { signal } = new AbortController();
@@ -90,7 +92,7 @@ test("a throttled batch that hits the deadline preserves the snapshot and pauses
     );
     await retry();
     expect(reads).toBe(0);
-    await redis.del(lease);
+    await redis.del(lease, pause);
     await retry();
     expect(reads).toBe(1);
   } finally {
@@ -99,7 +101,7 @@ test("a throttled batch that hits the deadline preserves the snapshot and pauses
 }, 15_000);
 
 test("a cancelled worker cannot extend the replacement owner's lease", async () => {
-  await redis.del(lease);
+  await redis.del(lease, pause);
   const controller = new AbortController();
   const refresh = createMastodonRefresh(
     redis,
@@ -187,5 +189,47 @@ test("the incremental cursor survives replica handoff and advances only with a f
     expect(await redis.get(cursorKey)).toBe(second);
   } finally {
     await redis.del(cursorKey, lock, inventory);
+  }
+});
+
+test("a delayed refresh cannot restore a withdrawn status after a verified 404", async () => {
+  const instance = "mastodon.online";
+  const key = mastodonInventoryFor(instance);
+  const uri = "https://mastodon.online/users/team/statuses/42";
+  const controller = new AbortController();
+  const read = createMastodonResource(redis, () =>
+    Promise.resolve(new Response(null, { status: 404 }))
+  );
+  try {
+    await redis.set(key, JSON.stringify([{ id: uri }]));
+    const refresh = createMastodonRefresh(
+      redis,
+      controller.signal,
+      () => {},
+      async () => {
+        const result = await read(
+          new Request(
+            `http://localhost/v1/mastodon?${new URLSearchParams({
+              kind: "status",
+              uri,
+            })}`
+          )
+        );
+        expect(result).toEqual({ post: null, items: [] });
+        return { items: [], failed: 0, backoff: 0 };
+      },
+      instance
+    );
+    await refresh();
+    expect(await redis.get(key)).toBeNull();
+    expect(await redis.get(`${key}:withdrawn:42`)).toBe("1");
+  } finally {
+    await redis.del(
+      key,
+      `${key}:lease`,
+      `${key}:generation`,
+      `${key}:withdrawn:42`,
+      `${key}:budget`
+    );
   }
 });

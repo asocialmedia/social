@@ -27,9 +27,22 @@ import {
 export {
   mastodonPostSchema,
   mastodonInventoryKey,
+  mastodonImageSource,
+  mastodonMediaHost,
+  mastodonImagePath,
+  mastodonMutationSchema,
+  mastodonAuthorSchema,
+  externalProvider,
+  externalDetailPath,
+  externalProfilePath,
+  mastodonResourceQuery,
+  mastodonResourceSchema,
+  mastodonThreadSchema,
+  type MastodonResourceQuery,
   mastodonInventoryFor,
   externalObjectIdentity,
   mastodonActorForPost,
+  mastodonDiscoveryInstances,
   mastodonInstance,
   mastodonLocalId,
   mastodonAuthorId,
@@ -503,7 +516,7 @@ export async function readDiscoveryPage(options: {
       if (options.refresh) {
         query.set("refresh", "1");
       }
-      if (options.mixed && !options.following) {
+      if (options.mixed && (!options.following || options.federated)) {
         query.set("mixed", "1");
         if (options.federated && options.content !== "video") {
           query.set("federated", "1");
@@ -685,3 +698,35 @@ export type {
   NativeMomentum,
   RankablePost,
 } from "./rank-feed";
+
+export function authorFeedDisplay(input: {
+  tab: "posts" | "replies" | "media";
+  count: number;
+  loading: boolean;
+  failed: boolean;
+  more: boolean;
+}) {
+  const { tab, count: visibleCount, loading, failed, more } = input;
+  if (failed) {
+    return {
+      kind: "error" as const,
+      message: visibleCount
+        ? `Couldn’t load more ${tab}.`
+        : `Couldn’t load this profile’s ${tab}.`,
+    };
+  }
+  if (loading) {
+    return { kind: "loading" as const };
+  }
+  if (!visibleCount) {
+    return {
+      kind: "empty" as const,
+      title: more ? `No recent ${tab}` : `No ${tab} to show`,
+      description: more
+        ? `You can check older ${tab} from this profile.`
+        : `Public ${tab} from this profile will appear here.`,
+      action: more ? `Check older ${tab}` : null,
+    };
+  }
+  return { kind: more ? ("more" as const) : ("done" as const) };
+}

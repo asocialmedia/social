@@ -1,0 +1,55 @@
+import { externalBlockIds, externalTargetHidden } from "@asm/db";
+import {
+  mastodonAuthorId,
+  mastodonMediaHost,
+  mastodonInstance,
+} from "@asm/protocols/discovery";
+
+import { getSessionFromApi } from "@/lib/auth/session";
+import { mastodonImage } from "@/lib/protocols/mastodon-image";
+import { readMastodonResource } from "@/lib/protocols/mastodon-service";
+
+const headers = {
+  "Cache-Control": "private, no-store",
+  "X-Content-Type-Options": "nosniff",
+};
+function unavailable() {
+  return new Response(null, { headers, status: 404 });
+}
+export async function GET(request: Request) {
+  const query = new URL(request.url).searchParams;
+  const actor = mastodonAuthorId.safeParse(query.get("actor")).data;
+  const kind = query.get("kind");
+  if (
+    !actor ||
+    !(kind === "avatar" || kind === "banner") ||
+    process.env.ASM_MASTODON_READS !== "1"
+  ) {
+    return unavailable();
+  }
+  const session = await getSessionFromApi();
+  const blocked = await externalBlockIds(session?.user.id);
+  if (blocked.has(actor) || (await externalTargetHidden(actor))) {
+    return unavailable();
+  }
+  const profile = await readMastodonResource(
+    { kind: "profile", actor },
+    request.signal
+  ).catch(() => null);
+  const source = profile?.images?.[kind];
+  if (
+    !source ||
+    !source.startsWith(
+      `https://${mastodonMediaHost(mastodonInstance.parse(new URL(actor).hostname))}/accounts/${kind === "avatar" ? "avatars" : "headers"}/`
+    )
+  ) {
+    return unavailable();
+  }
+  const bytes = await mastodonImage(source, kind === "banner");
+  if (!bytes || request.signal.aborted || (await externalTargetHidden(actor))) {
+    return unavailable();
+  }
+  return new Response(new Uint8Array(bytes), {
+    headers: { ...headers, "Content-Type": "image/jpeg" },
+  });
+}

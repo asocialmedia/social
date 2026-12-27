@@ -116,11 +116,12 @@ interface GuardedResponse {
 // oxlint-disable no-await-in-loop -- redirect hops are inherently sequential: each hop's Location decides the next request
 async function guardedFetch(
   rawUrl: string,
-  maxBytes: number
+  maxBytes: number,
+  redirects = MAX_REDIRECTS
 ): Promise<GuardedResponse | null> {
   let current = rawUrl;
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+  for (let hop = 0; hop <= redirects; hop += 1) {
     const guarded = await validatePublicHttpUrl(current, signal);
     if (!guarded) {
       return null;
@@ -478,9 +479,10 @@ export async function resolvePostEmbeds(
 
 // Buffer bounded images before committing headers so a stalled body becomes a 404.
 export async function fetchEmbedImage(
-  rawUrl: string
+  rawUrl: string,
+  redirects = MAX_REDIRECTS
 ): Promise<{ body: Uint8Array<ArrayBuffer>; contentType: string } | null> {
-  const response = await guardedFetch(rawUrl, IMAGE_MAX_BYTES + 1);
+  const response = await guardedFetch(rawUrl, IMAGE_MAX_BYTES + 1, redirects);
   if (!response) {
     return null;
   }

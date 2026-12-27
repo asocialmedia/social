@@ -214,7 +214,10 @@ export type FeedMixReport = z.infer<typeof feedMixReportSchema>;
 
 export async function sendFeedMixReport(
   input: FeedMixReport,
-  options: { baseUrl?: string; headers?: HeadersInit } = {}
+  options: {
+    baseUrl?: string;
+    headers?: ConstructorParameters<typeof Headers>[0];
+  } = {}
 ) {
   const headers = new Headers(options.headers);
   headers.set("content-type", "application/json");

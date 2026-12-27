@@ -157,33 +157,57 @@ export function createMastodonRefresh(
       }
       next = Date.now() + 60_000;
       const signal = AbortSignal.any([shutdown, AbortSignal.timeout(8000)]);
+      if (await redis.get(`${inventory}:pause`)) {
+        return;
+      }
+      const generation = (await redis.get(`${inventory}:generation`)) ?? "0";
       const since =
         instance === "fosstodon.org"
           ? mastodonLocalId.safeParse(await redis.get(cursorKey)).data
           : undefined;
       const { items, failed, backoff, cursor } = await read(signal, since);
       // Cancellation vetoes publication, but the current owner still owes the server its pause.
+      const checked = signal.aborted
+        ? []
+        : await Promise.all(
+            items.map(async (item) =>
+              (await redis.get(
+                `${inventory}:withdrawn:${item.id.split("/").at(-1)}`
+              ))
+                ? null
+                : item
+            )
+          );
+      const eligible = checked.filter((item) => item !== null);
       const cancelled = signal.aborted;
       const count = await redis.eval(
         `
 if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
 if tonumber(ARGV[3])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber(ARGV[3]))) end
-if ARGV[4]=='cancelled' then return -1 end
+if tonumber(ARGV[3])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[3])>0 then redis.call('SET',KEYS[5],'1','PX',ARGV[3]) end
+if ARGV[4]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[6] then return -1 end
+for i=6,#KEYS do if redis.call('EXISTS',KEYS[i])==1 then return -1 end end
 if ARGV[5]~='' then redis.call('SET',KEYS[3],ARGV[5],'EX',3600) end
 redis.call('SET',KEYS[2],ARGV[2],'EX',90)
 return 1`,
-        3,
+        5 + eligible.length,
         leaseKey,
         inventory,
         cursorKey,
+        `${inventory}:generation`,
+        `${inventory}:pause`,
+        ...eligible.map(
+          (item) => `${inventory}:withdrawn:${item.id.split("/").at(-1)}`
+        ),
         owner,
-        cancelled ? "" : JSON.stringify(items),
+        cancelled ? "" : JSON.stringify(eligible),
         backoff,
         cancelled ? "cancelled" : "publish",
-        cursor ?? ""
+        cursor ?? "",
+        generation
       );
       if (count === 1) {
-        report(items.length, failed);
+        report(eligible.length, failed);
       } else if (count === -1 && !shutdown.aborted) {
         report(0, Math.max(1, failed));
       }

@@ -4,12 +4,17 @@ import {
   externalFeedbackSchema,
   externalPostSchema,
   mastodonPostSchema,
+  mastodonThreadSchema,
   mixFeedItems,
   readDiscoveryPage,
 } from "@asm/protocols/discovery";
 
 import { mastodonCandidates } from "./mastodon-inventory";
-import { normalizeMastodonStatus } from "./mastodon-status";
+import { createMastodonResource, publicDescendants } from "./mastodon-resource";
+import {
+  normalizeMastodonAccount,
+  normalizeMastodonStatus,
+} from "./mastodon-status";
 
 const observedAt = Date.now();
 const status = {
@@ -80,6 +85,7 @@ test("canonical local public text carries engagement and cannot be handled as a 
 test("private, sensitive, non-indexable and nonlocal statuses never enter the inventory", () => {
   for (const patch of [
     { sensitive: true },
+    { local_only: true },
     { visibility: "unlisted" },
     { visibility: "direct" },
     { spoiler_text: "warning" },
@@ -154,11 +160,7 @@ test("the existing discovery client opts in only for mixed text feeds and never 
     { mixed: true, federated: true, following: true },
     { mixed: true, federated: true, content: "video" as const },
   ]) {
-    const enabled =
-      opts.mixed &&
-      opts.federated &&
-      !("following" in opts) &&
-      !("content" in opts);
+    const enabled = opts.mixed && opts.federated && !("content" in opts);
     // oxlint-disable-next-line no-await-in-loop -- test each request separately
     const page = await readDiscoveryPage({
       ...opts,
@@ -241,4 +243,238 @@ test("mixed rows preserve provider identity and stable order without changing AT
     `mastodon:${first.id}`,
     `mastodon:${second.id}`,
   ]);
+});
+
+test("only public descendants with a verified chain reach the read-only upstream thread", () => {
+  const root = normalizeMastodonStatus(status, observedAt);
+  if (!root) {
+    throw new Error("missing fixture");
+  }
+  const reply = (id: string, parent: string) => ({
+    ...status,
+    id,
+    uri: `${status.account.uri}/statuses/${id}`,
+    url: `${status.account.url}/${id}`,
+    in_reply_to_id: parent,
+    in_reply_to_account_id: status.account.id,
+  });
+  const rows = publicDescendants(
+    {
+      descendants: [
+        reply("125", "124"),
+        reply("124", "123"),
+        { ...reply("126", "123"), visibility: "private" },
+        reply("127", "126"),
+        { ...reply("128", "123"), in_reply_to_account_id: "9" },
+        reply("124", "123"),
+      ],
+    },
+    root,
+    "mastodon.social"
+  );
+  expect(rows.map((row) => [row.id, row.replyTo])).toEqual([
+    [reply("124", "123").uri, root.id],
+    [reply("125", "124").uri, reply("124", "123").uri],
+  ]);
+});
+
+test("an opaque /ap/users actor retains the full address and scoped numeric identity in a public reply", () => {
+  const account = {
+    ...status.account,
+    uri: `https://mastodon.social/ap/users/${status.account.id}`,
+  };
+  const row = { ...status, account, uri: `${account.uri}/statuses/123` };
+  const root = normalizeMastodonStatus(row, observedAt);
+  expect(root?.author.handle).toBe("team@mastodon.social");
+  expect(
+    normalizeMastodonStatus(
+      { ...row, account: { ...account, id: "42" } },
+      observedAt
+    )
+  ).toBeNull();
+  if (!root) {
+    throw new Error("invalid fixture");
+  }
+  const reply = {
+    ...row,
+    id: "124",
+    uri: `${account.uri}/statuses/124`,
+    url: `${account.url}/124`,
+    in_reply_to_id: "123",
+    in_reply_to_account_id: account.id,
+  };
+  expect(
+    publicDescendants({ descendants: [reply] }, root, "mastodon.social")
+  ).toMatchObject([{ replyTo: root.id, id: reply.uri }]);
+});
+
+test("only the actor's own approved image paths can become private profile image routes", () => {
+  const avatar =
+    "https://files.mastodon.social/accounts/avatars/001/002/003/original/image.png";
+  const banner = avatar.replace("/avatars/", "/headers/");
+  const account = {
+    ...status.account,
+    avatar_static: avatar,
+    header_static: banner,
+  };
+  const profile = normalizeMastodonAccount(account, "mastodon.social");
+  expect(profile?.images).toEqual({ avatar, banner });
+  expect(profile?.author.avatarUrl).toBe(
+    `/api/protocols/mastodon/image?kind=avatar&actor=${encodeURIComponent(account.uri)}`
+  );
+  expect(profile?.author.bannerUrl).toContain("kind=banner");
+  expect(
+    normalizeMastodonStatus({ ...status, account }, observedAt)?.author
+      .avatarUrl
+  ).toBe(profile?.author.avatarUrl);
+  for (const invalid of [
+    avatar.replace(".social/", ".online/"),
+    banner,
+    `${avatar}?proxy`,
+    avatar.replace("files.", "evil."),
+    avatar.replace("image.png", "file.svg"),
+  ]) {
+    expect(
+      normalizeMastodonAccount(
+        { ...account, avatar_static: invalid },
+        "mastodon.social"
+      )?.author.avatarUrl
+    ).toBeUndefined();
+  }
+});
+
+test.each([
+  "valid",
+  "timeout",
+  "unlisted",
+  "withdrawn",
+  "local_only",
+  "wrongParent",
+  "blockedCopy",
+])(
+  "a remote thread preserves receiving IDs and rechecks both endpoints: %s",
+  async (mode) => {
+    const remote = JSON.parse(
+      JSON.stringify(status).replaceAll("mastodon.social", "mastodon.de")
+    );
+    const original = {
+      ...remote,
+      content: "edited at origin",
+      in_reply_to_id: "456",
+      in_reply_to_account_id: "888",
+      visibility: mode === "unlisted" ? "unlisted" : "public",
+      local_only: mode === "local_only",
+    };
+    const copy = {
+      ...remote,
+      id: "77",
+      account: {
+        ...remote.account,
+        id: "222",
+        acct: "team@mastodon.de",
+        limited: mode === "blockedCopy",
+      },
+      in_reply_to_id: status.id,
+      in_reply_to_account_id: status.account.id,
+    };
+    const parent = {
+      ...status,
+      id: "456",
+      account: { ...status.account, id: "888" },
+      uri:
+        mode === "wrongParent"
+          ? "https://mastodon.social/users/team/statuses/7"
+          : status.uri,
+    };
+    const local = {
+      ...status,
+      id: "78",
+      uri: status.uri.replace("/123", "/78"),
+      url: status.url.replace("/123", "/78"),
+      in_reply_to_id: status.id,
+      in_reply_to_account_id: status.account.id,
+    };
+    let remoteReads = 0;
+    const resource = createMastodonResource(
+      {
+        eval: (script) =>
+          Promise.resolve(
+            String(script).startsWith("return redis.call") ? 0 : 1
+          ),
+      },
+      (url) => {
+        if (url.endsWith("/context")) {
+          return Promise.resolve(
+            Response.json({ descendants: [copy, local, copy] })
+          );
+        }
+        if (new URL(url).hostname === "mastodon.social") {
+          return Promise.resolve(Response.json(status));
+        }
+        remoteReads += 1;
+        if (mode === "timeout") {
+          return Promise.reject(new DOMException("Deadline", "TimeoutError"));
+        }
+        if (mode === "withdrawn") {
+          return Promise.resolve(new Response(null, { status: 410 }));
+        }
+        return Promise.resolve(
+          Response.json(url.endsWith("/456") ? parent : original)
+        );
+      }
+    );
+    const result = await resource(
+      new Request(
+        `http://localhost/?kind=thread&uri=${encodeURIComponent(status.uri)}`
+      )
+    );
+    if (result instanceof Response) {
+      throw new TypeError("missing thread");
+    }
+    expect(result.items.map((p) => p.id)).toContain(local.uri);
+    expect(result.items.length).toBe(mode === "valid" ? 2 : 1);
+    if (mode === "valid") {
+      expect(result.items[0]).toMatchObject({
+        id: original.uri,
+        replyTo: status.uri,
+        text: "edited at origin",
+        reading: {
+          instance: "mastodon.social",
+          statusId: "77",
+          accountId: "222",
+        },
+      });
+      expect(remoteReads).toBe(2);
+    }
+    if (mode === "blockedCopy") {
+      expect(remoteReads).toBe(0);
+    }
+    if (mode === "timeout") {
+      expect(result).toMatchObject({ partial: true });
+    }
+  }
+);
+
+test("an unsupported remote row is isolated without accepting a malformed root", () => {
+  const post = normalizeMastodonStatus(status, observedAt);
+  if (!post) {
+    throw new TypeError("missing post");
+  }
+  const unknown = {
+    ...post,
+    id: "https://unapproved.example/users/unknown/statuses/1",
+  };
+  const reply = {
+    ...post,
+    id: post.id.replace("/123", "/124"),
+    url: post.url.replace("/123", "/124"),
+    reading: { ...post.reading, statusId: "124" },
+    replyTo: post.id,
+  };
+  const thread = mastodonThreadSchema.parse({ post, items: [unknown, reply] });
+  expect(thread.partial).toBe(true);
+  expect(thread.items.map((p) => p.id)).toEqual([reply.id]);
+  expect(
+    mastodonThreadSchema.safeParse({ post: unknown, items: [reply] }).success
+  ).toBe(false);
 });

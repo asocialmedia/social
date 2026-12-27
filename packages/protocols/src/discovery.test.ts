@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { normalizePost } from "./bluesky/normalize";
 import { postViewSchema } from "./bluesky/schemas";
 import {
+  authorFeedDisplay,
   discoveryPageSchema,
   mixFeedItems,
   externalFeedbackSchema,
@@ -188,3 +189,32 @@ test("stale upstream posts also yield to fresh native posts without being lost",
   );
   expect(rows.map((row) => row.kind)).toEqual(["asm", "asm", "bluesky"]);
 });
+
+test.each(["posts", "replies", "media"] as const)(
+  "web and native %s tabs choose a single state on empty pages, retries and completion",
+  (tab) => {
+    const empty = { count: 0, tab, loading: false, failed: false, more: false };
+    expect(authorFeedDisplay(empty)).toMatchObject({
+      kind: "empty",
+      action: null,
+    });
+    expect(authorFeedDisplay({ ...empty, more: true })).toMatchObject({
+      kind: "empty",
+      action: `Check older ${tab}`,
+    });
+    for (const count of [0, 2]) {
+      const page = { ...empty, count, more: true };
+      expect(
+        authorFeedDisplay({ ...page, failed: true, loading: true }).kind
+      ).toBe("error");
+      expect(authorFeedDisplay({ ...page, failed: true }).kind).toBe("error");
+      expect(authorFeedDisplay({ ...page, loading: true }).kind).toBe(
+        "loading"
+      );
+    }
+    expect(authorFeedDisplay({ ...empty, count: 1, more: true }).kind).toBe(
+      "more"
+    );
+    expect(authorFeedDisplay({ ...empty, count: 1 }).kind).toBe("done");
+  }
+);

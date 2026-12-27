@@ -3,30 +3,44 @@ import type { MastodonInstance } from "@asm/protocols/discovery";
 import {
   isFeedPromotion,
   mastodonPostSchema,
+  mastodonAuthorSchema,
+  mastodonImageSource,
+  mastodonImagePath,
+  mastodonPostId,
+  mastodonInstance,
+  mastodonMediaHost,
   mastodonLocalId,
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
 const timestamp = z.iso.datetime({ offset: true });
+const accountSchema = z.object({
+  avatar_static: z.string().optional(),
+  header_static: z.string().optional(),
+  id: mastodonLocalId,
+  note: z.string().max(24_000).optional(),
+  followers_count: z.number().optional(),
+  following_count: z.number().optional(),
+  statuses_count: z.number().optional(),
+  moved: z.null().optional(),
+  username: z.string().regex(/^[A-Za-z0-9_]{1,64}$/),
+  acct: z.string(),
+  uri: z.string(),
+  url: z.string(),
+  display_name: z.string().max(120),
+  discoverable: z.literal(true),
+  indexable: z.literal(true),
+  bot: z.literal(false),
+  group: z.literal(false),
+  locked: z.literal(false),
+  suspended: z.literal(false).optional(),
+  limited: z.literal(false).optional(),
+});
 const status = z.object({
   id: mastodonLocalId,
-  account: z.object({
-    id: mastodonLocalId,
-    moved: z.null().optional(),
-    username: z.string().regex(/^[A-Za-z0-9_]{1,64}$/),
-    acct: z.string(),
-    uri: z.string(),
-    url: z.string(),
-    display_name: z.string().max(120),
-    discoverable: z.literal(true),
-    indexable: z.literal(true),
-    bot: z.literal(false),
-    group: z.literal(false),
-    locked: z.literal(false),
-    suspended: z.literal(false).optional(),
-    limited: z.literal(false).optional(),
-  }),
+  account: accountSchema,
   visibility: z.literal("public"),
+  local_only: z.literal(false).optional(),
   sensitive: z.literal(false),
   spoiler_text: z.literal(""),
   in_reply_to_id: z.null(),
@@ -110,8 +124,66 @@ function plainText(html: string) {
     .trim();
 }
 
-// Only accept an original public status from its own server. No remote lookups
-// or account media. The feed renders plain text and a validated permalink.
+function profileImages(
+  account: z.infer<typeof accountSchema>,
+  instance: MastodonInstance
+) {
+  const asset = (url: string | undefined, type: "avatars" | "headers") =>
+    url?.startsWith(`https://${mastodonMediaHost(instance)}/accounts/${type}/`)
+      ? mastodonImageSource.safeParse(url).data
+      : undefined;
+  const avatar = asset(account.avatar_static, "avatars");
+  const banner = asset(account.header_static, "headers");
+  return {
+    images: { avatar, banner },
+    paths: {
+      ...(avatar
+        ? { avatarUrl: mastodonImagePath(account.uri, "avatar") }
+        : {}),
+      ...(banner
+        ? { bannerUrl: mastodonImagePath(account.uri, "banner") }
+        : {}),
+    },
+  };
+}
+export function normalizeMastodonAccount(
+  input: unknown,
+  instance: MastodonInstance
+) {
+  const parsed = accountSchema.safeParse(input);
+  if (!parsed.success) {
+    return null;
+  }
+  const account = parsed.data;
+  if (
+    account.username !== account.acct ||
+    (account.uri !== `https://${instance}/users/${account.username}` &&
+      account.uri !== `https://${instance}/ap/users/${account.id}`)
+  ) {
+    return null;
+  }
+  const { images, paths } = profileImages(account, instance);
+  const author = mastodonAuthorSchema.safeParse({
+    ...paths,
+    source: "mastodon",
+    id: account.uri,
+    url: account.url,
+    handle: `${account.username}@${instance}`,
+    displayName: account.display_name.trim() || account.username,
+    description: plainText(account.note ?? "").slice(0, 3000),
+    upstreamCounts: {
+      followers: account.followers_count,
+      following: account.following_count,
+      posts: account.statuses_count,
+    },
+    labels: [],
+  });
+  return author.success
+    ? { author: author.data, localId: account.id, images }
+    : null;
+}
+
+// Discovery accepts originals only. Account images always use the guarded proxy.
 export function normalizeMastodonStatus(
   input: unknown,
   observedAt: number,
@@ -126,7 +198,8 @@ export function normalizeMastodonStatus(
   const revision = row.edited_at ?? row.created_at;
   if (
     account.username !== account.acct ||
-    account.uri !== `https://${instance}/users/${account.username}` ||
+    (account.uri !== `https://${instance}/users/${account.username}` &&
+      account.uri !== `https://${instance}/ap/users/${account.id}`) ||
     row.uri !== `${account.uri}/statuses/${row.id}` ||
     Date.parse(revision) < Date.parse(row.created_at) ||
     Date.parse(revision) > observedAt + 5000
@@ -147,6 +220,7 @@ export function normalizeMastodonStatus(
     url: row.url,
     revision,
     author: {
+      ...profileImages(account, instance).paths,
       source: "mastodon",
       id: account.uri,
       url: account.url,
@@ -172,4 +246,67 @@ export function normalizeMastodonStatus(
     },
   });
   return post.success && !isFeedPromotion(post.data) ? post.data : null;
+}
+
+const parentSchema = z.object({
+  in_reply_to_id: mastodonLocalId,
+  in_reply_to_account_id: mastodonLocalId,
+});
+export function normalizeMastodonReply(
+  input: unknown,
+  instance: MastodonInstance
+) {
+  const parent = parentSchema.safeParse(input);
+  if (!parent.success || !input || typeof input !== "object") {
+    return null;
+  }
+  const post = normalizeMastodonStatus(
+    { ...input, in_reply_to_id: null, in_reply_to_account_id: null },
+    Date.now(),
+    instance
+  );
+  return post
+    ? {
+        post,
+        parent: parent.data.in_reply_to_id,
+        parentAccount: parent.data.in_reply_to_account_id,
+      }
+    : null;
+}
+
+// A receiving server can attest to local moderation and parent IDs, never to
+// the current body, author metadata, counts or availability at the origin.
+const remoteReply = status.extend({
+  ...parentSchema.shape,
+  uri: mastodonPostId,
+});
+export function remoteReplyReference(
+  input: unknown,
+  receiving: MastodonInstance
+) {
+  const row = remoteReply.safeParse(input).data;
+  if (!row) {
+    return null;
+  }
+  const origin = mastodonInstance.parse(new URL(row.uri).hostname);
+  const { account } = row;
+  const id = mastodonLocalId.parse(row.uri.split("/").at(-1));
+  if (
+    origin === receiving ||
+    account.acct !== `${account.username}@${origin}` ||
+    row.uri !== `${account.uri}/statuses/${id}` ||
+    account.url !== `https://${origin}/@${account.username}` ||
+    row.url !== `${account.url}/${id}`
+  ) {
+    return null;
+  }
+  return {
+    origin,
+    id,
+    uri: row.uri,
+    actor: account.uri,
+    reading: { instance: receiving, statusId: row.id, accountId: account.id },
+    parent: row.in_reply_to_id,
+    parentAccount: row.in_reply_to_account_id,
+  };
 }

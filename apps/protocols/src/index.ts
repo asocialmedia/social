@@ -454,12 +454,12 @@ export async function startProtocols() {
       await import("./discovery/discovery-live");
     const { warmDiscoveryInventory, createDiscoveryWarmupRunner } =
       await import("./discovery/discovery-warmup");
-    const { DISCOVERY_WATCH_CHANNEL, mastodonInstance } =
+    const { DISCOVERY_WATCH_CHANNEL, mastodonDiscoveryInstances } =
       await import("@asm/protocols/discovery");
     const { createMastodonRefresh, mastodonCandidates } =
       await import("./discovery/mastodon-inventory");
     let mastodonActiveUntil = 0;
-    const mastodonRefreshers = mastodonInstance.options.map((instance) =>
+    const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) =>
       createMastodonRefresh(
         redis,
         abort.signal,
@@ -720,7 +720,13 @@ export async function startProtocols() {
       workerRoster?.disconnect();
     };
   }
+  const { createMastodonResource } =
+    await import("./discovery/mastodon-resource");
   const app = createProtocolsApp({
+    mastodon:
+      process.env.ASM_MASTODON_READS === "1" && redis && pool
+        ? createMastodonResource(redis, pool.fetch)
+        : undefined,
     client: effectiveClient,
     discover,
     explicitClient: effectiveExplicitClient,
