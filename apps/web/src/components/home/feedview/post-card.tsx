@@ -521,7 +521,13 @@ const PostContent: React.FC<PostContentProps> = ({
       ))}
       {plainEmbeds.length > 0 ? (
         // Spacing comes from the column gap, not the embeds' own top margin.
-        <PostLinkEmbeds className="" embeds={plainEmbeds} />
+        <PostLinkEmbeds
+          className=""
+          embeds={plainEmbeds}
+          siteIconUrl={
+            post.world ? (post.user?.avatarUrl ?? undefined) : undefined
+          }
+        />
       ) : null}
     </div>
   );

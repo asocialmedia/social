@@ -6,7 +6,7 @@ import { useMappingHelper, useRecyclingState } from "@shopify/flash-list";
 // externally: mobile has no iframe player, so the YouTube facade links out
 // instead of swapping in a youtube-nocookie player.
 import { Image } from "expo-image";
-import { Play } from "lucide-react-native";
+import { ArrowUpRight, Play } from "lucide-react-native";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { openExternalUrl } from "@/lib/interaction/open-url";
@@ -121,14 +121,45 @@ function YouTubeFacade({
   );
 }
 
+function EmbedBadge({
+  siteIconUrl,
+  url,
+}: {
+  siteIconUrl?: string;
+  url: string;
+}) {
+  if (siteIconUrl?.endsWith("/toi.ico")) {
+    return (
+      <View style={styles.badgeTileLight}>
+        <Text style={styles.toiText}>TOI</Text>
+      </View>
+    );
+  }
+  if (siteIconUrl) {
+    return (
+      <View style={styles.badgeTileLight}>
+        <Image
+          accessibilityLabel=""
+          contentFit="contain"
+          source={{ uri: siteIconUrl }}
+          style={styles.badgeImg}
+        />
+      </View>
+    );
+  }
+  return <SiteIcon url={url} />;
+}
+
 function OgCard({
   apiBase,
   compact = false,
   embed,
+  siteIconUrl,
 }: {
   apiBase: string;
   compact?: boolean;
   embed: LinkEmbed;
+  siteIconUrl?: string;
 }) {
   const { isDark, theme } = useAppTheme();
   const [thumbFailed, setThumbFailed] = useRecyclingState(false, [
@@ -136,6 +167,74 @@ function OgCard({
     embed.imageUrl,
   ]);
   const showThumb = embed.imageUrl && !thumbFailed;
+  const host = hostLabel(embed.url);
+  const siteLabel = embed.siteName || host || "Link";
+  const showHost = Boolean(
+    host && host.toLowerCase() !== siteLabel.toLowerCase()
+  );
+
+  if (showThumb && !compact) {
+    return (
+      <Pressable
+        accessibilityLabel={`Open link: ${embed.title}`}
+        accessibilityRole="link"
+        onPress={() => openEmbedUrl(embed.url)}
+        style={[styles.panel, panelStyle(isDark, theme.cardBg)]}
+      >
+        <View
+          style={[
+            styles.ogHeroWrap,
+            {
+              backgroundColor: isDark
+                ? "rgba(255,255,255,0.04)"
+                : "rgba(0,0,0,0.04)",
+              borderBottomColor: isDark
+                ? "rgba(255,255,255,0.1)"
+                : "rgba(0,0,0,0.08)",
+            },
+          ]}
+        >
+          <Image
+            accessibilityLabel=""
+            cachePolicy="memory-disk"
+            recyclingKey={embed.url}
+            contentFit="cover"
+            onError={() => setThumbFailed(true)}
+            source={{ uri: embedImageUrl(apiBase, embed.imageUrl ?? "") }}
+            style={styles.ogHero}
+          />
+        </View>
+        <View style={styles.ogHeroBody}>
+          <View style={styles.ogHead}>
+            <EmbedBadge siteIconUrl={siteIconUrl} url={embed.url} />
+            <Text
+              numberOfLines={1}
+              style={[styles.siteName, { color: theme.dividerText }]}
+            >
+              {siteLabel}
+              {showHost ? ` · ${host}` : ""}
+            </Text>
+            <ArrowUpRight color={theme.dividerText} size={14} />
+          </View>
+          <Text
+            numberOfLines={2}
+            style={[styles.ogHeroTitle, { color: theme.inputText }]}
+          >
+            {embed.title}
+          </Text>
+          {embed.description ? (
+            <Text
+              numberOfLines={2}
+              style={[styles.ogDesc, { color: theme.dividerText }]}
+            >
+              {embed.description}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+    );
+  }
+
   return (
     <Pressable
       accessibilityLabel={`Open link: ${embed.title}`}
@@ -146,13 +245,15 @@ function OgCard({
       <View style={[styles.ogRow, compact && styles.ogRowCompact]}>
         <View style={styles.ogBody}>
           <View style={styles.ogHead}>
-            <SiteIcon url={embed.url} />
+            <EmbedBadge siteIconUrl={siteIconUrl} url={embed.url} />
             <Text
               numberOfLines={1}
               style={[styles.siteName, { color: theme.dividerText }]}
             >
-              {embed.siteName || hostLabel(embed.url) || "Link"}
+              {siteLabel}
+              {showHost ? ` · ${host}` : ""}
             </Text>
+            <ArrowUpRight color={theme.dividerText} size={13} />
           </View>
           <Text
             numberOfLines={compact ? 1 : 2}
@@ -169,7 +270,7 @@ function OgCard({
             </Text>
           )}
         </View>
-        {showThumb ? (
+        {showThumb && compact ? (
           <Image
             accessibilityLabel=""
             cachePolicy="memory-disk"
@@ -177,7 +278,7 @@ function OgCard({
             contentFit="cover"
             onError={() => setThumbFailed(true)}
             source={{ uri: embedImageUrl(apiBase, embed.imageUrl ?? "") }}
-            style={compact ? styles.ogThumbCompact : styles.ogThumb}
+            style={styles.ogThumbCompact}
           />
         ) : null}
       </View>
@@ -189,10 +290,12 @@ export function PostLinkEmbeds({
   apiBase,
   compact = false,
   embeds,
+  siteIconUrl,
 }: {
   apiBase: string;
   compact?: boolean;
   embeds: LinkEmbed[];
+  siteIconUrl?: string;
 }) {
   const { getMappingKey } = useMappingHelper();
   if (embeds.length === 0) {
@@ -216,6 +319,7 @@ export function PostLinkEmbeds({
               compact={compact}
               embed={embed}
               key={getMappingKey(embed.url, index)}
+              siteIconUrl={siteIconUrl}
             />
           )
         )}
@@ -224,6 +328,11 @@ export function PostLinkEmbeds({
 }
 
 const styles = StyleSheet.create({
+  badgeImg: {
+    borderRadius: 2,
+    height: "100%",
+    width: "100%",
+  },
   badgeLetter: {
     fontFamily: "SofiaProBold",
     fontSize: 9,
@@ -234,6 +343,16 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     height: 16,
     justifyContent: "center",
+    width: 16,
+  },
+  badgeTileLight: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.95)",
+    borderRadius: 4,
+    height: 16,
+    justifyContent: "center",
+    overflow: "hidden",
+    padding: 1,
     width: 16,
   },
   column: {
@@ -253,6 +372,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     gap: 6,
+  },
+  ogHero: {
+    height: "100%",
+    width: "100%",
+  },
+  ogHeroBody: {
+    gap: 4,
+    padding: 12,
+  },
+  ogHeroTitle: {
+    fontFamily: "SofiaProBold",
+    fontSize: 15,
+    fontWeight: "normal",
+    lineHeight: 20,
+  },
+  ogHeroWrap: {
+    aspectRatio: 16 / 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
+    width: "100%",
   },
   ogRow: {
     alignItems: "stretch",
@@ -294,6 +433,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "normal",
     minWidth: 0,
+  },
+  toiText: {
+    color: "#dc2626",
+    fontFamily: "SofiaProBold",
+    fontSize: 6.5,
+    letterSpacing: -0.3,
   },
   ytBadge: {
     alignItems: "center",

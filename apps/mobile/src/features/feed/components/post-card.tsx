@@ -317,6 +317,7 @@ export const PostCard = memo(
     // Keep short text rows in one layer. Large or interactive media stay live.
     const cacheRow =
       !hasMediaOrEmbeds &&
+      !worldEmbed &&
       !showComments &&
       !post.external?.quote &&
       !post.parentPostId &&
@@ -641,6 +642,11 @@ export const PostCard = memo(
                             <PostLinkEmbeds
                               apiBase={apiBase}
                               embeds={plainEmbeds}
+                              siteIconUrl={
+                                world
+                                  ? (author?.avatarUrl ?? undefined)
+                                  : undefined
+                              }
                             />
                           </View>
                         </ExplicitGate>
@@ -659,6 +665,11 @@ export const PostCard = memo(
                           <PostLinkEmbeds
                             apiBase={apiBase}
                             embeds={plainEmbeds}
+                            siteIconUrl={
+                              world
+                                ? (author?.avatarUrl ?? undefined)
+                                : undefined
+                            }
                           />
                         </View>
                       )}
