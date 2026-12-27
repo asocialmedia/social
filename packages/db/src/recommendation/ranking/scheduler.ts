@@ -13,6 +13,7 @@ import type {
   RankablePost,
   ScoredCandidate,
   WorldMixCandidate,
+  WorldRotationState,
 } from "@asm/protocols/discovery";
 
 export function isPrivateScheduler(url: URL) {
@@ -74,9 +75,10 @@ export async function requestOrder(
 export async function scheduleWorldMix<T extends RankablePost>(
   candidates: WorldMixCandidate<T>[],
   config: FeedDiversityConfig,
+  rotation?: WorldRotationState,
   dispatch = requestOrder
 ): Promise<T[]> {
-  const local = () => mixWorldSnapshot(candidates);
+  const local = () => mixWorldSnapshot(candidates, rotation);
   if (
     (dispatch === requestOrder && !process.env.ASM_SCHEDULER_URL) ||
     candidates.length < 32 ||
@@ -84,7 +86,7 @@ export async function scheduleWorldMix<T extends RankablePost>(
   ) {
     return local();
   }
-  const { payload, sorted } = encodeWorldMixTask(candidates, config);
+  const { payload, sorted } = encodeWorldMixTask(candidates, config, rotation);
   const order = await scheduledPermutation(
     payload,
     sorted.length,

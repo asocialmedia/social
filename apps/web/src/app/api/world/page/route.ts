@@ -1,6 +1,7 @@
 import { getClientIpFromRequest, hashViewerId } from "@asm/db";
 import { worldSorts } from "@asm/ui/lib/world-filters";
-import { sources } from "@asm/ui/lib/world-stories";
+import { sources, worldCategories } from "@asm/ui/lib/world-stories";
+import type { Outlet } from "@asm/ui/lib/world-stories";
 import { after } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -10,10 +11,29 @@ import { worldPage } from "@/lib/world/pages";
 import { worldLimit } from "@/lib/world/rate-limit";
 
 const headers = { "Cache-Control": "private, no-store" };
+
+function parseOutletList(raw: string | null): Outlet[] {
+  if (!raw) {
+    return [];
+  }
+  const allowed = new Set<string>(sources);
+  return [
+    ...new Set(
+      raw
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item): item is Outlet => allowed.has(item))
+    ),
+  ].slice(0, sources.length);
+}
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const source = (["all", ...sources] as const).find(
     (value) => value === (params.get("source") ?? "all")
+  );
+  const category = worldCategories.find(
+    (value) => value === (params.get("category") ?? "All")
   );
   const sort = worldSorts.find(
     (value) => value === (params.get("sort") ?? "Mixed")
@@ -21,8 +41,11 @@ export async function GET(request: Request) {
   const home = params.get("home") === "1";
   const query = (params.get("q") ?? "").trim().toLowerCase();
   const cursor = params.get("cursor");
+  const pinned = parseOutletList(params.get("pinned"));
+  const muted = parseOutletList(params.get("muted"));
   if (
     !source ||
+    !category ||
     !sort ||
     query.length > 160 ||
     (cursor !== null && !/^[a-f0-9]{64}\.[1-9]\d{0,4}$/.test(cursor)) ||
@@ -38,10 +61,8 @@ export async function GET(request: Request) {
   if (home && !viewer) {
     return new Response(null, { status: 401, headers });
   }
-  const limited = await worldLimit(
-    "world-feed",
-    viewer || hashViewerId(getClientIpFromRequest(request))
-  );
+  const rotationScope = viewer || hashViewerId(getClientIpFromRequest(request));
+  const limited = await worldLimit("world-feed", rotationScope);
   if (limited) {
     return limited;
   }
@@ -58,7 +79,19 @@ export async function GET(request: Request) {
   }
   const data = await worldPage(
     feed.stories,
-    { source, sort, home, query, viewer, context, live },
+    {
+      source,
+      category,
+      sort,
+      home,
+      query,
+      viewer,
+      rotationScope,
+      pinned,
+      muted,
+      context,
+      live,
+    },
     cursor
   );
   return Response.json(data, { status: data ? 200 : 410, headers });

@@ -280,6 +280,55 @@ export function WorldCard({
               ))}
             </View>
           ) : null}
+          {story.alsoCoveredBy?.length ? (
+            <View
+              style={[
+                styles.clusterChip,
+                {
+                  backgroundColor: chip.background,
+                  borderColor: chip.border,
+                  boxShadow: chip.shadows,
+                },
+              ]}
+            >
+              <View style={styles.clusterLogos}>
+                {story.alsoCoveredBy.slice(0, 3).map((outlet, index) => (
+                  <View
+                    key={outlet}
+                    style={[
+                      styles.clusterLogoTile,
+                      index > 0 ? styles.clusterLogoOverlap : null,
+                    ]}
+                  >
+                    {outlet === "toi" ? (
+                      <Text style={styles.clusterToi}>T</Text>
+                    ) : (
+                      <Image
+                        contentFit="contain"
+                        source={{
+                          uri: `${api}/world/${logoFiles[outlet] ?? `${outlet}.png`}`,
+                        }}
+                        style={styles.logo}
+                      />
+                    )}
+                  </View>
+                ))}
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[styles.clusterText, { color: theme.dividerText }]}
+              >
+                Also covered by{" "}
+                {story.alsoCoveredBy
+                  .slice(0, 2)
+                  .map((outlet) => outlets[outlet])
+                  .join(", ")}
+                {story.alsoCoveredBy.length > 2
+                  ? ` +${story.alsoCoveredBy.length - 2}`
+                  : ""}
+              </Text>
+            </View>
+          ) : null}
         </Pressable>
 
         {summary.length > 240 ? (
@@ -400,6 +449,30 @@ const styles = StyleSheet.create({
     position: "relative",
   },
   chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  clusterChip: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    borderRadius: 9999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  clusterLogoOverlap: { marginLeft: -5 },
+  clusterLogoTile: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.95)",
+    borderRadius: 9999,
+    height: 16,
+    justifyContent: "center",
+    overflow: "hidden",
+    padding: 1.5,
+    width: 16,
+  },
+  clusterLogos: { alignItems: "center", flexDirection: "row" },
+  clusterText: { fontFamily: "SofiaProMed", fontSize: 11 },
+  clusterToi: { color: "#dc2626", fontFamily: "SofiaProBold", fontSize: 8 },
   expandText: { fontFamily: "SofiaProBold", fontSize: 13 },
   footer: {
     alignItems: "center",

@@ -1,15 +1,19 @@
+import { outlets, sources } from "@asm/ui/lib/world-stories";
+import type { Outlet } from "@asm/ui/lib/world-stories";
 import { Input } from "@asm/ui/shadui/input";
 import {
   Check,
   Clock,
+  EyeOff,
   Flame,
   History,
   MousePointerClick,
+  Pin,
   Search,
   Shuffle,
   X,
 } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { FeedSettingsMenu } from "@/components/home/feedview/feed-settings-menu";
 import { cn } from "@/lib/utils";
@@ -32,19 +36,39 @@ const descriptions: Record<WorldSort, string> = {
   Oldest: "Oldest stories first",
 };
 
+const EMPTY_OUTLETS: readonly Outlet[] = [];
+
 export function WorldSortMenu({
   sort,
   onSort,
+  pinned = EMPTY_OUTLETS,
+  muted = EMPTY_OUTLETS,
+  onTogglePin,
+  onToggleMute,
+  onResetAll,
 }: {
   sort: WorldSort;
   onSort: (next: WorldSort) => void;
+  pinned?: readonly Outlet[];
+  muted?: readonly Outlet[];
+  onTogglePin?: (outlet: Outlet) => void;
+  onToggleMute?: (outlet: Outlet) => void;
+  onResetAll?: () => void;
 }) {
+  const [manageOpen, setManageOpen] = useState(false);
+  const pinnedSet = new Set(pinned);
+  const mutedSet = new Set(muted);
+  const isCustomized =
+    sort !== "Mixed" || pinned.length > 0 || muted.length > 0;
   return (
     <div className="mx-2 flex shrink-0">
       <FeedSettingsMenu
         label={`Sort World by ${sort}`}
-        isCustomized={sort !== "Mixed"}
-        onReset={() => onSort("Mixed")}
+        isCustomized={isCustomized}
+        onReset={() => {
+          onSort("Mixed");
+          onResetAll?.();
+        }}
       >
         <div className="flex flex-col gap-1.5">
           {worldSorts.map((option) => {
@@ -98,6 +122,77 @@ export function WorldSortMenu({
               </button>
             );
           })}
+          {onTogglePin && onToggleMute ? (
+            <div className="border-border/60 mt-1 border-t pt-2">
+              <button
+                type="button"
+                aria-expanded={manageOpen}
+                className="text-muted-foreground hover:text-foreground flex w-full cursor-pointer items-center justify-between px-1 py-1 text-xs font-semibold"
+                onClick={() => setManageOpen((open) => !open)}
+              >
+                <span>
+                  Tune outlets
+                  {pinned.length || muted.length
+                    ? ` (${pinned.length} pinned · ${muted.length} muted)`
+                    : ""}
+                </span>
+                <span>{manageOpen ? "Hide" : "Manage"}</span>
+              </button>
+              {manageOpen ? (
+                <div className="hide-native-scrollbar mt-1.5 flex max-h-56 flex-col gap-1 overflow-y-auto pr-0.5">
+                  {sources.map((outlet) => {
+                    const isPinned = pinnedSet.has(outlet);
+                    const isMuted = mutedSet.has(outlet);
+                    return (
+                      <div
+                        className="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-xs"
+                        key={outlet}
+                      >
+                        <span
+                          className={cn(
+                            "truncate",
+                            isMuted && "text-muted-foreground line-through"
+                          )}
+                        >
+                          {outlets[outlet]}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          <button
+                            aria-label={`Pin ${outlets[outlet]}`}
+                            aria-pressed={isPinned}
+                            className={cn(
+                              "flex size-6 cursor-pointer items-center justify-center rounded-md border transition-colors",
+                              isPinned
+                                ? "border-orange-500/60 bg-orange-500/15 text-orange-500"
+                                : "border-border/60 text-muted-foreground hover:text-foreground"
+                            )}
+                            onClick={() => onTogglePin(outlet)}
+                            type="button"
+                          >
+                            <Pin className="size-3" />
+                          </button>
+                          <button
+                            aria-label={`Mute ${outlets[outlet]}`}
+                            aria-pressed={isMuted}
+                            className={cn(
+                              "flex size-6 cursor-pointer items-center justify-center rounded-md border transition-colors",
+                              isMuted
+                                ? "border-red-500/60 bg-red-500/15 text-red-500"
+                                : "border-border/60 text-muted-foreground hover:text-foreground"
+                            )}
+                            onClick={() => onToggleMute(outlet)}
+                            type="button"
+                          >
+                            <EyeOff className="size-3" />
+                          </button>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </FeedSettingsMenu>
     </div>

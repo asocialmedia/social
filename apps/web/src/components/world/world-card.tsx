@@ -242,6 +242,26 @@ function StoryBody({
           ))}
         </div>
       ) : null}
+
+      {story.alsoCoveredBy?.length ? (
+        <div className="chip-3d-raised text-muted-foreground inline-flex w-fit items-center gap-2 rounded-full px-2.5 py-1 text-[11px] font-medium">
+          <span className="flex -space-x-1.5">
+            {story.alsoCoveredBy.slice(0, 3).map((outlet) => (
+              <OutletMark key={outlet} small source={outlet} />
+            ))}
+          </span>
+          <span>
+            Also covered by{" "}
+            {story.alsoCoveredBy
+              .slice(0, 2)
+              .map((outlet) => outlets[outlet])
+              .join(", ")}
+            {story.alsoCoveredBy.length > 2
+              ? ` +${story.alsoCoveredBy.length - 2}`
+              : ""}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

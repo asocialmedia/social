@@ -636,7 +636,10 @@ export type {
 
 export {
   encodeWorldMixTask,
+  findWorldClusters,
   headlineSimhash,
+  keywordTopicKeys,
+  mixWorldOrder,
   mixWorldSnapshot,
 } from "./world-mix";
-export type { WorldMixCandidate } from "./world-mix";
+export type { WorldMixCandidate, WorldRotationState } from "./world-mix";

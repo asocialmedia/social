@@ -49,6 +49,10 @@ pub struct WorldSignal(
 #[serde(deny_unknown_fields)]
 pub struct WorldMix {
     pub signals: Vec<WorldSignal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent_outlets: Option<Vec<(u16, u16)>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent_categories: Option<Vec<(u16, u16)>>,
 }
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +101,18 @@ impl Task {
                         && usize::from(s.2) < size.max(64)
                         && s.7.is_finite()
                         && (0.0..=1000.0).contains(&s.7)
+                })
+                && world.recent_outlets.as_ref().is_none_or(|items| {
+                    items.len() <= 128
+                        && items
+                            .iter()
+                            .all(|&(id, count)| usize::from(id) < size.max(64) && count <= 1000)
+                })
+                && world.recent_categories.as_ref().is_none_or(|items| {
+                    items.len() <= 128
+                        && items
+                            .iter()
+                            .all(|&(id, count)| usize::from(id) < size.max(64) && count <= 1000)
                 })
                 && self.rows.iter().all(|(outlet, tags, media)| {
                     usize::from(*outlet) < size.max(64)

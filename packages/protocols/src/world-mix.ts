@@ -1,9 +1,8 @@
+// oxlint-disable no-bitwise -- SimHash, keyword hashing, and popcount are bitwise math.
 // World "All" mixer — exact TypeScript mirror of crates/ranking/src/world.rs.
-// Provides multi-objective diversity: volume-normalized outlet fairness,
-// two-tier freshness decay, category rhythm, topic saturation, sliding-window
-// media dedup, and 64-bit FNV-1a SimHash near-duplicate suppression.
-
-// oxlint-disable no-bitwise -- SimHash and popcount are bitwise math by nature.
+// Provides per-outlet cadence normalization, breaking-news SimHash clustering
+// with corroboration boost, volume-normalized outlet fairness, category rhythm,
+// topic/keyword saturation, visual-vs-text pacing, and cross-refresh rotation.
 
 import type { FeedDiversityConfig, RankablePost } from "./rank-feed";
 
@@ -14,7 +13,56 @@ const SIMHASH_WINDOW = 40;
 const MEDIA_WINDOW = 18;
 const SIMHASH_MAX_DISTANCE = 10;
 const EXPLORATION_SLOTS = 36;
+const ROTATION_SLOTS = 24;
 const ACTIVE_SCAN_LIMIT = 256;
+
+const STOPWORDS = new Set([
+  "about",
+  "after",
+  "against",
+  "also",
+  "amid",
+  "among",
+  "before",
+  "being",
+  "between",
+  "could",
+  "first",
+  "from",
+  "have",
+  "into",
+  "just",
+  "like",
+  "more",
+  "most",
+  "news",
+  "over",
+  "says",
+  "should",
+  "some",
+  "than",
+  "that",
+  "their",
+  "them",
+  "there",
+  "these",
+  "they",
+  "this",
+  "those",
+  "through",
+  "under",
+  "very",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "with",
+  "world",
+  "would",
+  "year",
+  "years",
+]);
 
 export interface WorldMixCandidate<T extends RankablePost = RankablePost> {
   ageHours: number;
@@ -25,6 +73,11 @@ export interface WorldMixCandidate<T extends RankablePost = RankablePost> {
   hasSummary: boolean;
   post: T;
   simhash: readonly [number, number];
+}
+
+export interface WorldRotationState {
+  recentCategories?: Readonly<Record<string, number>>;
+  recentOutlets?: Readonly<Record<string, number>>;
 }
 
 // 32-bit FNV-1a hash split into two independent seeds for an exact [hi, lo]
@@ -69,6 +122,25 @@ export function headlineSimhash(title: string): readonly [number, number] {
   return [outHi, outLo];
 }
 
+// Extracts deterministic stopword-filtered keyword keys so untagged feeds
+// (e.g. Aeon, NPR, BBC Sport) still participate in topic saturation checks.
+export function keywordTopicKeys(title: string, maxKeys = 2): string[] {
+  const words = title.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  for (const word of words) {
+    if (STOPWORDS.has(word) || seen.has(word)) {
+      continue;
+    }
+    seen.add(word);
+    keys.push(`kw:${fnv32(word, 2_166_136_261).toString(36)}`);
+    if (keys.length >= maxKeys) {
+      break;
+    }
+  }
+  return keys;
+}
+
 function popcount32(value: number): number {
   let n = value >>> 0;
   n -= (n >>> 1) & 0x55_55_55_55;
@@ -80,8 +152,8 @@ function hamming(aHi: number, aLo: number, bHi: number, bLo: number): number {
   return popcount32((aHi ^ bHi) >>> 0) + popcount32((aLo ^ bLo) >>> 0);
 }
 
-function freshness(ageHours: number): number {
-  return 0.55 / (1 + ageHours / 10) ** 0.85 + 0.45 / (1 + ageHours / 42);
+function freshness(relativeAge: number): number {
+  return 0.55 / (1 + relativeAge / 10) ** 0.85 + 0.45 / (1 + relativeAge / 42);
 }
 
 function completeness(
@@ -99,18 +171,54 @@ function outletBalance(count: number): number {
   return 1 / (1 + Math.log1p(count / 25));
 }
 
+function medianCadence(ages: number[]): number {
+  if (ages.length < 2) {
+    return 1;
+  }
+  const sorted = ages.toSorted((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median =
+    sorted.length % 2 === 0
+      ? ((sorted[mid - 1] ?? 18) + (sorted[mid] ?? 18)) / 2
+      : (sorted[mid] ?? 18);
+  const clampedMedian = Math.max(4, Math.min(96, median));
+  return Math.max(0.45, Math.min(3, clampedMedian / 18));
+}
+
 function intrinsicScore(
   candidate: WorldMixCandidate,
-  outletCount: number
+  outletCount: number,
+  cadence: number
 ): number {
   const prior = Math.max(-5, Math.min(20, candidate.baseScore));
-  const fresh = freshness(candidate.ageHours);
+  const fresh = freshness(candidate.ageHours / cadence);
   const quality = completeness(
     candidate.hasImage,
     candidate.hasSummary,
     candidate.engagement
   );
   return prior * 0.65 + (fresh * 1.6 + quality) * outletBalance(outletCount);
+}
+
+function visualPacingPenalty(
+  recentVisual: boolean[],
+  isVisual: boolean
+): number {
+  const len = recentVisual.length;
+  if (len < 2) {
+    return 0;
+  }
+  if (
+    recentVisual[len - 1] !== isVisual ||
+    recentVisual[len - 2] !== isVisual
+  ) {
+    return 0;
+  }
+  const last3 = len >= 3 && recentVisual[len - 3] === isVisual;
+  if (isVisual) {
+    return last3 ? 0.85 : 0.35;
+  }
+  return last3 ? 1 : 0.45;
 }
 
 function bump(map: Map<string, number>, key: string): void {
@@ -155,27 +263,154 @@ function gapCategoryPenalty(gap: number): number {
   return 0;
 }
 
-export function mixWorldSnapshot<T extends RankablePost>(
+// Identifies near-duplicate breaking stories across distinct outlets so the UI
+// can show "Also covered by ..." pills on each cluster lead.
+export function findWorldClusters<T extends RankablePost>(
   candidates: WorldMixCandidate<T>[]
-): T[] {
+): Map<string, string[]> {
+  const outletAges = new Map<string, number[]>();
+  for (const entry of candidates) {
+    const bucket = outletAges.get(entry.post.authorId) ?? [];
+    bucket.push(entry.ageHours);
+    outletAges.set(entry.post.authorId, bucket);
+  }
+  const outletCadence = new Map<string, number>();
+  for (const [outlet, ages] of outletAges) {
+    outletCadence.set(outlet, medianCadence(ages));
+  }
+  const intrinsic = candidates.map((entry) =>
+    intrinsicScore(
+      entry,
+      outletAges.get(entry.post.authorId)?.length ?? 1,
+      outletCadence.get(entry.post.authorId) ?? 1
+    )
+  );
+  const byBase = Array.from(
+    { length: candidates.length },
+    (_, i) => i
+  ).toSorted((a, b) => (intrinsic[b] ?? 0) - (intrinsic[a] ?? 0) || a - b);
+  const leaders: {
+    hi: number;
+    leadId: string;
+    lo: number;
+    outlets: Set<string>;
+  }[] = [];
+  for (const i of byBase) {
+    const entry = candidates[i];
+    if (!entry) {
+      continue;
+    }
+    const [hi, lo] = entry.simhash;
+    if (hi === 0 && lo === 0) {
+      continue;
+    }
+    const outlet = entry.post.authorId;
+    const match = leaders.find(
+      (leader) => hamming(hi, lo, leader.hi, leader.lo) <= SIMHASH_MAX_DISTANCE
+    );
+    if (match) {
+      match.outlets.add(outlet);
+    } else {
+      leaders.push({
+        hi,
+        leadId: entry.post.id,
+        lo,
+        outlets: new Set([outlet]),
+      });
+    }
+  }
+  const result = new Map<string, string[]>();
+  for (const leader of leaders) {
+    if (leader.outlets.size > 1) {
+      const leadOutlet = candidates.find((c) => c.post.id === leader.leadId)
+        ?.post.authorId;
+      result.set(
+        leader.leadId,
+        [...leader.outlets].filter((outlet) => outlet !== leadOutlet)
+      );
+    }
+  }
+  return result;
+}
+
+export function mixWorldOrder<T extends RankablePost>(
+  candidates: WorldMixCandidate<T>[],
+  rotation?: WorldRotationState
+): number[] {
   const size = candidates.length;
   if (size <= 1) {
-    return candidates.map((entry) => entry.post);
+    return candidates.map((_, i) => i);
   }
 
-  const outletTotals = new Map<string, number>();
+  const outletAges = new Map<string, number[]>();
   for (const entry of candidates) {
-    bump(outletTotals, entry.post.authorId);
+    const bucket = outletAges.get(entry.post.authorId) ?? [];
+    bucket.push(entry.ageHours);
+    outletAges.set(entry.post.authorId, bucket);
+  }
+  const outletCadence = new Map<string, number>();
+  for (const [outlet, ages] of outletAges) {
+    outletCadence.set(outlet, medianCadence(ages));
   }
 
   const intrinsic = candidates.map((entry) =>
-    intrinsicScore(entry, outletTotals.get(entry.post.authorId) ?? 1)
-  );
-  const remaining = Array.from({ length: size }, (_, index) => index).toSorted(
-    (a, b) => (intrinsic[b] ?? 0) - (intrinsic[a] ?? 0) || a - b
+    intrinsicScore(
+      entry,
+      outletAges.get(entry.post.authorId)?.length ?? 1,
+      outletCadence.get(entry.post.authorId) ?? 1
+    )
   );
 
-  const result: T[] = [];
+  // Greedy leader clustering over non-zero SimHashes across distinct outlets.
+  const byBase = Array.from({ length: size }, (_, i) => i).toSorted(
+    (a, b) => (intrinsic[b] ?? 0) - (intrinsic[a] ?? 0) || a - b
+  );
+  const leaders: {
+    hi: number;
+    lead: number;
+    lo: number;
+    outlets: Set<string>;
+  }[] = [];
+  const collapsed = Array.from<boolean>({ length: size }).fill(false);
+  for (const i of byBase) {
+    const entry = candidates[i];
+    if (!entry) {
+      continue;
+    }
+    const [hi, lo] = entry.simhash;
+    if (hi === 0 && lo === 0) {
+      continue;
+    }
+    const outlet = entry.post.authorId;
+    const match = leaders.find(
+      (leader) => hamming(hi, lo, leader.hi, leader.lo) <= SIMHASH_MAX_DISTANCE
+    );
+    if (match) {
+      if (!match.outlets.has(outlet)) {
+        match.outlets.add(outlet);
+        collapsed[i] = true;
+      }
+    } else {
+      leaders.push({ hi, lead: i, lo, outlets: new Set([outlet]) });
+    }
+  }
+  for (const leader of leaders) {
+    const extra = Math.max(0, leader.outlets.size - 1);
+    if (extra > 0) {
+      intrinsic[leader.lead] =
+        (intrinsic[leader.lead] ?? 0) + 0.35 * Math.log1p(extra);
+    }
+  }
+
+  const remaining = Array.from({ length: size }, (_, i) => i).toSorted(
+    (a, b) => {
+      const sa = (intrinsic[a] ?? 0) - (collapsed[a] ? 10 : 0);
+      const sb = (intrinsic[b] ?? 0) - (collapsed[b] ? 10 : 0);
+      return sb - sa || a - b;
+    }
+  );
+
+  const order: number[] = [];
   const outletLast = new Map<string, number>();
   const outletSeen = new Set<string>();
   const categoryLast = new Map<string, number>();
@@ -184,13 +419,14 @@ export function mixWorldSnapshot<T extends RankablePost>(
   const recentTopics: (readonly string[])[] = [];
   const recentMedia: (readonly string[])[] = [];
   const recentHashes: (readonly [number, number])[] = [];
+  const recentVisual: boolean[] = [];
   const outletWin = new Map<string, number>();
   const categoryWin = new Map<string, number>();
   const topicWin = new Map<string, number>();
   const mediaWin = new Map<string, number>();
 
   while (remaining.length > 0) {
-    const pos = result.length;
+    const pos = order.length;
     const scanLen = Math.min(remaining.length, ACTIVE_SCAN_LIMIT);
     let bestSlot = 0;
     let bestScore = Number.NEGATIVE_INFINITY;
@@ -207,7 +443,7 @@ export function mixWorldSnapshot<T extends RankablePost>(
       const media = entry.post.mediaKeys ?? [];
       const [hi, lo] = entry.simhash;
 
-      let penalty = 0;
+      let penalty = collapsed[i] ? 10 : 0;
       const prevOutlet = outletLast.get(outlet);
       if (prevOutlet !== undefined) {
         penalty += gapOutletPenalty(pos - prevOutlet);
@@ -230,7 +466,7 @@ export function mixWorldSnapshot<T extends RankablePost>(
         penalty += 6;
       }
 
-      if (hi !== 0 || lo !== 0) {
+      if (!collapsed[i] && (hi !== 0 || lo !== 0)) {
         const start = Math.max(0, recentHashes.length - SIMHASH_WINDOW);
         for (let h = recentHashes.length - 1; h >= start; h -= 1) {
           const prevHash = recentHashes[h];
@@ -242,6 +478,17 @@ export function mixWorldSnapshot<T extends RankablePost>(
             break;
           }
         }
+      }
+
+      penalty += visualPacingPenalty(recentVisual, entry.hasImage);
+
+      if (pos < ROTATION_SLOTS && rotation) {
+        const prevO = Math.min(4, rotation.recentOutlets?.[outlet] ?? 0);
+        const prevC = Math.min(
+          4,
+          rotation.recentCategories?.[entry.category] ?? 0
+        );
+        penalty += 0.45 * prevO + 0.3 * prevC;
       }
 
       const bonus =
@@ -256,7 +503,7 @@ export function mixWorldSnapshot<T extends RankablePost>(
 
     const [chosen] = remaining.splice(bestSlot, 1);
     const entry = chosen === undefined ? undefined : candidates[chosen];
-    if (!entry) {
+    if (chosen === undefined || !entry) {
       break;
     }
     const outlet = entry.post.authorId;
@@ -266,6 +513,7 @@ export function mixWorldSnapshot<T extends RankablePost>(
     outletLast.set(outlet, pos);
     outletSeen.add(outlet);
     categoryLast.set(entry.category, pos);
+    recentVisual.push(entry.hasImage);
 
     recentOutlets.push(outlet);
     bump(outletWin, outlet);
@@ -312,22 +560,35 @@ export function mixWorldSnapshot<T extends RankablePost>(
       recentHashes.push(entry.simhash);
     }
 
-    result.push(entry.post);
+    order.push(chosen);
   }
 
-  return result;
+  return order;
+}
+
+export function mixWorldSnapshot<T extends RankablePost>(
+  candidates: WorldMixCandidate<T>[],
+  rotation?: WorldRotationState
+): T[] {
+  return mixWorldOrder(candidates, rotation).flatMap((index) => {
+    const item = candidates[index]?.post;
+    return item ? [item] : [];
+  });
 }
 
 const denseLabels = () => {
   const map = new Map<string, number>();
-  return (key: string) => {
-    const existing = map.get(key);
-    if (existing !== undefined) {
-      return existing;
-    }
-    const id = map.size;
-    map.set(key, id);
-    return id;
+  return {
+    get: (key: string) => map.get(key),
+    id: (key: string) => {
+      const existing = map.get(key);
+      if (existing !== undefined) {
+        return existing;
+      }
+      const next = map.size;
+      map.set(key, next);
+      return next;
+    },
   };
 };
 
@@ -336,7 +597,8 @@ const denseLabels = () => {
 // the web process — never raw titles, URLs, or viewer identities.
 export function encodeWorldMixTask<T extends RankablePost>(
   candidates: WorldMixCandidate<T>[],
-  config: FeedDiversityConfig
+  config: FeedDiversityConfig,
+  rotation?: WorldRotationState
 ) {
   const outlet = denseLabels();
   const topic = denseLabels();
@@ -346,9 +608,9 @@ export function encodeWorldMixTask<T extends RankablePost>(
     a.post.id < b.post.id ? -1 : Number(a.post.id > b.post.id)
   );
   const rows = sorted.map(({ post }) => [
-    outlet(post.authorId),
-    post.semanticTags?.slice(0, 2).map(topic) ?? [],
-    post.mediaKeys?.slice(0, 32).map(media) ?? [],
+    outlet.id(post.authorId),
+    post.semanticTags?.slice(0, 2).map(topic.id) ?? [],
+    post.mediaKeys?.slice(0, 32).map(media.id) ?? [],
   ]);
   const signals = sorted.map((entry) => [
     Math.min(
@@ -359,7 +621,7 @@ export function encodeWorldMixTask<T extends RankablePost>(
       -100,
       Math.min(100, Number.isFinite(entry.baseScore) ? entry.baseScore : 0)
     ),
-    category(entry.category),
+    category.id(entry.category),
     entry.hasImage,
     entry.hasSummary,
     entry.simhash[0] >>> 0,
@@ -369,11 +631,41 @@ export function encodeWorldMixTask<T extends RankablePost>(
       Math.min(1000, Number.isFinite(entry.engagement) ? entry.engagement : 0)
     ),
   ]);
+  const recentOutlets: [number, number][] = [];
+  if (rotation?.recentOutlets) {
+    for (const [key, count] of Object.entries(rotation.recentOutlets)) {
+      const id = outlet.get(key);
+      if (id !== undefined && count > 0) {
+        recentOutlets.push([id, Math.min(1000, Math.floor(count))]);
+      }
+      if (recentOutlets.length >= 128) {
+        break;
+      }
+    }
+  }
+  const recentCategories: [number, number][] = [];
+  if (rotation?.recentCategories) {
+    for (const [key, count] of Object.entries(rotation.recentCategories)) {
+      const id = category.get(key);
+      if (id !== undefined && count > 0) {
+        recentCategories.push([id, Math.min(1000, Math.floor(count))]);
+      }
+      if (recentCategories.length >= 128) {
+        break;
+      }
+    }
+  }
   return {
     payload: JSON.stringify({
       config,
       rows,
-      world: { signals },
+      world: {
+        signals,
+        ...(recentOutlets.length ? { recent_outlets: recentOutlets } : {}),
+        ...(recentCategories.length
+          ? { recent_categories: recentCategories }
+          : {}),
+      },
     }),
     sorted,
   };

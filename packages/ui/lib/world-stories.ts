@@ -35,6 +35,47 @@ export const outlets = {
 export type Outlet = keyof typeof outlets;
 export const sources = Object.keys(outlets) as Outlet[];
 
+export const worldCategories = [
+  "All",
+  "World",
+  "India",
+  "Tech",
+  "Science",
+  "Design",
+  "Music",
+  "Culture",
+  "Gaming",
+  "Sports",
+] as const;
+export type WorldCategory = (typeof worldCategories)[number];
+
+export const worldCategoryOutlets: Record<
+  Exclude<WorldCategory, "All">,
+  readonly Outlet[]
+> = {
+  World: ["bbc", "guardian", "npr", "wsj", "insider"],
+  India: ["thehindu", "toi"],
+  Tech: [
+    "arstechnica",
+    "mittech",
+    "verge",
+    "wired",
+    "hackernews",
+    "lobsters",
+    "krebs",
+  ],
+  Science: ["quanta", "nasa", "science", "grist"],
+  Design: ["dezeen", "colossal", "petapixel"],
+  Music: ["pitchfork", "bandcamp"],
+  Culture: ["atlantic", "aeon", "lithub", "variety", "atlasobscura"],
+  Gaming: ["eurogamer", "ign", "anime"],
+  Sports: ["bbcsport"],
+};
+
+export function outletsInCategory(category: WorldCategory): readonly Outlet[] {
+  return category === "All" ? sources : worldCategoryOutlets[category];
+}
+
 export interface OutletTheme {
   accent: string;
   category: string;
@@ -417,6 +458,7 @@ export interface WorldStory {
   tags: string[];
   image?: string;
   imageStatus?: "ready" | "missing" | "unknown";
+  alsoCoveredBy?: Outlet[];
   media?: { kind: "video" | "audio"; url: string };
   discussion?: string;
   hnId?: number;
