@@ -62,6 +62,7 @@ export function WorldSidebar({
     return { ...style, label, value };
   });
   const totalStats = statEntries.reduce((sum, item) => sum + item.value, 0);
+  const [headlineStat] = statEntries;
 
   function row(story: WorldStory, index: number, showScore: boolean) {
     const openLabel = score(story) === 1 ? "open" : "opens";
@@ -134,10 +135,14 @@ export function WorldSidebar({
           <h2 className="flex-1 text-sm font-semibold">{name} Stats</h2>
           <span
             className="chip-3d-raised rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
-            title={String(totalStats)}
+            title={
+              headlineStat
+                ? `${headlineStat.label}: ${headlineStat.value}`
+                : "0"
+            }
           >
-            <span className="sr-only">Total </span>
-            {formatNumber(totalStats)}
+            <span className="sr-only">{headlineStat?.label ?? "Total"} </span>
+            {formatNumber(headlineStat?.value ?? 0)}
           </span>
         </div>
         {totalStats > 0 ? (

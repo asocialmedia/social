@@ -11,7 +11,7 @@ import type { WorldCategory } from "@asm/ui/lib/world-stories";
 import { Separator } from "@asm/ui/shadui/separator";
 import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { LayoutGrid, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   memo,
@@ -32,7 +32,7 @@ import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton"
 import PostHistoryCard from "@/components/posts/views/post-history-card";
 import { useWorldBookmarkKeys } from "@/components/world/bookmarks";
 import { useWorldUpdates } from "@/components/world/use-world-updates";
-import { WorldCard } from "@/components/world/world-card";
+import { OutletMark, WorldCard } from "@/components/world/world-card";
 import { WorldSearch, WorldSortMenu } from "@/components/world/world-controls";
 import {
   WorldSidebar,
@@ -428,27 +428,29 @@ export default function ClientWorld() {
                 aria-pressed={selected === "all"}
                 className={
                   selected === "all"
-                    ? "orange-3d-surface shrink-0 cursor-pointer rounded-full bg-linear-to-b from-[#ff9500] to-[#e65500] px-2.5 py-1 text-xs font-semibold text-white"
-                    : "chip-3d-raised text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium"
+                    ? "orange-3d-surface inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg! bg-linear-to-b from-[#ff9500] to-[#e65500] px-2.5 py-1.5 text-xs font-semibold text-white"
+                    : "chip-3d-raised text-muted-foreground hover:text-foreground inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg! px-2.5 py-1.5 text-xs font-medium"
                 }
                 onClick={() => select("all")}
                 type="button"
               >
-                All in {activeCategory}
+                <LayoutGrid aria-hidden="true" className="size-3.5 shrink-0" />
+                <span>All in {activeCategory}</span>
               </button>
               {categoryOutlets.map((outlet) => (
                 <button
                   aria-pressed={selected === outlet}
                   className={
                     selected === outlet
-                      ? "orange-3d-surface shrink-0 cursor-pointer rounded-full bg-linear-to-b from-[#ff9500] to-[#e65500] px-2.5 py-1 text-xs font-semibold text-white"
-                      : "chip-3d-raised text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium"
+                      ? "orange-3d-surface inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg! bg-linear-to-b from-[#ff9500] to-[#e65500] px-2.5 py-1.5 text-xs font-semibold text-white"
+                      : "chip-3d-raised text-muted-foreground hover:text-foreground inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg! px-2.5 py-1.5 text-xs font-medium"
                   }
                   key={outlet}
                   onClick={() => select(outlet)}
                   type="button"
                 >
-                  {outlets[outlet]}
+                  <OutletMark small source={outlet} />
+                  <span>{outlets[outlet]}</span>
                 </button>
               ))}
             </div>

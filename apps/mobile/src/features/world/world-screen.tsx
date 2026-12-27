@@ -13,12 +13,14 @@ import type {
   Outlet,
   WorldStory,
 } from "@asm/ui/lib/world-stories";
+import { Image } from "expo-image";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import {
   ChartNoAxesColumn,
   Check,
   EyeOff,
+  LayoutGrid,
   Pin,
   Settings2,
   History,
@@ -54,7 +56,7 @@ import { useAppTheme } from "@/theme";
 
 import { feedCache, useWorldPages } from "./use-world-pages";
 import { fetchSavedKeys, savedKey, setWorldBookmark } from "./world-api";
-import { WorldCard } from "./world-card";
+import { WorldCard, logoFiles } from "./world-card";
 
 const savedCache = new ResourceCache<Set<string>>({
   maxEntries: 3,
@@ -337,15 +339,23 @@ export function WorldScreen() {
             accessibilityState={{ selected: selected === "all" }}
             onPress={() => setSelected("all")}
             style={{
+              alignItems: "center",
               backgroundColor:
                 selected === "all" ? "#ed7312" : theme.containerBg,
               borderColor: selected === "all" ? "#ed7312" : theme.cardBorder,
-              borderRadius: 9999,
+              borderCurve: "continuous",
+              borderRadius: 10,
               borderWidth: 1,
+              flexDirection: "row",
+              gap: 6,
               paddingHorizontal: 10,
-              paddingVertical: 5,
+              paddingVertical: 6,
             }}
           >
+            <LayoutGrid
+              color={selected === "all" ? "white" : theme.dividerText}
+              size={14}
+            />
             <Text
               style={{
                 color: selected === "all" ? "white" : theme.dividerText,
@@ -363,15 +373,51 @@ export function WorldScreen() {
               key={outlet}
               onPress={() => setSelected(outlet)}
               style={{
+                alignItems: "center",
                 backgroundColor:
                   selected === outlet ? "#ed7312" : theme.containerBg,
                 borderColor: selected === outlet ? "#ed7312" : theme.cardBorder,
-                borderRadius: 9999,
+                borderCurve: "continuous",
+                borderRadius: 10,
                 borderWidth: 1,
+                flexDirection: "row",
+                gap: 6,
                 paddingHorizontal: 10,
-                paddingVertical: 5,
+                paddingVertical: 6,
               }}
             >
+              <View
+                style={{
+                  alignItems: "center",
+                  backgroundColor: "rgba(255,255,255,0.95)",
+                  borderRadius: 4,
+                  height: 16,
+                  justifyContent: "center",
+                  overflow: "hidden",
+                  padding: 1,
+                  width: 16,
+                }}
+              >
+                {outlet === "toi" ? (
+                  <Text
+                    style={{
+                      color: "#dc2626",
+                      fontFamily: "SofiaProBold",
+                      fontSize: 6.5,
+                    }}
+                  >
+                    TOI
+                  </Text>
+                ) : (
+                  <Image
+                    contentFit="contain"
+                    source={{
+                      uri: `${apiBase}/world/${logoFiles[outlet] ?? `${outlet}.png`}`,
+                    }}
+                    style={{ borderRadius: 2, height: "100%", width: "100%" }}
+                  />
+                )}
+              </View>
               <Text
                 style={{
                   color: selected === outlet ? "white" : theme.dividerText,
