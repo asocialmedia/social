@@ -43,7 +43,13 @@ RUN test -n "$NEXT_PUBLIC_TURNSTILE_SITE_KEY" || (echo "NEXT_PUBLIC_TURNSTILE_SI
 ENV NEXT_PUBLIC_URL=${NEXT_PUBLIC_URL}
 ENV NEXT_PUBLIC_AUTH_URL=${NEXT_PUBLIC_AUTH_URL}
 ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=${NEXT_PUBLIC_TURNSTILE_SITE_KEY}
+ARG DIRECTORY_PIN_BASE64
 RUN --mount=type=secret,id=next_server_actions_key,required=true \
+    set -eu; \
+    if [ -n "$DIRECTORY_PIN_BASE64" ]; then \
+      NEXT_PUBLIC_ASM_DIRECTORY_KEY="$(printf %s "$DIRECTORY_PIN_BASE64" | base64 -d)"; \
+      export NEXT_PUBLIC_ASM_DIRECTORY_KEY NEXT_PUBLIC_SECURE_DELIVERY=pilot; \
+    fi; \
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$(cat /run/secrets/next_server_actions_key)" \
     node "$(node -p 'require.resolve("next/dist/bin/next")')" build
 

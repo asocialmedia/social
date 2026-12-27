@@ -296,6 +296,12 @@ jobs:
             io.asm.root-version=${{ steps.version.outputs.root_version }}
             io.asm.pr-number=${{ needs.detect-pr-merge.outputs.merge-pr-number }}
 
+      - name: Validate public delivery directory key
+        id: directory
+        env:
+          NEXT_PUBLIC_ASM_DIRECTORY_KEY: ${{ vars.NEXT_PUBLIC_ASM_DIRECTORY_KEY }}
+        run: node scripts/ci/web-directory-pin.cjs >> "$GITHUB_OUTPUT"
+
       - name: Build and push web image by digest
         id: build_image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -311,6 +317,7 @@ jobs:
             next_server_actions_key=${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
           build-args: |
             SOURCE_REVISION=${{ github.sha }}
+            DIRECTORY_PIN_BASE64=${{ steps.directory.outputs.pin }}
             NEXT_PUBLIC_URL=https://asocialmedia.cc
             NEXT_PUBLIC_AUTH_URL=https://auth.asocialmedia.cc
             NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAEuKQSsPABv2HAdA
