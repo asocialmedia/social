@@ -1098,32 +1098,37 @@ const getMixedDiscovery = async (query: string) => {
   return res.json() as Promise<DiscoveryPage>;
 };
 
-test("mixed discovery ranks eligible Mastodon supplements without leaking them to old clients, other profiles or repeating them on continuations", async () => {
-  const stamp = new Date().toISOString();
-  const federated = (name: string, text: string) => {
-    const url = `https://mastodon.social/@${name}`;
-    const id = `https://mastodon.social/users/${name}`;
-    return {
-      ...post("mastodon", text),
-      tags: [],
+function federated(
+  name: string,
+  text: string,
+  localId = 1,
+  stamp = new Date().toISOString()
+) {
+  const url = `https://mastodon.social/@${name}`;
+  const id = `https://mastodon.social/users/${name}`;
+  return {
+    ...post("mastodon", text),
+    tags: [],
+    source: "mastodon",
+    revision: stamp,
+    createdAt: stamp,
+    indexedAt: stamp,
+    countersObservedAt: Date.now(),
+    id: `${id}/statuses/${localId}`,
+    url: `${url}/${localId}`,
+    author: {
+      id,
+      url,
+      handle: `${name}@mastodon.social`,
+      displayName: name,
+      labels: [],
+      upstreamCounts: {},
       source: "mastodon",
-      revision: stamp,
-      createdAt: stamp,
-      indexedAt: stamp,
-      countersObservedAt: Date.now(),
-      id: `${id}/statuses/1`,
-      url: `${url}/1`,
-      author: {
-        id,
-        url,
-        handle: `${name}@mastodon.social`,
-        displayName: name,
-        labels: [],
-        upstreamCounts: {},
-        source: "mastodon",
-      },
-    };
+    },
   };
+}
+
+test("mixed discovery ranks eligible Mastodon supplements without leaking them to old clients, other profiles or repeating them on continuations", async () => {
   const allowed = federated(
     "alice",
     "Software debugging with a deterministic profiler"
@@ -1135,7 +1140,9 @@ test("mixed discovery ranks eligible Mastodon supplements without leaking them t
   };
   const low = federated(
     "dawn",
-    "Software release notes and performance benchmarks"
+    "Software release notes and performance benchmarks",
+    4,
+    allowed.createdAt
   );
   low.upstreamCounts.likes = 0;
   const later = {
@@ -1222,3 +1229,149 @@ test("mixed discovery ranks eligible Mastodon supplements without leaking them t
     legacy.items.map((x) => x.id)
   );
 });
+
+function primaryPage(page: number, start: number): DiscoveryPage {
+  return {
+    cursor: page < 9 ? crypto.randomUUID() : null,
+    partial: false,
+    items: Array.from({ length: 10 }, (_, offset) => {
+      const index = page * 10 + offset;
+      const item = post(`level${index}`, `Software case ${index}`);
+      const time = new Date(start - index * 1000).toISOString();
+      return { ...item, createdAt: time, indexedAt: time };
+    }),
+  };
+}
+
+async function seedMixedInventory(start: number) {
+  process.env.ASM_MASTODON_READS = "1";
+  const rows = Array.from({ length: 10 }, (_, index) =>
+    federated(
+      `engineer${index}`,
+      `Software update ${index}`,
+      index + 1,
+      new Date(start - index * 10_000 - 4500).toISOString()
+    )
+  );
+  keys.add(mastodonInventoryKey);
+  await redis.set(mastodonInventoryKey, JSON.stringify(rows), "EX", 90);
+  return rows;
+}
+
+test("Latest preserves all 100 primary posts across ten chronological mixed pages", async () => {
+  const start = Date.now() - 1000;
+  const supplements = await seedMixedInventory(start);
+  const cursors = new Set<string>();
+  const received: ExternalPost[] = [];
+  let query = "mode=latest&mixed=1&federated=1";
+  for (let page = 0; page < 10; page += 1) {
+    upstream = primaryPage(page, start);
+    // oxlint-disable-next-line no-await-in-loop -- the previous page owns the continuation
+    const result = await getMixedDiscovery(query);
+    expect(
+      result.items
+        .filter((item) => item.source === "bluesky")
+        .map((item) => item.id)
+    ).toEqual(upstream.items.map((item) => item.id));
+    expect(result.cursor).toBe(upstream.cursor);
+    received.push(...result.items);
+    if (result.cursor) {
+      expect(cursors.has(result.cursor)).toBe(false);
+      cursors.add(result.cursor);
+      query = `mode=latest&mixed=1&federated=1&cursor=${result.cursor}`;
+    }
+  }
+  expect(cursors.size).toBe(9);
+  expect(
+    received.filter((item) => item.source === "mastodon").map((item) => item.id)
+  ).toEqual(supplements.map((item) => item.id));
+  expect(new Set(received.map((item) => item.id)).size).toBe(110);
+  const times = received.map((item) => Date.parse(item.createdAt));
+  expect(times).toEqual(times.toSorted((a, b) => b - a));
+});
+
+// This opt-in measurement uses the real gateway, policy, PostgreSQL and Redis
+// with disposable guest cookies and fixture upstream reads. No public traffic.
+if (
+  process.env.ASM_TEST_CONTAINERS === "1" &&
+  process.env.ASM_TEST_MIXED_LOAD === "1"
+) {
+  test("measure mixed discovery under independent guest bursts", async () => {
+    session = null;
+    const start = Date.now() - 1000;
+    await seedMixedInventory(start);
+    upstream = primaryPage(0, start);
+    const cache = await cacheKey("trending");
+    const measure = async (concurrency: number, warm: boolean) => {
+      await (warm ? seedHead("trending", upstream) : cacheRedis.del(cache));
+      const before = process.cpuUsage();
+      const requests = Array.from(
+        { length: concurrency },
+        () =>
+          new Request(
+            "http://localhost/api/protocols/bluesky/discover?mode=trending&mixed=1&federated=1",
+            { headers: protocolRequestHeaders() }
+          )
+      );
+      read.mockClear();
+      const records = await Promise.all(
+        requests.map(async (request) => {
+          const begin = performance.now();
+          const response = await GET(request);
+          const bytes = await response.bytes();
+          const body = JSON.parse(
+            new TextDecoder().decode(bytes)
+          ) as DiscoveryPage;
+          const items = body.items ?? [];
+          return {
+            ms: performance.now() - begin,
+            bytes: bytes.length,
+            status: response.status,
+            primary: items.filter((item) => item.source === "bluesky").length,
+            additional: items.filter((item) => item.source === "mastodon")
+              .length,
+            duplicates:
+              items.length - new Set(items.map((item) => item.id)).size,
+          };
+        })
+      );
+      const cpu = process.cpuUsage(before);
+      const times = records.map((entry) => entry.ms).toSorted((a, b) => a - b);
+      const percentiles = [0.5, 0.95, 0.99].map((fraction) =>
+        Math.ceil(times[Math.ceil(times.length * fraction) - 1] ?? 0)
+      );
+      const errors = records.filter((entry) => entry.status !== 200).length;
+      const primary = records.reduce((sum, entry) => sum + entry.primary, 0);
+      const additional = records.reduce(
+        (sum, entry) => sum + entry.additional,
+        0
+      );
+      const bytes = records.reduce((sum, entry) => sum + entry.bytes, 0);
+      process.stdout.write(
+        `${JSON.stringify({
+          event: "mixed_load",
+          concurrency,
+          warm,
+          percentiles,
+          errors,
+          primary,
+          additional,
+          bytes,
+          upstreamReads: read.mock.calls.length,
+          cpuMs: Math.round((cpu.system + cpu.user) / 1000),
+          rss: process.memoryUsage().rss,
+        })  }\n`
+      );
+      expect(errors).toBe(0);
+      expect(primary).toBe(concurrency * upstream.items.length);
+      expect(additional).toBeGreaterThan(0);
+      expect(records.every((entry) => !entry.duplicates)).toBe(true);
+    };
+    for (const concurrency of [1, 10, 50, 100]) {
+      for (const warm of [false, true]) {
+        // oxlint-disable-next-line no-await-in-loop -- each burst needs an isolated cache state
+        await measure(concurrency, warm);
+      }
+    }
+  }, 60_000);
+}
