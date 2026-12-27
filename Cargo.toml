@@ -59,3 +59,6 @@ inference = { package = "asm-inference", path = "crates/inference" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+
+[patch.crates-io]
+akd_core = { path = "crates/directory/vendor/akd_core" }

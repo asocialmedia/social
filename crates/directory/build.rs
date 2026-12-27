@@ -1,5 +1,5 @@
 fn main() {
-    // RUSTSEC-2026-0620 covers AKD's dalek 4 dependency on nightly x86-64 builds.
+    // Keep the same backend for directory proof generation across x86-64 hosts.
     // Environment rustflags can override the workspace config entirely.
     if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
         assert!(
