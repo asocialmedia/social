@@ -47,6 +47,37 @@ test("local push keys stay in private overrides and cannot be overwritten by a s
       for (const path of paths)
         expect(statSync(path).mode.toString(8).slice(-3)).toBe("600");
     }
+    const verify = spawnSync(
+      process.execPath,
+      [
+        "--no-env-file",
+        "-e",
+        `
+        const { loadEnvConfig } = require("@next/env");
+        const { loadRootEnv } = await import(process.env.AUTH_LOADER);
+        process.chdir("apps/auth");
+        loadRootEnv();
+        const { VAPID_PRIVATE_KEY: secret, VAPID_PUBLIC_KEY: publicKey } = process.env;
+        if (!secret || !publicKey) process.exit(1);
+        delete process.env.VAPID_PRIVATE_KEY;
+        delete process.env.VAPID_PUBLIC_KEY;
+        process.chdir("../web");
+        const { parsedEnv } = loadEnvConfig(process.cwd(), true);
+        if (parsedEnv?.VAPID_PRIVATE_KEY !== secret || parsedEnv?.VAPID_PUBLIC_KEY !== publicKey) process.exit(2);
+      `,
+      ],
+      {
+        cwd: root,
+        env: {
+          NODE_ENV: "development",
+          AUTH_LOADER: resolve(
+            import.meta.dir,
+            "../../apps/auth/src/env/index.ts"
+          ),
+        },
+      }
+    );
+    expect(verify.status).toBe(0);
     expect(run().status).not.toBe(0);
     expect(readFileSync(web, "utf8") === pair).toBe(true);
   } finally {

@@ -25,6 +25,12 @@ export function loadRootEnv(): void {
   }
 
   const nodeEnv = process.env.NODE_ENV ?? "development";
+  if (nodeEnv === "development") {
+    const local = path.join(process.cwd(), ".env.development.local");
+    if (existsSync(local)) {
+      loadEnv({ override: false, path: local, quiet: true });
+    }
+  }
   const appEnv = path.join(process.cwd(), `.env.${nodeEnv}`);
   if (existsSync(appEnv)) {
     // Fill in dev-only values without clobbering real secrets already loaded

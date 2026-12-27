@@ -87,6 +87,40 @@ describe("loadRootEnv", () => {
     );
   });
 
+  test("local development values fill gaps before app defaults and preserve root secrets", async () => {
+    await Bun.write(path.join(temporaryRoot, ".env"), "TEST_AUTH_ENV_A=root");
+    await Bun.write(
+      path.join(temporaryRoot, ".env.development.local"),
+      "TEST_AUTH_ENV_A=local\nTEST_AUTH_ENV_B=local"
+    );
+    await Bun.write(
+      path.join(temporaryRoot, ".env.development"),
+      "TEST_AUTH_ENV_B=default"
+    );
+    process.chdir(temporaryRoot);
+    process.env.NODE_ENV = "development";
+    delete process.env.TEST_AUTH_ENV_B;
+
+    loadRootEnv();
+
+    expect(process.env.TEST_AUTH_ENV_A).toBe("root");
+    expect(process.env.TEST_AUTH_ENV_B as string | undefined).toBe("local");
+  });
+
+  test("production ignores local development keys", async () => {
+    await Bun.write(
+      path.join(temporaryRoot, ".env.development.local"),
+      "TEST_AUTH_ENV_B=local"
+    );
+    process.chdir(temporaryRoot);
+    process.env.NODE_ENV = "production";
+    delete process.env.TEST_AUTH_ENV_B;
+
+    loadRootEnv();
+
+    expect(process.env.TEST_AUTH_ENV_B).toBeUndefined();
+  });
+
   test("does nothing when no env files exist", () => {
     const emptyDir = path.join(temporaryRoot, "empty");
     mkdirSync(emptyDir);

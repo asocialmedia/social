@@ -37,7 +37,7 @@
     },
     "apps/auth": {
       "name": "@asm/auth-app",
-      "version": "1.2.69",
+      "version": "1.2.71",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -333,7 +333,7 @@
     },
     "packages/auth": {
       "name": "@asm/auth",
-      "version": "1.2.68",
+      "version": "1.2.70",
       "dependencies": {
         "@asm/db": "workspace:*",
         "@asm/logger": "workspace:*",
