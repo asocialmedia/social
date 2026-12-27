@@ -24,7 +24,17 @@ import {
   waitForReadRetry,
 } from "./transport";
 
-export { mastodonPostSchema, mastodonInventoryKey } from "./mastodon";
+export {
+  mastodonPostSchema,
+  mastodonInventoryKey,
+  externalObjectIdentity,
+  mastodonActorForPost,
+  mastodonInstance,
+  mastodonLocalId,
+  mastodonAuthorId,
+  mastodonPostId,
+} from "./mastodon";
+export type { MastodonInstance } from "./mastodon";
 export { normalizeHashtag, hasHashtag } from "./hashtags";
 
 export {
@@ -328,14 +338,23 @@ export const discoveryPageSchema = z.object({
   partial: z.boolean(),
   sourceStatus: feedSourceStatusSchema.optional(),
 });
+export const mixedExternalPostSchema = z.union([
+  mastodonPostSchema,
+  externalPostSchema,
+]);
 const mixedDiscoveryPageSchema = discoveryPageSchema.extend({
-  items: z.array(z.union([mastodonPostSchema, externalPostSchema])).max(50),
+  items: z.array(mixedExternalPostSchema).max(50),
 });
 export type DiscoveryPage = z.infer<typeof discoveryPageSchema>;
 
 export type MixedFeedItem<T> =
   | { kind: "asm"; id: string; value: T; createdAt: string }
-  | { kind: "bluesky"; id: string; value: ExternalPost; createdAt: string };
+  | {
+      kind: ExternalPost["source"];
+      id: string;
+      value: ExternalPost;
+      createdAt: string;
+    };
 
 export function mixFeedItems<T>(
   native: T[],
@@ -369,8 +388,8 @@ export function mixFeedItems<T>(
           ).values(),
         ].map((value) => ({
           createdAt: value.createdAt,
-          id: `bluesky:${value.id}`,
-          kind: "bluesky",
+          id: `${value.source}:${value.id}`,
+          kind: value.source,
           value,
         }));
   if (options.latest) {

@@ -79,7 +79,7 @@ export function reconcileFeedOrder<T extends { id: string }>(
     ...committed,
     ...mixRankedNetworks(
       entries.filter((entry) => entry.kind === "asm"),
-      entries.filter((entry) => entry.kind === "bluesky"),
+      entries.filter((entry) => entry.kind !== "asm"),
       committed.map((item) => ({ item, kind: network(item) }))
     ).map((entry) => entry.item),
   ];

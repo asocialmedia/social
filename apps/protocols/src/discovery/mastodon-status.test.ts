@@ -14,6 +14,7 @@ import { normalizeMastodonStatus } from "./mastodon-status";
 const observedAt = Date.now();
 const status = {
   account: {
+    id: "9007199254740993",
     username: "team",
     acct: "team",
     display_name: "Team",
@@ -92,6 +93,10 @@ test("private, sensitive, non-indexable and nonlocal statuses never enter the in
     { url: "https://mastodon.social.evil.example/@team/123" },
     ...[
       { bot: true },
+      { moved: { id: "88" } },
+      { id: 42 },
+      { suspended: true },
+      { limited: true },
       { locked: true },
       { discoverable: false },
       { indexable: false },
@@ -200,4 +205,40 @@ test("sparse full trend pages trigger bounded refill and overlapping pages canno
   expect(paths.filter((path) => path.includes("offset="))).toHaveLength(2);
   expect(result.items).toHaveLength(1);
   expect(result.failed).toBe(0);
+});
+
+test("mixed rows preserve provider identity and stable order without changing AT-only reads", () => {
+  const first = normalizeMastodonStatus(status, observedAt);
+  const second = normalizeMastodonStatus(
+    JSON.parse(
+      JSON.stringify(status).replaceAll("mastodon.social", "mastodon.online")
+    ),
+    observedAt,
+    "mastodon.online"
+  );
+  if (!first || !second) {
+    throw new Error("missing public status");
+  }
+  expect(second.reading).toEqual({
+    instance: "mastodon.online",
+    accountId: "9007199254740993",
+    statusId: "123",
+  });
+  expect(
+    mastodonPostSchema.safeParse({
+      ...first,
+      author: { ...first.author, id: "invalid" },
+    }).success
+  ).toBe(false);
+  const rows = mixFeedItems([], [first, second, first], {
+    source: "all",
+    latest: false,
+    createdAt: () => "",
+    id: () => "",
+  });
+  expect(rows.map((row) => row.kind)).toEqual(["mastodon", "mastodon"]);
+  expect(rows.map((row) => row.id)).toEqual([
+    `mastodon:${first.id}`,
+    `mastodon:${second.id}`,
+  ]);
 });

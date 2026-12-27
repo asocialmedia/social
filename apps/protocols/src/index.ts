@@ -570,6 +570,7 @@ export async function startProtocols() {
             if (
               watch &&
               typeof watch === "object" &&
+              process.env.ASM_MASTODON_READS === "1" &&
               "federated" in watch &&
               watch.federated === true
             ) {

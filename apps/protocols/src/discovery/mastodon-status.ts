@@ -1,11 +1,18 @@
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { isFeedPromotion, mastodonPostSchema } from "@asm/protocols/discovery";
+import type { MastodonInstance } from "@asm/protocols/discovery";
+import {
+  isFeedPromotion,
+  mastodonPostSchema,
+  mastodonLocalId,
+} from "@asm/protocols/discovery";
 import { z } from "zod";
 
 const timestamp = z.iso.datetime({ offset: true });
 const status = z.object({
-  id: z.string().regex(/^[0-9]{1,24}$/),
+  id: mastodonLocalId,
   account: z.object({
+    id: mastodonLocalId,
+    moved: z.null().optional(),
     username: z.string().regex(/^[A-Za-z0-9_]{1,64}$/),
     acct: z.string(),
     uri: z.string(),
@@ -107,7 +114,8 @@ function plainText(html: string) {
 // or account media. The feed renders plain text and a validated permalink.
 export function normalizeMastodonStatus(
   input: unknown,
-  observedAt: number
+  observedAt: number,
+  instance: MastodonInstance = "mastodon.social"
 ): ExternalPost | null {
   const parsed = status.safeParse(input);
   if (!parsed.success) {
@@ -118,6 +126,7 @@ export function normalizeMastodonStatus(
   const revision = row.edited_at ?? row.created_at;
   if (
     account.username !== account.acct ||
+    account.uri !== `https://${instance}/users/${account.username}` ||
     row.uri !== `${account.uri}/statuses/${row.id}` ||
     Date.parse(revision) < Date.parse(row.created_at) ||
     Date.parse(revision) > observedAt + 5000
@@ -128,13 +137,20 @@ export function normalizeMastodonStatus(
   const post = mastodonPostSchema.safeParse({
     source: "mastodon",
     id: row.uri,
+    reading: { instance, accountId: account.id, statusId: row.id },
+    visibility: "public",
+    capabilities: {
+      upstreamWrite: false,
+      localDiscussion: true,
+      localBookmark: true,
+    },
     url: row.url,
     revision,
     author: {
       source: "mastodon",
       id: account.uri,
       url: account.url,
-      handle: `${account.username}@mastodon.social`,
+      handle: `${account.username}@${instance}`,
       displayName: account.display_name.trim() || account.username,
       upstreamCounts: {},
       labels: [],

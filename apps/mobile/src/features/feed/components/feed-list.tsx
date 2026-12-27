@@ -280,7 +280,7 @@ const FeedRowItem = memo(
   }) => {
     const postId = item.kind === "asm" ? item.value.post.id : item.id;
     const showAlt = useAltVisible(postId);
-    if (item.kind === "bluesky") {
+    if (item.kind !== "asm") {
       return (
         <View style={[styles.group, { borderBottomColor: cardBorder }]}>
           {item.value.source === "mastodon" ? (
@@ -777,7 +777,7 @@ export const FeedList = memo(
           rememberViewed(
             historyScope.current,
             ordered.flatMap(({ item }) =>
-              item.kind === "bluesky" ? [item.value] : []
+              item.kind !== "asm" && item.kind !== "world" ? [item.value] : []
             )
           );
         }
@@ -794,9 +794,9 @@ export const FeedList = memo(
             continue;
           }
           const post =
-            item.item.kind === "bluesky"
-              ? getExternalPostView(item.item.value)
-              : nativePostForRow(item.item);
+            item.item.kind === "asm"
+              ? nativePostForRow(item.item)
+              : getExternalPostView(item.item.value);
           if (post) {
             ids.add(post.id);
             if (!autoplayPostId && hasVideoAttachment(post)) {
@@ -1134,7 +1134,7 @@ export const FeedList = memo(
               freshRows,
               [
                 posts.map((post) => `asm:${post.id}`),
-                externalPosts.map((post) => `bluesky:${post.id}`),
+                externalPosts.map((post) => `${post.source}:${post.id}`),
               ],
               source === "all" &&
                 variant !== "latest" &&

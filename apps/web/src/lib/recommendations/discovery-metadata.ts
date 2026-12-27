@@ -3,7 +3,7 @@ import { ObservationValidationError } from "./network-observation";
 
 // Only optional decorations on already eligible posts may fail independently.
 export async function discoveryMetadata<T>(
-  source: "bluesky-engagements" | "bluesky-receipts",
+  source: "external-engagements" | "bluesky-receipts",
   signal: AbortSignal,
   read: () => Promise<T>
 ): Promise<T | undefined> {

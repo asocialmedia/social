@@ -169,14 +169,14 @@ export function ExternalRelatedFeed({
             borderBottomWidth: StyleSheet.hairlineWidth,
           }}
         >
-          {row.kind === "bluesky" ? (
-            <BlueskyPostCard post={row.value} />
-          ) : (
+          {row.kind === "asm" ? (
             <ManagedPostCard
               post={row.value.post}
               hasThreadChild={row.value.hasThreadChild}
               hasThreadParent={row.value.hasThreadParent}
             />
+          ) : (
+            <BlueskyPostCard post={row.value} />
           )}
         </View>
       ))}

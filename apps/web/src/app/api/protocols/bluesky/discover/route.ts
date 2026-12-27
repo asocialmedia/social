@@ -174,6 +174,7 @@ export function GET(request: Request) {
     }
     const mixed = query.get("mixed") === "1";
     const federated =
+      process.env.ASM_MASTODON_READS === "1" &&
       mixed &&
       query.get("federated") === "1" &&
       content.data === "all" &&
@@ -702,11 +703,9 @@ export function GET(request: Request) {
       );
     });
     const states = await timing.measure("hydration", () =>
-      discoveryMetadata("bluesky-engagements", request.signal, () =>
+      discoveryMetadata("external-engagements", request.signal, () =>
         externalPostStates(
-          items
-            .filter((post) => post.source === "bluesky")
-            .map((post) => post.id),
+          items.map((post) => post.id),
           session?.user.id
         )
       )

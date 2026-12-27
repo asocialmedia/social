@@ -6,6 +6,8 @@ import {
   closeQueueConnections,
   EXTERNAL_MEDIA_SAFETY_QUEUE,
   externalMediaSafetyInput,
+  mutateExternalPost,
+  prisma,
   getQueue,
   recordPromotionObservations,
   recordSharedTopicRelations,
@@ -23,6 +25,7 @@ import {
   feedAuthorityKeys,
   matchesAvoidedTopic,
   mastodonInventoryKey,
+  mastodonPostSchema,
 } from "@asm/protocols/discovery";
 import type {
   DiscoveryContent,
@@ -243,7 +246,13 @@ beforeEach(async () => {
   read.mockClear();
 });
 
+const originalMastodonReads = process.env.ASM_MASTODON_READS;
 afterEach(async () => {
+  if (originalMastodonReads === undefined) {
+    delete process.env.ASM_MASTODON_READS;
+  } else {
+    process.env.ASM_MASTODON_READS = originalMastodonReads;
+  }
   subscriber.disconnect();
   for (const args of read.mock.calls) {
     keys.add(
@@ -1136,7 +1145,24 @@ test("mixed discovery ranks eligible Mastodon supplements without leaking them t
     "EX",
     60
   );
+  await mutateExternalPost({
+    action: "bookmark",
+    active: true,
+    userId: viewerId,
+    uri: allowed.id,
+    post: mastodonPostSchema.parse(allowed),
+  });
+  process.env.ASM_MASTODON_READS = "0";
+  const disabled = await getMixedDiscovery("mode=latest&mixed=1&federated=1");
+  expect(disabled.items.every((item) => item.source === "bluesky")).toBe(true);
+  process.env.ASM_MASTODON_READS = "1";
   const head = await getMixedDiscovery("mode=latest&mixed=1&federated=1");
+  expect(
+    head.items.find((item) => item.id === allowed.id)?.asm?.bookmarked
+  ).toBe(true);
+  await prisma.orm.public.ExternalPosts.where({
+    uri: allowed.id,
+  }).deleteAndCount();
   expect(head.cursor).toBe(upstream.cursor);
   expect(head.items.map((x) => x.id)).toContain(upstream.items[1].id);
   expect(

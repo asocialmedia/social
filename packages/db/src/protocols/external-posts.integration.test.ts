@@ -365,3 +365,118 @@ test("visits, bookmarks, and idempotent retries preserve amplification time; rea
   });
   expect(await time()).not.toBe(before);
 });
+
+const mastodonFixture = (
+  instance: "mastodon.social" | "mastodon.online"
+): ExternalPost => {
+  const actor = `https://${instance}/users/artist`;
+  const id = `${actor}/statuses/42`;
+  uris.push(id);
+  const stamp = new Date().toISOString();
+  return {
+    labels: [],
+    tags: [],
+    languages: [],
+    text: "Original",
+    segments: [{ text: "Original" }],
+    media: [],
+    upstreamCounts: { likes: 0, quotes: 0, reposts: 0, replies: 0 },
+    source: "mastodon",
+    id,
+    revision: stamp,
+    createdAt: stamp,
+    indexedAt: stamp,
+    countersObservedAt: Date.now(),
+    visibility: "public",
+    reading: { instance, accountId: "10", statusId: "42" },
+    url: `https://${instance}/@artist/42`,
+    author: {
+      id: actor,
+      source: "mastodon",
+      displayName: "Artist",
+      handle: `artist@${instance}`,
+      url: `https://${instance}/@artist`,
+      labels: [],
+      upstreamCounts: {},
+    },
+  };
+};
+
+test("scoped status 42 on two origins yields two saved references and Eddie roots across a third server", async () => {
+  const first = mastodonFixture("mastodon.social");
+  const second = mastodonFixture("mastodon.online");
+  const copy: ExternalPost = {
+    ...first,
+    reading: {
+      instance: "fosstodon.org",
+      accountId: "99",
+      statusId: "9007199254740993",
+    },
+  };
+  const bookmark = (item: ExternalPost) =>
+    mutateExternalPost({
+      action: "bookmark",
+      active: true,
+      post: item,
+      uri: item.id,
+      userId,
+    });
+  await Promise.all([first, second, copy].map(bookmark));
+  const mixedLibrary = await externalLibrary(
+    userId,
+    "bookmarks",
+    undefined,
+    true
+  );
+  const items = mixedLibrary.items.filter((item) =>
+    item.uri.startsWith("https://")
+  );
+  expect(items.map((item) => item.uri).toSorted()).toEqual(
+    [first.id, second.id].toSorted()
+  );
+  expect(items.every((item) => item.snapshot === null)).toBe(true);
+  const legacyLibrary = await externalLibrary(userId, "bookmarks");
+  expect(
+    legacyLibrary.items.every((item) => item.uri.startsWith("at://"))
+  ).toBe(true);
+  const requestId = crypto.randomUUID();
+  const reply = (item: ExternalPost, key = requestId) =>
+    mutateExternalPost({
+      action: "comment",
+      content: "Local only",
+      requestId: key,
+      post: item,
+      uri: item.id,
+      userId,
+    });
+  await Promise.all([
+    reply(first),
+    reply(copy),
+    reply(second, crypto.randomUUID()),
+  ]);
+  const a = await externalComments(first.id);
+  const b = await externalComments(second.id);
+  expect(a.items).toHaveLength(1);
+  expect(b.items).toHaveLength(1);
+  expect(a.items[0]?.id).not.toBe(b.items[0]?.id);
+  await expect(reply(second)).rejects.toMatchObject({ status: 409 });
+  await expect(
+    bookmark({ ...first, author: second.author })
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
+    bookmark({
+      ...first,
+      reading: { instance: "mastodon.social", accountId: "10", statusId: "43" },
+    })
+  ).rejects.toMatchObject({ status: 400 });
+  await refreshExternalPost(first.id, null);
+  expect(await findExternalPost(first.id)).toMatchObject({
+    source: "mastodon",
+    available: false,
+    snapshot: null,
+  });
+  const states = await externalPostStates([first.id], userId);
+  expect(states.get(first.id)).toMatchObject({ bookmarked: true, comments: 1 });
+  const remaining = await findExternalPost(second.id);
+  expect(remaining?.available).toBe(true);
+});

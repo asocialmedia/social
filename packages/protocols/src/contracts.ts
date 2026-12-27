@@ -45,6 +45,13 @@ export interface RecommendationSource {
 }
 
 export interface ExternalPost {
+  visibility?: "public";
+  reading?: import("zod").infer<typeof import("./mastodon").mastodonReading>;
+  capabilities?: {
+    upstreamWrite: false;
+    localDiscussion: true;
+    localBookmark: true;
+  };
   discoveryContext?: { interests: string[]; level: number };
   recommendationSources?: RecommendationSource[];
   networkRecommendationToken?: string;
