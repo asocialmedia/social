@@ -30,7 +30,7 @@ const NODE_LABEL_LEN: usize = 32;
 // ed25519-dalek crate utilized !#[cfg(not(test))] and rust-analyzer utlizes the test profile
 // to scan code. Therefore we have a custom settings.json in the .vscode folder which adds a unsetTest
 // flag to this specific crate. See: https://github.com/rust-analyzer/rust-analyzer/issues/7243
-// 
+//
 // If you still see the error, you can simply ignore. It's harmless.
 use ed25519_dalek::SecretKey as ed25519_PrivateKey;
 use ed25519_dalek::Sha512;
