@@ -182,3 +182,22 @@ test("the existing discovery client opts in only for mixed text feeds and never 
     })
   ).toEqual([]);
 });
+
+test("sparse full trend pages trigger bounded refill and overlapping pages cannot duplicate an author", async () => {
+  const paths: string[] = [];
+  const result = await mastodonCandidates(
+    new AbortController().signal,
+    (url) => {
+      paths.push(url);
+      if (url.includes("trends/tags")) {
+        return Promise.resolve(Response.json([]));
+      }
+      return Promise.resolve(
+        Response.json(Array.from({ length: 40 }, () => status))
+      );
+    }
+  );
+  expect(paths.filter((path) => path.includes("offset="))).toHaveLength(2);
+  expect(result.items).toHaveLength(1);
+  expect(result.failed).toBe(0);
+});

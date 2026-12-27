@@ -43,10 +43,27 @@ export async function mastodonCandidates(
       .max(40)
       .parse(await readJsonBounded(response, 1024 * 1024, signal));
   };
+  const posts = new Map<string, ExternalPost>();
+  const authors = new Set<string>();
+  const accept = (result: PromiseSettledResult<unknown[]>) => {
+    if (result.status !== "fulfilled") {
+      return;
+    }
+    const observedAt = Date.now();
+    for (const value of result.value) {
+      const post = normalizeMastodonStatus(value, observedAt);
+      if (!post || authors.has(post.author.id)) {
+        continue;
+      }
+      posts.set(post.id, post);
+      authors.add(post.author.id);
+    }
+  };
   const [trends, tags] = await Promise.allSettled([
     read("trends/statuses?limit=40"),
     read("trends/tags?limit=10"),
   ]);
+  accept(trends);
   const names =
     tags.status === "fulfilled"
       ? tags.value.flatMap((item) => {
@@ -58,31 +75,29 @@ export async function mastodonCandidates(
   const selected = [
     ...new Set([...names.slice(offset), ...names.slice(0, offset)]),
   ].slice(0, 2);
-  const timelines = await Promise.allSettled(
-    (backoff ? [] : selected).map((name) =>
-      read(`timelines/tag/${encodeURIComponent(name)}?local=true&limit=20`)
-    )
+  const paths = selected.map(
+    (name) => `timelines/tag/${encodeURIComponent(name)}?local=true&limit=20`
   );
-  const posts = new Map<string, ExternalPost>();
-  const authors = new Set<string>();
-  const observedAt = Date.now();
-  for (const result of [trends, ...timelines]) {
-    if (result.status !== "fulfilled") {
-      continue;
-    }
-    for (const value of result.value) {
-      const post = normalizeMastodonStatus(value, observedAt);
-      if (!post || authors.has(post.author.id)) {
-        continue;
-      }
-      posts.set(post.id, post);
-      authors.add(post.author.id);
-    }
+  // Most globally trending rows come from other instances. Only scan further
+  // when local public authors are scarce and upstream returned a full page.
+  if (
+    trends.status === "fulfilled" &&
+    trends.value.length === 40 &&
+    posts.size < 8
+  ) {
+    paths.push(
+      "trends/statuses?limit=40&offset=40",
+      "trends/statuses?limit=40&offset=80"
+    );
+  }
+  const extra = await Promise.allSettled((backoff ? [] : paths).map(read));
+  for (const page of extra) {
+    accept(page);
   }
   return {
     backoff,
     items: [...posts.values()].slice(0, 24),
-    failed: [trends, tags, ...timelines].filter((x) => x.status === "rejected")
+    failed: [trends, tags, ...extra].filter((x) => x.status === "rejected")
       .length,
   };
 }
