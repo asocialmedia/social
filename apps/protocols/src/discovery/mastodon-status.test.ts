@@ -79,7 +79,7 @@ test("private, sensitive, non-indexable and nonlocal statuses never enter the in
     ).toBeNull();
   }
 });
-test("an unavailable hashtag cannot prevent discovery and untrusted tags cannot alter the request", async () => {
+test("a throttled hashtag stops further reads and untrusted tags cannot alter the request", async () => {
   const urls: string[] = [];
   const result = await mastodonCandidates(
     new AbortController().signal,
@@ -101,7 +101,7 @@ test("an unavailable hashtag cannot prevent discovery and untrusted tags cannot 
       return Promise.resolve(Response.json([status]));
     }
   );
-  expect(result.items).toHaveLength(1);
+  expect(result.items).toHaveLength(0);
   expect(result.failed).toBe(1);
   expect(result.backoff).toBe(300_000);
   expect(urls).toHaveLength(4);
@@ -161,6 +161,9 @@ test("sparse full trend pages trigger bounded refill and overlapping pages canno
     new AbortController().signal,
     (url) => {
       paths.push(url);
+      if (url.includes("/statuses?id")) {
+        return Promise.resolve(Response.json([status]));
+      }
       if (url.includes("trends/tags")) {
         return Promise.resolve(Response.json([]));
       }
@@ -514,3 +517,49 @@ test("media reads require reviewed operations, a local photo and the exact statu
     expect(read(patch)).toBeNull();
   }
 });
+
+test.each(["edited", "private", "missing", "throttled", "suspended", "stale"])(
+  "refresh rechecks the original before publication when %s",
+  async (mode) => {
+    const now = Date.now();
+    const candidate = {
+      ...status,
+      created_at: new Date(now - 20_000).toISOString(),
+      edited_at: new Date(now - 4000).toISOString(),
+    };
+    const result = await mastodonCandidates(
+      new AbortController().signal,
+      (url) => {
+        if (url.includes("/statuses?id")) {
+          if (mode === "throttled") {
+            return Promise.resolve(
+              new Response(null, {
+                status: 429,
+                headers: { "retry-after": "300" },
+              })
+            );
+          }
+          const row = {
+            ...candidate,
+            visibility: mode === "private" ? "private" : "public",
+            account: { ...status.account, suspended: mode === "suspended" },
+            content: "updated",
+            edited_at: new Date(
+              now - (mode === "stale" ? 8000 : 1000)
+            ).toISOString(),
+          };
+          return Promise.resolve(
+            Response.json(mode === "missing" ? [] : [row])
+          );
+        }
+        return Promise.resolve(
+          Response.json(url.includes("/trends/tags") ? [] : [candidate])
+        );
+      }
+    );
+    expect(result.items.map((post) => post.text)).toEqual(
+      mode === "edited" ? ["updated"] : []
+    );
+    expect(result.backoff).toBe(mode === "throttled" ? 300_000 : 0);
+  }
+);

@@ -122,12 +122,46 @@ export async function mastodonCandidates(
   for (const page of extra) {
     accept(page);
   }
+  // Trend pages can be older than the origin's status records. Re-read
+  // only the selected originals, within this refresh's existing deadline.
+  const selectedPosts = [...posts.values()].slice(0, 24);
+  const batches = [selectedPosts.slice(0, 20), selectedPosts.slice(20)].filter(
+    (group) => group.length
+  );
+  const verified = new Map<string, ExternalPost>();
+  const checks = await Promise.allSettled(
+    (backoff || signal.aborted ? [] : batches).map(async (group) => {
+      const ids = group.map((post) =>
+        mastodonLocalId.parse(post.reading?.statusId)
+      );
+      const rows = await read({ kind: "batch", ids });
+      const expected = new Set(group.map((post) => post.id));
+      if (rows.length > ids.length) {
+        throw new Error("Invalid Mastodon hydration batch");
+      }
+      const at = Date.now();
+      for (const row of rows) {
+        const post = normalizeMastodonStatus(row, at, instance);
+        if (!post || !expected.has(post.id)) {
+          continue;
+        }
+        const prior = verified.get(post.id) ?? posts.get(post.id);
+        if (prior && Date.parse(post.revision) >= Date.parse(prior.revision)) {
+          verified.set(post.id, post);
+        }
+      }
+    })
+  );
+  const complete =
+    checks.length === batches.length &&
+    checks.every((check) => check.status === "fulfilled");
   return {
-    ...(cursor ? { cursor } : {}),
+    ...(cursor && complete ? { cursor } : {}),
     backoff,
-    items: [...posts.values()].slice(0, 24),
-    failed: [trends, tags, ...extra].filter((x) => x.status === "rejected")
-      .length,
+    items: selectedPosts.flatMap((post) => verified.get(post.id) ?? []),
+    failed: [trends, tags, ...extra, ...checks].filter(
+      (x) => x.status === "rejected"
+    ).length,
   };
 }
 

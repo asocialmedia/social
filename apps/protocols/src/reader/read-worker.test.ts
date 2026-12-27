@@ -1400,6 +1400,7 @@ test("Mastodon readers accept only bounded public operations on approved instanc
     "timelines/tag/software?local=true&limit=20&since_id=42",
     "statuses/42",
     "statuses/42/context",
+    "statuses?id%5B%5D=42&id%5B%5D=43",
     "accounts/lookup?acct=artist",
     "accounts/123/statuses?limit=20&exclude_reblogs=true&max_id=99",
   ]) {
@@ -1408,6 +1409,10 @@ test("Mastodon readers accept only bounded public operations on approved instanc
   for (const path of [
     "trends/statuses?limit=999",
     "statuses/42?access_token=bad",
+    "statuses?id%5B%5D=42&viewer=bad",
+    "statuses?id%5B%5D=42&id%5B%5D=42",
+    "statuses?id%5B%5D=private",
+    `statuses?${new URLSearchParams(Array.from({ length: 21 }, (_, i) => ["id[]", String(i)]))}`,
     "statuses/42/boost",
     "statuses/42/../43",
     "timelines/tag/%2Fprivate?local=true&limit=20",

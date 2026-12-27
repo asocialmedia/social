@@ -332,3 +332,40 @@ test("withdrawal during the first cold refresh prevents publication without reta
     await redis.del(...cleanup);
   }
 });
+
+const batchRow = (id: string) => ({
+  ...mastodonFixture,
+  id,
+  uri: `${mastodonFixture.account.uri}/statuses/${id}`,
+  url: `${mastodonFixture.account.url}/${id}`,
+});
+
+test("batch hydration keeps only requested public originals and respects withdrawal fences", async () => {
+  const read = createMastodonResource(redis, () =>
+    Promise.resolve(
+      Response.json([
+        batchRow("124"),
+        batchRow("123"),
+        { ...batchRow("125"), visibility: "private" },
+        batchRow("9999"),
+      ])
+    )
+  );
+  const key = mastodonInventoryKey;
+  const denied = `${key}:withdrawn:124`;
+  try {
+    await redis.set(denied, "1", "EX", 60);
+    const request = new Request(
+      "http://localhost/v1/mastodon?kind=batch&instance=mastodon.social&ids=123,124,125,126"
+    );
+    const result = await read(request);
+    if (result instanceof Response) {
+      throw new TypeError("missing batch");
+    }
+    expect(result.items.map((post) => post.id)).toEqual([batchRow("123").uri]);
+    expect(result).toMatchObject({ partial: true });
+    expect(await redis.get(`${key}:revision:9999`)).toBeNull();
+  } finally {
+    await redis.del(denied, `${key}:revision:123`, `${key}:budget`);
+  }
+});

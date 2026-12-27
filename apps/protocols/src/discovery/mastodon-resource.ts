@@ -92,8 +92,12 @@ export function createMastodonResource(
       return new Response(null, { status: 400 });
     }
     const query = input.data;
-    const identity = "uri" in query ? query.uri : query.actor;
-    const instance = mastodonInstance.parse(new URL(identity).hostname);
+    const instance =
+      query.kind === "batch"
+        ? query.instance
+        : mastodonInstance.parse(
+            new URL("uri" in query ? query.uri : query.actor).hostname
+          );
     const inventory = mastodonInventoryFor(instance);
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(8000)]);
     async function read(
@@ -144,6 +148,25 @@ return 1`,
       throw new Error("Origin unavailable");
     }
     try {
+      if (query.kind === "batch") {
+        const ids = query.ids.split(",");
+        const rows = z
+          .array(z.unknown())
+          .max(ids.length)
+          .parse(await read({ kind: "batch", ids }));
+        const accepted = new Map<string, ExternalPost>();
+        for (const row of rows) {
+          const post =
+            normalizeMastodonStatus(row, Date.now(), instance, "detail") ??
+            normalizeMastodonReply(row, instance)?.post;
+          const id = post?.reading?.statusId;
+          if (post && id && ids.includes(id) && !accepted.has(id)) {
+            accepted.set(id, post);
+          }
+        }
+        const items = await currentMastodonPosts(redis, [...accepted.values()]);
+        return { items, partial: items.length !== ids.length };
+      }
       if ("actor" in query) {
         const name = query.actor.split("/").at(-1) ?? "";
         const account = normalizeMastodonAccount(

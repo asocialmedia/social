@@ -1,7 +1,11 @@
 import { lookup } from "node:dns/promises";
 
 import { isPrivateOrReservedHost } from "@asm/protocols/contracts";
-import { mastodonInstance, mastodonLocalId } from "@asm/protocols/discovery";
+import {
+  mastodonBatchIds,
+  mastodonInstance,
+  mastodonLocalId,
+} from "@asm/protocols/discovery";
 import type { MastodonInstance } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -22,6 +26,7 @@ const operation = z.discriminatedUnion("kind", [
     kind: z.literal("public"),
     since: mastodonLocalId.optional(),
   }),
+  z.strictObject({ kind: z.literal("batch"), ids: mastodonBatchIds }),
   z.strictObject({ kind: z.literal("status"), id: mastodonLocalId }),
   z.strictObject({ kind: z.literal("context"), id: mastodonLocalId }),
   z.strictObject({ kind: z.literal("accountById"), id: mastodonLocalId }),
@@ -51,6 +56,9 @@ export function mastodonUrl(instance: MastodonInstance, input: MastodonRead) {
       const path =
         read.kind === "tag" ? `tag/${encodeURIComponent(read.tag)}` : "public";
       return `${base}/timelines/${path}?local=true&limit=20${read.since ? `&${read.kind === "public" ? "min_id" : "since_id"}=${read.since}` : ""}`;
+    }
+    case "batch": {
+      return `${base}/statuses?${new URLSearchParams(read.ids.map((id) => ["id[]", id]))}`;
     }
     case "status":
     case "context": {
@@ -97,6 +105,8 @@ export function mastodonOperation(
       value === "public"
         ? { kind: "public", since }
         : { kind: "tag", tag: decodeURIComponent(child ?? ""), since };
+  } else if (resource === "statuses" && !value) {
+    candidate = { kind: "batch", ids: query.getAll("id[]") };
   } else if (resource === "statuses") {
     candidate = { kind: child === "context" ? "context" : "status", id: value };
   } else if (resource === "accounts" && value !== "lookup" && !child) {

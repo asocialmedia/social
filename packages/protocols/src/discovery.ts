@@ -37,6 +37,7 @@ export {
   externalProvider,
   externalDetailPath,
   externalProfilePath,
+  mastodonBatchIds,
   mastodonResourceQuery,
   mastodonResourceSchema,
   mastodonThreadSchema,

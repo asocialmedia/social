@@ -52,7 +52,19 @@ export async function readMastodonResource(
     throw new ProtocolGatewayError(503, "invalid_mastodon_resource");
   }
   const result = parsed.data;
-  if ("actor" in input) {
+  if (input.kind === "batch") {
+    const ids = new Set(input.ids.split(","));
+    if (
+      result.post ||
+      result.items.some(
+        (post) =>
+          new URL(post.id).hostname !== input.instance ||
+          !ids.delete(post.id.split("/").at(-1) ?? "")
+      )
+    ) {
+      throw new ProtocolGatewayError(503, "invalid_batch");
+    }
+  } else if ("actor" in input) {
     if (
       result.author?.id !== input.actor ||
       result.items.some((post) => post.author.id !== input.actor)

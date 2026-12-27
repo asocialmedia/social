@@ -35,8 +35,23 @@ const lookup = mock((_uris: string[]): Promise<ExternalPost[]> =>
 );
 mock.module("@/lib/protocols/service", () => ({ readBlueskyPosts: lookup }));
 let originPost: ExternalPost | null = null;
+const batchRead = mock(
+  (query: { kind: string; instance: string; ids: string }) => {
+    const post = originPost;
+    if (!post || query.kind !== "batch") {
+      return Promise.resolve({ items: [] });
+    }
+    return Promise.resolve({
+      items: query.ids.split(",").map((id) => ({
+        ...post,
+        id: `${post.author.id}/statuses/${id}`,
+        url: `${post.author.url}/${id}`,
+      })),
+    });
+  }
+);
 mock.module("@/lib/protocols/mastodon-service", () => ({
-  readMastodonResource: () => Promise.resolve({ post: originPost }),
+  readMastodonResource: batchRead,
 }));
 const { GET } = await import("./route");
 
@@ -264,11 +279,33 @@ test("web and Android library reads hydrate a canonical Mastodon reference only 
       { id: uri, external: { source: "mastodon", asm: { bookmarked: true } } },
     ],
   });
+  const post = originPost;
+  for (const id of Array.from({ length: 20 }, (_, i) => String(500 + i))) {
+    const original = `${post.author.id}/statuses/${id}`;
+    externalIds.push(externalPostId(original));
+    // oxlint-disable-next-line no-await-in-loop -- preserve action order
+    await mutateExternalPost({
+      action: "bookmark",
+      active: true,
+      post: { ...post, id: original, url: `${post.author.url}/${id}` },
+      userId: reader,
+      uri: original,
+    });
+  }
+  batchRead.mockClear();
+  const libraryResponse = await request();
+  const library = await libraryResponse.json();
+  expect(library.posts).toHaveLength(21);
+  expect(library.posts.map((entry: { id: string }) => entry.id)).toContain(uri);
+  expect(batchRead).toHaveBeenCalledTimes(2);
+  expect(
+    batchRead.mock.calls.map(([query]) => query.ids.split(",").length)
+  ).toEqual([20, 1]);
   originPost = null;
   const unavailable = await request();
   expect(await unavailable.json()).toMatchObject({
     posts: [],
-    unavailableMastodon: 1,
+    unavailableMastodon: 21,
   });
   expect(lookup).not.toHaveBeenCalled();
 });

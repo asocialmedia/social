@@ -222,7 +222,20 @@ export const mastodonPostSchema = z
     );
   });
 
+export const mastodonBatchIds = z
+  .array(mastodonLocalId)
+  .min(1)
+  .max(20)
+  .refine((ids) => new Set(ids).size === ids.length);
 export const mastodonResourceQuery = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("batch"),
+    instance: mastodonInstance,
+    ids: z
+      .string()
+      .max(499)
+      .refine((value) => mastodonBatchIds.safeParse(value.split(",")).success),
+  }),
   z.strictObject({ kind: z.literal("status"), uri: mastodonPostId }),
   z.strictObject({ kind: z.literal("thread"), uri: mastodonPostId }),
   z.strictObject({ kind: z.literal("profile"), actor: mastodonAuthorId }),
