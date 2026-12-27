@@ -386,3 +386,16 @@ test("only the publishing replica enqueues articles and queue failure preserves 
   expect(second.stories).toEqual(first.stories);
   expect(queued).toEqual([first.stories.length]);
 });
+
+test("multi-size media:content entries pick the widest image instead of the first thumbnail", () => {
+  const [story] = parseFeed(
+    "guardian",
+    `<rss><channel><item><title>Wide photo</title>
+<link>https://www.theguardian.com/world/2026/dec/27/example</link>
+<media:content width="140" url="https://i.guim.co.uk/img/140.jpg?width=140"/>
+<media:content width="460" url="https://i.guim.co.uk/img/460.jpg?width=460"/>
+<media:content width="700" url="https://i.guim.co.uk/img/700.jpg?width=700"/>
+</item></channel></rss>`
+  );
+  expect(story.image).toBe("https://i.guim.co.uk/img/700.jpg?width=700");
+});

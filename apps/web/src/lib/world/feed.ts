@@ -31,6 +31,22 @@ const urls = {
   science: "https://www.sciencedaily.com/rss/all.xml",
   lobsters: "https://lobste.rs/rss",
   hackernews: "https://hnrss.org/frontpage",
+  arstechnica: "https://feeds.arstechnica.com/arstechnica/index",
+  mittech: "https://www.technologyreview.com/feed/",
+  quanta: "https://www.quantamagazine.org/feed/",
+  dezeen: "https://www.dezeen.com/feed/",
+  colossal: "https://www.thisiscolossal.com/feed/",
+  pitchfork: "https://pitchfork.com/feed/feed-news/rss",
+  bandcamp: "https://daily.bandcamp.com/feed",
+  lithub: "https://lithub.com/feed/",
+  aeon: "https://aeon.co/feed.rss",
+  atlasobscura: "https://www.atlasobscura.com/feeds/latest",
+  thehindu: "https://www.thehindu.com/news/national/feeder/default.rss",
+  npr: "https://feeds.npr.org/1001/rss.xml",
+  grist: "https://grist.org/feed/",
+  petapixel: "https://petapixel.com/feed/",
+  krebs: "https://krebsonsecurity.com/feed/",
+  bbcsport: "https://feeds.bbci.co.uk/sport/rss.xml",
 };
 
 interface Snapshot {

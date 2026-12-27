@@ -18,7 +18,15 @@ mock.module("@/components/messages/share-destinations", () => ({
 mock.module("@/lib/gooey-toast", () => ({ toast: () => null }));
 const { WorldCard } = await import("./world-card");
 
-function render(source: Outlet, summary: string, cached = true) {
+function render(
+  source: Outlet,
+  summary: string,
+  cached = true,
+  extra: Partial<{
+    image: string;
+    imageStatus: "ready" | "missing" | "unknown";
+  }> = {}
+) {
   const client = new QueryClient();
   const url = "https://example.org/news";
   if (cached) {
@@ -36,6 +44,7 @@ function render(source: Outlet, summary: string, cached = true) {
     url,
     published: 0,
     summary,
+    ...extra,
   };
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
@@ -75,14 +84,34 @@ test("a long feed summary is expandable and never parsed as markup", () => {
 
 const { WorldSidebar } = await import("./world-sidebar");
 
-test("each image has its space reserved uniformly at 16:9 before metadata arrives and fades in after decode", () => {
+test("images only reserve 16:9 space when RSS or cache confirms an image exists", () => {
   for (const source of sources) {
-    for (const cached of [true, false]) {
-      const markup = render(source, "", cached);
-      expect(markup).toContain("aspect-video");
-      expect(markup).toContain("grid-rows-[1fr]");
-      expect(markup).toContain(cached ? "transition-opacity" : "animate-pulse");
-    }
+    // No RSS image and uncached preview -> no speculative skeleton flash.
+    const textOnly = render(source, "", false);
+    expect(textOnly).toContain("grid-rows-[0fr]");
+    expect(textOnly).not.toContain("animate-pulse");
+
+    // Confirmed RSS image -> reserves 16:9 space immediately and fades in.
+    const withImage = render(source, "", false, {
+      image: "https://example.org/photo.jpg",
+    });
+    expect(withImage).toContain("aspect-video");
+    expect(withImage).toContain("grid-rows-[1fr]");
+    expect(withImage).toContain("transition-opacity");
+
+    // Cache says ready even before RSS image field arrives -> requests cached
+    // thumbnail URL and keeps a loading skeleton until it decodes.
+    const ready = render(source, "", false, { imageStatus: "ready" });
+    expect(ready).toContain("grid-rows-[1fr]");
+    expect(ready).toContain("animate-pulse");
+    expect(ready).toContain(`/api/world/image?key=${"a".repeat(64)}`);
+
+    // Cache says missing -> never reserves a skeleton or renders an image box.
+    const missing = render(source, "", true, {
+      image: "https://example.org/photo.jpg",
+      imageStatus: "missing",
+    });
+    expect(missing).toContain("grid-rows-[0fr]");
   }
 });
 
@@ -123,8 +152,11 @@ test("World sidebar scopes stats and scores to visible stories", () => {
   const popular = sidebar("all", { a: 1, b: 5 });
   expect(popular.indexOf("Compiler")).toBeLessThan(popular.indexOf("Moon"));
   expect(popular).not.toContain("Recents");
+  expect(popular).toContain("All Sources");
+  expect(popular).toContain("BBC News");
   const individual = sidebar("hackernews", { a: 1, b: 5 });
   expect(individual).not.toContain("Moon");
+  expect(individual).not.toContain("All Sources");
   expect(individual).toContain("53 points");
   expect(individual).toContain("Comments");
   expect(individual).toContain("12");

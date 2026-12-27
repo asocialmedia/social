@@ -633,3 +633,13 @@ export type {
   NativeMomentum,
   RankablePost,
 } from "./rank-feed";
+
+export {
+  encodeWorldMixTask,
+  findWorldClusters,
+  headlineSimhash,
+  keywordTopicKeys,
+  mixWorldOrder,
+  mixWorldSnapshot,
+} from "./world-mix";
+export type { WorldMixCandidate, WorldRotationState } from "./world-mix";

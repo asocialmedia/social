@@ -136,6 +136,27 @@ export function worldThumbnail(story: WorldStory, interactive = true) {
   return task;
 }
 
+export async function worldImageStatuses(
+  stories: WorldStory[]
+): Promise<("ready" | "missing" | "unknown")[]> {
+  if (!stories.length) {
+    return [];
+  }
+  const cached = await abortable(
+    cacheRedis.mget(...stories.map(pointer)),
+    AbortSignal.timeout(300)
+  ).catch(() => stories.map(() => null));
+  return cached.map((value) => {
+    if (typeof value === "string" && /^world:[a-f0-9]{64}$/u.test(value)) {
+      return "ready";
+    }
+    if (value === "missing") {
+      return "missing";
+    }
+    return "unknown";
+  });
+}
+
 // Advance through the shared inventory rather than retrying the same publisher's head.
 export async function warmWorldThumbnails(stories: WorldStory[]) {
   if (!stories.length) {

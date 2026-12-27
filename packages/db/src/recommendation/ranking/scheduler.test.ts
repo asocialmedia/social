@@ -1,8 +1,19 @@
 import { expect, test } from "bun:test";
 
-import { rankSnapshot, encodeRankTask } from "@asm/protocols/discovery";
+import {
+  encodeRankTask,
+  encodeWorldMixTask,
+  findWorldClusters,
+  mixWorldOrder,
+  mixWorldSnapshot,
+  rankSnapshot,
+} from "@asm/protocols/discovery";
 
-import { isPrivateScheduler, scheduleRanking } from "./scheduler";
+import {
+  isPrivateScheduler,
+  scheduleRanking,
+  scheduleWorldMix,
+} from "./scheduler";
 
 const candidates = Array.from({ length: 300 }, (_, index) => ({
   post: {
@@ -67,4 +78,52 @@ test("private scheduler HTTP stays on the local Dokploy route", () => {
   expect(
     isPrivateScheduler(new URL("http://asm-scheduler-beta-abc123:8080"))
   ).toBe(false);
+});
+
+test("scheduleWorldMix matches local fallback and cluster leads on tied candidates", async () => {
+  const tiedPool = Array.from({ length: 32 }, (_, index) => {
+    let id = `post-m-${index}`;
+    let authorId = `out-${index}`;
+    if (index === 0) {
+      id = "post-z";
+      authorId = "quanta";
+    } else if (index === 1) {
+      id = "post-a";
+      authorId = "nasa";
+    }
+    return {
+      ageHours: 2,
+      baseScore: 1,
+      category: index < 2 ? "Science" : `Category-${index % 6}`,
+      engagement: 0,
+      hasImage: true,
+      hasSummary: true,
+      post: {
+        authorId,
+        id,
+        mediaKeys: [],
+        semanticTags: [],
+      },
+      simhash:
+        index < 2
+          ? ([0xaa_bb_cc_dd, 0x11_22_33_44] as const)
+          : ([0, 0] as const),
+    };
+  });
+  const mixConfig = { pageSize: 18 };
+  const remote = await scheduleWorldMix(tiedPool, mixConfig, undefined, () => {
+    const { sorted } = encodeWorldMixTask(tiedPool, mixConfig);
+    return Promise.resolve(mixWorldOrder(sorted));
+  });
+  const fallback = await scheduleWorldMix(
+    tiedPool,
+    mixConfig,
+    undefined,
+    () => {
+      throw new Error("offline");
+    }
+  );
+  expect(remote).toEqual(fallback);
+  expect(fallback).toEqual(mixWorldSnapshot(tiedPool));
+  expect(findWorldClusters(tiedPool).has("post-a")).toBe(true);
 });

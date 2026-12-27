@@ -56,6 +56,22 @@ export const logos: Record<Outlet, string> = {
   anime: "anime.ico",
   lobsters: "lobsters.png",
   hackernews: "hackernews.svg",
+  arstechnica: "arstechnica.png",
+  mittech: "mittech.png",
+  quanta: "quanta.png",
+  dezeen: "dezeen.png",
+  colossal: "colossal.png",
+  pitchfork: "pitchfork.png",
+  bandcamp: "bandcamp.png",
+  lithub: "lithub.png",
+  aeon: "aeon.png",
+  atlasobscura: "atlasobscura.png",
+  thehindu: "thehindu.png",
+  npr: "npr.png",
+  grist: "grist.png",
+  petapixel: "petapixel.png",
+  krebs: "krebs.png",
+  bbcsport: "bbcsport.png",
 };
 
 function storyHost(url: string): string {
@@ -69,9 +85,11 @@ function storyHost(url: string): string {
 export function OutletMark({
   source,
   small,
+  medium,
 }: {
   source: Outlet;
   small?: boolean;
+  medium?: boolean;
 }) {
   // The bundled toi.ico asset is empty transparent pixels, so draw a crisp
   // monogram instead of a blank white square.
@@ -80,7 +98,9 @@ export function OutletMark({
       <span
         className={cn(
           "font-black tracking-tighter text-[#dc2626]",
-          small ? "text-[7px]" : "text-[11px]"
+          small && "text-[7px]",
+          medium && "text-[9px]",
+          !small && !medium && "text-[11px]"
         )}
       >
         TOI
@@ -100,7 +120,9 @@ export function OutletMark({
       aria-hidden
       className={cn(
         "chip-3d flex shrink-0 items-center justify-center overflow-hidden bg-white/95",
-        small ? "size-4 rounded-md! p-px" : "size-10 rounded-full! p-1.5"
+        small && "size-4 rounded-md! p-px",
+        medium && "size-7 rounded-lg! p-1",
+        !small && !medium && "size-10 rounded-full! p-1.5"
       )}
     >
       {mark}
@@ -117,26 +139,31 @@ function PhotoLayer({
 }) {
   const [ready, setReady] = useState(false);
   return (
-    // oxlint-disable-next-line next/no-img-element -- The preview proxy already serves the image.
-    <img
-      alt=""
-      className={cn(
-        "absolute inset-0 size-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
-        ready ? "opacity-100" : "opacity-0"
+    <>
+      {!ready && (
+        <span className="bg-foreground/5 absolute inset-0 motion-safe:animate-pulse" />
       )}
-      loading="lazy"
-      decoding="async"
-      onLoad={(event) => {
-        const element = event.currentTarget;
-        void element
-          .decode()
-          .catch(() => null)
-          .then(() => setReady(true));
-      }}
-      onError={() => onError(url)}
-      referrerPolicy="no-referrer"
-      src={embedImageProxyUrl(url)}
-    />
+      {/* oxlint-disable-next-line next/no-img-element -- The preview proxy already serves the image. */}
+      <img
+        alt=""
+        className={cn(
+          "absolute inset-0 size-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
+          ready ? "opacity-100" : "opacity-0"
+        )}
+        loading="lazy"
+        decoding="async"
+        onLoad={(event) => {
+          const element = event.currentTarget;
+          void element
+            .decode()
+            .catch(() => null)
+            .then(() => setReady(true));
+        }}
+        onError={() => onError(url)}
+        referrerPolicy="no-referrer"
+        src={embedImageProxyUrl(url)}
+      />
+    </>
   );
 }
 
@@ -226,6 +253,26 @@ function StoryBody({
           ))}
         </div>
       ) : null}
+
+      {story.alsoCoveredBy?.length ? (
+        <div className="chip-3d-raised text-muted-foreground inline-flex w-fit items-center gap-2 rounded-full px-2.5 py-1 text-[11px] font-medium">
+          <span className="flex -space-x-1.5">
+            {story.alsoCoveredBy.slice(0, 3).map((outlet) => (
+              <OutletMark key={outlet} small source={outlet} />
+            ))}
+          </span>
+          <span>
+            Also covered by{" "}
+            {story.alsoCoveredBy
+              .slice(0, 2)
+              .map((outlet) => outlets[outlet])
+              .join(", ")}
+            {story.alsoCoveredBy.length > 2
+              ? ` +${story.alsoCoveredBy.length - 2}`
+              : ""}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -253,22 +300,33 @@ export function WorldCard({
   });
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const preferPreview = source === "bbc" || source === "atlantic";
+  const imageMissing = story.imageStatus === "missing";
+  const imageReady = story.imageStatus === "ready";
+  const needsImageProbe = !imageMissing && (preferPreview || !story.image);
   const preview = useQuery({
     ...linkPreviewQueryOptions(url),
     enabled:
       inView &&
-      (preferPreview ||
-        !story.image ||
+      (needsImageProbe ||
         story.summary.length < 100 ||
-        failedImages.length > 0),
+        (!imageMissing && failedImages.length > 0)),
   });
   const alternative =
     preview.data?.imageUrl ?? youtubeEmbedThumbnail(preview.data?.videoId);
   const guarded = worldImageUrl(story.key);
   const image =
-    (story.image || alternative) && !failedImages.includes(guarded)
+    !imageMissing &&
+    (imageReady || story.image || alternative) &&
+    !failedImages.includes(guarded)
       ? guarded
       : undefined;
+  // Only reserve a skeleton when RSS or the thumbnail cache confirms an image
+  // exists; text-only posts stay compact until a real preview image arrives.
+  const pending =
+    !image &&
+    !imageMissing &&
+    !failedImages.includes(guarded) &&
+    (imageReady || (Boolean(story.image) && preview.isPending));
   const description = preview.data?.description
     ?.replaceAll("&#x27;", "'")
     .replaceAll(" // ", ". ");
@@ -352,7 +410,7 @@ export function WorldCard({
         <StoryBody
           story={{ ...story, image, summary }}
           onVisit={visit}
-          pending={preview.isPending && !image}
+          pending={pending}
           onImageError={(failed) =>
             setFailedImages((previous) => [...previous, failed])
           }

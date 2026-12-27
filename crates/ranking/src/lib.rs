@@ -1,5 +1,6 @@
 mod external;
 mod neighborhood;
+mod world;
 use contracts::Task;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -83,8 +84,11 @@ impl Rank for Task {
         if let Some(signals) = &self.external {
             return external::order(self, signals);
         }
-        if let Some(graph) = &self.neighborhood {
-            return neighborhood::order(graph);
+        if let Some(neighborhood) = &self.neighborhood {
+            return neighborhood::order(neighborhood);
+        }
+        if let Some(world) = &self.world {
+            return world::order(self, world);
         }
         let c = &self.config;
         let mut remaining: Vec<_> = (0..self.rows.len()).collect();
