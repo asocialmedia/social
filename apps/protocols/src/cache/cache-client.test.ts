@@ -1,12 +1,74 @@
 import { describe, expect, mock, test } from "bun:test";
 
-import type { BlueskyClient } from "@asm/protocols/bluesky";
+import { BlueskyClient } from "@asm/protocols/bluesky";
 import type Redis from "ioredis";
 
 import { inventoryPost } from "../discovery/discovery-fixtures";
 import { createCachedBlueskyClient } from "./cache-client";
 
 describe("createCachedBlueskyClient", () => {
+  test.each([false, true])(
+    "a shared catalog respects local quarantine with explicit media set to %s",
+    async (allowExplicitMedia) => {
+      const generator =
+        "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/";
+      const dead = `${generator}missing`;
+      const live = `${generator}active`;
+      const items = [dead, live].map((uri) => ({
+        uri,
+        displayName: "Example",
+      }));
+      const redis = {
+        get: (key: string) =>
+          Promise.resolve(
+            key.includes(":suggested:")
+              ? JSON.stringify({
+                  at: Date.now(),
+                  value: { items, cursor: "next" },
+                })
+              : null
+          ),
+      } as unknown as Redis;
+      let now = 0;
+      const target = new BlueskyClient({
+        allowExplicitMedia,
+        now: () => now,
+        maxRetries: 0,
+        fetch: () =>
+          Promise.resolve(
+            Response.json(
+              {
+                error: "InvalidRequest",
+                message: `Could not resolve feed ${dead}`,
+              },
+              { status: 400 }
+            )
+          ),
+      });
+      const client = createCachedBlueskyClient(
+        target,
+        redis,
+        allowExplicitMedia ? "asm:protocols:cache:explicit-v2" : undefined
+      );
+      try {
+        const initial = await client.getSuggestedFeeds();
+        expect(initial.items).toEqual(items);
+        await expect(client.getFeed(dead)).rejects.toMatchObject({
+          code: "invalid_input",
+        });
+        expect(await client.getSuggestedFeeds()).toEqual({
+          cursor: "next",
+          items: [{ uri: live, displayName: "Example" }],
+        });
+        now = 3_600_001;
+        const recovered = await client.getSuggestedFeeds();
+        expect(recovered.items).toEqual(items);
+      } finally {
+        target.close();
+      }
+    }
+  );
+
   test("search date windows do not collide and matching reads share the cache", async () => {
     const memory = new Map<string, string>();
     const redis = {

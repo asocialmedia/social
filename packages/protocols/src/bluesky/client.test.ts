@@ -1338,3 +1338,31 @@ test("unresolvable generators leave cached catalogs until the quarantine expires
     client.close();
   }
 });
+
+test("cached and concurrent post reads retain the original counter observation time", async () => {
+  let now = Date.now();
+  const first = now;
+  let calls = 0;
+  const client = new BlueskyClient({
+    now: () => now,
+    fetch: async () => {
+      calls += 1;
+      return Response.json({ posts: [postFixture] });
+    },
+  });
+  try {
+    const read = async () => {
+      const posts = await client.getPosts([postFixture.uri]);
+      return posts[0]?.countersObservedAt;
+    };
+    expect(await Promise.all([read(), read()])).toEqual([first, first]);
+    now += 90_000;
+    expect(await read()).toBe(first);
+    expect(calls).toBe(1);
+    now += 31_000;
+    expect(await read()).toBe(now);
+    expect(calls).toBe(2);
+  } finally {
+    client.close();
+  }
+});

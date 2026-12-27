@@ -386,6 +386,7 @@ export class DiscoveryInventory {
       this.readSource &&
       (!sourceStarted || sourceCursor)
     ) {
+      const ids = new Set(candidates.map((post) => post.id));
       try {
         const pending = refill();
         if (!pending) {
@@ -399,23 +400,22 @@ export class DiscoveryInventory {
               : this.sourceTimeoutMs
           )
         );
-        candidates = [
-          ...new Map(
-            [...candidates, ...page.items.filter(eligible)].map((post) => [
-              post.id,
-              post,
-            ])
-          ).values(),
-        ];
+        for (const post of page.items) {
+          ids.add(post.id);
+        }
         if (!page.partial || page.cursor) {
           sourceStarted = true;
           sourceCursor = page.cursor ?? undefined;
         }
         ({ partial } = page);
       } catch {
-        // Keep the last source position retryable and serve validated local arrivals.
+        // Keep the last source position retryable.
         partial = true;
       }
+      // A deletion or a newer revision can supersede both seeds and incoming
+      // posts while we wait. Only serve the versions accepted by the store.
+      const committed = ids.size ? await this.store.read([...ids]) : [];
+      candidates = committed.filter(eligible);
     }
     if (!candidates.length && !cursor) {
       return null;
