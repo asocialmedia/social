@@ -8,7 +8,7 @@ COPY crates crates
 RUN cargo build --locked --release -p asm-relay -p asm-directory -j 2
 
 FROM docker.io/library/debian:bookworm-slim AS base
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 ENV ASM_RELAY_PORT=9781 ASM_PRIVATE_TRANSPORT=unix
 
 FROM base AS relay
