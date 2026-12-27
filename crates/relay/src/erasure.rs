@@ -128,6 +128,19 @@ fn receipt(key: &[u8], actor: &str, proof: &str, now: u64) -> Option<String> {
     Some(hex::encode(response.finalize().into_bytes()))
 }
 
+fn authorized_receipt(
+    tokens: &BearerTokens,
+    key: &str,
+    actor: &str,
+    proof: &str,
+    now: u64,
+) -> Option<String> {
+    if !tokens.accepts_header(format!("Bearer {key}").as_bytes()) {
+        return None;
+    }
+    receipt(key.as_bytes(), actor, proof, now)
+}
+
 pub async fn handle(
     State(store): State<Store>,
     headers: HeaderMap,
@@ -153,20 +166,19 @@ pub async fn handle(
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.strip_prefix("Erase "))
                 .ok_or(StatusCode::UNAUTHORIZED)?;
-            let key = credentials::token("ASM_RELAY_ERASURE_TOKEN").map_err(|_| FAILED)?;
-            if !store
-                .erasure
-                .as_ref()
-                .is_some_and(|tokens| tokens.accepts_header(format!("Bearer {key}").as_bytes()))
-            {
-                return Err(FAILED);
-            }
+            let tokens = store.erasure.as_ref().ok_or(FAILED)?;
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_err(|_| FAILED)?
                 .as_secs();
-            let tag =
-                receipt(key.as_bytes(), &actor, proof, now).ok_or(StatusCode::UNAUTHORIZED)?;
+            let tag = [
+                "ASM_RELAY_ERASURE_TOKEN",
+                "ASM_RELAY_ERASURE_TOKEN_PREVIOUS",
+            ]
+            .into_iter()
+            .filter_map(|name| credentials::token(name).ok())
+            .find_map(|key| authorized_receipt(tokens, &key, &actor, proof, now))
+            .ok_or(StatusCode::UNAUTHORIZED)?;
             response.insert("x-asm-erased", tag.parse().map_err(|_| FAILED)?);
         }
         let mut db = store.db.lock().map_err(|_| FAILED)?;
@@ -181,17 +193,27 @@ pub async fn handle(
 fn erasure_proof_is_scoped_and_expires() {
     use hmac::{Hmac, KeyInit, Mac};
     use sha2::Sha256;
-    let key = [42; 32];
+    let old = "a".repeat(64);
+    let key = old.as_bytes();
     let nonce = "b".repeat(32);
-    let mut signer = Hmac::<Sha256>::new_from_slice(&key).unwrap();
+    let mut signer = Hmac::<Sha256>::new_from_slice(key).unwrap();
     signer.update(format!("asm-erase-v1:alice:1700000000:{nonce}").as_bytes());
     let proof = format!(
         "1700000000.{nonce}.{}",
         hex::encode(signer.finalize().into_bytes())
     );
-    let result = receipt(&key, "alice", &proof, 1700000000).unwrap();
-    assert_eq!(receipt(&key, "alice", &proof, 1700000001), Some(result));
-    assert!(receipt(&key, "bob", &proof, 1700000000).is_none());
-    assert!(receipt(&key, "alice", &proof, 1700000031).is_none());
+    let current = "b".repeat(64);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let overlap = BearerTokens::new(&current, Some((&old, now + 600))).unwrap();
+    let expired = BearerTokens::new(&current, Some((&old, now))).unwrap();
+    assert!(authorized_receipt(&overlap, &old, "alice", &proof, 1700000000).is_some());
+    assert!(authorized_receipt(&expired, &old, "alice", &proof, 1700000000).is_none());
+    let result = receipt(key, "alice", &proof, 1700000000).unwrap();
+    assert_eq!(receipt(key, "alice", &proof, 1700000001), Some(result));
+    assert!(receipt(key, "bob", &proof, 1700000000).is_none());
+    assert!(receipt(key, "alice", &proof, 1700000031).is_none());
     assert!(receipt(&[43; 32], "alice", &proof, 1700000000).is_none());
 }

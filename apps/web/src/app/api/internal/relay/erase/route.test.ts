@@ -55,8 +55,34 @@ test("only authenticated, due erasures reach the relay", async () => {
       true
     );
     expect(dispatch).toHaveBeenCalledTimes(1);
+    const old = randomBytes(32).toString("hex");
+    const now = Math.floor(Date.now() / 1000);
+    process.env.ASM_ERASURE_GATEWAY_SHA256_PREVIOUS = createHash("sha256")
+      .update(old)
+      .digest("hex");
+    process.env.ASM_ERASURE_GATEWAY_SHA256_PREVIOUS_UNTIL = String(now + 600);
+    const overlap = await send(old);
+    expect(overlap.status).toBe(204);
+    process.env.ASM_ERASURE_GATEWAY_SHA256_PREVIOUS_UNTIL = String(now);
+    const expired = await send(old);
+    expect(expired.status).toBe(401);
+    process.env.ASM_ERASURE_GATEWAY_SHA256_PREVIOUS_UNTIL = String(
+      now + 172_800
+    );
+    const tooLong = await send(old);
+    expect(tooLong.status).toBe(401);
+    const active = await send(token);
+    expect(active.status).toBe(204);
+    dispatch.mockImplementationOnce(() => new Response(null, { status: 503 }));
+    const outage = await send(token);
+    expect(outage.status).toBe(503);
   } finally {
-    for (const key of ["ASM_PRIVATE_TRANSPORT", "ASM_ERASURE_GATEWAY_SHA256"]) {
+    for (const key of [
+      "ASM_PRIVATE_TRANSPORT",
+      "ASM_ERASURE_GATEWAY_SHA256",
+      "ASM_ERASURE_GATEWAY_SHA256_PREVIOUS",
+      "ASM_ERASURE_GATEWAY_SHA256_PREVIOUS_UNTIL",
+    ]) {
       if (before[key] === undefined) {
         Reflect.deleteProperty(process.env, key);
       } else {

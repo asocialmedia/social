@@ -11,19 +11,39 @@ const payload = z.strictObject({
   actor: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/u),
 });
 
+const latestRotationDeadline = Math.floor(Date.now() / 1000) + 86_400;
+
+function authorized(authorization: string | null) {
+  const current = process.env.ASM_ERASURE_GATEWAY_SHA256;
+  if (
+    !current ||
+    !/^[a-f0-9]{64}$/u.test(current) ||
+    !authorization ||
+    !/^Bearer [a-zA-Z0-9_-]{32,128}$/u.test(authorization)
+  ) {
+    return false;
+  }
+  const actual = createHash("sha256").update(authorization.slice(7)).digest();
+  const active = timingSafeEqual(actual, Buffer.from(current, "hex"));
+  const previous = process.env.ASM_ERASURE_GATEWAY_SHA256_PREVIOUS;
+  const until = process.env.ASM_ERASURE_GATEWAY_SHA256_PREVIOUS_UNTIL;
+  if (
+    !previous ||
+    !/^[a-f0-9]{64}$/u.test(previous) ||
+    !until ||
+    !/^[0-9]{10}$/u.test(until) ||
+    Number(until) > latestRotationDeadline ||
+    Number(until) <= Math.floor(Date.now() / 1000)
+  ) {
+    return active;
+  }
+  return timingSafeEqual(actual, Buffer.from(previous, "hex")) || active;
+}
+
 export async function POST(request: Request) {
-  const digest = process.env.ASM_ERASURE_GATEWAY_SHA256;
-  const authorization = request.headers.get("authorization");
   if (
     process.env.ASM_PRIVATE_TRANSPORT !== "unix" ||
-    !digest ||
-    !/^[a-f0-9]{64}$/u.test(digest) ||
-    !authorization ||
-    !/^Bearer [a-zA-Z0-9_-]{32,128}$/u.test(authorization) ||
-    !timingSafeEqual(
-      createHash("sha256").update(authorization.slice(7)).digest(),
-      Buffer.from(digest, "hex")
-    )
+    !authorized(request.headers.get("authorization"))
   ) {
     return new Response(null, { status: 401 });
   }
