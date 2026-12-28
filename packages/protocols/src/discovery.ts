@@ -684,6 +684,7 @@ export {
   activeNetworkInterests,
   networkPostAllowed,
   networkPostRecommended,
+  explorePostVisible,
   externalNetworkPostAllowed,
   externalNetworkPostRecommended,
   externalNetworkInterestScore,

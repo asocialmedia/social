@@ -2,6 +2,7 @@
 
 import type { PostData, PostsPage, SearchCommunityResult } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { explorePostVisible } from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
 import { Tabs, TabsContent, TabsList } from "@asm/ui/shadui/tabs";
@@ -46,12 +47,7 @@ import { useDiscoverySuggestions } from "@/hooks/use-discovery-suggestions";
 import { useHideOnScroll } from "@/hooks/use-hide-on-scroll";
 import kyInstance from "@/lib/ky";
 import { feedContinuationDelay } from "@/lib/posts/feed-pagination";
-import {
-  externalNetworkPostAllowed,
-  externalNetworkPostRecommended,
-  networkPostAllowed,
-  networkPostRecommended,
-} from "@/lib/posts/network-content-policy";
+import { externalNetworkPostRecommended } from "@/lib/posts/network-content-policy";
 import { readFeedPage } from "@/lib/posts/read-feed-page";
 import { mixExplorePosts } from "@/lib/recommendations/mix-explore";
 import {
@@ -399,24 +395,10 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
   });
   const remotePosts = useMemo(
     () =>
-      (debouncedSearch.trim()
+      debouncedSearch.trim()
         ? (remoteSearch.data?.posts ?? [])
-        : (remote.data?.pages.flatMap((page) => page.items) ?? [])
-      ).filter((post) =>
-        debouncedSearch.trim()
-          ? externalNetworkPostAllowed(
-              post,
-              network.settings.preferences,
-              network.settings.topicScope
-            )
-          : externalNetworkPostRecommended(
-              post,
-              network.settings.preferences,
-              undefined,
-              network.settings.topicScope
-            )
-      ),
-    [debouncedSearch, remoteSearch.data, remote.data, network.settings]
+        : (remote.data?.pages.flatMap((page) => page.items) ?? []),
+    [debouncedSearch, remoteSearch.data, remote.data]
   );
   const homeSeen = useFeedExposures(
     sessionUser?.id ?? "guest",
@@ -426,22 +408,21 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
   const mixed = useMemo(
     () =>
       mixExplorePosts(
-        posts.filter(
-          (post) =>
-            !homeSeen.has(post.id) &&
-            networkPostAllowed(
-              post,
-              network.settings.preferences,
-              network.settings.topicScope
-            ) &&
-            (debouncedSearch.trim() ||
-              networkPostRecommended(
-                post,
-                network.settings.preferences,
-                network.settings.topicScope
-              ))
+        posts.filter((post) =>
+          explorePostVisible(post, network.settings, homeSeen, debouncedSearch)
         ),
-        remotePosts.filter((post) => !homeSeen.has(post.id))
+        remotePosts.filter((post) =>
+          explorePostVisible(
+            {
+              id: post.id,
+              external: post,
+              discoveryContext: post.discoveryContext,
+            },
+            network.settings,
+            homeSeen,
+            debouncedSearch
+          )
+        )
       ),
     [posts, remotePosts, homeSeen, debouncedSearch, network.settings]
   );
@@ -452,7 +433,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
           .filter((entry) => entry.source === "asm")
           .map((entry) => entry.post.id)
       ),
-      bluesky: new Set(
+      external: new Set(
         mixed
           .filter((entry) => entry.source !== "asm")
           .map((entry) => entry.post.id)
@@ -820,7 +801,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
             ? feedContinuationDelay(
                 remote.data?.pages,
                 (page) => page.items,
-                visibleIds.bluesky
+                visibleIds.external
               )
             : 0
         )}

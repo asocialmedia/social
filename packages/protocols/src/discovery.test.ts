@@ -6,6 +6,8 @@ import { normalizePost } from "./bluesky/normalize";
 import { postViewSchema } from "./bluesky/schemas";
 import {
   authorFeedDisplay,
+  defaultNetworkPreferences,
+  explorePostVisible,
   discoveryPageSchema,
   mixFeedItems,
   readDiscoveryPage,
@@ -18,6 +20,56 @@ import {
 import { postFixture } from "./testing/fixtures";
 
 const external = normalizePost(postViewSchema.parse(postFixture));
+
+test("Explore search revisits seen posts while enforcing moderation and avoided topics", () => {
+  const preferences = defaultNetworkPreferences();
+  const settings = { preferences };
+  const id = "https://mastodon.social/users/reader/statuses/42";
+  const post = {
+    id,
+    external: {
+      ...external,
+      id,
+      source: "mastodon" as const,
+      text: "Software compiler benchmark",
+      media: [],
+      labels: [],
+      author: {
+        ...external.author,
+        labels: [],
+        source: "mastodon" as const,
+        id: "https://mastodon.social/users/reader",
+        handle: "reader@mastodon.social",
+        url: "https://mastodon.social/@reader",
+      },
+    },
+  };
+  const seen = new Set([id]);
+  expect(explorePostVisible(post, settings, seen, "")).toBe(false);
+  expect(explorePostVisible(post, settings, seen, "  ")).toBe(false);
+  preferences.profiles = [
+    {
+      id: preferences.activeProfileId,
+      name: "Garden",
+      interests: ["gardening"],
+    },
+  ];
+  expect(explorePostVisible(post, settings, new Set(), "")).toBe(false);
+  expect(explorePostVisible(post, settings, seen, "compiler")).toBe(true);
+  expect(
+    explorePostVisible({ ...post, moderated: true }, settings, seen, "compiler")
+  ).toBe(false);
+  expect(
+    explorePostVisible(
+      { ...post, explicitContent: true },
+      settings,
+      seen,
+      "compiler"
+    )
+  ).toBe(false);
+  preferences.avoidedTopics = ["software"];
+  expect(explorePostVisible(post, settings, seen, "compiler")).toBe(false);
+});
 
 test("responding keeps the canonical external parent and original author preview", () => {
   const target = externalReplyTarget(external);

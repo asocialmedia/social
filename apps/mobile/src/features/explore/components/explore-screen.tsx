@@ -1,7 +1,7 @@
 import {
   isFeedPromotion,
   matchesAvoidedTopic,
-  networkPostRecommended,
+  explorePostVisible,
 } from "@asm/protocols/discovery";
 import type { RecommendedAccount } from "@asm/protocols/discovery";
 import { FlashList, useRecyclingState } from "@shopify/flash-list";
@@ -496,19 +496,8 @@ const ExploreTabContent = memo(
       (post: FeedPost) =>
         network.ready &&
         (Boolean(deferredSearch) || !isFeedPromotion(post)) &&
-        !exposures.has(post.id) &&
-        networkPostRecommended(
-          post,
-          network.settings.preferences,
-          network.settings.topicScope
-        ),
-      [
-        network.ready,
-        network.settings.preferences,
-        network.settings.topicScope,
-        exposures,
-        deferredSearch,
-      ]
+        explorePostVisible(post, network.settings, exposures, deferredSearch),
+      [network.ready, network.settings, exposures, deferredSearch]
     );
     const excluded = useExternalExclusions(viewerId ?? "guest");
     const externalPosts = (

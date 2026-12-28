@@ -6,7 +6,10 @@ import {
 import type { ExternalPost } from "./contracts";
 import { networkInterestScore } from "./network-interest-scope";
 import { matchesAvoidedTopic } from "./network-preferences";
-import type { NetworkPreferences } from "./network-preferences";
+import type {
+  NetworkPreferences,
+  NetworkSettings,
+} from "./network-preferences";
 import { scopedNetworkPreferences } from "./network-topics";
 import type { NetworkTopicScope } from "./network-topics";
 import { externalPostTopics } from "./post-metadata";
@@ -117,6 +120,23 @@ export function postNetworkInterestScore(
     interests,
     scope
   );
+}
+
+// A deliberate search can revisit a post outside the recommendation pool.
+export function explorePostVisible(
+  post: NetworkPolicyPost & { id: string },
+  settings: Pick<NetworkSettings, "preferences" | "topicScope">,
+  seen: ReadonlySet<string>,
+  query: string
+) {
+  if (post.moderated) {
+    return false;
+  }
+  const { preferences, topicScope } = settings;
+  return query.trim()
+    ? networkPostAllowed(post, preferences, topicScope)
+    : !seen.has(post.id) &&
+        networkPostRecommended(post, preferences, topicScope);
 }
 
 export function networkPostRecommended(
