@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Seed servers refresh shared inventory. Live Mastodon search falls back to it. Pinned Bluesky feeds keep generator order.",
+      "Four seeds rotate public subjects and recheck Mastodon posts. Mixed cursors can continue after Bluesky runs out.",
     ],
     [
       "orange",

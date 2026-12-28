@@ -796,7 +796,12 @@ export async function startProtocols() {
           });
         }
       }
-      if (Date.now() < mastodonActiveUntil) {
+      // Cold readers need a verified head before their first watch arrives.
+      // The coordinator lease limits each origin to one shared refresh per minute.
+      if (
+        process.env.ASM_MASTODON_READS !== "0" &&
+        (config.jetstreamEnabled || Date.now() < mastodonActiveUntil)
+      ) {
         void refreshMastodon();
       }
       void live.tick().catch(() => {

@@ -44,7 +44,7 @@ function publicTags(instance: MastodonInstance, minute: number) {
   if (position === -1) {
     return [];
   }
-  return publicSubjects[(minute + position * 3) % publicSubjects.length] ?? [];
+  return publicSubjects[(minute + position * 2) % publicSubjects.length] ?? [];
 }
 
 const recentSnapshot = z.array(mastodonPostSchema).max(mastodonOriginLimit);
@@ -67,6 +67,32 @@ function previousCandidates(raw: string | null, instance: MastodonInstance) {
   } catch {
     return [];
   }
+}
+
+function localTimeline(instance: MastodonInstance) {
+  return instance === "fosstodon.org" || instance === "mastodon.world";
+}
+
+// Limit each input to one author per pass. A dense trend page cannot take
+// every verification slot ahead of a fresh subject, clip or previous rotation.
+export function verificationWindow(groups: readonly ExternalPost[][]) {
+  const window: ExternalPost[] = [];
+  for (let index = 0; index < mastodonOriginLimit; index += 1) {
+    const before = window.length;
+    for (const group of groups) {
+      const candidate = group[index];
+      if (candidate) {
+        window.push(candidate);
+        if (window.length === mastodonOriginLimit) {
+          return window;
+        }
+      }
+    }
+    if (before === window.length) {
+      break;
+    }
+  }
+  return window;
 }
 
 export async function mastodonCandidates(
@@ -111,6 +137,7 @@ export async function mastodonCandidates(
   };
   const posts = new Map<string, ExternalPost>();
   const authors = new Set<string>();
+  const groups: ExternalPost[][] = [];
   const accept = (
     result: PromiseSettledResult<unknown[]>,
     clipsOnly = false
@@ -119,6 +146,8 @@ export async function mastodonCandidates(
       return;
     }
     const observedAt = Date.now();
+    const group: ExternalPost[] = [];
+    groups.push(group);
     for (const value of result.value) {
       const post = normalizeMastodonStatus(value, observedAt, instance);
       if (
@@ -128,13 +157,14 @@ export async function mastodonCandidates(
       ) {
         continue;
       }
+      group.push(post);
       posts.set(post.id, post);
       authors.add(post.author.id);
     }
   };
   const [trends, tags] = await Promise.allSettled([
-    read({ kind: "trends", offset: 0 }),
-    read({ kind: "tags" }),
+    read({ kind: "trends", offset: 0 }, sampling),
+    read({ kind: "tags" }, sampling),
   ]);
   accept(trends);
   const names =
@@ -149,12 +179,14 @@ export async function mastodonCandidates(
   const selected = [
     ...new Set([...names.slice(offset), ...names.slice(0, offset)]),
   ].slice(0, 2);
-  const paths: MastodonRead[] = selected.map((name) => ({
-    kind: "tag",
-    tag: name,
-  }));
-  for (const subject of publicTags(instance, minute)) {
-    if (!selected.some((name) => name.toLowerCase() === subject)) {
+  const paths: MastodonRead[] = [];
+  const subjects = publicTags(instance, minute);
+  for (const [index, subject] of subjects.entries()) {
+    const name = selected[index];
+    if (name) {
+      paths.push({ kind: "tag", tag: name });
+    }
+    if (!selected.some((trend) => trend.toLowerCase() === subject)) {
       paths.push({ kind: "tag", tag: subject });
     }
   }
@@ -176,8 +208,7 @@ export async function mastodonCandidates(
   ) {
     paths.push({ kind: "trends", offset: 40 }, { kind: "trends", offset: 80 });
   }
-  // Only Fosstodon offers an anonymous local timeline among the reviewed instances.
-  if (instance === "fosstodon.org") {
+  if (localTimeline(instance)) {
     paths.unshift({ kind: "public", since });
   }
   const extra: PromiseSettledResult<unknown[]>[] = [];
@@ -209,27 +240,26 @@ export async function mastodonCandidates(
   for (const [index, page] of extra.entries()) {
     accept(page, paths[index]?.kind === "clips");
   }
-  // Fill unused batch slots with recent originals from previous rotations.
+  // Revalidate recent originals from previous rotations alongside new topics.
   // Reuse identities only. Every body and count must come from this round's batch.
   const carry = previous.toSorted(
     (a, b) =>
       Number(isExternalTrendingPost(b)) - Number(isExternalTrendingPost(a)) ||
       Date.parse(b.createdAt) - Date.parse(a.createdAt)
   );
+  const returning: ExternalPost[] = [];
   for (const post of carry) {
-    if (posts.size >= mastodonOriginLimit) {
-      break;
-    }
     if (
       !authors.has(post.author.id) &&
       post.reading?.instance === instance &&
       post.author.id.startsWith(`https://${instance}/`)
     ) {
+      returning.push(post);
       posts.set(post.id, post);
       authors.add(post.author.id);
     }
   }
-  const selectedPosts = [...posts.values()].slice(0, mastodonOriginLimit);
+  const selectedPosts = verificationWindow([...groups, returning]);
   const batches = [selectedPosts.slice(0, 20), selectedPosts.slice(20)].filter(
     (group) => group.length
   );
@@ -318,10 +348,9 @@ export function createMastodonRefresh(
         }
       }
       const generation = (await redis.get(`${inventory}:generation`)) ?? "0";
-      const since =
-        instance === "fosstodon.org"
-          ? mastodonLocalId.safeParse(await redis.get(cursorKey)).data
-          : undefined;
+      const since = localTimeline(instance)
+        ? mastodonLocalId.safeParse(await redis.get(cursorKey)).data
+        : undefined;
       const { items, failed, backoff, cursor, clips } = await read(
         signal,
         since,

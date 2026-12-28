@@ -51,6 +51,7 @@ export const mastodonDiscoveryInstances = [
   "mastodon.social",
   "mastodon.online",
   "fosstodon.org",
+  "mastodon.world",
 ] as const;
 // Discovery seeds bound background work. Interactive reads can target any public DNS name.
 // Require canonical ASCII (including punycode), with no credentials, ports, IP literals or root dot.

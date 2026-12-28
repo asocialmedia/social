@@ -13,7 +13,7 @@ import {
 
 import { mastodonUrl, mastodonOperation } from "../reader/mastodon-read";
 import { mastodonFixture as status } from "./mastodon-fixture";
-import { mastodonCandidates } from "./mastodon-inventory";
+import { mastodonCandidates, verificationWindow } from "./mastodon-inventory";
 import { createMastodonResource, publicDescendants } from "./mastodon-resource";
 import {
   normalizeMastodonAccount,
@@ -97,7 +97,7 @@ test("a throttled hashtag stops further reads and untrusted tags cannot alter th
           ])
         );
       }
-      if (url.includes("tag/alpha")) {
+      if (url.includes("/timelines/tag/") && urls.length === 3) {
         return Promise.resolve(new Response(null, { status: 429 }));
       }
       return Promise.resolve(Response.json([status]));
@@ -998,4 +998,48 @@ test("Mastodon retains explicit AI metadata without exposing hidden post metadat
       "detail"
     )?.aiGenerated
   ).toBeUndefined();
+});
+
+test("a dense trends page leaves verification slots for rotating tags, clips and carry", () => {
+  const post = normalizeMastodonStatus(status, observedAt);
+  if (!post) {
+    throw new Error("missing fixture");
+  }
+  const group = (prefix: string, size: number) =>
+    Array.from({ length: size }, (_, i) => ({ ...post, id: prefix + i }));
+  const result = verificationWindow([
+    group("trend", 40),
+    group("tag", 18),
+    group("clip", 2),
+    group("carry", 8),
+  ]);
+  expect(result.length).toBe(40);
+  expect(result.slice(0, 4).map((item) => item.id)).toEqual([
+    "trend0",
+    "tag0",
+    "clip0",
+    "carry0",
+  ]);
+  expect(result.filter((item) => item.id.startsWith("carry"))).toHaveLength(8);
+});
+
+test("the additional public timeline advances only after revalidation", async () => {
+  const paths: string[] = [];
+  const result = await mastodonCandidates(
+    new AbortController().signal,
+    (url) => {
+      paths.push(url);
+      return Promise.resolve(
+        Response.json(url.includes("/timelines/public") ? [{ id: "234" }] : [])
+      );
+    },
+    "mastodon.world",
+    "123"
+  );
+  expect(
+    paths.some((path) =>
+      path.includes("/timelines/public?local=true&limit=20&min_id=123")
+    )
+  ).toBe(true);
+  expect(result.cursor).toBe("234");
 });
