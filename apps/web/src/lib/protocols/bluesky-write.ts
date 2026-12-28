@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { ExternalPost } from "@asm/protocols/contracts";
+import type { BlueskyPart, ExternalPost } from "@asm/protocols/contracts";
 import {
   asAtUriString,
   currentDatetimeString,
@@ -145,4 +145,64 @@ export async function writeBlueskyInteraction(
       throw error;
     }
   }
+}
+
+// Each reply needs the preceding CID. Stable keys also recover a committed
+// record when the PDS accepts a write but the response is lost.
+export async function writeBlueskyThread(
+  client: Client,
+  postId: string,
+  parts: readonly BlueskyPart[]
+) {
+  const { did } = client;
+  if (!did || !parts.length) {
+    throw new Error("Missing Bluesky author or text");
+  }
+  const signal = AbortSignal.timeout(15_000);
+  interface Reference {
+    uri: ReturnType<typeof asAtUriString>;
+    cid: string;
+  }
+  const publish = async (
+    index: number,
+    root?: Reference,
+    parent?: Reference
+  ): Promise<void> => {
+    const part = parts[index];
+    if (!part) {
+      return;
+    }
+    const rkey = blueskyInteractionKey(did, postId, `crosspost:${index}`);
+    const reply = parent && root ? { parent, root } : undefined;
+    let record: Reference;
+    try {
+      record = await client.create(
+        app.bsky.feed.post,
+        {
+          createdAt: currentDatetimeString(),
+          text: part.text,
+          ...(reply ? { reply } : {}),
+        },
+        { rkey, signal }
+      );
+    } catch (error) {
+      const existing = await client.get(app.bsky.feed.post, { rkey, signal });
+      const previous = existing.value.reply;
+      if (
+        !existing.cid ||
+        existing.uri !== `at://${did}/app.bsky.feed.post/${rkey}` ||
+        existing.value.text !== part.text ||
+        previous?.parent.uri !== parent?.uri ||
+        previous?.parent.cid !== parent?.cid ||
+        previous?.root.uri !== root?.uri ||
+        previous?.root.cid !== root?.cid
+      ) {
+        throw error;
+      }
+      record = { cid: existing.cid, uri: existing.uri };
+    }
+    const current = { cid: record.cid, uri: record.uri };
+    return publish(index + 1, root ?? current, current);
+  };
+  await publish(0);
 }

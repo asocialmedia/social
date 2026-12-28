@@ -85,6 +85,11 @@ export const loginSchema = z.object({
 // object schema that carries refinements, so the gust variant builds from
 // this plain shape via .safeExtend().
 const createPostShape = z.object({
+  blueskyDid: z
+    .string()
+    .max(256)
+    .regex(/^did:[a-z]+:[A-Za-z0-9._:%-]+$/u)
+    .optional(),
   // Set when publishing INTO a community (native community post). The publish
   // path verifies ACTIVE membership before honoring it.
   communityId: z.string().optional(),

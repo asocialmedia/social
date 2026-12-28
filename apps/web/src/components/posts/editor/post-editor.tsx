@@ -2,6 +2,7 @@
 
 import type { PostData, UserData } from "@asm/db";
 import { MAX_POST_ATTACHMENTS } from "@asm/media";
+import { blueskyThread, blueskyThreadSummary } from "@asm/protocols/contracts";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@asm/ui/shadui/dropdown-menu";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
+import { Switch } from "@asm/ui/shadui/switch";
 import { useHnShareStore } from "@asm/ui/store/hn-share-store";
 import type { DragEndEvent } from "@dnd-kit/core";
 import {
@@ -40,7 +42,14 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ClipboardEvent } from "react";
 import { useDropzone } from "react-dropzone";
 
@@ -796,6 +805,40 @@ export default function PostEditor({
   });
 
   const input = inputText || editor?.getText({ blockSeparator: "\n" }) || "";
+  const crosspostId = useId();
+  const [selectedDid, setSelectedDid] = useState<string | null>(null);
+  const canCrosspost = Boolean(
+    user &&
+    input.trim() &&
+    !isGust &&
+    !isResponse &&
+    !communityTarget &&
+    !communityShareTarget &&
+    !isWorldSharing &&
+    !isHnSharing
+  );
+  const connection = useQuery({
+    enabled: canCrosspost,
+    queryFn: ({ signal }) =>
+      kyInstance
+        .get("/api/protocols/bluesky/likes", { signal, cache: "no-store" })
+        .json<{ canReply: boolean; did: string | null }>(),
+    queryKey: ["bluesky-connection", user?.id ?? "guest"],
+    staleTime: 30_000,
+  });
+  const destination =
+    canCrosspost && connection.data?.canReply ? connection.data.did : null;
+  const thread = useMemo(
+    () => (destination ? blueskyThread(input) : []),
+    [destination, input]
+  );
+  if (selectedDid && (selectedDid !== destination || !thread.length)) {
+    setSelectedDid(null);
+  }
+  const blueskyDid =
+    destination && selectedDid === destination && thread.length
+      ? destination
+      : undefined;
   const gustWordCount = countWords(input);
   const gustCaptionExceeded =
     isGust &&
@@ -898,6 +941,7 @@ export default function PostEditor({
       ? { externalParentUri: replyTo.externalParentUri }
       : { parentPostId: replyTo?.id };
     const payload = {
+      blueskyDid,
       content: input.trim(),
       dismissedEmbedUrls,
       isGust,
@@ -986,6 +1030,7 @@ export default function PostEditor({
     mutation.mutate(payload, {
       onSuccess: (newPost) => {
         editor?.commands.clearContent();
+        setSelectedDid(null);
         setInputText("");
         resetMediaUploads();
         setAltDrafts({});
@@ -1039,6 +1084,7 @@ export default function PostEditor({
     });
   }, [
     input,
+    blueskyDid,
     attachments,
     altDrafts,
     dismissedEmbedUrls,
@@ -1575,6 +1621,55 @@ export default function PostEditor({
                 onSave={setAltText}
               />
             )}
+
+            {destination ? (
+              <div className="mt-3 flex flex-col gap-1 text-sm">
+                <label
+                  htmlFor={crosspostId}
+                  className="flex items-center gap-2 font-medium"
+                >
+                  <Switch
+                    id={crosspostId}
+                    aria-label="Also post to Bluesky"
+                    checked={Boolean(blueskyDid)}
+                    disabled={!thread.length || mutation.isPending}
+                    onCheckedChange={(checked) =>
+                      setSelectedDid(checked ? destination : null)
+                    }
+                  />
+                  Also post to Bluesky
+                </label>
+                <span
+                  className="text-muted-foreground text-xs"
+                  aria-live="polite"
+                >
+                  {blueskyThreadSummary(thread)}
+                  {attachments.length ? " · Attachments stay on ASM" : ""}
+                </span>
+                {blueskyDid && thread.length > 1 ? (
+                  <details>
+                    <summary className="cursor-pointer text-xs font-medium">
+                      Preview Bluesky thread
+                    </summary>
+                    <ol className="mt-2 max-h-48 space-y-2 overflow-auto">
+                      {thread.map((part, index) => (
+                        <li
+                          key={index}
+                          className="border-border border-l-2 pl-2"
+                        >
+                          <span className="text-muted-foreground text-xs">
+                            {index + 1}/{thread.length} · {part.characters}/300
+                          </span>
+                          <p className="wrap-anywhere whitespace-pre-wrap">
+                            {part.text}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                ) : null}
+              </div>
+            ) : null}
 
             {/* Toolbar: in gust mode with a video every control here is
                 hidden or relocated (pickers gone, publish under sound), so

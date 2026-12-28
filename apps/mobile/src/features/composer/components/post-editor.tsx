@@ -13,6 +13,11 @@
 // uploading; nothing errored; gust caption within limits) and posts through
 // POST /api/posts with an idempotency key, so a retried publish can never
 // double-post.
+import {
+  blueskyDeliveryMessage,
+  blueskyThread,
+  blueskyThreadSummary,
+} from "@asm/protocols/contracts";
 import { useRouter } from "expo-router";
 import {
   Clapperboard,
@@ -23,12 +28,13 @@ import {
   Video,
 } from "lucide-react-native";
 import type { ComponentType } from "react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
 import {
   Modal,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   useWindowDimensions,
   View,
@@ -66,6 +72,9 @@ import {
   useScopeAttachments,
 } from "@/features/media-upload/state/attachment-store";
 import type { PickedMedia } from "@/features/media-upload/state/attachment-store";
+import { blueskyConnectionSchema } from "@/features/network/lib/bluesky-connection";
+import { networkRequest } from "@/features/network/lib/network-api";
+import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
 import { useProfileMediaCropper } from "@/features/profile/components/profile-media-cropper";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
@@ -455,6 +464,39 @@ export function PostEditor({
     hasAudioOrGif ||
     (attachments.length === 1 && !hasVideo);
   const trimmed = draft.text.trim();
+  const [selectedDid, setSelectedDid] = useState<string | null>(null);
+  const [previewThread, setPreviewThread] = useState(false);
+  const canCrosspost = Boolean(
+    viewerId &&
+    trimmed &&
+    !isResponse &&
+    !isGust &&
+    !draft.hnStory &&
+    !draft.worldStory &&
+    !draft.communityId &&
+    !draft.communitySharePostId
+  );
+  const connection = useProtocolResource(
+    `bluesky-connection:${viewerId ?? "guest"}`,
+    async (signal) =>
+      blueskyConnectionSchema.parse(
+        await networkRequest("/api/protocols/bluesky/likes", { signal })
+      ),
+    canCrosspost
+  );
+  const destination =
+    canCrosspost && connection.data?.canReply ? connection.data.did : null;
+  const thread = useMemo(
+    () => (destination ? blueskyThread(trimmed) : []),
+    [destination, trimmed]
+  );
+  if (selectedDid && (selectedDid !== destination || !thread.length)) {
+    setSelectedDid(null);
+  }
+  const blueskyDid =
+    destination && selectedDid === destination && thread.length
+      ? destination
+      : undefined;
   const words = wordCount(draft.text);
   const gustNearLimit =
     isGust &&
@@ -618,6 +660,7 @@ export function PostEditor({
           ...(replyTo?.externalParentUri
             ? { externalParentUri: replyTo.externalParentUri }
             : {}),
+          blueskyDid,
           content: trimmed,
           dismissedEmbedUrls,
           isGust: isResponse ? false : isGust,
@@ -635,6 +678,8 @@ export function PostEditor({
         clearGustOptions(item.localId);
       }
       attachmentActions.clear(POST_SCOPE, { discard: false });
+      setSelectedDid(null);
+      setPreviewThread(false);
       clearDraft();
       // A published share is consumed everywhere: web's hnShareStore.clearState
       // runs on the same success path so a later composer opens clean.
@@ -647,7 +692,13 @@ export function PostEditor({
         revealPublishedPost(result.post, viewerId);
       }
       toast({
-        description: successCopy(),
+        description: blueskyDid
+          ? blueskyDeliveryMessage(
+              result.kind === "created"
+                ? result.post.blueskyDelivery
+                : undefined
+            )
+          : successCopy(),
         title: isResponse ? "Response Posted" : "Posted",
       });
       onPublished?.();
@@ -1043,6 +1094,56 @@ export function PostEditor({
             />
           ) : null}
 
+          {destination ? (
+            <View style={{ gap: 4, marginTop: 12 }}>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+              >
+                <Switch
+                  accessibilityLabel="Also post to Bluesky"
+                  disabled={publishing || !thread.length}
+                  value={Boolean(blueskyDid)}
+                  onValueChange={(checked) =>
+                    setSelectedDid(checked ? destination : null)
+                  }
+                />
+                <Text style={{ color: text.foreground, fontWeight: "600" }}>
+                  Also post to Bluesky
+                </Text>
+              </View>
+              <Text style={{ color: text.muted, fontSize: 12 }}>
+                {blueskyThreadSummary(thread)}
+                {attachments.length ? " · Attachments stay on ASM" : ""}
+              </Text>
+              {blueskyDid && thread.length > 1 ? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: previewThread }}
+                    onPress={() => setPreviewThread(!previewThread)}
+                  >
+                    <Text style={{ color: text.foreground, fontWeight: "600" }}>
+                      {previewThread
+                        ? "Hide preview"
+                        : "Preview Bluesky thread"}
+                    </Text>
+                  </Pressable>
+                  {previewThread
+                    ? thread.map((part, index) => (
+                        <View key={index} style={{ marginTop: 6 }}>
+                          <Text style={{ color: text.muted, fontSize: 12 }}>
+                            {index + 1}/{thread.length} · {part.characters}/300
+                          </Text>
+                          <Text style={{ color: text.foreground }}>
+                            {part.text}
+                          </Text>
+                        </View>
+                      ))
+                    : null}
+                </>
+              ) : null}
+            </View>
+          ) : null}
           <View style={styles.toolbar}>
             <View style={styles.toolbarLeft}>
               <ToolbarButton

@@ -8,6 +8,7 @@ import { Client, isTidString } from "@atproto/lex";
 import {
   blueskyInteractionKey,
   writeBlueskyInteraction,
+  writeBlueskyThread,
 } from "./bluesky-write";
 
 const did = "did:plc:example";
@@ -177,4 +178,26 @@ test("interaction keys are valid TIDs scoped to account, post, and action", () =
   expect(blueskyInteractionKey("did:plc:other", uri, "repost")).not.toBe(key);
   expect(blueskyInteractionKey(did, `${uri}x`, "repost")).not.toBe(key);
   expect(blueskyInteractionKey(did, uri, "comment:request")).not.toBe(key);
+});
+
+test("cross-posts keep root and parent references after a lost create response", async () => {
+  const { client, loseResponse, records, writes } = fixture();
+  loseResponse();
+  const parts = ["a", "b", "c"].map((text) => ({ characters: 1, text }));
+  await writeBlueskyThread(client, "post-1", parts);
+  const refs = writes.map(({ body }) => ({
+    cid,
+    uri: `at://${did}/app.bsky.feed.post/${body.rkey}`,
+  }));
+  expect(writes[0]?.body.record).not.toHaveProperty("reply");
+  expect(writes[1]?.body.record).toMatchObject({
+    text: "b",
+    reply: { root: refs[0], parent: refs[0] },
+  });
+  expect(writes[2]?.body.record).toMatchObject({
+    text: "c",
+    reply: { root: refs[0], parent: refs[1] },
+  });
+  await writeBlueskyThread(client, "post-1", parts);
+  expect(records.size).toBe(3);
 });

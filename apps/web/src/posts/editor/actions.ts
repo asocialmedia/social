@@ -40,7 +40,7 @@ import {
 } from "@asm/db";
 import type { PrismaTransaction } from "@asm/db";
 import { CLAIMABLE_STATUSES, MAX_POST_ATTACHMENTS } from "@asm/media";
-import type { ExternalPost } from "@asm/protocols/contracts";
+import type { BlueskyDelivery, ExternalPost } from "@asm/protocols/contracts";
 import { outlets } from "@asm/ui/lib/world-stories";
 import { siteConfig } from "@asm/ui/meta/site";
 import { revalidateTag } from "next/cache";
@@ -201,6 +201,7 @@ export async function submitPost(input: CreatePostInput) {
     const parsed = (
       input.isGust && !isResponse ? createGustSchema : createPostSchema
     ).parse({
+      blueskyDid: input.blueskyDid,
       communityId: input.communityId,
       communitySharePostId: input.communitySharePostId,
       content: input.content,
@@ -976,7 +977,37 @@ export async function submitPost(input: CreatePostInput) {
         validatedInput.tags
       );
     }
-    return newPost;
+    // The local transaction is final. A remote timeout must never ask the
+    // composer to resubmit and create a second ASM post.
+    const delivery: { blueskyDelivery?: BlueskyDelivery } = {};
+    if (newPost && validatedInput.blueskyDid) {
+      delivery.blueskyDelivery = "incomplete";
+      if (
+        !isResponse &&
+        !validatedInput.isGust &&
+        !communityId &&
+        !communityShare &&
+        !validatedInput.hnStory &&
+        !validatedInput.worldStory &&
+        !newPost.moderated &&
+        !newPost.explicitContent &&
+        newPost.content
+      ) {
+        try {
+          const { crosspostToBluesky } =
+            await import("@/lib/protocols/crosspost");
+          delivery.blueskyDelivery = await crosspostToBluesky(
+            sessionData.user.id,
+            validatedInput.blueskyDid,
+            newPost.id,
+            newPost.content
+          );
+        } catch {
+          console.warn("Bluesky cross-post delivery could not be confirmed");
+        }
+      }
+    }
+    return newPost ? { ...newPost, ...delivery } : newPost;
   } catch (error) {
     console.error("Error in submitPost:", error);
     throw error;

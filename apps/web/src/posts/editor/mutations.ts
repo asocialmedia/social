@@ -1,6 +1,7 @@
 import type { CreatePostInput } from "@asm/auth/validation";
 import { clientLog } from "@asm/config/debug";
 import type { PostsPage, ResponsesPage } from "@asm/db";
+import { blueskyDeliveryMessage } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
@@ -16,6 +17,7 @@ import { applyExternalStateToCaches } from "@/lib/protocols/external-cache";
 import { submitPost, updatePostMentions } from "./actions";
 
 interface PostInput {
+  blueskyDid?: string;
   // When set, this post is published INTO that community.
   communityId?: string;
   // When set, this post is a reshare of that community post.
@@ -47,6 +49,7 @@ export function useSubmitPostMutation() {
   const mutation = useMutation({
     mutationFn: async (input: PostInput) => {
       const payload = {
+        blueskyDid: input.blueskyDid,
         communityId: input.communityId,
         communitySharePostId: input.communitySharePostId,
         content: input.content,
@@ -207,7 +210,10 @@ export function useSubmitPostMutation() {
 
       let description: string;
       let title: string;
-      if (isHnShare) {
+      if (input.blueskyDid) {
+        description = blueskyDeliveryMessage(newPost.blueskyDelivery);
+        title = "Post Published";
+      } else if (isHnShare) {
         description = "Your thoughts on this story are live";
         title = "Story Shared";
       } else if (newPost.isGust) {
