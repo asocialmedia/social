@@ -1,6 +1,3 @@
-// Quoted-content cards for the feed: the response parent row, the Hacker
-// News story card, and the community share card. Ports of web's
-// ResponseParentRow, HNStoryCard and CommunityShareCard (post-card.tsx).
 import { parentPreviewAiBadge } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { LinearGradient } from "expo-linear-gradient";
@@ -36,6 +33,10 @@ import { formatRelativeDate } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
 import { parseStoredEmbeds } from "../lib/link-embeds";
 import { CommunityAttribution } from "./community-attribution";
+// Quoted-content cards for the feed: the response parent row, the Hacker
+// News story card, and the community share card. Ports of web's
+// ResponseParentRow, HNStoryCard and CommunityShareCard (post-card.tsx).
+import { ExternalAddress } from "./external-address";
 import { ExternalResponseParent } from "./external-response-parent";
 import { ExternalSourceIcon } from "./mastodon-icon";
 import { PostLinkEmbeds } from "./post-link-embeds";
@@ -148,6 +149,7 @@ export function ResponseParentRow({
   }
   const name = parent.user?.displayName || parent.user?.username || "unknown";
   const username = parent.user?.username;
+  const separateAddress = Boolean(external && username?.includes("@"));
   const firstMedia = parent.attachments?.[0];
   const aiBadge = parentPreviewAiBadge(parent, external);
   const parentPostId = parent.id || post.parentPostId;
@@ -269,20 +271,22 @@ export function ResponseParentRow({
                 communityRoles={parent.user?.communityMemberships}
               />
             )}
-            <Pressable
-              accessibilityLabel={`Open @${username}'s profile`}
-              accessibilityRole="link"
-              disabled={!username}
-              onPress={openAuthor}
-              style={styles.parentHandlePressable}
-            >
-              <Text
-                numberOfLines={1}
-                style={[styles.parentMeta, { color: theme.dividerText }]}
+            {separateAddress ? null : (
+              <Pressable
+                accessibilityLabel={`Open @${username}'s profile`}
+                accessibilityRole="link"
+                disabled={!username}
+                onPress={openAuthor}
+                style={styles.parentHandlePressable}
               >
-                @{username ?? "unknown"}
-              </Text>
-            </Pressable>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.parentMeta, { color: theme.dividerText }]}
+                >
+                  @{username ?? "unknown"}
+                </Text>
+              </Pressable>
+            )}
             {parent.isGust ? (
               <View style={styles.gustChip}>
                 <Text style={styles.gustText}>Gust</Text>
@@ -295,6 +299,9 @@ export function ResponseParentRow({
               {formatRelativeDate(parent.createdAt)}
             </Text>
           </View>
+          {separateAddress && username ? (
+            <ExternalAddress handle={username} onPress={openAuthor} />
+          ) : null}
           {parent.content ? (
             <View style={styles.parentContent}>
               <BioContent

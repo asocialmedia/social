@@ -56,6 +56,7 @@ import { usePostLinkPreviews } from "../lib/use-post-link-previews";
 import { useMediaPreviewStore } from "../state/media-preview-store";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { CommunityAttribution } from "./community-attribution";
+import { ExternalAddress } from "./external-address";
 import { useExternalAuthorPreview } from "./external-author-preview";
 import { MastodonIcon } from "./mastodon-icon";
 import type { MenuAnchor } from "./more-menu";
@@ -184,6 +185,7 @@ export const PostCard = memo(
     const contextCommunity = post.community;
     const displayName = author?.displayName || author?.username || "unknown";
     const username = author?.username ?? "unknown";
+    const separateAddress = Boolean(post.external && username.includes("@"));
     const { original, thumbnail } = feedAvatar(author, apiBase);
     const [failedAvatar, setFailedAvatar] = useRecyclingState<string | null>(
       null,
@@ -560,12 +562,14 @@ export const PostCard = memo(
                             communityRoles={author?.communityMemberships}
                           />
                         ))}
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.handle, { color: theme.dividerText }]}
-                      >
-                        @{username}
-                      </Text>
+                      {separateAddress ? null : (
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.handle, { color: theme.dividerText }]}
+                        >
+                          @{username}
+                        </Text>
+                      )}
                     </Pressable>
                     <Text style={[styles.dot, { color: theme.dividerText }]}>
                       ·
@@ -590,6 +594,19 @@ export const PostCard = memo(
                     )}
                   </View>
                 </View>
+                {separateAddress ? (
+                  <ExternalAddress
+                    handle={username}
+                    onPress={openAuthor}
+                    onLongPress={() => {
+                      if (post.external) {
+                        useExternalAuthorPreview
+                          .getState()
+                          .open(post.external.author.id);
+                      }
+                    }}
+                  />
+                ) : null}
               </View>
 
               {post.moderated ? (

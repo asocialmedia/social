@@ -20,8 +20,13 @@ function Element({
   );
 }
 mock.module("react-native", () => ({ Text: Element, View: Element }));
-mock.module("@/features/feed/components/mastodon-icon", () => ({
-  MastodonIcon: () => createElement("svg", { "aria-label": "Mastodon" }),
+mock.module("react-native-svg", () => ({
+  default: ({ accessibilityLabel }: { accessibilityLabel: string }) =>
+    createElement("svg", { "aria-label": accessibilityLabel }),
+  Defs: "defs",
+  Path: "path",
+  LinearGradient: "linearGradient",
+  Stop: "stop",
 }));
 mock.module("@/theme", () => ({
   useAppTheme: () => ({
@@ -79,5 +84,6 @@ test("a Mastodon reply uses its full federated address and mark", () => {
   );
   expect(html).toContain('aria-label="Mastodon"');
   expect(html).toContain("@team@mastodon.de");
+  expect(html).toContain("Open @team@mastodon.de&#x27;s profile");
   expect(html).not.toContain("Bluesky");
 });
