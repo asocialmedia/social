@@ -8,10 +8,12 @@ import {
   closePrisma,
 } from "@asm/db";
 import {
+  mastodonInventoryKey,
   mastodonPostSchema,
   mastodonAttachmentPath,
 } from "@asm/protocols/discovery";
 
+import { mastodonMediaCurrent } from "./mastodon-media-current";
 import { clipResponse, classifiedMastodonClip } from "./mastodon-video";
 
 afterAll(async () => {
@@ -100,5 +102,32 @@ test("playback enforces the safe verdict, origin and content digest", async () =
     expect(await classifiedMastodonClip(post, source, false)).toBeNull();
   } finally {
     await cacheRedis.del(key, prefix, `${prefix}:manifest`);
+  }
+});
+
+test("late withdrawal, edit or actor denial wins before any media response", async () => {
+  const actor = "https://mastodon.social/users/fixture";
+  const post = {
+    id: `${actor}/statuses/9249911`,
+    revision: new Date().toISOString(),
+  };
+  const version = `${mastodonInventoryKey}:revision:9249911`;
+  const denied = `${mastodonInventoryKey}:withdrawn:9249911`;
+  const restricted = `${mastodonInventoryKey}:restricted:${actor}`;
+  try {
+    expect(await mastodonMediaCurrent(actor, post)).toBe(false);
+    await redis.set(version, Date.parse(post.revision));
+    expect(await mastodonMediaCurrent(actor, post)).toBe(true);
+    await redis.incr(version);
+    expect(await mastodonMediaCurrent(actor, post)).toBe(false);
+    await redis.set(version, Date.parse(post.revision));
+    await redis.set(denied, "1");
+    expect(await mastodonMediaCurrent(actor, post)).toBe(false);
+    await redis.del(denied);
+    await redis.set(restricted, "1");
+    expect(await mastodonMediaCurrent(actor, post)).toBe(false);
+    expect(await mastodonMediaCurrent(actor)).toBe(false);
+  } finally {
+    await redis.del(version, denied, restricted);
   }
 });

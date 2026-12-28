@@ -7,6 +7,7 @@ import {
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { mastodonImage } from "@/lib/protocols/mastodon-image";
+import { mastodonMediaCurrent } from "@/lib/protocols/mastodon-media-current";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 
 const headers = {
@@ -46,7 +47,12 @@ export async function GET(request: Request) {
     return unavailable();
   }
   const bytes = await mastodonImage(source, kind === "banner");
-  if (!bytes || request.signal.aborted || (await externalTargetHidden(actor))) {
+  if (
+    !bytes ||
+    request.signal.aborted ||
+    (await externalTargetHidden(actor)) ||
+    !(await mastodonMediaCurrent(actor))
+  ) {
     return unavailable();
   }
   return new Response(new Uint8Array(bytes), {

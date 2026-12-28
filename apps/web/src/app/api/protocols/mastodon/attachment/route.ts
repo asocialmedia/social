@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { mastodonImage } from "@/lib/protocols/mastodon-image";
+import { mastodonMediaCurrent } from "@/lib/protocols/mastodon-media-current";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import {
   classifiedMastodonPhoto,
@@ -70,7 +71,12 @@ export async function GET(request: Request) {
     const video = await classifiedMastodonClip(detail.post, url, poster).catch(
       () => null
     );
-    if (!video || request.signal.aborted || (await externalTargetHidden(uri))) {
+    if (
+      !video ||
+      request.signal.aborted ||
+      (await externalTargetHidden(uri)) ||
+      !(await mastodonMediaCurrent(actor, detail.post))
+    ) {
       return unavailable();
     }
     return poster
@@ -86,7 +92,12 @@ export async function GET(request: Request) {
     (await classifiedMastodonPhoto(detail.post, url, index).catch(
       () => null
     )) ?? (await mastodonImage(url, true, `${detail.post.text}\n${image.alt}`));
-  if (!bytes || request.signal.aborted || (await externalTargetHidden(uri))) {
+  if (
+    !bytes ||
+    request.signal.aborted ||
+    (await externalTargetHidden(uri)) ||
+    !(await mastodonMediaCurrent(actor, detail.post))
+  ) {
     return unavailable();
   }
   return new Response(new Uint8Array(bytes), {

@@ -217,7 +217,12 @@ async function preparePhotos(
   if (Number(count) > 36) {
     throw new Error("Mastodon photo budget reached");
   }
-  const photos: {output:string;source:string;bytes:Buffer;digest:string}[] = [];
+  const photos: {
+    output: string;
+    source: string;
+    bytes: Buffer;
+    digest: string;
+  }[] = [];
   for (const [index, source] of sources.entries()) {
     // oxlint-disable-next-line no-await-in-loop -- Decode one bounded attachment at a time.
     const raw = await download(source, true);
