@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
+  externalMediaSafetyInput,
   retainExternalResponse,
   closePrisma,
   findExternalPost,
@@ -579,7 +580,14 @@ test("Mastodon writes use the authoritative post, retry once, stay local and sur
     text: "",
     segments: [{ text: "" }],
   });
+  const input = externalMediaSafetyInput({
+    ...source,
+    media,
+    text: "",
+    segments: [{ text: "" }],
+  });
   const videoOnlyResponse = await get();
+  expect(await redis.exists(`${input.key}:queued`)).toBe(1);
   expect(await videoOnlyResponse.json()).toMatchObject({ post: null });
   providerPosts.set(uri, { ...source, media });
   const caption = await get();

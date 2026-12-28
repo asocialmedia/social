@@ -53,6 +53,7 @@ export {
   mastodonPostId,
 } from "./mastodon";
 export { createMastodonSync } from "./mastodon-sync";
+export { concurrentPublicRead } from "./public-read";
 export { watchMastodonClip } from "./mastodon-playback";
 export type { MastodonInstance } from "./mastodon";
 export { normalizeHashtag, hasHashtag } from "./hashtags";

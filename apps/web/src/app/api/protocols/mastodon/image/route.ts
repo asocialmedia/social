@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     return unavailable();
   }
   const profile = await readMastodonResource(
-    { kind: "profile", actor },
+    { kind: "profile", actor, media: "1" },
     request.signal
   ).catch(() => null);
   const source = profile?.images?.[kind];

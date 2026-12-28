@@ -312,10 +312,18 @@ export const mastodonResourceQuery = z.discriminatedUnion("kind", [
       .max(499)
       .refine((value) => mastodonBatchIds.safeParse(value.split(",")).success),
   }),
-  z.strictObject({ kind: z.literal("status"), uri: mastodonPostId }),
+  z.strictObject({
+    kind: z.literal("status"),
+    uri: mastodonPostId,
+    media: z.literal("1").optional(),
+  }),
   z.strictObject({ kind: z.literal("reveal"), uri: mastodonPostId }),
   z.strictObject({ kind: z.literal("thread"), uri: mastodonPostId }),
-  z.strictObject({ kind: z.literal("profile"), actor: mastodonAuthorId }),
+  z.strictObject({
+    kind: z.literal("profile"),
+    actor: mastodonAuthorId,
+    media: z.literal("1").optional(),
+  }),
   z.strictObject({
     kind: z.literal("feed"),
     actor: mastodonAuthorId,

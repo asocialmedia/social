@@ -528,7 +528,9 @@ export function mastodonBoostReference(
 }
 
 export function mastodonAttachmentSources(input: unknown) {
-  const row = status.safeParse(input).data;
+  const row = status
+    .omit({ in_reply_to_id: true, in_reply_to_account_id: true })
+    .safeParse(input).data;
   return row && !row.sensitive && !row.spoiler_text.trim()
     ? row.media_attachments.map((image) => image.url)
     : [];

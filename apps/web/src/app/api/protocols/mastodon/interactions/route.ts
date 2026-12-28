@@ -133,7 +133,7 @@ export function GET(request: Request) {
     if (post.media[0]?.type === "video") {
       const clips = await filterExternalMediaSafety([post], {
         feed: true,
-        enqueue: false,
+        enqueueLimit: 1,
       });
       if (!clips.length) {
         if (!post.text.trim()) {

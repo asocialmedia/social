@@ -7,6 +7,7 @@ import { redis, cacheRedis, mediaSafetyInput } from "@asm/db";
 import { isPrivateOrReservedHost } from "@asm/protocols/contracts";
 import {
   abortable,
+  mastodonActorForPost,
   mastodonAttachmentSource,
   mastodonInventoryFor,
   mastodonPostId,
@@ -310,13 +311,30 @@ export async function prepareMastodonMedia(
   }
   const origin = clipOrigin(resource);
   const inventory = mastodonInventoryFor(origin);
+  const params = new URL(resource, "https://local.invalid").searchParams;
+  const uri = mastodonPostId.parse(params.get("uri"));
+  const id = uri.split("/").at(-1);
+  const revision = Date.parse(params.get("revision") ?? "");
   const current = () =>
     redis.eval(
-      "if redis.call('EXISTS',KEYS[1])==1 then return redis.call('HGET',KEYS[2],ARGV[1]) end return nil",
-      2,
+      `if redis.call('EXISTS',KEYS[3],KEYS[4])>0 then return nil end
+local version=redis.call('GET',KEYS[5])
+if version and version~=ARGV[2] then return nil end
+if version then
+ local source=redis.call('HGET',KEYS[6],ARGV[1])
+ if source then return source end
+end
+if redis.call('EXISTS',KEYS[1])==1 then return redis.call('HGET',KEYS[2],ARGV[1]) end
+return nil`,
+      6,
       inventory,
       `${inventory}:clips`,
-      resource
+      `${inventory}:withdrawn:${id}`,
+      `${inventory}:restricted:${mastodonActorForPost(uri)}`,
+      `${inventory}:revision:${id}`,
+      `${inventory}:direct:${id}`,
+      resource,
+      revision
     );
   const source = mastodonAttachmentSource.parse(await current());
   if (!source.endsWith(".mp4")) {

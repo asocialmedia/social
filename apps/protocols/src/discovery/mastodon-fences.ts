@@ -38,6 +38,10 @@ local function accept(offset,revision,ttl)
  if redis.call('EXISTS',KEYS[offset],KEYS[offset+2])>0 then return false end
  local previous = tonumber(redis.call('GET',KEYS[offset+1]) or '0')
  if previous>tonumber(revision) then return false end
+ if previous>0 and previous<tonumber(revision) then
+  local direct=string.gsub(KEYS[offset+1],':revision:',':direct:')
+  redis.call('DEL',direct)
+ end
  redis.call('SET',KEYS[offset+1],revision,'EX',ttl)
  return true
 end
@@ -52,7 +56,8 @@ export function revisionArgs(post: ExternalPost) {
 // edit also invalidates the previous discovery snapshot and in-flight writer.
 export async function currentMastodonPosts(
   store: Store,
-  posts: ExternalPost[]
+  posts: ExternalPost[],
+  videos?: ReadonlyMap<string, string>
 ) {
   if (!posts.length) {
     return [];
@@ -67,12 +72,20 @@ export async function currentMastodonPosts(
     `${acceptRevision}
 local result = {}
 local snapshots = {}
+local videos=cjson.decode(ARGV[#ARGV-1])
 for i=1,#KEYS,5 do
  local j=(i-1)/5*4+1
  local allowed=accept(i,ARGV[j],ARGV[j+1])
  if allowed then
   local key=KEYS[i+3]
   remember(key,ARGV[j+2],ARGV[#ARGV])
+  local clip=videos[ARGV[j+2]]
+  if clip then
+   local direct=key..':direct:'..string.match(ARGV[j+2],'(%d+)$')
+   redis.call('DEL',direct)
+   redis.call('HSET',direct,clip[1],clip[2])
+   redis.call('EXPIRE',direct,90)
+  end
   if snapshots[key]==nil then
    local data=redis.call('GET',key)
    snapshots[key]={}
@@ -93,6 +106,17 @@ return result`,
     keys.length,
     ...keys,
     ...posts.flatMap((post) => [...revisionArgs(post), post.id, post.revision]),
+    JSON.stringify(
+      Object.fromEntries(
+        posts.flatMap((post) => {
+          const [asset] = post.media;
+          const source = videos?.get(post.id);
+          return asset?.type === "video" && source
+            ? [[post.id, [asset.url, source]]]
+            : [];
+        })
+      )
+    ),
     Date.now()
   );
   if (!Array.isArray(accepted) || accepted.length !== posts.length) {
@@ -119,6 +143,9 @@ if snapshot then
  end
 end
 local recent=KEYS[2]..':recent'
+if string.find(ARGV[1],'/statuses/',1,true) then
+ redis.call('DEL',KEYS[2]..':direct:'..string.match(ARGV[1],'(%d+)$'))
+end
 local known=redis.call('ZSCORE',recent,ARGV[1])
 if ARGV[2]=='post' and (found or known or redis.call('EXISTS',KEYS[4])==1) then
  redis.call('ZREM',recent,ARGV[1])

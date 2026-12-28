@@ -380,74 +380,86 @@ test("World jobs classify a digest-bound thumbnail without allowing a new worker
   }
 });
 
-test("only classified Mastodon MP4 bytes and a sampled frame become playable", async () => {
-  const video = Bun.spawnSync([
-    "ffmpeg",
-    "-loglevel",
-    "error",
-    "-f",
-    "lavfi",
-    "-i",
-    "color=c=blue:s=160x120:r=12:d=1",
-    "-an",
-    "-c:v",
-    "libx264",
-    "-movflags",
-    "frag_keyframe+empty_moov",
-    "-f",
-    "mp4",
-    "pipe:1",
-  ]);
-  expect(video.exitCode).toBe(0);
-  const resource = mastodonAttachmentPath(
-    "https://mastodon.social/users/team/statuses/123",
-    new Date().toISOString(),
-    0
-  );
-  const origin =
-    "https://files.mastodon.social/media_attachments/files/111/222/333/original/clip.mp4";
-  const key = `${mastodonInventoryKey}:clips`;
-  const job = {
-    ...mediaSafetyInput([resource], "Birds"),
-    queuedAt: Date.now(),
-  };
-  const playback = `${job.key}:clip`;
-  globalThis.fetch = Object.assign(
-    mock((target: URL, init?: RequestInit) => {
-      expect(target.hostname).toBe("1.1.1.1");
-      expect(init?.redirect).toBe("error");
-      expect(new Headers(init?.headers).get("host")).toBe(
-        "files.mastodon.social"
-      );
-      return Promise.resolve(
-        new Response(new Uint8Array(video.stdout), {
-          headers: { "Content-Type": "video/mp4" },
-        })
-      );
-    }),
-    { preconnect: originalFetch.preconnect }
-  ) as typeof fetch;
-  await redis.set(mastodonInventoryKey, "[]", "EX", 60);
-  await redis.hset(key, resource, origin);
-  try {
-    await processExternalMediaSafety(job);
-    expect(await cacheRedis.get(job.key)).toBe("safe");
-    const played = await cacheRedis.getBuffer(playback);
-    expect(played?.toString("ascii", 4, 8)).toBe("ftyp");
-    const poster = await cacheRedis.getBuffer(`${playback}:poster`);
-    expect(poster?.readUInt16BE(0)).toBe(65_496);
-    expect(await cacheRedis.ttl(playback)).toBeLessThanOrEqual(120);
-    expect(evaluations).toBeGreaterThan(0);
-  } finally {
-    await redis.del(key, mastodonInventoryKey);
-    await cacheRedis.del(
-      job.key,
-      playback,
-      `${playback}:poster`,
-      `${playback}:manifest`
+test.each(["inventory", "direct"])(
+  "only classified Mastodon MP4 bytes and a sampled frame become playable via %s",
+  async (mode) => {
+    const video = Bun.spawnSync([
+      "ffmpeg",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=blue:s=160x120:r=12:d=1",
+      "-an",
+      "-c:v",
+      "libx264",
+      "-movflags",
+      "frag_keyframe+empty_moov",
+      "-f",
+      "mp4",
+      "pipe:1",
+    ]);
+    expect(video.exitCode).toBe(0);
+    const version = Date.now();
+    const resource = mastodonAttachmentPath(
+      "https://mastodon.social/users/team/statuses/123",
+      new Date(version).toISOString(),
+      0
     );
+    const origin =
+      "https://files.mastodon.social/media_attachments/files/111/222/333/original/clip.mp4";
+    const key =
+      mode === "direct"
+        ? `${mastodonInventoryKey}:direct:123`
+        : `${mastodonInventoryKey}:clips`;
+    const revision = `${mastodonInventoryKey}:revision:123`;
+    const job = {
+      ...mediaSafetyInput([resource], "Birds"),
+      queuedAt: Date.now(),
+    };
+    const playback = `${job.key}:clip`;
+    globalThis.fetch = Object.assign(
+      mock((target: URL, init?: RequestInit) => {
+        expect(target.hostname).toBe("1.1.1.1");
+        expect(init?.redirect).toBe("error");
+        expect(new Headers(init?.headers).get("host")).toBe(
+          "files.mastodon.social"
+        );
+        return Promise.resolve(
+          new Response(new Uint8Array(video.stdout), {
+            headers: { "Content-Type": "video/mp4" },
+          })
+        );
+      }),
+      { preconnect: originalFetch.preconnect }
+    ) as typeof fetch;
+    await redis.del(mastodonInventoryKey);
+    if (mode === "inventory") {
+      await redis.set(mastodonInventoryKey, "[]", "EX", 60);
+    }
+    await redis.set(revision, version, "EX", 90);
+    await redis.hset(key, resource, origin);
+    try {
+      await processExternalMediaSafety(job);
+      expect(await cacheRedis.get(job.key)).toBe("safe");
+      const played = await cacheRedis.getBuffer(playback);
+      expect(played?.toString("ascii", 4, 8)).toBe("ftyp");
+      const poster = await cacheRedis.getBuffer(`${playback}:poster`);
+      expect(poster?.readUInt16BE(0)).toBe(65_496);
+      expect(await cacheRedis.ttl(playback)).toBeLessThanOrEqual(120);
+      expect(evaluations).toBeGreaterThan(0);
+    } finally {
+      await redis.del(key, mastodonInventoryKey, revision);
+      await cacheRedis.del(
+        job.key,
+        playback,
+        `${playback}:poster`,
+        `${playback}:manifest`
+      );
+    }
   }
-});
+);
 
 test("a gallery requires every authorized JPEG and loses publication when the origin withdraws it", async () => {
   const revision = new Date().toISOString();

@@ -17,6 +17,7 @@ import {
   currentMastodonPosts,
   restrictMastodonTarget,
 } from "./mastodon-fences";
+import { createMastodonReads } from "./mastodon-reads";
 import {
   normalizeMastodonAccount,
   mastodonWarningText,
@@ -87,39 +88,22 @@ export function createMastodonResource(
   },
   request: (url: string, init: RequestInit) => Promise<Response>
 ) {
-  return async (req: Request) => {
-    const input = mastodonResourceQuery.safeParse(
-      Object.fromEntries(new URL(req.url).searchParams)
-    );
-    if (!input.success) {
-      return new Response(null, { status: 400 });
-    }
-    const query = input.data;
-    const instance =
-      query.kind === "batch"
-        ? query.instance
-        : mastodonInstance.parse(
-            new URL("uri" in query ? query.uri : query.actor).hostname
-          );
-    const inventory = mastodonInventoryFor(instance);
-    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(8000)]);
-    async function read(
-      op: MastodonRead,
-      origin = instance,
-      deadline = signal
-    ) {
+  const originRead = createMastodonReads(
+    async (op, origin, deadline, media) => {
       const budget = mastodonInventoryFor(origin);
       deadline.throwIfAborted();
       const allowed = await redis.eval(
         `
 if redis.call('EXISTS',KEYS[1])==1 then return 0 end
+if tonumber(redis.call('GET',KEYS[2]) or '0')>=tonumber(ARGV[1]) then return 0 end
 local n=redis.call('INCR',KEYS[2])
 if n==1 then redis.call('EXPIRE',KEYS[2],60) end
-if n>36 then return 0 end
 return 1`,
         2,
         `${budget}:pause`,
-        `${budget}:budget`
+        `${budget}:budget`,
+        // Reserve eight of the existing 36 reads for interactive and reconciliation work.
+        media ? 28 : 36
       );
       if (allowed !== 1) {
         throw new Error("Origin paused");
@@ -149,6 +133,41 @@ return 1`,
         );
       }
       throw new Error("Origin unavailable");
+    }
+  );
+  return async (req: Request) => {
+    const input = mastodonResourceQuery.safeParse(
+      Object.fromEntries(new URL(req.url).searchParams)
+    );
+    if (!input.success) {
+      return new Response(null, { status: 400 });
+    }
+    const query = input.data;
+    const instance =
+      query.kind === "batch"
+        ? query.instance
+        : mastodonInstance.parse(
+            new URL("uri" in query ? query.uri : query.actor).hostname
+          );
+    const inventory = mastodonInventoryFor(instance);
+    // Retain only the verified URL for a short-lived worker lookup, never the status body.
+    const videos = new Map<string, string>();
+    function rememberClip(post: ExternalPost, raw: unknown) {
+      if (post.media[0]?.type === "video") {
+        const [source] = mastodonAttachmentSources(raw);
+        if (source) {
+          videos.set(post.id, source);
+        }
+      }
+    }
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(8000)]);
+    function read(op: MastodonRead, origin = instance, deadline = signal) {
+      return originRead(
+        op,
+        origin,
+        deadline,
+        "media" in query && query.media === "1"
+      );
     }
     try {
       if (query.kind === "batch") {
@@ -305,6 +324,7 @@ return 1`,
                 original.author.id === ref.actor &&
                 !original.warning
               ) {
+                rememberClip(original, raw);
                 boosts.set(row, { ...original, boostedBy: ref.boostedBy });
               }
             })
@@ -320,6 +340,9 @@ return 1`,
             query.tab === "replies"
               ? normalizeMastodonReply(row, instance)?.post
               : normalizeMastodonStatus(row, Date.now(), instance, "detail");
+          if (post) {
+            rememberClip(post, row);
+          }
           return post?.author.id === query.actor &&
             post.reading?.accountId === account.localId &&
             (query.tab !== "media" || post.media.length)
@@ -338,7 +361,8 @@ return 1`,
               }
               seen.add(post.id);
               return true;
-            })
+            }),
+            videos
           ),
           cursor:
             last && (!query.cursor || BigInt(last) < BigInt(query.cursor))
@@ -371,7 +395,10 @@ return 1`,
         }
         return { post: null, items: [] };
       }
-      const eligible = await currentMastodonPosts(redis, [post]);
+      if (!("media" in query)) {
+        rememberClip(post, raw);
+      }
+      const eligible = await currentMastodonPosts(redis, [post], videos);
       if (!eligible.length) {
         return { post: null, items: [] };
       }

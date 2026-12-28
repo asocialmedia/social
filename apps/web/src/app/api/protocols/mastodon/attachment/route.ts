@@ -51,7 +51,7 @@ export async function GET(request: Request) {
     return unavailable();
   }
   const detail = await readMastodonResource(
-    { kind: "status", uri },
+    { kind: "status", uri, media: "1" },
     request.signal
   ).catch(() => null);
   const image = detail?.post?.media[index];

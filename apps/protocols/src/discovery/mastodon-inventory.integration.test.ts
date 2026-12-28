@@ -428,8 +428,43 @@ test("a verified clip is bound to its revision and removed with the next snapsho
       () => Promise.resolve({ items: [], failed: 0, backoff: 0 })
     )();
     expect(await redis.exists(key)).toBe(0);
+    await redis.del(mastodonInventoryKey);
+    const direct = `${mastodonInventoryKey}:direct:${status.id}`;
+    const read = createMastodonResource(redis, (target) => {
+      const { pathname } = new URL(target);
+      if (pathname.endsWith("/lookup")) {
+        return Promise.resolve(Response.json(status.account));
+      }
+      return Promise.resolve(
+        Response.json(pathname.endsWith("/statuses") ? [status] : status)
+      );
+    });
+    const get = (query: Record<string, string>) =>
+      read(
+        new Request(
+          `https://coordinator.test/v1/mastodon?${new URLSearchParams(query)}`
+        )
+      );
+    await get({ kind: "feed", actor: status.account.uri, tab: "media" });
+    expect(await redis.hget(direct, resource)).toBe(url);
+    expect(await redis.ttl(direct)).toBeGreaterThan(0);
+    expect(await redis.ttl(direct)).toBeLessThanOrEqual(90);
+    await redis.del(direct);
+    await get({ kind: "status", uri: status.uri });
+    expect(await redis.hget(direct, resource)).toBe(url);
+    expect(await redis.exists(key, mastodonInventoryKey)).toBe(0);
+    await restrictMastodonTarget(redis, mastodonInventoryKey, post.id);
+    await get({ kind: "status", uri: status.uri });
+    expect(await redis.exists(direct)).toBe(0);
   } finally {
-    await redis.del(key, lease, pause, mastodonInventoryKey);
+    await redis.del(
+      key,
+      lease,
+      pause,
+      mastodonInventoryKey,
+      ...fenceKeys(post),
+      `${mastodonInventoryKey}:direct:${status.id}`
+    );
   }
 });
 
@@ -553,5 +588,108 @@ test("idle durable references survive Redis loss and a replaced sweep cannot adv
     expect(reads).toHaveLength(2);
   } finally {
     await redis.del(...cleanup);
+  }
+});
+
+test("20 avatars and 20 attachments share simultaneous checks and leave room for detail", async () => {
+  const budget = `${mastodonInventoryKey}:budget`;
+  await redis.del(budget, pause);
+  const people = Array.from({ length: 20 }, (_, i) => {
+    const name = `reader${i}`;
+    const id = String(42_500 + i);
+    const account = {
+      ...mastodonFixture.account,
+      username: name,
+      acct: name,
+      id,
+      uri: `https://mastodon.social/users/${name}`,
+      url: `https://mastodon.social/@${name}`,
+    };
+    return {
+      ...mastodonFixture,
+      id,
+      uri: `${account.uri}/statuses/${id}`,
+      url: `${account.url}/${id}`,
+      account,
+    };
+  });
+  const calls: string[] = [];
+  const read = createMastodonResource(redis, (target) => {
+    const url = new URL(target);
+    calls.push(url.pathname);
+    if (url.pathname.endsWith("/lookup")) {
+      return Promise.resolve(
+        Response.json(
+          people.find(
+            (row) => row.account.username === url.searchParams.get("acct")
+          )?.account
+        )
+      );
+    }
+    if (url.pathname.endsWith("/statuses")) {
+      return Promise.resolve(
+        Response.json(
+          people
+            .filter((row) => url.searchParams.getAll("id[]").includes(row.id))
+            .toReversed()
+        )
+      );
+    }
+    return Promise.resolve(
+      Response.json(people.find((row) => url.pathname.endsWith(`/${row.id}`)))
+    );
+  });
+  const get = (params: Record<string, string>) =>
+    read(
+      new Request(
+        `https://coordinator.test/v1/mastodon?${new URLSearchParams(params)}`
+      )
+    );
+  try {
+    const [first] = people;
+    if (!first) {
+      throw new Error("Missing test status");
+    }
+    const requests: Record<string, string>[] = [];
+    for (const { uri, account } of people) {
+      requests.push(
+        { kind: "profile", actor: account.uri, media: "1" },
+        { kind: "status", uri, media: "1" }
+      );
+    }
+    const result = await Promise.all(
+      [...requests, ...requests].map((params) => get(params))
+    );
+    expect(result).toMatchObject(
+      [...people, ...people].flatMap((row) => [
+        { author: { id: row.account.uri } },
+        { post: { id: row.uri } },
+      ])
+    );
+    expect(calls).toHaveLength(21);
+    expect(await redis.get(budget)).toBe("21");
+    await redis.set(budget, "28", "EX", 60);
+    const denied = await get({
+      kind: "status",
+      uri: first.uri,
+      media: "1",
+    });
+    expect(denied).toBeInstanceOf(Response);
+    expect(await redis.get(budget)).toBe("28");
+    const detail = await get({ kind: "status", uri: first.uri });
+    expect(detail).toMatchObject({ post: { id: first.uri } });
+    expect(await redis.get(budget)).toBe("29");
+  } finally {
+    await redis.del(
+      budget,
+      ...people.flatMap((row) => [
+        `${mastodonInventoryKey}:revision:${row.id}`,
+        `${mastodonInventoryKey}:withdrawn:${row.id}`,
+      ])
+    );
+    await redis.zrem(
+      `${mastodonInventoryKey}:recent`,
+      ...people.map((row) => row.uri)
+    );
   }
 });
