@@ -470,7 +470,7 @@ async function loadBlueskyPeoplePage(options: {
             if (
               !author ||
               !matchesProfilePolicy(result) ||
-              !matchesPeopleQuery(author, query)
+              !matchesPeopleQuery(result, query)
             ) {
               return null;
             }
