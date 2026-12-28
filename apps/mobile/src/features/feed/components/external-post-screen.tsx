@@ -276,7 +276,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
             />
           </View>
         ) : null}
-        {!offline && uri.startsWith("at://") ? (
+        {!offline && (data?.post || uri.startsWith("at://")) ? (
           <ExternalResponses uri={uri} hideWhenEmpty />
         ) : null}
         {data && !offline ? (

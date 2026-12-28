@@ -41,6 +41,24 @@ const externalSource: ExternalPost = {
   upstreamCounts: { likes: 0, quotes: 0, replies: 0, reposts: 0 },
   url: `https://bsky.app/profile/author.test/post/${fixture}`,
 };
+const actor = "https://mastodon.social/users/publisher";
+const mastodonUri = `${actor}/statuses/41492`;
+const original: ExternalPost = {
+  ...externalSource,
+  author: {
+    ...externalSource.author,
+    source: "mastodon",
+    id: actor,
+    handle: "publisher@mastodon.social",
+    url: "https://mastodon.social/@publisher",
+  },
+  id: mastodonUri,
+  url: "https://mastodon.social/@publisher/41492",
+  revision: externalSource.createdAt,
+  countersObservedAt: Date.now(),
+  source: "mastodon",
+  tags: [],
+};
 const conversations: string[] = [];
 const tags: string[] = [];
 let author: string;
@@ -57,6 +75,13 @@ let observeExpiry: Promise<void> | undefined;
 const readSource = mock(() =>
   Promise.resolve(sourceAvailable ? [externalSource] : [])
 );
+mock.module("@/lib/protocols/mastodon-service", () => ({
+  readMastodonResource: ({ uri }: { uri: string }) =>
+    Promise.resolve({
+      post: sourceAvailable && uri === mastodonUri ? original : null,
+      items: [],
+    }),
+}));
 mock.module("@/lib/protocols/service", () => ({
   readBlueskyPosts: readSource,
 }));
@@ -97,6 +122,7 @@ afterEach(async () => {
 });
 afterAll(async () => {
   try {
+    await tables.ExternalPosts.where({ uri: mastodonUri }).deleteAndCount();
     await tables.ExternalPosts.where({ uri: externalUri }).deleteAndCount();
     if (tags.length) {
       await tables.Tag.where((tag) => tag.id.in(tags)).deleteAndCount();
@@ -411,4 +437,22 @@ test("publishes a native fleet linked to a persisted server-verified external sn
     parentPostId: null,
   });
   expect(readSource).toHaveBeenCalledTimes(1);
+});
+
+test("a local Mastodon response validates the origin, preserves its canonical parent and stores no source content", async () => {
+  sourceAvailable = false;
+  await expect(publish({ externalParentUri: mastodonUri })).rejects.toThrow(
+    "unavailable"
+  );
+  sourceAvailable = true;
+  const response = await publish({ externalParentUri: mastodonUri });
+  const parent = await tables.ExternalPosts.where({ uri: mastodonUri }).first();
+  expect(parent).toMatchObject({
+    authorId: actor,
+    source: "mastodon",
+    snapshot: null,
+  });
+  const saved = await tables.Posts.where({ id: response.id }).first();
+  expect(saved?.externalParentId).toBe(parent?.id);
+  expect(readSource).not.toHaveBeenCalled();
 });

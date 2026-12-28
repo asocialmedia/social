@@ -3,6 +3,7 @@ import {
   filterExternalMediaSafety,
   externalTargetHidden,
   externalComments,
+  externalResponses,
   externalPostStates,
   hiddenExternalTargets,
 } from "@asm/db";
@@ -41,7 +42,7 @@ export function GET(request: Request) {
     const quotedBy = mastodonPostId.safeParse(params.get("quotedBy")).data;
     if (
       !uri ||
-      ![null, "post", "comments", "reveal"].includes(kind) ||
+      ![null, "post", "comments", "reveal", "responses"].includes(kind) ||
       (params.has("quotedBy") &&
         (!quotedBy || quotedBy === uri || kind !== "post"))
     ) {
@@ -116,6 +117,9 @@ export function GET(request: Request) {
           { headers: { "Cache-Control": "private, no-store" } }
         );
       }
+    }
+    if (kind === "responses") {
+      return Response.json(await externalResponses(uri, viewer, cursor));
     }
     const detail = await readMastodonResource(
       { kind: kind === "post" || cursor ? "status" : "thread", uri },

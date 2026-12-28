@@ -242,14 +242,24 @@ export async function submitPost(input: CreatePostInput) {
       const { readBlueskyPosts } = await import("@/lib/protocols/service");
       await consumeProtocolBudget(sessionData.user.id, "feedback", true);
       await consumeExternalCreationBudget(sessionData.user.id);
-      const posts = await readBlueskyPosts(
-        [validatedInput.externalParentUri],
-        AbortSignal.timeout(15_000),
-        randomUUID()
-      );
-      externalParent = posts.find(
-        (post) => post.id === validatedInput.externalParentUri
-      );
+      const uri = validatedInput.externalParentUri;
+      const { mastodonPostId } = await import("@asm/protocols/discovery");
+      const mastodon = mastodonPostId.safeParse(uri).success;
+      const signal = AbortSignal.timeout(15_000);
+      if (mastodon) {
+        const { readMastodonResource } =
+          await import("@/lib/protocols/mastodon-service");
+        const result = await readMastodonResource(
+          { kind: "status", uri },
+          signal
+        );
+        if (result.post?.id === uri && result.post.source === "mastodon") {
+          externalParent = result.post;
+        }
+      } else {
+        const posts = await readBlueskyPosts([uri], signal, randomUUID());
+        externalParent = posts.find((post) => post.id === uri);
+      }
       if (
         !externalParent ||
         (await externalTargetHidden(externalParent.id)) ||
@@ -259,7 +269,7 @@ export async function submitPost(input: CreatePostInput) {
         }).first())
       ) {
         throw new Error(
-          "The Bluesky post is unavailable. Your draft has been kept."
+          `The ${mastodon ? "Mastodon" : "Bluesky"} post is unavailable. Your draft has been kept.`
         );
       }
     }

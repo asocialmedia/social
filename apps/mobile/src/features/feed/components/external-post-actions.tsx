@@ -50,20 +50,18 @@ export function ExternalPostActions({
         }
         onPress={onDiscussion}
       />
-      {post.source === "bluesky" ? (
-        <CountButton
-          count={interaction.state.responses ?? 0}
-          icon={<CornerDownRight color={theme.dividerText} size={16} />}
-          label="Respond to this post"
-          onPress={() => {
-            if (!user) {
-              router.push("/(auth)/login");
-              return;
-            }
-            openComposer("post", externalReplyTarget(post));
-          }}
-        />
-      ) : null}
+      <CountButton
+        count={interaction.state.responses ?? 0}
+        icon={<CornerDownRight color={theme.dividerText} size={16} />}
+        label="Respond to this post"
+        onPress={() => {
+          if (!user) {
+            router.push("/(auth)/login");
+            return;
+          }
+          openComposer("post", externalReplyTarget(post));
+        }}
+      />
       <View className="flex-row items-center gap-1">
         <ShareButton onPress={onShare} />
         {hideBookmark ? null : <ExternalBookmarkAction post={post} />}

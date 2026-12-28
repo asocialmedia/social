@@ -1,3 +1,4 @@
+export { externalObjectIdentity } from "./mastodon";
 export { mastodonMark, mastodonWhiteMark } from "./mastodon-mark";
 export { isPrivateOrReservedHost } from "./public-host";
 export {

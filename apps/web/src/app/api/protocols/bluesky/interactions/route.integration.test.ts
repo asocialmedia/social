@@ -484,6 +484,8 @@ test("Mastodon writes use the authoritative post, retry once, stay local and sur
         headers: protocolRequestHeaders(),
       })
     );
+  const responses = await readContext({ kind: "responses" });
+  expect(await responses.json()).toMatchObject({ items: [], cursor: null });
   const quotedBy = `${actor}/statuses/43`;
   providerPosts.set(quotedBy, { ...source, id: quotedBy, quotedUri: uri });
   const quote = await readContext({ kind: "post", quotedBy });

@@ -37,7 +37,7 @@
     },
     "apps/auth": {
       "name": "@asm/auth-app",
-      "version": "1.2.75",
+      "version": "1.2.77",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -99,7 +99,7 @@
     },
     "apps/mobile": {
       "name": "@asocialmedia/mobile",
-      "version": "0.5.56",
+      "version": "0.5.58",
       "dependencies": {
         "@asm/auth": "workspace:*",
         "@asm/db": "workspace:*",
@@ -196,7 +196,7 @@
     },
     "apps/protocols": {
       "name": "@asm/protocols-app",
-      "version": "0.2.98",
+      "version": "0.2.99",
       "dependencies": {
         "@asm/logger": "workspace:*",
         "@asm/protocols": "workspace:*",
@@ -218,7 +218,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.13.14",
+      "version": "1.13.16",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -333,10 +333,11 @@
     },
     "packages/auth": {
       "name": "@asm/auth",
-      "version": "1.2.74",
+      "version": "1.2.76",
       "dependencies": {
         "@asm/db": "workspace:*",
         "@asm/logger": "workspace:*",
+        "@asm/protocols": "workspace:*",
         "@better-auth/expo": "^1.7.30",
         "@better-auth/passkey": "^1.7.30",
         "@prisma/orm-family-sql": "8.0.1",
@@ -487,7 +488,7 @@
     },
     "packages/protocols": {
       "name": "@asm/protocols",
-      "version": "0.2.98",
+      "version": "0.2.99",
       "dependencies": {
         "@atproto/lex": "0.3.14",
         "@atproto/syntax": "^0.8.0",

@@ -120,9 +120,6 @@ export function ExternalRespondButton({ post }: { post: ExternalPost }) {
   const auth = useRequireAuth();
   const openComposer = useComposerStore((state) => state.openComposer);
   const interaction = useExternalInteractions(post);
-  if (post.source === "mastodon") {
-    return null;
-  }
   return (
     <RespondAction
       count={interaction.state.responses ?? 0}

@@ -1,3 +1,4 @@
+import { externalObjectIdentity } from "@asm/protocols/contracts";
 import { z } from "zod";
 
 import {
@@ -100,9 +101,7 @@ const createPostShape = z.object({
   externalParentUri: z
     .string()
     .max(512)
-    .regex(
-      /^at:\/\/did:(?:plc|web):[A-Za-z0-9._:%-]+\/app\.bsky\.feed\.post\/[A-Za-z0-9._~:-]+$/
-    )
+    .refine((uri) => externalObjectIdentity(uri) !== null)
     .optional(),
   hnStory: z
     .object({

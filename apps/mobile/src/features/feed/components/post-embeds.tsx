@@ -35,9 +35,9 @@ import { resolveResponseCommunityAccent } from "../lib/feed-rail";
 import { formatRelativeDate } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
 import { parseStoredEmbeds } from "../lib/link-embeds";
-import { BlueskyIcon } from "./bluesky-icon";
 import { CommunityAttribution } from "./community-attribution";
 import { ExternalResponseParent } from "./external-response-parent";
+import { ExternalSourceIcon } from "./mastodon-icon";
 import { PostLinkEmbeds } from "./post-link-embeds";
 import { MediaGallery } from "./post-media";
 
@@ -261,7 +261,7 @@ export function ResponseParentRow({
               </Text>
             </Pressable>
             {external ? (
-              <BlueskyIcon />
+              <ExternalSourceIcon source={external.source} />
             ) : (
               <UserBadge
                 badge={parent.user?.badge}

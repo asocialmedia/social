@@ -1,3 +1,4 @@
+import { externalProvider } from "@asm/protocols/discovery";
 import { Text, View } from "react-native";
 import { z } from "zod";
 
@@ -42,9 +43,12 @@ export function ExternalResponses({
         params.set("cursor", JSON.stringify(cursor));
       }
       return responseSchema.parse(
-        await networkRequest(`/api/protocols/bluesky/interactions?${params}`, {
-          signal,
-        })
+        await networkRequest(
+          `/api/protocols/${externalProvider(uri)}/interactions?${params}`,
+          {
+            signal,
+          }
+        )
       );
     }
   );
