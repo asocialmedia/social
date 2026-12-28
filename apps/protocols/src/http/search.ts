@@ -21,11 +21,20 @@ export type SearchKind = "all" | "user" | "post";
 export function createBlueskySearch(options: {
   client: SearchClient;
   explicitClient?: SearchClient;
+  advisoryClient?: (explicit: boolean) => SearchClient;
   store?: SharedReadStore;
   concurrency?: number;
   maxQueued?: number;
   maxWaitMs?: number;
 }) {
+  const searchClient = (explicit: boolean, advisory: boolean) => {
+    if (advisory && options.advisoryClient) {
+      return options.advisoryClient(explicit);
+    }
+    return explicit
+      ? (options.explicitClient ?? options.client)
+      : options.client;
+  };
   const queue = new BoundedReadQueue({
     concurrency: options.concurrency ?? 48,
     maxQueued: options.maxQueued ?? 512,
@@ -77,14 +86,15 @@ export function createBlueskySearch(options: {
       kind: SearchKind,
       explicit: boolean,
       signal: AbortSignal,
-      cursor?: string
+      cursor?: string,
+      advisory = false
     ) => {
-      const client = explicit
-        ? (options.explicitClient ?? options.client)
-        : options.client;
+      const client = searchClient(explicit, advisory);
       const key = (operation: string) =>
         `asm:search:bluesky:v1:{${createHash("sha256")
-          .update(JSON.stringify([query.trim(), limit, operation, explicit]))
+          .update(
+            JSON.stringify([query.trim(), limit, operation, explicit, advisory])
+          )
           .digest("hex")}}`;
       const [authors, results] = await Promise.allSettled([
         kind === "post"
@@ -154,17 +164,16 @@ export function createBlueskySearch(options: {
       rawTag: string,
       cursor: string | undefined,
       explicit: boolean,
-      signal: AbortSignal
+      signal: AbortSignal,
+      advisory = false
     ) => {
       const tag = normalizeHashtag(rawTag);
       if (!tag) {
         throw new ProtocolError("invalid_input", "Invalid hashtag");
       }
-      const client = explicit
-        ? (options.explicitClient ?? options.client)
-        : options.client;
+      const client = searchClient(explicit, advisory);
       const key = `asm:hashtag:bluesky:v1:{${createHash("sha256")
-        .update(JSON.stringify([tag, cursor ?? null, explicit]))
+        .update(JSON.stringify([tag, cursor ?? null, explicit, advisory]))
         .digest("hex")}}`;
       return await hashtags.read(
         key,

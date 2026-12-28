@@ -156,6 +156,36 @@ describe("proxy middleware", () => {
       expect(response.status).toBe(403);
     }
   });
+  test("Mastodon callback and native ticket navigation reach state validation while cross-site writes and account reads stay blocked", async () => {
+    const origin = "https://asocialmedia.cc/api/protocols/mastodon";
+    const headers = {
+      host: "asocialmedia.cc",
+      referer: "https://social.example/",
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-mode": "navigate",
+    };
+    const native = {
+      ...headers,
+      referer: "android-app://cc.asocialmedia.mobile/",
+    };
+    const launch = `${origin}/oauth?ticket=${"a".repeat(43)}`;
+    const reads = await Promise.all([
+      proxy(makeRequest(`${origin}/oauth/callback?state=test`, headers)),
+      proxy(makeRequest(launch, native)),
+      proxy(makeRequest(launch, headers)),
+      proxy(makeRequest(`${origin}/oauth`, native)),
+      proxy(makeRequest(`${origin}/oauth/callback/extra`, headers)),
+    ]);
+    expect(reads.map((response) => response.status)).toEqual([
+      200, 200, 403, 403, 403,
+    ]);
+    const writes = await Promise.all(
+      ["oauth", "oauth/callback", "write"].map((path) =>
+        proxy(makeRequest(`${origin}/${path}`, headers, "POST"))
+      )
+    );
+    expect(writes.map((response) => response.status)).toEqual([403, 403, 403]);
+  });
   test("permits same-origin camera capture after client navigation from Home", async () => {
     const responses = await Promise.all(
       ["/", "/camera"].map((pathname) =>

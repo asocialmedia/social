@@ -401,7 +401,7 @@ test.each([
           Promise.resolve(
             script.includes("local snapshots")
               ? Array.from({ length: keys / 5 }).fill(1)
-              : 1
+              : Number(!script.startsWith("return redis.call"))
           ),
       },
       (url) => {

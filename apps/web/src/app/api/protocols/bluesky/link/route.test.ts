@@ -9,6 +9,7 @@ const setCookie = mock(() => {});
 mock.module("next/headers", () => ({
   cookies: () => ({ set: setCookie }),
 }));
+mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => session,
 }));

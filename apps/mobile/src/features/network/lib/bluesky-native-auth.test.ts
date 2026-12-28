@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  authorizeNativeMastodon,
   authorizeNativeBluesky,
   BLUESKY_NATIVE_RETURN,
 } from "./bluesky-native-auth";
@@ -72,4 +73,35 @@ describe("native Bluesky browser handoff", () => {
     ).rejects.toBeInstanceOf(Error);
     expect(run.calls).toHaveLength(1);
   });
+});
+
+test("native Mastodon opens the ASM launch URL and returns a proof bound to the same device", async () => {
+  const run = scenario(() => ({
+    type: "success",
+    url: "asocialmedia://settings?state=random-3&code=opaque&mastodon=authorized",
+  }));
+  const transport = {
+    ...run.transport,
+    request: (path: string, init: RequestInit) => {
+      expect(path).toBe("/api/protocols/mastodon/oauth");
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      run.calls.push(body);
+      return Promise.resolve(
+        body.action === "link"
+          ? { url: "https://asm.test/start" }
+          : { handle: "alice@server.social" }
+      );
+    },
+  };
+  expect(await authorizeNativeMastodon(" server.social ", transport)).toBe(
+    "alice@server.social"
+  );
+  expect(run.calls).toEqual([
+    {
+      action: "link",
+      instance: "server.social",
+      native: { challenge: "sha256:random-1random-2", state: "random-3" },
+    },
+    { action: "finish", code: "opaque", verifier: "random-1random-2" },
+  ]);
 });

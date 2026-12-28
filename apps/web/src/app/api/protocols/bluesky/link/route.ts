@@ -2,11 +2,9 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
-import {
-  blueskyOAuthOrigin,
-  createBlueskyOAuthClient,
-} from "@/lib/protocols/oauth";
+import { blueskyOAuthOrigin } from "@/lib/protocols/oauth";
 import { BLUESKY_OAUTH_COOKIE } from "@/lib/protocols/oauth-config";
+import { blueskySource } from "@/lib/protocols/source-adapters";
 
 const inputSchema = z
   .object({ handle: z.string().trim().min(1).max(253) })
@@ -42,13 +40,10 @@ export async function POST(request: Request) {
   }
   const nonce = crypto.randomUUID();
   try {
-    const client = createBlueskyOAuthClient(session.user.id, true);
-    const url = await client.authorize(
-      input.data.handle.replace(/^@/, "").toLowerCase(),
-      {
-        signal: AbortSignal.timeout(15_000),
-        state: JSON.stringify({ nonce, userId: session.user.id }),
-      }
+    const { url } = await blueskySource.oauth(
+      session.user.id,
+      { handle: input.data.handle, nonce },
+      AbortSignal.any([request.signal, AbortSignal.timeout(15_000)])
     );
     const cookieJar = await cookies();
     cookieJar.set(BLUESKY_OAUTH_COOKIE, nonce, {
@@ -58,10 +53,7 @@ export async function POST(request: Request) {
       sameSite: "lax",
       secure: new URL(blueskyOAuthOrigin()).protocol === "https:",
     });
-    return Response.json(
-      { url: url.href },
-      { headers: { "cache-control": "no-store" } }
-    );
+    return Response.json({ url }, { headers: { "cache-control": "no-store" } });
   } catch {
     return Response.json(
       {

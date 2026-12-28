@@ -1,4 +1,5 @@
 import {
+  mastodonDiscoveryInstances,
   mastodonInstance,
   mastodonPostId,
   mastodonInventoryFor,
@@ -123,5 +124,49 @@ export function savedMastodonSweep(
       owner,
       more ? (refs.at(-1) ?? "") : ""
     );
+  };
+}
+
+// Keep a bounded background workload as the set of saved origins grows.
+export function rotatingSavedMastodonSweep(
+  redis: Store,
+  reader: Reader,
+  config: { asmUrl: string; token: string },
+  registry: Reader = fetch
+) {
+  let after = "";
+  return async (signal: AbortSignal) => {
+    if (signal.aborted || process.env.ASM_MASTODON_READS === "0") {
+      return;
+    }
+    const url = new URL("/api/internal/protocols/follows", config.asmUrl);
+    url.searchParams.set("mastodonOrigin", after);
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+    const response = await registry(url.href, {
+      headers: { authorization: `Bearer ${config.token}` },
+      cache: "no-store",
+      redirect: "error",
+      signal: deadline,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return;
+    }
+    const { instance } = z
+      .object({ instance: mastodonInstance.nullable() })
+      .parse(await readJsonBounded(response, 1024, deadline));
+    after = instance ?? "";
+    if (
+      instance &&
+      !mastodonDiscoveryInstances.some((seed) => seed === instance)
+    ) {
+      await savedMastodonSweep(
+        redis,
+        reader,
+        instance,
+        config,
+        registry
+      )(signal);
+    }
   };
 }

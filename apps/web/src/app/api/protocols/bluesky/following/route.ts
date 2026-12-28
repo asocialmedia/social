@@ -5,7 +5,10 @@ import {
   externalPostStates,
   filterExternalMediaSafety,
 } from "@asm/db";
-import { isFeedPromotion } from "@asm/protocols/discovery";
+import {
+  isFeedPromotion,
+  blueskyLabelDecision,
+} from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { externalNetworkPostAllowed } from "@/lib/posts/network-content-policy";
@@ -44,7 +47,8 @@ export function GET(request: Request) {
       query.get("refresh") === "1",
       network.preferences.showExplicitContent,
       false,
-      mastodonOnly ? "mastodon" : federated
+      mastodonOnly ? "mastodon" : federated,
+      network.preferences.blueskyLabels
     );
     const [excluded, blocked] = await Promise.all([
       readExternalFeedback(session.user.id),
@@ -62,7 +66,9 @@ export function GET(request: Request) {
     const items = visible.filter(
       (post) =>
         (query.get("content") !== "video" ||
-          post.media.some((asset) => asset.type === "video")) &&
+          (post.media.some((asset) => asset.type === "video") &&
+            blueskyLabelDecision(post, network.preferences.blueskyLabels)
+              .visibility === "show")) &&
         (post.source !== "mastodon" ||
           post.media[0]?.type !== "video" ||
           query.get("clips") === "1") &&

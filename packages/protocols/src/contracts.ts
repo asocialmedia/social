@@ -37,6 +37,7 @@ export interface ExternalAuthor {
   createdAt?: string;
   description?: string;
   labels: string[];
+  labelSources?: { did: string; value: string }[];
   upstreamCounts: { followers?: number; following?: number; posts?: number };
 }
 
@@ -134,6 +135,7 @@ export interface ExternalPost {
   countersObservedAt?: number;
   languages: string[];
   labels: string[];
+  labelSources?: { did: string; value: string }[];
   selfLabels?: string[];
   tags?: string[];
   facets?: { tags: string[]; links: string[]; mentions: string[] };

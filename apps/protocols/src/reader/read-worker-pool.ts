@@ -133,7 +133,7 @@ export function createReadWorkerPool(options: {
     const search =
       target.pathname === "/xrpc/app.bsky.feed.searchPosts" ||
       target.pathname === "/xrpc/app.bsky.feed.searchPostsV2";
-    const mastodon = target.pathname.startsWith("/api/v1/");
+    const mastodon = !target.pathname.startsWith("/xrpc/");
     const operation = publicReadOperation(target);
     const interactiveMastodon =
       operation === "mastodon.status" ||

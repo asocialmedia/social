@@ -1,16 +1,22 @@
 import "server-only";
 import { readNetworkPreferences, filterExternalMediaSafety } from "@asm/db";
-import type { ExternalPost } from "@asm/protocols/contracts";
+import type { ExternalAuthor, ExternalPost } from "@asm/protocols/contracts";
 import {
   abortable,
   blueskyMediaIsExplicit,
+  blueskyLabelDecision,
+  readsAdvisories,
   discoveryPageSchema,
   externalPostSchema,
   externalAuthorSchema,
   readJsonBounded,
   retryAfterMs,
 } from "@asm/protocols/discovery";
-import type { DiscoveryContent, DiscoveryMode } from "@asm/protocols/discovery";
+import type {
+  BlueskyLabels,
+  DiscoveryContent,
+  DiscoveryMode,
+} from "@asm/protocols/discovery";
 import { context, propagation } from "@opentelemetry/api";
 import { z } from "zod";
 
@@ -18,29 +24,57 @@ import { getSessionFromApi } from "@/lib/auth/session";
 
 import { ProtocolGatewayError } from "./gateway";
 
-async function applyViewerMediaPolicy(url: URL, includeExplicit?: boolean) {
+async function applyViewerMediaPolicy(
+  url: URL,
+  includeExplicit?: boolean,
+  advisory?: BlueskyLabels
+) {
   url.searchParams.delete("explicit");
-  if (includeExplicit !== undefined) {
-    if (includeExplicit) {
-      url.searchParams.set("explicit", "1");
-    }
-    return;
+  url.searchParams.delete("advisory");
+  let labels = advisory;
+  let explicit = includeExplicit;
+  if (includeExplicit === undefined) {
+    const session = await getSessionFromApi();
+    const settings = session?.user.id
+      ? await readNetworkPreferences(session.user.id)
+      : null;
+    explicit = settings?.preferences.showExplicitContent;
+    labels = settings?.preferences.blueskyLabels;
   }
-  const session = await getSessionFromApi();
-  const settings = session?.user.id
-    ? await readNetworkPreferences(session.user.id)
-    : null;
-  if (settings?.preferences.showExplicitContent) {
+  if (explicit) {
     url.searchParams.set("explicit", "1");
   }
+  if (readsAdvisories(labels)) {
+    url.searchParams.set("advisory", "1");
+  }
+  return labels;
 }
 
-function applyExternalMediaSafety(url: URL, posts: ExternalPost[]) {
+function applyExternalMediaSafety(
+  url: URL,
+  posts: ExternalPost[],
+  labels?: BlueskyLabels
+) {
+  const visible = posts.filter(
+    (post) => blueskyLabelDecision(post, labels).visibility !== "hide"
+  );
   return url.searchParams.get("explicit") === "1"
-    ? posts
+    ? visible
     : filterExternalMediaSafety(
-        posts.filter((post) => !blueskyMediaIsExplicit(post))
+        visible.filter((post) => !blueskyMediaIsExplicit(post))
       );
+}
+
+function warningAuthor(author: ExternalAuthor): ExternalAuthor {
+  return {
+    id: author.id,
+    handle: author.handle,
+    url: author.url,
+    source: author.source,
+    labels: author.labels,
+    displayName: "Bluesky content warning",
+    upstreamCounts: {},
+  };
 }
 
 export async function readBlueskySearch(
@@ -70,7 +104,7 @@ export async function readBlueskySearch(
     url.searchParams.set("cursor", page.cursor);
   }
   url.searchParams.set("kind", kind);
-  await applyViewerMediaPolicy(url, includeExplicit);
+  const labels = await applyViewerMediaPolicy(url, includeExplicit);
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
   const response = await fetch(url, {
     cache: "no-store",
@@ -98,16 +132,28 @@ export async function readBlueskySearch(
     .parse(await readJsonBounded(response, 1024 * 1024, bounded));
   return {
     ...result,
-    posts: await applyExternalMediaSafety(url, result.posts),
+    profiles: result.profiles.flatMap((author) => {
+      const decision = blueskyLabelDecision({ author }, labels);
+      if (
+        decision.visibility === "hide" ||
+        (url.searchParams.get("explicit") !== "1" &&
+          blueskyMediaIsExplicit({ author }))
+      ) {
+        return [];
+      }
+      return [decision.visibility === "warn" ? warningAuthor(author) : author];
+    }),
+    posts: await applyExternalMediaSafety(url, result.posts, labels),
   };
 }
 
 export async function readBlueskyProfileResource(
-  kind: "profile" | "author-feed" | "hashtag",
+  kind: "profile" | "author-feed" | "hashtag" | "feed",
   query: URLSearchParams,
   signal: AbortSignal,
   requestId: string,
-  includeExplicit?: boolean
+  includeExplicit?: boolean,
+  advisory?: BlueskyLabels
 ) {
   const service = process.env.PROTOCOLS_SERVICE_URL;
   const token = process.env.PROTOCOLS_INTERNAL_TOKEN;
@@ -123,14 +169,7 @@ export async function readBlueskyProfileResource(
     throw new ProtocolGatewayError(503, "invalid_configuration");
   }
   url.search = query.toString();
-  if (includeExplicit === undefined) {
-    await applyViewerMediaPolicy(url);
-  } else {
-    url.searchParams.delete("explicit");
-    if (includeExplicit) {
-      url.searchParams.set("explicit", "1");
-    }
-  }
+  const labels = await applyViewerMediaPolicy(url, includeExplicit, advisory);
   const boundedSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
   const response = await abortable(
     fetch(url, {
@@ -174,8 +213,9 @@ export async function readBlueskyProfileResource(
   if (kind === "profile") {
     const author = externalAuthorSchema.parse(data);
     if (
-      url.searchParams.get("explicit") !== "1" &&
-      blueskyMediaIsExplicit({ author })
+      blueskyLabelDecision({ author }, labels).visibility === "hide" ||
+      (url.searchParams.get("explicit") !== "1" &&
+        blueskyMediaIsExplicit({ author }))
     ) {
       throw new ProtocolGatewayError(404, "unavailable");
     }
@@ -189,7 +229,7 @@ export async function readBlueskyProfileResource(
     .parse(data);
   return {
     ...page,
-    items: await applyExternalMediaSafety(url, page.items),
+    items: await applyExternalMediaSafety(url, page.items, labels),
   };
 }
 
@@ -202,7 +242,8 @@ export async function readBlueskyDiscovery(
   topics: string[] = [],
   includeExplicit = false,
   content: DiscoveryContent = "all",
-  inventoryOnly = false
+  inventoryOnly = false,
+  advisory = false
 ) {
   const service = process.env.PROTOCOLS_SERVICE_URL;
   const token = process.env.PROTOCOLS_INTERNAL_TOKEN;
@@ -219,6 +260,9 @@ export async function readBlueskyDiscovery(
   }
   url.searchParams.set("mode", mode);
   url.searchParams.set("content", content);
+  if (advisory) {
+    url.searchParams.set("advisory", "1");
+  }
   if (inventoryOnly) {
     url.searchParams.set("inventory", "1");
   }
@@ -307,7 +351,7 @@ export async function readBlueskyPosts(
   if (requireComplete) {
     url.searchParams.set("presence", "1");
   }
-  await applyViewerMediaPolicy(url, includeExplicit);
+  const labels = await applyViewerMediaPolicy(url, includeExplicit);
   const boundedSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
     : AbortSignal.timeout(15_000);
@@ -334,7 +378,7 @@ export async function readBlueskyPosts(
     .array(externalPostSchema)
     .max(25)
     .parse(await readJsonBounded(response, 2 * 1024 * 1024, boundedSignal));
-  const safe = await applyExternalMediaSafety(url, posts);
+  const safe = await applyExternalMediaSafety(url, posts, labels);
   if (requireComplete && safe.length !== posts.length) {
     throw new ProtocolGatewayError(503, "media_assessment_pending", 2);
   }
@@ -361,7 +405,7 @@ export async function readBlueskyThread(
     throw new ProtocolGatewayError(503, "invalid_configuration");
   }
   url.searchParams.set("uri", uri);
-  await applyViewerMediaPolicy(url);
+  const labels = await applyViewerMediaPolicy(url);
   if (depth !== undefined) {
     url.searchParams.set("depth", String(depth));
   }
@@ -393,20 +437,24 @@ export async function readBlueskyThread(
   if (!parsed.success) {
     throw new ProtocolGatewayError(503, "invalid_upstream_response");
   }
-  if (url.searchParams.get("explicit") === "1") {
-    return parsed.data;
-  }
-  const safe = await applyExternalMediaSafety(url, [
-    ...(parsed.data.post ? [parsed.data.post] : []),
-    ...parsed.data.replies,
-  ]);
+
+  const safe = await applyExternalMediaSafety(
+    url,
+    [...(parsed.data.post ? [parsed.data.post] : []), ...parsed.data.replies],
+    labels
+  );
   const allowed = new Set(safe.map((post) => post.id));
   return {
     post:
       parsed.data.post && allowed.has(parsed.data.post.id)
         ? parsed.data.post
         : null,
-    replies: parsed.data.replies.filter((post) => allowed.has(post.id)),
+    // Flattened replies have no warning control. Keep the full content behind the post view.
+    replies: parsed.data.replies.filter(
+      (post) =>
+        allowed.has(post.id) &&
+        blueskyLabelDecision(post, labels).visibility === "show"
+    ),
   };
 }
 

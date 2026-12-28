@@ -478,6 +478,27 @@ export function FeedSourceMenu({
                 </View>
               ) : null}
 
+              {user ? (
+                <Pressable
+                  accessibilityRole="link"
+                  className="flex-row items-center gap-2 px-2 py-3"
+                  onPress={() => {
+                    setAnchor(null);
+                    router.push("/bluesky-feeds");
+                  }}
+                >
+                  <BlueskyIcon size={16} color="#159dff" />
+                  <Text
+                    style={{ color: theme.inputText }}
+                    className="text-xs font-semibold"
+                  >
+                    Feeds and Starter Packs{" "}
+                    {preferences.blueskyFeeds?.length
+                      ? `(${preferences.blueskyFeeds.length})`
+                      : ""}
+                  </Text>
+                </Pressable>
+              ) : null}
               <View style={styles.rows}>
                 {SOURCE_OPTIONS.map((option) => (
                   <SourceRow

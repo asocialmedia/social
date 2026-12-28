@@ -14,7 +14,7 @@ import { useProtocolResource } from "@/features/network/state/use-protocol-resou
 export function externalProfileKey(actor: string, viewer?: string) {
   return externalProvider(actor) === "mastodon"
     ? `mastodon-profile:${viewer ?? "guest"}:${actor}`
-    : `bluesky-profile:${actor}`;
+    : `bluesky-profile:${viewer ?? "guest"}:${actor}`;
 }
 export function useBlueskyProfile(actor: string, enabled = true) {
   const { user } = useSessionContext();

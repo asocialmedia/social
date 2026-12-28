@@ -91,7 +91,13 @@ export async function GET(request: Request) {
   const bytes =
     (await classifiedMastodonPhoto(detail.post, url, index).catch(
       () => null
-    )) ?? (await mastodonImage(url, true, `${detail.post.text}\n${image.alt}`));
+    )) ??
+    (await mastodonImage(
+      actor,
+      url,
+      true,
+      `${detail.post.text}\n${image.alt}`
+    ));
   if (
     !bytes ||
     request.signal.aborted ||

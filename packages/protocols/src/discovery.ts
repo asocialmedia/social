@@ -34,6 +34,11 @@ export {
   mastodonMediaHost,
   mastodonImagePath,
   mastodonMutationSchema,
+  mastodonWriteSchema,
+  mastodonWriteResult,
+  mastodonActionOptions,
+  type MastodonActionState,
+  type MastodonWrite,
   mastodonAuthorSchema,
   externalProvider,
   externalDetailPath,
@@ -55,6 +60,7 @@ export {
   mastodonAuthorId,
   mastodonPostId,
 } from "./mastodon";
+export { mastodonCircuit } from "./mastodon-circuit";
 export { createMastodonSync } from "./mastodon-sync";
 export { concurrentPublicRead } from "./public-read";
 export { watchMastodonClip } from "./mastodon-playback";
@@ -314,6 +320,10 @@ export const externalAuthorSchema: z.ZodType<ExternalAuthor> = z.object({
   handle: z.string(),
   id: z.string(),
   labels: z.array(z.string()),
+  labelSources: z
+    .array(z.object({ did: z.string().max(2048), value: z.string().max(256) }))
+    .max(100)
+    .optional(),
   source: z.literal("bluesky"),
   upstreamCounts: z.object({
     followers: count.optional(),
@@ -360,6 +370,12 @@ export const externalPostSchema: z.ZodType<ExternalPost> = z.lazy(() =>
     indexedAt: z.iso.datetime({ offset: true }),
     countersObservedAt: z.number().int().nonnegative().optional(),
     labels: z.array(z.string()),
+    labelSources: z
+      .array(
+        z.object({ did: z.string().max(2048), value: z.string().max(256) })
+      )
+      .max(100)
+      .optional(),
     languages: z.array(z.string()),
     media: z
       .array(
@@ -883,3 +899,21 @@ export function unavailablePostNotice(page?: LibraryAvailability) {
     .filter(Boolean)
     .join(" ");
 }
+export {
+  blueskyCollection,
+  collectionEndpoint,
+  collectionPath,
+  generatorTitle,
+  generatorUri,
+  starterPackPreview,
+  starterPackUri,
+  importStarterPack,
+} from "./bluesky/collections";
+export {
+  blueskyLabelDecision,
+  labelChoices,
+  labelGroups,
+  labelerDid,
+  readsAdvisories,
+} from "./bluesky/labels";
+export type { BlueskyLabels } from "./bluesky/labels";

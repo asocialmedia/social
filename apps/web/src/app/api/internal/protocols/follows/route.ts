@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import {
   externalFollowRegistry,
   savedMastodonReferences,
+  nextSavedMastodonOrigin,
   reconcileExternalAuthor,
   redis,
 } from "@asm/db";
@@ -55,6 +56,16 @@ export async function GET(request: Request) {
     return new Response(null, { status: 401 });
   }
   const params = new URL(request.url).searchParams;
+  if (params.has("mastodonOrigin")) {
+    const after = params.get("mastodonOrigin") || undefined;
+    if (after && !mastodonInstance.safeParse(after).success) {
+      return new Response(null, { status: 400 });
+    }
+    return Response.json(
+      { instance: await nextSavedMastodonOrigin(after) },
+      { headers: { "cache-control": "private, no-store" } }
+    );
+  }
   if (params.has("mastodon")) {
     const instance = mastodonInstance.safeParse(params.get("mastodon")).data;
     const after = mastodonPostId.safeParse(params.get("after")).data;

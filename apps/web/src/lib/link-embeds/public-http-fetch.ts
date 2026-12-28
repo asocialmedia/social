@@ -85,7 +85,9 @@ export async function fetchPublicUrl(
   init: {
     headers: Record<string, string>;
     signal: AbortSignal;
-    redirect: "manual";
+    redirect: "manual" | "error";
+    method?: "GET" | "POST";
+    body?: string;
   }
 ) {
   if (

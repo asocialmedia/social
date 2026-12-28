@@ -27,7 +27,7 @@ import { useToast } from "@/lib/gooey-toast";
 import { cn, formatNumber } from "@/lib/utils";
 
 import { BlueskyIcon } from "./bluesky-icon";
-import { MastodonIcon } from "./mastodon-icon";
+import { MastodonActions } from "./mastodon-actions";
 
 const settingsHref = "/settings?tab=account#settings-bluesky-connection";
 const connectionSchema = z.object({
@@ -45,57 +45,55 @@ export function ExternalLikeButton(
   props: Parameters<typeof BlueskyLikeButton>[0]
 ) {
   if (props.post.source === "mastodon") {
-    return <MastodonLikeNotice {...props} />;
+    return <MastodonLikeAction {...props} />;
   }
   return <BlueskyLikeButton {...props} />;
 }
-function MastodonLikeNotice({
+function MastodonLikeAction({
   post,
   className,
   iconClassName,
+  interactive = true,
 }: Parameters<typeof BlueskyLikeButton>[0]) {
-  const count = post.upstreamCounts.likes ?? null;
   const [open, setOpen] = useState(false);
+  const [liked, setLiked] = useState(false);
+  const count = post.upstreamCounts.likes ?? null;
   return (
-    <TooltipProvider delayDuration={250}>
-      <Tooltip open={open} onOpenChange={setOpen}>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-disabled="true"
-            aria-label={`Likes on Mastodon: ${count ?? "unavailable"}. Read only.`}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setOpen(true);
-            }}
-            className={cn(
-              "text-muted-foreground focus-visible:ring-ring inline-flex cursor-help items-center justify-center gap-1 rounded-full px-1.5 py-1 text-xs font-semibold tabular-nums outline-none focus-visible:ring-2",
-              className
-            )}
-          >
-            <Heart
-              aria-hidden
-              className={cn("size-4 opacity-50 sm:size-4.5", iconClassName)}
-            />
-            <span>{count === null ? "—" : formatNumber(count)}</span>
-          </button>
-        </TooltipTrigger>
-        <TooltipContent
-          className="mastodon-3d-surface max-w-64 space-y-2 border-0 p-4 text-white"
-          sideOffset={6}
-        >
-          <div className="flex items-center gap-2 font-semibold">
-            <MastodonIcon reversed />
-            Likes on Mastodon
-          </div>
-          <p className="text-sm leading-relaxed">
-            Likes are read-only here. Open the original post to favourite it on
-            Mastodon.
-          </p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <>
+      <button
+        type="button"
+        disabled={!interactive}
+        title="Favourite, boost, follow or reply on Mastodon"
+        aria-haspopup="dialog"
+        aria-label={`Mastodon actions, ${count ?? "unknown"} favourites`}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(true);
+        }}
+        className={cn(
+          "text-muted-foreground focus-visible:ring-ring inline-flex items-center justify-center gap-1 rounded-full px-1.5 py-1 text-xs font-semibold tabular-nums outline-none focus-visible:ring-2",
+          className
+        )}
+      >
+        <Heart
+          aria-hidden
+          className={cn(
+            "size-4 sm:size-4.5",
+            liked && "fill-current text-rose-500",
+            iconClassName
+          )}
+        />
+        <span>{count === null ? "—" : formatNumber(count)}</span>
+      </button>
+      {open ? (
+        <MastodonActions
+          post={post}
+          close={() => setOpen(false)}
+          onFavourite={setLiked}
+        />
+      ) : null}
+    </>
   );
 }
 

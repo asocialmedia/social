@@ -7,7 +7,8 @@ import {
   mastodonInventoryFor,
   mastodonLocalId,
   readJsonBounded,
-  retryAfterMs,
+  mastodonCircuit,
+  consumeSourceBudget,
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -17,6 +18,7 @@ import {
   currentMastodonPosts,
   restrictMastodonTarget,
 } from "./mastodon-fences";
+import { resolveMastodonProfiles } from "./mastodon-profiles";
 import { createMastodonReads } from "./mastodon-reads";
 import {
   normalizeMastodonAccount,
@@ -108,11 +110,13 @@ return 1`,
       if (allowed !== 1) {
         throw new Error("Origin paused");
       }
-      const response = await request(mastodonUrl(origin, op), {
-        headers: { accept: "application/json" },
-        redirect: "error",
-        signal: deadline,
-      });
+      const response = await mastodonCircuit(redis, budget, deadline, () =>
+        request(mastodonUrl(origin, op), {
+          headers: { accept: "application/json" },
+          redirect: "error",
+          signal: deadline,
+        })
+      );
       if (response.ok) {
         return readJsonBounded(response, 2 * 1024 * 1024, deadline);
       }
@@ -120,16 +124,15 @@ return 1`,
       if (response.status === 404 || response.status === 410) {
         return null;
       }
-      if ([429, 401, 403].includes(response.status)) {
-        const pause =
-          response.status === 429
-            ? (retryAfterMs(response.headers.get("retry-after")) ?? 300_000)
-            : 900_000;
+      if (
+        [401, 403].includes(response.status) &&
+        !["webfinger", "profiles", "public", "tag"].includes(op.kind)
+      ) {
         await redis.eval(
           "if redis.call('PTTL',KEYS[1])<tonumber(ARGV[1]) then redis.call('SET',KEYS[1],'1','PX',ARGV[1]) end",
           1,
           `${budget}:pause`,
-          Math.max(1000, pause)
+          900_000
         );
       }
       throw new Error("Origin unavailable");
@@ -144,7 +147,7 @@ return 1`,
     }
     const query = input.data;
     const instance =
-      query.kind === "batch"
+      query.kind === "batch" || query.kind === "search"
         ? query.instance
         : mastodonInstance.parse(
             new URL("uri" in query ? query.uri : query.actor).hostname
@@ -170,6 +173,56 @@ return 1`,
       );
     }
     try {
+      if (query.kind === "search") {
+        if (
+          await consumeSourceBudget(redis, `${inventory}:search`, {
+            limit: 12,
+            burst: 4,
+          })
+        ) {
+          return new Response(null, { status: 429 });
+        }
+        const { scope, term } = query;
+        if (scope === "account" || scope === "profile") {
+          const authors = await resolveMastodonProfiles(
+            read,
+            instance,
+            term,
+            scope === "account"
+          );
+          const results = await Promise.all(
+            authors.map(async (author) => {
+              const denied = await redis.eval(
+                "return redis.call('EXISTS',KEYS[1])",
+                1,
+                `${mastodonInventoryFor(new URL(author.id).hostname)}:restricted:${author.id}`
+              );
+              return denied ? [] : [author];
+            })
+          );
+          return { items: [], profiles: results.flat() };
+        }
+        const rows = z
+          .array(z.unknown())
+          .max(40)
+          .parse(
+            await read(
+              scope === "tag"
+                ? { kind: "tag", tag: term }
+                : { kind: "trends", offset: 0 }
+            )
+          );
+        const normalized = rows.flatMap((row) => {
+          const post = normalizeMastodonStatus(row, Date.now(), instance);
+          if (!post) {
+            return [];
+          }
+          rememberClip(post, row);
+          return [post];
+        });
+        const items = await currentMastodonPosts(redis, normalized, videos);
+        return { items };
+      }
       if (query.kind === "batch") {
         const ids = query.ids.split(",");
         const rows = z

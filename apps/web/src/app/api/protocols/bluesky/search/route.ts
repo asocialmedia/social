@@ -3,7 +3,10 @@ import {
   readNetworkPreferences,
   externalBlockIds,
 } from "@asm/db";
-import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import {
+  defaultNetworkPreferences,
+  blueskyLabelDecision,
+} from "@asm/protocols/discovery";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -48,7 +51,7 @@ export function GET(request: Request) {
     const include = mixed === "1" && federated === "1";
     const [matches, primary] = await Promise.all([
       include
-        ? mastodonMatches(q, kind, session?.user.id, request.signal)
+        ? mastodonMatches(q, kind, session?.user.id, request.signal, only)
         : { profiles: [], posts: [] },
       only
         ? null
@@ -103,6 +106,31 @@ export function GET(request: Request) {
       );
     }
 
+    raw.posts = raw.posts.map((post) => {
+      if (
+        post.source !== "bluesky" ||
+        blueskyLabelDecision(post, preferences.blueskyLabels).visibility !==
+          "warn"
+      ) {
+        return post;
+      }
+      return {
+        ...post,
+        author: {
+          ...post.author,
+          avatarUrl: undefined,
+          bannerUrl: undefined,
+          description: undefined,
+          displayName: "Bluesky content warning",
+        },
+        text: "Bluesky content warning",
+        segments: [],
+        media: [],
+        quote: undefined,
+        externalLink: undefined,
+        facets: undefined,
+      };
+    });
     return Response.json(raw, { headers: budget.headers });
   });
 }

@@ -13,6 +13,7 @@ import { useAppTheme } from "@/theme";
 import { cachedExternalAuthor } from "../lib/external-cache";
 import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalFollow } from "../state/use-external-follow";
+import { BlueskyWarning } from "./bluesky-warning";
 import { ExternalSourceIcon } from "./mastodon-icon";
 
 export const useExternalAuthorPreview = create<{
@@ -47,40 +48,46 @@ function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
         <Column>
           <View className="gap-3 p-5">
             {author ? (
-              <>
-                <UserAvatar size={64} url={author.avatarUrl} seed={author.id} />
-                <View className="flex-row items-center gap-2">
-                  <Text
-                    selectable
-                    className="text-lg font-semibold"
-                    style={{ color: theme.inputText }}
-                  >
-                    {author.displayName}
+              <BlueskyWarning key={author.id} item={{ author }}>
+                <>
+                  <UserAvatar
+                    size={64}
+                    url={author.avatarUrl}
+                    seed={author.id}
+                  />
+                  <View className="flex-row items-center gap-2">
+                    <Text
+                      selectable
+                      className="text-lg font-semibold"
+                      style={{ color: theme.inputText }}
+                    >
+                      {author.displayName}
+                    </Text>
+                    <ExternalSourceIcon source={author.source} />
+                  </View>
+                  <Text selectable style={{ color: theme.dividerText }}>
+                    @{author.handle}
                   </Text>
-                  <ExternalSourceIcon source={author.source} />
-                </View>
-                <Text selectable style={{ color: theme.dividerText }}>
-                  @{author.handle}
-                </Text>
-                {author.description ? (
-                  <BioContent
-                    apiBase={getApiBaseUrl()}
-                    bio={author.description}
-                    sourceProvider={author.source}
-                  />
-                ) : null}
-                {user ? (
-                  <SettingsButton
-                    label={
-                      follow.following ? "Following in ASM" : "Follow in ASM"
-                    }
-                    disabled={follow.pending}
-                    onPress={() => {
-                      void follow.toggle();
-                    }}
-                  />
-                ) : null}
-              </>
+                  {author.description ? (
+                    <BioContent
+                      apiBase={getApiBaseUrl()}
+                      bio={author.description}
+                      sourceProvider={author.source}
+                    />
+                  ) : null}
+                  {user ? (
+                    <SettingsButton
+                      label={
+                        follow.following ? "Following in ASM" : "Follow in ASM"
+                      }
+                      disabled={follow.pending}
+                      onPress={() => {
+                        void follow.toggle();
+                      }}
+                    />
+                  ) : null}
+                </>
+              </BlueskyWarning>
             ) : (
               <Text style={{ color: theme.dividerText }}>
                 {query.loading ? "Loading profile…" : query.error}

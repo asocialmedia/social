@@ -296,8 +296,8 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           118,
           "Bluesky Jetstream",
           "blue",
-          "Bluesky Jetstream",
-          "Public post changes",
+          "Bluesky",
+          "Jetstream, generators and packs",
         ],
         [
           910,
@@ -305,7 +305,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Mastodon",
           "purple",
           "Mastodon APIs",
-          "Public trends, tags and statuses",
+          "WebFinger, tags and profiles",
         ],
         [
           1270,
@@ -490,7 +490,7 @@ flow(
       [
         "ASM Web",
         "Web prepares candidates",
-        "Score eligible posts from all sources",
+        "Apply blocks, label rules and safety",
       ],
       ["Worker link server", "Permanent ranking link", "Private tunnel to Web"],
       [
@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Bluesky and Mastodon share direct and related topic matching. Web ranks locally outside worker limits or on late or invalid results.",
+      "Starter Pack follows are local signals. Pinned generators skip ranking. Web ranks locally on late or invalid worker results.",
     ],
     [
       "purple",
@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Track Jetstream and refresh origins",
+        "Hydration and per-host budgets",
       ],
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
@@ -593,7 +593,7 @@ flow(
     ],
     [
       ["SwiftFormer", "Local SwiftFormer", "Fallback inference on Data"],
-      ["Redis", "Eligible inventory", "Check revisions, promotions and safety"],
+      ["Redis", "Eligible inventory", "Check current revisions and safety"],
       ["check", "Safety verdict", "Return to the media gateway"],
       ["check", "Safety verdict", "Same policy over the optional relay"],
     ],
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Web checks visibility before serving",
       ],
-      ["feed", "Page assembly", "Recheck matches and mix current posts"],
+      ["feed", "Page assembly", "Apply viewer labels and visibility"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -643,12 +643,12 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Each origin rotates public tags and verifies up to 40 originals under its own lease. Web reads current Redis inventory.",
+      "Seed servers refresh shared inventory. Live Mastodon search falls back to it. Pinned Bluesky feeds keep generator order.",
     ],
     [
       "orange",
       "Worker loss",
-      "Other workers can retry public reads. An origin cooldown survives cancelled refreshes and leaves the other sources available.",
+      "A worker can retry a public read. Per-host limits and cooldowns isolate outages. Web keeps OAuth tokens out of this path.",
     ],
   ]
 );

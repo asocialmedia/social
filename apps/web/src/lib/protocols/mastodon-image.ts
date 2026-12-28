@@ -9,6 +9,8 @@ import {
 } from "@asm/db";
 import {
   mastodonImageSource,
+  mastodonAuthorId,
+  mastodonMediaHost,
   mastodonAttachmentSource,
 } from "@asm/protocols/discovery";
 import sharp from "sharp";
@@ -89,13 +91,26 @@ return 1`,
     : null;
 }
 export async function mastodonImage(
+  actor: string,
   url: string,
   banner: boolean,
   context?: string
 ) {
   const schema =
     context === undefined ? mastodonImageSource : mastodonAttachmentSource;
-  if (!schema.safeParse(url).success) {
+  if (
+    !mastodonAuthorId.safeParse(actor).success ||
+    !schema.safeParse(url).success
+  ) {
+    return null;
+  }
+  const source = new URL(url);
+  const mediaHost = mastodonMediaHost(new URL(actor).hostname);
+  const type = banner ? "headers" : "avatars";
+  if (
+    source.hostname !== mediaHost ||
+    (context === undefined && !source.pathname.startsWith(`/accounts/${type}/`))
+  ) {
     return null;
   }
   const key = digest(JSON.stringify([url, banner, context]));

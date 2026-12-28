@@ -94,6 +94,7 @@ mock.module("@/lib/protocols/mastodon-service", () => ({
 mock.module("@/lib/protocols/service", () => ({
   readBlueskyPosts: readSource,
 }));
+mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => ({ user: { id: author } }),
 }));
@@ -528,9 +529,13 @@ test("cross-posts require per-draft opt-in and the matching linked account", asy
   const content = "x".repeat(300);
   const linked = await publish({ blueskyDid, content: `${content}y` });
   expect(linked.blueskyDelivery).toBe("published");
-  expect(postsSent).toHaveBeenCalledWith({ did: blueskyDid }, linked.id, [
-    { characters: 300, text: content },
-    { characters: 1, text: "y" },
+  expect(postsSent.mock.calls.at(0)?.slice(0, 3)).toEqual([
+    { did: blueskyDid },
+    linked.id,
+    [
+      { characters: 300, text: content },
+      { characters: 1, text: "y" },
+    ],
   ]);
   postsSent.mockRejectedValueOnce(new Error("PDS timeout"));
   const partial = await publish({ blueskyDid });

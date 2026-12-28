@@ -185,7 +185,7 @@ export function DiscussionView({
           {mastodon && (
             <div className="text-muted-foreground px-1 text-sm">
               {upstream
-                ? `${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Read only`
+                ? `${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Use the heart to reply on Mastodon`
                 : "Only eligible public replies from Mastodon appear here."}{" "}
               Eddies stay on asocialmedia.
               {partial && (

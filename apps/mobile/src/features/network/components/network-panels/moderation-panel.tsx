@@ -1,5 +1,10 @@
 // Native port of web's `network-panels/moderation-panel.tsx`: Explicit content
 // and Not interested.
+import {
+  labelChoices,
+  labelGroups,
+  labelerDid,
+} from "@asm/protocols/discovery";
 import { Shield, Sparkles } from "lucide-react-native";
 import { useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
@@ -8,6 +13,7 @@ import { themeText } from "@/components/surface/recipes";
 import {
   SettingsCard,
   SettingsButton,
+  SettingsInput,
   SettingsSwitch,
 } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
@@ -39,6 +45,37 @@ export function ModerationPanel({
       void save({ ...preferences, showExplicitContent: action === "show" });
     }
   }
+  const [labeler, setLabeler] = useState("");
+  const overrides = preferences.blueskyLabels?.labelers ?? [];
+  const newDid = labelerDid.safeParse(labeler).data;
+  const valid = Boolean(
+    newDid &&
+    (overrides.length < 8 || overrides.some((item) => item.did === newDid))
+  );
+  const removeLabeler = (did: string) =>
+    save({
+      ...preferences,
+      blueskyLabels: {
+        ...preferences.blueskyLabels,
+        labelers: overrides.filter((item) => item.did !== did),
+      },
+    });
+  const updateLabeler = (visibility: (typeof labelChoices)[number]) => {
+    if (!valid || !newDid) {
+      return;
+    }
+    void save({
+      ...preferences,
+      blueskyLabels: {
+        ...preferences.blueskyLabels,
+        labelers: [
+          ...overrides.filter((item) => item.did !== newDid),
+          { did: newDid, visibility },
+        ],
+      },
+    });
+    setLabeler("");
+  };
   const avoided = preferences.avoidedTopics;
 
   return (
@@ -103,6 +140,82 @@ export function ModerationPanel({
         ) : null}
       </PanelSection>
 
+      <PanelSection
+        icon={Shield}
+        title="Bluesky labels"
+        id="settings-network-bluesky-labels"
+        description="Choose how labeled posts and profiles appear. Access restrictions and explicit content settings still apply."
+      >
+        {labelGroups.map(({ key, title }) => (
+          <View key={key} className="gap-2">
+            <Text style={{ color: text.foreground }}>{title}</Text>
+            <View className="flex-row flex-wrap gap-2">
+              {labelChoices.map((choice) => {
+                const selected =
+                  (preferences.blueskyLabels?.[key] ?? "hide") === choice;
+                return (
+                  <SettingsButton
+                    key={choice}
+                    selected={selected}
+                    size="sm"
+                    tone={selected ? "primary" : "gray"}
+                    label={choice.charAt(0).toUpperCase() + choice.slice(1)}
+                    onPress={() =>
+                      save({
+                        ...preferences,
+                        blueskyLabels: {
+                          ...preferences.blueskyLabels,
+                          [key]: choice,
+                        },
+                      })
+                    }
+                  />
+                );
+              })}
+            </View>
+          </View>
+        ))}
+        <View className="gap-2">
+          <Text style={{ color: text.foreground }}>
+            Labeler overrides · {overrides.length}/8
+          </Text>
+          <Text style={{ color: text.muted }}>
+            Apply to advisory labels from this DID when Bluesky returns them.
+          </Text>
+          {overrides.map((item) => (
+            <View className="flex-row items-center gap-2" key={item.did}>
+              <Text style={{ color: text.foreground }} className="flex-1">
+                {item.did} · {item.visibility}
+              </Text>
+              <SettingsButton
+                size="sm"
+                tone="gray"
+                label="Remove"
+                onPress={() => removeLabeler(item.did)}
+              />
+            </View>
+          ))}
+          <SettingsInput
+            label="Labeler DID"
+            placeholder="did:plc:…"
+            value={labeler}
+            maxLength={512}
+            onChangeText={setLabeler}
+          />
+          <View className="flex-row flex-wrap gap-2">
+            {labelChoices.map((choice) => (
+              <SettingsButton
+                key={choice}
+                label={choice.charAt(0).toUpperCase() + choice.slice(1)}
+                tone="gray"
+                size="sm"
+                disabled={!valid}
+                onPress={() => updateLabeler(choice)}
+              />
+            ))}
+          </View>
+        </View>
+      </PanelSection>
       <PanelSection
         count={avoided.length ? `${avoided.length} of 64` : undefined}
         description="Hide matching topics and compound tags from every feed."

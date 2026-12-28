@@ -343,7 +343,7 @@ export function DiscussionView({
         <Text
           style={[eddieThreadStyles.stateText, { color: theme.dividerText }]}
         >
-          {`${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Read only`}
+          {`${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Use the heart to reply on Mastodon`}
         </Text>
       ) : null}
       {status === "ready" && partial ? (

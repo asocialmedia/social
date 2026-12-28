@@ -10,7 +10,8 @@ Start with the [system overview](overview.svg) for the application, background w
 | --- | --- |
 | [Media uploads](uploads.md) | How posts, Gusts and replies reach private storage and become playable |
 | [Feed delivery](feed-delivery.svg) | How native, Bluesky and Mastodon posts reach the home timeline, including media checks and visibility filtering |
-| [Mastodon](mastodon.md) | Which actions stay local, why a network can look empty and how edits and withdrawals reach readers |
+| [External sources](external-sources.md) | How public reads, linked writes, feed pins, Starter Pack imports and label choices work on web and mobile |
+| [Mastodon](mastodon.md) | How WebFinger, live search, OAuth, local actions and withdrawals work across servers |
 | [Recommendations](recommendation-system.svg) | How direct and related matches reach ranking and how Web checks the worker result |
 | [Ordinary messages](encrypted-messages.svg) | Where key recovery and search indexing apply to existing history |
 | [Private delivery](private-delivery.svg) | How devices enroll, members approve the switch and the relay handles new messages |

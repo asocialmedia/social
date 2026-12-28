@@ -71,6 +71,7 @@ const EXPLICIT_TEXT_REGEX =
 export interface BlueskyContentLabels {
   author?: {
     labels?: readonly string[];
+    labelSources?: readonly { did: string; value: string }[];
     description?: string;
     displayName?: string;
     handle?: string;
@@ -80,6 +81,7 @@ export interface BlueskyContentLabels {
   quote?: BlueskyContentLabels;
   facets?: { tags?: readonly string[] };
   labels?: readonly string[];
+  labelSources?: readonly { did: string; value: string }[];
   selfLabels?: readonly string[];
   tags?: readonly string[];
   text?: string;

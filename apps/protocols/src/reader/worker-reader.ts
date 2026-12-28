@@ -48,7 +48,7 @@ export function createWorkerReader(options: {
           { headers, status: 400 }
         );
       }
-      const mastodon = target.pathname.startsWith("/api/v1/");
+      const mastodon = !target.pathname.startsWith("/xrpc/");
       const capacity = options.concurrency ?? 8;
       if (
         draining ||

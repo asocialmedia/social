@@ -152,13 +152,13 @@ export async function writeBlueskyInteraction(
 export async function writeBlueskyThread(
   client: Client,
   postId: string,
-  parts: readonly BlueskyPart[]
+  parts: readonly BlueskyPart[],
+  signal = AbortSignal.timeout(15_000)
 ) {
   const { did } = client;
   if (!did || !parts.length) {
     throw new Error("Missing Bluesky author or text");
   }
-  const signal = AbortSignal.timeout(15_000);
   interface Reference {
     uri: ReturnType<typeof asAtUriString>;
     cid: string;

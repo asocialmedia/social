@@ -2,6 +2,8 @@ import { mastodonOperation } from "./mastodon-read";
 
 const publicOperations = new Set([
   "app.bsky.actor.getProfile",
+  "app.bsky.graph.getStarterPack",
+  "app.bsky.graph.getList",
   "app.bsky.actor.searchActors",
   "app.bsky.feed.getAuthorFeed",
   "app.bsky.feed.getFeed",
@@ -65,7 +67,7 @@ export function publicReadHeaders(input?: HeadersInit): Headers {
   return headers;
 }
 
-// Workers can read only these fixed public services; credentials, redirects and arbitrary destinations never cross this boundary.
+// Restrict targets to fixed XRPC services and reconstructed public Mastodon operations.
 export function publicReadTarget(raw: string): URL | undefined {
   if (raw.length > 16_384) {
     return;
@@ -81,13 +83,10 @@ export function publicReadTarget(raw: string): URL | undefined {
     ) {
       return;
     }
-    if (url.pathname.startsWith("/api/v1/")) {
+    if (!url.pathname.startsWith("/xrpc/")) {
       return raw === url.href && mastodonOperation(url) ? url : undefined;
     }
     const operation = url.pathname.slice("/xrpc/".length);
-    if (!url.pathname.startsWith("/xrpc/")) {
-      return;
-    }
     if (
       (url.hostname === "public.api.bsky.app" &&
         publicOperations.has(operation)) ||
@@ -105,7 +104,7 @@ export function publicReadTarget(raw: string): URL | undefined {
 }
 
 export function publicReadOperation(target: URL) {
-  return target.pathname.startsWith("/api/v1/")
-    ? `mastodon.${mastodonOperation(target)}`
-    : target.pathname.slice(6);
+  return target.pathname.startsWith("/xrpc/")
+    ? target.pathname.slice(6)
+    : `mastodon.${mastodonOperation(target)}`;
 }

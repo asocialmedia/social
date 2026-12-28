@@ -40,6 +40,10 @@ function recordUriSchema(collection: string) {
     );
 }
 export const postUriSchema = recordUriSchema("app.bsky.feed.post");
+export const starterPackUriSchema = recordUriSchema(
+  "app.bsky.graph.starterpack"
+);
+export const listUriSchema = recordUriSchema("app.bsky.graph.list");
 export const feedUriSchema = recordUriSchema("app.bsky.feed.generator");
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const labelsSchema = z
@@ -47,6 +51,7 @@ const labelsSchema = z
     z.object({
       exp: z.iso.datetime({ offset: true }).optional(),
       neg: z.boolean().optional(),
+      src: didSchema.optional(),
       val: z.string().max(256),
     })
   )

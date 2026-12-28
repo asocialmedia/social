@@ -52,7 +52,18 @@ export async function readMastodonResource(
     throw new ProtocolGatewayError(503, "invalid_mastodon_resource");
   }
   const result = parsed.data;
-  if (input.kind === "batch") {
+  if (input.kind === "search") {
+    if (
+      result.items.some(
+        (post) => new URL(post.id).hostname !== input.instance
+      ) ||
+      (input.scope === "account" && (result.profiles?.length ?? 0) > 1) ||
+      ((input.scope === "tag" || input.scope === "instance") &&
+        result.profiles?.length)
+    ) {
+      throw new ProtocolGatewayError(503, "invalid_search");
+    }
+  } else if (input.kind === "batch") {
     const ids = new Set(input.ids.split(","));
     if (
       result.post ||

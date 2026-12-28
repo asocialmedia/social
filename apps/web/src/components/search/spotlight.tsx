@@ -305,7 +305,7 @@ function resultItems(
 
 function getDialogSubtitle(source: SearchSource) {
   if (source === "mastodon") {
-    return "Public profiles and posts from the Fediverse";
+    return "Search public servers for profiles, hashtags and posts";
   }
   if (source === "bluesky") {
     return "Profiles and posts from the public network";
@@ -331,7 +331,7 @@ function getDialogTitle(source: SearchSource, isBlue: boolean) {
 
 function getSearchPlaceholder(source: SearchSource, isBlue: boolean) {
   if (source === "mastodon") {
-    return "Search Mastodon accounts and posts";
+    return "@user@server, #tag or server domain";
   }
   if (isBlue) {
     return "Search Bluesky accounts and posts";

@@ -17,6 +17,8 @@ import { externalPostTopics } from "@asm/protocols/contracts";
 import {
   abortable,
   isFeedPromotion,
+  readsAdvisories,
+  blueskyLabelDecision,
   discoveryContentSchema,
   discoveryModeSchema,
   splitMixedCursor,
@@ -174,6 +176,9 @@ export function GET(request: Request) {
     const includeExplicit = Boolean(
       session?.user.id && network.preferences.showExplicitContent
     );
+    const advisory = Boolean(
+      session?.user.id && readsAdvisories(network.preferences.blueskyLabels)
+    );
     const focusedTopics = focusedDiscoveryTopics(network);
     // Retrieve inside the same eligibility gate; unrelated sibling pools were discarded after expensive reads.
     let topics = focusedTopics;
@@ -237,17 +242,19 @@ export function GET(request: Request) {
           // Replenish related inventory before the reader reaches a sparse continuation.
         });
     }
-    const cacheKey = discoveryCacheKey(
-      mode.data,
-      locale.data,
-      topics,
-      includeExplicit,
-      content.data
-    );
+    const cacheKey =
+      discoveryCacheKey(
+        mode.data,
+        locale.data,
+        topics,
+        includeExplicit,
+        content.data
+      ) + (advisory ? ":advisory" : "");
     const authority = await readFeedAuthority();
     let sourceStatus = mixed && !mastodonOnly ? authority.bluesky : undefined;
     const refresh = query.get("refresh") === "1";
     const active =
+      !advisory &&
       !mastodonOnly &&
       session?.user.id &&
       mode.data !== "latest" &&
@@ -294,6 +301,11 @@ export function GET(request: Request) {
     });
     const read = async (signal: AbortSignal, inventoryOnly = false) => {
       const startedAt = Date.now();
+      const policyArguments: [boolean?, boolean?] = inventoryOnly ? [true] : [];
+      if (advisory) {
+        policyArguments[0] = inventoryOnly;
+        policyArguments[1] = true;
+      }
       const page = await timing.measure("retrieval", () =>
         readBlueskyDiscovery(
           mode.data,
@@ -304,7 +316,7 @@ export function GET(request: Request) {
           topics,
           includeExplicit,
           content.data,
-          ...(inventoryOnly ? ([true] as const) : [])
+          ...policyArguments
         )
       );
       if (!cursor) {
@@ -613,7 +625,9 @@ export function GET(request: Request) {
       (post) =>
         (!requireEngagement || isExternalTrendingPost(post)) &&
         (content.data !== "video" ||
-          post.media.some((media) => media.type === "video")) &&
+          (post.media.some((media) => media.type === "video") &&
+            blueskyLabelDecision(post, network.preferences.blueskyLabels)
+              .visibility === "show")) &&
         (includeExplicit ? true : !blueskyMediaIsExplicit(post)) &&
         (level.data !== 1 ||
           (topics.length > 0 &&
@@ -781,6 +795,7 @@ export function GET(request: Request) {
           (post) =>
             (primary.has(post) || post.source === "mastodon") &&
             !blueskyMediaIsExplicit(post) &&
+            blueskyLabelDecision(post).visibility === "show" &&
             (!includeExplicit ||
               (!post.media.length && !post.externalLink?.thumbnailUrl))
         );
@@ -790,7 +805,11 @@ export function GET(request: Request) {
     after(async () => {
       await Promise.all(
         items
-          .filter((post) => !blueskyMediaIsExplicit(post))
+          .filter(
+            (post) =>
+              !blueskyMediaIsExplicit(post) &&
+              blueskyLabelDecision(post).visibility === "show"
+          )
           .map((post) =>
             recordSharedTopicRelations(
               externalPostTopics(post),
@@ -846,7 +865,9 @@ export function GET(request: Request) {
                       ),
                       postId: post.id,
                       profileId: network.selected.id,
-                      publicContent: !blueskyMediaIsExplicit(post),
+                      publicContent:
+                        !blueskyMediaIsExplicit(post) &&
+                        blueskyLabelDecision(post).visibility === "show",
                       revision: network.revision,
                       source: post.source,
                       topics: metadata.get(post.id) ?? [],

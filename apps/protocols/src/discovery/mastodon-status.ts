@@ -140,7 +140,7 @@ const status = z.object({
   replies_count: z.number(),
   reblogs_count: z.number(),
   favourites_count: z.number(),
-  quotes_count: z.number(),
+  quotes_count: z.number().default(0),
 });
 
 const entities: Record<string, string> = {

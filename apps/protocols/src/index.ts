@@ -200,8 +200,43 @@ export async function startProtocols() {
     INVENTORY_EVENTS_CHANNEL,
     PROTOCOL_INVALIDATIONS_CHANNEL,
   } = await import("@asm/protocols/discovery");
+  // Advisory reads never share cached posts or cursors with conservative or adult-only reads.
+  function createAdvisoryReader(allowExplicit: boolean) {
+    const key = allowExplicit ? "advisory-adult" : "advisory";
+    const reader = createCachedBlueskyClient(
+      new BlueskyClient({
+        allowExplicitMedia: allowExplicit,
+        allowAdvisories: true,
+        fetch: pool?.fetch,
+        maxConcurrentRequests: 6,
+        queueWaitMs: 500,
+        maxRetries: 0,
+        observe,
+        timeoutMs: readTimeoutMs,
+      }),
+      cache,
+      `asm:protocols:cache:${key}-v1`
+    );
+    const discovery = new BlueskyDiscovery(reader, undefined, {
+      allowExplicit,
+      sourceTimeoutMs: readTimeoutMs,
+      store: redis
+        ? new RedisDiscoveryStore(redis, {
+            ...discoveryStoreCapacity,
+            scope: `asm:protocols:{discovery:${key}:v1}`,
+          })
+        : new MemoryDiscoveryStore(),
+    });
+    return { client: reader, discovery };
+  }
+  const advisorySafe = createAdvisoryReader(false);
+  const advisoryAdult = createAdvisoryReader(true);
+  const advisoryReader = (explicit: boolean) =>
+    explicit ? advisoryAdult : advisorySafe;
+  const advisoryClient = (explicit: boolean) => advisoryReader(explicit).client;
   const search = createBlueskySearch({
     client: searchClient,
+    advisoryClient,
     concurrency: config.searchConcurrency,
     explicitClient: explicitSearchClient,
     store: cache ? createRedisReadStore(cache) : undefined,
@@ -454,17 +489,15 @@ export async function startProtocols() {
       await import("./discovery/discovery-live");
     const { warmDiscoveryInventory, createDiscoveryWarmupRunner } =
       await import("./discovery/discovery-warmup");
-    const {
-      DISCOVERY_WATCH_CHANNEL,
-      mastodonDiscoveryInstances,
-      mastodonInstance,
-    } = await import("@asm/protocols/discovery");
+    const { DISCOVERY_WATCH_CHANNEL, mastodonDiscoveryInstances } =
+      await import("@asm/protocols/discovery");
     const { createMastodonRefresh, mastodonCandidates } =
       await import("./discovery/mastodon-inventory");
     const { mastodonReconciliation } =
       await import("./discovery/mastodon-resource");
-    const { savedMastodonSweep } = await import("./discovery/mastodon-saved");
-    const savedSweeps = mastodonInstance.options.flatMap((instance) =>
+    const { savedMastodonSweep, rotatingSavedMastodonSweep } =
+      await import("./discovery/mastodon-saved");
+    const savedSweeps = mastodonDiscoveryInstances.flatMap((instance) =>
       pool && config.asmUrl && config.token
         ? [
             savedMastodonSweep(redis, pool.fetch, instance, {
@@ -474,6 +507,14 @@ export async function startProtocols() {
           ]
         : []
     );
+    if (pool && config.asmUrl && config.token) {
+      savedSweeps.push(
+        rotatingSavedMastodonSweep(redis, pool.fetch, {
+          asmUrl: config.asmUrl,
+          token: config.token,
+        })
+      );
+    }
     let nextSavedCheck = 0;
     let mastodonActiveUntil = 0;
     let mastodonVideoUntil = 0;
@@ -588,6 +629,8 @@ export async function startProtocols() {
               void inventoryStore?.invalidate(target).catch(() => null);
             }
             explicitClient.invalidate(target);
+            advisorySafe.client.invalidate(target);
+            advisoryAdult.client.invalidate(target);
             void explicitInventoryStore?.invalidate(target).catch(() => null);
           }
         } catch {
@@ -782,6 +825,18 @@ export async function startProtocols() {
     discover,
     explicitClient: effectiveExplicitClient,
     explicitDiscover,
+    advisoryClient,
+    advisoryDiscover:
+      (explicit) => (mode, cursor, locale, topics, content, inventoryOnly) =>
+        inventoryOnly
+          ? discover(mode, cursor, locale, topics, content, true)
+          : advisoryReader(explicit).discovery.read(
+              mode,
+              cursor,
+              locale,
+              topics,
+              content
+            ),
     health: () => ({
       ...health,
       discovery: config.jetstreamEnabled
@@ -826,6 +881,8 @@ export async function startProtocols() {
           invalidate: (event) => {
             client.invalidate(event?.did);
             explicitClient.invalidate(event?.did);
+            advisorySafe.client.invalidate(event?.did);
+            advisoryAdult.client.invalidate(event?.did);
           },
           logger,
           redis: connection,
@@ -872,6 +929,8 @@ export async function startProtocols() {
     await ingestionQueue?.close();
     client.close();
     explicitClient.close();
+    advisorySafe.client.close();
+    advisoryAdult.client.close();
     search.close();
     searchClient.close();
     explicitSearchClient.close();
@@ -913,6 +972,8 @@ export async function startProtocols() {
       await ingestionQueue?.close();
       client.close();
       explicitClient.close();
+      advisorySafe.client.close();
+      advisoryAdult.client.close();
       search.close();
       searchClient.close();
       explicitSearchClient.close();

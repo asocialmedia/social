@@ -42,6 +42,7 @@ import { useExternalExclusions } from "../state/feed-source-store";
 import { externalProfileKey } from "../state/use-bluesky-profile";
 import { useExternalFollow } from "../state/use-external-follow";
 import { BlueskyPostCard } from "./bluesky-post-card";
+import { BlueskyWarning } from "./bluesky-warning";
 import { FeedErrorState } from "./feed-error-state";
 import { FeedSkeleton } from "./feed-skeleton";
 import { FeedTabs } from "./feed-tabs";
@@ -190,214 +191,216 @@ function ExternalProfileContent({
   });
   return (
     <View style={{ backgroundColor: theme.containerBg, flex: 1 }}>
-      <FlatList
-        showsVerticalScrollIndicator={false}
-        data={author ? posts : []}
-        keyExtractor={(post) => post.id}
-        contentInsetAdjustmentBehavior="never"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
-        ListHeaderComponent={
-          <View>
-            {author ? (
-              <ProfileHeader
-                external={author}
-                profile={authorProfile(author, follow.following)}
-                canFollow={Boolean(user && !follow.failed)}
-                canMessage={false}
-                followPending={follow.pending}
-                isFollowing={follow.following}
-                isOwnProfile={false}
-                onFollow={() => {
-                  void follow.toggle();
-                }}
-                onEdit={() => router.push("/settings")}
-                onMessage={() => {
-                  void openExternalUrl(author.url);
-                }}
-              />
-            ) : (
-              <View
-                style={{
-                  height: 128 + insets.top,
-                  backgroundColor: theme.dividerLine,
-                  marginBottom: 56,
-                }}
-              >
-                <View
-                  className="absolute -bottom-14 left-4 rounded-2xl border-4"
-                  style={{
-                    height: 104,
-                    width: 104,
-                    borderColor: theme.containerBg,
-                    backgroundColor: theme.dividerLine,
+      <BlueskyWarning key={actor} item={{ author }}>
+        <FlatList
+          showsVerticalScrollIndicator={false}
+          data={author ? posts : []}
+          keyExtractor={(post) => post.id}
+          contentInsetAdjustmentBehavior="never"
+          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+          ListHeaderComponent={
+            <View>
+              {author ? (
+                <ProfileHeader
+                  external={author}
+                  profile={authorProfile(author, follow.following)}
+                  canFollow={Boolean(user && !follow.failed)}
+                  canMessage={false}
+                  followPending={follow.pending}
+                  isFollowing={follow.following}
+                  isOwnProfile={false}
+                  onFollow={() => {
+                    void follow.toggle();
+                  }}
+                  onEdit={() => router.push("/settings")}
+                  onMessage={() => {
+                    void openExternalUrl(author.url);
                   }}
                 />
-              </View>
-            )}
-            {profile.loading && !author ? <Spinner3D size={24} /> : null}
-            {offline ? (
-              <ProfileEmptyState
-                media={false}
-                title="Profile unavailable offline"
-                description="Reconnect to load this Mastodon profile."
-              />
-            ) : null}
-            {!offline && (profile.error || !actor) ? (
-              <FeedErrorState
-                compact={Boolean(author)}
-                message="Couldn't load this profile."
-                retryLabel={actor ? "Retry profile" : "Go home"}
-                onRetry={() => {
-                  if (actor) {
-                    void profile.refetch();
-                  } else {
-                    router.replace("/");
-                  }
-                }}
-              />
-            ) : null}
-            {user && follow.failed ? (
-              <FeedErrorState
-                compact
-                message="Couldn't check whether you follow this account."
-                onRetry={() => {
-                  void follow.toggle();
-                }}
-              />
-            ) : null}
-            {author ? (
-              <FeedTabs
-                tabs={TABS}
-                active={tab}
-                indicatorColors={
-                  author.source === "mastodon"
-                    ? ["#6364ff", "#563acc"]
-                    : undefined
-                }
-                fill={!scrollTabs}
-                scrollable={scrollTabs}
-                onChange={setTab}
-              />
-            ) : null}
-            <View
-              pointerEvents="box-none"
-              className="absolute flex-row justify-between"
-              style={{
-                top: insets.top + 6,
-                left: insets.left + 12,
-                right: insets.right + 12,
-              }}
-            >
-              <RailButton
-                accessibilityLabel="Go back"
-                size={40}
-                onPress={() =>
-                  router.canGoBack() ? router.back() : router.replace("/")
-                }
-              >
-                <ArrowLeft color={RAIL_ICON_COLOR} size={20} />
-              </RailButton>
-              {author ? (
-                <RailButton
-                  accessibilityLabel="Share profile"
-                  size={40}
-                  onPress={() => {
-                    setSharingProfile(true);
+              ) : (
+                <View
+                  style={{
+                    height: 128 + insets.top,
+                    backgroundColor: theme.dividerLine,
+                    marginBottom: 56,
                   }}
                 >
-                  <Share2 color={RAIL_ICON_COLOR} size={20} />
-                </RailButton>
-              ) : null}
-            </View>
-          </View>
-        }
-        renderItem={({ item }) => (
-          <BlueskyPostCard onShare={setSharePost} post={item} />
-        )}
-        ListEmptyComponent={
-          author && display.kind === "loading" ? (
-            <FeedSkeleton count={2} source={externalProvider(actor)} />
-          ) : undefined
-        }
-        onEndReachedThreshold={0.5}
-        onEndReached={() => {
-          if (
-            posts.length &&
-            display.kind === "more" &&
-            feed.lastPageHasItems
-          ) {
-            void feed.fetchNext();
-          }
-        }}
-        ListFooterComponent={
-          author ? (
-            <View className="p-4">
-              {display.kind === "empty" ? (
-                <View>
-                  <ProfileEmptyState
-                    media={tab === "media"}
-                    title={display.title}
-                    description={display.description}
+                  <View
+                    className="absolute -bottom-14 left-4 rounded-2xl border-4"
+                    style={{
+                      height: 104,
+                      width: 104,
+                      borderColor: theme.containerBg,
+                      backgroundColor: theme.dividerLine,
+                    }}
                   />
-                  {display.action ? (
-                    <SettingsButton
-                      label={display.action}
-                      tone="gray"
-                      onPress={() => {
-                        void feed.fetchNext();
-                      }}
-                    />
-                  ) : null}
                 </View>
+              )}
+              {profile.loading && !author ? <Spinner3D size={24} /> : null}
+              {offline ? (
+                <ProfileEmptyState
+                  media={false}
+                  title="Profile unavailable offline"
+                  description="Reconnect to load this Mastodon profile."
+                />
               ) : null}
-              {display.kind === "error" ? (
+              {!offline && (profile.error || !actor) ? (
                 <FeedErrorState
-                  compact={posts.length > 0}
-                  message={
-                    network.ready
-                      ? display.message
-                      : "Couldn't load network preferences."
-                  }
+                  compact={Boolean(author)}
+                  message="Couldn't load this profile."
+                  retryLabel={actor ? "Retry profile" : "Go home"}
                   onRetry={() => {
-                    if (!network.ready) {
-                      void network.refetch();
-                      return;
+                    if (actor) {
+                      void profile.refetch();
+                    } else {
+                      router.replace("/");
                     }
-                    void (feed.hasMore ? feed.fetchNext() : feed.refresh());
                   }}
                 />
               ) : null}
-              {display.kind === "loading" &&
-              posts.length > 0 &&
-              feed.loadingMore ? (
-                <Spinner3D size={24} />
-              ) : null}
-              {display.kind === "more" ? (
-                <SettingsButton
-                  label={`Load more ${tab}`}
-                  tone="gray"
-                  onPress={() => {
-                    void feed.fetchNext();
+              {user && follow.failed ? (
+                <FeedErrorState
+                  compact
+                  message="Couldn't check whether you follow this account."
+                  onRetry={() => {
+                    void follow.toggle();
                   }}
                 />
               ) : null}
+              {author ? (
+                <FeedTabs
+                  tabs={TABS}
+                  active={tab}
+                  indicatorColors={
+                    author.source === "mastodon"
+                      ? ["#6364ff", "#563acc"]
+                      : undefined
+                  }
+                  fill={!scrollTabs}
+                  scrollable={scrollTabs}
+                  onChange={setTab}
+                />
+              ) : null}
+              <View
+                pointerEvents="box-none"
+                className="absolute flex-row justify-between"
+                style={{
+                  top: insets.top + 6,
+                  left: insets.left + 12,
+                  right: insets.right + 12,
+                }}
+              >
+                <RailButton
+                  accessibilityLabel="Go back"
+                  size={40}
+                  onPress={() =>
+                    router.canGoBack() ? router.back() : router.replace("/")
+                  }
+                >
+                  <ArrowLeft color={RAIL_ICON_COLOR} size={20} />
+                </RailButton>
+                {author ? (
+                  <RailButton
+                    accessibilityLabel="Share profile"
+                    size={40}
+                    onPress={() => {
+                      setSharingProfile(true);
+                    }}
+                  >
+                    <Share2 color={RAIL_ICON_COLOR} size={20} />
+                  </RailButton>
+                ) : null}
+              </View>
             </View>
-          ) : undefined
-        }
-      />
-      {sharingProfile && author ? (
-        <ProfileShareSheet
-          profile={{
-            actor: author.id,
-            username: author.handle,
-            displayName: author.displayName,
-            avatarUrl: author.avatarUrl,
-            bio: author.description,
+          }
+          renderItem={({ item }) => (
+            <BlueskyPostCard onShare={setSharePost} post={item} />
+          )}
+          ListEmptyComponent={
+            author && display.kind === "loading" ? (
+              <FeedSkeleton count={2} source={externalProvider(actor)} />
+            ) : undefined
+          }
+          onEndReachedThreshold={0.5}
+          onEndReached={() => {
+            if (
+              posts.length &&
+              display.kind === "more" &&
+              feed.lastPageHasItems
+            ) {
+              void feed.fetchNext();
+            }
           }}
-          onClose={() => setSharingProfile(false)}
+          ListFooterComponent={
+            author ? (
+              <View className="p-4">
+                {display.kind === "empty" ? (
+                  <View>
+                    <ProfileEmptyState
+                      media={tab === "media"}
+                      title={display.title}
+                      description={display.description}
+                    />
+                    {display.action ? (
+                      <SettingsButton
+                        label={display.action}
+                        tone="gray"
+                        onPress={() => {
+                          void feed.fetchNext();
+                        }}
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+                {display.kind === "error" ? (
+                  <FeedErrorState
+                    compact={posts.length > 0}
+                    message={
+                      network.ready
+                        ? display.message
+                        : "Couldn't load network preferences."
+                    }
+                    onRetry={() => {
+                      if (!network.ready) {
+                        void network.refetch();
+                        return;
+                      }
+                      void (feed.hasMore ? feed.fetchNext() : feed.refresh());
+                    }}
+                  />
+                ) : null}
+                {display.kind === "loading" &&
+                posts.length > 0 &&
+                feed.loadingMore ? (
+                  <Spinner3D size={24} />
+                ) : null}
+                {display.kind === "more" ? (
+                  <SettingsButton
+                    label={`Load more ${tab}`}
+                    tone="gray"
+                    onPress={() => {
+                      void feed.fetchNext();
+                    }}
+                  />
+                ) : null}
+              </View>
+            ) : undefined
+          }
         />
-      ) : null}
-      <ShareSheet onClose={() => setSharePost(null)} post={sharePost} />
+        {sharingProfile && author ? (
+          <ProfileShareSheet
+            profile={{
+              actor: author.id,
+              username: author.handle,
+              displayName: author.displayName,
+              avatarUrl: author.avatarUrl,
+              bio: author.description,
+            }}
+            onClose={() => setSharingProfile(false)}
+          />
+        ) : null}
+        <ShareSheet onClose={() => setSharePost(null)} post={sharePost} />
+      </BlueskyWarning>
     </View>
   );
 }

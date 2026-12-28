@@ -2,9 +2,9 @@ import { prisma } from "@asm/db";
 import { blueskyThread } from "@asm/protocols/contracts";
 import type { BlueskyDelivery } from "@asm/protocols/contracts";
 
-import { writeBlueskyThread } from "./bluesky-write";
 import { consumeProtocolBudget } from "./budget";
-import { blueskyConnectionPermissions, blueskyOAuthLexClient } from "./oauth";
+import { blueskyConnectionPermissions } from "./oauth";
+import { blueskySource } from "./source-adapters";
 
 export async function crosspostToBluesky(
   userId: string,
@@ -25,10 +25,10 @@ export async function crosspostToBluesky(
     return "incomplete";
   }
   await consumeProtocolBudget(userId, "feedback", true);
-  const client = await blueskyOAuthLexClient(userId, did);
-  if (client.did !== did) {
-    return "incomplete";
-  }
-  await writeBlueskyThread(client, postId, parts);
+  await blueskySource.write(
+    userId,
+    { did, postId, parts },
+    AbortSignal.timeout(15_000)
+  );
   return "published";
 }

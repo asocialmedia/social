@@ -21,6 +21,7 @@ import { externalPostView } from "@/lib/posts/presentation";
 import { withViewTransition } from "@/lib/view-transition";
 
 import { BlueskyUnavailable } from "./bluesky-unavailable";
+import { BlueskyWarning } from "./bluesky-warning";
 import { ExternalDiscussion } from "./external-discussion";
 import { ExternalResponses } from "./external-responses";
 import { useBlueskyProfile } from "./use-bluesky-profile";
@@ -100,31 +101,37 @@ export function ExternalPostPage({
     const post = externalPostView(externalPostData);
     if (mediaIndex !== null && post.attachments.length) {
       return (
-        <MediaViewer
-          standalone
-          isOpen
-          initialIndex={Math.max(
-            0,
-            Math.min(Number(mediaIndex) || 0, post.attachments.length - 1)
-          )}
-          media={getPostAttachments(post)}
-          post={post}
-          onClose={() => {
-            // Pop back to the post page if we have history, otherwise replace
-            // to avoid pushing duplicate history entries that trap back navigation.
-            if (typeof window !== "undefined" && window.history.length > 1) {
-              withViewTransition(() => router.back());
-            } else {
-              withViewTransition(() => router.replace(getPostPath(post)));
+        <BlueskyWarning key={externalPostData.id} item={externalPostData}>
+          <MediaViewer
+            standalone
+            isOpen
+            initialIndex={Math.max(
+              0,
+              Math.min(Number(mediaIndex) || 0, post.attachments.length - 1)
+            )}
+            media={getPostAttachments(post)}
+            post={post}
+            onClose={() => {
+              // Pop back to the post page if we have history, otherwise replace
+              // to avoid pushing duplicate history entries that trap back navigation.
+              if (typeof window !== "undefined" && window.history.length > 1) {
+                withViewTransition(() => router.back());
+              } else {
+                withViewTransition(() => router.replace(getPostPath(post)));
+              }
+            }}
+            onNavigate={(index) =>
+              router.replace(getPostMediaPath(post, index), { scroll: false })
             }
-          }}
-          onNavigate={(index) =>
-            router.replace(getPostMediaPath(post, index), { scroll: false })
-          }
-        />
+          />
+        </BlueskyWarning>
       );
     }
-    return <ClientPost key={post.id} post={post} userData={null} />;
+    return (
+      <BlueskyWarning key={post.id} item={externalPostData}>
+        <ClientPost key={post.id} post={post} userData={null} />
+      </BlueskyWarning>
+    );
   }
   return (
     <main className="mx-auto w-full max-w-2xl">

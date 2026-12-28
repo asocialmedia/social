@@ -3,6 +3,7 @@
 import type { ExternalAuthor } from "@asm/protocols/contracts";
 import {
   mastodonAuthorSchema,
+  blueskyLabelDecision,
   externalProvider,
   externalAuthorSchema,
 } from "@asm/protocols/discovery";
@@ -31,7 +32,7 @@ export function useBlueskyProfile(
       }
       for (const [, data] of client.getQueriesData({})) {
         const author = cachedExternalAuthor(data, actor);
-        if (author) {
+        if (author && blueskyLabelDecision({ author }).visibility === "show") {
           return author;
         }
       }
@@ -50,7 +51,7 @@ export function useBlueskyProfile(
     },
     queryKey: mastodon
       ? ["mastodon-profile", actor, user?.id ?? "guest"]
-      : ["bluesky-profile", actor],
+      : ["bluesky-profile", actor, user?.id ?? "guest"],
     ...(mastodon ? { gcTime: 0 } : {}),
     retry: false,
     staleTime: 60_000,

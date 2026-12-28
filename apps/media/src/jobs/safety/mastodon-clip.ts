@@ -47,14 +47,17 @@ async function download(source: string, photo = false) {
   const host = target.hostname;
   const signal = AbortSignal.timeout(8000);
   const addresses = await abortable(lookup(host, { all: true }), signal);
-  const selected = addresses.find((item) => item.family === 4);
+  const selected =
+    addresses.find((item) => item.family === 4) ??
+    addresses.find((item) => item.family === 6);
   if (
     !selected ||
     addresses.some((item) => isPrivateOrReservedHost(item.address))
   ) {
     throw new Error("Invalid clip destination");
   }
-  target.hostname = selected.address;
+  target.hostname =
+    selected.family === 6 ? `[${selected.address}]` : selected.address;
   const response = await fetch(target, {
     headers: { host, accept: accepted.join(", ") },
     tls: { serverName: host },

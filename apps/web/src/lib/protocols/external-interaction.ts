@@ -9,11 +9,15 @@ import {
   getNetworkPersona,
   networkContentTopics,
   recordNetworkSignal,
+  readNetworkPreferences,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { externalPostTopics } from "@asm/protocols/contracts";
 import {
   externalMutationSchema,
+  externalPostSchema,
+  blueskyLabelDecision,
+  blueskyMediaIsExplicit,
   externalObjectIdentity,
   mastodonMutationSchema,
 } from "@asm/protocols/discovery";
@@ -26,9 +30,8 @@ import {
   protocolJsonBody,
   protocolRoute,
 } from "@/lib/protocols/gateway";
-import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import { notifyMastodonChange } from "@/lib/protocols/mastodon-sync";
-import { readBlueskyPosts, readBlueskyThread } from "@/lib/protocols/service";
+import { blueskySource, socialSources } from "@/lib/protocols/source-adapters";
 
 export function externalInteraction(
   request: Request,
@@ -70,56 +73,40 @@ export function externalInteraction(
     }
 
     let post: ExternalPost | undefined;
-    if (needsPost && provider === "mastodon") {
-      const resource = await readMastodonResource(
-        { kind: "status", uri: input.uri },
-        request.signal
-      );
-      post = resource.post ?? undefined;
-      if (!post) {
+    if (needsPost) {
+      const source = socialSources[provider];
+      const context = { signal: request.signal, requestId };
+      let current: ExternalPost | null;
+      try {
+        current = await source.lookup(input.uri, context);
+      } catch (error) {
+        if (provider === "mastodon" || request.signal.aborted) {
+          throw error;
+        }
+        // A provider outage may use a retained Bluesky snapshot. A successful
+        // lookup that withheld a post must never fall back to an older copy.
+        const existing = await findExternalPost(input.uri);
+        const retained = externalPostSchema.safeParse(existing?.snapshot);
+        if (existing?.available && retained.success) {
+          const { preferences } = await readNetworkPreferences(session.user.id);
+          current =
+            blueskyLabelDecision(retained.data, preferences.blueskyLabels)
+              .visibility === "hide" ||
+            (!preferences.showExplicitContent &&
+              blueskyMediaIsExplicit(retained.data))
+              ? null
+              : retained.data;
+        } else {
+          const thread = await blueskySource
+            .thread(input.uri, context, 0)
+            .catch(() => null);
+          current = thread?.post ?? null;
+        }
+      }
+      if (!current || current.id !== input.uri) {
         throw new ProtocolGatewayError(410, "source_unavailable");
       }
-    } else if (needsPost) {
-      try {
-        const posts = await readBlueskyPosts(
-          [input.uri],
-          request.signal,
-          requestId
-        );
-        post = posts.find((entry) => entry.id === input.uri);
-      } catch {
-        // Fallback to local DB snapshot or thread read
-      }
-
-      if (!post) {
-        const existing = await findExternalPost(input.uri);
-        if (existing?.snapshot) {
-          post = existing.snapshot as unknown as ExternalPost;
-        }
-      }
-
-      if (!post) {
-        try {
-          const thread = await readBlueskyThread(
-            input.uri,
-            0,
-            request.signal,
-            requestId
-          );
-          if (thread.post) {
-            ({ post } = thread);
-          }
-        } catch {
-          // Best effort
-        }
-      }
-
-      if (!post) {
-        const existing = await findExternalPost(input.uri);
-        if (!existing) {
-          throw new ProtocolGatewayError(410, "source_unavailable");
-        }
-      }
+      post = source.card(current);
     }
 
     try {
@@ -171,13 +158,10 @@ export function externalInteraction(
           }).first();
           upstream = "not_linked";
           if (blueskyAccount?.idToken) {
-            const { publishBlueskyInteraction } =
-              await import("@/lib/protocols/oauth-publish");
-            await publishBlueskyInteraction(
+            await blueskySource.write(
               session.user.id,
-              blueskyAccount.accountId,
-              input,
-              post
+              { did: blueskyAccount.accountId, input, post },
+              request.signal
             );
             upstream = "synced";
           }

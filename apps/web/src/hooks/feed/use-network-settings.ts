@@ -217,5 +217,6 @@ export function useNetworkSettings(options: { optimistic?: boolean } = {}) {
     },
     scope: networkPreferenceScope(confirmed),
     settings,
+    viewer,
   };
 }

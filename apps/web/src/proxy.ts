@@ -69,18 +69,25 @@ const PUBLIC_MEDIA_READ_PREFIXES = [
 function isSameOriginExemptRequest(
   pathname: string,
   method: string,
-  referer: string | null
+  referer: string | null,
+  mastodonTicket: string | null
 ): boolean {
-  // Bluesky returns through a cross-site navigation; the callback validates session, nonce and OAuth state.
+  // Provider redirects validate browser state and account ownership at the callback.
   if (
     method === "GET" &&
-    pathname === "/api/protocols/bluesky/oauth/callback"
+    (pathname === "/api/protocols/bluesky/oauth/callback" ||
+      pathname === "/api/protocols/mastodon/oauth/callback")
   ) {
     return true;
   }
   // Android Custom Tabs enter from an android-app referrer. This GET only
   // sets OAuth state and redirects; the provider callback validates the flow.
-  if (method === "GET" && pathname === "/api/auth/expo-authorization-proxy") {
+  if (
+    method === "GET" &&
+    (pathname === "/api/auth/expo-authorization-proxy" ||
+      (pathname === "/api/protocols/mastodon/oauth" &&
+        /^[\w-]{43}$/u.test(mastodonTicket ?? "")))
+  ) {
     try {
       const referrer = new URL(referer ?? "");
       if (
@@ -380,7 +387,8 @@ export async function proxy(request: NextRequest) {
     !isSameOriginExemptRequest(
       request.nextUrl.pathname,
       request.method,
-      request.headers.get("referer")
+      request.headers.get("referer"),
+      request.nextUrl.searchParams.get("ticket")
     ) &&
     isCrossSiteRequest(request)
   ) {
