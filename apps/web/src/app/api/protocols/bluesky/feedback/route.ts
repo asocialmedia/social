@@ -1,8 +1,14 @@
 import { campaignFeedback } from "@asm/db";
-import { externalFeedbackSchema } from "@asm/protocols/discovery";
+import {
+  mastodonExclusion,
+  externalFeedbackSchema,
+} from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
-import { writeExternalFeedback } from "@/lib/protocols/feedback";
+import {
+  readExternalFeedback,
+  writeExternalFeedback,
+} from "@/lib/protocols/feedback";
 import {
   consumeProtocolBudget,
   ProtocolGatewayError,
@@ -12,6 +18,23 @@ import {
 import { notifyMastodonChange } from "@/lib/protocols/mastodon-sync";
 import { reportFeedFeedback } from "@/lib/recommendations/feed-authority";
 
+export function GET(request: Request) {
+  return protocolRoute(request, "feedback", async () => {
+    const session = await getSessionFromApi();
+    const viewer = session?.user.id;
+    if (!viewer) {
+      throw new ProtocolGatewayError(401, "unauthorized");
+    }
+    await consumeProtocolBudget(viewer, "read", true);
+    const excluded = [...(await readExternalFeedback(viewer, true))].filter(
+      mastodonExclusion
+    );
+    return Response.json(
+      { viewer, excluded },
+      { headers: { "cache-control": "private, no-store" } }
+    );
+  });
+}
 function handle(request: Request, remove: boolean) {
   return protocolRoute(request, "feedback", async () => {
     const feedback = externalFeedbackSchema.safeParse(

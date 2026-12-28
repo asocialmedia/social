@@ -254,6 +254,34 @@ export function externalFeedbackKey(feedback: ExternalFeedback): string {
   return `${feedback.scope}:${feedback.scope === "author" ? feedback.authorId : feedback.postId}`;
 }
 
+export function mastodonExclusion(key: string) {
+  return (
+    (key.startsWith("post:") &&
+      mastodonPostId.safeParse(key.slice(5)).success) ||
+    (key.startsWith("author:") &&
+      mastodonAuthorId.safeParse(key.slice(7)).success)
+  );
+}
+
+export function mergeMastodonExclusions(
+  viewer: string,
+  current: ReadonlySet<string> | undefined,
+  raw: unknown
+) {
+  const state = z
+    .object({
+      viewer: z.literal(viewer),
+      excluded: z
+        .array(z.string().max(200).refine(mastodonExclusion))
+        .max(5000),
+    })
+    .parse(raw);
+  return new Set([
+    ...[...(current ?? [])].filter((key) => !mastodonExclusion(key)),
+    ...state.excluded,
+  ]);
+}
+
 export function filterExternalRecommendations(
   posts: ExternalPost[],
   excluded: ReadonlySet<string>

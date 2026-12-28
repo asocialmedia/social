@@ -7,7 +7,8 @@ const MAX_SIGNALS = 500;
 const keyFor = (userId: string) => `protocols:feedback:bluesky:${userId}`;
 
 export async function readExternalFeedback(
-  userId: string
+  userId: string,
+  strict = false
 ): Promise<Set<string>> {
   const now = Date.now();
   const key = keyFor(userId);
@@ -22,7 +23,12 @@ export async function readExternalFeedback(
         0,
         MAX_SIGNALS
       )
-      .catch(() => []),
+      .catch((error: unknown) => {
+        if (strict) {
+          throw error;
+        }
+        return [];
+      }),
   ]);
   return new Set([
     ...signals,

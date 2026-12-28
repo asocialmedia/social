@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { mergeMastodonExclusions } from "@asm/protocols/discovery";
+
 import { effectiveExclusions } from "./effective-exclusions";
 
 test("blocking hides cached posts without changing mute or per-post choices", () => {
@@ -18,4 +20,19 @@ test("blocking hides cached posts without changing mute or per-post choices", ()
     new Set(["author:did:web:b", "post:123"])
   );
   expect(effectiveExclusions(choices)).toBe(choices);
+});
+
+test("remote mutes and undo preserve Bluesky exclusions, viewer isolation and active blocks", () => {
+  const actor = "https://mastodon.social/users/test";
+  const initial = new Set(["author:did:plc:a", `blocked:${actor}`]);
+  const remote = { viewer: "alice", excluded: [`author:${actor}`] };
+  expect(() => mergeMastodonExclusions("bob", initial, remote)).toThrow();
+  const muted = mergeMastodonExclusions("alice", initial, remote);
+  expect(muted.has(`author:${actor}`)).toBe(true);
+  const restored = mergeMastodonExclusions("alice", muted, {
+    viewer: "alice",
+    excluded: [],
+  });
+  expect(restored).toEqual(initial);
+  expect(effectiveExclusions(restored).has(`author:${actor}`)).toBe(true);
 });

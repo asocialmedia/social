@@ -4,7 +4,7 @@ export function effectiveExclusions(
 ): ReadonlySet<string> {
   let result: Set<string> | undefined;
   for (const key of excluded) {
-    if (key.startsWith("blocked:did:")) {
+    if (key.startsWith("blocked:did:") || key.startsWith("blocked:https://")) {
       result ??= new Set(excluded);
       result.add(`author:${key.slice("blocked:".length)}`);
     }
