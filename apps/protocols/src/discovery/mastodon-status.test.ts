@@ -642,3 +642,62 @@ test("the People directory uses the account join date and public counts, never t
     normalizeMastodonStatus(status, observedAt)?.author.createdAt
   ).toBeUndefined();
 });
+
+test("Fosstodon avatars, banners and attachments require its dedicated CDN", () => {
+  const actor = "https://fosstodon.org/users/team";
+  const account = {
+    ...status.account,
+    uri: actor,
+    url: "https://fosstodon.org/@team",
+  };
+  const profile = (host: string) =>
+    normalizeMastodonAccount(
+      {
+        ...account,
+        avatar_static: `https://${host}/accounts/avatars/111/222/333/original/avatar.jpg`,
+        header_static: `https://${host}/accounts/headers/111/222/333/original/banner.png`,
+      },
+      "fosstodon.org"
+    );
+  const photo = (host: string) =>
+    normalizeMastodonStatus(
+      {
+        ...status,
+        account,
+        uri: `${actor}/statuses/123`,
+        url: `${account.url}/123`,
+        media_attachments: [
+          {
+            type: "image",
+            id: "111222333",
+            description: "Bird",
+            url: `https://${host}/media_attachments/files/111/222/333/original/abc.jpg`,
+            meta: { original: { width: 600, height: 450 } },
+          },
+        ],
+      },
+      observedAt,
+      "fosstodon.org",
+      "detail"
+    );
+  const approved = profile("cdn.fosstodon.org");
+  expect(approved?.author.avatarUrl).toContain(
+    "/api/protocols/mastodon/image?kind=avatar"
+  );
+  expect(approved?.author.bannerUrl).toContain(
+    "/api/protocols/mastodon/image?kind=banner"
+  );
+  expect(photo("cdn.fosstodon.org")?.media[0]?.url).toContain(
+    "/api/protocols/mastodon/attachment?"
+  );
+  for (const host of [
+    "files.fosstodon.org",
+    "cdn.fosstodon.org.example",
+    "files.mastodon.social",
+    "cdn.fosstodon.org@127.0.0.1",
+  ]) {
+    expect(profile(host)?.author.avatarUrl).toBeUndefined();
+    expect(profile(host)?.author.bannerUrl).toBeUndefined();
+    expect(photo(host)).toBeNull();
+  }
+});

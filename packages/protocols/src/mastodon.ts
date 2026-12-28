@@ -77,13 +77,16 @@ const counter = z
 
 export const mastodonMutationSchema = mutationForUri(mastodonPostId);
 export function mastodonMediaHost(instance: MastodonInstance) {
+  if (instance === "fosstodon.org") {
+    return "cdn.fosstodon.org";
+  }
   return instance === "mastodon.de" ? "media.mastodon.de" : `files.${instance}`;
 }
 export const mastodonImageSource = z
   .string()
   .max(512)
   .regex(
-    /^https:\/\/(?:files\.(?:mastodon\.social|mastodon\.online|fosstodon\.org)|media\.mastodon\.de)\/accounts\/(?:avatars|headers)\/(?:\d{3}\/){3,8}(?:original|static)\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/u
+    /^https:\/\/(?:files\.mastodon\.(?:social|online)|cdn\.fosstodon\.org|media\.mastodon\.de)\/accounts\/(?:avatars|headers)\/(?:\d{3}\/){3,8}(?:original|static)\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/u
   );
 export function mastodonImagePath(actor: string, kind: "avatar" | "banner") {
   return `/api/protocols/mastodon/image?kind=${kind}&actor=${encodeURIComponent(actor)}`;
@@ -152,7 +155,7 @@ export const mastodonAttachmentSource = z
   .string()
   .max(512)
   .regex(
-    /^https:\/\/(?:files\.(?:mastodon\.social|mastodon\.online|fosstodon\.org)|media\.mastodon\.de)\/media_attachments\/files\/(?:\d{3}\/){3,8}original\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|mp4)$/u
+    /^https:\/\/(?:files\.mastodon\.(?:social|online)|cdn\.fosstodon\.org|media\.mastodon\.de)\/media_attachments\/files\/(?:\d{3}\/){3,8}original\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|mp4)$/u
   );
 export function mastodonAttachmentPath(
   uri: string,
