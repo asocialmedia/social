@@ -60,6 +60,17 @@ export {
   mastodonAuthorId,
   mastodonPostId,
 } from "./mastodon";
+export {
+  lemmyCurated,
+  lemmySeeds,
+  lemmyUrl,
+  type LemmyQuery,
+  parseLemmyDirectory,
+  parseLemmyCommunity,
+  parseLemmyPosts,
+  parseLemmyPost,
+  parseLemmyComments,
+} from "./lemmy-reader";
 export { mastodonCircuit } from "./mastodon-circuit";
 export { createMastodonSync } from "./mastodon-sync";
 export { concurrentPublicRead } from "./public-read";
