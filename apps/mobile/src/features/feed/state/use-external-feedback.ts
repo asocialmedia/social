@@ -7,6 +7,7 @@ import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { withAuthHeaders } from "@/lib/network/auth-headers";
 
 import { useFeedSourceStore } from "./feed-source-store";
 
@@ -32,11 +33,13 @@ export function useExternalFeedback(
           `${getApiBaseUrl()}/api/protocols/bluesky/feedback`,
           {
             body: JSON.stringify(feedback),
-            headers: {
-              "content-type": "application/json",
-              "x-asm-client": "mobile",
-              ...(cookie ? { cookie } : {}),
-            },
+            headers: withAuthHeaders(
+              {
+                "content-type": "application/json",
+                "x-asm-client": "mobile",
+              },
+              cookie
+            ),
             method: remove ? "DELETE" : "POST",
           }
         );

@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { authClient } from "@/features/auth/lib/auth-client";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { withAuthHeaders } from "@/lib/network/auth-headers";
 
 const detailSchema = z.object({
   comments: externalCommentPageSchema,
@@ -31,13 +32,15 @@ export async function externalRequest(
     `${getApiBaseUrl()}/api/protocols/${externalProvider(query.get("uri") ?? "")}/interactions?${query}`,
     {
       ...init,
-      headers: {
-        "x-asm-client": "mobile",
-        ...(cookie ? { cookie } : {}),
-        ...(init?.method === "POST"
-          ? { "content-type": "application/json" }
-          : {}),
-      },
+      headers: withAuthHeaders(
+        {
+          "x-asm-client": "mobile",
+          ...(init?.method === "POST"
+            ? { "content-type": "application/json" }
+            : {}),
+        },
+        cookie
+      ),
       signal: init?.signal
         ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)])
         : AbortSignal.timeout(20_000),

@@ -339,14 +339,11 @@ export function DiscussionView({
           onRetry={onRetry}
         />
       ) : null}
-      {status === "ready" && uri.startsWith("https://") ? (
+      {status === "ready" && upstream > 0 ? (
         <Text
           style={[eddieThreadStyles.stateText, { color: theme.dividerText }]}
         >
-          {upstream
-            ? `${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Read only`
-            : "Only eligible public replies from Mastodon appear here."}{" "}
-          Eddies stay on asocialmedia.
+          {`${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Read only`}
         </Text>
       ) : null}
       {status === "ready" && partial ? (
