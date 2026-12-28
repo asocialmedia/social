@@ -1,4 +1,4 @@
-import { withVideoEncoder, transferParts } from "@asm/media";
+import { withVideoEncoder, transferParts, uploadStatusDelay } from "@asm/media";
 
 // Native port of web's uploadMediaFile + watchMediaStatus
 // (apps/web/src/lib/media/media-upload-client.ts):
@@ -257,6 +257,7 @@ export async function watchMediaStatus(
 ): Promise<ServerMediaStatus | "DETACHED"> {
   const deadline = Date.now() + (options.timeoutMs ?? POLL_TIMEOUT_MS);
   let failures = 0;
+  let waitIndex = 0;
   while (Date.now() < deadline) {
     try {
       // eslint-disable-next-line no-await-in-loop -- polling is sequential by definition
@@ -305,8 +306,11 @@ export async function watchMediaStatus(
         });
       }
     }
+    const steadyMs = options.intervalMs ?? POLL_INTERVAL_MS;
+    const delay = failures ? steadyMs : uploadStatusDelay(waitIndex, steadyMs);
+    waitIndex += 1;
     // eslint-disable-next-line no-await-in-loop -- the poll interval must elapse between checks
-    await sleep(options.intervalMs ?? POLL_INTERVAL_MS, options.signal);
+    await sleep(delay, options.signal);
   }
   return "DETACHED";
 }

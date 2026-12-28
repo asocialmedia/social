@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { uploadMediaFile } from "./media-upload-client";
+import { uploadMediaFile, watchMediaStatus } from "./media-upload-client";
 import { MULTIPART_UPLOAD_PART_SIZE_BYTES } from "./multipart-upload";
 
 test("1 GiB uploads use the initial signatures and retry lost assembly without resending bytes", async () => {
@@ -94,3 +94,24 @@ test("1 GiB uploads use the initial signatures and retry lost assembly without r
     }
   }
 });
+
+test("published images can report READY on the first early status check", async () => {
+  const previousFetch = globalThis.fetch;
+  const requests: string[] = [];
+  try {
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      writable: true,
+      value: (url: string) => {
+        requests.push(url);
+        return Promise.resolve(Response.json({ status: "READY" }));
+      },
+    });
+    expect(await watchMediaStatus("photo", { background: true })).toEqual({
+      status: "READY",
+    });
+    expect(requests).toEqual(["/api/media/photo/status"]);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+}, 3000);

@@ -1,3 +1,15 @@
+// A small image can be ready before a normal polling interval elapses.
+// Bound the extra work for videos, background watches and congested queues.
+export function uploadStatusDelay(waitIndex: number, steadyMs: number) {
+  if (waitIndex === 0) {
+    return Math.min(500, steadyMs);
+  }
+  if (waitIndex === 1) {
+    return Math.min(750, steadyMs);
+  }
+  return steadyMs;
+}
+
 // The target caps the longer edge. Avoid re-encoding efficient or short clips.
 export function videoTransferPlan(
   size: number,

@@ -183,6 +183,7 @@ export type {
 } from "./engagement";
 export {
   transferParts,
+  uploadStatusDelay,
   videoTransferPlan,
   withVideoEncoder,
 } from "./upload-transfer";

@@ -11,6 +11,16 @@ Fleets and Gusts share the post attachment pipeline. The composer enforces the G
 | Scan | The media worker streams private bytes through Rust to disk and ClamAV in one pass. It checks the actual file type, size and scanner verdict. | A failed scan keeps bytes private. A detected threat rejects the upload. |
 | Publish | The worker applies metadata and provenance rules, hashes the resulting bytes and stores the playable original. Derivatives and analysis run separately. | Check the media status before investigating encoding. A missing derivative and a failed transfer have different recovery paths. |
 
+## Small images and GIFs
+
+When an authenticated user starts an upload, the web client asks the browser to open an anonymous connection to the configured public HTTPS storage origin while it hashes the file and requests a signature. The hint contains only the origin. It is omitted when the public endpoint is unset. A browser can ignore it without changing the signed PUT.
+
+After the rate limits pass, the API reads processing capacity and storage usage concurrently. The API generates the upload UUID and random quarantine key together and stores them in one insert. The client still sends the original bytes directly to storage. All files must pass the same publication checks.
+
+Web waits 500 ms before its first status request. Native checks immediately. Both use short waits of 500 ms and 750 ms before returning to the regular 1.5-second interval or 5-second background interval. A failed request falls back to the regular interval. A successful check still requires the normal access and lifecycle decisions.
+
+In OpenObserve, compare `upload.initiate` and `upload.finalize` using `elapsedMs` and `bytes`. Finalization includes `storageMs` for the object check and `enqueueMs` for the scan handoff. Measure the direct PUT separately on the client. Compare those timings with the worker's `upload.ingest` and `upload.playable` metrics. The latter starts at media row creation and therefore overlaps transfer and finalization.
+
 ## Video quality and background publishing
 
 Standard prepares eligible post and Gust videos on the device, one encode at a time. Web uses WebCodecs and temporary origin-private storage. Mobile uses the native video compressor. The original remains available for local preview. Original skips client encoding. The source must fit the upload limit in either mode.

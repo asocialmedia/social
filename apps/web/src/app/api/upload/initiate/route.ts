@@ -13,6 +13,7 @@ import {
   createInitiatedUpload,
   UploadPolicyError,
 } from "@/lib/media/media-pipeline";
+import { getWebLogger } from "@/lib/otel";
 
 // Initiates a media upload. The browser uploads the bytes directly to object
 // storage through the returned presigned PUT URL; this endpoint only performs
@@ -58,6 +59,7 @@ const initiateSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const startedAt = performance.now();
   const session = await getSessionFromApi();
   const user = session?.user;
   if (!user) {
@@ -253,6 +255,15 @@ export async function POST(request: Request) {
       userId: user.id,
       width: width ?? null,
     });
+    getWebLogger()?.info(
+      {
+        bytes: size,
+        deduplicated: upload.deduplicated ?? false,
+        elapsedMs: Math.round(performance.now() - startedAt),
+        multipart: Boolean(upload.multipartUpload),
+      },
+      "upload.initiate"
+    );
     return NextResponse.json({
       deduplicated: upload.deduplicated ?? false,
       extension: upload.extension,

@@ -2,10 +2,12 @@ import {
   DEFAULT_LIMITS,
   withVideoEncoder,
   transferParts,
+  uploadStatusDelay,
   maxBytesForType,
   maxStickerInputBytes,
   messageAttachmentMediaType,
 } from "@asm/media";
+import { preconnect } from "react-dom";
 
 import {
   multipartPartBounds,
@@ -619,6 +621,17 @@ export async function uploadMediaFile(
     }
   }
 
+  // Start the anonymous storage handshake while hashing and signing. Never
+  // infer an origin from private configuration or a previous signed URL.
+  if (typeof document !== "undefined") {
+    const origin = document.querySelector<HTMLMetaElement>(
+      'meta[name="asm-upload-origin"]'
+    )?.content;
+    if (origin) {
+      preconnect(origin, { crossOrigin: "anonymous" });
+    }
+  }
+
   // Pre-compute content hash to check for server-side deduplication / reuse.
   // file.arrayBuffer() materializes the whole upload in memory. Multipart
   // videos skip that preflight pass, so their bytes go straight to storage
@@ -820,6 +833,8 @@ export async function watchMediaStatus(
     });
   const deadline =
     Date.now() + (options.background ? 30 * 60_000 : POLL_TIMEOUT_MS);
+  const steadyMs = options.background ? 5000 : POLL_INTERVAL_MS;
+  let waitIndex = 0;
   // oxlint-disable-next-line no-await-in-loop -- sequential status polling
   for (;;) {
     if (Date.now() > deadline) {
@@ -827,10 +842,12 @@ export async function watchMediaStatus(
       // restored drafts can re-watch later instead of dying with an error.
       return { reason: "watch deadline exceeded", status: "DETACHED" };
     }
+    const delay = uploadStatusDelay(waitIndex, steadyMs);
     // eslint-disable-next-line no-await-in-loop, no-promise-executor-return, promise/avoid-new -- sequential polling with sleep
     await new Promise<void>((resolve) => {
-      setTimeout(resolve, options.background ? 5000 : POLL_INTERVAL_MS);
+      setTimeout(resolve, delay);
     });
+    waitIndex += 1;
     if (options.signal?.aborted) {
       return { reason: "aborted", status: "DETACHED" };
     }
@@ -839,10 +856,11 @@ export async function watchMediaStatus(
       credentials: "same-origin",
       signal: options.signal,
     }).catch(() => null);
-    if (!poll) {
-      continue;
-    }
-    if (!poll.ok) {
+    if (!poll?.ok) {
+      waitIndex = 2;
+      if (!poll) {
+        continue;
+      }
       // Auth failures never heal by retrying - bail out immediately instead
       // of spinning until the deadline on every attachment.
       if (poll.status === 401 || poll.status === 403) {

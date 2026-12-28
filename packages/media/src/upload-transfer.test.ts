@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   transferParts,
+  uploadStatusDelay,
   videoTransferPlan,
   withVideoEncoder,
 } from "./upload-transfer";
@@ -106,4 +107,13 @@ test("multiple drafts share one encoder and recover after codec errors", async (
   expect(
     results.filter((result) => result.status === "fulfilled")
   ).toHaveLength(16);
+});
+
+const schedule = (steadyMs: number) =>
+  Array.from({ length: 5 }, (_, index) => uploadStatusDelay(index, steadyMs));
+
+test("checks short uploads early and bounds subsequent polling", () => {
+  expect(schedule(1500)).toEqual([500, 750, 1500, 1500, 1500]);
+  expect(schedule(5000)).toEqual([500, 750, 5000, 5000, 5000]);
+  expect(schedule(100)).toEqual([100, 100, 100, 100, 100]);
 });

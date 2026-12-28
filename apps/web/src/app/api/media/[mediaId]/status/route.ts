@@ -22,26 +22,28 @@ export async function GET(
     return mediaJsonError("Media ID is required", 400);
   }
 
-  const media = await prisma.orm.public.PostMedia.select(
-    "altText",
-    "commentId",
-    "failureCode",
-    "id",
-    "messageConversationId",
-    "mimeType",
-    "postId",
-    "rejectedReason",
-    "safety",
-    "status",
-    "userId"
-  )
-    .where({ id: mediaId })
-    .first();
+  const [media, session] = await Promise.all([
+    prisma.orm.public.PostMedia.select(
+      "altText",
+      "commentId",
+      "failureCode",
+      "id",
+      "messageConversationId",
+      "mimeType",
+      "postId",
+      "rejectedReason",
+      "safety",
+      "status",
+      "userId"
+    )
+      .where({ id: mediaId })
+      .first(),
+    getSessionFromApi(),
+  ]);
   if (!media) {
     return mediaJsonError("Media not found", 404);
   }
 
-  const session = await getSessionFromApi();
   const viewer = session?.user ?? null;
   if (
     !media.postId &&
