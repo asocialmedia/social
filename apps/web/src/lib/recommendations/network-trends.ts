@@ -50,13 +50,7 @@ export function mastodonTopics(
     string,
     Map<string, { post: ExternalPost; score: number }>
   >();
-  const related = localDiscoveryTopics(
-    {
-      ...context,
-      selected: { ...context.selected, interests: [...interests] },
-    },
-    []
-  );
+  const related = localDiscoveryTopics(context, [], interests);
   for (const post of posts) {
     const age = (now - Date.parse(post.createdAt)) / hour;
     if (

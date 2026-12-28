@@ -109,9 +109,9 @@ const publicNeighbors = new Map<string, string[]>([
 
 export function localDiscoveryTopics(
   context: NetworkFeedContext,
-  learned: readonly string[]
+  learned: readonly string[],
+  interests: readonly string[] = context.selected.interests
 ) {
-  const { interests } = context.selected;
   const excluded = [
     ...context.preferences.avoidedTopics,
     ...Object.keys(context.profile.negativeTagWeights ?? {}).filter(
