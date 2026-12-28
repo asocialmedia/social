@@ -141,10 +141,10 @@ export async function downloadImage(raw: string, output: string) {
     .toFile(output);
 }
 
-// World thumbnails are normalized by the guarded web downloader. A digest references
+// Publisher and protocol thumbnails are normalized by the guarded web downloader. A digest references
 // the exact JPEG the client will see. No publisher URL passes the worker allowlist.
 export async function readWorldThumbnail(reference: string, output: string) {
-  if (!/^(?:world|mastodon):[a-f0-9]{64}$/u.test(reference)) {
+  if (!/^(?:world|mastodon|lemmy):[a-f0-9]{64}$/u.test(reference)) {
     throw new Error("Invalid World thumbnail reference");
   }
   const bytes = await cacheRedis.getBuffer(`asm:thumbnail:${reference}`);
@@ -165,8 +165,8 @@ export async function readWorldThumbnail(reference: string, output: string) {
 
 export async function processExternalMediaSafety(raw: unknown) {
   const input = externalSafetyJobSchema.parse(raw);
-  const cachedImage = input.images.some(
-    (url) => url.startsWith("world:") || url.startsWith("mastodon:")
+  const cachedImage = input.images.some((url) =>
+    /^(?:world|mastodon|lemmy):/u.test(url)
   );
   if (
     cachedImage &&

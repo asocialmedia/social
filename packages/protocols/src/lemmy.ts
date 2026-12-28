@@ -22,6 +22,7 @@ export interface LemmyPost {
   ref: string;
   title: string;
   author: string;
+  authorId?: string;
   body: string;
   published: string;
   url: string | null;
@@ -36,6 +37,7 @@ export interface LemmyPost {
 export interface LemmyComment {
   id: string;
   author: string;
+  authorId?: string;
   body: string;
   published: string;
   score: number;
@@ -130,4 +132,19 @@ export function lemmyMarkdown(text: string): LemmySpan[] {
     spans.push({ text: source.slice(offset) });
   }
   return spans;
+}
+export function filterLemmyDirectory(
+  communities: LemmyCommunity[],
+  category: string,
+  search: string
+) {
+  const term = search.trim().toLowerCase();
+  return communities.filter(
+    (item) =>
+      (category === "all" || category === item.category) &&
+      (!term ||
+        item.title.toLowerCase().includes(term) ||
+        item.handle.toLowerCase().includes(term) ||
+        item.description.toLowerCase().includes(term))
+  );
 }

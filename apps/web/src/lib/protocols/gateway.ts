@@ -61,7 +61,7 @@ export async function protocolJsonBody(
 
 export async function protocolRoute(
   request: Request,
-  operation: "discovery" | "feedback" | "search",
+  operation: "discovery" | "feedback" | "search" | "lemmy",
   run: (id: string) => Promise<Response>
 ): Promise<Response> {
   const supplied = request.headers.get("x-request-id");
@@ -80,9 +80,10 @@ export async function protocolRoute(
   const isSearch = operation === "search";
   const isFeed = operation === "discovery";
   const route = new URL(request.url).pathname;
-  const source = route.startsWith("/api/protocols/mastodon/")
+  const socialSource = route.startsWith("/api/protocols/mastodon/")
     ? "Mastodon"
     : "Bluesky";
+  const source = operation === "lemmy" ? "Lemmy" : socialSource;
   if (!isFeed && (isSearch ? activeSearches >= 256 : active >= 128)) {
     getWebLogger()?.warn(
       {

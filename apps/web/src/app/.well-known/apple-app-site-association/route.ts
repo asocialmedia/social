@@ -14,6 +14,7 @@ export function GET() {
                 appID: appId,
                 paths: [
                   "/network/bluesky*",
+                  "/communities/lemmy",
                   "/posts/*",
                   "/a/*",
                   "/users/*",
