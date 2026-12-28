@@ -73,7 +73,7 @@
     },
     "apps/media": {
       "name": "@asm/media-worker",
-      "version": "1.1.84",
+      "version": "1.1.85",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/db": "workspace:*",
@@ -440,7 +440,7 @@
     },
     "packages/media": {
       "name": "@asm/media",
-      "version": "1.0.68",
+      "version": "1.0.69",
       "dependencies": {
         "gifenc": "^1.0.3",
         "gifuct-js": "^2.1.2",

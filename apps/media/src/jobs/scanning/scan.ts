@@ -31,7 +31,11 @@ import {
   ClamAvSizeLimitError,
   ClamAvUnavailableError,
 } from "../../pipeline/scan/clamav";
-import { ingestBinary, ingestObject } from "../../pipeline/scan/ingest";
+import {
+  ingestBinary,
+  ingestObject,
+  IngestSizeMismatchError,
+} from "../../pipeline/scan/ingest";
 import { withTimeout } from "../../pipeline/transcode/ffmpeg";
 import { resolveWorkerMediaLimits, workerEnv } from "../../runtime/env";
 import { getS3 } from "../../storage/s3";
@@ -299,19 +303,11 @@ export function processMediaScan(
               );
             }
           } catch (error) {
-            if (error instanceof ClamAvUnavailableError) {
+            if (
+              error instanceof ClamAvUnavailableError ||
+              error instanceof ClamAvSizeLimitError
+            ) {
               throw error;
-            }
-            if (error instanceof ClamAvSizeLimitError) {
-              // The file exceeds the daemon's StreamMaxLength - a property
-              // of the upload, so reject with a user-facing reason instead
-              // of retrying forever as a scanner problem.
-              return await rejectMedia(
-                mediaId,
-                "TOO_LARGE",
-                "av-size-limit",
-                "file exceeds the antivirus scanner's size limit"
-              );
             }
             return await rejectMedia(
               mediaId,
@@ -797,6 +793,22 @@ export function processMediaScan(
         );
         return { outcome: "published" };
       } catch (error) {
+        if (error instanceof ClamAvSizeLimitError) {
+          return await rejectMedia(
+            mediaId,
+            "TOO_LARGE",
+            "av-size-limit",
+            "file exceeds the antivirus scanner's size limit"
+          );
+        }
+        if (error instanceof IngestSizeMismatchError) {
+          return await rejectMedia(
+            mediaId,
+            "CORRUPT",
+            "size-mismatch",
+            error.message
+          );
+        }
         // Infra failures stay retryable: release the claim back to
         // QUARANTINED so BullMQ's next attempt re-scans cleanly. Terminal
         // failure marking happens in the worker's failed handler once BullMQ

@@ -4,8 +4,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
-import { ClamAvUnavailableError } from "./clamav";
-import { ingestBinary, ingestObject } from "./ingest";
+import { ClamAvSizeLimitError, ClamAvUnavailableError } from "./clamav";
+import { ingestBinary, ingestObject, IngestSizeMismatchError } from "./ingest";
 
 const nativeTest = test.skipIf(!ingestBinary);
 
@@ -69,3 +69,86 @@ nativeTest(
     }
   }
 );
+
+for (const [reply, expected] of [
+  ["INSTREAM size limit exceeded. ERROR\0", ClamAvSizeLimitError],
+  ["INSTREAM size limit exceeded. ERROR", ClamAvUnavailableError],
+  ["stream: OK\0", ClamAvUnavailableError],
+] as const) {
+  nativeTest(`early scanner close with ${JSON.stringify(reply)}`, async () => {
+    if (!ingestBinary) {
+      throw new Error("missing native worker");
+    }
+    const path = nodePath.join(tmpdir(), crypto.randomUUID());
+    const server = createServer((socket) => {
+      socket.on("error", () => socket.destroy());
+      socket.once("data", () => socket.end(reply, () => socket.destroy()));
+    });
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    const chunk = new Uint8Array(128 * 1024);
+    let sent = 0;
+    const limit = 64 * 1024 * 1024;
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(chunk);
+        sent += chunk.length;
+        if (sent >= limit) {
+          controller.close();
+        }
+      },
+    });
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Expected a local port");
+      }
+      await expect(
+        ingestObject({
+          binary: ingestBinary,
+          path,
+          limit,
+          source,
+          scanner: { host: "127.0.0.1", port: address.port },
+          timeoutMs: 3000,
+        })
+      ).rejects.toBeInstanceOf(expected);
+      expect(source.locked).toBe(false);
+      expect(sent).toBeLessThan(limit);
+    } finally {
+      server.close();
+      await Bun.file(path)
+        .delete()
+        .catch(() => null);
+    }
+  });
+}
+
+nativeTest("a declared size overrun is a permanent input error", async () => {
+  if (!ingestBinary) {
+    throw new Error("missing native worker");
+  }
+  const path = nodePath.join(tmpdir(), crypto.randomUUID());
+  const server = createServer((socket) => socket.resume());
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Expected a local port");
+    }
+    await expect(
+      ingestObject({
+        binary: ingestBinary,
+        path,
+        limit: 3,
+        source: new Blob(["long"]).stream(),
+        scanner: { host: "127.0.0.1", port: address.port },
+        timeoutMs: 2000,
+      })
+    ).rejects.toBeInstanceOf(IngestSizeMismatchError);
+  } finally {
+    server.close();
+    await Bun.file(path)
+      .delete()
+      .catch(() => null);
+  }
+});

@@ -6,6 +6,8 @@ use std::{
     io::{self, BufRead, BufReader, BufWriter, Read, Write},
     net::TcpStream,
     os::unix::fs::OpenOptionsExt,
+    process::ExitCode,
+    time::Duration,
 };
 
 fn ingest(
@@ -13,7 +15,7 @@ fn ingest(
     mut file: impl Write,
     mut scanner: Option<&mut dyn Write>,
     limit: u64,
-) -> io::Result<u64> {
+) -> io::Result<Option<u64>> {
     let mut buf = vec![0; 128 * 1024];
     let mut total = 0;
     if let Some(socket) = &mut scanner {
@@ -26,10 +28,7 @@ fn ingest(
         }
         total += n as u64;
         if total > limit {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "object exceeds declared size",
-            ));
+            return Ok(None);
         }
         file.write_all(&buf[..n])?;
         if let Some(socket) = &mut scanner {
@@ -42,10 +41,21 @@ fn ingest(
         socket.write_all(&[0; 4])?;
         socket.flush()?;
     }
-    Ok(total)
+    Ok(Some(total))
 }
 
-fn main() -> io::Result<()> {
+fn read_reply(socket: &TcpStream) -> io::Result<Vec<u8>> {
+    let mut reply = Vec::new();
+    BufReader::new(socket)
+        .take(4096)
+        .read_until(0, &mut reply)?;
+    if reply.pop() != Some(0) {
+        return Err(io::Error::other("incomplete scanner response"));
+    }
+    Ok(reply)
+}
+
+fn main() -> io::Result<ExitCode> {
     let mut args = env::args().skip(1);
     let missing = || io::Error::other("missing ingest argument");
     let path = args.next().ok_or_else(missing)?;
@@ -78,19 +88,30 @@ fn main() -> io::Result<()> {
         BufWriter::with_capacity(128 * 1024, file),
         socket.as_mut().map(|s| s as &mut dyn Write),
         limit,
-    )?;
-    println!("{total}");
-    if let Some(socket) = socket {
-        let mut reply = Vec::new();
-        BufReader::new(socket.get_ref())
-            .take(4096)
-            .read_until(0, &mut reply)?;
-        if reply.pop() != Some(0) {
-            return Err(io::Error::other("incomplete scanner response"));
+    );
+    match total {
+        Ok(Some(bytes)) => println!("{bytes}"),
+        // Exit 2 signals a declared size mismatch to the parent.
+        Ok(None) => return Ok(ExitCode::from(2)),
+        Err(error) => {
+            // clamd can queue a rejection before closing the write side.
+            // Forward only complete frames and never report a successful ingest.
+            if let Some(socket) = socket
+                && let (stream, _) = socket.into_parts()
+                && stream
+                    .set_read_timeout(Some(Duration::from_secs(1)))
+                    .is_ok()
+                && let Ok(reply) = read_reply(&stream)
+            {
+                io::stdout().write_all(&reply)?;
+            }
+            return Err(error);
         }
-        io::stdout().write_all(&reply)?;
     }
-    Ok(())
+    if let Some(socket) = socket {
+        io::stdout().write_all(&read_reply(socket.get_ref())?)?;
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]
@@ -103,7 +124,7 @@ mod tests {
         let mut wire = Vec::new();
         assert_eq!(
             ingest(&bytes[..], &mut file, Some(&mut wire), 131_073)?,
-            131_073
+            Some(131_073)
         );
         assert_eq!(file, bytes);
         assert_eq!(&wire[..14], b"zINSTREAM\0\0\x02\0\0");
@@ -112,9 +133,10 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn oversize_never_finishes_scan() {
+    fn oversize_never_finishes_scan() -> io::Result<()> {
         let mut wire = Vec::new();
-        assert!(ingest(&b"long"[..], io::sink(), Some(&mut wire), 3).is_err());
+        assert_eq!(ingest(&b"long"[..], io::sink(), Some(&mut wire), 3)?, None);
         assert_eq!(wire, b"zINSTREAM\0");
+        Ok(())
     }
 }
