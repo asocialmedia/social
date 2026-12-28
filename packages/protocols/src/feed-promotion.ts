@@ -15,6 +15,8 @@ const pitch =
   /\b(?:premium|quality|trusted|leading|affordable|best prices?|wholesale|bulk orders?|factory prices?|free shipping|limited time|exclusive offer|sale ends|while stocks last|link in (?:my |our )?bio)\b/i;
 const offer =
   /\b(?:save (?:up to )?|get )?\d{1,3}\s*%\s*(?:off|discount)|\b(?:on sale now|for sale|free shipping|order yours|starting at|buy one get one)\b/i;
+const stockAnnouncement =
+  /^[^\p{L}\p{N}]{0,16}(?:in stock now|now in stock|back in stock|pre[- ]?orders? (?:now )?open)\b/iu;
 const storefront =
   /(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.apple\.com)/i;
 const mapSiteName = /^(?:google|apple)\s+maps$/i;
@@ -250,6 +252,14 @@ function score(post: unknown): number {
     .normalize("NFKC")
     .replaceAll(/[\u200B-\u200D\uFEFF]/g, "")
     .trim();
+  // Stock alerts often omit a call to action. Require the seller's own price and a destination.
+  if (
+    stockAnnouncement.test(message) &&
+    (intent.storefront || intent.affiliate || intent.domain) &&
+    price.test(message.replaceAll(/https?:\/\/\S+/giu, ""))
+  ) {
+    return -90;
+  }
   if (linkUrl && servicePitch(message, post)) {
     return -90;
   }
