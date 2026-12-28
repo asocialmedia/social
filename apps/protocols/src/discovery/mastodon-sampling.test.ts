@@ -1,0 +1,227 @@
+import { expect, spyOn, test } from "bun:test";
+
+import { mastodonOperation } from "../reader/mastodon-read";
+import { mastodonFixture } from "./mastodon-fixture";
+import { mastodonCandidates } from "./mastodon-inventory";
+import { normalizeMastodonStatus } from "./mastodon-status";
+
+function original(number: number, subject: string, author = number) {
+  const id = String(number);
+  const name = `person${author}`;
+  const account = {
+    ...mastodonFixture.account,
+    id: String(author),
+    username: name,
+    acct: name,
+    uri: `https://mastodon.social/users/${name}`,
+    url: `https://mastodon.social/@${name}`,
+  };
+  return {
+    ...mastodonFixture,
+    id,
+    account,
+    uri: `${account.uri}/statuses/${id}`,
+    url: `${account.url}/${id}`,
+    created_at: new Date(Date.now() - 5000).toISOString(),
+    tags: [{ name: subject }],
+    favourites_count: 0,
+    reblogs_count: 0,
+    replies_count: 0,
+    quotes_count: 0,
+  };
+}
+
+function clip(number: number, likes: number) {
+  return {
+    ...original(number, "animation", 42),
+    favourites_count: likes,
+    media_attachments: [
+      {
+        type: "gifv",
+        url: "https://files.mastodon.social/media_attachments/files/111/222/333/original/film.mp4",
+        id: "111222333",
+        remote_url: null,
+        description: "Flight",
+        meta: { original: { width: 720, height: 480, duration: 12 } },
+      },
+    ],
+  };
+}
+
+test("an endorsed short clip wins before author deduplication and is checked again on rotation", async () => {
+  const popularText = { ...original(101, "art", 42), favourites_count: 30 };
+  const endorsed = clip(103, 1);
+  const quiet = { ...clip(102, 0), replies_count: 15 };
+  const batches: string[][] = [];
+  const sample = (
+    previous: Awaited<ReturnType<typeof mastodonCandidates>>["items"],
+    visible: boolean
+  ) =>
+    mastodonCandidates(
+      new AbortController().signal,
+      (raw) => {
+        const url = new URL(raw);
+        const kind = mastodonOperation(url);
+        if (kind === "batch") {
+          batches.push(url.searchParams.getAll("id[]"));
+          return Promise.resolve(Response.json(visible ? [endorsed] : []));
+        }
+        if (kind === "trends") {
+          return Promise.resolve(Response.json([popularText]));
+        }
+        return Promise.resolve(
+          Response.json(
+            kind === "clips" && !previous.length ? [quiet, endorsed] : []
+          )
+        );
+      },
+      "mastodon.social",
+      undefined,
+      true,
+      previous
+    );
+  const first = await sample([], true);
+  expect(first.items.map((post) => post.id)).toEqual([endorsed.uri]);
+  const missing = await sample(first.items, false);
+  expect(missing.items).toEqual([]);
+  expect(missing.clips).toBeUndefined();
+  expect(batches).toEqual([["103"], ["103"]]);
+});
+
+test("expired, foreign and week-old candidates never consume verification slots", async () => {
+  const now = Date.now();
+  const post = normalizeMastodonStatus(original(200, "anime"), now);
+  if (!post) {
+    throw new Error("invalid fixture");
+  }
+  const old = new Date(now - 7 * 86_400_000).toISOString();
+  const batches: string[] = [];
+  const result = await mastodonCandidates(
+    new AbortController().signal,
+    (raw) => {
+      if (mastodonOperation(new URL(raw)) === "batch") {
+        batches.push(raw);
+      }
+      return Promise.resolve(
+        Response.json([{ ...original(201, "anime"), created_at: old }])
+      );
+    },
+    "mastodon.social",
+    undefined,
+    true,
+    [
+      { ...post, countersObservedAt: now - 90_000 },
+      { ...post, createdAt: old },
+      {
+        ...post,
+        author: { ...post.author, id: "https://mastodon.online/users/other" },
+      },
+    ]
+  );
+  expect(batches).toEqual([]);
+  expect(result.items).toEqual([]);
+});
+
+test("a full rotation rechecks sparse subjects between reads without extra requests", async () => {
+  const start = Math.floor(Date.now() / 540_000) * 540_000;
+  const clock = spyOn(Date, "now");
+  let previous: Awaited<ReturnType<typeof mastodonCandidates>>["items"] = [];
+  const pool = new Map<string, ReturnType<typeof original>>();
+  const pages = new Map<string, ReturnType<typeof original>[]>();
+  const counts = new Map<string, number>();
+  try {
+    for (let minute = 0; minute < 12; minute += 1) {
+      clock.mockReturnValue(start + minute * 60_000);
+      const batches: string[][] = [];
+      const tags = new Set<string>();
+      // oxlint-disable-next-line no-await-in-loop -- each refresh can use only the previously verified inventory
+      const result = await mastodonCandidates(
+        new AbortController().signal,
+        (raw) => {
+          const url = new URL(raw);
+          const kind = mastodonOperation(url);
+          if (kind === "batch") {
+            const ids = url.searchParams.getAll("id[]");
+            batches.push(ids);
+            return Promise.resolve(
+              Response.json(ids.map((id) => pool.get(id)))
+            );
+          }
+          if (kind === "tags") {
+            return Promise.resolve(
+              Response.json([{ name: "hot" }, { name: "busy" }])
+            );
+          }
+          const topic = url.pathname.split("/").at(-1) ?? "none";
+          if (kind === "tag") {
+            tags.add(topic);
+            counts.set(topic, (counts.get(topic) ?? 0) + 1);
+          }
+          if (!pages.has(topic)) {
+            const sparse = topic === "anime" || topic === "manga";
+            const rows = Array.from({ length: sparse ? 1 : 20 }, () => {
+              const row = original(1000 + pool.size, topic);
+              row.favourites_count = sparse ? 1 : 100;
+              pool.set(row.id, row);
+              return row;
+            });
+            pages.set(topic, rows);
+          }
+          return Promise.resolve(Response.json(pages.get(topic)));
+        },
+        "mastodon.social",
+        undefined,
+        false,
+        previous
+      );
+      expect(tags.size).toBe(4);
+      expect(batches.map((group) => group.length)).toEqual([20, 20]);
+      expect(new Set(batches.flat()).size).toBe(40);
+      previous = result.items;
+      if (minute >= 2) {
+        for (const topic of ["anime", "manga"]) {
+          const item = previous.find((post) => post.tags?.includes(topic));
+          expect(item?.countersObservedAt).toBe(Date.now());
+        }
+      }
+    }
+    expect(counts.get("anime")).toBe(4);
+    expect(counts.get("manga")).toBe(4);
+    for (const name of [
+      "fanart",
+      "animation",
+      "gamedev",
+      "opensource",
+      "science",
+    ]) {
+      expect(counts.has(name)).toBe(true);
+    }
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("an older popular status cannot crowd out a fresh original by the same author", async () => {
+  const earlier = normalizeMastodonStatus(
+    { ...original(400, "art", 21), favourites_count: 100 },
+    Date.now()
+  );
+  if (!earlier) {
+    throw new Error("invalid fixture");
+  }
+  const fresh = original(401, "anime", 21);
+  const result = await mastodonCandidates(
+    new AbortController().signal,
+    (raw) => {
+      const kind = mastodonOperation(new URL(raw));
+      return Promise.resolve(
+        Response.json(kind === "tag" || kind === "batch" ? [fresh] : [])
+      );
+    },
+    "mastodon.social",
+    undefined,
+    true,
+    [earlier]
+  );
+  expect(result.items.map((post) => post.id)).toEqual([fresh.uri]);
+});
