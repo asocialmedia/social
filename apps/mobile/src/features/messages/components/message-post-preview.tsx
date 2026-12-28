@@ -7,6 +7,7 @@ import { UserAvatar } from "@/components/avatar/user-avatar";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { BlueskyWarning } from "@/features/feed/components/bluesky-warning";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { readExternalParent } from "@/features/feed/lib/external-interactions";
 import { getExternalPostView } from "@/features/feed/lib/external-post-view";
@@ -131,127 +132,134 @@ function PostPreview({
       ? router.push(destination as Href)
       : router.push({ params: { postId }, pathname: "/posts/[postId]" });
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel="View shared post"
-      onPress={handleOpen}
-      style={{
-        backgroundColor: panel.background,
-        borderRadius: 14,
-        boxShadow: panel.shadows,
-        maxWidth: 320,
-        width: "100%",
-        overflow: "hidden",
-      }}
-    >
-      <View style={{ gap: 8, padding: 12 }}>
-        {post?.user ? (
-          <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
-            <UserAvatar
-              url={post.user.avatarUrl}
-              userId={post.external ? undefined : post.user.id}
-              size={36}
-            />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <View
-                style={{ alignItems: "center", flexDirection: "row", gap: 4 }}
-              >
+    <BlueskyWarning key={postId} item={post?.external ?? {}}>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel="View shared post"
+        onPress={handleOpen}
+        style={{
+          backgroundColor: panel.background,
+          borderRadius: 14,
+          boxShadow: panel.shadows,
+          maxWidth: 320,
+          width: "100%",
+          overflow: "hidden",
+        }}
+      >
+        <View style={{ gap: 8, padding: 12 }}>
+          {post?.user ? (
+            <View
+              style={{ alignItems: "center", flexDirection: "row", gap: 8 }}
+            >
+              <UserAvatar
+                url={post.user.avatarUrl}
+                userId={post.external ? undefined : post.user.id}
+                size={36}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <View
+                  style={{ alignItems: "center", flexDirection: "row", gap: 4 }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      color: theme.inputText,
+                      flexShrink: 1,
+                      fontFamily: "SofiaProBold",
+                      fontSize: 13,
+                    }}
+                  >
+                    {post.user.displayName ?? post.user.username}
+                  </Text>
+                  <UserBadge
+                    badge={post.user.badge ?? null}
+                    badges={post.user.badges ?? []}
+                    communityRoles={post.user.communityMemberships ?? []}
+                  />
+                </View>
                 <Text
                   numberOfLines={1}
                   style={{
-                    color: theme.inputText,
-                    flexShrink: 1,
-                    fontFamily: "SofiaProBold",
-                    fontSize: 13,
+                    color: theme.dividerText,
+                    fontFamily: "SofiaProReg",
+                    fontSize: 12,
                   }}
                 >
-                  {post.user.displayName ?? post.user.username}
+                  @{post.user.username}
                 </Text>
-                <UserBadge
-                  badge={post.user.badge ?? null}
-                  badges={post.user.badges ?? []}
-                  communityRoles={post.user.communityMemberships ?? []}
-                />
               </View>
-              <Text
-                numberOfLines={1}
-                style={{
-                  color: theme.dividerText,
-                  fontFamily: "SofiaProReg",
-                  fontSize: 12,
-                }}
-              >
-                @{post.user.username}
-              </Text>
             </View>
-          </View>
-        ) : null}
-        <Text
-          numberOfLines={3}
-          style={{
-            color: theme.inputText,
-            fontFamily: "SofiaProReg",
-            fontSize: 14,
-          }}
-        >
-          {post?.moderated
-            ? "Restricted post"
-            : (post?.content ??
-              (failed ? "This post is unavailable" : "Loading post…"))}
-        </Text>
-      </View>
-      {preview && (post?.explicitContent || post?.moderated) ? (
-        <View
-          style={{
-            alignItems: "center",
-            height: 160,
-            justifyContent: "center",
-            overflow: "hidden",
-          }}
-        >
-          {media ? (
-            <ConcealedMediaCover apiBase={apiBase} media={media} />
           ) : null}
-          <Text style={{ color: theme.inputText, fontFamily: "SofiaProMed" }}>
-            {post.moderated ? "Restricted media" : "Sensitive media"}
+          <Text
+            numberOfLines={3}
+            style={{
+              color: theme.inputText,
+              fontFamily: "SofiaProReg",
+              fontSize: 14,
+            }}
+          >
+            {post?.moderated
+              ? "Restricted post"
+              : (post?.content ??
+                (failed ? "This post is unavailable" : "Loading post…"))}
           </Text>
         </View>
-      ) : null}
-      {preview && !post?.explicitContent && !post?.moderated ? (
-        <MessageImage source={preview} style={{ height: 160, width: "100%" }} />
-      ) : null}
-      <View
-        style={{
-          borderTopColor: theme.dividerLine,
-          borderTopWidth: 1,
-          flexDirection: "row",
-          justifyContent: "space-between",
-          padding: 10,
-        }}
-      >
-        {postId.startsWith("at://") ? (
-          <BlueskyIcon size={16} />
-        ) : (
+        {preview && (post?.explicitContent || post?.moderated) ? (
+          <View
+            style={{
+              alignItems: "center",
+              height: 160,
+              justifyContent: "center",
+              overflow: "hidden",
+            }}
+          >
+            {media ? (
+              <ConcealedMediaCover apiBase={apiBase} media={media} />
+            ) : null}
+            <Text style={{ color: theme.inputText, fontFamily: "SofiaProMed" }}>
+              {post.moderated ? "Restricted media" : "Sensitive media"}
+            </Text>
+          </View>
+        ) : null}
+        {preview && !post?.explicitContent && !post?.moderated ? (
+          <MessageImage
+            source={preview}
+            style={{ height: 160, width: "100%" }}
+          />
+        ) : null}
+        <View
+          style={{
+            borderTopColor: theme.dividerLine,
+            borderTopWidth: 1,
+            flexDirection: "row",
+            justifyContent: "space-between",
+            padding: 10,
+          }}
+        >
+          {postId.startsWith("at://") ? (
+            <BlueskyIcon size={16} />
+          ) : (
+            <Text
+              style={{
+                color: theme.dividerText,
+                fontFamily: "SofiaProReg",
+                fontSize: 12,
+              }}
+            >
+              asocialmedia
+            </Text>
+          )}
           <Text
             style={{
               color: theme.dividerText,
-              fontFamily: "SofiaProReg",
+              fontFamily: "SofiaProMed",
               fontSize: 12,
             }}
           >
-            asocialmedia
+            View post ↗
           </Text>
-        )}
-        <Text
-          style={{
-            color: theme.dividerText,
-            fontFamily: "SofiaProMed",
-            fontSize: 12,
-          }}
-        >
-          View post ↗
-        </Text>
-      </View>
-    </Pressable>
+        </View>
+      </Pressable>
+    </BlueskyWarning>
   );
 }

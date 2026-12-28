@@ -1,3 +1,4 @@
+import { hackerNewsCard } from "@asm/protocols/contracts";
 import { unavailablePostNotice } from "@asm/protocols/discovery";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { Image } from "expo-image";
@@ -101,24 +102,7 @@ async function loadPage(
       fetchSavedWorld(options),
       fetchBookmarkedHn(options),
     ]);
-    const legacy: WorldStory[] = hn.map((story) => {
-      const discussion = `https://news.ycombinator.com/item?id=${story.id}`;
-      return {
-        key: String(story.id),
-        hnId: story.id,
-        source: "hackernews",
-        title: story.title,
-        url:
-          story.url && /^https?:\/\//i.test(story.url) ? story.url : discussion,
-        discussion,
-        author: story.by,
-        summary: "",
-        tags: [],
-        published: story.time * 1000,
-        points: story.score,
-        comments: story.comments,
-      };
-    });
+    const legacy: WorldStory[] = hn.map(hackerNewsCard);
     return {
       items: [...world, ...legacy]
         .map((story) => ({ ...story, id: savedKey(story) }))

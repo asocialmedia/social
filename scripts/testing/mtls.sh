@@ -8,9 +8,9 @@ cleanup() {
   rm -rf -- "$dir"
 }
 trap cleanup EXIT
-read -r MEDIA_PROXY_PORT ingress CLASSIFIER_LOCAL_PORT < <(python3 - <<'PY'
+read -r MEDIA_PROXY_PORT ingress CLASSIFIER_LOCAL_PORT gateway < <(python3 - <<'PY'
 import socket
-ports=[socket.socket() for _ in range(3)]
+ports=[socket.socket() for _ in range(4)]
 for sock in ports: sock.bind(('127.0.0.1',0))
 print(*(sock.getsockname()[1] for sock in ports))
 PY
@@ -30,7 +30,7 @@ class Classifier(http.server.BaseHTTPRequestHandler):
         self.send_response(200 if self.path=="/v1/model" else 400)
         self.end_headers()
     def do_POST(self):
-        ok=self.path=='/v1/classify' and self.headers.get('Authorization')=='Bearer fixture' and 'Cookie' not in self.headers and 'Baggage' not in self.headers
+        ok=self.path in ('/v1/classify','/v1/promotion/batch') and self.headers.get('Authorization')=='Bearer fixture' and 'Cookie' not in self.headers and 'Baggage' not in self.headers
         self.send_response(204 if ok else 400)
         self.end_headers()
 http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),Classifier).serve_forever()
@@ -41,20 +41,47 @@ for file in classifier-ingress media-egress; do
   pids+=("$!")
 done
 url="http://127.0.0.1:$MEDIA_PROXY_PORT"
-args=(--noproxy '*' --max-time 4 -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer fixture' -H 'content-type: image/jpeg' -H 'Cookie: private' -H 'Baggage: private' -d 'test')
+args=(--noproxy '*' --max-time 4 -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer fixture' -H 'Cookie: private' -H 'Baggage: private' -d 'test')
 for ((i=0;i<50;i++)); do
-  if [[ $(curl "${args[@]}" "$url/v1/classify") == 204 ]]; then break; fi
+  if [[ $(curl "${args[@]}" -H 'content-type: image/jpeg' "$url/v1/classify") == 204 ]]; then break; fi
   sleep .1
 done
 [[ $i -lt 50 ]]
 [[ $(curl --noproxy '*' --max-time 4 -s -o /dev/null -w '%{http_code}' "$url/v1/model") == 200 ]]
 [[ $(curl "${args[@]}" "$url/v1/model") == 403 ]]
-[[ $(curl "${args[@]}" "$url/v1/classify?secret=1") == 403 ]]
+[[ $(curl "${args[@]}" -H 'content-type: image/jpeg' "$url/v1/classify?secret=1") == 403 ]]
+promotion=/v1/promotion/batch
+[[ $(curl "${args[@]}" -H 'content-type: image/jpeg' "$url$promotion") == 403 ]]
+[[ $(curl "${args[@]}" -H 'content-type: application/json' "$url$promotion") == 204 ]]
 target="https://classifier.internal:$ingress/v1/classify"
-args+=(--resolve "classifier.internal:$ingress:127.0.0.1" --cacert "$TRUST_BUNDLE")
+args+=(-H 'content-type: image/jpeg' --resolve "classifier.internal:$ingress:127.0.0.1" --cacert "$TRUST_BUNDLE")
 if curl "${args[@]}" "$target" >/dev/null; then exit 1; fi
 [[ $(curl "${args[@]}" --cert "$dir/unrelated.pem" "$target") == 403 ]]
 echo "mTLS allowed the media client and rejected missing identity, unrelated identity and invalid routes"
+export CLASSIFIER_TOKEN=fixture TEMP_CLASSIFIER_TOKEN=temporary READER_TOKEN=reader TEMP_READER_TOKEN=temporary
+export PRIMARY_CLASSIFIER="127.0.0.1:$CLASSIFIER_LOCAL_PORT"
+export SECONDARY_CLASSIFIER="$PRIMARY_CLASSIFIER"
+export PRIMARY_READER="127.0.0.1:$CLASSIFIER_LOCAL_PORT" RELAY=127.0.0.1
+sed "s|/asm-worker-gateway.pem|$CLASSIFIER_PEM|g" docker/workers/gateway.cfg > "$dir/gateway.cfg"
+haproxy -c -f "$dir/gateway.cfg"
+sed -e '/^backend classifiers/,$d' -e "s/bind :13414/bind 127.0.0.1:$gateway/" "$dir/gateway.cfg" > "$dir/frontend.cfg"
+printf 'backend classifiers\n    server local %s\n' "$PRIMARY_CLASSIFIER" >> "$dir/frontend.cfg"
+haproxy -db -f "$dir/frontend.cfg" &
+pids+=("$!")
+endpoint="https://classifier.internal:$gateway$promotion"
+gateway_args=(--noproxy '*' --max-time 4 -s -o /dev/null -w '%{http_code}' --resolve "classifier.internal:$gateway:127.0.0.1" --cacert "$TRUST_BUNDLE")
+json=("${gateway_args[@]}" -H 'content-type: application/json')
+for ((i=0;i<50;i++)); do
+  if [[ $(curl "${json[@]}" -H 'Authorization: Bearer fixture' -d '{}' "$endpoint") == 204 ]]; then break; fi
+  sleep .1
+done
+[[ $i -lt 50 ]]
+[[ $(curl "${json[@]}" -d '{}' "$endpoint") == 403 ]]
+json+=(-H 'Authorization: Bearer fixture')
+[[ $(curl "${json[@]}" "$endpoint") == 403 ]]
+[[ $(curl "${json[@]}" -d '{}' "$endpoint?extra=1") == 403 ]]
+[[ $(curl "${gateway_args[@]}" -H 'Authorization: Bearer fixture' -H 'content-type: image/jpeg' -d '{}' "$endpoint") == 403 ]]
+echo "Worker gateway accepted only authenticated JSON promotion batches on the exact POST route"
 read -r RANK_PROXY_PORT rank_ingress RANK_LOCAL_PORT < <(python3 - <<'PY'
 import socket
 ports=[socket.socket() for _ in range(3)]

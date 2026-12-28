@@ -31,18 +31,22 @@ afterAll(async () => {
 test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
   "avatar and banner loads require a verdict on the exact bytes and never queue the profile URL",
   async () => {
-    const url =
-      "https://files.mastodon.social/accounts/avatars/000/001/002/original/fixture.png";
+    const actor = "https://mastodon.social/users/alice";
+    const url = `https://files.mastodon.social/accounts/avatars/000/001/002/original/${crypto.randomUUID()}.png`;
     expect(
-      await mastodonImage(url.replace("files.", "unapproved."), false)
+      await mastodonImage(actor, url.replace("files.", "unapproved."), false)
     ).toBeNull();
+    expect(
+      await mastodonImage("https://other.social/users/alice", url, false)
+    ).toBeNull();
+    expect(await mastodonImage(actor, url, true)).toBeNull();
     expect(fetchImage).not.toHaveBeenCalled();
     const bytes = await sharp(image).jpeg({ quality: 82 }).toBuffer();
     const reference = `mastodon:${createHash("sha256").update(bytes).digest("hex")}`;
     const key = `asm:thumbnail:${reference}`;
     const input = mediaSafetyInput([reference], "");
     const requests = await Promise.all(
-      Array.from({ length: 8 }, () => mastodonImage(url, false))
+      Array.from({ length: 8 }, () => mastodonImage(actor, url, false))
     );
     expect(requests.every((v) => v === null)).toBe(true);
     expect(fetchImage).toHaveBeenCalledTimes(1);
@@ -53,14 +57,14 @@ test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
       expect(job?.data.images).toEqual([reference]);
       expect(JSON.stringify(job?.data)).not.toContain("mastodon.social");
       await cacheRedis.set(input.key, "explicit", "EX", 60);
-      expect(await mastodonImage(url, false)).toBeNull();
+      expect(await mastodonImage(actor, url, false)).toBeNull();
       await cacheRedis.set(input.key, "safe", "EX", 60);
-      expect(await mastodonImage(url, false)).toEqual(bytes);
+      expect(await mastodonImage(actor, url, false)).toEqual(bytes);
       expect(
-        await mastodonImage(url.replace("avatars", "headers"), true)
+        await mastodonImage(actor, url.replace("avatars", "headers"), true)
       ).toEqual(bytes);
       await cacheRedis.set(key, "tampered", "EX", 60);
-      expect(await mastodonImage(url, false)).toBeNull();
+      expect(await mastodonImage(actor, url, false)).toBeNull();
     } finally {
       if (job) {
         await releaseExternalMediaSafetyClaim(job.data);

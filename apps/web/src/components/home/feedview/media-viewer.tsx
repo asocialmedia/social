@@ -1,17 +1,16 @@
 // oxlint-disable eslint/no-nested-ternary, unicorn/no-nested-ternary
 "use client";
 
+import { useMastodonPhotoRetry } from "@asm/ui/hooks/use-mastodon-photo-retry";
 import { Button } from "@asm/ui/shadui/button";
 import { Dialog, DialogContent, DialogTitle } from "@asm/ui/shadui/dialog";
 import { Drawer, DrawerContent, DrawerTitle } from "@asm/ui/shadui/drawer";
 import { Slider } from "@asm/ui/shadui/slider";
 import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
-import { formatDate } from "date-fns";
 import {
   ChevronLeft,
   ChevronRight,
   Download,
-  Eye,
   Maximize,
   MessageSquare,
   Pause,
@@ -25,7 +24,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 
 import { useSession } from "@/app/(main)/session-provider";
@@ -84,6 +83,7 @@ import {
   isClickInVideoContent,
 } from "./custom-video-player";
 import type { VideoPlaybackState } from "./custom-video-player";
+import { MediaSidebarFooter } from "./media-sidebar-footer";
 // eslint-disable-next-line import/no-cycle -- media-previews renders this viewer's dialog galleries, and the sidebar reuses its video preview; both are used at render time only
 // eslint-disable-next-line import/no-cycle -- related posts reuse post-card which renders media-previews, which opens this viewer
 import RelatedPosts from "./related-posts";
@@ -96,13 +96,40 @@ const getMediaUrl = (mediaId: string, download = false) =>
     ? mediaId
     : `/api/media/${mediaId}${download ? "?download=true" : ""}`;
 
-// Fullscreen display URL for an image: prefers orig-img, the pipeline's
-// source-resolution WebP re-encode (generated for non-animated sources up to
-// 1600px), so fullscreen never shows a downscaled ladder rung. Larger
-// sources fall through to the 1200px rung, then to the published original;
-// every hop is handled server-side by the variant route.
-function getViewerImageUrl(media: Media): string {
-  return getMediaImageUrl(media, "orig-img-webp.webp");
+function ViewerPhoto({
+  item,
+  index,
+  hidden,
+  onError,
+  onLoad,
+}: {
+  item: Media;
+  index: number;
+  hidden: boolean;
+  onError: () => void;
+  onLoad: () => void;
+}) {
+  const retry = useMastodonPhotoRetry(item.id, onError);
+  return (
+    <Image
+      key={retry.attempt}
+      alt={item.altText || `Media item ${index + 1}`}
+      className={cn(
+        "object-contain transition-opacity duration-200",
+        hidden ? "opacity-0" : "opacity-100"
+      )}
+      fill
+      onError={retry.handleError}
+      onLoad={() => {
+        retry.handleLoad();
+        onLoad();
+      }}
+      priority
+      sizes="95vw"
+      src={getMediaImageUrl(item, "orig-img-webp.webp")}
+      unoptimized
+    />
+  );
 }
 
 // If async media (image/video/svg) hasn't fired its load event within this
@@ -191,6 +218,9 @@ const MediaViewer = ({
   const [showMobileEddies, setShowMobileEddies] = useState(false);
   const [uiVisible, setUiVisible] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  if (currentIndex >= media.length && currentIndex > 0) {
+    setCurrentIndex(Math.max(0, media.length - 1));
+  }
   const [isDownloading, setIsDownloading] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
 
@@ -309,61 +339,20 @@ const MediaViewer = ({
     []
   );
 
-  // Describes everything the loading flags derive from. Computed BEFORE the
-  // states it seeds so they can initialize from the first value: this makes
-  // the mount render (including SSR) correct with zero sync passes, which the
-  // previous null-initialized adjust-during-render block could not do - on the
-  // server setState is a no-op, its null guard never converged, and every
-  // server render pass re-fired the sync forever (the "too many re-renders"
-  // crash on /posts/[id]/media/[index]).
-  const loadSyncInput = useMemo(
-    () => ({
-      currentIndex,
-      isOpen,
-      loadAttempt,
-      media,
-      moderated: Boolean(post?.moderated),
-    }),
-    [currentIndex, isOpen, loadAttempt, media, post?.moderated]
-  );
-
-  // Sync isLoading with the current item. Async media (image/video/svg) flip it
-  // off via their onLoad/onLoadedData; everything else has no such event, so
-  // clear it immediately to avoid an infinite skeleton. Error state resets per
-  // item too. Moderated posts show the notice instead of media, so skip the
-  // whole loading lifecycle.
-  // Initialized from the first loadSyncInput; the adjust-during-render block
-  // below then only runs when the input genuinely changes (client-side item
-  // navigation), never on mount or during SSR.
-  const [isLoading, setIsLoading] = useState(
-    () =>
-      loadSyncInput.isOpen &&
-      !loadSyncInput.moderated &&
-      hasAsyncLoad(loadSyncInput.media[loadSyncInput.currentIndex])
-  );
-  // Set when the media element errors or the load times out, so the content
-  // area shows a retry button instead of an endless skeleton. `loadAttempt`
-  // remounts the media element on retry.
+  // An external post refresh rebuilds the attachments array. The browser
+  // fires no new load event for an unchanged src, so track the resource itself.
+  const sourceId =
+    isOpen && !post?.moderated && hasAsyncLoad(currentMedia)
+      ? currentMedia?.id
+      : undefined;
+  const [previousSource, setPreviousSource] = useState(sourceId);
+  const [isLoading, setIsLoading] = useState(Boolean(sourceId));
   const [mediaError, setMediaError] = useState(false);
-  // Whether the explicit-content gate has been dismissed for this post.
-  // Shared across surfaces (feed card, post page, media page) via the reveal
-  // store, so Continue is confirmed once per session, not once per mount.
   const explicitRevealed = useExplicitRevealed(post?.id);
-  const [prevLoadSyncInput, setPrevLoadSyncInput] = useState(loadSyncInput);
-  if (prevLoadSyncInput !== loadSyncInput) {
-    setPrevLoadSyncInput(loadSyncInput);
-    if (loadSyncInput.isOpen) {
-      if (loadSyncInput.moderated) {
-        // Force the load state off for moderated posts so the notice shows,
-        // never a stale spinner.
-        setIsLoading(false);
-      } else {
-        setIsLoading(
-          hasAsyncLoad(loadSyncInput.media[loadSyncInput.currentIndex])
-        );
-      }
-      setMediaError(false);
-    }
+  if (previousSource !== sourceId) {
+    setPreviousSource(sourceId);
+    setIsLoading(Boolean(sourceId));
+    setMediaError(false);
   }
 
   // Bumped on every video timeupdate so the load deadline below resets while
@@ -401,7 +390,7 @@ const MediaViewer = ({
     // oxlint-disable react/exhaustive-effect-dependencies -- these inputs
     // intentionally restart the load deadline; they are timer-reset triggers,
     // not values read inside the effect body.
-    currentIndex,
+    sourceId,
     loadAttempt,
     mediaProgressTick,
     // oxlint-enable react/exhaustive-effect-dependencies
@@ -409,17 +398,21 @@ const MediaViewer = ({
   ]);
 
   const handlePrevious = useCallback(() => {
+    if (media.length < 2) {
+      return;
+    }
     const next = currentIndex > 0 ? currentIndex - 1 : media.length - 1;
     onNavigate?.(next);
     setCurrentIndex(next);
-    setIsLoading(hasAsyncLoad(media[next]));
   }, [currentIndex, media, onNavigate]);
 
   const handleNext = useCallback(() => {
+    if (media.length < 2) {
+      return;
+    }
     const next = currentIndex < media.length - 1 ? currentIndex + 1 : 0;
     onNavigate?.(next);
     setCurrentIndex(next);
-    setIsLoading(hasAsyncLoad(media[next]));
   }, [currentIndex, media, onNavigate]);
 
   const handleSelectThumb = useCallback(
@@ -429,9 +422,8 @@ const MediaViewer = ({
       }
       onNavigate?.(index);
       setCurrentIndex(index);
-      setIsLoading(hasAsyncLoad(media[index]));
     },
-    [currentIndex, media, onNavigate]
+    [currentIndex, onNavigate]
   );
 
   const handleMediaLoaded = useCallback(() => {
@@ -457,9 +449,9 @@ const MediaViewer = ({
 
   const handleRetry = useCallback(() => {
     setLoadAttempt((attempt) => attempt + 1);
+    setIsLoading(true);
     setMediaError(false);
-    setIsLoading(hasAsyncLoad(currentMedia));
-  }, [currentMedia]);
+  }, []);
 
   const handleDownload = async () => {
     if (!currentMedia || isDownloading) {
@@ -552,24 +544,13 @@ const MediaViewer = ({
 
     return (
       <div className="relative flex h-full max-h-full w-full items-center justify-center">
-        {/* key remounts the image per media item + retry so the load state
-            resets cleanly instead of reusing one <img> whose src keeps
-            swapping */}
-        <Image
+        <ViewerPhoto
           key={`${item.id}-${loadAttempt}`}
-          alt={item.altText || `Media item ${currentIndex + 1}`}
-          className={cn(
-            "object-contain transition-opacity duration-200",
-            isLoading ? "opacity-0" : "opacity-100"
-          )}
-          fill
+          item={item}
+          index={currentIndex}
+          hidden={isLoading || mediaError}
           onError={handleMediaError}
           onLoad={handleMediaLoaded}
-          priority
-          quality={100}
-          sizes="95vw"
-          src={getViewerImageUrl(item)}
-          unoptimized
         />
       </div>
     );
@@ -580,7 +561,7 @@ const MediaViewer = ({
       <CustomVideoPlayer
         autoPlay
         captions={
-          item.id.startsWith("https://")
+          post?.external || item.id.startsWith("https://")
             ? []
             : [
                 {
@@ -625,98 +606,6 @@ const MediaViewer = ({
       />
     </div>
   );
-
-  // Minimal, clean grid of small 3D dual-bordered selector tiles.
-  // Completely stripped of noisy indicators, badges, headers, and inspector text.
-  const renderSidebarMediaGrid = () => {
-    if (media.length === 0) {
-      return null;
-    }
-
-    if (media.length === 1) {
-      const [single] = media;
-      const isVideo = single.type === "VIDEO";
-      return (
-        <div className="flex items-center">
-          <button
-            aria-current="true"
-            aria-label="Attached media (1 of 1)"
-            className={cn(
-              "group relative size-16 cursor-pointer overflow-hidden rounded-xl transition-all duration-150 active:translate-y-px",
-              "border-2 border-[#ff9500] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.35),inset_0_1px_2px_rgba(255,255,255,0.45),0_0_0_1px_rgba(0,0,0,0.9),0_2px_8px_rgba(255,149,0,0.3)]"
-            )}
-            onClick={() => handleSelectThumb(0)}
-            type="button"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- sidebar compact thumb */}
-            <img
-              alt={single.altText || "Attached media"}
-              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
-              decoding="async"
-              loading="lazy"
-              src={
-                isVideo
-                  ? getMediaProxyUrl(single)
-                  : getMediaImageUrl(single, "thumb-webp.webp")
-              }
-            />
-            {isVideo ? (
-              <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
-                <span className="flex size-4.5 items-center justify-center rounded-full bg-white/90 text-zinc-900 shadow-md">
-                  <Play className="ml-0.5 size-2 fill-current" />
-                </span>
-              </span>
-            ) : null}
-          </button>
-        </div>
-      );
-    }
-
-    return (
-      <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
-        {media.map((item, index) => {
-          const isActive = index === currentIndex;
-          const isVideo = item.type === "VIDEO";
-
-          return (
-            <button
-              key={item.id}
-              aria-current={isActive}
-              aria-label={`Select media ${index + 1} of ${media.length}`}
-              className={cn(
-                "group relative aspect-square cursor-pointer overflow-hidden rounded-xl transition-all duration-150 active:translate-y-px",
-                isActive
-                  ? "scale-[1.02] border-2 border-[#ff9500] opacity-100 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.35),inset_0_1px_2px_rgba(255,255,255,0.45),0_0_0_1px_rgba(0,0,0,0.9),0_2px_8px_rgba(255,149,0,0.3)]"
-                  : "border border-white/15 opacity-60 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1),inset_0_1px_1.5px_rgba(255,255,255,0.15),0_1px_3px_rgba(0,0,0,0.4)] hover:scale-[1.02] hover:border-white/30 hover:opacity-100"
-              )}
-              onClick={() => handleSelectThumb(index)}
-              type="button"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- sidebar compact thumb */}
-              <img
-                alt={item.altText || `Media ${index + 1}`}
-                className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                decoding="async"
-                loading="lazy"
-                src={
-                  isVideo
-                    ? getMediaProxyUrl(item)
-                    : getMediaImageUrl(item, "thumb-webp.webp")
-                }
-              />
-              {isVideo ? (
-                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
-                  <span className="flex size-4.5 items-center justify-center rounded-full bg-white/90 text-zinc-900 shadow-md">
-                    <Play className="ml-0.5 size-2 fill-current" />
-                  </span>
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-    );
-  };
 
   const renderMedia = () => {
     if (!currentMedia) {
@@ -1512,9 +1401,6 @@ const MediaViewer = ({
       {post ? (
         <aside className="hidden h-full w-[420px] flex-col border-l border-white/10 bg-[hsl(var(--background))] lg:flex">
           <div className="hide-native-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-            {/* The current post on the app's standard 3D subcard, composed
-                like the post page: author header, content, media strip, meta
-                and the feed's action row. */}
             <section className="sidebar-subcard rounded-2xl p-3">
               <div className="flex items-center gap-3">
                 <Link
@@ -1599,116 +1485,15 @@ const MediaViewer = ({
                     />
                   </div>
                 ) : null}
-                {media.length > 0 && !post.moderated ? (
-                  <div className="mt-3">
-                    {post.explicitContent ? (
-                      <ExplicitContentGate
-                        revealKey={post.id}
-                        className="h-full w-full"
-                        compact
-                        label="Explicit"
-                      >
-                        {renderSidebarMediaGrid()}
-                      </ExplicitContentGate>
-                    ) : (
-                      renderSidebarMediaGrid()
-                    )}
-                  </div>
-                ) : null}
               </div>
-
-              <div className="text-muted-foreground mt-3 flex items-center gap-2 text-sm">
-                {/* The timestamp is rendered in the viewer's local timezone,
-                    which can differ between server and client, so hydration
-                    is suppressed to avoid a mismatch on refresh. formatDate
-                    keeps the shape deterministic across locales. */}
-                <span suppressHydrationWarning>
-                  {formatDate(new Date(post.createdAt), "d MMM yyyy")}
-                </span>
-                <span aria-hidden>·</span>
-                <span suppressHydrationWarning>
-                  {formatDate(new Date(post.createdAt), "h:mm a")}
-                </span>
-              </div>
-
-              {/* Feed-style action row: eddies + aura left, views + share +
-                  bookmark right, exactly like the post card. */}
-              <div className="mt-3 flex items-center gap-1 border-t border-white/10 pt-3">
-                <button
-                  aria-label="View eddies"
-                  className="pill-3d-hover group text-muted-foreground inline-flex h-8 items-center justify-center gap-1 rounded-full border-0 px-2 text-sm font-medium active:translate-y-px"
-                  onClick={() => router.push(getPostPath(post))}
-                  type="button"
-                >
-                  <MessageSquare
-                    className={cn(
-                      "size-5",
-                      post._count.comments > 0 && "fill-current"
-                    )}
-                  />
-                  <span className="text-sm font-medium tabular-nums">
-                    {post._count.comments}
-                  </span>
-                </button>
-                {post.external ? (
-                  <ExternalVoteButton post={post.external} />
-                ) : (
-                  <AuraVoteButton
-                    authorName={post.user?.displayName || post.user?.username}
-                    initialState={{
-                      aura: post.aura ?? 0,
-                      userVote: post.vote?.[0]?.value ?? 0,
-                    }}
-                    postId={post.id}
-                  />
-                )}
-                <div className="flex-1" />
-                {post.external ? null : (
-                  <span
-                    className="text-muted-foreground flex h-8 cursor-default items-center gap-1.5 rounded-full px-2"
-                    title="Views"
-                  >
-                    <Eye className="size-5" />
-                    <span className="text-sm tabular-nums">
-                      {formatNumber(post.viewCount)}
-                    </span>
-                  </span>
-                )}
-                {post.external ? (
-                  <ExternalShareButton
-                    post={post.external}
-                    className="h-9! w-9!"
-                  />
-                ) : (
-                  <ShareButton
-                    className="h-9! w-9!"
-                    description={post.content}
-                    dialogDescription="Share this media with your network"
-                    dialogTitle="Share Media"
-                    postId={post.id}
-                    shareUrl={`${typeof window === "undefined" ? "" : window.location.origin}${getPostMediaPath(post, currentIndex)}`}
-                    thumbnail={getShareThumbnail(post, currentMedia)}
-                    title={`${post.user?.displayName || post.user?.username || "Post"} (@${post.user?.username || "unknown"}) on asocialmedia`}
-                  />
-                )}
-                {post.external ? (
-                  <ExternalBookmarkButton
-                    post={post.external}
-                    className="h-9! w-9!"
-                  />
-                ) : (
-                  <BookmarkButton
-                    className="h-9! w-9!"
-                    initialState={{
-                      isBookmarkedByUser: isBookmarkedByUser(
-                        post,
-                        sessionUser?.id
-                      ),
-                    }}
-                    postId={post.id}
-                  />
-                )}
-              </div>
+              <MediaSidebarFooter
+                post={post}
+                media={media}
+                currentIndex={currentIndex}
+                onSelect={handleSelectThumb}
+                viewerId={sessionUser?.id}
+                shareThumbnail={getShareThumbnail(post, currentMedia)}
+              />
             </section>
 
             {/* Desktop Video Transcript Card */}

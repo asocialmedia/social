@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import { externalFollowAuthors, filterExternalMediaSafety } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import type { BlueskyLabels } from "@asm/protocols/discovery";
 import {
   externalPostSchema,
   mastodonAuthorId,
@@ -139,7 +140,8 @@ export async function readFollowingFeed(
   refresh = false,
   includeExplicit = false,
   cachedOnly = false,
-  federated: boolean | "mastodon" = false
+  federated: boolean | "mastodon" = false,
+  labels?: BlueskyLabels
 ) {
   const authors = await activeAuthors(userId, federated);
   const mixed = authors.some(
@@ -255,7 +257,8 @@ export async function readFollowingFeed(
           params,
           bounded,
           requestId,
-          includeExplicit
+          includeExplicit,
+          labels
         );
         if (!("items" in page)) {
           throw new ProtocolGatewayError(503, "invalid_author_feed");

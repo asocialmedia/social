@@ -52,11 +52,19 @@ export const mastodonDiscoveryInstances = [
   "mastodon.online",
   "fosstodon.org",
 ] as const;
-// Additional approved origins can resolve public conversations without joining discovery.
-export const mastodonInstance = z.enum([
-  ...mastodonDiscoveryInstances,
-  "mastodon.de",
-]);
+// Discovery seeds bound background work. Interactive reads can target any public DNS name.
+// Require canonical ASCII (including punycode), with no credentials, ports, IP literals or root dot.
+export const mastodonInstance = z
+  .string()
+  .max(253)
+  .regex(
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u
+  )
+  .refine(
+    (host) =>
+      !isPrivateOrReservedHost(host) &&
+      !/\.(?:invalid|test|example|onion|arpa)$/u.test(host)
+  );
 export type MastodonInstance = z.infer<typeof mastodonInstance>;
 export function mastodonInventoryFor(instance: MastodonInstance) {
   return instance === "mastodon.social"
@@ -66,7 +74,7 @@ export function mastodonInventoryFor(instance: MastodonInstance) {
 
 export const mastodonLocalId = z.string().regex(/^[0-9]{1,24}$/);
 const actorPattern =
-  /^https:\/\/(?<host>[a-z.]+)\/(?:users\/[A-Za-z0-9_]{1,64}|ap\/users\/[0-9]{1,24})$/;
+  /^https:\/\/(?<host>[a-z0-9.-]+)\/(?:users\/[A-Za-z0-9_]{1,64}|ap\/users\/[0-9]{1,24})$/;
 export const mastodonAuthorId = z
   .string()
   .max(128)
@@ -119,14 +127,21 @@ export function mastodonMediaHost(instance: MastodonInstance) {
   if (instance === "fosstodon.org") {
     return "cdn.fosstodon.org";
   }
-  return instance === "mastodon.de" ? "media.mastodon.de" : `files.${instance}`;
+  if (instance === "mastodon.de") {
+    return "media.mastodon.de";
+  }
+  if (instance === "mastodon.social" || instance === "mastodon.online") {
+    return `files.${instance}`;
+  }
+  return instance;
 }
 export const mastodonImageSource = z
   .string()
   .max(512)
   .regex(
-    /^https:\/\/(?:files\.mastodon\.(?:social|online)|cdn\.fosstodon\.org|media\.mastodon\.de)\/accounts\/(?:avatars|headers)\/(?:\d{3}\/){3,8}(?:original|static)\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/u
-  );
+    /^https:\/\/[a-z0-9.-]+\/accounts\/(?:avatars|headers)\/(?:\d{3}\/){3,8}(?:original|static)\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/u
+  )
+  .refine((value) => mastodonInstance.safeParse(value.split("/")[2]).success);
 export function mastodonImagePath(actor: string, kind: "avatar" | "banner") {
   return `/api/protocols/mastodon/image?kind=${kind}&actor=${encodeURIComponent(actor)}`;
 }
@@ -194,8 +209,9 @@ export const mastodonAttachmentSource = z
   .string()
   .max(512)
   .regex(
-    /^https:\/\/(?:files\.mastodon\.(?:social|online)|cdn\.fosstodon\.org|media\.mastodon\.de)\/media_attachments\/files\/(?:\d{3}\/){3,8}original\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|mp4)$/u
-  );
+    /^https:\/\/[a-z0-9.-]+\/media_attachments\/files\/(?:\d{3}\/){3,8}original\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|mp4)$/u
+  )
+  .refine((value) => mastodonInstance.safeParse(value.split("/")[2]).success);
 export function mastodonAttachmentPath(
   uri: string,
   revision: string,
@@ -296,6 +312,7 @@ export const mastodonPostSchema = z
         })
       )
       .max(4),
+    aiGenerated: z.literal(true).optional(),
     labels: z.array(z.string()).max(0),
     upstreamCounts: z.object({
       likes: counter,
@@ -344,6 +361,16 @@ export const mastodonBatchIds = z
   .refine((ids) => new Set(ids).size === ids.length);
 export const mastodonResourceQuery = z.discriminatedUnion("kind", [
   z.strictObject({
+    kind: z.literal("search"),
+    instance: mastodonInstance,
+    scope: z.enum(["tag", "instance", "account", "profile"]),
+    term: z
+      .string()
+      .min(1)
+      .max(80)
+      .regex(/^[\p{L}\p{N}\p{M}_ .-]+$/u),
+  }),
+  z.strictObject({
     kind: z.literal("batch"),
     instance: mastodonInstance,
     ids: z
@@ -373,6 +400,7 @@ export const mastodonResourceQuery = z.discriminatedUnion("kind", [
 ]);
 export type MastodonResourceQuery = z.infer<typeof mastodonResourceQuery>;
 export const mastodonResourceSchema = z.object({
+  profiles: z.array(mastodonAuthorSchema).max(6).optional(),
   author: mastodonAuthorSchema.optional(),
   images: z
     .object({
@@ -407,3 +435,52 @@ export const mastodonThreadSchema = mastodonResourceSchema
     partial: resource.partial || resource.items.includes(undefined),
     items: resource.items.filter((item) => item !== undefined),
   }));
+
+// Upstream actions are separate from ASM bookmarks, amplification and comments.
+export const mastodonWriteSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("inspect"), uri: mastodonPostId }),
+  z.strictObject({
+    action: z.enum(["favourite", "boost"]),
+    uri: mastodonPostId,
+    active: z.boolean(),
+  }),
+  z.strictObject({
+    action: z.literal("reply"),
+    uri: mastodonPostId,
+    text: z.string().trim().min(1).max(500),
+    requestId: z.uuid(),
+  }),
+  z.strictObject({
+    action: z.literal("follow"),
+    actor: mastodonAuthorId,
+    active: z.boolean(),
+  }),
+]);
+export type MastodonWrite = z.infer<typeof mastodonWriteSchema>;
+export const mastodonWriteResult = z.object({
+  favourited: z.boolean().optional(),
+  boosted: z.boolean().optional(),
+  following: z.boolean().optional(),
+  replied: z.boolean().optional(),
+});
+export type MastodonActionState = z.infer<typeof mastodonWriteResult>;
+export function mastodonActionOptions(
+  uri: string,
+  actor: string,
+  state: MastodonActionState
+) {
+  return [
+    {
+      label: state.favourited ? "Undo favourite" : "Favourite",
+      input: { action: "favourite", uri, active: !state.favourited },
+    },
+    {
+      label: state.boosted ? "Undo boost" : "Boost",
+      input: { action: "boost", uri, active: !state.boosted },
+    },
+    {
+      label: state.following ? "Unfollow author" : "Follow author",
+      input: { action: "follow", actor, active: !state.following },
+    },
+  ] satisfies { label: string; input: MastodonWrite }[];
+}

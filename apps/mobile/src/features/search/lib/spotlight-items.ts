@@ -499,7 +499,7 @@ export function searchPlaceholder(source: SearchSource): string {
   if (source === "bluesky") {
     return "Search Bluesky accounts and posts";
   } else if (source === "mastodon") {
-    return "Search Mastodon accounts and posts";
+    return "@user@server, #tag or server domain";
   }
   if (source === "asm") {
     return "Search asocialmedia accounts, posts, communities";

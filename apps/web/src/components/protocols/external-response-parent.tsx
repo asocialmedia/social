@@ -7,6 +7,7 @@ import { ResponseParentRow } from "@/components/responses/response-parent-card";
 import { externalPostView } from "@/lib/posts/presentation";
 
 import { BlueskyUnavailable } from "./bluesky-unavailable";
+import { BlueskyWarning } from "./bluesky-warning";
 import { useExternalPost } from "./use-external-post";
 
 export function ExternalResponseParent({
@@ -67,10 +68,12 @@ export function ExternalResponseParentRow({
       }
     : null;
   return (
-    <ResponseParentRow
-      parent={parent}
-      parentPostId={uri}
-      external={post ?? undefined}
-    />
+    <BlueskyWarning key={uri} item={post ?? {}}>
+      <ResponseParentRow
+        parent={parent}
+        parentPostId={uri}
+        external={post ?? undefined}
+      />
+    </BlueskyWarning>
   );
 }

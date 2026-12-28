@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { pinnedGenerators } from "./bluesky/collections";
+import { blueskyLabels } from "./bluesky/labels";
 import type { NetworkTopicScope } from "./network-topics";
 
 export const NETWORK_LANGUAGES = [
@@ -116,6 +118,8 @@ function resolveContentLanguages(
 export const networkPreferencesSchema = z
   .object({
     activeProfileId: networkProfileSchema.shape.id,
+    blueskyFeeds: pinnedGenerators.optional(),
+    blueskyLabels: blueskyLabels.optional(),
     avoidedTopics: z
       .array(interestSchema)
       .max(64)

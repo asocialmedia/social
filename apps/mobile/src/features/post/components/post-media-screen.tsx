@@ -8,6 +8,7 @@
 // panel (user, text, AI/ALT badges, eddies + aura + share + bookmark
 // actions, video control row). Swipe pages between attachments; the URL
 // index stays shareable via replace (no remount, like web onNavigate).
+import { useMastodonPhotoRetry } from "@asm/ui/hooks/use-mastodon-photo-retry";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -87,7 +88,7 @@ import {
   mediaGridImageUrl,
   mediaImageUrl,
   mediaPosterUrl,
-  mediaVideoUrl,
+  mediaVideoSource,
 } from "@/features/feed/lib/media-url";
 import { saveMedia } from "@/features/feed/lib/save-media";
 import {
@@ -269,15 +270,12 @@ function VideoSurface({
   const isMuted = useVideoMuteStore((state) => state.isMuted);
   const setMuted = useVideoMuteStore((state) => state.setMuted);
   const viewRef = useRef<VideoViewType>(null);
-  const player = useVideoPlayer(
-    mediaVideoUrl(apiBase, media.id, media.hasHls),
-    (created) => {
-      // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
-      created.muted = useVideoMuteStore.getState().isMuted;
-      // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
-      created.timeUpdateEventInterval = 0.25;
-    }
-  );
+  const player = useVideoPlayer(mediaVideoSource(apiBase, media), (created) => {
+    // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
+    created.muted = useVideoMuteStore.getState().isMuted;
+    // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
+    created.timeUpdateEventInterval = 0.25;
+  });
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(() => player.duration);
   const [playing, setPlaying] = useState(false);
@@ -409,9 +407,11 @@ function VideoSurface({
     void (async () => {
       try {
         const cookie = await authClient.getCookie();
-        const vtt = media.id.startsWith("https://")
-          ? ""
-          : await fetchCaptionsVtt(media.id, { apiBase, cookie });
+        const vtt =
+          media.id.startsWith("https://") ||
+          media.id.startsWith("/api/protocols/mastodon/attachment?")
+            ? ""
+            : await fetchCaptionsVtt(media.id, { apiBase, cookie });
         if (cancelled || !vtt) {
           return;
         }
@@ -1024,6 +1024,7 @@ export function PostMediaScreen({
       return (
         <GalleryImage
           key={item.id}
+          active={active}
           item={item}
           index={index}
           apiBase={apiBase}
@@ -1447,10 +1448,12 @@ export function PostMediaScreen({
 }
 
 function GalleryImage({
+  active,
   item,
   index,
   apiBase,
 }: {
+  active: boolean;
   item: FeedMedia;
   index: number;
   apiBase: string;
@@ -1461,6 +1464,9 @@ function GalleryImage({
   const { offline, restores } = useConnectivity();
   const failedUrl = failure?.restores === restores ? failure.url : undefined;
   const url = failedUrl ? preview : full;
+  const retry = useMastodonPhotoRetry(item.id, () =>
+    setFailure({ url, restores })
+  );
   if (failedUrl === preview) {
     return (
       <View className="flex-1 items-center justify-center gap-3 px-6">
@@ -1486,13 +1492,18 @@ function GalleryImage({
   }
   return (
     <Image
-      key={url}
+      key={`${url}:${retry.attempt}`}
       accessibilityLabel={item.altText ?? `Media item ${index + 1}`}
       cachePolicy={imageCachePolicy(url, isGifMedia(item))}
       contentFit="contain"
       source={{ uri: url }}
       style={styles.media}
-      onError={() => setFailure({ url, restores })}
+      onLoad={retry.handleLoad}
+      onError={
+        active && !offline
+          ? retry.handleError
+          : () => setFailure({ url, restores })
+      }
     />
   );
 }

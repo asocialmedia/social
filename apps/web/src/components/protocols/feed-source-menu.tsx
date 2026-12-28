@@ -196,6 +196,18 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
         </fieldset>
       ) : null}
 
+      {user ? (
+        <Link
+          href="/network/bluesky/feeds"
+          className="pill-3d-hover mb-2 flex items-center gap-2 rounded-xl px-2 py-2 text-xs font-semibold"
+        >
+          <BlueskyIcon className="size-4 text-sky-500" tooltip={false} />
+          Feeds and Starter Packs{" "}
+          {network.settings.preferences.blueskyFeeds?.length
+            ? `(${network.settings.preferences.blueskyFeeds.length})`
+            : ""}
+        </Link>
+      ) : null}
       <div className="flex flex-col gap-1.5">
         {SOURCE_OPTIONS.map((opt) => {
           const isSelected = activeSource === opt.value;

@@ -15,19 +15,18 @@ import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import MediaRouteSkeleton from "@/components/layouts/skeletons/media-route-skeleton";
 import PostDetailSkeleton from "@/components/layouts/skeletons/post-detail-skeleton";
 import kyInstance from "@/lib/ky";
-import { getPostAttachments } from "@/lib/posts/post-normalize";
-import { getPostMediaPath, getPostPath } from "@/lib/posts/post-url";
 import { externalPostView } from "@/lib/posts/presentation";
 import { withViewTransition } from "@/lib/view-transition";
 
 import { BlueskyUnavailable } from "./bluesky-unavailable";
+import { BlueskyWarning } from "./bluesky-warning";
 import { ExternalDiscussion } from "./external-discussion";
 import { ExternalResponses } from "./external-responses";
 import { useBlueskyProfile } from "./use-bluesky-profile";
 import { useExternalPost } from "./use-external-post";
 
-const MediaViewer = dynamic(
-  () => import("@/components/home/feedview/media-viewer"),
+const MediaPage = dynamic(
+  () => import("@/app/(main)/posts/[postId]/media/[index]/media-page"),
   { loading: () => <MediaRouteSkeleton /> }
 );
 
@@ -100,31 +99,23 @@ export function ExternalPostPage({
     const post = externalPostView(externalPostData);
     if (mediaIndex !== null && post.attachments.length) {
       return (
-        <MediaViewer
-          standalone
-          isOpen
-          initialIndex={Math.max(
-            0,
-            Math.min(Number(mediaIndex) || 0, post.attachments.length - 1)
-          )}
-          media={getPostAttachments(post)}
-          post={post}
-          onClose={() => {
-            // Pop back to the post page if we have history, otherwise replace
-            // to avoid pushing duplicate history entries that trap back navigation.
-            if (typeof window !== "undefined" && window.history.length > 1) {
-              withViewTransition(() => router.back());
-            } else {
-              withViewTransition(() => router.replace(getPostPath(post)));
+        <BlueskyWarning key={externalPostData.id} item={externalPostData}>
+          <MediaPage
+            initialMediaIndex={
+              /^\d+$/u.test(mediaIndex)
+                ? Math.min(Number(mediaIndex), post.attachments.length - 1)
+                : 0
             }
-          }}
-          onNavigate={(index) =>
-            router.replace(getPostMediaPath(post, index), { scroll: false })
-          }
-        />
+            post={post}
+          />
+        </BlueskyWarning>
       );
     }
-    return <ClientPost key={post.id} post={post} userData={null} />;
+    return (
+      <BlueskyWarning key={post.id} item={externalPostData}>
+        <ClientPost key={post.id} post={post} userData={null} />
+      </BlueskyWarning>
+    );
   }
   return (
     <main className="mx-auto w-full max-w-2xl">

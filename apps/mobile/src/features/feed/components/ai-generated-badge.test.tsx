@@ -31,7 +31,7 @@ mock.module("@/components/surface/gradient-3d", () => ({
 }));
 mock.module("@/components/feedback/toast", () => ({ toast: () => {} }));
 
-const { AiGeneratedBadge, BlueskyAiBadge } =
+const { AiGeneratedBadge, ExternalAiBadge } =
   await import("./ai-generated-badge");
 
 test("Android labels native provenance and explains the source of external declarations", () => {
@@ -42,7 +42,7 @@ test("Android labels native provenance and explains the source of external decla
   expect(native).toContain('aria-label="AI-generated content"');
   expect(native).not.toContain("Bluesky label");
   const external = renderToStaticMarkup(
-    <BlueskyAiBadge post={{ labels: [], selfLabels: ["ai-generated"] }} />
+    <ExternalAiBadge post={{ labels: [], selfLabels: ["ai-generated"] }} />
   );
   expect(external).toContain(
     'aria-label="AI-generated content (Bluesky label)"'
@@ -57,7 +57,7 @@ test("Android omits the pill when evidence is absent or negative", () => {
     ).toBe("");
   }
   expect(
-    renderToStaticMarkup(<BlueskyAiBadge post={{ labels: ["promotion"] }} />)
+    renderToStaticMarkup(<ExternalAiBadge post={{ labels: ["promotion"] }} />)
   ).toBe("");
 });
 
@@ -87,4 +87,15 @@ test("Android parent covers get one inline marker while visible galleries own th
       { labels: [], selfLabels: ["ai-generated"] }
     )
   ).toEqual(declared);
+});
+
+test("Mastodon hashtags use the ASM badge with an accurate source hint", () => {
+  const html = renderToStaticMarkup(
+    <ExternalAiBadge
+      post={{ source: "mastodon", labels: [], text: "Birds #AIGenerated" }}
+    />
+  );
+  expect(html).toContain("AI Generated");
+  expect(html).toContain("AI-generated content (Mastodon tag)");
+  expect(html).not.toContain("Bluesky");
 });

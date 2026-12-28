@@ -1,3 +1,17 @@
+export {
+  blueskyThread,
+  blueskyThreadSummary,
+  blueskyDeliveryMessage,
+  type BlueskyDelivery,
+  type BlueskyPart,
+} from "./bluesky/thread";
+export {
+  defineSourceAdapter,
+  externalCard,
+  externalMediaProxy,
+  hackerNewsCard,
+} from "./source-adapter";
+export type { SourceAdapter, SourceReadContext } from "./source-adapter";
 export { externalObjectIdentity } from "./mastodon";
 export { mastodonMark, mastodonWhiteMark } from "./mastodon-mark";
 export { isPrivateOrReservedHost } from "./public-host";
@@ -7,6 +21,9 @@ export {
   externalTopicMatch,
   externalRegionalRelevance,
   externalAiDeclaration,
+  externalAiBadge,
+  aiBadgeInfo,
+  type ExternalAiSource,
   parentPreviewAiBadge,
   restoreExternalAiBadges,
   mergeTopicWeights,
@@ -23,6 +40,7 @@ export interface ExternalAuthor {
   createdAt?: string;
   description?: string;
   labels: string[];
+  labelSources?: { did: string; value: string }[];
   upstreamCounts: { followers?: number; following?: number; posts?: number };
 }
 
@@ -120,7 +138,9 @@ export interface ExternalPost {
   countersObservedAt?: number;
   languages: string[];
   labels: string[];
+  labelSources?: { did: string; value: string }[];
   selfLabels?: string[];
+  aiGenerated?: true;
   tags?: string[];
   facets?: { tags: string[]; links: string[]; mentions: string[] };
   media: ExternalMedia[];

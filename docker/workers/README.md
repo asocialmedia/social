@@ -1,6 +1,6 @@
 # Optional read and inference capacity
 
-Each Dokploy host is a separate Swarm manager. Alpha's ASM Worker Gateway uses the HAProxy configuration in [gateway.cfg](gateway.cfg). It accepts the existing TLS connections on 13414 and 14443. The temporary host has no database, Redis, session, telemetry or Jetstream credentials. It handles public reads and image inference. Durable hydration jobs remain on the permanent hosts.
+Each Dokploy host is a separate Swarm manager. Alpha's ASM Worker Gateway uses the HAProxy configuration in [gateway.cfg](gateway.cfg). It accepts the existing TLS connections on 13414 and 14443. The temporary host has no database, Redis, session, telemetry or Jetstream credentials. It handles public reads, image inference and promotion checks on redacted public text. Durable hydration jobs remain on the permanent hosts.
 
 The gateway environment supplies PRIMARY_CLASSIFIER, SECONDARY_CLASSIFIER and PRIMARY_READER as internal host and port pairs. RELAY is the internal name of Alpha's ASM Optional Relay. CLASSIFIER_TOKEN and READER_TOKEN match the permanent services. TEMP_CLASSIFIER_TOKEN and TEMP_READER_TOKEN are unique to this attachment. Store these values in Dokploy only. The loopback listeners verify the incoming bearer token before substituting the temporary one. Keep the permanent certificate mount and validate the config with haproxy -c before deploying.
 
@@ -15,6 +15,8 @@ The asm-detachable project on the temporary server runs ASM Optional Protocols i
 
 ## Scheduler rollout
 
-Deploy the gateway before media processing. An authenticated model response reports the healthy classifier count. The media service sets a shared BullMQ limit of two simultaneous external safety jobs and two starts per second per healthy classifier, capped at six. A missing header assumes one classifier. An unhealthy response reduces the budget to one probe at a time. Check the budget in the feed.authority.media logs.
+Deploy the gateway before media processing. The classifier listener admits authenticated JSON POST requests to the exact `/v1/promotion/batch` path alongside model and image requests. Run `bash scripts/testing/mtls.sh` to test the gateway and private classifier proxies. Update the mounted HAProxy configuration in Dokploy and reload the gateway when these routes change. Verify successful promotion batches and image inference after reload.
+
+An authenticated model response reports the healthy classifier count. The media service sets a shared BullMQ limit of two simultaneous external safety jobs and two starts per second per healthy classifier, capped at six. A missing header assumes one classifier. An unhealthy response reduces the budget to one probe at a time. Check the budget in the feed.authority.media logs.
 
 The Rust scheduler replaces the protocol ranking consumer. See [Rust service operations](../../services/README.md) for deployment, fallback and health checks. Protocol hydration still uses the existing durable queue. A scheduled reader is eligible for public reads only.

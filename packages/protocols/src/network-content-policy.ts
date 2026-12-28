@@ -1,3 +1,4 @@
+import { blueskyLabelDecision } from "./bluesky/labels";
 import {
   blueskyMediaIsExplicit,
   hasRestrictedDiscoveryLabels,
@@ -62,7 +63,7 @@ function parseStoredEmbeds(
 
 type ContentPreferences = Pick<
   NetworkPreferences,
-  "avoidedTopics" | "showExplicitContent"
+  "avoidedTopics" | "showExplicitContent" | "blueskyLabels"
 >;
 
 export function activeNetworkInterests(
@@ -191,6 +192,12 @@ export function externalNetworkPostAllowed(
   scope?: NetworkTopicScope
 ): boolean {
   const policy = scopedNetworkPreferences(preferences, scope);
+  if (
+    post.source === "bluesky" &&
+    blueskyLabelDecision(post, preferences.blueskyLabels).visibility === "hide"
+  ) {
+    return false;
+  }
   const visited = new Set<ExternalPost>();
   let current: ExternalPost | undefined = post;
   while (current) {

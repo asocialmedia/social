@@ -15,6 +15,7 @@ import { readExternalParent } from "../lib/external-interactions";
 import type { FeedPost } from "../lib/feed-types";
 import { useExternalExclusions } from "../state/feed-source-store";
 import { BlueskyUnavailable } from "./bluesky-unavailable";
+import { BlueskyWarning } from "./bluesky-warning";
 
 function ParentSkeleton() {
   const { theme } = useAppTheme();
@@ -87,7 +88,11 @@ export function ExternalResponseParent({
       </View>
     );
   }
-  return renderParent(source, post);
+  return (
+    <BlueskyWarning key={uri} item={source}>
+      {renderParent(source, post)}
+    </BlueskyWarning>
+  );
 }
 
 const styles = StyleSheet.create({

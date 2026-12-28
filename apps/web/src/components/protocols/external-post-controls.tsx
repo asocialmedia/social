@@ -45,7 +45,7 @@ export function ExternalVoteButton({
   layout,
 }: {
   post: ExternalPost;
-  layout?: "menu";
+  layout?: "menu" | "media";
 }) {
   const interaction = useExternalInteractions(post);
   const feedback = useExternalFeedback(post);
@@ -55,7 +55,16 @@ export function ExternalVoteButton({
   };
   return (
     <AuraVoteButton
-      engagement={<ExternalLikeButton post={post} />}
+      engagement={
+        <ExternalLikeButton
+          post={post}
+          className={
+            layout === "media"
+              ? "btn-3d-surface h-9 gap-1.5 px-3 text-[13px]"
+              : undefined
+          }
+        />
+      }
       likeCount={post.upstreamCounts.likes ?? null}
       layout={layout}
       authorName={post.author.displayName}

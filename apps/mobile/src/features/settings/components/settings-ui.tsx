@@ -27,6 +27,7 @@ import Animated, {
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
+  blueskySurfaceShadows,
   BTN_ON_DANGER,
   BTN_ON_GOOGLE,
   BTN_ON_REDDIT,
@@ -276,6 +277,8 @@ function chipText(on: boolean, isDark: boolean): string {
 }
 
 export type SettingsButtonTone =
+  | "bluesky"
+  | "mastodon"
   | "danger"
   | "gray"
   | "onDanger"
@@ -392,6 +395,17 @@ function buttonTone(
   tone: SettingsButtonTone,
   isDark: boolean
 ): ButtonToneRecipe {
+  if (tone === "bluesky" || tone === "mastodon") {
+    const mastodon = tone === "mastodon";
+    return {
+      colors: mastodon ? ["#6364ff", "#563acc"] : ["#159dff", "#0866df"],
+      pressedColors: mastodon ? ["#563acc", "#4932b9"] : ["#0b8cf0", "#0758bf"],
+      shadows: blueskySurfaceShadows(isDark, tone),
+      pressedShadows:
+        "inset 0 0 0 1px rgba(255,255,255,0.2), inset 0 1px 2px rgba(0,0,0,0.15), 0 0 0 1px rgba(0,0,0,0.25)",
+      textColor: "#ffffff",
+    };
+  }
   if (tone === "surface") {
     const { pressed, resting } = btnSurface(isDark);
     return {

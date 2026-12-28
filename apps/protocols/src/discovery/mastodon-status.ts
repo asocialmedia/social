@@ -49,6 +49,7 @@ const attachment = z.object({
   description: z.string().max(2000).nullable(),
   remote_url: z.null().optional(),
   meta: z.object({
+    ai_generated: z.literal(true).optional().catch(undefined),
     original: z.object({
       width: z.number(),
       height: z.number(),
@@ -93,6 +94,7 @@ function acceptedReference(input: unknown, reader: MastodonInstance) {
   return { origin, id, uri: row.uri, actor: account.uri };
 }
 const status = z.object({
+  ai_generated: z.literal(true).optional().catch(undefined),
   id: mastodonLocalId,
   account: accountSchema,
   visibility: z.literal("public"),
@@ -140,7 +142,7 @@ const status = z.object({
   replies_count: z.number(),
   reblogs_count: z.number(),
   favourites_count: z.number(),
-  quotes_count: z.number(),
+  quotes_count: z.number().default(0),
 });
 
 const entities: Record<string, string> = {
@@ -430,6 +432,11 @@ export function normalizeMastodonStatus(
     countersObservedAt: observedAt,
     languages: row.language ? [row.language] : [],
     tags: row.tags.map((tag) => tag.name),
+    ...(!warned &&
+    (row.ai_generated ||
+      row.media_attachments.some((asset) => asset.meta.ai_generated))
+      ? { aiGenerated: true }
+      : {}),
     media: row.media_attachments.map((image, index) => ({
       type: image.type,
       url: mastodonAttachmentPath(row.uri, revision, index),

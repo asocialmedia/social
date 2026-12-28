@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { ExternalPost } from "@asm/protocols/contracts";
+import type { BlueskyPart, ExternalPost } from "@asm/protocols/contracts";
 import {
   asAtUriString,
   currentDatetimeString,
@@ -14,7 +14,14 @@ export type BlueskyWrite =
   | { action: "amplify" | "bookmark"; active: boolean; uri: string }
   | { action: "comment"; content: string; requestId: string; uri: string };
 
-// The same authenticated action always addresses the same repository record, even after a lost response.
+export function assertBlueskyAuthor(client: Client, did: string) {
+  if (!did || client.did !== did) {
+    throw new Error("The Bluesky account changed");
+  }
+}
+
+// Stable public record IDs use the linked account DID, target and action only.
+// Keep the encoding compatible with records created before a lost response.
 export function blueskyInteractionKey(
   did: string,
   uri: string,
@@ -40,9 +47,11 @@ export function blueskyInteractionKey(
 
 export async function writeBlueskyInteraction(
   client: Client,
+  did: string,
   input: BlueskyWrite,
   post?: ExternalPost
 ) {
+  assertBlueskyAuthor(client, did);
   const signal = AbortSignal.timeout(12_000);
   const uri = asAtUriString(input.uri);
   if (input.action === "bookmark") {
@@ -65,7 +74,7 @@ export async function writeBlueskyInteraction(
     return;
   }
   const rkey = blueskyInteractionKey(
-    client.did ?? "",
+    did,
     input.uri,
     input.action === "comment" ? `comment:${input.requestId}` : "repost"
   );
@@ -145,4 +154,65 @@ export async function writeBlueskyInteraction(
       throw error;
     }
   }
+}
+
+// Each reply needs the preceding CID. Stable keys also recover a committed
+// record when the PDS accepts a write but the response is lost.
+export async function writeBlueskyThread(
+  client: Client,
+  did: string,
+  postId: string,
+  parts: readonly BlueskyPart[],
+  signal = AbortSignal.timeout(15_000)
+) {
+  assertBlueskyAuthor(client, did);
+  if (!parts.length) {
+    throw new Error("Missing Bluesky author or text");
+  }
+  interface Reference {
+    uri: ReturnType<typeof asAtUriString>;
+    cid: string;
+  }
+  const publish = async (
+    index: number,
+    root?: Reference,
+    parent?: Reference
+  ): Promise<void> => {
+    const part = parts[index];
+    if (!part) {
+      return;
+    }
+    const rkey = blueskyInteractionKey(did, postId, `crosspost:${index}`);
+    const reply = parent && root ? { parent, root } : undefined;
+    let record: Reference;
+    try {
+      record = await client.create(
+        app.bsky.feed.post,
+        {
+          createdAt: currentDatetimeString(),
+          text: part.text,
+          ...(reply ? { reply } : {}),
+        },
+        { rkey, signal }
+      );
+    } catch (error) {
+      const existing = await client.get(app.bsky.feed.post, { rkey, signal });
+      const previous = existing.value.reply;
+      if (
+        !existing.cid ||
+        existing.uri !== `at://${did}/app.bsky.feed.post/${rkey}` ||
+        existing.value.text !== part.text ||
+        previous?.parent.uri !== parent?.uri ||
+        previous?.parent.cid !== parent?.cid ||
+        previous?.root.uri !== root?.uri ||
+        previous?.root.cid !== root?.cid
+      ) {
+        throw error;
+      }
+      record = { cid: existing.cid, uri: existing.uri };
+    }
+    const current = { cid: record.cid, uri: record.uri };
+    return publish(index + 1, root ?? current, current);
+  };
+  await publish(0);
 }

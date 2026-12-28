@@ -13,7 +13,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import type { VideoPlayer } from "expo-video";
-import { Pause, Play, Volume2, VolumeX } from "lucide-react-native";
+import { Maximize2, Pause, Play, Volume2, VolumeX } from "lucide-react-native";
 import {
   createContext,
   useCallback,
@@ -75,7 +75,7 @@ import {
   mediaImageUrl,
   mediaPosterUrl,
   isGifMedia,
-  mediaVideoUrl,
+  mediaVideoSource,
 } from "../lib/media-url";
 import {
   cuesFromTranscript,
@@ -553,7 +553,7 @@ export function VideoTile({
     (!exclusiveAutoplay || autoplayOwner) &&
     ((autoPlayEnabled === true && autoplayOwner) || engaged || hasPlayed);
   const player = useVideoPlayer(
-    prepareVideo ? mediaVideoUrl(apiBase, media.id, media.hasHls) : null,
+    prepareVideo ? mediaVideoSource(apiBase, media) : null,
     (created) => {
       // oxlint-disable-next-line react/immutability -- muting is expo-video's documented player API; no setter exists
       created.muted = useVideoMuteStore.getState().isMuted;
@@ -586,7 +586,7 @@ export function VideoTile({
   useEventListener(player, "statusChange", (event) => {
     setSourceStatus({ player, status: event.status });
   });
-  // Web's isFailed: a broken poster or clip shows the nomedia still.
+  // A missing Bluesky thumbnail must not disable a playable playlist.
   const [posterFailed, setPosterFailed] = useState(false);
   // Web's isVideoActive: set once frames are actually on screen while
   // playing, and kept through a pause so the paused frame stays visible.
@@ -600,7 +600,8 @@ export function VideoTile({
   const playbackTimeRef = useRef(0);
   const loadedDurationRef = useRef<number | null>(null);
 
-  const isFailed = posterFailed || videoStatus === "error";
+  const remoteHls = media.hasHls && media.id.startsWith("https://");
+  const isFailed = (posterFailed && !remoteHls) || videoStatus === "error";
   const isVideoActive = prepareVideo && firstFrame && hasPlayed;
   const controlsVisible = autoPlayEnabled === true || engaged;
 
@@ -807,7 +808,8 @@ export function VideoTile({
   }
 
   const playbackLabel = isPlaying ? "Pause video" : "Play video";
-  const previewLabel = onPressPreview ? "Open video" : playbackLabel;
+  const openPreview = remoteHls ? undefined : onPressPreview;
+  const previewLabel = openPreview ? "Open video" : playbackLabel;
   return wrapFrame(
     <MediaHold media={media} style={frameStyle}>
       {prepareVideo ? (
@@ -838,9 +840,13 @@ export function VideoTile({
             }
           }}
           onError={() => setPosterFailed(true)}
-          source={{
-            uri: mediaPosterUrl(apiBase, media.id, media.thumbnailKey),
-          }}
+          source={
+            remoteHls && (!media.thumbnailKey || posterFailed)
+              ? noMediaImage
+              : {
+                  uri: mediaPosterUrl(apiBase, media.id, media.thumbnailKey),
+                }
+          }
           style={styles.fill}
         />
       </Animated.View>
@@ -853,12 +859,14 @@ export function VideoTile({
         style={styles.fill}
       />
       <Pressable
-        accessibilityLabel={media.altText ?? previewLabel}
-        accessibilityRole={onPressPreview ? "link" : "button"}
+        accessibilityLabel={
+          media.altText ? `${previewLabel}, ${media.altText}` : previewLabel
+        }
+        accessibilityRole={openPreview ? "link" : "button"}
         onPress={(event) => {
           event.stopPropagation();
           if (!useMediaPreviewStore.getState().request) {
-            (onPressPreview ?? togglePlayback)();
+            (openPreview ?? togglePlayback)();
           }
         }}
         style={styles.fill}
@@ -935,6 +943,26 @@ export function VideoTile({
             )}
           </Gradient3D>
         </Pressable>
+        {remoteHls && onPressPreview ? (
+          <Pressable
+            accessibilityLabel="Open video in gallery"
+            accessibilityRole="button"
+            hitSlop={6}
+            onPress={(event) => {
+              event.stopPropagation();
+              onPressPreview();
+            }}
+            style={styles.playBadge}
+          >
+            <Gradient3D
+              colors={["#3a3f4a", "#23262e"]}
+              shadows={DARK_PILL_SHADOWS}
+              style={styles.pillCircle}
+            >
+              <Maximize2 color="#ffffff" size={14} />
+            </Gradient3D>
+          </Pressable>
+        ) : null}
         <VideoTimePill player={player} />
       </Animated.View>
       <AiGeneratedBadge bottom={44} media={media} />

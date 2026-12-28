@@ -209,3 +209,30 @@ test("profile search caches pages separately by upstream cursor", async () => {
     search.close();
   }
 });
+
+test("advisory search cannot populate a conservative or adult-only cache", async () => {
+  const ordinary = client();
+  const adult = client();
+  const advisory = client();
+  const both = client();
+  const search = createBlueskySearch({
+    client: ordinary.source,
+    explicitClient: adult.source,
+    advisoryClient: (explicit) => (explicit ? both.source : advisory.source),
+  });
+  const { signal } = new AbortController();
+  try {
+    await search.read("software", 6, "all", false, signal, undefined, true);
+    await search.read("software", 6, "all", true, signal, undefined, true);
+    await search.read("software", 6, "all", false, signal);
+    await search.read("software", 6, "all", true, signal);
+    expect(
+      [ordinary, adult, advisory, both].map((item) => item.calls())
+    ).toEqual([2, 2, 2, 2]);
+  } finally {
+    search.close();
+    for (const item of [ordinary, adult, advisory, both]) {
+      item.source.close();
+    }
+  }
+});

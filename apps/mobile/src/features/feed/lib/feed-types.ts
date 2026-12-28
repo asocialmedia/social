@@ -1,3 +1,8 @@
+import type {
+  ExternalAiSource,
+  ExternalPost,
+  RecommendationSource,
+} from "@asm/protocols/contracts";
 // Feed data shapes + list mechanics, ported from web (packages/db client,
 // lib/posts/post-normalize, lib/posts/feed-cache filter, feed-thread-group).
 // No React Native imports: pure and unit-testable on Node.
@@ -6,18 +11,13 @@
 // Hermes build, and the repo's auto-fixer rewrites every `.sort(` call into
 // `.toSorted(`. All ordering here goes through insertionOrder below, which
 // calls neither.
-
 import { restoreExternalAiBadges } from "@asm/protocols/contracts";
-import type {
-  ExternalPost,
-  RecommendationSource,
-} from "@asm/protocols/contracts";
 
 export interface FeedMedia {
   attributionPublic?: boolean;
   aiGenerated?: boolean | null;
   // Set when the flag is an external declaration rather than C2PA provenance.
-  aiGeneratedSource?: "bluesky-label";
+  aiGeneratedSource?: ExternalAiSource;
   altText?: string | null;
   blurDataUrl?: string | null;
   generatedAltText?: string | null;

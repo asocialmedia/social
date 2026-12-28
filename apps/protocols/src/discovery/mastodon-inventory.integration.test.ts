@@ -375,6 +375,45 @@ test("batch hydration keeps only requested public originals and respects withdra
   }
 });
 
+test("direct gallery reads retain all verified photo sources only for the current revision", async () => {
+  const attachments = [333, 334].map((suffix) => ({
+    type: "image",
+    id: `111222${suffix}`,
+    url: `https://files.mastodon.social/media_attachments/files/111/222/${suffix}/original/photo.jpeg`,
+    remote_url: null,
+    description: "Birds",
+    meta: { original: { width: 1200, height: 900 } },
+  }));
+  const status = { ...mastodonFixture, media_attachments: attachments };
+  const post = normalizeMastodonStatus(status, Date.now());
+  if (!post) {
+    throw new Error("Invalid photo fixture");
+  }
+  const direct = `${mastodonInventoryKey}:direct:${status.id}`;
+  const read = createMastodonResource(redis, () =>
+    Promise.resolve(Response.json(status))
+  );
+  await redis.del(direct, ...fenceKeys(post));
+  try {
+    await read(
+      new Request(
+        `https://coordinator.test/v1/mastodon?${new URLSearchParams({ kind: "status", uri: post.id })}`
+      )
+    );
+    expect(
+      await redis.hmget(direct, ...post.media.map((image) => image.url))
+    ).toEqual(attachments.map((image) => image.url));
+    expect(await redis.ttl(direct)).toBeGreaterThan(0);
+    expect(await redis.ttl(direct)).toBeLessThanOrEqual(90);
+    await currentMastodonPosts(redis, [
+      { ...post, revision: new Date(Date.now() + 1000).toISOString() },
+    ]);
+    expect(await redis.exists(direct)).toBe(0);
+  } finally {
+    await redis.del(direct, ...fenceKeys(post));
+  }
+});
+
 test("a verified clip is bound to its revision and removed with the next snapshot", async () => {
   const key = `${mastodonInventoryKey}:clips`;
   const url =

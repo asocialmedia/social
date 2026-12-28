@@ -2,6 +2,7 @@
 
 import type { PostData, UserData } from "@asm/db";
 import { MAX_POST_ATTACHMENTS } from "@asm/media";
+import { blueskyThread } from "@asm/protocols/contracts";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,7 +41,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent } from "react";
 import { useDropzone } from "react-dropzone";
 
@@ -67,9 +68,9 @@ import {
 } from "@/lib/media/media-upload-client";
 import { showPublishedPostInFeedCache } from "@/lib/posts/feed-cache";
 import { requestFeedTop } from "@/lib/posts/feed-top-request";
+import { externalPostView } from "@/lib/posts/presentation";
 
 import "./styles.css";
-import { externalPostView } from "@/lib/posts/presentation";
 import type { Media } from "@/lib/types";
 import { cn, formatRelativeDate } from "@/lib/utils";
 import { useSubmitPostMutation } from "@/posts/editor/mutations";
@@ -80,6 +81,7 @@ import { useTabStore } from "@/store/tab-store";
 import AltTextPanel from "./alt-text-panel";
 import { AttachmentPreview } from "./attachment-preview";
 import { useComposerAttachmentStore } from "./attachment-store";
+import { BlueskyCrosspost } from "./bluesky-crosspost";
 import type { FileButtonType } from "./file-input";
 import { FileInput } from "./file-input";
 import { GustMentionPicker, GustTagPicker } from "./gust-meta-pickers";
@@ -796,6 +798,40 @@ export default function PostEditor({
   });
 
   const input = inputText || editor?.getText({ blockSeparator: "\n" }) || "";
+
+  const [selectedDid, setSelectedDid] = useState<string | null>(null);
+  const canCrosspost = Boolean(
+    user &&
+    input.trim() &&
+    !isGust &&
+    !isResponse &&
+    !communityTarget &&
+    !communityShareTarget &&
+    !isWorldSharing &&
+    !isHnSharing
+  );
+  const connection = useQuery({
+    enabled: canCrosspost,
+    queryFn: ({ signal }) =>
+      kyInstance
+        .get("/api/protocols/bluesky/likes", { signal, cache: "no-store" })
+        .json<{ canReply: boolean; did: string | null }>(),
+    queryKey: ["bluesky-connection", user?.id ?? "guest"],
+    staleTime: 30_000,
+  });
+  const destination =
+    canCrosspost && connection.data?.canReply ? connection.data.did : null;
+  const thread = useMemo(
+    () => (destination ? blueskyThread(input) : []),
+    [destination, input]
+  );
+  if (selectedDid && (selectedDid !== destination || !thread.length)) {
+    setSelectedDid(null);
+  }
+  const blueskyDid =
+    destination && selectedDid === destination && thread.length
+      ? destination
+      : undefined;
   const gustWordCount = countWords(input);
   const gustCaptionExceeded =
     isGust &&
@@ -898,6 +934,7 @@ export default function PostEditor({
       ? { externalParentUri: replyTo.externalParentUri }
       : { parentPostId: replyTo?.id };
     const payload = {
+      blueskyDid,
       content: input.trim(),
       dismissedEmbedUrls,
       isGust,
@@ -986,6 +1023,7 @@ export default function PostEditor({
     mutation.mutate(payload, {
       onSuccess: (newPost) => {
         editor?.commands.clearContent();
+        setSelectedDid(null);
         setInputText("");
         resetMediaUploads();
         setAltDrafts({});
@@ -1039,6 +1077,7 @@ export default function PostEditor({
     });
   }, [
     input,
+    blueskyDid,
     attachments,
     altDrafts,
     dismissedEmbedUrls,
@@ -1576,6 +1615,18 @@ export default function PostEditor({
               />
             )}
 
+            {destination ? (
+              <BlueskyCrosspost
+                key={destination}
+                thread={thread}
+                enabled={Boolean(blueskyDid)}
+                disabled={mutation.isPending}
+                attachments={attachments.length > 0}
+                onChange={(checked) =>
+                  setSelectedDid(checked ? destination : null)
+                }
+              />
+            ) : null}
             {/* Toolbar: in gust mode with a video every control here is
                 hidden or relocated (pickers gone, publish under sound), so
                 the empty row is skipped entirely. */}

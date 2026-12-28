@@ -2,6 +2,7 @@ import { lookup } from "node:dns/promises";
 
 import { isPrivateOrReservedHost } from "@asm/protocols/contracts";
 import {
+  abortable,
   mastodonBatchIds,
   mastodonInstance,
   mastodonLocalId,
@@ -17,6 +18,16 @@ const operation = z.discriminatedUnion("kind", [
     offset: z.union([z.literal(0), z.literal(40), z.literal(80)]),
   }),
   z.strictObject({ kind: z.literal("tags") }),
+  z.strictObject({ kind: z.literal("webfinger"), name: accountName }),
+  z.strictObject({
+    kind: z.literal("profiles"),
+    term: z
+      .string()
+      .trim()
+      .min(2)
+      .max(80)
+      .regex(/^[\p{L}\p{N}\p{M}_ .-]+$/u),
+  }),
   z.strictObject({
     kind: z.literal("clips"),
     tag: z.enum(["animation", "gamedev", "video"]),
@@ -50,6 +61,21 @@ export function mastodonUrl(instance: MastodonInstance, input: MastodonRead) {
   const base = `https://${mastodonInstance.parse(instance)}/api/v1`;
   const read = operation.parse(input);
   switch (read.kind) {
+    case "webfinger": {
+      const params = new URLSearchParams({
+        resource: `acct:${read.name}@${instance}`,
+      });
+      return `https://${instance}/.well-known/webfinger?${params}`;
+    }
+    case "profiles": {
+      const params = new URLSearchParams({
+        q: read.term,
+        type: "accounts",
+        limit: "6",
+        resolve: "false",
+      });
+      return `https://${instance}/api/v2/search?${params}`;
+    }
     case "trends": {
       return `${base}/trends/statuses?limit=40${read.offset ? `&offset=${read.offset}` : ""}`;
     }
@@ -100,14 +126,21 @@ export function mastodonOperation(
     return;
   }
   const [, api, version, resource, value, child] = target.pathname.split("/");
-  if (api !== "api" || version !== "v1") {
-    return;
-  }
+
   const query = target.searchParams;
   const since =
     query.get(value === "public" ? "min_id" : "since_id") ?? undefined;
   let candidate: unknown;
-  if (resource === "trends") {
+  if (target.pathname === "/.well-known/webfinger") {
+    candidate = {
+      kind: "webfinger",
+      name: query.get("resource")?.slice(5).split("@")[0],
+    };
+  } else if (target.pathname === "/api/v2/search") {
+    candidate = { kind: "profiles", term: query.get("q") };
+  } else if (api !== "api" || version !== "v1") {
+    return;
+  } else if (resource === "trends") {
     candidate =
       value === "tags"
         ? { kind: "tags" }
@@ -160,8 +193,13 @@ export async function fetchMastodon(
     throw new Error("Unsupported Mastodon operation");
   }
   const host = target.hostname;
-  const addresses = await resolve(host, { all: true });
-  const selected = addresses.find((entry) => entry.family === 4);
+  const addresses = await abortable(
+    resolve(host, { all: true }),
+    init.signal ?? AbortSignal.timeout(4000)
+  );
+  const selected =
+    addresses.find((entry) => entry.family === 4) ??
+    addresses.find((entry) => entry.family === 6);
   if (
     !selected ||
     addresses.some(({ address }) => isPrivateOrReservedHost(address))
@@ -169,11 +207,15 @@ export async function fetchMastodon(
     throw new Error("Mastodon destination unavailable");
   }
   init.signal?.throwIfAborted();
-  target.hostname = selected.address;
+  target.hostname =
+    selected.family === 6 ? `[${selected.address}]` : selected.address;
   return fetch(target, {
     headers: {
       host,
-      accept: "application/json",
+      accept:
+        target.pathname === "/.well-known/webfinger"
+          ? "application/jrd+json, application/json"
+          : "application/json",
       "user-agent": "Asocialmedia/1.0 (+https://asocialmedia.cc)",
     },
     tls: { serverName: host },

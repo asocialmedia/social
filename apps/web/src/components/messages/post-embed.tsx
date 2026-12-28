@@ -13,6 +13,7 @@ import UserBadge from "@/components/layouts/user/user-badge";
 import ExplicitContentGate from "@/components/posts/content/explicit-content-gate";
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { BlueskyWarning } from "@/components/protocols/bluesky-warning";
 import { useExternalPost } from "@/components/protocols/use-external-post";
 import Linkify from "@/helpers/global/linkify";
 import { isInteractiveTarget } from "@/lib/interactive-target";
@@ -168,7 +169,11 @@ export function BlueskyPostEmbed({ uri, path }: { uri: string; path: string }) {
       </a>
     );
   }
-  return <PostEmbedCard data={externalPostView(query.data)} path={path} />;
+  return (
+    <BlueskyWarning key={query.data.id} item={query.data}>
+      <PostEmbedCard data={externalPostView(query.data)} path={path} />
+    </BlueskyWarning>
+  );
 }
 
 // The loaded card, split out so hooks run unconditionally above the

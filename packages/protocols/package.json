@@ -1,6 +1,6 @@
 {
   "name": "@asm/protocols",
-  "version": "0.3.10",
+  "version": "0.3.17",
   "private": true,
   "description": "Protocol adapters and safe external-content contracts for asocialmedia",
   "license": "AGPL-3.0",
@@ -23,6 +23,7 @@
     "@atproto/syntax": "^0.8.0",
     "@bsky/jetstream": "^1.0.0",
     "@bsky/sdk": "1.2.0",
+    "unicode-segmenter": "0.14.5",
     "wikibase-sdk": "^12.0.1",
     "zod": "^4.6.7"
   },

@@ -80,6 +80,7 @@ export class SharedReadCache<T> {
     ttlMs: number;
     deadlineMs?: number;
     maxPending?: number;
+    maxLocalTtlMs?: number;
   };
 
   constructor(options: SharedReadCache<T>["options"]) {
@@ -95,33 +96,45 @@ export class SharedReadCache<T> {
     };
   }
 
-  async read(
+  read(
     key: string,
     load: () => Promise<T>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { refresh?: boolean }
+  ) {
+    return this.readWithSignal(key, () => load(), signal, options);
+  }
+
+  // Never pass a caller's cancellation to work shared by other readers.
+  async readWithSignal(
+    key: string,
+    load: (signal: AbortSignal) => Promise<T>,
+    signal?: AbortSignal,
+    { refresh = false }: { refresh?: boolean } = {}
   ): Promise<T> {
     signal?.throwIfAborted();
     this.shutdown.signal.throwIfAborted();
-    const cached = this.decode(this.local.get(key));
+    const cached = refresh ? null : this.decode(this.local.get(key));
     if (cached) {
       this.hits += 1;
       return cached.value;
     }
-    let work = this.pending.get(key);
+    const pendingKey = JSON.stringify([key, refresh]);
+    let work = this.pending.get(pendingKey);
     if (work) {
       this.coalesced += 1;
     } else {
       if (this.pending.size >= (this.options.maxPending ?? 512)) {
-        throw new ProtocolError("capacity", "Too many pending searches", 1);
+        throw new ProtocolError("capacity", "Too many pending reads", 1);
       }
       work = (async () => {
         try {
-          return await this.load(key, load);
+          return await this.load(key, load, refresh);
         } finally {
-          this.pending.delete(key);
+          this.pending.delete(pendingKey);
         }
       })();
-      this.pending.set(key, work);
+      this.pending.set(pendingKey, work);
     }
     return await abortable(work, signal ?? this.shutdown.signal);
   }
@@ -156,7 +169,19 @@ export class SharedReadCache<T> {
     }
   }
 
-  private async load(key: string, load: () => Promise<T>) {
+  private remember(key: string, value: string, ttlMs: number) {
+    this.local.set(
+      key,
+      value,
+      Math.min(ttlMs, this.options.maxLocalTtlMs ?? ttlMs)
+    );
+  }
+
+  private async load(
+    key: string,
+    load: (signal: AbortSignal) => Promise<T>,
+    refresh: boolean
+  ) {
     const deadlineMs = this.options.deadlineMs ?? 5500;
     const signal = AbortSignal.any([
       this.shutdown.signal,
@@ -170,11 +195,18 @@ export class SharedReadCache<T> {
       abortable(work, AbortSignal.any([signal, AbortSignal.timeout(250)]));
     if (store) {
       try {
+        // A forced refresh skips the prior value without deleting the backup.
+        // Followers accept a newer publication from another owner.
+        const previous = refresh ? await bounded(store.get(key)) : undefined;
+        const current = async (shared: SharedReadStore) => {
+          const raw = await bounded(shared.get(key));
+          return raw === previous ? null : this.decode(raw);
+        };
         for (;;) {
-          const entry = this.decode(await bounded(store.get(key)));
+          const entry = await current(store);
           if (entry) {
             this.sharedHits += 1;
-            this.local.set(
+            this.remember(
               key,
               JSON.stringify(entry),
               entry.expiresAt - Date.now()
@@ -184,11 +216,11 @@ export class SharedReadCache<T> {
           if (await bounded(store.claim(key, owner, deadlineMs + 1000))) {
             claimed = true;
             // A leader may publish between our first read and lease acquisition.
-            const published = this.decode(await bounded(store.get(key)));
+            const published = await current(store);
             if (published) {
               this.sharedHits += 1;
               await bounded(store.release(key, owner));
-              this.local.set(
+              this.remember(
                 key,
                 JSON.stringify(published),
                 published.expiresAt - Date.now()
@@ -217,10 +249,11 @@ export class SharedReadCache<T> {
     }
     try {
       const value = this.options.parse(
-        await this.options.queue.run(load, signal)
+        await this.options.queue.run(() => load(signal), signal)
       );
       const entry = JSON.stringify({
         expiresAt: Date.now() + this.options.ttlMs,
+        ...(refresh ? { generation: owner } : {}),
         value,
       });
       if (
@@ -238,7 +271,7 @@ export class SharedReadCache<T> {
           }
         }
         if (retain) {
-          this.local.set(key, entry, this.options.ttlMs);
+          this.remember(key, entry, this.options.ttlMs);
         }
       }
       return value;

@@ -1,18 +1,7 @@
-// Native port of web's PostEditor (components/posts/editor/post-editor.tsx),
-// modal variant. Top to bottom:
-//   Respond banner (when responding) ->
-//   [48px squircle avatar | premium-input caption ("What's crack-a-lackin'?"
-//   or "Add a caption for your gust..."), @/# suggestions, inline GIF
-//   picker, gust caption counter, n/10 capacity chip, attachment tiles, alt
-//   editor, toolbar: Photos & Videos + "..." (GIFs, Audio Files) on the left,
-//   Fleets/Gust toggle + Fleet/Gust publish on the right]
-//
-// Media rules come from web's createMediaTypeGate (audio/GIF exclusive,
-// images+videos mix, 10 max, gusts take one video) with web's toasts.
-// Publishing is gated like web (text or publishable media; nothing
-// uploading; nothing errored; gust caption within limits) and posts through
-// POST /api/posts with an idempotency key, so a retried publish can never
-// double-post.
+import {
+  blueskyDeliveryMessage,
+  blueskyThread,
+} from "@asm/protocols/contracts";
 import { useRouter } from "expo-router";
 import {
   Clapperboard,
@@ -23,7 +12,7 @@ import {
   Video,
 } from "lucide-react-native";
 import type { ComponentType } from "react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
 import {
   Modal,
@@ -66,6 +55,9 @@ import {
   useScopeAttachments,
 } from "@/features/media-upload/state/attachment-store";
 import type { PickedMedia } from "@/features/media-upload/state/attachment-store";
+import { blueskyConnectionSchema } from "@/features/network/lib/bluesky-connection";
+import { networkRequest } from "@/features/network/lib/network-api";
+import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
 import { useProfileMediaCropper } from "@/features/profile/components/profile-media-cropper";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
@@ -105,6 +97,22 @@ import {
 } from "../state/gust-options-store";
 import { AltTextPanel } from "./alt-text-panel";
 import { AttachmentTile } from "./attachment-tile";
+// Native port of web's PostEditor (components/posts/editor/post-editor.tsx),
+// modal variant. Top to bottom:
+//   Respond banner (when responding) ->
+//   [48px squircle avatar | premium-input caption ("What's crack-a-lackin'?"
+//   or "Add a caption for your gust..."), @/# suggestions, inline GIF
+//   picker, gust caption counter, n/10 capacity chip, attachment tiles, alt
+//   editor, toolbar: Photos & Videos + "..." (GIFs, Audio Files) on the left,
+//   Fleets/Gust toggle + Fleet/Gust publish on the right]
+//
+// Media rules come from web's createMediaTypeGate (audio/GIF exclusive,
+// images+videos mix, 10 max, gusts take one video) with web's toasts.
+// Publishing is gated like web (text or publishable media; nothing
+// uploading; nothing errored; gust caption within limits) and posts through
+// POST /api/posts with an idempotency key, so a retried publish can never
+// double-post.
+import { BlueskyCrosspost } from "./bluesky-crosspost";
 import { CommunityContextPreview } from "./community-context-preview";
 import { ComposerLinkPreviews } from "./composer-link-previews";
 import { GustEditor } from "./gust-editor";
@@ -455,6 +463,39 @@ export function PostEditor({
     hasAudioOrGif ||
     (attachments.length === 1 && !hasVideo);
   const trimmed = draft.text.trim();
+  const [selectedDid, setSelectedDid] = useState<string | null>(null);
+
+  const canCrosspost = Boolean(
+    viewerId &&
+    trimmed &&
+    !isResponse &&
+    !isGust &&
+    !draft.hnStory &&
+    !draft.worldStory &&
+    !draft.communityId &&
+    !draft.communitySharePostId
+  );
+  const connection = useProtocolResource(
+    `bluesky-connection:${viewerId ?? "guest"}`,
+    async (signal) =>
+      blueskyConnectionSchema.parse(
+        await networkRequest("/api/protocols/bluesky/likes", { signal })
+      ),
+    canCrosspost
+  );
+  const destination =
+    canCrosspost && connection.data?.canReply ? connection.data.did : null;
+  const thread = useMemo(
+    () => (destination ? blueskyThread(trimmed) : []),
+    [destination, trimmed]
+  );
+  if (selectedDid && (selectedDid !== destination || !thread.length)) {
+    setSelectedDid(null);
+  }
+  const blueskyDid =
+    destination && selectedDid === destination && thread.length
+      ? destination
+      : undefined;
   const words = wordCount(draft.text);
   const gustNearLimit =
     isGust &&
@@ -618,6 +659,7 @@ export function PostEditor({
           ...(replyTo?.externalParentUri
             ? { externalParentUri: replyTo.externalParentUri }
             : {}),
+          blueskyDid,
           content: trimmed,
           dismissedEmbedUrls,
           isGust: isResponse ? false : isGust,
@@ -635,6 +677,8 @@ export function PostEditor({
         clearGustOptions(item.localId);
       }
       attachmentActions.clear(POST_SCOPE, { discard: false });
+      setSelectedDid(null);
+
       clearDraft();
       // A published share is consumed everywhere: web's hnShareStore.clearState
       // runs on the same success path so a later composer opens clean.
@@ -647,7 +691,13 @@ export function PostEditor({
         revealPublishedPost(result.post, viewerId);
       }
       toast({
-        description: successCopy(),
+        description: blueskyDid
+          ? blueskyDeliveryMessage(
+              result.kind === "created"
+                ? result.post.blueskyDelivery
+                : undefined
+            )
+          : successCopy(),
         title: isResponse ? "Response Posted" : "Posted",
       });
       onPublished?.();
@@ -1043,6 +1093,18 @@ export function PostEditor({
             />
           ) : null}
 
+          {destination ? (
+            <BlueskyCrosspost
+              key={destination}
+              thread={thread}
+              enabled={Boolean(blueskyDid)}
+              disabled={publishing}
+              attachments={attachments.length > 0}
+              onChange={(checked) =>
+                setSelectedDid(checked ? destination : null)
+              }
+            />
+          ) : null}
           <View style={styles.toolbar}>
             <View style={styles.toolbarLeft}>
               <ToolbarButton

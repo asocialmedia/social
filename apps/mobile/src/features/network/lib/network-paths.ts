@@ -61,6 +61,9 @@ export function nativeNetworkPath(value: string): string | null {
   if (url.pathname === "/network/mastodon/following") {
     return "/external-following?source=mastodon";
   }
+  if (url.pathname === "/network/bluesky/feeds") {
+    return "/bluesky-feeds";
+  }
   if (url.pathname === "/network/bluesky/following") {
     return "/external-following";
   }

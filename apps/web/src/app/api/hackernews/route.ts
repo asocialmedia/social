@@ -1,5 +1,9 @@
-import { hackerNewsAPI } from "@asm/aggregator/hackernews";
-import { headers } from "next/headers";
+import { hackerNewsAPI, hackerNewsSource } from "@asm/aggregator/hackernews";
+import {
+  getClientIpFromHeaders,
+  getTrustedIngressIp,
+  hashViewerId,
+} from "@asm/db";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -11,23 +15,46 @@ export async function GET(request: Request) {
     const sort = searchParams.get("sort") || "score";
     const type = searchParams.get("type") || "all";
 
-    const headersList = await headers();
-    const ip = headersList.get("x-forwarded-for") || "unknown";
-
-    const result = await hackerNewsAPI.fetchStories({
-      identifier: ip,
-      limit,
-      page,
-      search,
-      sort,
-      type,
-    });
-
-    return NextResponse.json(result, {
-      headers: {
-        "cache-control": "public, s-maxage=60, stale-while-revalidate=120",
+    if (
+      !Number.isSafeInteger(page) ||
+      page < 0 ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 100
+    ) {
+      return NextResponse.json(
+        { error: "Invalid page or limit" },
+        { status: 400 }
+      );
+    }
+    const ip =
+      process.env.NODE_ENV === "production"
+        ? getTrustedIngressIp(request.headers)
+        : getClientIpFromHeaders(request.headers);
+    const result = await hackerNewsSource.discover(
+      {
+        identifier: hashViewerId(ip),
+        limit,
+        page,
+        search,
+        sort,
+        type,
       },
-    });
+      { signal: request.signal }
+    );
+
+    return NextResponse.json(
+      {
+        stories: result.items,
+        hasMore: result.cursor !== null,
+        total: result.total,
+      },
+      {
+        headers: {
+          "cache-control": "public, s-maxage=60, stale-while-revalidate=120",
+        },
+      }
+    );
   } catch (error) {
     console.error("Error fetching HN stories:", error);
 

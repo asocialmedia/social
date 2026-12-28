@@ -32,6 +32,7 @@ import { DeleteAccount } from "@/components/settings/delete-account";
 import LinkAccountAlert from "@/components/settings/link-account-alert";
 import LinkedAccounts from "@/components/settings/linked-accounts";
 import type { AccountLinkingReadiness } from "@/components/settings/linked-accounts";
+import { MastodonConnectCard } from "@/components/settings/mastodon-connect-card";
 import SettingsFooterArt from "@/components/settings/settings-footer-art";
 import {
   ORANGE_GRADIENT_CLASS,
@@ -690,6 +691,10 @@ export default function AccountSettings({
         hasVerifiedEmail={accountLinkingReadiness.hasVerifiedEmail}
       />
 
+      <MastodonConnectCard
+        userId={user.id}
+        emailVerified={accountLinkingReadiness.hasVerifiedEmail}
+      />
       <section className="scroll-mt-24 space-y-3" id="settings-linked-accounts">
         <SettingsCardHeading
           description="Add another way to sign in"

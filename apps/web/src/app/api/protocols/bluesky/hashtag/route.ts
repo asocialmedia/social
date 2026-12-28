@@ -54,7 +54,8 @@ export function GET(request: Request) {
             upstream,
             request.signal,
             id,
-            preferences.showExplicitContent
+            preferences.showExplicitContent,
+            preferences.blueskyLabels
           ).catch((error: unknown) => {
             if (!include || request.signal.aborted) {
               throw error;

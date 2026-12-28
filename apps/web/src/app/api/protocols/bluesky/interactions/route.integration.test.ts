@@ -196,6 +196,29 @@ test("only a verified provider post can be retained and its bookmark can be remo
   expect(engagement?.bookmarked ?? false).toBe(false);
 });
 
+test("a withheld source cannot be amplified from an older retained copy", async () => {
+  const initial = await mutate({
+    action: "bookmark",
+    active: true,
+    uri: external.id,
+  });
+  expect(initial.status).toBe(200);
+  withheld.add(external.id);
+  const response = await mutate({
+    action: "amplify",
+    active: true,
+    uri: external.id,
+  });
+  expect(response.status).toBe(410);
+  expect(thread).not.toHaveBeenCalled();
+  expect(
+    await tables.ExternalEngagements.where({ userId: account }).first()
+  ).toMatchObject({
+    bookmarked: true,
+    amplified: false,
+  });
+});
+
 test("a failed provider lookup preserves a retained reference while confirmed absence clears it", async () => {
   const created = await mutate({
     action: "bookmark",

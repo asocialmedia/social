@@ -105,6 +105,15 @@ export function mediaVideoUrl(
   );
 }
 
+export function mediaVideoSource(
+  apiBase: string,
+  media: Pick<FeedMedia, "id" | "hasHls">
+) {
+  const uri = mediaVideoUrl(apiBase, media.id, media.hasHls);
+  // HLS URLs can be extensionless or signed. Let the native player select the HLS decoder explicitly.
+  return media.hasHls ? { contentType: "hls" as const, uri } : uri;
+}
+
 // Audio streams the published original like web's AudioPreview (no
 // derivative ladder for audio).
 export function mediaAudioUrl(apiBase: string, mediaId: string): string {

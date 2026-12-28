@@ -2027,6 +2027,28 @@
       0 1px 2px rgba(190, 75, 0, 0.24),
       0 3px 7px -2px rgba(190, 75, 0, 0.26);
   }
+  .network-connection-card {
+    border: 2px solid rgb(255 255 255 / 80%);
+    box-shadow:
+      inset 0 0 0 1.5px rgb(255 255 255 / 45%),
+      inset 0 2px 4px rgb(255 255 255 / 55%),
+      0 4px 20px -2px var(--network-glow);
+  }
+
+  .dark .network-connection-card {
+    border-color: rgb(255 255 255 / 60%);
+  }
+
+  .network-connection-bluesky {
+    background: linear-gradient(to bottom, #159dff, #0980fa, #0866df);
+    --network-glow: rgb(8 102 223 / 35%);
+  }
+
+  .network-connection-mastodon {
+    background: linear-gradient(to bottom, #7775ff, #6354ee, #563acc);
+    --network-glow: rgb(86 58 204 / 35%);
+  }
+
   .mastodon-3d-surface {
     color: #ffffff;
     background: linear-gradient(to bottom, #6364ff, #563acc);

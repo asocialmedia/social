@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  labelChoices,
+  labelGroups,
+  labelerDid,
+} from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import {
   Dialog,
@@ -7,6 +12,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@asm/ui/shadui/dialog";
+import { Input } from "@asm/ui/shadui/input";
 import { Label } from "@asm/ui/shadui/label";
 import { Switch } from "@asm/ui/shadui/switch";
 import { Shield, Sparkles } from "lucide-react";
@@ -24,6 +30,37 @@ export default function ModerationPanel({
   save,
 }: NetworkPanelProps) {
   const [confirming, setConfirming] = useState(false);
+  const [labeler, setLabeler] = useState("");
+  const overrides = preferences.blueskyLabels?.labelers ?? [];
+  const newDid = labelerDid.safeParse(labeler).data;
+  const valid = Boolean(
+    newDid &&
+    (overrides.length < 8 || overrides.some((item) => item.did === newDid))
+  );
+  const removeLabeler = (did: string) =>
+    save({
+      ...preferences,
+      blueskyLabels: {
+        ...preferences.blueskyLabels,
+        labelers: overrides.filter((item) => item.did !== did),
+      },
+    });
+  const updateLabeler = (visibility: (typeof labelChoices)[number]) => {
+    if (!valid || !newDid) {
+      return;
+    }
+    void save({
+      ...preferences,
+      blueskyLabels: {
+        ...preferences.blueskyLabels,
+        labelers: [
+          ...overrides.filter((item) => item.did !== newDid),
+          { did: newDid, visibility },
+        ],
+      },
+    });
+    setLabeler("");
+  };
   const avoided = preferences.avoidedTopics;
   return (
     <>
@@ -86,6 +123,108 @@ export default function ModerationPanel({
         </Dialog>
       </SettingsPanelSection>
 
+      <SettingsPanelSection
+        icon={Shield}
+        title="Bluesky labels"
+        id="settings-network-bluesky-labels"
+        description="Choose how labeled posts and profiles appear. Access restrictions and explicit content settings still apply."
+      >
+        <div className="divide-border divide-y">
+          {labelGroups.map(({ key, title }) => (
+            <div
+              key={key}
+              className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0"
+            >
+              <span className="text-sm font-medium">{title}</span>
+              <fieldset
+                aria-label={title}
+                className="well-3d grid w-full max-w-60 grid-cols-3 gap-1 rounded-xl p-1"
+              >
+                {labelChoices.map((choice) => {
+                  const selected =
+                    (preferences.blueskyLabels?.[key] ?? "hide") === choice;
+                  return (
+                    <button
+                      type="button"
+                      key={choice}
+                      aria-pressed={selected}
+                      className={`h-8 rounded-lg text-xs font-semibold capitalize ${selected ? "segment-3d-bluesky" : "text-muted-foreground hover:text-foreground"}`}
+                      onClick={() =>
+                        save({
+                          ...preferences,
+                          blueskyLabels: {
+                            ...preferences.blueskyLabels,
+                            [key]: choice,
+                          },
+                        })
+                      }
+                    >
+                      {choice}
+                    </button>
+                  );
+                })}
+              </fieldset>
+            </div>
+          ))}
+        </div>
+        <div className="well-3d space-y-3 rounded-xl p-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="bluesky-labeler" className="text-sm font-semibold">
+              Labeler overrides
+            </label>
+            <span className="chip-3d text-muted-foreground rounded-full! px-2 py-1 text-xs">
+              {overrides.length}/8
+            </span>
+          </div>
+          {overrides.map((item) => (
+            <div
+              key={item.did}
+              className="surface-3d flex items-center gap-2 rounded-xl! p-2.5 text-xs"
+            >
+              <span className="min-w-0 flex-1 wrap-anywhere">{item.did}</span>
+              <span className="chip-3d rounded-full! px-2 py-1 font-medium capitalize">
+                {item.visibility}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="surface"
+                aria-label={`Remove ${item.did}`}
+                onClick={() => removeLabeler(item.did)}
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+          <p className="text-muted-foreground text-xs">
+            Enter a labeler’s DID to set a rule for its advisory labels.
+          </p>
+          <Input
+            id="bluesky-labeler"
+            aria-label="Labeler DID"
+            placeholder="did:plc:…"
+            value={labeler}
+            maxLength={512}
+            onChange={(event) => setLabeler(event.target.value)}
+          />
+          {labeler.trim() ? (
+            <div className="flex flex-wrap gap-2">
+              {labelChoices.map((choice) => (
+                <Button
+                  key={choice}
+                  type="button"
+                  className="flex-1 capitalize"
+                  variant="surface"
+                  disabled={!valid}
+                  onClick={() => updateLabeler(choice)}
+                >
+                  {choice}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </SettingsPanelSection>
       <SettingsPanelSection
         count={avoided.length ? `${avoided.length} of 64` : undefined}
         description="Hide matching topics and compound tags from every feed."

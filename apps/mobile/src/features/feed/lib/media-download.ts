@@ -1,3 +1,5 @@
+import { externalMediaProxy } from "@asm/protocols/contracts";
+
 import type { FeedMedia, FeedPost } from "./feed-types";
 
 // Save and share the original, preserving GIF animation and original video quality.
@@ -9,27 +11,15 @@ export function mediaDownloadDescriptor(
   const base = apiBase.replace(/\/$/, "");
   if (external) {
     const index = external.media.findIndex((item) => item.url === media.id);
-    if (index === -1) {
+    const path = externalMediaProxy(external, index);
+    if (!path) {
       throw new Error("Missing attachment");
-    }
-    if (external.source === "mastodon") {
-      if (!media.id.startsWith("/api/protocols/mastodon/attachment?")) {
-        throw new Error("Missing attachment");
-      }
-      return {
-        fileName: media.type === "VIDEO" ? "mastodon.mp4" : "mastodon.jpg",
-        mimeType: media.type === "VIDEO" ? "video/mp4" : "image/jpeg",
-        url: new URL(media.id, base).href,
-      };
     }
     const video = media.type === "VIDEO";
     return {
-      fileName: video ? "bluesky.mp4" : "bluesky.jpg",
+      fileName: `${external.source}.${video ? "mp4" : "jpg"}`,
       mimeType: video ? "video/mp4" : "image/jpeg",
-      url: `${base}/api/media/download/bluesky?${new URLSearchParams({
-        uri: external.id,
-        index: String(index),
-      })}`,
+      url: `${base}${path}`,
     };
   }
   if (

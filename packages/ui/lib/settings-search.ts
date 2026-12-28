@@ -266,6 +266,22 @@ export const SETTINGS_CATALOG: SettingsEntry[] = [
     tab: "account",
   },
   {
+    description: "Connect your home server or disconnect your account",
+    id: "mastodon",
+    keywords: ["mastodon", "fediverse", "connect", "oauth", "server"],
+    label: "Mastodon connection",
+    sectionId: "settings-mastodon-connection",
+    tab: "account",
+  },
+  {
+    description: "Show, warn or hide labeled posts and profiles",
+    id: "bluesky-labels",
+    keywords: ["bluesky", "labeler", "labels", "warnings", "visibility"],
+    label: "Bluesky labels",
+    sectionId: "settings-network-bluesky-labels",
+    tab: "network",
+  },
+  {
     description: "Learned interests and activity reset",
     id: "activity",
     keywords: ["learning", "activity", "reset"],

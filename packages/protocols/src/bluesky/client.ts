@@ -28,11 +28,19 @@ import {
   waitForReadRetry,
 } from "../transport";
 import { isAuthFeed, isAuthFeedUri } from "./auth-feeds";
-import { extractThread, normalizeAuthor, normalizePost } from "./normalize";
+import { blueskyCollection } from "./collections";
+import {
+  extractThread,
+  normalizeAuthor,
+  normalizePost,
+  publicLabels,
+} from "./normalize";
 import {
   actorSchema,
   feedPageSchema,
   feedUriSchema,
+  starterPackUriSchema,
+  listUriSchema,
   postUriSchema,
   postsSchema,
   postViewSchema,
@@ -85,6 +93,7 @@ export type ProtocolFetch = (
 export interface BlueskyClientOptions {
   queueWaitMs?: number;
   allowExplicitMedia?: boolean;
+  allowAdvisories?: boolean;
   fetch?: ProtocolFetch;
   repositoryFetch?: ProtocolFetch;
   cache?: ProtocolCache;
@@ -105,7 +114,7 @@ const postSearchOperations = new Set([
 const unresolvedGenerator = "Public generator could not be resolved";
 
 function resourceKey(operation: string, parameters: Record<string, string>) {
-  return `${operation}:${parameters.feed ?? parameters.actor ?? parameters.repo ?? parameters.q ?? parameters.uri ?? parameters.uris ?? ""}:${parameters.collection ?? ""}`;
+  return `${operation}:${parameters.feed ?? parameters.actor ?? parameters.repo ?? parameters.q ?? parameters.uri ?? parameters.list ?? parameters.starterPack ?? parameters.uris ?? ""}:${parameters.collection ?? ""}`;
 }
 
 const pageOptionsSchema = z.object({
@@ -160,6 +169,7 @@ async function boundedJson(
 
 export class BlueskyClient {
   private readonly allowExplicitMedia: boolean;
+  private readonly allowAdvisories: boolean;
   private readonly options: Required<
     Pick<
       BlueskyClientOptions,
@@ -207,6 +217,7 @@ export class BlueskyClient {
   }
 
   constructor(options: BlueskyClientOptions = {}) {
+    this.allowAdvisories = options.allowAdvisories ?? false;
     this.allowExplicitMedia = options.allowExplicitMedia ?? false;
     this.options = {
       fetch: options.fetch ?? fetch,
@@ -319,7 +330,7 @@ export class BlueskyClient {
       profileSchema,
       300_000
     );
-    return normalizeAuthor(data, this.allowExplicitMedia);
+    return normalizeAuthor(data, this.allowExplicitMedia, this.allowAdvisories);
   }
 
   async getPublicSocialRecords(actor: string) {
@@ -449,7 +460,13 @@ export class BlueskyClient {
         continue;
       }
       try {
-        authors.push(normalizeAuthor(profile.data, this.allowExplicitMedia));
+        authors.push(
+          normalizeAuthor(
+            profile.data,
+            this.allowExplicitMedia,
+            this.allowAdvisories
+          )
+        );
       } catch (error) {
         if (!(error instanceof ProtocolError)) {
           throw error;
@@ -496,11 +513,128 @@ export class BlueskyClient {
     };
   }
 
+  private async resolveCollection(input: string, kind: "feed" | "pack") {
+    const record = blueskyCollection(input);
+    if (!record || record.kind !== kind) {
+      throw new ProtocolError("invalid_input", "Invalid Bluesky collection");
+    }
+    const [actor] = record.uri.slice(5).split("/");
+    if (!actor || actor.startsWith("did:")) {
+      return record.uri;
+    }
+    const profile = await this.getProfile(actor);
+    if (profile.handle.toLowerCase() !== actor.toLowerCase()) {
+      throw new ProtocolError("invalid_response", "Unverified Bluesky handle");
+    }
+    return record.uri.replace(`at://${actor}/`, `at://${profile.id}/`);
+  }
+
+  async getStarterPack(input: string) {
+    const parsed = starterPackUriSchema.safeParse(
+      await this.resolveCollection(input, "pack")
+    );
+    if (!parsed.success) {
+      throw new ProtocolError("invalid_input", "Invalid starter pack");
+    }
+    const { starterPack } = await this.request(
+      "app.bsky.graph.getStarterPack",
+      { starterPack: parsed.data },
+      z.object({
+        starterPack: z.object({
+          uri: starterPackUriSchema,
+          labels: profileSchema.shape.labels,
+          creator: profileSchema,
+          record: z.object({ name: z.string().max(1024), list: listUriSchema }),
+          list: z.object({
+            uri: listUriSchema,
+            labels: profileSchema.shape.labels,
+          }),
+        }),
+      }),
+      30_000
+    );
+    publicLabels(starterPack.labels);
+    publicLabels(starterPack.list.labels);
+    const creator = normalizeAuthor(starterPack.creator);
+    const { list } = starterPack.record;
+    if (
+      starterPack.uri !== parsed.data ||
+      creator.id !== parsed.data.split("/")[2] ||
+      starterPack.list.uri !== list ||
+      list.split("/")[2] !== parsed.data.split("/")[2]
+    ) {
+      throw new ProtocolError(
+        "invalid_response",
+        "Starter pack identity mismatch"
+      );
+    }
+    const members = new Map<string, ExternalAuthor>();
+    let cursor: string | undefined;
+    for (let i = 0; i < 3; i += 1) {
+      const page = await this.request(
+        "app.bsky.graph.getList",
+        { list, limit: "100", ...(cursor ? { cursor } : {}) },
+        z.object({
+          cursor: z.string().max(4096).optional(),
+          list: z.object({
+            uri: listUriSchema,
+            labels: profileSchema.shape.labels,
+          }),
+          items: z
+            .array(
+              z.object({
+                subject: profileSchema,
+                subjectOptedOut: z.boolean().optional(),
+              })
+            )
+            .max(100),
+        }),
+        30_000
+      );
+      publicLabels(page.list.labels);
+      if (page.list.uri !== list) {
+        throw new ProtocolError(
+          "invalid_response",
+          "Starter list identity mismatch"
+        );
+      }
+      for (const { subject, subjectOptedOut } of page.items) {
+        if (subjectOptedOut) {
+          continue;
+        }
+        try {
+          const author = normalizeAuthor(subject);
+          members.set(author.id, author);
+        } catch (error) {
+          if (!(
+            error instanceof ProtocolError && error.code === "restricted"
+          )) {
+            throw error;
+          }
+        }
+      }
+      if (!page.cursor || members.size >= 150) {
+        break;
+      }
+      if (page.cursor === cursor) {
+        throw new ProtocolError("invalid_response", "Repeated list cursor");
+      }
+      ({ cursor } = page);
+    }
+    return {
+      name: starterPack.record.name,
+      uri: parsed.data,
+      members: [...members.values()].slice(0, 150),
+    };
+  }
+
   async getFeed(
     feed: string,
     options: FeedReadOptions = {}
   ): Promise<ExternalPage<ExternalPost>> {
-    const parsed = feedUriSchema.safeParse(feed);
+    const parsed = feedUriSchema.safeParse(
+      await this.resolveCollection(feed, "feed")
+    );
     if (!parsed.success) {
       throw new ProtocolError("invalid_input", "Invalid Bluesky feed");
     }
@@ -628,7 +762,12 @@ export class BlueskyClient {
       }
       try {
         items.push({
-          ...normalizePost(post.data, 0, this.allowExplicitMedia),
+          ...normalizePost(
+            post.data,
+            0,
+            this.allowExplicitMedia,
+            this.allowAdvisories
+          ),
           countersObservedAt: observedAt,
         });
       } catch (error) {
@@ -679,7 +818,12 @@ export class BlueskyClient {
       }
       try {
         posts.push({
-          ...normalizePost(post.data, 0, this.allowExplicitMedia),
+          ...normalizePost(
+            post.data,
+            0,
+            this.allowExplicitMedia,
+            this.allowAdvisories
+          ),
           countersObservedAt: observedAt,
         });
       } catch (error) {
@@ -719,7 +863,12 @@ export class BlueskyClient {
       threadResponseSchema,
       120_000
     );
-    return extractThread(data.thread, 150, this.allowExplicitMedia);
+    return extractThread(
+      data.thread,
+      150,
+      this.allowExplicitMedia,
+      this.allowAdvisories
+    );
   }
 
   private async feed(
@@ -750,7 +899,12 @@ export class BlueskyClient {
         continue;
       }
       try {
-        const normalized = normalizePost(post.data, 0, this.allowExplicitMedia);
+        const normalized = normalizePost(
+          post.data,
+          0,
+          this.allowExplicitMedia,
+          this.allowAdvisories
+        );
         unique.set(normalized.id, {
           ...normalized,
           countersObservedAt: observedAt,
@@ -1155,6 +1309,20 @@ export class BlueskyClient {
         cursor: query.get("cursor") ?? undefined,
         limit: query.get("limit") ? Number(query.get("limit")) : undefined,
       };
+      if (operation === "app.bsky.graph.getStarterPack") {
+        return await this.rpc.call(
+          app.bsky.graph.getStarterPack,
+          { starterPack: starterPackUriSchema.parse(query.get("starterPack")) },
+          options
+        );
+      }
+      if (operation === "app.bsky.graph.getList") {
+        return await this.rpc.call(
+          app.bsky.graph.getList,
+          { list: listUriSchema.parse(query.get("list")), ...page },
+          options
+        );
+      }
       if (operation === "app.bsky.actor.searchActors") {
         return await this.rpc.call(
           app.bsky.actor.searchActors,

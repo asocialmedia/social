@@ -25,6 +25,13 @@ import {
   enforceDecoderLimits,
 } from "../../pipeline/transcode/ffmpeg";
 
+export class ExpiredMastodonMediaError extends Error {
+  constructor() {
+    super("Mastodon media revision expired");
+    this.name = "ExpiredMastodonMediaError";
+  }
+}
+
 const maximum = 4 * 1024 * 1024;
 export function clipOrigin(resource: string) {
   const url = new URL(resource, "https://local.invalid");
@@ -47,14 +54,17 @@ async function download(source: string, photo = false) {
   const host = target.hostname;
   const signal = AbortSignal.timeout(8000);
   const addresses = await abortable(lookup(host, { all: true }), signal);
-  const selected = addresses.find((item) => item.family === 4);
+  const selected =
+    addresses.find((item) => item.family === 4) ??
+    addresses.find((item) => item.family === 6);
   if (
     !selected ||
     addresses.some((item) => isPrivateOrReservedHost(item.address))
   ) {
     throw new Error("Invalid clip destination");
   }
-  target.hostname = selected.address;
+  target.hostname =
+    selected.family === 6 ? `[${selected.address}]` : selected.address;
   const response = await fetch(target, {
     headers: { host, accept: accepted.join(", ") },
     tls: { serverName: host },
@@ -170,36 +180,10 @@ export async function transcodeClip(bytes: Buffer, directory: string) {
 async function preparePhotos(
   input: ReturnType<typeof mediaSafetyInput>,
   directory: string,
-  first: string
+  origin: string,
+  sources: string[],
+  current: () => Promise<string[]>
 ) {
-  const url = new URL(first, "https://local.invalid");
-  const uri = mastodonPostId.parse(url.searchParams.get("uri"));
-  const revision = z.iso
-    .datetime({ offset: true })
-    .parse(url.searchParams.get("revision"));
-  const origin = clipOrigin(first);
-  const inventory = mastodonInventoryFor(origin);
-  if (
-    input.images.some(
-      (image, index) => image !== mastodonAttachmentPath(uri, revision, index)
-    )
-  ) {
-    throw new Error("Mixed Mastodon media");
-  }
-  const current = async () =>
-    z
-      .array(mastodonAttachmentSource)
-      .length(input.images.length)
-      .parse(
-        await redis.eval(
-          "if redis.call('EXISTS',KEYS[1])==1 then return redis.call('HMGET',KEYS[2],unpack(ARGV)) end return {}",
-          2,
-          inventory,
-          `${inventory}:clips`,
-          ...input.images
-        )
-      );
-  const sources = await current();
   if (
     sources.some(
       (source) =>
@@ -246,13 +230,21 @@ async function preparePhotos(
     ) {
       throw new Error("Unsupported photo");
     }
-    // oxlint-disable-next-line no-await-in-loop -- The classifier sees the exact JPEG delivered.
-    const bytes = await image
-      .rotate()
-      .resize(1200, 1200, { fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 82 })
-      .timeout({ seconds: 3 })
-      .toBuffer();
+    // Downsample detailed photos before classification so the exact assessed bytes fit the proxy.
+    const encode = (size: number, quality: number) =>
+      image
+        .clone()
+        .rotate()
+        .resize(size, size, { fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality })
+        .timeout({ seconds: 3 })
+        .toBuffer();
+    // oxlint-disable-next-line no-await-in-loop -- Keep decoded image memory bounded.
+    let bytes = await encode(1200, 82);
+    if (bytes.length > 196_608) {
+      // oxlint-disable-next-line no-await-in-loop -- Allow one smaller rendition of the same raster.
+      bytes = await encode(640, 68);
+    }
     if (bytes.length > 196_608) {
       throw new Error("Oversized photo");
     }
@@ -270,7 +262,7 @@ async function preparePhotos(
     paths: photos.map((p) => p.output),
     async publish() {
       if (JSON.stringify(await current()) !== JSON.stringify(sources)) {
-        throw new Error("Photo revision expired");
+        throw new ExpiredMastodonMediaError();
       }
       const batch = cacheRedis.multi();
       for (const photo of photos) {
@@ -314,18 +306,24 @@ export async function prepareMastodonMedia(
   const params = new URL(resource, "https://local.invalid").searchParams;
   const uri = mastodonPostId.parse(params.get("uri"));
   const id = uri.split("/").at(-1);
-  const revision = Date.parse(params.get("revision") ?? "");
-  const current = () =>
-    redis.eval(
-      `if redis.call('EXISTS',KEYS[3],KEYS[4])>0 then return nil end
-local version=redis.call('GET',KEYS[5])
-if version and version~=ARGV[2] then return nil end
-if version then
- local source=redis.call('HGET',KEYS[6],ARGV[1])
- if source then return source end
+  const revision = params.get("revision") ?? "";
+  if (
+    input.images.some(
+      (image, index) => image !== mastodonAttachmentPath(uri, revision, index)
+    )
+  ) {
+    throw new Error("Mixed Mastodon media");
+  }
+  // Use one complete source set for the revision. Recheck every fence at publication.
+  const current = async () => {
+    const result = await redis.eval(
+      `if redis.call('EXISTS',KEYS[3],KEYS[4])>0 or redis.call('GET',KEYS[5])~=ARGV[1] then return nil end
+local key=KEYS[6]
+if redis.call('EXISTS',key)==0 then
+ if redis.call('EXISTS',KEYS[1])==0 then return nil end
+ key=KEYS[2]
 end
-if redis.call('EXISTS',KEYS[1])==1 then return redis.call('HGET',KEYS[2],ARGV[1]) end
-return nil`,
+return redis.call('HMGET',key,unpack(ARGV,2))`,
       6,
       inventory,
       `${inventory}:clips`,
@@ -333,12 +331,21 @@ return nil`,
       `${inventory}:restricted:${mastodonActorForPost(uri)}`,
       `${inventory}:revision:${id}`,
       `${inventory}:direct:${id}`,
-      resource,
-      revision
+      Date.parse(revision),
+      ...input.images
     );
-  const source = mastodonAttachmentSource.parse(await current());
+    if (result === null || (Array.isArray(result) && result.includes(null))) {
+      throw new ExpiredMastodonMediaError();
+    }
+    return z
+      .array(mastodonAttachmentSource)
+      .length(input.images.length)
+      .parse(result);
+  };
+  const sources = await current();
+  const [source] = sources;
   if (!source.endsWith(".mp4")) {
-    return preparePhotos(input, directory, resource);
+    return preparePhotos(input, directory, origin, sources, current);
   }
   if (
     !source.startsWith(`https://${mastodonMediaHost(origin)}/`) ||
@@ -361,8 +368,9 @@ return nil`,
   return {
     paths,
     async publish() {
-      if ((await current()) !== source) {
-        throw new Error("Video revision expired");
+      const latest = await current();
+      if (latest[0] !== source) {
+        throw new ExpiredMastodonMediaError();
       }
       const digest = createHash("sha256").update(clip).digest("hex");
       const key = `${input.key}:clip`;

@@ -7,7 +7,8 @@ import {
   mastodonInventoryFor,
   mastodonLocalId,
   readJsonBounded,
-  retryAfterMs,
+  mastodonCircuit,
+  consumeSourceBudget,
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -17,6 +18,7 @@ import {
   currentMastodonPosts,
   restrictMastodonTarget,
 } from "./mastodon-fences";
+import { resolveMastodonProfiles } from "./mastodon-profiles";
 import { createMastodonReads } from "./mastodon-reads";
 import {
   normalizeMastodonAccount,
@@ -108,11 +110,13 @@ return 1`,
       if (allowed !== 1) {
         throw new Error("Origin paused");
       }
-      const response = await request(mastodonUrl(origin, op), {
-        headers: { accept: "application/json" },
-        redirect: "error",
-        signal: deadline,
-      });
+      const response = await mastodonCircuit(redis, budget, deadline, () =>
+        request(mastodonUrl(origin, op), {
+          headers: { accept: "application/json" },
+          redirect: "error",
+          signal: deadline,
+        })
+      );
       if (response.ok) {
         return readJsonBounded(response, 2 * 1024 * 1024, deadline);
       }
@@ -120,16 +124,15 @@ return 1`,
       if (response.status === 404 || response.status === 410) {
         return null;
       }
-      if ([429, 401, 403].includes(response.status)) {
-        const pause =
-          response.status === 429
-            ? (retryAfterMs(response.headers.get("retry-after")) ?? 300_000)
-            : 900_000;
+      if (
+        [401, 403].includes(response.status) &&
+        !["webfinger", "profiles", "public", "tag"].includes(op.kind)
+      ) {
         await redis.eval(
           "if redis.call('PTTL',KEYS[1])<tonumber(ARGV[1]) then redis.call('SET',KEYS[1],'1','PX',ARGV[1]) end",
           1,
           `${budget}:pause`,
-          Math.max(1000, pause)
+          900_000
         );
       }
       throw new Error("Origin unavailable");
@@ -144,19 +147,25 @@ return 1`,
     }
     const query = input.data;
     const instance =
-      query.kind === "batch"
+      query.kind === "batch" || query.kind === "search"
         ? query.instance
         : mastodonInstance.parse(
             new URL("uri" in query ? query.uri : query.actor).hostname
           );
     const inventory = mastodonInventoryFor(instance);
-    // Retain only the verified URL for a short-lived worker lookup, never the status body.
-    const videos = new Map<string, string>();
-    function rememberClip(post: ExternalPost, raw: unknown) {
-      if (post.media[0]?.type === "video") {
-        const [source] = mastodonAttachmentSources(raw);
-        if (source) {
-          videos.set(post.id, source);
+    // Keep only verified, revision-bound attachment sources for the worker.
+    const sources = new Map<string, string>();
+    function rememberMedia(post: ExternalPost, raw: unknown) {
+      if (!post.media.length) {
+        return;
+      }
+      const attachments = mastodonAttachmentSources(raw);
+      if (attachments.length === post.media.length) {
+        for (const [index, asset] of post.media.entries()) {
+          const source = attachments[index];
+          if (source) {
+            sources.set(asset.url, source);
+          }
         }
       }
     }
@@ -170,6 +179,56 @@ return 1`,
       );
     }
     try {
+      if (query.kind === "search") {
+        if (
+          await consumeSourceBudget(redis, `${inventory}:search`, {
+            limit: 12,
+            burst: 4,
+          })
+        ) {
+          return new Response(null, { status: 429 });
+        }
+        const { scope, term } = query;
+        if (scope === "account" || scope === "profile") {
+          const authors = await resolveMastodonProfiles(
+            read,
+            instance,
+            term,
+            scope === "account"
+          );
+          const results = await Promise.all(
+            authors.map(async (author) => {
+              const denied = await redis.eval(
+                "return redis.call('EXISTS',KEYS[1])",
+                1,
+                `${mastodonInventoryFor(new URL(author.id).hostname)}:restricted:${author.id}`
+              );
+              return denied ? [] : [author];
+            })
+          );
+          return { items: [], profiles: results.flat() };
+        }
+        const rows = z
+          .array(z.unknown())
+          .max(40)
+          .parse(
+            await read(
+              scope === "tag"
+                ? { kind: "tag", tag: term }
+                : { kind: "trends", offset: 0 }
+            )
+          );
+        const normalized = rows.flatMap((row) => {
+          const post = normalizeMastodonStatus(row, Date.now(), instance);
+          if (!post) {
+            return [];
+          }
+          rememberMedia(post, row);
+          return [post];
+        });
+        const items = await currentMastodonPosts(redis, normalized, sources);
+        return { items };
+      }
       if (query.kind === "batch") {
         const ids = query.ids.split(",");
         const rows = z
@@ -183,6 +242,7 @@ return 1`,
             normalizeMastodonReply(row, instance)?.post;
           const id = post?.reading?.statusId;
           if (post && id && ids.includes(id) && !accepted.has(id)) {
+            rememberMedia(post, row);
             accepted.set(id, post);
           }
         }
@@ -233,7 +293,11 @@ return 1`,
             // Keep a temporary denial on an ambiguous outage or rate limit.
           }
         }
-        const items = await currentMastodonPosts(redis, [...accepted.values()]);
+        const items = await currentMastodonPosts(
+          redis,
+          [...accepted.values()],
+          sources
+        );
         return { items, partial: items.length !== ids.length };
       }
       if ("actor" in query) {
@@ -324,7 +388,7 @@ return 1`,
                 original.author.id === ref.actor &&
                 !original.warning
               ) {
-                rememberClip(original, raw);
+                rememberMedia(original, raw);
                 boosts.set(row, { ...original, boostedBy: ref.boostedBy });
               }
             })
@@ -341,7 +405,7 @@ return 1`,
               ? normalizeMastodonReply(row, instance)?.post
               : normalizeMastodonStatus(row, Date.now(), instance, "detail");
           if (post) {
-            rememberClip(post, row);
+            rememberMedia(post, row);
           }
           return post?.author.id === query.actor &&
             post.reading?.accountId === account.localId &&
@@ -362,7 +426,7 @@ return 1`,
               seen.add(post.id);
               return true;
             }),
-            videos
+            sources
           ),
           cursor:
             last && (!query.cursor || BigInt(last) < BigInt(query.cursor))
@@ -396,9 +460,9 @@ return 1`,
         return { post: null, items: [] };
       }
       if (!("media" in query)) {
-        rememberClip(post, raw);
+        rememberMedia(post, raw);
       }
-      const eligible = await currentMastodonPosts(redis, [post], videos);
+      const eligible = await currentMastodonPosts(redis, [post], sources);
       if (!eligible.length) {
         return { post: null, items: [] };
       }

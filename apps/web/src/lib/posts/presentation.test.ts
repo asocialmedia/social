@@ -225,3 +225,29 @@ test("a Bluesky card with an empty title keeps its exact destination readable", 
   expect(embed?.title).toBe("ko-fi.com/s/8b62fc25c7");
   expect(embed?.url).toBe("https://ko-fi.com/s/8b62fc25c7");
 });
+
+test("Mastodon tags mark every photo and preserve their source after cache repair", () => {
+  const view = externalPostView({
+    ...post,
+    source: "mastodon",
+    tags: ["AIArt"],
+    media: ["one", "two"].map((url) => ({ alt: "", type: "image", url })),
+  });
+  expect(view.attachments?.map((item) => item.aiGeneratedSource)).toEqual([
+    "mastodon-tag",
+    "mastodon-tag",
+  ]);
+  const stale = {
+    ...view,
+    attachments:
+      view.attachments?.map((item) => ({
+        ...item,
+        aiGeneratedSource: undefined,
+        aiGenerated: false,
+      })) ?? [],
+  };
+  expect(normalizePostData(stale).attachments?.[1]).toMatchObject({
+    aiGenerated: true,
+    aiGeneratedSource: "mastodon-tag",
+  });
+});

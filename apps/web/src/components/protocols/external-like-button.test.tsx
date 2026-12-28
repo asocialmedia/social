@@ -114,9 +114,8 @@ test("Mastodon displays the upstream count without mounting Bluesky account or m
       }}
     />
   );
-  expect(html).toContain('aria-disabled="true"');
-  expect(html).toContain('aria-label="Likes on Mastodon: 12. Read only."');
-  expect(html).toContain("opacity-50");
+  expect(html).toContain('aria-haspopup="dialog"');
+  expect(html).toContain('aria-label="Mastodon actions, 12 favourites"');
   expect(html).toContain(">12</span>");
   expect(html).not.toContain("aria-pressed");
   expect(html).not.toContain("data-bluesky-like");

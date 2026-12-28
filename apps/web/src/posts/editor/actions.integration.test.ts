@@ -94,6 +94,7 @@ mock.module("@/lib/protocols/mastodon-service", () => ({
 mock.module("@/lib/protocols/service", () => ({
   readBlueskyPosts: readSource,
 }));
+mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => ({ user: { id: author } }),
 }));
@@ -110,6 +111,19 @@ mock.module("next/cache", () => ({
     })();
   },
 }));
+const postsSent = mock(
+  (_client: unknown, _did: string, _postId: string, _parts: unknown) =>
+    Promise.resolve()
+);
+mock.module("@/lib/protocols/bluesky-write", () => ({
+  writeBlueskyThread: postsSent,
+}));
+mock.module("@/lib/protocols/oauth", () => ({
+  blueskyConnectionPermissions: (saved: string) => ({
+    canReply: Boolean(saved),
+  }),
+  blueskyOAuthLexClient: (_id: string, did: string) => Promise.resolve({ did }),
+}));
 const { submitPost } = await import("./actions");
 
 beforeEach(async () => {
@@ -117,6 +131,7 @@ beforeEach(async () => {
   attachment = undefined;
   observeExpiry = undefined;
   cacheExpirations.length = 0;
+  postsSent.mockClear();
   readSource.mockClear();
   sourceAvailable = true;
 });
@@ -495,4 +510,37 @@ test("a local Mastodon response validates the origin, preserves its canonical pa
   const saved = await tables.Posts.where({ id: response.id }).first();
   expect(saved?.externalParentId).toBe(parent?.id);
   expect(readSource).not.toHaveBeenCalled();
+});
+
+test("cross-posts require per-draft opt-in and the matching linked account", async () => {
+  const blueskyDid = `did:plc:${fixture}`;
+  await tables.Accounts.create({
+    userId: author,
+    accountId: blueskyDid,
+    providerId: "bluesky",
+    idToken: "fixture",
+  });
+  const local = await publish();
+  expect(local.blueskyDelivery).toBeUndefined();
+  const wrong = await publish({ blueskyDid: "did:plc:other" });
+  expect(wrong.blueskyDelivery).toBe("incomplete");
+  const reply = await publish({ blueskyDid, parentPostId: local.id });
+  expect(reply.blueskyDelivery).toBe("incomplete");
+  expect(postsSent).not.toHaveBeenCalled();
+  const content = "x".repeat(300);
+  const linked = await publish({ blueskyDid, content: `${content}y` });
+  expect(linked.blueskyDelivery).toBe("published");
+  expect(postsSent.mock.calls.at(0)?.slice(0, 4)).toEqual([
+    { did: blueskyDid },
+    blueskyDid,
+    linked.id,
+    [
+      { characters: 300, text: content },
+      { characters: 1, text: "y" },
+    ],
+  ]);
+  postsSent.mockRejectedValueOnce(new Error("PDS timeout"));
+  const partial = await publish({ blueskyDid });
+  expect(partial.blueskyDelivery).toBe("incomplete");
+  expect(await tables.Posts.where({ id: partial.id }).first()).toBeTruthy();
 });

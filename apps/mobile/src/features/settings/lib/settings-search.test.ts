@@ -22,6 +22,8 @@ test("settings destinations have unique identifiers and normalized search", () =
 test("direct connection and learning shortcuts remain searchable", () => {
   for (const [query, section] of [
     ["bluesky", "settings-bluesky-connection"],
+    ["mastodon", "settings-mastodon-connection"],
+    ["labeler", "settings-network-bluesky-labels"],
     ["reset", "settings-network-activity"],
     ["avoid", "settings-network-avoid"],
   ] as const) {

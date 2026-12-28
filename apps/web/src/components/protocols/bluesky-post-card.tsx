@@ -7,6 +7,8 @@ import PostCard from "@/components/home/feedview/post-card";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
 import { externalPostView } from "@/lib/posts/presentation";
 
+import { BlueskyWarning } from "./bluesky-warning";
+
 export { BlueskyIcon } from "./bluesky-icon";
 
 export const BlueskyPostCard = memo(
@@ -23,14 +25,16 @@ export const BlueskyPostCard = memo(
   }) => {
     const presentation = useMemo(() => externalPostView(post), [post]);
     return (
-      <RecommendationTracker
-        exposureFeed={exposureFeed}
-        networkSource={post.source}
-        networkToken={post.networkRecommendationToken}
-        postId={post.id}
-      >
-        <PostCard detail={detail} isJoined={isJoined} post={presentation} />
-      </RecommendationTracker>
+      <BlueskyWarning key={post.id} item={post}>
+        <RecommendationTracker
+          exposureFeed={exposureFeed}
+          networkSource={post.source}
+          networkToken={post.networkRecommendationToken}
+          postId={post.id}
+        >
+          <PostCard detail={detail} isJoined={isJoined} post={presentation} />
+        </RecommendationTracker>
+      </BlueskyWarning>
     );
   }
 );

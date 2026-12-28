@@ -8,7 +8,7 @@
 // buttons while staying unmistakably part of the system.
 
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { externalAiDeclaration } from "@asm/protocols/contracts";
+import { externalAiBadge, aiBadgeInfo } from "@asm/protocols/contracts";
 import {
   Tooltip,
   TooltipContent,
@@ -33,16 +33,13 @@ export function AiGeneratedBadge({ className, media }: AiGeneratedBadgeProps) {
     return null;
   }
 
+  const { label, explanation } = aiBadgeInfo(media.aiGeneratedSource);
   return (
     <TooltipProvider delayDuration={150}>
       <Tooltip>
         <TooltipTrigger asChild>
           <div
-            aria-label={
-              media.aiGeneratedSource === "bluesky-label"
-                ? "AI-generated content (Bluesky label)"
-                : "AI-generated content"
-            }
+            aria-label={label}
             className={cn(
               "flex h-6 cursor-help items-center gap-1 rounded-full bg-linear-to-b from-[#7c5cff] to-[#5a3ae0] px-2 text-white select-none",
               "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(70,40,170,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.25)]",
@@ -82,11 +79,7 @@ export function AiGeneratedBadge({ className, media }: AiGeneratedBadgeProps) {
               src={noMessageImage}
               width={1536}
             />
-            <span className="text-xs leading-snug">
-              {media.aiGeneratedSource === "bluesky-label"
-                ? "This Bluesky post carries an AI-generated label. This is a content declaration, not verified media provenance."
-                : "This media’s provenance declares AI generation or AI editing."}
-            </span>
+            <span className="text-xs leading-snug">{explanation}</span>
           </span>
         </TooltipContent>
       </Tooltip>
@@ -94,17 +87,15 @@ export function AiGeneratedBadge({ className, media }: AiGeneratedBadgeProps) {
   );
 }
 
-export function BlueskyAiBadge({
+export function ExternalAiBadge({
   post,
   className,
 }: {
   post: ExternalPost;
   className?: string;
 }) {
-  return externalAiDeclaration(post) ? (
-    <AiGeneratedBadge
-      className={cn("w-fit", className)}
-      media={{ aiGenerated: true, aiGeneratedSource: "bluesky-label" }}
-    />
+  const badge = externalAiBadge(post);
+  return badge ? (
+    <AiGeneratedBadge className={cn("w-fit", className)} media={badge} />
   ) : null;
 }

@@ -21,6 +21,7 @@ import { getExternalPostView } from "../lib/external-post-view";
 import type { FeedPost } from "../lib/feed-types";
 import { useExternalFeedback } from "../state/use-external-feedback";
 import { useExternalFollow } from "../state/use-external-follow";
+import { BlueskyWarning } from "./bluesky-warning";
 import { MoreMenu } from "./more-menu";
 import type { MenuAnchor } from "./more-menu";
 import { PostCard } from "./post-card";
@@ -75,118 +76,120 @@ export const BlueskyPostCard = memo(
     const share = (target: FeedPost) =>
       onShare ? onShare(target) : setLocalShare(target);
     return (
-      <>
-        {detail ? (
-          <PostDetailCard
-            onMore={(target, next) => {
-              setMenuPost(target.external ?? post);
-              setAnchor(next);
-            }}
-            onOpenMedia={(index) =>
-              router.push({
-                params: { index: String(index), uri: post.id },
-                pathname: "/external-media",
-              })
-            }
-            onShare={share}
-            onToggleEddies={discussion}
-            post={view}
-            viewerId={user?.id}
-          />
-        ) : (
-          <PostCard
-            hasThreadChild={false}
-            hasThreadParent={false}
-            onMore={(target, next) => {
-              setMenuPost(target.external ?? post);
-              setAnchor(next);
-            }}
-            onShare={share}
-            post={view}
-            viewerId={user?.id}
-          />
-        )}
-        {anchor ? (
-          <MoreMenu<{
-            type: "post" | "author" | "open" | "follow" | "report" | "block";
-          }>
-            anchor={anchor}
-            entries={[
-              {
-                action: { type: "follow" },
-                followPost: view,
-                icon: UserPlus,
-                label: followLabel,
-              },
-              ...(user
-                ? [
-                    {
-                      action: { type: "report" as const },
-                      icon: Flag,
-                      label: "Report to Asocialmedia",
-                    },
-                    {
-                      action: { type: "block" as const },
-                      icon: Ban,
-                      label: "Block author",
-                      destructive: true,
-                    },
-                  ]
-                : []),
-              {
-                action: { type: "post" },
-                icon: EyeOff,
-                label: "Not interested",
-              },
-              {
-                action: { type: "author" },
-                icon: UserRoundMinus,
-                label: "Mute author in asocialmedia",
-              },
-              {
-                action: { type: "open" },
-                icon: ArrowUpRight,
-                label:
-                  menuPost.source === "mastodon"
-                    ? "Open original"
-                    : "Open on Bluesky",
-              },
-            ]}
-            onAction={({ type }) => {
-              if (type === "report" || type === "block") {
-                setSafety(type);
-              } else if (type === "follow") {
-                void follow.toggle();
-              } else if (type === "open") {
-                void openExternalUrl(menuPost.url);
-              } else {
-                void feedback(type);
+      <BlueskyWarning key={post.id} item={post}>
+        <>
+          {detail ? (
+            <PostDetailCard
+              onMore={(target, next) => {
+                setMenuPost(target.external ?? post);
+                setAnchor(next);
+              }}
+              onOpenMedia={(index) =>
+                router.push({
+                  params: { index: String(index), uri: post.id },
+                  pathname: "/external-media",
+                })
               }
-            }}
-            onClose={() => setAnchor(null)}
-          />
-        ) : null}
-        {user && safety ? (
-          <SafetyDialog
-            block={safety === "block"}
-            close={() => setSafety(null)}
-            target={{
-              kind: "external",
-              id: menuPost.id,
-              label: menuPost.url,
-              authorId: menuPost.author.id,
-              account: {
-                username: menuPost.author.handle,
-                displayName: menuPost.author.displayName,
-                avatarUrl: menuPost.author.avatarUrl,
-              },
-            }}
-          />
-        ) : null}
-        {localShare ? (
-          <ShareSheet onClose={() => setLocalShare(null)} post={localShare} />
-        ) : null}
-      </>
+              onShare={share}
+              onToggleEddies={discussion}
+              post={view}
+              viewerId={user?.id}
+            />
+          ) : (
+            <PostCard
+              hasThreadChild={false}
+              hasThreadParent={false}
+              onMore={(target, next) => {
+                setMenuPost(target.external ?? post);
+                setAnchor(next);
+              }}
+              onShare={share}
+              post={view}
+              viewerId={user?.id}
+            />
+          )}
+          {anchor ? (
+            <MoreMenu<{
+              type: "post" | "author" | "open" | "follow" | "report" | "block";
+            }>
+              anchor={anchor}
+              entries={[
+                {
+                  action: { type: "follow" },
+                  followPost: view,
+                  icon: UserPlus,
+                  label: followLabel,
+                },
+                ...(user
+                  ? [
+                      {
+                        action: { type: "report" as const },
+                        icon: Flag,
+                        label: "Report to Asocialmedia",
+                      },
+                      {
+                        action: { type: "block" as const },
+                        icon: Ban,
+                        label: "Block author",
+                        destructive: true,
+                      },
+                    ]
+                  : []),
+                {
+                  action: { type: "post" },
+                  icon: EyeOff,
+                  label: "Not interested",
+                },
+                {
+                  action: { type: "author" },
+                  icon: UserRoundMinus,
+                  label: "Mute author in asocialmedia",
+                },
+                {
+                  action: { type: "open" },
+                  icon: ArrowUpRight,
+                  label:
+                    menuPost.source === "mastodon"
+                      ? "Open original"
+                      : "Open on Bluesky",
+                },
+              ]}
+              onAction={({ type }) => {
+                if (type === "report" || type === "block") {
+                  setSafety(type);
+                } else if (type === "follow") {
+                  void follow.toggle();
+                } else if (type === "open") {
+                  void openExternalUrl(menuPost.url);
+                } else {
+                  void feedback(type);
+                }
+              }}
+              onClose={() => setAnchor(null)}
+            />
+          ) : null}
+          {user && safety ? (
+            <SafetyDialog
+              block={safety === "block"}
+              close={() => setSafety(null)}
+              target={{
+                kind: "external",
+                id: menuPost.id,
+                label: menuPost.url,
+                authorId: menuPost.author.id,
+                account: {
+                  username: menuPost.author.handle,
+                  displayName: menuPost.author.displayName,
+                  avatarUrl: menuPost.author.avatarUrl,
+                },
+              }}
+            />
+          ) : null}
+          {localShare ? (
+            <ShareSheet onClose={() => setLocalShare(null)} post={localShare} />
+          ) : null}
+        </>
+      </BlueskyWarning>
     );
   }
 );

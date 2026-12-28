@@ -187,6 +187,21 @@ export async function externalResponses(
   };
 }
 
+// The canonical paths start with /users/ or /ap/. Skip the rest of this
+// origin using the same (source, uri) keyset index as the reference sweep.
+export async function nextSavedMastodonOrigin(after?: string) {
+  const lower = after
+    ? `https://${mastodonInstance.parse(after)}/z`
+    : "https://";
+  const next = await prisma.orm.public.ExternalPosts.select("uri")
+    .where((row) => and(row.source.eq("mastodon"), row.uri.gt(lower)))
+    .orderBy((row) => row.uri.asc())
+    .first();
+  return next
+    ? mastodonInstance.parse(new URL(mastodonPostId.parse(next.uri)).hostname)
+    : null;
+}
+
 // The (source, uri) unique index also supplies a stable keyset cursor. No
 // snapshots, engagement records or reader identities enter the registry.
 export async function savedMastodonReferences(

@@ -46,7 +46,7 @@ export async function GET(request: Request) {
   ) {
     return unavailable();
   }
-  const bytes = await mastodonImage(source, kind === "banner");
+  const bytes = await mastodonImage(actor, source, kind === "banner");
   if (
     !bytes ||
     request.signal.aborted ||

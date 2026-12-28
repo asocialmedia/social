@@ -9,6 +9,7 @@
 // creation has no server-side key, so it only auto-retries a 429 (rejected
 // before anything was written); any other failure keeps the draft for a
 // manual resend instead of risking a double eddie.
+import type { BlueskyDelivery } from "@asm/protocols/contracts";
 import { randomUUID } from "expo-crypto";
 
 import type { FeedComment } from "@/features/feed/lib/feed-api";
@@ -20,6 +21,7 @@ import { logError, logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { runPublishFlow } from "./publish-flow";
 
 export interface CreatePostPayload {
+  blueskyDid?: string;
   communityId?: string;
   communitySharePostId?: string;
   hnStory?: {
@@ -54,8 +56,10 @@ export interface CreatePostPayload {
   tags: string[];
 }
 
+type PublishedPost = FeedPost & { blueskyDelivery?: BlueskyDelivery };
+
 export type PublishResult =
-  | { kind: "created"; post: FeedPost }
+  | { kind: "created"; post: PublishedPost }
   | { kind: "duplicate"; postId: string };
 
 export function newIdempotencyKey(): string {
@@ -71,7 +75,7 @@ export async function publishPost(
   try {
     const outcome = await runPublishFlow(
       () =>
-        apiJson<FeedPost>("/api/posts", {
+        apiJson<PublishedPost>("/api/posts", {
           body: payload,
           headers: { "idempotency-key": idempotencyKey },
           method: "POST",

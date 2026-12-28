@@ -20,6 +20,9 @@ const buttonVariants = cva(
         sm: "h-8 rounded-md px-3 text-xs",
       },
       variant: {
+        "on-brand": "btn-3d-white rounded-xl font-bold",
+        mastodon: "btn-3d-mastodon rounded-full",
+        bluesky: "btn-3d-bluesky rounded-full",
         "danger-clean":
           "btn-3d-danger-clean rounded-full font-medium transition-all",
         default:

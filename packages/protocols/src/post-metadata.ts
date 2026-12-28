@@ -182,22 +182,103 @@ export function externalRegionalRelevance(
     : 0;
 }
 
-// Only explicit post labels count. Never infer generation from topics, prose,
-// author labels, promotions or a quoted post.
+// Keep label eligibility independent of hashtag matching and moderation preferences.
 export function isAiDeclarationLabel(value: string): boolean {
   return /^ai[-_ ]?generated(?:[-_ ](?:content|media))?$/iu.test(value.trim());
 }
 
-export function externalAiDeclaration(
-  post: Pick<ExternalPost, "labels" | "selfLabels">
-): boolean {
-  return [post.labels, post.selfLabels].some(
-    (labels) =>
-      Array.isArray(labels) &&
-      labels.some(
-        (label) => typeof label === "string" && isAiDeclarationLabel(label)
-      )
+export type ExternalAiSource =
+  | "bluesky-label"
+  | "bluesky-tag"
+  | "mastodon-tag"
+  | "mastodon-label";
+
+type AiPost = Pick<ExternalPost, "labels"> &
+  Partial<
+    Pick<
+      ExternalPost,
+      | "source"
+      | "selfLabels"
+      | "aiGenerated"
+      | "tags"
+      | "facets"
+      | "text"
+      | "warning"
+    >
+  >;
+
+// Match whole generation tags only. Generic AI discussion, alt text, profile
+// labels and quoted posts do not describe how this post was made.
+function generationTag(value: string) {
+  return /^(?:ai(?:generated(?:content|media|art|images?|videos?|music)?|art|artwork|images?|videos?|illustration|music)|generatedbyai|madewithai)$/u.test(
+    canonicalTopic(value).replaceAll(/[-_ ]/gu, "")
   );
+}
+
+function hasGenerationHashtag(text?: string) {
+  if (!text || !/[#＃]/u.test(text)) {
+    return false;
+  }
+  const hashtags = /(?:^|[\s([{“‘"',])#(?<tag>[\p{L}\p{N}\p{M}_-]+)/gu;
+  for (const match of text.normalize("NFKC").matchAll(hashtags)) {
+    if (match.groups?.tag && generationTag(match.groups.tag)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function externalAiBadge(post: AiPost) {
+  if (post.warning) {
+    return;
+  }
+  const mastodon = post.source === "mastodon";
+  const declared =
+    post.aiGenerated === true ||
+    [post.labels, post.selfLabels].some(
+      (labels) =>
+        Array.isArray(labels) &&
+        labels.some(
+          (label) => typeof label === "string" && isAiDeclarationLabel(label)
+        )
+    );
+  if (declared) {
+    return {
+      aiGenerated: true,
+      aiGeneratedSource: mastodon ? "mastodon-label" : "bluesky-label",
+    } as const;
+  }
+  const tagged = [post.tags, post.facets?.tags].some(
+    (tags) =>
+      Array.isArray(tags) &&
+      tags.some((tag) => typeof tag === "string" && generationTag(tag))
+  );
+  if (tagged || hasGenerationHashtag(post.text)) {
+    return {
+      aiGenerated: true,
+      aiGeneratedSource: mastodon ? "mastodon-tag" : "bluesky-tag",
+    } as const;
+  }
+}
+
+export function externalAiDeclaration(post: AiPost): boolean {
+  return Boolean(externalAiBadge(post));
+}
+
+export function aiBadgeInfo(source?: ExternalAiSource) {
+  if (!source) {
+    return {
+      label: "AI-generated content",
+      explanation:
+        "This media’s provenance declares AI generation or AI editing.",
+    };
+  }
+  const network = source.startsWith("mastodon") ? "Mastodon" : "Bluesky";
+  const kind = source.endsWith("-tag") ? "tag" : "label";
+  return {
+    label: `AI-generated content (${network} ${kind})`,
+    explanation: `This ${network} post carries an AI-generated ${kind}. This is a content declaration, not verified media provenance.`,
+  };
 }
 
 // Concealed and compact parent previews bypass the gallery and need one inline marker.
@@ -205,20 +286,18 @@ export function parentPreviewAiBadge(
   parent: {
     attachments?: readonly {
       aiGenerated?: boolean | null;
-      aiGeneratedSource?: "bluesky-label";
+      aiGeneratedSource?: ExternalAiSource;
     }[];
     explicitContent?: boolean;
   },
-  external?: Pick<ExternalPost, "labels" | "selfLabels">,
+  external?: AiPost,
   compact = false
 ) {
   if (!compact && !parent.explicitContent && parent.attachments?.length) {
     return;
   }
   if (external) {
-    return externalAiDeclaration(external)
-      ? { aiGenerated: true, aiGeneratedSource: "bluesky-label" as const }
-      : undefined;
+    return externalAiBadge(external);
   }
   return parent.attachments?.find(
     (attachment) => attachment.aiGenerated === true
@@ -231,7 +310,7 @@ export function restoreExternalAiBadges<
   T extends {
     id: string;
     aiGenerated?: boolean | null;
-    aiGeneratedSource?: "bluesky-label";
+    aiGeneratedSource?: ExternalAiSource;
   },
 >(post: {
   id: string;
@@ -243,9 +322,12 @@ export function restoreExternalAiBadges<
     !external ||
     external.id !== post.id ||
     !Array.isArray(attachments) ||
-    !Array.isArray(external.media) ||
-    !externalAiDeclaration(external)
+    !Array.isArray(external.media)
   ) {
+    return;
+  }
+  const badge = externalAiBadge(external);
+  if (!badge) {
     return;
   }
   let repaired: T[] | undefined;
@@ -253,7 +335,7 @@ export function restoreExternalAiBadges<
     if (
       !media ||
       (media.aiGenerated === true &&
-        media.aiGeneratedSource === "bluesky-label") ||
+        media.aiGeneratedSource === badge.aiGeneratedSource) ||
       !external.media.some((source) => source.url === media.id)
     ) {
       continue;
@@ -261,8 +343,7 @@ export function restoreExternalAiBadges<
     repaired ??= [...attachments];
     repaired[index] = {
       ...media,
-      aiGenerated: true,
-      aiGeneratedSource: "bluesky-label",
+      ...badge,
     };
   }
   return repaired;

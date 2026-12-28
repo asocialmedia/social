@@ -11,6 +11,7 @@ import type {
 } from "../contracts";
 import { isAiDeclarationLabel } from "../post-metadata";
 import { isAuthenticationNotice } from "./auth-feeds";
+import { isAdvisory } from "./labels";
 import { postViewSchema, threadViewPostSchema } from "./schemas";
 import type { BlueskyPost, BlueskyProfile } from "./schemas";
 
@@ -39,9 +40,22 @@ function mediaLink(value: string | undefined): string | undefined {
     : undefined;
 }
 
-function publicLabels(
+function labelSources(labels: BlueskyProfile["labels"]) {
+  const active = labels.flatMap((label) =>
+    label.src &&
+    isAdvisory(label.val) &&
+    !label.neg &&
+    (!label.exp || Date.parse(label.exp) > Date.now())
+      ? [{ did: label.src, value: label.val }]
+      : []
+  );
+  return active.length ? { labelSources: active } : {};
+}
+
+export function publicLabels(
   labels: BlueskyProfile["labels"] = [],
-  allowExplicitMedia = false
+  allowExplicitMedia = false,
+  allowAdvisories = false
 ): string[] {
   const values = [
     ...new Set(
@@ -53,11 +67,12 @@ function publicLabels(
         .map((label) => label.val)
     ),
   ];
-  // An explicit AI declaration is informational; all other labels keep the conservative visibility policy.
+  // AI declarations are informational. Advisory labels require a separate opt-in.
   if (
     values.some(
       (value) =>
         !isAiDeclarationLabel(value) &&
+        !(allowAdvisories && isAdvisory(value)) &&
         !(
           allowExplicitMedia &&
           ["porn", "sexual", "graphic-media", "nudity"].includes(value)
@@ -125,9 +140,14 @@ function normalizeFacets(
 
 export function normalizeAuthor(
   profile: BlueskyProfile,
-  allowExplicitMedia = false
+  allowExplicitMedia = false,
+  allowAdvisories = false
 ): ExternalAuthor {
-  const labels = publicLabels(profile.labels, allowExplicitMedia);
+  const labels = publicLabels(
+    profile.labels,
+    allowExplicitMedia,
+    allowAdvisories
+  );
   if (
     !allowExplicitMedia &&
     blueskyMediaIsExplicit({ author: { ...profile, labels } })
@@ -146,6 +166,7 @@ export function normalizeAuthor(
     handle: profile.handle,
     id: profile.did,
     labels,
+    ...labelSources(profile.labels),
     source: "bluesky",
     upstreamCounts: {
       followers: profile.followersCount,
@@ -287,7 +308,8 @@ function checkedPost(
 export function normalizePost(
   post: BlueskyPost,
   depth = 0,
-  allowExplicitMedia = false
+  allowExplicitMedia = false,
+  allowAdvisories = false
 ): ExternalPost {
   if (post.uri.slice(5).split("/")[0] !== post.author.did) {
     throw new ProtocolError(
@@ -304,15 +326,17 @@ export function normalizePost(
   const selfLabels = post.record.labels?.values.map((label) => label.val) ?? [];
   const labels = publicLabels(
     [...post.labels, ...selfLabels.map((val) => ({ val }))],
-    allowExplicitMedia
+    allowExplicitMedia,
+    allowAdvisories
   );
   const result: ExternalPost = {
-    author: normalizeAuthor(post.author, allowExplicitMedia),
+    author: normalizeAuthor(post.author, allowExplicitMedia, allowAdvisories),
     createdAt: post.record.createdAt,
     facets: normalizeFacets(post),
     id: post.uri,
     indexedAt: post.indexedAt,
     labels,
+    ...labelSources(post.labels),
     languages: post.record.langs,
     media: normalizeMedia(post.embed),
     replyRoot: post.record.reply?.root?.uri,
@@ -320,6 +344,9 @@ export function normalizePost(
     revision: post.cid,
     segments: normalizeSegments(post),
     selfLabels,
+    ...(post.record.aiGenerated || post.record.ai_generated
+      ? { aiGenerated: true }
+      : {}),
     source: "bluesky",
     tags: post.record.tags ?? [],
     text: post.record.text,
@@ -407,7 +434,8 @@ export function normalizePost(
           result.quote = normalizePost(
             parsed.data,
             depth + 1,
-            allowExplicitMedia
+            allowExplicitMedia,
+            allowAdvisories
           );
           result.unavailableQuote = false;
         } catch (error) {
@@ -426,7 +454,8 @@ export function normalizePost(
 export function extractThread(
   rawThread: unknown,
   maxReplies = 150,
-  allowExplicitMedia = false
+  allowExplicitMedia = false,
+  allowAdvisories = false
 ): ExternalThread {
   const parsed = threadViewPostSchema.safeParse(rawThread);
   if (!parsed.success) {
@@ -434,7 +463,12 @@ export function extractThread(
   }
   let post: ExternalPost | null = null;
   try {
-    post = normalizePost(parsed.data.post, 0, allowExplicitMedia);
+    post = normalizePost(
+      parsed.data.post,
+      0,
+      allowExplicitMedia,
+      allowAdvisories
+    );
   } catch {
     return { post: null, replies: [] };
   }
@@ -452,7 +486,8 @@ export function extractThread(
       const normalized = normalizePost(
         validated.data.post,
         0,
-        allowExplicitMedia
+        allowExplicitMedia,
+        allowAdvisories
       );
       replies.push(normalized);
       if (Array.isArray(validated.data.replies)) {

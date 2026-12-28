@@ -17,13 +17,15 @@ import {
 import { formatNumber } from "@/lib/format/format-number";
 import { useAppTheme } from "@/theme";
 
+import { MastodonActions } from "./mastodon-actions";
+
 const likeSchema = z.object({
   liked: z.boolean(),
   likes: z.number().nullable(),
 });
 export function ExternalLikeAction(props: LikeProps) {
   if (props.post.source === "mastodon") {
-    return <MastodonLikeNotice {...props} />;
+    return <MastodonLikeAction {...props} />;
   }
   return <BlueskyLikeAction {...props} />;
 }
@@ -33,22 +35,27 @@ interface LikeProps {
   color?: string;
   labelStyle?: StyleProp<TextStyle>;
 }
-function MastodonLikeNotice(props: LikeProps) {
+function MastodonLikeAction(props: LikeProps) {
+  const [open, setOpen] = useState(false);
+  const [liked, setLiked] = useState(false);
   const count = props.post.upstreamCounts.likes ?? null;
   return (
-    <LikeButton
-      {...props}
-      label={`Likes on Mastodon: ${count ?? "unavailable"}. Read only.`}
-      count={count}
-      readOnly
-      onPress={() =>
-        toast({
-          title: "Likes on Mastodon",
-          description:
-            "Likes are read-only here. Open the original post to favourite it on Mastodon.",
-        })
-      }
-    />
+    <>
+      <LikeButton
+        {...props}
+        label={`Mastodon actions, ${count ?? "unknown"} favourites`}
+        count={count}
+        liked={liked}
+        onPress={() => setOpen(true)}
+      />
+      {open ? (
+        <MastodonActions
+          post={props.post}
+          close={() => setOpen(false)}
+          onFavourite={setLiked}
+        />
+      ) : null}
+    </>
   );
 }
 function BlueskyLikeAction(props: LikeProps) {
@@ -155,7 +162,6 @@ function LikeButton({
   label,
   liked = false,
   pending = false,
-  readOnly = false,
   size = 16,
   color,
   labelStyle,
@@ -165,7 +171,6 @@ function LikeButton({
   label: string;
   liked?: boolean;
   pending?: boolean;
-  readOnly?: boolean;
   onPress: () => void;
 }) {
   const { theme } = useAppTheme();
@@ -173,12 +178,9 @@ function LikeButton({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{
-        checked: readOnly ? undefined : liked,
+        checked: liked,
         disabled: pending,
       }}
-      accessibilityHint={
-        readOnly ? "Show why likes are unavailable" : undefined
-      }
       accessibilityLabel={label}
       disabled={pending}
       onPress={(event) => {
@@ -189,7 +191,6 @@ function LikeButton({
     >
       <View className="flex-row items-center gap-1">
         <Heart
-          opacity={readOnly ? 0.5 : 1}
           color={liked ? "#f43f5e" : (color ?? theme.dividerText)}
           fill={liked ? "#f43f5e" : "none"}
           size={size}

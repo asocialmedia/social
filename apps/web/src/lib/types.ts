@@ -1,4 +1,5 @@
 import type { UserData } from "@asm/db";
+import type { ExternalAiSource } from "@asm/protocols/contracts";
 
 export type MediaType = "AUDIO" | "DOCUMENT" | "IMAGE" | "VIDEO";
 
@@ -16,7 +17,7 @@ export function getUserPostCount(user: UserData): number {
 export interface Media {
   attributionPublic?: boolean;
   aiGenerated?: boolean | null;
-  aiGeneratedSource?: "bluesky-label";
+  aiGeneratedSource?: ExternalAiSource;
   altText?: string | null;
   generatedAltText?: string | null;
   originalProvenanceId?: string | null;

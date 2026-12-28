@@ -30,14 +30,13 @@ import { z } from "zod";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
-import { readMastodonCandidates } from "./mastodon-candidates";
 import {
   discoveryTopics,
   isRelatedFeedPost,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "./recommendations";
-import { readBlueskyDiscovery } from "./service";
+import { blueskySource, mastodonSource } from "./source-adapters";
 
 const meter = metrics.getMeter("asm-web");
 const lookups = meter.createCounter("asm.feed.prepared.lookups");
@@ -272,18 +271,18 @@ export async function prepareDiscovery(options: RefreshOptions) {
   const neighbors = relatedFeedTopics(context).slice(0, 15);
   const signal = AbortSignal.timeout(3000);
   const read = (terms: string[]) =>
-    readBlueskyDiscovery(
-      mode,
-      undefined,
-      signal,
-      crypto.randomUUID(),
-      locale,
-      terms,
-      context.preferences.showExplicitContent,
-      content,
-      true
+    blueskySource.discover(
+      {
+        mode,
+        locale,
+        topics: terms,
+        includeExplicit: context.preferences.showExplicitContent,
+        content,
+        inventoryOnly: true,
+      },
+      { signal, requestId: crypto.randomUUID() }
     );
-  const [page, extra, previous, federated] = await Promise.all([
+  const [page, extra, previous, supplement] = await Promise.all([
     read(topics),
     Promise.all(
       Array.from({ length: Math.ceil(neighbors.length / 5) }, (_, i) =>
@@ -291,10 +290,11 @@ export async function prepareDiscovery(options: RefreshOptions) {
       )
     ),
     load(options, context, 236).catch(() => null),
-    options.bluesky.federated && process.env.ASM_MASTODON_READS !== "0"
-      ? readMastodonCandidates(redis, AbortSignal.timeout(100))
-      : [],
+    options.bluesky.federated
+      ? mastodonSource.discover(undefined, { signal: AbortSignal.timeout(100) })
+      : null,
   ]);
+  const federated = supplement?.items ?? [];
   if (
     !page.items.length ||
     (page.partial && previous && page.items.length < previous.page.items.length)

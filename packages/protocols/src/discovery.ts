@@ -34,6 +34,11 @@ export {
   mastodonMediaHost,
   mastodonImagePath,
   mastodonMutationSchema,
+  mastodonWriteSchema,
+  mastodonWriteResult,
+  mastodonActionOptions,
+  type MastodonActionState,
+  type MastodonWrite,
   mastodonAuthorSchema,
   externalProvider,
   externalDetailPath,
@@ -55,6 +60,7 @@ export {
   mastodonAuthorId,
   mastodonPostId,
 } from "./mastodon";
+export { mastodonCircuit } from "./mastodon-circuit";
 export { createMastodonSync } from "./mastodon-sync";
 export { concurrentPublicRead } from "./public-read";
 export { watchMastodonClip } from "./mastodon-playback";
@@ -92,6 +98,7 @@ export type {
   MediaFeedHealth,
   ProtocolFeedHealth,
 } from "./feed-authority";
+export { consumeSourceBudget } from "./source-budget";
 export { BoundedReadQueue } from "./read-queue";
 export { SharedReadCache, createRedisReadStore } from "./shared-read-cache";
 export type { SharedReadStore } from "./shared-read-cache";
@@ -313,6 +320,10 @@ export const externalAuthorSchema: z.ZodType<ExternalAuthor> = z.object({
   handle: z.string(),
   id: z.string(),
   labels: z.array(z.string()),
+  labelSources: z
+    .array(z.object({ did: z.string().max(2048), value: z.string().max(256) }))
+    .max(100)
+    .optional(),
   source: z.literal("bluesky"),
   upstreamCounts: z.object({
     followers: count.optional(),
@@ -359,6 +370,12 @@ export const externalPostSchema: z.ZodType<ExternalPost> = z.lazy(() =>
     indexedAt: z.iso.datetime({ offset: true }),
     countersObservedAt: z.number().int().nonnegative().optional(),
     labels: z.array(z.string()),
+    labelSources: z
+      .array(
+        z.object({ did: z.string().max(2048), value: z.string().max(256) })
+      )
+      .max(100)
+      .optional(),
     languages: z.array(z.string()),
     media: z
       .array(
@@ -390,6 +407,7 @@ export const externalPostSchema: z.ZodType<ExternalPost> = z.lazy(() =>
     replyTo: z.string().optional(),
     revision: z.string(),
     segments: z.array(z.object({ href: link.optional(), text: z.string() })),
+    aiGenerated: z.literal(true).optional(),
     selfLabels: z.array(z.string().max(128)).max(10).optional(),
     source: z.literal("bluesky"),
     tags: z.array(z.string().max(640)).max(8).optional(),
@@ -882,3 +900,22 @@ export function unavailablePostNotice(page?: LibraryAvailability) {
     .filter(Boolean)
     .join(" ");
 }
+export {
+  blueskyCollection,
+  collectionEndpoint,
+  collectionPath,
+  generatorDetails,
+  togglePackMember,
+  generatorUri,
+  starterPackPreview,
+  starterPackUri,
+  importStarterPack,
+} from "./bluesky/collections";
+export {
+  blueskyLabelDecision,
+  labelChoices,
+  labelGroups,
+  labelerDid,
+  readsAdvisories,
+} from "./bluesky/labels";
+export type { BlueskyLabels } from "./bluesky/labels";

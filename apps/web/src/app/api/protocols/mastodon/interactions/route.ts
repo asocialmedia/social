@@ -24,6 +24,7 @@ import {
   consumeProtocolBudget,
 } from "@/lib/protocols/gateway";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
+import { mastodonSource } from "@/lib/protocols/source-adapters";
 
 const unavailable = () =>
   Response.json({
@@ -121,10 +122,15 @@ export function GET(request: Request) {
     if (kind === "responses") {
       return Response.json(await externalResponses(uri, viewer, cursor));
     }
-    const detail = await readMastodonResource(
-      { kind: kind === "post" || cursor ? "status" : "thread", uri },
-      request.signal
-    );
+    const context = { signal: request.signal };
+    const detail =
+      kind === "post" || cursor
+        ? {
+            post: await mastodonSource.lookup(uri, context),
+            replies: [],
+            partial: undefined,
+          }
+        : await mastodonSource.thread(uri, context);
     if (!detail.post) {
       return unavailable();
     }
@@ -147,10 +153,10 @@ export function GET(request: Request) {
     }
     const local = await externalComments(uri, cursor, viewer);
     const hidden = await hiddenExternalTargets(
-      detail.items.map((item) => item.id)
+      detail.replies.map((item) => item.id)
     );
     const visible = new Set([uri]);
-    const replies = detail.items.filter((reply) => {
+    const replies = detail.replies.filter((reply) => {
       if (
         !visible.has(reply.replyTo ?? "") ||
         blocked.has(reply.author.id) ||

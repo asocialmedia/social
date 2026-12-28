@@ -9,6 +9,7 @@ import errorImage from "@/assets/images/error.png";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { useSessionContext } from "@/features/auth/state/session";
+import { BlueskyWarning } from "@/features/feed/components/bluesky-warning";
 import {
   cachedExternalMedia,
   forgetExternalPost,
@@ -126,15 +127,20 @@ function ExternalMedia({
   );
   if (post) {
     return (
-      <PostMediaScreen
-        initialIndex={
-          Number.isInteger(index)
-            ? Math.max(0, Math.min(index, (post.attachments?.length ?? 1) - 1))
-            : 0
-        }
-        initialPost={post}
-        postId={uri}
-      />
+      <BlueskyWarning key={uri} item={post.external ?? {}}>
+        <PostMediaScreen
+          initialIndex={
+            Number.isInteger(index)
+              ? Math.max(
+                  0,
+                  Math.min(index, (post.attachments?.length ?? 1) - 1)
+                )
+              : 0
+          }
+          initialPost={post}
+          postId={uri}
+        />
+      </BlueskyWarning>
     );
   }
   let title = "Media didn’t load";

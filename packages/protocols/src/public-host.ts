@@ -60,7 +60,7 @@ function isPrivateIpv4(address: string): boolean {
     [0xac_10_00_00, 0xff_f0_00_00], // 172.16/12 private
     [0xc0_00_00_00, 0xff_ff_ff_00], // 192.0.0/24 IETF protocol assignments
     [0xc0_00_02_00, 0xff_ff_ff_00], // 192.0.2/24 TEST-NET-1
-    [0xc0_58_63_00, 0xff_c0_00_00], // 192.88.99/24 6to4 relay
+    [0xc0_58_63_00, 0xff_ff_ff_00], // 192.88.99/24 6to4 relay
     [0xc0_a8_00_00, 0xff_ff_00_00], // 192.168/16 private
     [0xc6_12_00_00, 0xff_fe_00_00], // 198.18/15 benchmarking
     [0xc6_33_64_00, 0xff_ff_ff_00], // 198.51.100/24 TEST-NET-2
@@ -142,40 +142,14 @@ function isPrivateIpv6(address: string): boolean {
   if (!groups || groups.length !== 8) {
     return true; // Malformed addresses fail closed.
   }
-  const allZeroExcept = (index: number): boolean =>
-    groups.every((group, position) => position === index || group === 0);
-  // ::1 loopback (any position is nonstandard; both forms covered)
-  if (groups[7] === 1 && allZeroExcept(7)) {
-    return true;
-  }
-  // Unspecified ::
-  if (groups.every((group) => group === 0)) {
-    return true;
-  }
+  // Restrict DNS-pinned HTTPS connections to global unicast. This also
+  // excludes multicast, deprecated site-local, mapped, NAT64 and link-local addresses.
   const top = groups[0] ?? 0;
-  // fe80::/10: top 10 bits 1111111010
-  if ((top & 0xff_c0) === 0xfe_80) {
+  if ((top & 0xe0_00) !== 0x20_00) {
     return true;
   }
-  // fc00::/7: top 7 bits 1111110
-  if ((top & 0xfe_00) === 0xfc_00) {
-    return true;
-  }
-  // ::ffff:0:0/96 handled earlier by the v4-mapped branch, but catch raw form
-  if (
-    groups[0] === 0 &&
-    groups[1] === 0 &&
-    groups[2] === 0 &&
-    groups[3] === 0 &&
-    groups[4] === 0 &&
-    (groups[5] ?? 0) === 0xff_ff
-  ) {
-    return true;
-  }
-  // 64:ff9b::/96 well-known NAT64 - translates to IPv4 space we must treat
-  // like the mapped range (the embedded v4 is checked by the caller's DNS
-  // path; the literal form fails closed here).
-  if (top === 0x00_64 && (groups[1] ?? 0) === 0xff_9b) {
+  // IPv6 documentation prefix 3fff::/20.
+  if (top === 0x3f_ff && ((groups[1] ?? 0) & 0xf0_00) === 0) {
     return true;
   }
   // 2002::/16 6to4 - embeds an IPv4 in groups 1-2; conservative reject.

@@ -44,6 +44,10 @@ export interface ProtocolsAppOptions {
   mastodon?: (request: Request) => Promise<unknown>;
   search?: ReturnType<typeof createBlueskySearch>;
   explicitClient?: ProtocolsAppOptions["client"];
+  advisoryClient?: (explicit: boolean) => ProtocolsAppOptions["client"];
+  advisoryDiscover?: (
+    explicit: boolean
+  ) => NonNullable<ProtocolsAppOptions["discover"]>;
   explicitDiscover?: ProtocolsAppOptions["discover"];
   client: Pick<
     BlueskyClient,
@@ -52,6 +56,7 @@ export interface ProtocolsAppOptions {
     Partial<
       Pick<
         BlueskyClient,
+        | "getStarterPack"
         | "getPosts"
         | "getPostThread"
         | "allowsRecommendations"
@@ -97,6 +102,11 @@ const statusByCode = {
   unavailable: 502,
 } as const;
 
+const advisory = (request: Request) =>
+  new URL(request.url).searchParams.get("advisory") === "1";
+const explicit = (request: Request) =>
+  new URL(request.url).searchParams.get("explicit") === "1";
+
 export function createProtocolsApp(options: ProtocolsAppOptions) {
   const healthRateLimits = new Map<
     string,
@@ -125,11 +135,16 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
     createBlueskySearch({
       client: options.client,
       explicitClient: options.explicitClient,
+      advisoryClient: options.advisoryClient,
     });
-  const clientFor = (request: Request) =>
-    new URL(request.url).searchParams.get("explicit") === "1"
+  const clientFor = (request: Request) => {
+    if (advisory(request) && options.advisoryClient) {
+      return options.advisoryClient(explicit(request));
+    }
+    return explicit(request)
       ? (options.explicitClient ?? options.client)
       : options.client;
+  };
   return new Elysia({
     name: "asm.protocols",
     serve: { maxRequestBodySize: 16 * 1024 },
@@ -282,7 +297,8 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
                   query.tag,
                   query.cursor,
                   new URL(request.url).searchParams.get("explicit") === "1",
-                  request.signal
+                  request.signal,
+                  advisory(request)
                 )
             )
         )
@@ -315,7 +331,8 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
                   query.kind ?? "all",
                   new URL(request.url).searchParams.get("explicit") === "1",
                   request.signal,
-                  query.cursor
+                  query.cursor,
+                  advisory(request)
                 )
             )
         )
@@ -413,10 +430,12 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
                     "Discovery is not configured"
                   );
                 }
-                const discover =
-                  new URL(request.url).searchParams.get("explicit") === "1"
-                    ? (options.explicitDiscover ?? options.discover)
-                    : options.discover;
+                let discover = explicit(request)
+                  ? (options.explicitDiscover ?? options.discover)
+                  : options.discover;
+                if (advisory(request) && options.advisoryDiscover) {
+                  discover = options.advisoryDiscover(explicit(request));
+                }
                 try {
                   return await discover(
                     query.mode ?? "latest",
@@ -506,6 +525,23 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
                   }
                 )
             )
+        )
+        .get(
+          "/bluesky/starter-pack",
+          {
+            query: t.Object({
+              uri: t.String({ maxLength: 2300, minLength: 1 }),
+            }),
+          },
+          ({ query }) => {
+            if (!options.client.getStarterPack) {
+              throw new ProtocolError(
+                "unavailable",
+                "Starter packs unavailable"
+              );
+            }
+            return options.client.getStarterPack(query.uri);
+          }
         )
         .get(
           "/bluesky/feed",

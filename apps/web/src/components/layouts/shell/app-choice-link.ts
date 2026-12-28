@@ -17,7 +17,7 @@ export function appChoiceLink(url: URL) {
     path = `/users${path}`;
   }
   if (
-    !/^\/(?:posts\/.+|users\/[^/]+(?:\/(?:followers|following))?|a\/.+|messages(?:\/.+)?|hashtag\/.+|watch\/.+|network\/bluesky(?:\/profile|\/following)?|settings|gusts|discover|bookmarks|history|notifications|communities)?$/.test(
+    !/^\/(?:posts\/.+|users\/[^/]+(?:\/(?:followers|following))?|a\/.+|messages(?:\/.+)?|hashtag\/.+|watch\/.+|network\/(?:bluesky(?:\/profile|\/following)?|mastodon(?:\/profile)?)|settings|gusts|discover|bookmarks|history|notifications|communities)?$/.test(
       path
     )
   ) {
