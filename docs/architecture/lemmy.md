@@ -1,6 +1,8 @@
 # Reading federated communities
 
-The Communities tab on web and mobile starts on **All**. It interleaves ASM cards with public communities visible through two Lemmy servers. **ASM** keeps the native directory, membership, Aura, creation and joined communities. **Lemmy** shows read-only cards with the original handle and upstream subscriber, activity and post counts. The handle identifies the hosting server even when another server supplied the listing.
+The Communities tab on web and mobile starts on **All**. Open the source menu beside search to switch between **All**, **ASM** and **Lemmy**. The menu uses the same controls as Home and keeps its selection separate from the Home feed.
+
+ASM and Lemmy share community card and page layouts. The Lemmy logo and original handle identify federated communities. Their subscriber, activity and post counts come from upstream. Membership, Aura, creation and posting remain exclusive to ASM. The handle identifies the hosting server even when another server supplied the listing.
 
 ![Public community reads, policy checks and image delivery](federated-communities.svg)
 

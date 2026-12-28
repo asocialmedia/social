@@ -1,7 +1,6 @@
 import type { LemmyCommunity } from "@asm/protocols/contracts";
 
-export const communitySources = ["All", "ASM", "Lemmy"] as const;
-export type CommunitySource = (typeof communitySources)[number];
+export type CommunitySource = "All" | "ASM" | "Lemmy";
 
 // Preserve both source orders. Only ASM rows can have membership or Aura.
 export function communityRows<T>(

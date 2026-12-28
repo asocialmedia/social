@@ -10,16 +10,7 @@ import type { LemmyCommunity } from "@asm/protocols/contracts";
 import bannerAsm from "@assets/banner-asm.png";
 import noSearchImage from "@assets/general/nosearch.png";
 import zephImage from "@assets/zeph.png";
-import {
-  FileText,
-  Flame,
-  LayoutGrid,
-  Search,
-  UserRound,
-  Users,
-  X,
-  Zap,
-} from "lucide-react";
+import { Flame, LayoutGrid, Search, Users, X, Zap } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -33,14 +24,11 @@ import CreateCommunityDialog from "@/components/communities/create/create-commun
 import {
   LemmyCommunityCard,
   CommunityNotice,
-  CommunitySegments,
 } from "@/components/communities/lemmy/community";
-import {
-  communityRows,
-  communitySources,
-} from "@/components/communities/lemmy/directory";
+import { communityRows } from "@/components/communities/lemmy/directory";
 import type { CommunitySource } from "@/components/communities/lemmy/directory";
 import { useLemmyDirectory } from "@/components/communities/lemmy/queries";
+import { CommunitySourceMenu } from "@/components/communities/lemmy/source-menu";
 import CommunitiesRightRail from "@/components/communities/rails/communities-right-rail";
 import CommunityRail from "@/components/communities/rails/community-rail";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
@@ -203,7 +191,6 @@ export default function ClientComm() {
   };
   const waitingForDirectory = loadingLemmy && communities.length === 0;
   const total = (showNative ? (pages[0]?.total ?? 0) : 0) + federated.length;
-  const stats = pages[0]?.stats ?? { communities: 0, members: 0, posts: 0 };
   // Per-key defaults for the same reason as sections: a cached/older payload
   // can omit the whole `sidebar` object or one of its lists.
   const sidebar = {
@@ -267,7 +254,7 @@ export default function ClientComm() {
   }
 
   // First paint: render the full page skeleton rather than a half-built page
-  // (category chips reading "—", zeroed stats, an empty rails area). It mirrors
+  // (category chips reading "—", an empty rails area). It mirrors
   // the real layout exactly, so the swap to live data does not shift anything.
   // keepPreviousData on the query means this only fires on the very first load,
   // never when switching category or search.
@@ -392,100 +379,48 @@ export default function ClientComm() {
               directory is reachable without scrolling a full screen. It reads
               off the scroller-level wash above - no local art layer, so the
               type always sits on a clean field with no vignette behind it. */}
-            <div className="relative">
-              <header className="relative px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6">
-                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 sm:gap-y-5">
-                  {/* The heading has its own full-width row on phones; the
-                      stats below share the same edges in three equal columns. */}
-                  <div className="min-w-0 flex-auto">
-                    <div className="flex items-start justify-between gap-3">
-                      <h1 className="text-foreground flex flex-col items-start text-[clamp(1.75rem,8.4vw,2.25rem)] leading-[1.06] font-extrabold tracking-tight sm:text-4xl lg:text-5xl">
-                        <span>Discover your</span>
-                        <span className="flex items-center gap-[0.16em]">
-                          <span>next</span>
-                          <Image
-                            alt="asocialmedia"
-                            className="h-[1.2em] w-auto shrink-0"
-                            priority
-                            src={zephImage}
-                          />
-                          <span>community</span>
-                        </span>
-                      </h1>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between gap-3">
-                      <p className="text-muted-foreground max-w-lg text-sm sm:text-base">
-                        {showNative
-                          ? "Find a new space to play, chill, and hang out."
-                          : "Read public communities from across the Fediverse via Lemmy."}
-                      </p>
-                      {showNative ? (
-                        <CommunityCreationInfo
-                          className="xl:hidden"
-                          quota={creationQuota.data}
-                        />
-                      ) : null}
-                    </div>
-                    {/* The right rail is the create home on wide screens; below
+            <header className="relative min-w-0 px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6">
+              <div className="flex items-start justify-between gap-3">
+                <h1 className="text-foreground flex flex-col items-start text-[clamp(1.75rem,8.4vw,2.25rem)] leading-[1.06] font-extrabold tracking-tight sm:text-4xl lg:text-5xl">
+                  <span>Discover your</span>
+                  <span className="flex items-center gap-[0.16em]">
+                    <span>next</span>
+                    <Image
+                      alt="asocialmedia"
+                      className="h-[1.2em] w-auto shrink-0"
+                      priority
+                      src={zephImage}
+                    />
+                    <span>community</span>
+                  </span>
+                </h1>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-3">
+                <p className="text-muted-foreground max-w-lg text-sm sm:text-base">
+                  {showNative
+                    ? "Find a new space to play, chill, and hang out."
+                    : "Read public communities from across the Fediverse via Lemmy."}
+                </p>
+                {showNative ? (
+                  <CommunityCreationInfo
+                    className="xl:hidden"
+                    quota={creationQuota.data}
+                  />
+                ) : null}
+              </div>
+              {/* The right rail is the create home on wide screens; below
                       xl it is absent, so the hero carries the action. It
                       renders nothing when the gate is unmet. */}
-                    {showNative &&
-                    (!creationQuota.data || creationQuota.data.canCreate) ? (
-                      <div className="mt-5 w-full xl:hidden">
-                        <CommunityCreateButton
-                          onCreate={handleCreate}
-                          quota={creationQuota.data}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-
-                  {/* Totals fill the mobile row; wider layouts keep the
-                      compact panel beside the statement when space allows. */}
-                  {showNative ? (
-                    <dl
-                      aria-label="ASM totals"
-                      className="sidebar-subcard grid w-full max-w-full shrink-0 grid-cols-3 rounded-2xl px-3 py-3 text-center sm:flex sm:w-auto sm:gap-7 sm:px-5 sm:py-4 sm:text-left"
-                    >
-                      {[
-                        {
-                          icon: Users,
-                          label: "ASM spaces",
-                          value: stats.communities,
-                        },
-                        {
-                          icon: UserRound,
-                          label: "ASM members",
-                          value: stats.members,
-                        },
-                        {
-                          icon: FileText,
-                          label: "ASM posts",
-                          value: stats.posts,
-                        },
-                      ].map((stat) => (
-                        <div
-                          className="flex min-w-0 flex-col gap-1"
-                          key={stat.label}
-                        >
-                          <dt className="text-muted-foreground flex items-center justify-center gap-1 text-[11px] font-medium sm:justify-start sm:gap-1.5 sm:text-xs">
-                            <stat.icon
-                              aria-hidden="true"
-                              className="text-primary size-3 shrink-0 sm:size-3.5"
-                              fill="currentColor"
-                            />
-                            {stat.label}
-                          </dt>
-                          <dd className="text-foreground text-[28px] leading-none font-extrabold tabular-nums sm:text-3xl">
-                            {formatNumber(stat.value)}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : null}
+              {showNative &&
+              (!creationQuota.data || creationQuota.data.canCreate) ? (
+                <div className="mt-5 w-full xl:hidden">
+                  <CommunityCreateButton
+                    onCreate={handleCreate}
+                    quota={creationQuota.data}
+                  />
                 </div>
-              </header>
-            </div>
+              ) : null}
+            </header>
 
             {/* Sentinel and search stay direct children of the content wrapper
               (which spans the whole scroll area), never inside a short
@@ -514,13 +449,13 @@ export default function ClientComm() {
               ref={searchBandRef}
               style={stripH > 0 ? { top: stripH - 1 } : undefined}
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="search-panel-3d flex min-w-0 flex-[1_1_15rem] items-center gap-3 px-4">
+              <div className="flex items-center gap-2">
+                <div className="search-panel-3d flex min-w-0 flex-1 items-center gap-2 px-3 sm:gap-3 sm:px-4">
                   <Search className="text-muted-foreground size-4 shrink-0" />
                   <input
                     aria-label="Search communities"
                     autoComplete="off"
-                    className="text-foreground placeholder:text-muted-foreground h-12 w-full min-w-0 bg-transparent text-sm outline-none"
+                    className="text-foreground placeholder:text-muted-foreground h-12 min-w-0 flex-1 bg-transparent text-sm outline-none"
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder="Search communities"
                     type="text"
@@ -537,13 +472,7 @@ export default function ClientComm() {
                     </button>
                   ) : null}
                 </div>
-                <CommunitySegments
-                  className="flex-[1_0_13rem] sm:flex-none"
-                  label="Community source"
-                  options={communitySources}
-                  value={source}
-                  onChange={setSource}
-                />
+                <CommunitySourceMenu value={source} onChange={setSource} />
               </div>
             </div>
             {showLemmy && (lemmy.isError || lemmy.data?.partial) ? (

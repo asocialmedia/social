@@ -49,6 +49,7 @@ import {
   useFeedSourceStore,
 } from "../state/feed-source-store";
 import { BlueskyIcon } from "./bluesky-icon";
+import { LemmyIcon } from "./lemmy-icon";
 import { MastodonIcon } from "./mastodon-icon";
 import type { MenuAnchor } from "./more-menu";
 
@@ -105,7 +106,7 @@ const SOURCE_OPTIONS: readonly {
   },
 ];
 
-function SourceRow({
+export function SourceRow({
   description,
   label,
   onPress,
@@ -116,10 +117,10 @@ function SourceRow({
   label: string;
   onPress: () => void;
   selected: boolean;
-  value: FeedSource;
+  value: FeedSource | "lemmy";
 }) {
   const { isDark, theme } = useAppTheme();
-  const filled = selected && value !== "all";
+  const filled = selected && value !== "all" && value !== "lemmy";
   const foreground = filled ? "#ffffff" : theme.inputText;
   const muted = filled ? "rgba(255, 255, 255, 0.8)" : theme.dividerText;
   let mark: ReactNode = (
@@ -134,6 +135,8 @@ function SourceRow({
         tintColor={filled ? "#ffffff" : undefined}
       />
     );
+  } else if (value === "lemmy") {
+    mark = <LemmyIcon color={foreground} size={18} />;
   } else if (value === "mastodon") {
     mark = <MastodonIcon reversed={filled} />;
   } else if (value === "bluesky") {
@@ -218,18 +221,193 @@ export function FeedSourceMenu({
   const { user } = useSessionContext();
   const network = useNetworkSettings({ optimistic: true });
   const router = useRouter();
+  const source = useFeedSourceStore((state) => state.source);
+  const setSource = useFeedSourceStore((state) => state.setSource);
+  useEffect(() => {
+    void hydrateFeedSource();
+  }, []);
+  const neutral = btnGray(isDark).resting;
+  const { preferences } = network.settings;
+  const activeProfile = preferences.profiles.find(
+    (profile) => profile.id === preferences.activeProfileId
+  );
+  let summary = "Loading profiles…";
+  if (network.ready) {
+    const count = activeProfile?.interests.length ?? 0;
+    const interests = activeProfile
+      ? `${count} ${count === 1 ? "interest" : "interests"}`
+      : "No interests yet";
+    const signals = network.settings.persona.signalCount;
+    summary = `${interests}${
+      signals > 0
+        ? ` · learning from ${signals} recent interactions`
+        : " · learning starts as you browse"
+    }`;
+  }
+
+  return (
+    <SourceMenu
+      source={source}
+      rail={rail}
+      label={`Feed settings, source: ${source}`}
+      title="Feed tuning"
+      onReset={() => setSource("all")}
+    >
+      {(close) => (
+        <>
+          {user ? (
+            <View
+              style={[styles.profiles, { borderBottomColor: theme.cardBorder }]}
+            >
+              <View style={styles.profilesHead}>
+                <View style={styles.legend}>
+                  <Brain color={theme.dividerText} size={14} />
+                  <Text
+                    style={[styles.legendText, { color: theme.dividerText }]}
+                  >
+                    Recommendation profile
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="link"
+                  hitSlop={6}
+                  onPress={() => {
+                    close();
+                    router.push("/settings?tab=network&section=profiles");
+                  }}
+                >
+                  <Text style={[styles.manage, { color: theme.dividerText }]}>
+                    Manage
+                  </Text>
+                </Pressable>
+              </View>
+              <View style={styles.pills}>
+                {preferences.profiles.map((profile) => {
+                  const active = profile.id === preferences.activeProfileId;
+                  const disabled = !network.ready;
+                  const label = (
+                    <>
+                      {active ? (
+                        <Check color="#ffffff" size={12} strokeWidth={3} />
+                      ) : null}
+                      <Text
+                        style={[
+                          styles.pillText,
+                          { color: active ? "#ffffff" : neutral.text },
+                        ]}
+                      >
+                        {profile.name}
+                      </Text>
+                    </>
+                  );
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled, selected: active }}
+                      disabled={disabled}
+                      key={profile.id}
+                      onPress={() => {
+                        if (active) {
+                          return;
+                        }
+                        void network.save({
+                          ...preferences,
+                          activeProfileId: profile.id,
+                        });
+                      }}
+                      style={disabled ? styles.disabled : undefined}
+                    >
+                      <Gradient3D
+                        colors={active ? ORANGE_GRADIENT : neutral.colors}
+                        radius={16}
+                        shadows={
+                          active
+                            ? orangeSurfaceShadows(isDark)
+                            : neutral.shadows
+                        }
+                        style={styles.pill}
+                      >
+                        {label}
+                      </Gradient3D>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={[styles.summary, { color: theme.dividerText }]}>
+                {summary}
+              </Text>
+            </View>
+          ) : null}
+
+          {user ? (
+            <Pressable
+              accessibilityRole="link"
+              className="flex-row items-center gap-2 px-2 py-3"
+              onPress={() => {
+                close();
+                router.push("/bluesky-feeds");
+              }}
+            >
+              <BlueskyIcon size={16} color="#159dff" />
+              <Text
+                style={{ color: theme.inputText }}
+                className="text-xs font-semibold"
+              >
+                Feeds and Starter Packs{" "}
+                {preferences.blueskyFeeds?.length
+                  ? `(${preferences.blueskyFeeds.length})`
+                  : ""}
+              </Text>
+            </Pressable>
+          ) : null}
+          <View style={styles.rows}>
+            {SOURCE_OPTIONS.map((option) => (
+              <SourceRow
+                description={option.description}
+                key={option.value}
+                label={option.label}
+                onPress={() => setSource(option.value)}
+                selected={source === option.value}
+                value={option.value}
+              />
+            ))}
+          </View>
+
+          {following ? (
+            <Text style={[styles.footnote, { color: theme.dividerText }]}>
+              Following shows asocialmedia, Bluesky and Mastodon accounts you
+              follow here.
+            </Text>
+          ) : null}
+        </>
+      )}
+    </SourceMenu>
+  );
+}
+
+export function SourceMenu({
+  children,
+  label,
+  onReset,
+  source,
+  title,
+  rail = false,
+}: {
+  children: (close: () => void) => ReactNode;
+  label: string;
+  onReset: () => void;
+  source: FeedSource | "lemmy";
+  title: string;
+  rail?: boolean;
+}) {
+  const { isDark, theme } = useAppTheme();
   const window = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
-  const source = useFeedSourceStore((state) => state.source);
-  const setSource = useFeedSourceStore((state) => state.setSource);
   const trigger = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
   const [progress] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    void hydrateFeedSource();
-  }, []);
   useEffect(() => {
     if (!anchor) {
       return;
@@ -253,24 +431,6 @@ export function FeedSourceMenu({
   const resting = rail ? RAIL_BUTTON : iconButton(isDark);
   const panel = panel3d(isDark);
   const chip = chip3d(isDark);
-  const neutral = btnGray(isDark).resting;
-  const { preferences } = network.settings;
-  const activeProfile = preferences.profiles.find(
-    (profile) => profile.id === preferences.activeProfileId
-  );
-  let summary = "Loading profiles…";
-  if (network.ready) {
-    const count = activeProfile?.interests.length ?? 0;
-    const interests = activeProfile
-      ? `${count} ${count === 1 ? "interest" : "interests"}`
-      : "No interests yet";
-    const signals = network.settings.persona.signalCount;
-    summary = `${interests}${
-      signals > 0
-        ? ` · learning from ${signals} recent interactions`
-        : " · learning starts as you browse"
-    }`;
-  }
   const width = Math.min(
     PANEL_WIDTH,
     window.width - insets.left - insets.right - 2 * EDGE_MARGIN
@@ -284,7 +444,7 @@ export function FeedSourceMenu({
   return (
     <View>
       <Pressable
-        accessibilityLabel={`Feed settings, source: ${source}`}
+        accessibilityLabel={label}
         accessibilityRole="button"
         accessibilityState={{ expanded: Boolean(anchor) }}
         hitSlop={6}
@@ -323,7 +483,7 @@ export function FeedSourceMenu({
           visible
         >
           <Pressable
-            accessibilityLabel="Close feed tuning"
+            accessibilityLabel={`Close ${title.toLowerCase()}`}
             accessibilityRole="button"
             onPress={() => setAnchor(null)}
             style={StyleSheet.absoluteFill}
@@ -361,12 +521,12 @@ export function FeedSourceMenu({
             <ScrollView bounces={false}>
               <View style={styles.header}>
                 <Text style={[styles.title, { color: theme.inputText }]}>
-                  Feed tuning
+                  {title}
                 </Text>
                 {customized ? (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => setSource("all")}
+                    onPress={onReset}
                     style={[
                       styles.reset,
                       {
@@ -386,138 +546,7 @@ export function FeedSourceMenu({
                 ) : null}
               </View>
 
-              {user ? (
-                <View
-                  style={[
-                    styles.profiles,
-                    { borderBottomColor: theme.cardBorder },
-                  ]}
-                >
-                  <View style={styles.profilesHead}>
-                    <View style={styles.legend}>
-                      <Brain color={theme.dividerText} size={14} />
-                      <Text
-                        style={[
-                          styles.legendText,
-                          { color: theme.dividerText },
-                        ]}
-                      >
-                        Recommendation profile
-                      </Text>
-                    </View>
-                    <Pressable
-                      accessibilityRole="link"
-                      hitSlop={6}
-                      onPress={() => {
-                        setAnchor(null);
-                        router.push("/settings?tab=network&section=profiles");
-                      }}
-                    >
-                      <Text
-                        style={[styles.manage, { color: theme.dividerText }]}
-                      >
-                        Manage
-                      </Text>
-                    </Pressable>
-                  </View>
-                  <View style={styles.pills}>
-                    {preferences.profiles.map((profile) => {
-                      const active = profile.id === preferences.activeProfileId;
-                      const disabled = !network.ready;
-                      const label = (
-                        <>
-                          {active ? (
-                            <Check color="#ffffff" size={12} strokeWidth={3} />
-                          ) : null}
-                          <Text
-                            style={[
-                              styles.pillText,
-                              { color: active ? "#ffffff" : neutral.text },
-                            ]}
-                          >
-                            {profile.name}
-                          </Text>
-                        </>
-                      );
-                      return (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityState={{ disabled, selected: active }}
-                          disabled={disabled}
-                          key={profile.id}
-                          onPress={() => {
-                            if (active) {
-                              return;
-                            }
-                            void network.save({
-                              ...preferences,
-                              activeProfileId: profile.id,
-                            });
-                          }}
-                          style={disabled ? styles.disabled : undefined}
-                        >
-                          <Gradient3D
-                            colors={active ? ORANGE_GRADIENT : neutral.colors}
-                            radius={16}
-                            shadows={
-                              active
-                                ? orangeSurfaceShadows(isDark)
-                                : neutral.shadows
-                            }
-                            style={styles.pill}
-                          >
-                            {label}
-                          </Gradient3D>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  <Text style={[styles.summary, { color: theme.dividerText }]}>
-                    {summary}
-                  </Text>
-                </View>
-              ) : null}
-
-              {user ? (
-                <Pressable
-                  accessibilityRole="link"
-                  className="flex-row items-center gap-2 px-2 py-3"
-                  onPress={() => {
-                    setAnchor(null);
-                    router.push("/bluesky-feeds");
-                  }}
-                >
-                  <BlueskyIcon size={16} color="#159dff" />
-                  <Text
-                    style={{ color: theme.inputText }}
-                    className="text-xs font-semibold"
-                  >
-                    Feeds and Starter Packs{" "}
-                    {preferences.blueskyFeeds?.length
-                      ? `(${preferences.blueskyFeeds.length})`
-                      : ""}
-                  </Text>
-                </Pressable>
-              ) : null}
-              <View style={styles.rows}>
-                {SOURCE_OPTIONS.map((option) => (
-                  <SourceRow
-                    description={option.description}
-                    key={option.value}
-                    label={option.label}
-                    onPress={() => setSource(option.value)}
-                    selected={source === option.value}
-                    value={option.value}
-                  />
-                ))}
-              </View>
-
-              {following ? (
-                <Text style={[styles.footnote, { color: theme.dividerText }]}>
-                  Following shows asocialmedia, Bluesky and Mastodon accounts
-                  you follow here.
-                </Text>
-              ) : null}
+              {children(() => setAnchor(null))}
             </ScrollView>
           </Animated.View>
         </Modal>

@@ -1,19 +1,96 @@
 import { expect, mock, test } from "bun:test";
 
+import { lemmyIconPath } from "@asm/ui/lib/lemmy-icon";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 function Surface({
   children,
   accessibilityRole,
+  accessibilityState,
 }: {
   children?: ReactNode;
   accessibilityRole?: string;
+  accessibilityState?: { selected?: boolean };
 }) {
-  return <span role={accessibilityRole}>{children}</span>;
+  return (
+    <span role={accessibilityRole} aria-selected={accessibilityState?.selected}>
+      {children}
+    </span>
+  );
 }
 
-mock.module("react-native", () => ({ Text: Surface, View: Surface }));
+mock.module("react-native", () => ({
+  Text: Surface,
+  View: Surface,
+  Pressable: Surface,
+  ScrollView: Surface,
+  StyleSheet: { absoluteFill: {} },
+  useWindowDimensions: () => ({ width: 400, fontScale: 1 }),
+}));
+mock.module("expo-router", () => ({ useRouter: () => ({}) }));
+mock.module("expo-linear-gradient", () => ({ LinearGradient: Surface }));
+mock.module("lucide-react-native", () => ({
+  Activity: Surface,
+  Clock: Surface,
+  Flame: Surface,
+  TrendingUp: Surface,
+  ExternalLink: Surface,
+  PanelLeft: Surface,
+  MessageCircle: Surface,
+}));
+mock.module("react-native-svg", () => ({
+  default: Surface,
+  Path: ({ d }: { d: string }) =>
+    d === lemmyIconPath ? <span>Lemmy logo</span> : null,
+}));
+mock.module("@/assets/images/asm.png", () => ({
+  default: { uri: "ASM logo" },
+}));
+mock.module("@/features/messages/lib/message-recipes", () => ({
+  chip3d: () => ({}),
+}));
+mock.module("@/components/surface/recipes", () => ({ metaChip: () => ({}) }));
+mock.module("@/components/surface/dialog-panel", () => ({
+  DialogPanel: Surface,
+}));
+mock.module("@/components/surface/icon-button-3d", () => ({
+  IconButton3D: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
+    <span>{accessibilityLabel}</span>
+  ),
+}));
+mock.module("@/features/network/components/network-panels/panel-ui", () => ({
+  CountChip: ({ label }: { label: string }) => <span>{label}</span>,
+}));
+mock.module("@/features/feed/components/post-card", () => ({
+  postCardStyles: {},
+}));
+mock.module("@/features/feed/lib/feed-types", () => ({
+  formatRelativeDate: () => "2h",
+}));
+const close = mock();
+const sourceActions = new Map<string, () => void>();
+mock.module("@/features/feed/components/feed-source-menu", () => ({
+  SourceMenu: ({
+    label,
+    children,
+  }: {
+    label: string;
+    children: (close: () => void) => ReactNode;
+  }) => <span aria-label={label}>{children(close)}</span>,
+  SourceRow: ({
+    label,
+    selected,
+    onPress,
+  }: {
+    label: string;
+    selected: boolean;
+    onPress: () => void;
+  }) => {
+    sourceActions.set(label, onPress);
+    return <span aria-selected={selected}>{label}</span>;
+  },
+}));
 mock.module("expo-image", () => ({
   Image: ({ source }: { source: { uri: string } }) => <span>{source.uri}</span>,
 }));
@@ -31,6 +108,7 @@ mock.module("@/features/home/components/profile-utils", () => ({
 mock.module("@/lib/interaction/open-url", () => ({ openExternalUrl: mock() }));
 mock.module("@/features/settings/components/settings-ui", () => ({
   SettingsCard: Surface,
+  SettingsWell: Surface,
   SettingsButton: ({ label }: { label: string }) => <span>{label}</span>,
 }));
 
@@ -69,4 +147,100 @@ test("the reveal notice suppresses private descendants and guest images require 
   expect(html).toContain("Show content");
   expect(html).toContain("https://asm.test/api/media/lemmy?ref=public");
   expect(html).not.toMatch(/private|tracker.org/iu);
+});
+
+const { CommunitySourceMenu, CommunitySourceBadge } =
+  await import("./community-source");
+const { LemmyCommunityCard, LemmyCommunityHeader } =
+  await import("./lemmy-community-card");
+const { LemmyPostCard } = await import("./lemmy-post");
+
+test("community picker uses Home menu rows, highlights the current source and closes on selection", () => {
+  const onChange = mock();
+  const html = renderToStaticMarkup(
+    <CommunitySourceMenu source="asm" onChange={onChange} />
+  );
+  expect(html).toContain('aria-label="Community source, ASM"');
+  expect([...sourceActions.keys()]).toEqual(["All", "ASM", "Lemmy"]);
+  expect(html).toContain('aria-selected="true">ASM');
+  sourceActions.get("Lemmy")?.();
+  expect(onChange).toHaveBeenCalledWith("lemmy");
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(renderToStaticMarkup(<CommunitySourceBadge source="asm" />)).toContain(
+    "ASM logo"
+  );
+});
+
+const community = {
+  id: "https://example.org/c/art",
+  ref: "opaque-ref",
+  title: "Artists",
+  handle: "!art@example.org",
+  description: "Hidden rules",
+  category: "art",
+  banner: "/api/media/lemmy?ref=banner",
+  icon: "/api/media/lemmy?ref=icon",
+  subscribers: 1200,
+  posts: 42,
+  activeMonthly: 126,
+  nsfw: false,
+};
+
+test("Lemmy uses the native community toolbar and keeps external counts and read actions distinct", () => {
+  const html = renderToStaticMarkup(
+    <>
+      <LemmyCommunityHeader
+        community={community}
+        sort="active"
+        onSort={mock()}
+      />
+      <LemmyPostCard
+        matureCommunity={false}
+        post={{
+          id: "https://example.org/post/1",
+          ref: "post-ref",
+          title: "New artwork",
+          author: "@artist@example.org",
+          body: "Painting",
+          published: "2026-01-01",
+          url: null,
+          image: null,
+          linkTitle: null,
+          linkDescription: null,
+          score: 7,
+          comments: 3,
+          nsfw: false,
+        }}
+      />
+    </>
+  );
+  for (const label of [
+    "Lemmy logo",
+    ">Lemmy<",
+    community.handle,
+    "1.2k subscribers",
+    "Open original community",
+    "About and rules",
+    "Active",
+    "Hot",
+    "New",
+    "Top",
+    "@artist@example.org",
+    "7 points",
+    "3 comments",
+  ]) {
+    expect(html).toContain(label);
+  }
+  expect(html.match(/role="tab"/gu)).toHaveLength(4);
+  expect(html.match(/role="tab" aria-selected="true"/gu)).toHaveLength(1);
+  expect(html).not.toMatch(/read.only|join|aura|members|vote|amplify/iu);
+});
+
+test("mature discovery cards retain the Lemmy mark but omit media and description", () => {
+  const html = renderToStaticMarkup(
+    <LemmyCommunityCard community={{ ...community, nsfw: true }} />
+  );
+  expect(html).toContain("Lemmy logo");
+  expect(html).toContain("18+");
+  expect(html).not.toMatch(/Hidden rules|api\/media|read.only/iu);
 });

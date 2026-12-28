@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { filterLemmyDirectory, lemmyPath } from "@asm/protocols/contracts";
 import type { LemmyCommunity, LemmyPost } from "@asm/protocols/contracts";
+import { lemmyIconPath } from "@asm/ui/lib/lemmy-icon";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { LemmyCommunityCard } from "./community";
@@ -73,9 +74,12 @@ test("a federated card keeps its provenance, proxies and distinct subscriber cou
     <LemmyCommunityCard community={community} />
   );
   expect(html).toContain('href="/communities/lemmy?community=remote_1"');
-  expect(html).toContain("Lemmy · Read only");
+  expect(html).toContain(lemmyIconPath);
+  expect(html).toContain("Lemmy");
+  expect(html).not.toContain("Read only");
   expect(html).toContain(community.handle);
-  expect(html).toContain("325 subscribers");
+  expect(html).toContain("325</span>");
+  expect(html).toContain("subscribers");
   expect(html).toContain(community.banner);
   expect(html).toContain(community.icon);
   expect(html).not.toMatch(/aura|members|<button/iu);

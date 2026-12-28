@@ -1,0 +1,140 @@
+"use client";
+
+import { motion } from "motion/react";
+import type { MotionStyle } from "motion/react";
+import Image from "next/image";
+import { useState } from "react";
+import type { ReactNode } from "react";
+
+import { communityAccentStyle } from "@/lib/communities/accent";
+import { cn } from "@/lib/utils";
+
+import CommunityAvatar from "../card/community-avatar";
+
+export interface CommunityHeaderMotion {
+  avatarRef: (element: HTMLDivElement | null) => void;
+  avatarStyle: MotionStyle;
+  nameRef: (element: HTMLDivElement | null) => void;
+  nameStyle: MotionStyle;
+  slugRef: (element: HTMLDivElement | null) => void;
+  slugStyle: MotionStyle;
+  detailsStyle: MotionStyle;
+}
+interface CommunityHeroProps extends Omit<
+  CommunityHeaderMotion,
+  "detailsStyle"
+> {
+  name: string;
+  handle: string;
+  avatarSeed?: string;
+  accentColor: string;
+  avatarUrl: string | null;
+  bannerUrl: string | null;
+  fullHeight?: boolean;
+  details: ReactNode;
+  actions?: ReactNode;
+}
+
+export function CommunityHero({
+  avatarRef,
+  avatarStyle,
+  nameRef,
+  nameStyle,
+  slugRef,
+  slugStyle,
+  name,
+  handle,
+  avatarSeed = handle,
+  accentColor,
+  avatarUrl,
+  bannerUrl,
+  fullHeight = true,
+  details,
+  actions,
+}: CommunityHeroProps) {
+  const [bannerFailed, setBannerFailed] = useState(false);
+
+  return (
+    <header className="relative" style={communityAccentStyle(accentColor)}>
+      <div
+        className={cn(
+          "relative overflow-hidden",
+          fullHeight ? "h-36 sm:h-48" : "h-24 sm:h-32"
+        )}
+      >
+        {bannerUrl && !bannerFailed ? (
+          <Image
+            alt={`${name} banner`}
+            className="object-cover"
+            fill
+            onError={() => setBannerFailed(true)}
+            sizes="(max-width: 768px) 100vw, 1024px"
+            src={bannerUrl}
+            unoptimized
+          />
+        ) : (
+          // No upload yet: a tonal wash off the community accent, so the header
+          // still carries the community's identity instead of a flat gray band.
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(135deg, color-mix(in srgb, var(--community-accent) 22%, hsl(var(--muted))), hsl(var(--muted)))",
+            }}
+          />
+        )}
+        {/* Fade the banner into the page surface so the image never ends in a
+            hard horizontal band where the content column begins. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-b from-transparent to-[hsl(var(--background-alt))]"
+        />
+      </div>
+
+      <div className="px-4 pb-4">
+        {/* Identity elements stay above the navigation background during their
+            transform, without a stacking context on the containing row. */}
+        <div className="relative -mt-8 flex items-end justify-between gap-3 sm:-mt-10">
+          <motion.div
+            className="relative z-30 size-16 shrink-0 origin-top-left sm:size-20"
+            ref={avatarRef}
+            style={avatarStyle}
+          >
+            <CommunityAvatar
+              accentColor={accentColor}
+              avatarUrl={avatarUrl}
+              className="size-16 sm:size-20"
+              name={name}
+              priority
+              slug={avatarSeed}
+            />
+          </motion.div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+          <div className="min-w-0">
+            <motion.div
+              className="relative z-30 origin-top-left text-xl font-bold sm:text-2xl"
+              ref={nameRef}
+              style={nameStyle}
+            >
+              <h1 className="text-foreground truncate">{name}</h1>
+            </motion.div>
+            <div className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+              <motion.div
+                className="relative z-30 min-w-0 origin-top-left truncate"
+                ref={slugRef}
+                style={slugStyle}
+              >
+                {handle}
+              </motion.div>
+              {details}
+            </div>
+          </div>
+
+          {actions}
+        </div>
+      </div>
+    </header>
+  );
+}

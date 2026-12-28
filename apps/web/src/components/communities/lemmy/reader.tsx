@@ -1,24 +1,32 @@
 "use client";
 
-import type { LemmySort } from "@asm/protocols/contracts";
-import { lemmyTarget } from "@asm/protocols/contracts";
+import { lemmyPath, lemmyTarget } from "@asm/protocols/contracts";
+import type { LemmyCommunity, LemmySort } from "@asm/protocols/contracts";
 import { Button } from "@asm/ui/shadui/button";
-import { Card } from "@asm/ui/shadui/card";
 import { ArrowLeft } from "lucide-react";
+import { motion } from "motion/react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
+import { CommunityHero } from "@/components/communities/page/community-hero";
+import { CommunityPostsShell } from "@/components/communities/page/community-posts-shell";
+import { AnimatedTabButton } from "@/components/home/feedview/animated-tab-trigger";
+import FeedEnd from "@/components/home/feedview/feed-end";
+import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
+import Spinner3D from "@/components/layouts/feedback/spinner-3d";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
+import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
+import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton";
+import { useHideOnScroll } from "@/hooks/use-hide-on-scroll";
+import { useSession } from "@/lib/auth/session-context";
+import { cn, formatNumber } from "@/lib/utils";
 
+import { LemmyAboutDisclosure, LemmySidebar } from "./about";
+import { LemmyBadge } from "./badge";
+import { CommunityNotice, lemmyImage } from "./community";
 import {
-  CommunitySegments,
-  LemmyIdentity,
-  CommunityNotice,
-  LemmyStats,
-} from "./community";
-import {
-  LemmyMarkdown,
   LemmyPostCard,
   LemmyThread,
   MatureNotice,
@@ -30,55 +38,185 @@ function isWithdrawn(error: Error | null) {
   return error instanceof LemmyReadError && [400, 404].includes(error.status);
 }
 
+function BackLink({ community }: { community?: LemmyCommunity }) {
+  return (
+    <Link
+      aria-label={
+        community ? `Back to ${community.handle}` : "Back to communities"
+      }
+      className="icon-btn-3d flex size-10 items-center justify-center rounded-full"
+      href={community ? lemmyPath("community", community.ref) : "/communities"}
+    >
+      <ArrowLeft aria-hidden className="size-4" />
+    </Link>
+  );
+}
+
 function NoContent({
   error,
   retry,
 }: {
   error: Error | null;
-  retry: () => void;
+  retry?: () => void;
 }) {
-  if (!error || isWithdrawn(error)) {
-    return (
-      <CommunityNotice>
-        This content is unavailable or hidden by your settings.
-      </CommunityNotice>
-    );
-  }
+  const missing = !error || isWithdrawn(error);
   return (
-    <CommunityNotice retry={retry}>
-      Lemmy is temporarily unavailable. Try again in a moment.
-    </CommunityNotice>
+    <div className="mx-auto flex max-w-lg flex-1 items-center justify-center gap-3 px-4">
+      <BackLink />
+      <CommunityNotice retry={missing ? undefined : retry}>
+        {missing
+          ? "This content is unavailable or hidden by your settings."
+          : "Lemmy is temporarily unavailable. Try again in a moment."}
+      </CommunityNotice>
+    </div>
+  );
+}
+
+function Layout({
+  children,
+  community,
+}: {
+  children: ReactNode;
+  community: LemmyCommunity;
+}) {
+  return (
+    <>
+      <div className="border-border/60 mx-auto flex min-h-0 min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
+        <MobileTopBar />
+        {children}
+      </div>
+      <LemmySidebar community={community} />
+    </>
   );
 }
 
 function Discussion({ post }: { post: string }) {
+  const { user } = useSession();
+  const scrollRef = useRef<HTMLDivElement>(null);
   const query = useLemmyDiscussion(post);
   if (query.isPending) {
-    return <CommunityNotice>Loading discussion…</CommunityNotice>;
+    return <Spinner3D className="m-auto" label="Loading discussion" />;
   }
   const { discussion } = query;
   const retry = () => query.refetch();
   if (query.isError || !discussion) {
     return <NoContent error={query.error} retry={retry} />;
   }
+  const { community } = discussion;
   return (
     <MatureNotice
       key={query.scope}
-      mature={discussion.community.nsfw || discussion.post.nsfw}
+      mature={community.nsfw || discussion.post.nsfw}
+      backHref={
+        community.nsfw ? "/communities" : lemmyPath("community", community.ref)
+      }
     >
-      <LemmyThread discussion={discussion} retry={retry} />
+      <Layout community={community}>
+        <div className="border-border/60 flex shrink-0 items-center gap-3 border-b px-3 py-2">
+          <BackLink community={community} />
+          <Link
+            className="min-w-0 flex-1"
+            href={lemmyPath("community", community.ref)}
+          >
+            <span className="text-foreground block truncate font-bold">
+              {community.title}
+            </span>
+            <span className="text-muted-foreground block truncate text-xs">
+              {community.handle}
+            </span>
+          </Link>
+          <LemmyBadge mature={community.nsfw} />
+        </div>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            className={cn(
+              "hide-native-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain",
+              user ? "pb-28 lg:pb-6" : "pb-48 lg:pb-20"
+            )}
+            ref={scrollRef}
+          >
+            <LemmyThread discussion={discussion} retry={retry} />
+            <LemmyAboutDisclosure community={community} />
+          </div>
+          <FeedScrollbar containerRef={scrollRef} />
+        </div>
+      </Layout>
     </MatureNotice>
   );
 }
 
 const sorts = ["active", "hot", "new", "top"] as const;
 
+function FeedTabs({
+  sort,
+  onChange,
+  scrollRef,
+}: {
+  sort: LemmySort;
+  onChange: (sort: LemmySort) => void;
+  scrollRef: RefObject<HTMLDivElement | null>;
+}) {
+  const hidden = useHideOnScroll(scrollRef, 2);
+  const [focused, setFocused] = useState(false);
+  return (
+    <div className="pointer-events-none sticky top-12 z-10 shrink-0 overflow-hidden">
+      <fieldset
+        className={cn(
+          "bg-background border-border/60 flex items-center border-b transition-transform duration-200 ease-out motion-reduce:transition-none",
+          hidden && !focused
+            ? "-translate-y-full"
+            : "pointer-events-auto translate-y-0"
+        )}
+        onFocusCapture={() => setFocused(true)}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setFocused(false);
+          }
+        }}
+      >
+        <legend className="sr-only">Sort posts, {sort} selected</legend>
+        {sorts.map((value) => (
+          <AnimatedTabButton
+            key={value}
+            active={value === sort}
+            layoutId="lemmy-community-sort"
+            className="capitalize data-[state=active]:px-5 sm:data-[state=active]:px-8"
+            onClick={() => {
+              scrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
+              onChange(value);
+            }}
+          >
+            {value}
+          </AnimatedTabButton>
+        ))}
+      </fieldset>
+    </div>
+  );
+}
+
 function CommunityFeed({ reference }: { reference: string }) {
-  const [sort, setSort] = useState<LemmySort>("active");
-  const query = useLemmyFeed(reference, sort);
-  const { community } = query;
-  if (query.isPending) {
-    return <CommunityNotice>Loading community…</CommunityNotice>;
+  const { user } = useSession();
+  // Keep the measured header in place while a different sort loads, scoped
+  // to the current viewer and moderation settings. Always discard old posts.
+  const [selection, setSelection] = useState<{
+    sort: LemmySort;
+    scope?: string;
+    header?: LemmyCommunity;
+  }>({ sort: "active" });
+  const query = useLemmyFeed(reference, selection.sort);
+  // Header continuity is only for this sort transition, never a later cache reset.
+  if (
+    selection.header &&
+    (!query.isPending || selection.scope !== query.scope)
+  ) {
+    setSelection({ sort: selection.sort });
+  }
+  const community =
+    query.isPending && selection.scope === query.scope
+      ? selection.header
+      : query.community;
+  if (query.isPending && !community) {
+    return <Spinner3D className="m-auto" label="Loading community" />;
   }
   if (
     !community ||
@@ -89,58 +227,111 @@ function CommunityFeed({ reference }: { reference: string }) {
   }
 
   return (
-    <MatureNotice key={query.scope} mature={community.nsfw}>
-      <Card className="overflow-hidden rounded-2xl!">
-        <LemmyIdentity community={community} />
-        <LemmyStats community={community} />
-        <div className="space-y-3 px-4 pb-4 sm:px-5">
-          {community.description ? (
-            <details>
-              <summary className="text-foreground mb-2 cursor-pointer text-sm font-semibold">
-                About &amp; rules
-              </summary>
-              <LemmyMarkdown text={community.description} />
-            </details>
-          ) : null}
-          <SourceLink href={community.id} />
-        </div>
-      </Card>
-      <CommunitySegments
-        className="sm:w-fit"
-        label="Sort posts"
-        value={sort}
-        options={sorts}
-        onChange={setSort}
-      />
-      {query.posts.length === 0 ? (
-        <CommunityNotice>No public posts in this selection.</CommunityNotice>
-      ) : null}
-      {query.posts.map((post) => (
-        <MatureNotice key={post.id} mature={post.nsfw && !community.nsfw}>
-          <LemmyPostCard post={post} />
-        </MatureNotice>
-      ))}
-      {query.truncated ? (
-        <CommunityNotice>
-          For older posts, continue on the original server.{" "}
-          <SourceLink href={community.id} />
-        </CommunityNotice>
-      ) : null}
-      {query.isFetchNextPageError ? (
-        <CommunityNotice retry={() => query.fetchNextPage()}>
-          Couldn’t load more posts.
-        </CommunityNotice>
-      ) : null}
-      {query.hasNextPage && !query.isFetchNextPageError ? (
-        <Button
-          variant="premium-neutral"
-          disabled={query.isFetching}
-          type="button"
-          onClick={() => query.fetchNextPage()}
+    <MatureNotice
+      key={query.scope}
+      mature={community.nsfw}
+      backHref="/communities"
+    >
+      <Layout community={community}>
+        <CommunityPostsShell
+          accentColor="ember"
+          name={community.title}
+          handle={community.handle}
+          backLink={<BackLink />}
+          renderHeader={({ detailsStyle, ...identity }) => (
+            <CommunityHero
+              {...identity}
+              accentColor="ember"
+              handle={community.handle}
+              avatarSeed={community.id}
+              name={community.title}
+              avatarUrl={lemmyImage(community.icon)}
+              bannerUrl={lemmyImage(community.banner)}
+              details={
+                <motion.span style={detailsStyle} className="shrink-0">
+                  · {formatNumber(community.subscribers)} subscribers
+                </motion.span>
+              }
+              actions={
+                <motion.div
+                  className="flex items-center gap-2"
+                  style={detailsStyle}
+                >
+                  <LemmyBadge mature={community.nsfw} />
+                </motion.div>
+              }
+            />
+          )}
         >
-          {query.isFetchingNextPage ? "Loading…" : "Load more posts"}
-        </Button>
-      ) : null}
+          {(scrollRef) => (
+            <div className="flex min-h-[calc(100%_-_3rem)] flex-col">
+              <FeedTabs
+                sort={selection.sort}
+                scrollRef={scrollRef}
+                onChange={(sort) =>
+                  setSelection({ sort, header: community, scope: query.scope })
+                }
+              />
+              <div className="relative isolate z-0">
+                <LemmyAboutDisclosure community={community} />
+                {query.isPending ? (
+                  <FeedViewSkeleton count={3} source="asm" />
+                ) : null}
+                {!query.isPending && query.posts.length === 0 ? (
+                  <div className="px-4">
+                    <CommunityNotice>
+                      No public posts in this selection.
+                    </CommunityNotice>
+                  </div>
+                ) : null}
+                {query.posts.map((post) => (
+                  <MatureNotice
+                    key={post.id}
+                    mature={post.nsfw && !community.nsfw}
+                  >
+                    <LemmyPostCard post={post} />
+                  </MatureNotice>
+                ))}
+                <div
+                  className={cn(
+                    "flex justify-center px-4 pt-4",
+                    user ? "pb-4" : "pb-28 lg:pb-20"
+                  )}
+                >
+                  {query.truncated ? (
+                    <CommunityNotice>
+                      For older posts, continue on the original server.{" "}
+                      <SourceLink href={community.id} />
+                    </CommunityNotice>
+                  ) : null}
+                  {query.isFetchNextPageError ? (
+                    <CommunityNotice retry={() => query.fetchNextPage()}>
+                      Couldn’t load more posts.
+                    </CommunityNotice>
+                  ) : null}
+                  {query.hasNextPage && !query.isFetchNextPageError ? (
+                    <Button
+                      variant="premium-neutral"
+                      disabled={query.isFetching}
+                      type="button"
+                      onClick={() => query.fetchNextPage()}
+                    >
+                      {query.isFetchingNextPage
+                        ? "Loading…"
+                        : "Load more posts"}
+                    </Button>
+                  ) : null}
+                  {!query.hasNextPage &&
+                  !query.truncated &&
+                  query.posts.length ? (
+                    <FeedEnd />
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          )}
+        </CommunityPostsShell>
+      </Layout>
     </MatureNotice>
   );
 }
@@ -149,31 +340,16 @@ export default function LemmyReader() {
   const params = useSearchParams();
   const target = lemmyTarget(params);
   return (
-    <>
-      <div
-        className="hide-native-scrollbar min-w-0 flex-1 overflow-y-auto overscroll-y-contain"
-        key={params.toString()}
-      >
-        <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 pb-32 sm:px-6 sm:pt-6">
-          <Link
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 text-sm font-semibold"
-            href="/communities"
-          >
-            <ArrowLeft aria-hidden className="size-4" />
-            Communities
-          </Link>
-          {target?.kind === "post" ? <Discussion post={target.ref} /> : null}
-          {target?.kind === "community" ? (
-            <CommunityFeed reference={target.ref} />
-          ) : null}
-          {target ? null : (
-            <CommunityNotice>
-              This link is missing its community or post.
-            </CommunityNotice>
-          )}
-        </div>
-      </div>
+    <div
+      className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      key={params.toString()}
+    >
+      {target?.kind === "post" ? <Discussion post={target.ref} /> : null}
+      {target?.kind === "community" ? (
+        <CommunityFeed reference={target.ref} />
+      ) : null}
+      {target ? null : <NoContent error={null} />}
       <MobileBottomNav />
-    </>
+    </div>
   );
 }

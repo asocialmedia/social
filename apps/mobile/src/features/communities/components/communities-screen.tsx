@@ -2,16 +2,7 @@ import { filterLemmyDirectory } from "@asm/protocols/contracts";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import {
-  FileText,
-  Info,
-  LayoutGrid,
-  Plus,
-  Search,
-  UserRound,
-  Users,
-  X,
-} from "lucide-react-native";
+import { Info, LayoutGrid, Plus, Search, X } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -37,7 +28,6 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
-import { FeedTabs } from "@/features/feed/components/feed-tabs";
 import {
   HEADER_BAR_HEIGHT,
   reportFeedScroll,
@@ -64,8 +54,6 @@ import {
   NAV_ACTIVE_SHADOWS_DARK,
   SEARCH_PANEL_SHADOWS,
   SEARCH_PANEL_SHADOWS_DARK,
-  SURFACE_SHADOWS,
-  SURFACE_SHADOWS_DARK,
   useAppTheme,
 } from "@/theme";
 
@@ -82,7 +70,6 @@ import type {
 } from "../lib/communities-api";
 import {
   communityDiscoveryRows,
-  COMMUNITY_SOURCES,
   withUnreadChatSlugs,
   COMMUNITY_SEARCH_ROW_INDEX,
   COMMUNITY_PAGE_GUTTER,
@@ -97,6 +84,7 @@ import { CommunityCard } from "./community-card";
 import { CommunityCreateDialog } from "./community-create-dialog";
 import { CommunityCreationGate } from "./community-creation-gate";
 import { CommunityRail } from "./community-rail";
+import { CommunitySourceMenu } from "./community-source";
 import { LemmyCommunityCard } from "./lemmy-community-card";
 
 function number(value: number): string {
@@ -403,7 +391,6 @@ export function CommunitiesScreen() {
       ? firstRailSize.height
       : 0) +
     28;
-  const stats = page?.stats ?? { communities: 0, members: 0, posts: 0 };
   const counts = page?.counts ?? {};
   const loading =
     (showNative && status === "loading") || (showLemmy && directory.loading);
@@ -569,56 +556,6 @@ export function CommunitiesScreen() {
             </Pressable>
           )}
         </View>
-        <View
-          style={[
-            styles.statsPanel,
-            {
-              backgroundColor: theme.backgroundAlt,
-              borderColor: theme.cardBorder,
-              boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
-            },
-          ]}
-        >
-          <View style={styles.stat}>
-            <View style={styles.statLabel}>
-              <Users color="#f97316" fill="#f97316" size={14} />
-              <Text
-                style={[styles.statLabelText, { color: theme.dividerText }]}
-              >
-                ASM spaces
-              </Text>
-            </View>
-            <Text style={[styles.statValue, { color: theme.inputText }]}>
-              {number(stats.communities)}
-            </Text>
-          </View>
-          <View style={styles.stat}>
-            <View style={styles.statLabel}>
-              <UserRound color="#f97316" fill="#f97316" size={14} />
-              <Text
-                style={[styles.statLabelText, { color: theme.dividerText }]}
-              >
-                Members
-              </Text>
-            </View>
-            <Text style={[styles.statValue, { color: theme.inputText }]}>
-              {number(stats.members)}
-            </Text>
-          </View>
-          <View style={styles.stat}>
-            <View style={styles.statLabel}>
-              <FileText color="#f97316" fill="#f97316" size={14} />
-              <Text
-                style={[styles.statLabelText, { color: theme.dividerText }]}
-              >
-                Posts
-              </Text>
-            </View>
-            <Text style={[styles.statValue, { color: theme.inputText }]}>
-              {number(stats.posts)}
-            </Text>
-          </View>
-        </View>
       </View>
     </View>
   ) : (
@@ -631,7 +568,7 @@ export function CommunitiesScreen() {
           Explore Lemmy
         </Text>
         <Text style={[styles.heroBody, { color: theme.dividerText }]}>
-          Public communities from the fediverse. Read-only on ASM.
+          Discover public communities from across the fediverse.
         </Text>
       </View>
     </View>
@@ -678,12 +615,7 @@ export function CommunitiesScreen() {
           </Pressable>
         ) : null}
       </View>
-      <FeedTabs<CommunitySource>
-        active={source}
-        tabs={COMMUNITY_SOURCES}
-        fill
-        onChange={setSource}
-      />
+      <CommunitySourceMenu source={source} onChange={setSource} />
     </View>
   );
   const browse = (
@@ -1159,6 +1091,7 @@ const styles = StyleSheet.create({
   rail: { paddingTop: 28 },
   root: { flex: 1 },
   search: {
+    flex: 1,
     alignItems: "center",
     borderCurve: "continuous",
     borderRadius: 14,
@@ -1168,32 +1101,17 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 16,
   },
-  searchBand: { paddingHorizontal: COMMUNITY_PAGE_GUTTER, paddingVertical: 8 },
+  searchBand: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    paddingHorizontal: COMMUNITY_PAGE_GUTTER,
+    paddingVertical: 8,
+  },
   searchInput: {
     flex: 1,
     fontFamily: "SofiaProReg",
     fontSize: 14,
     minHeight: 46,
-  },
-  stat: { gap: 4 },
-  statLabel: { alignItems: "center", flexDirection: "row", gap: 6 },
-  statLabelText: { fontFamily: "SofiaProMed", fontSize: 12 },
-  statValue: {
-    fontFamily: "SofiaProBold",
-    fontSize: 24,
-    fontVariant: ["tabular-nums"],
-    lineHeight: 24,
-  },
-  statsPanel: {
-    alignItems: "flex-start",
-    alignSelf: "flex-start",
-    borderCurve: "continuous",
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 20,
-    marginTop: 20,
-    paddingHorizontal: 20,
-    paddingVertical: 16,
   },
 });

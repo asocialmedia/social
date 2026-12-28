@@ -5,9 +5,8 @@ import {
 } from "@asm/db/communities";
 import type { CommunityPostFilters as PostFilters } from "@asm/db/communities";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { PanelLeft, Clock, TrendingUp } from "lucide-react-native";
+import { PanelLeft } from "lucide-react-native";
 import {
   useCallback,
   useDeferredValue,
@@ -85,7 +84,6 @@ import {
   fetchCommunityPreview,
 } from "../lib/communities-api";
 import type { CommunityDetail, CommunityPreview } from "../lib/communities-api";
-import { resolveCommunityAccentColor } from "../lib/community-accents";
 import {
   COMMUNITY_HIDE_AFTER,
   communityHeaderFrame,
@@ -103,6 +101,11 @@ import { activeCommunityStore } from "../state/active-community";
 import { useCommunityMembership } from "../state/use-community-membership";
 import { CommunityAboutCard } from "./community-about-card";
 import { CommunityAvatar } from "./community-avatar";
+import {
+  CommunityDetailHeader,
+  CommunitySortTab,
+  CommunityToolbar,
+} from "./community-detail-header";
 import { CommunityJoinButton } from "./community-join-button";
 import { CommunityJoinRequests } from "./community-join-requests";
 import { CommunityMatureGate } from "./community-mature-gate";
@@ -119,8 +122,6 @@ const COMMUNITY_VIEWABILITY = {
   itemVisiblePercentThreshold: 50,
   minimumViewTime: 200,
 };
-
-const COMPACT_BAR_HEIGHT = 48;
 
 type CommunitySort = "new" | "top";
 export function CommunityDetailScreen() {
@@ -706,58 +707,22 @@ export function CommunityDetailScreen() {
                   headerLayerStyle,
                 ]}
               >
-                <View
-                  style={{
-                    backgroundColor: `${resolveCommunityAccentColor(community.accentColor, isDark)}38`,
-                    height: 144,
-                    overflow: "hidden",
-                  }}
-                >
-                  {banner ? (
-                    <Image
-                      source={{ uri: banner }}
-                      contentFit="cover"
-                      style={StyleSheet.absoluteFill}
-                    />
-                  ) : null}
-                  <LinearGradient
-                    colors={["transparent", theme.containerBg]}
-                    style={{
-                      bottom: 0,
-                      height: 64,
-                      left: 0,
-                      position: "absolute",
-                      right: 0,
-                    }}
-                  />
-                </View>
-                <View
-                  style={{
-                    paddingBottom: 8,
-                    paddingHorizontal: 16,
-                    zIndex: 3,
-                  }}
-                >
-                  <View
-                    style={{
-                      alignItems: "flex-end",
-                      flexDirection: "row",
-                      gap: 12,
-                      justifyContent: "space-between",
-                      marginTop: -32,
-                    }}
-                  >
-                    <CommunityAvatar community={community} size={64} />
-                    <Reanimated.View
-                      style={[
-                        {
-                          alignItems: "center",
-                          flexDirection: "row",
-                          gap: 8,
-                          paddingBottom: 4,
-                        },
-                      ]}
-                    >
+                <CommunityDetailHeader
+                  accentColor={community.accentColor}
+                  avatar={<CommunityAvatar community={community} size={64} />}
+                  banner={
+                    banner ? (
+                      <Image
+                        source={{ uri: banner }}
+                        contentFit="cover"
+                        style={StyleSheet.absoluteFill}
+                      />
+                    ) : null
+                  }
+                  name={community.name}
+                  handle={`a/${community.slug}`}
+                  actions={
+                    <>
                       {canReviewCommunityRequests(
                         community.type,
                         membership.membership
@@ -809,70 +774,40 @@ export function CommunityDetailScreen() {
                         membershipState={membership}
                         onRequireLogin={handleRequireLogin}
                       />
-                    </Reanimated.View>
-                  </View>
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      marginTop: 12,
-                      color: theme.inputText,
-                      fontFamily: "SofiaProBold",
-                      fontSize: 20,
-                    }}
-                  >
-                    {community.name}
-                  </Text>
-                  <View style={styles.metaRow}>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.metaText, { color: theme.dividerText }]}
+                    </>
+                  }
+                >
+                  {community.type === "PRIVATE" ? (
+                    <Reanimated.View
+                      style={[
+                        styles.privateChip,
+                        {
+                          backgroundColor: chip.background,
+                          borderColor: chip.border,
+                          boxShadow: chip.shadows,
+                        },
+                      ]}
                     >
-                      a/{community.slug}
-                    </Text>
-                    {community.type === "PRIVATE" ? (
-                      <Reanimated.View
+                      <Text
                         style={[
-                          styles.privateChip,
-                          {
-                            backgroundColor: chip.background,
-                            borderColor: chip.border,
-                            boxShadow: chip.shadows,
-                          },
+                          styles.privateChipText,
+                          { color: theme.inputText },
                         ]}
                       >
-                        <Text
-                          style={[
-                            styles.privateChipText,
-                            { color: theme.inputText },
-                          ]}
-                        >
-                          Private
-                        </Text>
-                      </Reanimated.View>
-                    ) : null}
-                    <View>
-                      <Text
-                        style={[styles.metaText, { color: theme.dividerText }]}
-                      >
-                        · {formatNumber(detail.stats.members)}{" "}
-                        {detail.stats.members === 1 ? "member" : "members"}
+                        Private
                       </Text>
-                    </View>
+                    </Reanimated.View>
+                  ) : null}
+                  <View>
+                    <Text
+                      style={[styles.metaText, { color: theme.dividerText }]}
+                    >
+                      · {formatNumber(detail.stats.members)}{" "}
+                      {detail.stats.members === 1 ? "member" : "members"}
+                    </Text>
                   </View>
-                </View>
-                <View
-                  onLayout={handleHeaderTabsLayout}
-                  style={{
-                    alignItems: "center",
-                    backgroundColor: theme.containerBg,
-                    borderBottomColor: theme.cardBorder,
-                    borderBottomWidth: 1,
-                    flexDirection: "row",
-                    height: COMPACT_BAR_HEIGHT,
-                    gap: 10,
-                    paddingHorizontal: 12,
-                  }}
-                >
+                </CommunityDetailHeader>
+                <CommunityToolbar onLayout={handleHeaderTabsLayout}>
                   <IconButton3D
                     accessibilityLabel="Open community sidebar"
                     icon={PanelLeft}
@@ -884,54 +819,16 @@ export function CommunityDetailScreen() {
                     accessibilityRole="tablist"
                     style={[styles.sortBar, sortStyle]}
                   >
-                    {(["new", "top"] as const).map((value) => {
-                      const Icon = value === "new" ? Clock : TrendingUp;
-                      const selected = sort === value;
-                      return (
-                        <Pressable
-                          accessibilityRole="tab"
-                          accessibilityState={{ selected }}
-                          key={value}
-                          onPress={() => setSort(value)}
-                          hitSlop={4}
-                          style={[
-                            styles.sortTab,
-                            selected && {
-                              backgroundColor: chip.background,
-                              borderColor: chip.border,
-                              boxShadow: chip.shadows,
-                            },
-                          ]}
-                        >
-                          {showSortIcons ? (
-                            <Icon
-                              size={15}
-                              color={
-                                selected
-                                  ? resolveCommunityAccentColor(
-                                      community.accentColor,
-                                      isDark
-                                    )
-                                  : theme.dividerText
-                              }
-                            />
-                          ) : null}
-                          <Text
-                            style={{
-                              color: selected
-                                ? theme.inputText
-                                : theme.dividerText,
-                              fontFamily: selected
-                                ? "SofiaProBold"
-                                : "SofiaProMed",
-                              fontSize: 14,
-                            }}
-                          >
-                            {value === "new" ? "New" : "Top"}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
+                    {(["new", "top"] as const).map((value) => (
+                      <CommunitySortTab
+                        key={value}
+                        accentColor={community.accentColor}
+                        value={value}
+                        selected={sort === value}
+                        onPress={() => setSort(value)}
+                        showIcon={showSortIcons}
+                      />
+                    ))}
                   </Reanimated.View>
                   <Reanimated.View
                     accessibilityElementsHidden
@@ -956,7 +853,7 @@ export function CommunityDetailScreen() {
                     filters={filters}
                     onChange={setFilters}
                   />
-                </View>
+                </CommunityToolbar>
               </Reanimated.View>
             </GestureDetector>
             <GestureDetector gesture={pull.nativeScrollGesture}>
@@ -1080,13 +977,6 @@ export function CommunityDetailScreen() {
 const styles = StyleSheet.create({
   headerLayer: { left: 0, position: "absolute", right: 0, top: 0, zIndex: 3 },
   listWrap: { flex: 1, overflow: "hidden", position: "relative" },
-  metaRow: {
-    alignItems: "center",
-    columnGap: 6,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    rowGap: 4,
-  },
   metaText: { flexShrink: 1, fontFamily: "SofiaProReg", fontSize: 14 },
   sortBar: {
     position: "absolute",
@@ -1095,16 +985,6 @@ const styles = StyleSheet.create({
     gap: 4,
     alignItems: "center",
     zIndex: 1,
-  },
-  sortTab: {
-    minHeight: 34,
-    flexDirection: "row",
-    gap: 6,
-    alignItems: "center",
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "transparent",
   },
   compactIdentity: {
     alignItems: "center",

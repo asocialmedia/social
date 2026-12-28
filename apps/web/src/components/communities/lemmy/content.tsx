@@ -2,7 +2,6 @@
 
 import { lemmyLink, lemmyMarkdown, lemmyPath } from "@asm/protocols/contracts";
 import type { LemmyDiscussion, LemmyPost } from "@asm/protocols/contracts";
-import { Badge } from "@asm/ui/shadui/badge";
 import { Button } from "@asm/ui/shadui/button";
 import { Card } from "@asm/ui/shadui/card";
 import { ArrowUpRight, MessageSquare, ShieldAlert } from "lucide-react";
@@ -11,8 +10,15 @@ import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import {
+  FEED_POST_ACTION,
+  FeedPostSurface,
+} from "@/components/home/feedview/feed-post-surface";
+import UserAvatar from "@/components/layouts/user/user-avatar";
+import { communityAccentStyle } from "@/lib/communities/accent";
 import { cn, formatNumber, formatRelativeDate } from "@/lib/utils";
 
+import { LemmyBadge } from "./badge";
 import { CommunityNotice, lemmyImage } from "./community";
 
 const externalRel = "noopener noreferrer nofollow ugc";
@@ -22,9 +28,20 @@ function externalUrl(href: string | null | undefined) {
   return url ? new URL(url) : null;
 }
 
-export function LemmyMarkdown({ text }: { text: string }) {
+export function LemmyMarkdown({
+  text,
+  className,
+}: {
+  text: string;
+  className?: string;
+}) {
   return (
-    <div className="text-foreground text-[15px] leading-relaxed wrap-anywhere whitespace-pre-wrap">
+    <div
+      className={cn(
+        "text-foreground text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap sm:text-[15px]",
+        className
+      )}
+    >
       {lemmyMarkdown(text).map((span, index) => {
         const link = externalUrl(span.href);
         const key = `span-${index}`;
@@ -66,21 +83,28 @@ export function LemmyMarkdown({ text }: { text: string }) {
 export function MatureNotice({
   children,
   mature,
+  backHref,
 }: {
   children: ReactNode;
   mature: boolean;
+  backHref?: string;
 }) {
   const [confirmed, setConfirmed] = useState(false);
   if (!mature || confirmed) {
     return children;
   }
   return (
-    <Card className="flex flex-wrap items-center gap-3 p-5">
+    <Card className="mx-4 my-4 flex flex-wrap items-center gap-3 self-center p-5">
       <ShieldAlert className="text-primary size-5" aria-hidden />
       <p className="flex-1 text-sm">This content on Lemmy is marked 18+.</p>
+      {backHref ? (
+        <Button asChild variant="premium-neutral">
+          <Link href={backHref}>Go back</Link>
+        </Button>
+      ) : null}
       <Button
         type="button"
-        variant="premium-neutral"
+        variant="premium"
         onClick={() => setConfirmed(true)}
       >
         Show content
@@ -91,18 +115,31 @@ export function MatureNotice({
 
 function Byline({
   item,
+  reply = false,
 }: {
-  item: Pick<LemmyPost, "author" | "published" | "score">;
+  item: Pick<LemmyPost, "author" | "published" | "score"> & { nsfw?: boolean };
+  reply?: boolean;
 }) {
   return (
-    <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-      <bdi className="text-foreground font-semibold wrap-anywhere">
-        {item.author}
-      </bdi>
-      <time dateTime={item.published}>
-        {formatRelativeDate(item.published)}
-      </time>
-      <span>{formatNumber(item.score)} points</span>
+    <div className="flex min-w-0 items-start justify-between gap-2">
+      <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
+          <bdi className="text-foreground truncate font-semibold">
+            {item.author}
+          </bdi>
+          <span className="text-muted-foreground">·</span>
+          <time
+            className="text-muted-foreground shrink-0"
+            dateTime={item.published}
+          >
+            {formatRelativeDate(item.published)}
+          </time>
+        </div>
+        <span className="text-muted-foreground text-xs tabular-nums">
+          {formatNumber(item.score)} {item.score === 1 ? "point" : "points"}
+        </span>
+      </div>
+      {reply ? null : <LemmyBadge className="shrink-0" mature={item.nsfw} />}
     </div>
   );
 }
@@ -133,7 +170,7 @@ function PostPreview({ post }: { post: LemmyPost }) {
   }
   return (
     <a
-      className="chip-3d block overflow-hidden rounded-xl! hover:underline"
+      className="embed-panel-3d block overflow-hidden rounded-2xl! hover:underline"
       href={link.href}
       rel={externalRel}
       target="_blank"
@@ -161,12 +198,12 @@ export function SourceLink({ href }: { href: string }) {
   const link = externalUrl(href);
   return link ? (
     <a
-      className="text-muted-foreground inline-flex items-center gap-1 text-sm wrap-anywhere hover:underline"
+      className={cn(FEED_POST_ACTION, "max-w-full")}
       href={link.href}
       rel={externalRel}
       target="_blank"
     >
-      Open on {link.hostname}
+      <span className="truncate">Open on {link.hostname}</span>
       <ArrowUpRight aria-hidden className="size-4 shrink-0" />
     </a>
   ) : null;
@@ -181,48 +218,59 @@ export function LemmyPostCard({
 }) {
   const href = lemmyPath("post", post.ref);
   return (
-    <Card className="space-y-3 rounded-2xl! p-4 sm:p-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className="bg-muted">
-          Lemmy{post.nsfw ? " · 18+" : ""}
-        </Badge>
-        <Byline item={post} />
-      </div>
-      {detail ? (
-        <h1 className="text-2xl leading-tight font-bold wrap-anywhere sm:text-3xl">
-          {post.title}
-        </h1>
-      ) : (
-        <h2 className="text-xl leading-tight font-bold wrap-anywhere">
-          <Link className="hover:underline" href={href} prefetch={false}>
-            {post.title}
-          </Link>
-        </h2>
-      )}
-      {detail && post.body ? <LemmyMarkdown text={post.body} /> : null}
-      {!detail && post.body ? (
-        <p className="text-muted-foreground line-clamp-3 text-sm wrap-anywhere">
-          {lemmyMarkdown(post.body.slice(0, 800))
-            .map((span) => span.text)
-            .join("")}
-        </p>
-      ) : null}
-      <PostPreview post={post} />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {detail ? (
-          <span className="text-muted-foreground text-sm">Read only</span>
-        ) : (
-          <Button asChild variant="premium-neutral" size="sm">
-            <Link href={href} prefetch={false}>
-              <MessageSquare aria-hidden />
-              {formatNumber(post.comments)}{" "}
-              {post.comments === 1 ? "comment" : "comments"}
-            </Link>
-          </Button>
-        )}
-        <SourceLink href={post.id} />
-      </div>
-    </Card>
+    <article className="animate-in fade-in [animation-duration:300ms] motion-reduce:animate-none">
+      <FeedPostSurface
+        className={detail ? "border-x-0 border-b-0" : undefined}
+        rail={
+          <span
+            aria-hidden="true"
+            className="community-accent-rail pointer-events-none absolute inset-y-0 left-0 z-10 w-0.5"
+            style={communityAccentStyle("ember")}
+          />
+        }
+      >
+        <div className="flex items-start gap-3">
+          <UserAvatar seed={post.author} className="size-9 sm:size-10" />
+          <div className="min-w-0 flex-1 space-y-2.5">
+            <Byline item={post} />
+            {detail ? (
+              <h1 className="text-xl leading-tight font-bold wrap-anywhere sm:text-2xl">
+                {post.title}
+              </h1>
+            ) : (
+              <Link
+                className="group/title block space-y-1"
+                href={href}
+                prefetch={false}
+              >
+                <h2 className="text-base leading-snug font-semibold wrap-anywhere group-hover/title:underline sm:text-lg">
+                  {post.title}
+                </h2>
+                {post.body ? (
+                  <p className="text-foreground line-clamp-3 text-sm leading-relaxed wrap-anywhere sm:text-[15px]">
+                    {lemmyMarkdown(post.body.slice(0, 800))
+                      .map((span) => span.text)
+                      .join("")}
+                  </p>
+                ) : null}
+              </Link>
+            )}
+            {detail && post.body ? <LemmyMarkdown text={post.body} /> : null}
+            <PostPreview post={post} />
+            <div className="-mx-1 flex flex-wrap items-center justify-between gap-2">
+              {detail ? null : (
+                <Link className={FEED_POST_ACTION} href={href} prefetch={false}>
+                  <MessageSquare aria-hidden className="size-4" />
+                  {formatNumber(post.comments)}{" "}
+                  {post.comments === 1 ? "comment" : "comments"}
+                </Link>
+              )}
+              <SourceLink href={post.id} />
+            </div>
+          </div>
+        </div>
+      </FeedPostSurface>
+    </article>
   );
 }
 
@@ -235,14 +283,8 @@ export function LemmyThread({
 }) {
   return (
     <>
-      <Link
-        className="text-primary block text-sm font-medium wrap-anywhere hover:underline"
-        href={lemmyPath("community", discussion.community.ref)}
-      >
-        {discussion.community.handle}
-      </Link>
       <LemmyPostCard detail post={discussion.post} />
-      <Card className="rounded-2xl! p-4 sm:p-5">
+      <section className="border-border/60 border-t px-4 py-4">
         <h2 className="mb-2 text-lg font-bold">Discussion on Lemmy</h2>
         {discussion.partial ? (
           <CommunityNotice retry={retry}>
@@ -253,12 +295,12 @@ export function LemmyThread({
         {!discussion.partial && !discussion.comments.length ? (
           <CommunityNotice>No public comments yet.</CommunityNotice>
         ) : null}
-        <ol className="space-y-2">
+        <ol className="divide-border/60 divide-y">
           {discussion.comments.map((comment) => (
             <li
               key={comment.id}
               className={cn(
-                "min-w-0 space-y-1.5 py-2",
+                "flex min-w-0 items-start gap-3 py-3",
                 comment.depth > 0 && "border-primary/30 border-l-2 pl-3"
               )}
               style={{
@@ -268,12 +310,15 @@ export function LemmyThread({
               {comment.depth > 0 ? (
                 <span className="sr-only">Reply level {comment.depth}</span>
               ) : null}
-              <Byline item={comment} />
-              <LemmyMarkdown text={comment.body} />
+              <UserAvatar seed={comment.author} className="size-8 sm:size-9" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Byline item={comment} reply />
+                <LemmyMarkdown text={comment.body} />
+              </div>
             </li>
           ))}
         </ol>
-      </Card>
+      </section>
     </>
   );
 }

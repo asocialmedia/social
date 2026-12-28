@@ -5,9 +5,13 @@ import type { CommunityData, CommunityPage } from "./communities-api";
 export const COMMUNITY_PAGE_GUTTER = 32;
 export const COMMUNITY_SEARCH_ROW_INDEX = 1;
 export const COMMUNITY_SOURCES = [
-  { label: "All", value: "all" },
-  { label: "ASM", value: "asm" },
-  { label: "Lemmy", value: "lemmy" },
+  { label: "All", value: "all", description: "ASM and federated communities" },
+  { label: "ASM", value: "asm", description: "Communities on asocialmedia" },
+  {
+    label: "Lemmy",
+    value: "lemmy",
+    description: "Public communities across the fediverse",
+  },
 ] as const;
 export type CommunitySource = (typeof COMMUNITY_SOURCES)[number]["value"];
 export type CommunityDiscoveryRow =

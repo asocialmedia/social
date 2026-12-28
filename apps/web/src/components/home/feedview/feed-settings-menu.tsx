@@ -12,17 +12,23 @@ import { cn } from "@/lib/utils";
 
 export function FeedSettingsMenu({
   children,
+  title = "Feed tuning",
+  open,
+  onOpenChange,
   label,
   isCustomized,
   onReset,
 }: {
   children: ReactNode;
+  title?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   label: string;
   isCustomized: boolean;
   onReset: () => void;
 }) {
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           aria-label={label}
@@ -47,11 +53,12 @@ export function FeedSettingsMenu({
 
       <PopoverContent
         align="end"
+        aria-label={title}
         className="w-76 max-w-[calc(100vw-1.5rem)] p-2.5 sm:w-84"
         sideOffset={8}
       >
         <div className="flex items-center justify-between gap-2 px-1 pb-2">
-          <h2 className="text-foreground text-sm font-semibold">Feed tuning</h2>
+          <h2 className="text-foreground text-sm font-semibold">{title}</h2>
           {isCustomized ? (
             <button
               className="chip-3d text-muted-foreground hover:text-foreground focus-visible:ring-ring flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-semibold focus-visible:ring-2 focus-visible:outline-none"

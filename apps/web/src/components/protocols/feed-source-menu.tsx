@@ -1,11 +1,8 @@
 "use client";
 
 import type { FeedSource } from "@asm/protocols/discovery";
-import asmLogo from "@assets/asm.png";
 import { Brain, Check } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
-import type React from "react";
 import { useCallback, useSyncExternalStore } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
@@ -16,42 +13,15 @@ import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { cn } from "@/lib/utils";
 import { useFeedSourceStore } from "@/store/feed-source-store";
 
-// Filled selections reuse the app's brand surfaces so the menu looks like the
-// rest of the UI: orange for asocialmedia, Bluesky blue for the bridge.
-const ORANGE_FILL =
-  "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white";
-const MASTODON_FILL = "mastodon-3d-surface text-white";
-const BLUESKY_FILL = "bluesky-3d-surface text-white";
+import {
+  AllNetworksMark,
+  AsmMark,
+  ORANGE_FILL,
+  SourceOptions,
+} from "./source-options";
+import type { SourceOption } from "./source-options";
 
-interface SourceOption {
-  value: FeedSource;
-  label: string;
-  description: string;
-  mark: React.ReactNode;
-  // Tone the bare mark wears on an unselected row, so it keeps its brand colour
-  // without the row's muted text colour bleeding into it.
-  idleTone?: string;
-  // The asm logo keeps its brand orange on neutral rows and flips to a white
-  // silhouette on the filled orange row.
-  whiteOnFill?: boolean;
-}
-
-// Two interlocking rings stand for "both networks in one stream".
-const AllNetworksMark = () => (
-  <svg aria-hidden="true" className="size-4" fill="none" viewBox="0 0 16 16">
-    <circle cx="6.3" cy="8" r="4.3" stroke="currentColor" strokeWidth="1.5" />
-    <circle
-      cx="9.7"
-      cy="8"
-      opacity="0.5"
-      r="4.3"
-      stroke="currentColor"
-      strokeWidth="1.5"
-    />
-  </svg>
-);
-
-const SOURCE_OPTIONS: SourceOption[] = [
+const SOURCE_OPTIONS: SourceOption<FeedSource>[] = [
   {
     description: "asocialmedia, Bluesky and Mastodon",
     label: "All networks",
@@ -61,7 +31,8 @@ const SOURCE_OPTIONS: SourceOption[] = [
   {
     description: "Local communities and posts",
     label: "asocialmedia",
-    mark: <Image alt="" className="h-4 w-auto" src={asmLogo} />,
+    mark: <AsmMark />,
+    fill: ORANGE_FILL,
     value: "asm",
     whiteOnFill: true,
   },
@@ -72,6 +43,7 @@ const SOURCE_OPTIONS: SourceOption[] = [
     idleTone: "text-sky-500",
     label: "Bluesky",
     mark: <BlueskyIcon className="size-4 text-current" tooltip={false} />,
+    fill: "bluesky-3d-surface text-white",
     value: "bluesky",
   },
   {
@@ -80,6 +52,8 @@ const SOURCE_OPTIONS: SourceOption[] = [
     value: "mastodon",
     idleTone: "text-[#6364ff]",
     mark: <MastodonIcon />,
+    selectedMark: <MastodonIcon reversed />,
+    fill: "mastodon-3d-surface text-white",
   },
 ];
 
@@ -208,93 +182,11 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
             : ""}
         </Link>
       ) : null}
-      <div className="flex flex-col gap-1.5">
-        {SOURCE_OPTIONS.map((opt) => {
-          const isSelected = activeSource === opt.value;
-          let fill: string | null = null;
-          if (opt.value === "asm") {
-            fill = ORANGE_FILL;
-          } else if (opt.value === "bluesky") {
-            fill = BLUESKY_FILL;
-          } else if (opt.value === "mastodon") {
-            fill = MASTODON_FILL;
-          }
-
-          let rowSkin = "text-foreground group sidebar-row-hover";
-          if (isSelected) {
-            // The neutral "All networks" selection sits a step above the panel
-            // (bg-card) so it still reads as chosen on the dark theme, where a
-            // plain surface-3d fill matches the panel exactly.
-            rowSkin = fill ?? "surface-3d bg-card text-foreground";
-          }
-
-          return (
-            <button
-              key={opt.value}
-              aria-pressed={isSelected}
-              className={cn(
-                "focus-visible:ring-ring flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left focus-visible:ring-2 focus-visible:outline-none",
-                "active:translate-y-px",
-                rowSkin
-              )}
-              onClick={() => setSource(opt.value)}
-              type="button"
-            >
-              <span
-                className={cn(
-                  "flex size-5 shrink-0 items-center justify-center",
-                  isSelected
-                    ? ""
-                    : cn(
-                        // Brand marks keep their own colour on hover, the same
-                        // way the trending rows do; neutral glyphs inherit.
-                        opt.idleTone ??
-                          "text-muted-foreground transition-colors group-hover:text-inherit"
-                      ),
-                  isSelected && fill && opt.whiteOnFill
-                    ? "brightness-0 invert"
-                    : ""
-                )}
-              >
-                {isSelected && opt.value === "mastodon" ? (
-                  <MastodonIcon reversed />
-                ) : (
-                  opt.mark
-                )}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span
-                  className={cn(
-                    "block truncate text-[13px] leading-tight font-semibold",
-                    isSelected
-                      ? ""
-                      : "transition-colors group-hover:text-inherit"
-                  )}
-                >
-                  {opt.label}
-                </span>
-                <span
-                  className={cn(
-                    "text-muted-foreground block truncate text-[11px] leading-tight",
-                    isSelected && fill
-                      ? "text-white/80"
-                      : "transition-colors group-hover:text-inherit"
-                  )}
-                >
-                  {opt.description}
-                </span>
-              </span>
-              {isSelected ? (
-                <Check
-                  aria-hidden
-                  className="size-4 shrink-0"
-                  strokeWidth={3}
-                />
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+      <SourceOptions
+        activeSource={activeSource}
+        onChange={setSource}
+        options={SOURCE_OPTIONS}
+      />
 
       {following ? (
         <p className="text-muted-foreground mt-2 px-1 text-[11px] leading-snug">

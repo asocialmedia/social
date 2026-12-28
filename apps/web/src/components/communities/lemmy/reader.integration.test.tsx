@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 
+import { lemmyIconPath } from "@asm/ui/lib/lemmy-icon";
 import {
   IsRestoringProvider,
   QueryClient,
@@ -14,6 +15,12 @@ let params = new URLSearchParams();
 let explicit = false;
 let viewer = "viewer";
 mock.module("@/components/layouts/navigation/mobile/mobile-bottom-nav", () => ({
+  default: () => null,
+}));
+mock.module("@/components/layouts/navigation/mobile/mobile-top-bar", () => ({
+  default: () => null,
+}));
+mock.module("@/components/layouts/navigation/search-field", () => ({
   default: () => null,
 }));
 mock.module("next/navigation", () => ({ useSearchParams: () => params }));
@@ -64,7 +71,21 @@ const requests: string[] = [];
 
 beforeAll(() => {
   dom = new Window({ url: "http://localhost/communities/lemmy" });
+  Object.defineProperty(dom.document, "fonts", {
+    value: { ready: Promise.resolve() },
+  });
   for (const [key, value] of Object.entries({
+    Element: dom.Element,
+    Node: dom.Node,
+    NodeFilter: dom.NodeFilter,
+    HTMLElement: dom.HTMLElement,
+    SVGElement: dom.SVGElement,
+    CustomEvent: dom.CustomEvent,
+    Event: dom.Event,
+    MutationObserver: dom.MutationObserver,
+    getComputedStyle: dom.getComputedStyle.bind(dom),
+    requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
+    cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
     IS_REACT_ACT_ENVIRONMENT: true,
     document: dom.document,
     ResizeObserver: dom.ResizeObserver,
@@ -154,6 +175,40 @@ async function click(label: string) {
   await settle();
 }
 
+async function chooseSource(label: string) {
+  const trigger = dom.document.querySelector<HTMLButtonElement>(
+    'button[aria-label$="choose community source"]'
+  );
+  if (!trigger) {
+    throw new Error("Missing source selector");
+  }
+  await act(() => trigger.click());
+  await settle();
+  const items = [
+    ...dom.document.querySelectorAll('[role="dialog"] button[aria-pressed]'),
+  ];
+  expect(
+    dom.document.querySelector('[role="dialog"]')?.getAttribute("aria-label")
+  ).toBe("Community source");
+  expect(items).toHaveLength(3);
+  expect(
+    items.filter((option) => option.getAttribute("aria-pressed") === "true")
+  ).toHaveLength(1);
+  expect(items.at(2)?.querySelector("svg path")?.getAttribute("d")).toBe(
+    lemmyIconPath
+  );
+  const item = items.find((option) => option.textContent?.startsWith(label));
+  if (!(item instanceof dom.HTMLElement)) {
+    throw new TypeError("Missing source option");
+  }
+  await act(() => item.click());
+  await settle();
+  expect(trigger.getAttribute("aria-label")).toBe(
+    `${label}, choose community source`
+  );
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+}
+
 test("sorting clears page state, pagination deduplicates canonical posts and every request stays read-only", async () => {
   await render("community=games", (search) =>
     Response.json({
@@ -173,17 +228,57 @@ test("sorting clears page state, pagination deduplicates canonical posts and eve
     })
   );
   expect(dom.document.body.textContent).toContain("Keep spoilers hidden");
+  expect(
+    dom.document.querySelector('section[aria-label="Games posts"]')
+  ).toBeTruthy();
+  expect(dom.document.querySelector("header h1")?.textContent).toBe("Games");
+  expect(dom.document.querySelector("aside")?.textContent).toContain(
+    "Subscribers"
+  );
+  expect(dom.document.querySelector("aside")?.textContent).toContain(
+    community.handle
+  );
+  expect(dom.document.body.textContent).not.toMatch(
+    /Read.only|Join community|Create post|Aura/iu
+  );
   await click("Load more posts");
   expect(dom.document.body.textContent?.match(/First story/gu)).toHaveLength(1);
   expect(dom.document.body.textContent).toContain("Second story");
   expect(dom.document.body.textContent).not.toContain("Load more posts");
+  const hero = dom.document.querySelector("header h1");
   await click("new");
+  expect(dom.document.querySelector("header h1")).toBe(hero);
+  expect(
+    dom.document.querySelector('fieldset button[aria-pressed="true"]')
+      ?.textContent
+  ).toBe("new");
   expect(dom.document.body.textContent).not.toContain("Second story");
   expect(requests).toEqual([
     "GET /api/protocols/lemmy?community=games&sort=active",
     "GET /api/protocols/lemmy?community=games&sort=active&cursor=page_2",
     "GET /api/protocols/lemmy?community=games&sort=new",
   ]);
+});
+
+test("the discussion keeps the community identity and navigation without native actions", async () => {
+  await render("post=ref1", () =>
+    Response.json({ community, post, comments: [], partial: false })
+  );
+  expect(
+    dom.document
+      .querySelector('a[aria-label="Back to !games@example.org"]')
+      ?.getAttribute("href")
+  ).toBe("/communities/lemmy?community=games");
+  expect(dom.document.querySelector("article h1")?.textContent).toBe(
+    post.title
+  );
+  expect(dom.document.querySelector("aside")?.textContent).toContain(
+    community.handle
+  );
+  expect(dom.document.body.textContent).toContain("No public comments yet");
+  expect(dom.document.body.textContent).not.toMatch(
+    /Read.only|Join community|Create post|Aura/iu
+  );
 });
 
 test("a reveal expires on viewer or 18+ preference changes", async () => {
@@ -272,9 +367,7 @@ function mockDirectory(includeNative: boolean) {
   mock.module("@/components/communities/rails/communities-right-rail", () => ({
     default: () => null,
   }));
-  mock.module("@/components/layouts/navigation/mobile/mobile-top-bar", () => ({
-    default: () => null,
-  }));
+
   mock.module("@/hooks/auth/use-require-auth", () => ({
     useRequireAuth: () => ({}),
   }));
@@ -322,8 +415,20 @@ test("All waits for Lemmy during cache restoration when the ASM directory is emp
   await render("directory", response);
   expect(dom.document.body.textContent).toContain(community.handle);
   expect(dom.document.body.textContent).toContain("1 Result");
-  await click("ASM");
+  expect(dom.document.body.textContent).not.toContain("ASM spaces");
+  expect(dom.document.body.textContent).not.toContain("Read only");
+  await chooseSource("ASM");
   expect(dom.document.body.textContent).toContain("Nothing in All yet");
+  const trigger = dom.document.querySelector<HTMLButtonElement>(
+    'button[aria-label="ASM, choose community source"]'
+  );
+  await act(() => trigger?.click());
+  await settle();
+  await click("Reset");
+  expect(trigger?.getAttribute("aria-label")).toBe(
+    "All, choose community source"
+  );
+  expect(dom.document.body.textContent).toContain(community.handle);
 });
 
 test("the directory isolates a failed Lemmy request and filters both sources after recovery", async () => {
@@ -347,10 +452,10 @@ test("the directory isolates a failed Lemmy request and filters both sources aft
   expect(dom.document.body.textContent).toContain("Retro Club");
   expect(dom.document.body.textContent).toContain(community.handle);
   expect(dom.document.body.textContent).not.toContain("Mature club");
-  await click("Lemmy");
+  await chooseSource("Lemmy");
   expect(dom.document.body.textContent).not.toContain("Retro Club");
   expect(dom.document.body.textContent).toContain(community.handle);
-  await click("ASM");
+  await chooseSource("ASM");
   expect(dom.document.body.textContent).toContain("Retro Club");
   expect(dom.document.body.textContent).not.toContain(community.handle);
   expect(requests).toEqual([

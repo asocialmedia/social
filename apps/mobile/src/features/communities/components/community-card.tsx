@@ -5,13 +5,13 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { resolveProfileImageUrl } from "@/features/home/components/profile-utils";
-import { CountChip } from "@/features/network/components/network-panels/panel-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 
 import type { CommunityData } from "../lib/communities-api";
 import { resolveCommunityAccentColor } from "../lib/community-accents";
 import { CommunityAvatar } from "./community-avatar";
+import { CommunitySourceBadge } from "./community-source";
 
 function formatNumber(value: number): string {
   if (value >= 1_000_000) {
@@ -98,7 +98,7 @@ export function CommunityCard({
           style={styles.bannerFade}
         />
         <View className="absolute top-3 left-3">
-          <CountChip label="ASM" />
+          <CommunitySourceBadge source="asm" />
         </View>
         {community.mature ? (
           <View
