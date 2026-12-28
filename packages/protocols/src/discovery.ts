@@ -47,6 +47,9 @@ export {
   externalObjectIdentity,
   mastodonActorForPost,
   mastodonDiscoveryInstances,
+  mastodonOriginLimit,
+  legacyMastodonOriginLimit,
+  readMastodonInventory,
   mastodonInstance,
   mastodonLocalId,
   mastodonAuthorId,
@@ -410,7 +413,14 @@ export const discoveryPageSchema = z.object({
   sourceStatus: feedSourceStatusSchema.optional(),
 });
 export const mixedExternalPostSchema = z.union([
-  mastodonPostSchema,
+  mastodonPostSchema.safeExtend({
+    discoveryContext: z
+      .object({
+        interests: z.array(z.string()).max(32),
+        level: z.literal(1),
+      })
+      .optional(),
+  }),
   externalPostSchema,
 ]);
 const mixedDiscoveryPageSchema = discoveryPageSchema.extend({
@@ -535,6 +545,11 @@ export {
   waitForReadRetry,
 } from "./transport";
 
+const mixedCursor = z.tuple([z.uuid(), z.uuid()]);
+export function splitMixedCursor(cursor: string) {
+  return mixedCursor.safeParse(cursor.split(".")).data;
+}
+
 export async function readDiscoveryPage(options: {
   surface?: "home" | "explore";
   discoveryLevel?: number;
@@ -601,7 +616,15 @@ export async function readDiscoveryPage(options: {
         query.set("locale", options.locale);
       }
       if (cursor) {
-        query.set("cursor", cursor);
+        // Keep the primary UUID usable on older servers that ignore the window.
+        const parts =
+          !options.following && query.has("federated")
+            ? splitMixedCursor(cursor)
+            : undefined;
+        query.set("cursor", parts?.[0] ?? cursor);
+        if (parts) {
+          query.set("window", parts[1]);
+        }
       }
       const response = await abortable(
         (options.fetch ?? fetch)(

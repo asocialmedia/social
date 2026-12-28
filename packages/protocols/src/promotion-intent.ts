@@ -47,11 +47,15 @@ function matchesDomain(host: string, domains: Set<string>) {
   return false;
 }
 
-export function promotionDestination(text: string, url?: string | null) {
-  const links = [
+export function promotionLinks(text: string, url?: string | null) {
+  return [
     url,
     ...(text.slice(0, 4096).match(/https?:\/\/[^\s<>"']+/giu) ?? []),
   ].slice(0, 5);
+}
+
+export function promotionDestination(text: string, url?: string | null) {
+  const links = promotionLinks(text, url);
   let affiliate = false;
   let storefront = false;
   let domain = "";

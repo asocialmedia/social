@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Bluesky and Mastodon share scoring. Web ranks locally outside the worker limits or if the returned order is invalid or late.",
+      "Bluesky and Mastodon share direct and related topic matching. Web ranks locally outside worker limits or on late or invalid results.",
     ],
     [
       "purple",
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Web checks visibility before serving",
       ],
-      ["feed", "Page assembly", "Mix current references and native posts"],
+      ["feed", "Page assembly", "Recheck matches and mix current posts"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Each Mastodon origin refreshes under its own lease. Web reads Redis without waiting for a public server.",
+      "Each origin rotates public tags and verifies up to 40 originals under its own lease. Web reads current Redis inventory.",
     ],
     [
       "orange",
@@ -807,14 +807,7 @@ draw(
       "Check the session",
       "Forward the signed request",
     ],
-    [
-      942,
-      186,
-      "key",
-      "purple",
-      "ASM Directory",
-      "Signed key records and proofs",
-    ],
+    [942, 186, "key", "purple", "ASM Relay", "Register signed device keys"],
     [
       178,
       325,
@@ -912,7 +905,7 @@ draw(
     [
       "purple",
       "Device trust",
-      "Clients check directory proofs against the pinned signing key. Recipients decrypt messages on their devices.",
+      "Web requests Directory proofs at device lookup. Clients verify them with the pinned signing key.",
     ],
     [
       "blue",

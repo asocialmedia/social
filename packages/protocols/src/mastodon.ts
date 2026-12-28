@@ -8,6 +8,45 @@ import {
 import { isPrivateOrReservedHost } from "./public-host";
 
 export const mastodonInventoryKey = "asm:protocols:{mastodon:v1}:inventory";
+// Two batches of twenty status IDs fit the per-origin verification budget.
+export const mastodonOriginLimit = 40;
+export const legacyMastodonOriginLimit = 24;
+
+// All coordinator versions clear the source hash on replacement or invalidation.
+// Keep overflow there so it cannot outlive its snapshot. Older coordinators only
+// scan the first 24 rows for edits and removals, so also verify overflow fences.
+export async function readMastodonInventory(
+  store: {
+    eval: (
+      script: string,
+      count: number,
+      ...keys: string[]
+    ) => Promise<unknown>;
+  },
+  key: string
+) {
+  const result = await store.eval(
+    `
+local base=redis.call('GET',KEYS[1])
+if not base then return false end
+local overflow=redis.call('HGET',KEYS[2],'overflow')
+if not overflow then return base end
+local extra={}
+for _,entry in ipairs(cjson.decode(overflow)) do
+ local id=string.match(entry.id,'(%d+)$')
+ if redis.call('GET',KEYS[1]..':revision:'..id)==entry.version and
+    redis.call('EXISTS',KEYS[1]..':withdrawn:'..id,KEYS[1]..':restricted:'..entry.actor)==0 then
+  table.insert(extra,entry.raw)
+ end
+end
+if #extra==0 then return base end
+return string.sub(base,1,-2)..','..table.concat(extra,',')..']'`,
+    2,
+    key,
+    `${key}:clips`
+  );
+  return typeof result === "string" ? result : null;
+}
 export const mastodonDiscoveryInstances = [
   "mastodon.social",
   "mastodon.online",

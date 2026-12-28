@@ -12,10 +12,13 @@ import {
   abortable,
   discoveryContentSchema,
   discoveryLocaleSchema,
-  externalNetworkInterestScore,
+  externalNetworkPostRecommended,
   externalNetworkPostAllowed,
   externalPostSchema,
   mastodonPostId,
+  mastodonOriginLimit,
+  legacyMastodonOriginLimit,
+  mastodonDiscoveryInstances,
   isFeedPromotion,
   isExternalTrendingPost,
   matchesAvoidedTopic,
@@ -30,6 +33,7 @@ import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 import { readMastodonCandidates } from "./mastodon-candidates";
 import {
   discoveryTopics,
+  isRelatedFeedPost,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "./recommendations";
@@ -39,18 +43,24 @@ const meter = metrics.getMeter("asm-web");
 const lookups = meter.createCounter("asm.feed.prepared.lookups");
 const age = meter.createHistogram("asm.feed.prepared.age", { unit: "ms" });
 const ids = z.array(z.string().min(1).max(2300));
+const legacyReferenceLimit =
+  legacyMastodonOriginLimit * mastodonDiscoveryInstances.length;
+const preparedReferences = z.array(
+  z.object({
+    source: z.literal("mastodon"),
+    id: mastodonPostId,
+    revision: z.iso.datetime({ offset: true }),
+  })
+);
 const snapshot = z.object({
   at: z.number().finite(),
   primary: ids.max(20),
-  federated: z
-    .array(
-      z.object({
-        source: z.literal("mastodon"),
-        id: mastodonPostId,
-        revision: z.iso.datetime({ offset: true }),
-      })
+  federated: preparedReferences.max(legacyReferenceLimit).default([]),
+  additionalFederated: preparedReferences
+    .max(
+      (mastodonOriginLimit - legacyMastodonOriginLimit) *
+        mastodonDiscoveryInstances.length
     )
-    .max(72)
     .default([]),
   related: ids.max(236),
   cursor: z.uuid().nullable(),
@@ -198,7 +208,7 @@ async function load(
   }
   return {
     at: saved.at,
-    federated: saved.federated,
+    federated: [...saved.federated, ...saved.additionalFederated],
     page: { items, cursor: saved.cursor, partial: saved.partial },
     related: posts.filter((post) => !primary.has(post.id)),
     relatedPartial:
@@ -310,12 +320,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
         context.preferences,
         context.topicScope
       ) &&
-      externalNetworkInterestScore(post, neighbors) > 0 &&
-      externalNetworkInterestScore(
-        post,
-        context.selected.interests,
-        context.topicScope
-      ) === 0
+      isRelatedFeedPost(post, context, neighbors)
     ) {
       pool.set(post.id, post);
     }
@@ -343,29 +348,46 @@ export async function prepareDiscovery(options: RefreshOptions) {
         (post) =>
           !isFeedPromotion(post) &&
           (mode !== "trending" || isExternalTrendingPost(post)) &&
-          externalNetworkPostAllowed(
+          (externalNetworkPostRecommended(
             post,
             context.preferences,
+            context.selected.interests,
             context.topicScope
-          )
+          ) ||
+            (isRelatedFeedPost(post, context, neighbors) &&
+              externalNetworkPostAllowed(
+                post,
+                context.preferences,
+                context.topicScope
+              )))
       ),
       ...pool.values(),
     ]
       .filter((post) => !suppressed.has(post.id))
       .slice(0, 256),
     context.profile,
-    { locale, mode, interests: neighbors, video: content === "video" },
+    // Both pools have passed their topic gate. A second neighbor-only gate drops direct matches.
+    {
+      locale,
+      mode,
+      interests: neighbors,
+      allowExploration: true,
+      video: content === "video",
+    },
     (payload, size) => scheduledPermutation(payload, size, true, options.userId)
   );
+  const references = ordered
+    .filter((post) => post.source === "mastodon")
+    .map(({ id, source, revision }) => ({ id, source, revision }));
   const value = snapshot.parse({
     at,
     primary,
     related: ordered
       .filter((post) => post.source === "bluesky")
       .map((post) => post.id),
-    federated: ordered
-      .filter((post) => post.source === "mastodon")
-      .map(({ id, source, revision }) => ({ id, source, revision })),
+    // Older web readers ignore the extra field and can still hydrate the primary page.
+    federated: references.slice(0, legacyReferenceLimit),
+    additionalFederated: references.slice(legacyReferenceLimit),
     cursor: page.cursor,
     partial: page.partial,
     relatedPartial: extra.some((batch) => !batch || batch.partial),

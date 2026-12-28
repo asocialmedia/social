@@ -1,6 +1,12 @@
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   mastodonInventoryFor,
+  mastodonOriginLimit,
+  legacyMastodonOriginLimit,
+  readMastodonInventory,
+  mastodonDiscoveryInstances,
+  mastodonPostSchema,
+  isExternalTrendingPost,
   mastodonLocalId,
   readJsonBounded,
   retryAfterMs,
@@ -19,8 +25,50 @@ import {
 
 const tag = z.object({ name: z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u) });
 
-// No profile terms, cookies or viewer identifiers leave the coordinator.
-// Follow a rotating pair of public trending tags for recent, lower-volume posts.
+// Sample the same public subjects for all readers. The minute and origin are the
+// only inputs, so neither the choice nor timing of a tag can reveal a profile.
+const publicSubjects = [
+  ["photography", "programming"],
+  ["art", "science"],
+  ["music", "opensource"],
+  ["gaming", "nature"],
+  ["anime", "technology"],
+  ["books", "linux"],
+  ["movies", "space"],
+  ["manga", "design"],
+  ["gamedev", "travel"],
+] as const;
+function publicTags(instance: MastodonInstance, minute: number) {
+  const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
+  const position = origins.indexOf(instance);
+  if (position === -1) {
+    return [];
+  }
+  return publicSubjects[(minute + position * 3) % publicSubjects.length] ?? [];
+}
+
+const recentSnapshot = z.array(mastodonPostSchema).max(mastodonOriginLimit);
+function previousCandidates(raw: string | null, instance: MastodonInstance) {
+  if (!raw || raw.length > 512_000) {
+    return [];
+  }
+  try {
+    const now = Date.now();
+    return recentSnapshot
+      .parse(JSON.parse(raw))
+      .filter(
+        (post) =>
+          post.reading?.instance === instance &&
+          post.author.id.startsWith(`https://${instance}/`) &&
+          post.countersObservedAt <= now + 5000 &&
+          now - post.countersObservedAt < 90_000 &&
+          now - Date.parse(post.createdAt) < 7 * 86_400_000
+      );
+  } catch {
+    return [];
+  }
+}
+
 export async function mastodonCandidates(
   signal: AbortSignal,
   request: (
@@ -29,17 +77,20 @@ export async function mastodonCandidates(
   ) => Promise<Response> = fetchMastodon,
   instance: MastodonInstance = "mastodon.social",
   since?: string,
-  videoActive = false
+  videoActive = false,
+  previous: readonly ExternalPost[] = []
 ) {
   let backoff = 0;
-  const read = async (operation: MastodonRead) => {
+  // A slow optional timeline must leave time for authoritative status checks.
+  const sampling = AbortSignal.any([signal, AbortSignal.timeout(4500)]);
+  const read = async (operation: MastodonRead, deadline = signal) => {
     const response = await request(mastodonUrl(instance, operation), {
       headers: {
         accept: "application/json",
         "user-agent": "Asocialmedia/1.0 (+https://asocialmedia.cc)",
       },
       redirect: "error",
-      signal,
+      signal: deadline,
     });
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
@@ -56,7 +107,7 @@ export async function mastodonCandidates(
     return z
       .array(z.unknown())
       .max(40)
-      .parse(await readJsonBounded(response, 1024 * 1024, signal));
+      .parse(await readJsonBounded(response, 1024 * 1024, deadline));
   };
   const posts = new Map<string, ExternalPost>();
   const authors = new Set<string>();
@@ -93,7 +144,8 @@ export async function mastodonCandidates(
           return parsed.success ? [parsed.data.name] : [];
         })
       : [];
-  const offset = Math.floor(Date.now() / 60_000) % Math.max(1, names.length);
+  const minute = Math.floor(Date.now() / 60_000);
+  const offset = minute % Math.max(1, names.length);
   const selected = [
     ...new Set([...names.slice(offset), ...names.slice(0, offset)]),
   ].slice(0, 2);
@@ -101,6 +153,11 @@ export async function mastodonCandidates(
     kind: "tag",
     tag: name,
   }));
+  for (const subject of publicTags(instance, minute)) {
+    if (!selected.some((name) => name.toLowerCase() === subject)) {
+      paths.push({ kind: "tag", tag: subject });
+    }
+  }
   if (videoActive) {
     const rotation = ["animation", "gamedev", "video"] as const;
     paths.unshift({
@@ -125,12 +182,14 @@ export async function mastodonCandidates(
   }
   const extra: PromiseSettledResult<unknown[]>[] = [];
   for (let offsetIndex = 0; offsetIndex < paths.length; offsetIndex += 2) {
-    if (backoff || signal.aborted) {
+    if (backoff || sampling.aborted) {
       break;
     }
     // oxlint-disable-next-line no-await-in-loop -- settle each pair before spending more of this origin's budget.
     const pair = await Promise.allSettled(
-      paths.slice(offsetIndex, offsetIndex + 2).map(read)
+      paths
+        .slice(offsetIndex, offsetIndex + 2)
+        .map((path) => read(path, sampling))
     );
     extra.push(...pair);
   }
@@ -150,9 +209,27 @@ export async function mastodonCandidates(
   for (const [index, page] of extra.entries()) {
     accept(page, paths[index]?.kind === "clips");
   }
-  // Trend pages can be older than the origin's status records. Re-read
-  // only the selected originals, within this refresh's existing deadline.
-  const selectedPosts = [...posts.values()].slice(0, 24);
+  // Fill unused batch slots with recent originals from previous rotations.
+  // Reuse identities only. Every body and count must come from this round's batch.
+  const carry = previous.toSorted(
+    (a, b) =>
+      Number(isExternalTrendingPost(b)) - Number(isExternalTrendingPost(a)) ||
+      Date.parse(b.createdAt) - Date.parse(a.createdAt)
+  );
+  for (const post of carry) {
+    if (posts.size >= mastodonOriginLimit) {
+      break;
+    }
+    if (
+      !authors.has(post.author.id) &&
+      post.reading?.instance === instance &&
+      post.author.id.startsWith(`https://${instance}/`)
+    ) {
+      posts.set(post.id, post);
+      authors.add(post.author.id);
+    }
+  }
+  const selectedPosts = [...posts.values()].slice(0, mastodonOriginLimit);
   const batches = [selectedPosts.slice(0, 20), selectedPosts.slice(20)].filter(
     (group) => group.length
   );
@@ -210,7 +287,8 @@ export function createMastodonRefresh(
   report: (accepted: number, failed: number) => void,
   read: (
     signal: AbortSignal,
-    since?: string
+    since: string | undefined,
+    previous: readonly ExternalPost[]
   ) => ReturnType<typeof mastodonCandidates>,
   instance: MastodonInstance = "mastodon.social",
   reconcile?: (signal: AbortSignal, owner: string) => Promise<void>
@@ -246,19 +324,31 @@ export function createMastodonRefresh(
           : undefined;
       const { items, failed, backoff, cursor, clips } = await read(
         signal,
-        since
+        since,
+        previousCandidates(
+          await readMastodonInventory(redis, inventory),
+          instance
+        )
       );
       // Cancellation vetoes publication, but the current owner still owes the server its pause.
       const cancelled = signal.aborted;
-      const eligible = cancelled ? [] : items;
+      // Keep the published array inside the reader's size guard even for long galleries.
+      let bytes = 2;
+      const args: (string | number)[] = [];
+      const eligible: ExternalPost[] = [];
+      for (const post of cancelled ? [] : items) {
+        const serialized = JSON.stringify(post);
+        const size = Buffer.byteLength(serialized) + 1;
+        if (bytes + size <= 512_000) {
+          eligible.push(post);
+          bytes += size;
+          args.push(...revisionArgs(post), serialized);
+        }
+      }
       const keys = eligible.flatMap(fenceKeys);
       const sources = eligible.map((post) =>
         post.media.map((media) => clips?.get(media.url) ?? "")
       );
-      const args = eligible.flatMap((post) => [
-        ...revisionArgs(post),
-        JSON.stringify(post),
-      ]);
       const count = await redis.eval(
         `
 ${acceptRevision}
@@ -267,22 +357,28 @@ if tonumber(ARGV[2])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber
 if tonumber(ARGV[2])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[2])>0 then redis.call('SET',KEYS[5],'1','PX',ARGV[2]) end
 if ARGV[3]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[5] then return -1 end
 local rows={}
+local overflow={}
 local sources=cjson.decode(ARGV[#ARGV-1])
 redis.call('DEL',KEYS[6])
 for i=7,#KEYS,3 do
  if accept(i,ARGV[i-1],ARGV[i]) then
-  table.insert(rows,ARGV[i+1])
   local post=cjson.decode(ARGV[i+1])
+  if #rows<${legacyMastodonOriginLimit} then
+   table.insert(rows,ARGV[i+1])
+  else
+   table.insert(overflow,{id=post.id,actor=post.author.id,revision=post.revision,version=ARGV[i-1],raw=ARGV[i+1]})
+  end
   remember(KEYS[2],post.id,ARGV[#ARGV])
   for index,url in ipairs(sources[1+(i-7)/3]) do
    if url~='' then redis.call('HSET',KEYS[6],post.media[index].url,url) end
   end
  end
 end
+if #overflow>0 then redis.call('HSET',KEYS[6],'overflow',cjson.encode(overflow)) end
 redis.call('EXPIRE',KEYS[6],90)
 if ARGV[4]~='' then redis.call('SET',KEYS[3],ARGV[4],'EX',3600) end
 redis.call('SET',KEYS[2],'['..table.concat(rows,',')..']','EX',90)
-return #rows+1`,
+return #rows+#overflow+1`,
         6 + keys.length,
         leaseKey,
         inventory,
