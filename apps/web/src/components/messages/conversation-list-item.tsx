@@ -150,24 +150,18 @@ function ConversationRowInner({
       ? `${rowName}, ${item.unreadCount} unread message${item.unreadCount === 1 ? "" : "s"}`
       : `${rowName}${muted ? ", muted" : ""}`;
 
-  let activeStyle = "hover:bg-muted/50";
-  if (collapsed) {
-    activeStyle = active ? "" : "hover:bg-muted/40";
-  } else if (active) {
-    activeStyle = "surface-3d";
-  }
-
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <button
+          aria-current={active ? "page" : undefined}
           aria-label={collapsed ? label : undefined}
           className={cn(
-            "group relative flex w-full cursor-pointer items-center overflow-hidden text-left transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]",
+            "pill-3d-hover group relative flex w-full cursor-pointer items-center overflow-hidden rounded-xl! text-left focus-visible:-outline-offset-2!",
             collapsed
-              ? "h-12 justify-center gap-0 rounded-lg px-0"
-              : "h-16 justify-start gap-2.5 rounded-lg px-2.5 py-2",
-            activeStyle
+              ? "h-12 justify-center gap-0 px-0"
+              : "h-16 justify-start gap-2.5 px-2.5 py-2",
+            active && "surface-3d"
           )}
           onClick={() => onSelect(item.conversation.id)}
           type="button"
@@ -263,7 +257,7 @@ function ConversationRowInner({
             </span>
             <span
               className={cn(
-                "mt-0.5 block truncate text-left text-xs",
+                "mt-0.5 block truncate text-left text-xs group-hover:text-inherit",
                 unread
                   ? "text-foreground/90 font-medium"
                   : "text-muted-foreground"
@@ -286,7 +280,7 @@ function ConversationRowInner({
           >
             <span
               className={cn(
-                "text-[10px] tabular-nums",
+                "text-[10px] tabular-nums group-hover:text-inherit",
                 unread ? "text-primary font-semibold" : "text-muted-foreground"
               )}
             >

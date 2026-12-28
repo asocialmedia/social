@@ -231,7 +231,7 @@ export function GlobalMessageSearchResults({
                 result.hit.id === focusMessageId ? "true" : undefined
               }
               className={cn(
-                "group hover:bg-muted/50 flex min-h-20 w-full items-start gap-2.5 rounded-xl px-2 py-3 text-left transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))] motion-reduce:transition-none",
+                "group pill-3d-hover flex min-h-20 w-full items-start gap-2.5 rounded-xl px-2 py-3 text-left transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))] motion-reduce:transition-none",
                 result.hit.id === focusMessageId
                   ? "bg-[hsl(var(--primary))]/10 ring-1 ring-[hsl(var(--primary))]/25 ring-inset"
                   : "",

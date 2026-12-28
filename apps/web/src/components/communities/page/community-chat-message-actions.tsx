@@ -22,7 +22,12 @@ import {
 } from "lucide-react";
 import { useState, useRef } from "react";
 
+import {
+  MessageActionButton,
+  messageActionBarClass,
+} from "@/components/messages/message-action-button";
 import { SafetyDialog } from "@/components/safety-dialog";
+import { cn } from "@/lib/utils";
 
 interface MessageActionsProps {
   target?: {
@@ -57,41 +62,42 @@ export default function CommunityChatMessageActions(
   return (
     <fieldset
       aria-label="Message actions"
-      className="panel-3d absolute top-2 right-[9px] z-10 flex items-center rounded-full! has-[[data-state=open]]:pointer-events-auto! has-[[data-state=open]]:opacity-100! @min-[28rem]:pointer-fine:pointer-events-none @min-[28rem]:pointer-fine:-top-5 @min-[28rem]:pointer-fine:p-[3px] @min-[28rem]:pointer-fine:opacity-0 @min-[28rem]:pointer-fine:group-focus-within/message:pointer-events-auto @min-[28rem]:pointer-fine:group-focus-within/message:opacity-100 @min-[28rem]:pointer-fine:group-hover/message:pointer-events-auto @min-[28rem]:pointer-fine:group-hover/message:opacity-100"
+      className={cn(
+        messageActionBarClass,
+        "absolute top-2 right-[9px] z-10 has-[[data-state=open]]:pointer-events-auto! has-[[data-state=open]]:opacity-100! @min-[28rem]:pointer-fine:pointer-events-none @min-[28rem]:pointer-fine:-top-5 @min-[28rem]:pointer-fine:opacity-0 @min-[28rem]:pointer-fine:group-focus-within/message:pointer-events-auto @min-[28rem]:pointer-fine:group-focus-within/message:opacity-100 @min-[28rem]:pointer-fine:group-hover/message:pointer-events-auto @min-[28rem]:pointer-fine:group-hover/message:opacity-100"
+      )}
     >
       {props.canSend ? (
         <div className="hidden items-center @min-[28rem]:pointer-fine:flex">
           {QUICK_MESSAGE_REACTIONS.slice(0, 3).map((emoji) => (
-            <button
+            <MessageActionButton
               key={emoji}
-              type="button"
-              className="den-action grid size-8 place-items-center rounded-full text-base"
+
+              className="text-base"
               aria-label={`React ${emoji}`}
               onClick={() => props.onReact(emoji)}
             >
               {emoji}
-            </button>
+            </MessageActionButton>
           ))}
-          <button
-            type="button"
-            className="den-action grid size-8 place-items-center rounded-full"
+          <span aria-hidden="true" className="bg-border mx-1 h-4 w-px" />
+          <MessageActionButton
             aria-label="Reply"
-            title="Reply"
+
             onClick={props.onReply}
           >
             <Reply size={16} />
-          </button>
+          </MessageActionButton>
         </div>
       ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button
-            type="button"
+          <MessageActionButton
             aria-label="More message actions"
-            className="den-action grid size-[42px] place-items-center rounded-full @min-[28rem]:pointer-fine:size-8"
+            className="size-[42px] @min-[28rem]:pointer-fine:size-8"
           >
-            <MoreHorizontal className="size-5" />
-          </button>
+            <MoreHorizontal />
+          </MessageActionButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"

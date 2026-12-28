@@ -14,6 +14,7 @@ import {
 import {
   Check,
   RotateCcw,
+  Reply,
   Copy,
   MessageSquareQuote,
   MoreHorizontal,
@@ -30,6 +31,10 @@ import { isWithinEditWindow } from "@/lib/messages/edit-window";
 import type { MessageReceipt } from "@/lib/messages/message-receipts";
 import { cn, formatRelativeDate } from "@/lib/utils";
 
+import {
+  MessageActionButton,
+  messageActionBarClass,
+} from "./message-action-button";
 import { bubbleRoundingClasses } from "./message-bubble-shape";
 import type { BubblePosition } from "./message-bubble-shape";
 import { MessageDeliveryIndicator } from "./message-delivery-indicator";
@@ -434,45 +439,36 @@ function MessageBubbleContent({
               mode so a click toggles the row instead of hitting an action, and
               the destructive action moved into the options menu. */}
           {selectionActive ? null : (
-            <div
+            <fieldset
+              aria-label="Message actions"
               inert={Boolean(deliveryState)}
               className={cn(
-                "flex items-center gap-0.5 transition-opacity duration-150",
-                "opacity-0 group-hover:opacity-100 focus-within:opacity-100 max-sm:hidden",
-                deliveryState && "pointer-events-none invisible",
+                messageActionBarClass,
+                "pointer-events-none self-center opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 max-sm:hidden",
+                deliveryState && "invisible",
                 mine ? "order-first" : "order-last"
               )}
             >
-              <BubbleAction
-                ariaLabel="Copy message"
-                icon={
-                  copied ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )
-                }
+              <MessageActionButton
+                aria-label={copied ? "Copied" : "Copy message"}
                 onClick={() => {
                   void copyText();
                 }}
-              />
+              >
+                {copied ? <Check className="text-primary" /> : <Copy />}
+              </MessageActionButton>
               {onReply ? (
-                <BubbleAction
-                  ariaLabel="Reply"
-                  icon={<MessageSquareQuote className="h-3.5 w-3.5" />}
-                  onClick={onReply}
-                />
+                <MessageActionButton aria-label="Reply" onClick={onReply}>
+                  <Reply />
+                </MessageActionButton>
               ) : null}
               {canEdit && onEdit ? (
-                <BubbleAction
-                  ariaLabel="Edit message"
-                  icon={<Pencil className="h-3.5 w-3.5" />}
-                  onClick={onEdit}
-                />
+                <MessageActionButton aria-label="Edit message" onClick={onEdit}>
+                  <Pencil />
+                </MessageActionButton>
               ) : null}
-              <button
+              <MessageActionButton
                 aria-label="More options"
-                className="text-muted-foreground hover:bg-muted/60 flex h-6 w-6 items-center justify-center rounded-md transition-colors"
                 data-open-options=""
                 onClick={
                   onMoreOptions
@@ -486,11 +482,10 @@ function MessageBubbleContent({
                         )
                     : undefined
                 }
-                type="button"
               >
-                <MoreHorizontal className="h-3.5 w-3.5" />
-              </button>
-            </div>
+                <MoreHorizontal />
+              </MessageActionButton>
+            </fieldset>
           )}
 
           {/* Media albums carry their own rounded frames, so they opt out of
@@ -605,32 +600,6 @@ function MessageBubbleContent({
 // Centered time pill shown between message groups when the conversation
 // pauses. Owned by the thread row so the divider and its spacing live with the
 // grouping logic; the bubble stays purely about content.
-function BubbleAction({
-  ariaLabel,
-  className,
-  icon,
-  onClick,
-}: {
-  ariaLabel: string;
-  className?: string;
-  icon: React.ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      aria-label={ariaLabel}
-      className={cn(
-        "text-muted-foreground hover:bg-muted/60 flex h-6 w-6 items-center justify-center rounded-md transition-colors",
-        className
-      )}
-      onClick={onClick}
-      type="button"
-    >
-      {icon}
-    </button>
-  );
-}
-
 // "Edited" marker with the edit time on hover/focus. Rendered only when the
 // message actually carries an editedAt, so unedited bubbles are unchanged.
 function EditedMarker({
