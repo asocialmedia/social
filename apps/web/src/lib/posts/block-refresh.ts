@@ -18,6 +18,7 @@ const contentQueries = new Set([
   "gust-header-following-people",
   "bluesky-author-preview",
   "bluesky-discovery",
+  "lemmy",
   "bluesky-following",
   "bluesky-hashtag",
   "bluesky-profile",

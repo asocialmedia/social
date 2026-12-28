@@ -1,3 +1,4 @@
+import { lemmyTarget } from "@/lib/communities/lemmy-path";
 import { profilePath } from "@/lib/users/profile-path";
 
 export const ANDROID_PACKAGE = "cc.asocialmedia.mobile";
@@ -16,7 +17,9 @@ export function appChoiceLink(url: URL) {
   if (profile && profilePath(profile) === `/${profile}`) {
     path = `/users${path}`;
   }
+  const isLemmy = path === "/communities/lemmy";
   if (
+    !isLemmy &&
     !/^\/(?:posts\/.+|users\/[^/]+(?:\/(?:followers|following))?|a\/.+|messages(?:\/.+)?|hashtag\/.+|watch\/.+|network\/(?:bluesky(?:\/profile|\/following)?|mastodon(?:\/profile)?)|settings|gusts|discover|bookmarks|history|notifications|communities)?$/.test(
       path
     )
@@ -24,20 +27,29 @@ export function appChoiceLink(url: URL) {
     return null;
   }
   const query = new URLSearchParams();
-  for (const key of [
-    "uri",
-    "actor",
-    "media",
-    "mediaId",
-    "tab",
-    "c",
-    "id",
-    "message",
-    "caseId",
-    "requests",
-    "comment",
-    "commentId",
-  ]) {
+  if (isLemmy) {
+    const target = lemmyTarget(url.searchParams);
+    if (!target) {
+      return null;
+    }
+    query.set(target.kind, target.ref);
+  }
+  for (const key of isLemmy
+    ? []
+    : [
+        "uri",
+        "actor",
+        "media",
+        "mediaId",
+        "tab",
+        "c",
+        "id",
+        "message",
+        "caseId",
+        "requests",
+        "comment",
+        "commentId",
+      ]) {
     const value = url.searchParams.get(key);
     if (value) {
       query.set(key, value);

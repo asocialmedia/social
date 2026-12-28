@@ -9,7 +9,7 @@ import ClientComm from "./client-communities";
 export const metadata: Metadata = {
   alternates: { canonical: "/communities" },
   description:
-    "Browse online communities on asocialmedia. Every community has to be earned into existence, each one sets its own rules, and you can read all of them as a guest.",
+    "Find communities on asocialmedia and read public discussions from the Fediverse through Lemmy.",
   keywords: [
     "asocialmedia communities",
     "online communities",
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   ],
   openGraph: {
     description:
-      "Communities you have to earn your way into. Each sets its own rules. Readable as a guest.",
+      "Discover ASM communities and read federated discussions through Lemmy.",
     siteName: siteConfig.name,
     title: `Communities — ${siteConfig.name}`,
     type: "website",

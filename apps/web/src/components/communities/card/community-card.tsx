@@ -75,11 +75,9 @@ export default function CommunityCard({
             a hard horizontal line behind the mark. */}
         <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-transparent to-[hsl(var(--background-alt))]" />
 
-        {isPrivate ? (
-          <Badge className="absolute top-3 left-3" variant="secondary">
-            Private
-          </Badge>
-        ) : null}
+        <Badge className="bg-muted absolute top-3 left-3" variant="outline">
+          {isPrivate ? "ASM · Private" : "ASM"}
+        </Badge>
         {community.mature ? (
           // Badge brings the app's 3D chip surface (chip-3d: hairline edge plus
           // the inner lip). `variant="outline"` is deliberate: the other variants

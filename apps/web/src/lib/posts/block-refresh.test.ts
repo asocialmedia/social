@@ -9,6 +9,7 @@ test("a block drops personalized pages without discarding settings or message hi
   const keys = [
     "post-feed",
     "bluesky-discovery",
+    "lemmy",
     "community-chat",
     "notifications",
     "search-suggestions",
