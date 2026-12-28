@@ -1,3 +1,5 @@
+import type { LibraryAvailability } from "@asm/protocols/discovery";
+
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import type { FeedPost, PostsPage } from "@/features/feed/lib/feed-types";
 import { normalizePostsData } from "@/features/feed/lib/feed-types";
@@ -14,7 +16,7 @@ function objectOf(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-type LibraryPage = PostsPage & { unavailableBluesky?: number };
+type LibraryPage = PostsPage & LibraryAvailability;
 function parsePostsPage(payload: unknown): LibraryPage {
   const row = objectOf(payload) ?? {};
   return {
@@ -22,6 +24,11 @@ function parsePostsPage(payload: unknown): LibraryPage {
     Number.isSafeInteger(row.unavailableBluesky) &&
     row.unavailableBluesky > 0
       ? { unavailableBluesky: row.unavailableBluesky }
+      : {}),
+    ...(typeof row.unavailableMastodon === "number" &&
+    Number.isSafeInteger(row.unavailableMastodon) &&
+    row.unavailableMastodon > 0
+      ? { unavailableMastodon: row.unavailableMastodon }
       : {}),
     nextCursor: typeof row.nextCursor === "string" ? row.nextCursor : null,
     posts: Array.isArray(row.posts)

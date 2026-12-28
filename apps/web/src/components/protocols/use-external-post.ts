@@ -16,6 +16,8 @@ import {
 } from "@/lib/protocols/external-cache";
 import { readProtocolResource } from "@/lib/protocols/read-resource";
 
+import { refreshDiscussionHead } from "./discussion-head";
+
 export function useExternalPost(
   uri: string,
   initialPost?: ExternalPost,
@@ -68,11 +70,7 @@ export function useExternalPost(
         // Seed the first discussion page without replacing an already paginated thread.
         client.setQueryData(
           ["external-discussion", uri, viewer],
-          (current: unknown) =>
-            (externalProvider(uri) === "mastodon" ? undefined : current) ?? {
-              pageParams: [null],
-              pages: [comments],
-            }
+          refreshDiscussionHead(comments, federated)
         );
       }
       return data.post;

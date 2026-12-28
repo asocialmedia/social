@@ -52,6 +52,7 @@ export {
   mastodonAuthorId,
   mastodonPostId,
 } from "./mastodon";
+export { createMastodonSync } from "./mastodon-sync";
 export { watchMastodonClip } from "./mastodon-playback";
 export type { MastodonInstance } from "./mastodon";
 export { normalizeHashtag, hasHashtag } from "./hashtags";
@@ -838,3 +839,22 @@ export type {
   ExplorePerson,
   ExplorePersonSource,
 } from "./people";
+
+export interface LibraryAvailability {
+  unavailableBluesky?: number;
+  unavailableMastodon?: number;
+}
+
+function unavailableByProvider(amount: number | undefined, provider: string) {
+  return amount && Number.isSafeInteger(amount) && amount > 0
+    ? `${amount} ${provider} ${amount === 1 ? "post is" : "posts are"} unavailable.`
+    : "";
+}
+export function unavailablePostNotice(page?: LibraryAvailability) {
+  return [
+    unavailableByProvider(page?.unavailableBluesky, "Bluesky"),
+    unavailableByProvider(page?.unavailableMastodon, "Mastodon"),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

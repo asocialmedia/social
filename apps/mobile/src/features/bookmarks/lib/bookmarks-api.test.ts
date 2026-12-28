@@ -189,6 +189,7 @@ test("unavailable bookmark counts survive alongside the remaining posts", async 
         Response.json({
           posts: [{ id: "visible" }],
           unavailableBluesky: 2,
+          unavailableMastodon: 1,
           nextCursor: null,
         })
       ),
@@ -199,5 +200,6 @@ test("unavailable bookmark counts survive alongside the remaining posts", async 
     baseFetch,
   });
   expect(page.unavailableBluesky).toBe(2);
+  expect(page.unavailableMastodon).toBe(1);
   expect(page.posts.map((item) => item.id)).toEqual(["visible"]);
 });

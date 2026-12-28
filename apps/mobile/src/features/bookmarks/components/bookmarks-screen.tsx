@@ -1,3 +1,4 @@
+import { unavailablePostNotice } from "@asm/protocols/discovery";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
@@ -68,6 +69,7 @@ type SavedStory = WorldStory & { id: string };
 type BookmarkItem = FeedPost | SavedStory;
 interface BookmarkPage {
   unavailableBluesky?: number;
+  unavailableMastodon?: number;
   items: BookmarkItem[];
   nextCursor: string | null;
 }
@@ -132,6 +134,7 @@ async function loadPage(
     items: page.posts,
     nextCursor: page.nextCursor,
     unavailableBluesky: page.unavailableBluesky,
+    unavailableMastodon: page.unavailableMastodon,
   };
 }
 
@@ -181,7 +184,7 @@ export function BookmarksScreen() {
       void reload();
     }
   }, [remote, reload, tab]);
-  const unavailable = resource.data?.unavailableBluesky ?? 0;
+  const unavailable = unavailablePostNotice(resource.data ?? undefined);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const noticeKey = `${key}:${unavailable}`;
   const [retrying, setRetrying] = useState(false);
@@ -536,7 +539,7 @@ export function BookmarksScreen() {
               paddingBottom: dockHeight + insets.bottom + 24,
             }}
             ListHeaderComponent={
-              unavailable > 0 && dismissed !== noticeKey ? (
+              unavailable && dismissed !== noticeKey ? (
                 <View
                   style={[
                     styles.notice,
@@ -550,8 +553,7 @@ export function BookmarksScreen() {
                     accessibilityLiveRegion="polite"
                     style={[styles.tabText, { color: theme.inputText }]}
                   >
-                    {unavailable} {unavailable === 1 ? "post is" : "posts are"}{" "}
-                    unavailable.
+                    {unavailable}
                   </Text>
                   <View style={styles.noticeActions}>
                     <SettingsButton

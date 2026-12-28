@@ -56,7 +56,7 @@ export function applyMastodonStates(
     })
     .safeParse(data);
   if (!parsed.success) {
-    return;
+    return false;
   }
   for (const uri of requested) {
     const next = parsed.data.states[uri];
@@ -64,6 +64,7 @@ export function applyMastodonStates(
       useExternalStates.getState().update(`${viewer}:${uri}`, next);
     }
   }
+  return true;
 }
 export function recordExternalResponse(uri: string, viewer: string) {
   const key = `${viewer}:${uri}`;
