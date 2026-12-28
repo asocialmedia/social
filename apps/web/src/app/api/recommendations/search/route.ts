@@ -4,6 +4,7 @@ import {
   readNetworkPreferences,
   recordNetworkSignal,
 } from "@asm/db";
+import { mastodonAuthorId } from "@asm/protocols/discovery";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -13,7 +14,7 @@ import { isTrustedMutationOrigin } from "@/lib/security/request-origin";
 const schema = z.object({
   authorId: z.string().min(1).max(2048).optional(),
   query: z.string().trim().min(2).max(80),
-  source: z.enum(["asm", "bluesky"]).optional(),
+  source: z.enum(["asm", "bluesky", "mastodon"]).optional(),
 });
 export async function POST(request: Request) {
   const session = await getSessionFromApi();
@@ -43,7 +44,11 @@ export async function POST(request: Request) {
     return new Response(null, { status: 400 });
   }
   const parsed = schema.safeParse(input);
-  if (!parsed.success) {
+  if (
+    !parsed.success ||
+    (parsed.data.source === "mastodon" &&
+      !mastodonAuthorId.safeParse(parsed.data.authorId).success)
+  ) {
     return new Response(null, { status: 400 });
   }
   const settings = await readNetworkPreferences(session.user.id);

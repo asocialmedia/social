@@ -200,6 +200,16 @@ export function includesNativeSource(
   return source === "asm" || source === "all";
 }
 
+export function externalSearchParams(
+  source: FeedSource
+): Record<string, string> {
+  if (source === "asm" || source === "bluesky") {
+    return {};
+  }
+  const mixed = { mixed: "1", federated: "1" };
+  return source === "mastodon" ? { ...mixed, source } : mixed;
+}
+
 export function externalSelection(source: FeedSource) {
   return source === "mastodon" ? "mastodon" : source === "all";
 }

@@ -13,6 +13,7 @@ import {
 } from "@/components/home/sidebars/right/sidebar-styles";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { MastodonIcon } from "@/components/protocols/mastodon-icon";
 import { useDiscoverySuggestions } from "@/hooks/use-discovery-suggestions";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { DiscoverySuggestions } from "@/lib/recommendations/suggestion-types";
@@ -105,6 +106,7 @@ export function WhoToFollowSuggestions({
                   <span className="truncate text-sm font-medium">
                     {account.displayName}
                   </span>
+                  {account.source === "mastodon" ? <MastodonIcon /> : null}
                   {account.source === "bluesky" ? (
                     <BlueskyIcon tooltip={false} className="size-3 shrink-0" />
                   ) : null}

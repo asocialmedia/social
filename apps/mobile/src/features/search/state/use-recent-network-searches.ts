@@ -23,7 +23,7 @@ const recentSchema = z.object({
   kind: z.enum(["all", "user", "post", "community"]).default("all"),
   label: z.string().transform(normalizeRecentLabel).optional(),
   query: z.string().max(80),
-  source: z.enum(["all", "asm", "bluesky"]),
+  source: z.enum(["all", "asm", "bluesky", "mastodon"]),
   subtitle: z.string().max(160).optional(),
   type: z.enum(["user", "post", "community"]).optional(),
 });

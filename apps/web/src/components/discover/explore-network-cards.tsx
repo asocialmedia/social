@@ -13,6 +13,7 @@ import { BlueskyAiBadge } from "@/components/media/ai-generated-badge";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { BlueskyPostCard } from "@/components/protocols/bluesky-post-card";
 import { ExternalLikeButton } from "@/components/protocols/external-like-button";
+import { MastodonIcon } from "@/components/protocols/mastodon-icon";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
 import { SuggestedFollowButton } from "@/components/recommendations/suggested-follow-button";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
@@ -43,6 +44,7 @@ export function ExploreNetworkAccount({
         />
         <span className="flex max-w-full items-center gap-1 text-sm font-semibold">
           <span className="truncate">{account.displayName}</span>
+          {account.source === "mastodon" ? <MastodonIcon /> : null}
           {account.source === "bluesky" ? (
             <BlueskyIcon className="size-3.5 shrink-0" />
           ) : null}

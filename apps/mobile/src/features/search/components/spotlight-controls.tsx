@@ -11,6 +11,7 @@ import asmLogo from "@/assets/images/asm.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { panel3d } from "@/components/surface/recipes";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 
 import type { SearchKind, SearchSource } from "../lib/search-scope";
 import {
@@ -23,9 +24,10 @@ import type { SegmentSkin, SpotlightPalette } from "./spotlight-recipes";
 import { BLUESKY_MARK } from "./spotlight-rows";
 
 export const SOURCE_OPTIONS = [
-  { compactLabel: "Both", label: "Both networks", value: "all" },
+  { compactLabel: "All", label: "All networks", value: "all" },
   { compactLabel: "ASM", label: "asocialmedia", value: "asm" },
   { compactLabel: "Bluesky", label: "Bluesky", value: "bluesky" },
+  { compactLabel: "Mastodon", label: "Mastodon", value: "mastodon" },
 ] as const;
 
 export const KIND_OPTIONS = [
@@ -156,6 +158,9 @@ export function SourceSwitcher({
                       style={styles.logo}
                       tintColor={active ? "#ffffff" : undefined}
                     />
+                  ) : null}
+                  {option.value === "mastodon" ? (
+                    <MastodonIcon reversed={palette.blue && !active} />
                   ) : null}
                   {option.value === "bluesky" ? (
                     <BlueskyIcon color={BLUESKY_MARK} size={14} />

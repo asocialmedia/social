@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 import { nativeNetworkPath } from "@/features/network/lib/network-paths";
 import { SuggestedFollowButton } from "@/features/search/components/suggested-follow-button";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
@@ -62,6 +63,7 @@ export const ExploreNetworkAccount = memo(
             >
               {account.displayName}
             </Text>
+            {account.source === "mastodon" ? <MastodonIcon /> : null}
             {account.source === "bluesky" ? <BlueskyIcon size={14} /> : null}
           </View>
           <Text

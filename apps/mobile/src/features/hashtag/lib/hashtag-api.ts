@@ -5,7 +5,11 @@
 // `GET /api/protocols/bluesky/hashtag?tag=&cursor=`. Everything here is pure
 // so the request hook and the screen stay thin and the rules are testable.
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { externalPostSchema, normalizeHashtag } from "@asm/protocols/discovery";
+import {
+  mixedExternalPostSchema,
+  externalSearchParams,
+  normalizeHashtag,
+} from "@asm/protocols/discovery";
 import type { FeedSource } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -57,8 +61,12 @@ export function hashtagPostsPath(tag: string, cursor: string | null): string {
   return cursor ? `${path}?${new URLSearchParams({ cursor })}` : path;
 }
 
-export function blueskyHashtagPath(tag: string, cursor: string | null): string {
-  const params = new URLSearchParams({ tag });
+export function blueskyHashtagPath(
+  tag: string,
+  cursor: string | null,
+  source: FeedSource = "bluesky"
+): string {
+  const params = new URLSearchParams({ tag, ...externalSearchParams(source) });
   if (cursor) {
     params.set("cursor", cursor);
   }
@@ -84,7 +92,7 @@ export function parseHashtagPage(payload: unknown): HashtagPage<FeedPost> {
 // source error instead of rendering half-parsed posts.
 const blueskyHashtagPageSchema = z.object({
   cursor: z.string().nullable(),
-  items: z.array(externalPostSchema).max(50),
+  items: z.array(mixedExternalPostSchema).max(50),
 });
 
 export function parseBlueskyHashtagPage(

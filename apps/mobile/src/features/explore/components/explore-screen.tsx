@@ -397,9 +397,10 @@ const ExploreTabContent = memo(
     }, [search]);
     const remoteSearch = useNetworkSearch(
       deferredSearch,
-      "bluesky",
+      "all",
       activeTab === "people" ? "user" : "post",
-      isActive
+      isActive,
+      true
     );
     const remote = useBlueskyFeed(
       activeTab === "for-you" ? "personalized" : "trending",

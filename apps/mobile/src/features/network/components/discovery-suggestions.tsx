@@ -31,7 +31,7 @@ function SuggestedAccount({
   const { theme } = useAppTheme();
   const { user } = useSessionContext();
   const router = useRouter();
-  const external = useExternalFollow(account.id, account.source === "bluesky");
+  const external = useExternalFollow(account.id, account.source !== "asm");
   const [following, setFollowing] = useState(account.following);
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -40,7 +40,7 @@ function SuggestedAccount({
       router.push("/login");
       return;
     }
-    if (account.source === "bluesky") {
+    if (account.source !== "asm") {
       await external.toggle();
       return;
     }
@@ -63,8 +63,7 @@ function SuggestedAccount({
     }
     setPending(false);
   };
-  const selected =
-    account.source === "bluesky" ? external.following : following;
+  const selected = account.source === "asm" ? following : external.following;
   return (
     <View className="gap-2 py-3">
       <Pressable
@@ -76,6 +75,7 @@ function SuggestedAccount({
         <View className="flex-1">
           <Text style={{ color: theme.inputText }}>
             {account.displayName}{" "}
+            {account.source === "mastodon" ? "· Mastodon" : ""}
             {account.source === "bluesky" ? "· Bluesky" : ""}
           </Text>
           <Text style={{ color: theme.dividerText }}>

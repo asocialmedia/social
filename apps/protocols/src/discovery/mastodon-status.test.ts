@@ -113,7 +113,7 @@ test("a throttled hashtag stops further reads and untrusted tags cannot alter th
     )
   ).toBe(true);
 });
-test("the existing discovery client opts in only for mixed text feeds and never replays a cached supplement into Bluesky-only", async () => {
+test("the discovery client declares Mastodon support for mixed feeds and Gusts and never replays a cached supplement into Bluesky-only", async () => {
   const post = normalizeMastodonStatus(status, observedAt);
   if (!post) {
     throw new Error("missing fixture");
@@ -125,7 +125,7 @@ test("the existing discovery client opts in only for mixed text feeds and never 
     { mixed: true, federated: true, following: true },
     { mixed: true, federated: true, content: "video" as const },
   ]) {
-    const enabled = opts.mixed && opts.federated && !("content" in opts);
+    const enabled = opts.mixed && opts.federated;
     // oxlint-disable-next-line no-await-in-loop -- test each request separately
     const page = await readDiscoveryPage({
       ...opts,

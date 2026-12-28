@@ -379,7 +379,12 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     queryFn: ({ signal }) =>
       kyInstance
         .get("/api/protocols/bluesky/search", {
-          searchParams: { kind: "post", q: debouncedSearch.trim() },
+          searchParams: {
+            mixed: "1",
+            federated: "1",
+            kind: "post",
+            q: debouncedSearch.trim(),
+          },
           signal,
         })
         .json<{ posts: ExternalPost[] }>(),
@@ -449,7 +454,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
       ),
       bluesky: new Set(
         mixed
-          .filter((entry) => entry.source === "bluesky")
+          .filter((entry) => entry.source !== "asm")
           .map((entry) => entry.post.id)
       ),
     }),

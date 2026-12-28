@@ -17,7 +17,7 @@ export function suggestionAccountKey(
 }
 
 export function mixSuggestionSources<
-  T extends { id: string; source: "asm" | "bluesky"; score: number },
+  T extends { id: string; source: RecommendedAccount["source"]; score: number },
 >(items: T[], limit: number): T[] {
   const unique = [
     ...new Map(
@@ -30,7 +30,7 @@ export function mixSuggestionSources<
     .filter((item) => item.source === "asm")
     .toSorted((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   const external = unique
-    .filter((item) => item.source === "bluesky")
+    .filter((item) => item.source !== "asm")
     .toSorted((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   const result: T[] = [];
   let nativeFirst =

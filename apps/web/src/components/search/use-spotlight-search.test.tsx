@@ -114,7 +114,7 @@ test("debounces typing, renders ASM independently, reuses cached sources, and ca
     await waitForRender(() => calls.length, 2);
     expect(calls.map((call) => call.url)).toEqual([
       "/api/search/spotlight?q=software&kind=all",
-      "/api/protocols/bluesky/search?q=software&kind=all",
+      "/api/protocols/bluesky/search?q=software&kind=all&mixed=1&federated=1",
     ]);
     await act(() => {
       calls[0]?.resolve(
@@ -143,6 +143,11 @@ test("debounces typing, renders ASM independently, reuses cached sources, and ca
     await waitForRender(() => calls.length, 5);
     expect(calls[4]?.url).toBe(
       "/api/protocols/bluesky/search?q=software&kind=user"
+    );
+    await render("software", "mastodon", "user");
+    await waitForRender(() => calls.length, 6);
+    expect(calls[5]?.url).toBe(
+      "/api/protocols/bluesky/search?q=software&kind=user&mixed=1&federated=1&source=mastodon"
     );
   } finally {
     await act(() => root.unmount());

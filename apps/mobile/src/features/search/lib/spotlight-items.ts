@@ -2,6 +2,11 @@
 // components/search/spotlight.tsx (resultItems, serverHistoryResult, the
 // history merge, the suggestion mapping and the grouped sections). Free of
 // React Native imports so it runs under bun:test.
+import {
+  externalProfilePath,
+  externalDetailPath,
+  externalProvider,
+} from "@asm/protocols/discovery";
 import type {
   DiscoverySuggestions,
   RecommendedAccount,
@@ -37,7 +42,7 @@ export interface SpotlightResultItem {
   searchSource?: SearchSource;
   searchedAt?: number;
   serverRemoveTarget?: string;
-  source?: "asm" | "bluesky";
+  source?: "asm" | "bluesky" | "mastodon";
   subtitle?: string;
   type: "user" | "post" | "community" | "history";
 }
@@ -144,9 +149,9 @@ export function blueskyProfileItem(
   return {
     avatarUrl: author.avatarUrl,
     displayName: author.displayName || author.handle,
-    href: `/network/bluesky/profile?${new URLSearchParams({ actor: author.id })}`,
-    id: `bluesky-user-${author.id}`,
-    source: "bluesky",
+    href: externalProfilePath(author.id),
+    id: `${externalProvider(author.id)}-user-${author.id}`,
+    source: externalProvider(author.id),
     subtitle: `@${author.handle}`,
     type: "user",
   };
@@ -156,9 +161,9 @@ export function blueskyPostItem(post: BlueskyPost): SpotlightResultItem {
   return {
     avatarUrl: post.author.avatarUrl,
     displayName: post.text || "Media post",
-    href: `/network/bluesky?${new URLSearchParams({ uri: post.id })}`,
-    id: `bluesky-post-${post.id}`,
-    source: "bluesky",
+    href: externalDetailPath(post.id),
+    id: `${externalProvider(post.id)}-post-${post.id}`,
+    source: externalProvider(post.id),
     subtitle: `@${post.author.handle}`,
     type: "post",
   };
@@ -261,7 +266,8 @@ function targetTypeOf(href: string): "user" | "post" | "community" {
   }
   if (
     href.startsWith("/users/") ||
-    href.startsWith("/network/bluesky/profile")
+    href.startsWith("/network/bluesky/profile") ||
+    href.startsWith("/network/mastodon/profile")
   ) {
     return "user";
   }
@@ -281,9 +287,14 @@ export function localRecentItem(entry: LocalRecentSearch): SpotlightResultItem {
       type: "history",
     };
   }
-  let source: "asm" | "bluesky" = "asm";
+  let source: "asm" | "bluesky" | "mastodon" = "asm";
   if (entry.source === "bluesky" || entry.href.startsWith("/network/bluesky")) {
     source = "bluesky";
+  } else if (
+    entry.source === "mastodon" ||
+    entry.href.startsWith("/network/mastodon")
+  ) {
+    source = "mastodon";
   }
   return {
     avatarUrl: entry.avatarUrl,
@@ -487,6 +498,8 @@ export function spotlightInterests(settings: {
 export function searchPlaceholder(source: SearchSource): string {
   if (source === "bluesky") {
     return "Search Bluesky accounts and posts";
+  } else if (source === "mastodon") {
+    return "Search Mastodon accounts and posts";
   }
   if (source === "asm") {
     return "Search asocialmedia accounts, posts, communities";
@@ -497,6 +510,8 @@ export function searchPlaceholder(source: SearchSource): string {
 export function searchTitle(source: SearchSource): string {
   if (source === "bluesky") {
     return "Search Bluesky";
+  } else if (source === "mastodon") {
+    return "Search Mastodon";
   }
   return source === "asm" ? "Search asocialmedia" : "Search";
 }
@@ -504,18 +519,23 @@ export function searchTitle(source: SearchSource): string {
 export function searchSubtitle(source: SearchSource): string {
   if (source === "bluesky") {
     return "Profiles and posts from the public network";
+  } else if (source === "mastodon") {
+    return "Public profiles and posts from the Fediverse";
   }
   if (source === "asm") {
     return "People, posts, and communities on asocialmedia";
   }
-  return "asocialmedia and Bluesky in one place";
+  return "asocialmedia, Bluesky and Mastodon";
 }
 
 export function sourceLabel(source: SearchSource): string {
   if (source === "asm") {
     return "asocialmedia";
   }
-  return source === "bluesky" ? "Bluesky" : "Both networks";
+  if (source === "mastodon") {
+    return "Mastodon";
+  }
+  return source === "bluesky" ? "Bluesky" : "All networks";
 }
 
 // Which of web's three EmptySearch copies applies, if any.

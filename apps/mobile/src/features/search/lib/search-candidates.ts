@@ -18,7 +18,7 @@ export const searchTargetSchema = z.object({
   explicitContent: z.boolean().optional(),
   href: z.string().max(2048),
   id: z.string().min(1).max(1024),
-  source: z.enum(["asm", "bluesky"]),
+  source: z.enum(["asm", "bluesky", "mastodon"]),
   subtitle: z.string().max(160).optional(),
   type: z.enum(["user", "post", "community"]),
 });

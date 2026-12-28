@@ -72,6 +72,8 @@ mock.module("@/lib/auth/session", () => ({
 }));
 mock.module("@/lib/protocols/service", () => ({
   readBlueskyDiscovery: read,
+  readBlueskySearch: () =>
+    Promise.resolve({ posts: upstream.items, profiles: [], unavailable: [] }),
   readBlueskyPosts: () => Promise.resolve([]),
   readBlueskyProfileResource: () =>
     Promise.resolve({ cursor: null, items: [] }),
@@ -1403,3 +1405,37 @@ if (
     }
   }, 60_000);
 }
+
+const searchRequest = (query: string) =>
+  new Request(`http://localhost/api/protocols/bluesky/search?${query}`);
+test("Scoped search and hashtags find live Mastodon identities and drop withdrawn records", async () => {
+  const { GET: search } = await import("../search/route");
+  const { GET: hashtag } = await import("../hashtag/route");
+  const entry = {
+    ...federated("reader", "Software development and #rust"),
+    tags: ["rust"],
+  };
+  keys.add(mastodonInventoryKey);
+  await redis.set(mastodonInventoryKey, JSON.stringify([entry]), "EX", 60);
+  const flags = "mixed=1&federated=1&source=mastodon";
+  const profile = await search(
+    searchRequest(`q=@reader@mastodon.social&kind=user&${flags}`)
+  );
+  expect(profile.status).toBe(200);
+  expect(await profile.json()).toMatchObject({
+    profiles: [{ id: entry.author.id, source: "mastodon" }],
+    posts: [],
+  });
+  const mixed = await search(searchRequest("q=software&mixed=1&federated=1"));
+  const body = (await mixed.json()) as { posts: { source: string }[] };
+  expect(body.posts.map((item) => item.source)).toContain("mastodon");
+  expect(body.posts.map((item) => item.source)).toContain("bluesky");
+  const legacy = await search(searchRequest("q=software"));
+  const old = (await legacy.json()) as { posts: { source: string }[] };
+  expect(old.posts.every((item) => item.source === "bluesky")).toBe(true);
+  const tag = await hashtag(searchRequest(`tag=rust&${flags}`));
+  expect(await tag.json()).toMatchObject({ items: [{ id: entry.id }] });
+  await redis.del(mastodonInventoryKey);
+  const withdrawn = await search(searchRequest(`q=software&${flags}`));
+  expect(await withdrawn.json()).toMatchObject({ posts: [], profiles: [] });
+});
