@@ -13,8 +13,14 @@ mock.module("@/app/(main)/session-provider", () => ({
 mock.module("@/hooks/auth/use-require-auth", () => ({
   useRequireAuth: () => ({ isLoggedIn: true }),
 }));
+const settings = {
+  ready: true,
+  isError: false,
+  scope: "default",
+  refetch: mock(() => Promise.resolve()),
+};
 mock.module("@/hooks/feed/use-network-settings", () => ({
-  useNetworkSettings: () => ({ ready: true, scope: "default" }),
+  useNetworkSettings: () => settings,
 }));
 mock.module("next/image", () => ({ default: () => null }));
 mock.module("./explore-people-card", () => ({
@@ -86,6 +92,33 @@ test("a failed New joins rail has no false empty message or zero count", () => {
   expect(renderDirectory({ newJoins: [], newJoinsTotal: 0 })).toContain(
     "No new joins"
   );
+});
+
+function FailedPreferencesProbe() {
+  const state = useExplorePeople(true);
+  expect(state.isPending).toBe(false);
+  expect(state.isError).toBe(true);
+  expect(state.newJoinsLoading).toBe(false);
+  state.retry();
+  return null;
+}
+
+test("failed preferences stop the skeleton and retry the settings request", () => {
+  settings.ready = false;
+  settings.isError = true;
+  const client = new QueryClient();
+  try {
+    renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <FailedPreferencesProbe />
+      </QueryClientProvider>
+    );
+    expect(settings.refetch).toHaveBeenCalledTimes(1);
+  } finally {
+    client.clear();
+    settings.ready = true;
+    settings.isError = false;
+  }
 });
 
 test("fresh directory data replaces a local unfollow in the list, preview and rail", async () => {

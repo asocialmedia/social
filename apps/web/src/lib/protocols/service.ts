@@ -48,7 +48,8 @@ export async function readBlueskySearch(
   signal: AbortSignal,
   requestId: string,
   kind: "all" | "user" | "post" = "all",
-  includeExplicit?: boolean
+  includeExplicit?: boolean,
+  page?: { limit: number; cursor?: string }
 ) {
   const service = process.env.PROTOCOLS_SERVICE_URL;
   const token = process.env.PROTOCOLS_INTERNAL_TOKEN;
@@ -64,7 +65,10 @@ export async function readBlueskySearch(
     throw new ProtocolGatewayError(503, "invalid_configuration");
   }
   url.searchParams.set("q", query);
-  url.searchParams.set("limit", "6");
+  url.searchParams.set("limit", String(page?.limit ?? 6));
+  if (page?.cursor) {
+    url.searchParams.set("cursor", page.cursor);
+  }
   url.searchParams.set("kind", kind);
   await applyViewerMediaPolicy(url, includeExplicit);
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
@@ -87,6 +91,7 @@ export async function readBlueskySearch(
   const result = z
     .object({
       posts: z.array(externalPostSchema).max(10),
+      cursor: z.string().min(1).max(4096).optional(),
       profiles: z.array(externalAuthorSchema).max(10),
       unavailable: z.array(z.enum(["profiles", "posts"])),
     })

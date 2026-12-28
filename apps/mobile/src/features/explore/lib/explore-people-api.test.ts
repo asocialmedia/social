@@ -3,6 +3,9 @@ import { describe, expect, test } from "bun:test";
 import type { ExplorePerson } from "@asm/protocols/discovery";
 
 import {
+  applyPendingFollows,
+  reconcilePeoplePage,
+  followWriteKey,
   buildExplorePeoplePath,
   ExplorePeopleApiError,
   externalFollowErrorMessage,
@@ -63,6 +66,41 @@ describe("explore people native api", () => {
     );
   });
 
+  test("rollback reveals refreshed counts and leaves concurrent writes intact", () => {
+    const asm = makePerson("asm", "a", { followers: 25 });
+    const bluesky = makePerson("bluesky", "b");
+    const rows = [asm, bluesky];
+    const first = followWriteKey("viewer", asm);
+    const second = followWriteKey("viewer", bluesky);
+    const pending = new Map([
+      [first, true],
+      [second, true],
+    ]);
+    expect(applyPendingFollows(rows, pending, "viewer")[0]?.followers).toBe(26);
+    pending.delete(first);
+    const result = applyPendingFollows(rows, pending, "viewer");
+    expect(result[0]).toEqual(rows[0]);
+    expect(result[1]).toMatchObject({ following: true, followers: 5 });
+    expect(applyPendingFollows(rows, pending, "other")).toEqual(rows);
+  });
+
+  test("a page started before a follow preserves committed state and upstream counts", () => {
+    const rows = [
+      makePerson("asm", "a"),
+      makePerson("bluesky", "b", { followers: 25 }),
+    ];
+    const write = { followers: 6, isFollowing: true };
+    const result = reconcilePeoplePage(
+      rows,
+      new Map([
+        ["asm:a", write],
+        ["bluesky:b", write],
+      ])
+    );
+    expect(result[0]).toMatchObject({ following: true, followers: 6 });
+    expect(result[1]).toMatchObject({ following: true, followers: 25 });
+  });
+
   test("mergePeoplePages deduplicates strictly by source:id", () => {
     const merged = mergePeoplePages(
       [makePerson("asm", "1"), makePerson("bluesky", "1")],
@@ -77,6 +115,20 @@ describe("explore people native api", () => {
       "asm:2",
     ]);
     expect(merged[0]?.displayName).toBe("Person 1");
+  });
+
+  test("the deadline includes a stalled response body", async () => {
+    const stream = new ReadableStream<Uint8Array>();
+    await expect(
+      fetchExplorePeoplePage(
+        { followingOnly: false, newOnly: false, query: "", source: "all" },
+        {
+          apiBase: "https://example.test",
+          timeoutMs: 15,
+          baseFetch: mockFetch(() => Promise.resolve(new Response(stream))),
+        }
+      )
+    ).rejects.toMatchObject({ name: "RequestTimeoutError" });
   });
 
   test("fetchExplorePeoplePage validates payloads and surfaces typed errors", async () => {

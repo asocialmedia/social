@@ -59,6 +59,15 @@ function sourceUnavailableLabel(sources: readonly ExplorePersonSource[]) {
   return "asocialmedia people are temporarily unavailable. Showing available results.";
 }
 
+class DirectoryError extends Error {
+  readonly page: ExplorePeopleResponse;
+  constructor(page: ExplorePeopleResponse) {
+    super("unavailable");
+    this.name = "DirectoryError";
+    this.page = page;
+  }
+}
+
 export function useExplorePeople(enabled: boolean) {
   const { user: sessionUser } = useSession();
   const network = useNetworkSettings();
@@ -95,6 +104,7 @@ export function useExplorePeople(enabled: boolean) {
     ]
   );
 
+  const preferencesFailed = !network.ready && network.isError;
   const peopleQuery = useInfiniteQuery({
     enabled: enabled && network.ready,
     getNextPageParam: (page: ExplorePeopleResponse) =>
@@ -125,6 +135,10 @@ export function useExplorePeople(enabled: boolean) {
       });
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null);
+        const partial = explorePeopleResponseSchema.safeParse(body);
+        if (!pageParam && partial.success && partial.data.newJoins) {
+          throw new DirectoryError(partial.data);
+        }
         const code =
           body && typeof body === "object" && "error" in body
             ? String(body.error)
@@ -182,7 +196,11 @@ export function useExplorePeople(enabled: boolean) {
     return [...set];
   }, [peopleQuery.data]);
 
-  const firstPage = peopleQuery.data?.pages[0];
+  const firstPage =
+    peopleQuery.data?.pages[0] ??
+    (peopleQuery.error instanceof DirectoryError
+      ? peopleQuery.error.page
+      : undefined);
   const newJoins = firstPage?.newJoins ?? [];
   const newJoinsTotal = firstPage?.newJoinsTotal ?? newJoins.length;
   const asmCount = people.filter((person) => person.source === "asm").length;
@@ -251,12 +269,16 @@ export function useExplorePeople(enabled: boolean) {
   );
 
   const retry = useCallback(() => {
+    if (!network.ready) {
+      void network.refetch();
+      return;
+    }
     if (peopleQuery.isFetchNextPageError && peopleQuery.hasNextPage) {
       void peopleQuery.fetchNextPage({ cancelRefetch: false });
       return;
     }
     void peopleQuery.refetch();
-  }, [peopleQuery]);
+  }, [network, peopleQuery]);
 
   return {
     asmCount,
@@ -266,10 +288,10 @@ export function useExplorePeople(enabled: boolean) {
     followingOnly,
     hasActiveFilters,
     hasNextPage: Boolean(peopleQuery.hasNextPage),
-    isError: peopleQuery.isError,
+    isError: preferencesFailed || peopleQuery.isError,
     isFetching: peopleQuery.isFetching,
     isFetchingNextPage: peopleQuery.isFetchingNextPage,
-    isPending: peopleQuery.isPending || !network.ready,
+    isPending: !preferencesFailed && (peopleQuery.isPending || !network.ready),
     loadMore: () => {
       if (
         peopleQuery.hasNextPage &&
@@ -281,17 +303,22 @@ export function useExplorePeople(enabled: boolean) {
     },
     newJoins,
     newJoinsError:
-      firstPage?.newJoinsUnavailable ?? (!firstPage && peopleQuery.isError),
-    newJoinsLoading: peopleQuery.isPending && !firstPage,
+      preferencesFailed ||
+      (firstPage?.newJoinsUnavailable ?? (!firstPage && peopleQuery.isError)),
+    newJoinsLoading: !preferencesFailed && peopleQuery.isPending && !firstPage,
     newJoinsTotal,
     newOnly,
     people,
     previewPerson,
     query,
-    queryError: peopleQuery.error,
+    queryError: preferencesFailed ? network.error : peopleQuery.error,
     queryKeySignature: JSON.stringify(queryKey),
     refetchAll: () => {
-      void peopleQuery.refetch();
+      if (network.ready) {
+        void peopleQuery.refetch();
+      } else {
+        void network.refetch();
+      }
     },
     retry,
     setFollowState,

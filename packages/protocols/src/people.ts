@@ -4,6 +4,7 @@ export const NEW_JOINER_DAYS = 7;
 export const NEW_JOINER_MS = NEW_JOINER_DAYS * 24 * 60 * 60 * 1000;
 export const MAX_EXPLORE_PEOPLE_LIMIT = 40;
 export const DEFAULT_EXPLORE_PEOPLE_LIMIT = 24;
+export const MAX_PEOPLE_CURSOR_LENGTH = 8192;
 export const MAX_PEOPLE_QUERY_LENGTH = 80;
 
 export const explorePersonSourceSchema = z.enum(["asm", "bluesky"]);
@@ -71,6 +72,13 @@ export const explorePeopleCursorSchema = z.object({
     .optional(),
   asmDone: z.boolean().optional(),
   bskyDone: z.boolean().optional(),
+  bskyPage: z
+    .object({
+      cursor: z.string().min(1).max(4096).optional(),
+      seen: z.array(z.string().max(16)).max(64).optional(),
+      suggestionsDone: z.boolean().optional(),
+    })
+    .optional(),
   bskyOffset: z.number().int().min(0).max(500).optional(),
 });
 export type ExplorePeopleCursor = z.infer<typeof explorePeopleCursorSchema>;
@@ -144,7 +152,7 @@ export function encodePeopleCursor(cursor: ExplorePeopleCursor): string {
 export function decodePeopleCursor(
   raw: string | null | undefined
 ): ExplorePeopleCursor | null {
-  if (!raw || raw.length > 512) {
+  if (!raw || raw.length > MAX_PEOPLE_CURSOR_LENGTH) {
     return null;
   }
   try {

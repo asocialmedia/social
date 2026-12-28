@@ -16,6 +16,7 @@ const QUERY_KEYS = {
 } as const;
 
 interface MutationContext {
+  rollback?: () => void;
   previousData: {
     followerInfo: FollowerInfo | undefined;
     suggestedUsers: UserData[] | undefined;
@@ -55,7 +56,7 @@ async function unfollowUser(userId: string): Promise<FollowResponseData> {
   }
 }
 
-export function useFollowUserMutation() {
+export function useFollowUserMutation(rollback?: () => void) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -63,6 +64,7 @@ export function useFollowUserMutation() {
     mutationFn: followUser,
     mutationKey: ["author-follow"],
     onError: (error, userId, context) => {
+      context?.rollback?.();
       debugLog.mutation("Follow mutation error:", error);
       if (context?.previousData) {
         // Revert all optimistic updates
@@ -135,7 +137,7 @@ export function useFollowUserMutation() {
         (old) => old?.filter((user) => user.id !== userId) ?? []
       );
 
-      return { previousData };
+      return { previousData, rollback };
     },
     onSettled: async (_, __, userId) => {
       debugLog.mutation("Follow mutation settled, invalidating queries");
@@ -166,7 +168,7 @@ export function useFollowUserMutation() {
   });
 }
 
-export function useUnfollowUserMutation() {
+export function useUnfollowUserMutation(rollback?: () => void) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -174,6 +176,7 @@ export function useUnfollowUserMutation() {
     mutationFn: unfollowUser,
     mutationKey: ["author-follow"],
     onError: (error, userId, context) => {
+      context?.rollback?.();
       debugLog.mutation("Unfollow mutation error:", error);
       if (context?.previousData) {
         // Revert all optimistic updates
@@ -245,7 +248,7 @@ export function useUnfollowUserMutation() {
         );
       }
 
-      return { previousData };
+      return { previousData, rollback };
     },
     onSettled: async (data, error, userId) => {
       debugLog.mutation("Unfollow mutation settled:", { data, error });

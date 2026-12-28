@@ -4,6 +4,7 @@ import {
   DEFAULT_EXPLORE_PEOPLE_LIMIT,
   explorePeopleSourceFilterSchema,
   MAX_EXPLORE_PEOPLE_LIMIT,
+  MAX_PEOPLE_CURSOR_LENGTH,
   MAX_PEOPLE_QUERY_LENGTH,
 } from "@asm/protocols/discovery";
 import { z } from "zod";
@@ -14,7 +15,7 @@ import { readExplorePeople } from "@/lib/users/explore-people";
 const logger = createLogger({ serviceName: "api-explore-people" });
 
 const querySchema = z.object({
-  cursor: z.string().max(512).optional(),
+  cursor: z.string().max(MAX_PEOPLE_CURSOR_LENGTH).optional(),
   followingOnly: z.enum(["0", "1"]).optional().default("0"),
   includeNewJoins: z.enum(["0", "1"]).optional().default("0"),
   limit: z.coerce

@@ -6,6 +6,8 @@ import {
   escapeIlikePattern,
   isExplicitBlueskyAuthor,
   mergeBlueskyCandidates,
+  matchesPeopleQuery,
+  takeBlueskyCandidates,
 } from "./explore-people-utils";
 
 function makeAuthor(overrides: Partial<ExternalAuthor> = {}): ExternalAuthor {
@@ -22,6 +24,28 @@ function makeAuthor(overrides: Partial<ExternalAuthor> = {}): ExternalAuthor {
 }
 
 describe("explore people server helpers", () => {
+  test("matches a hydrated bio even when stored profile fields do not match", () => {
+    expect(matchesPeopleQuery(makeAuthor(), "artist")).toBe(false);
+    expect(
+      matchesPeopleQuery(makeAuthor({ description: "Visual Artist" }), "artist")
+    ).toBe(true);
+  });
+
+  test("losing suggestions between pages does not skip inventory authors", () => {
+    const candidates = Array.from({ length: 26 }, (_, index) => ({
+      author: makeAuthor({ id: String(index) }),
+    }));
+    const first = takeBlueskyCandidates(candidates, 12);
+    const inventory = candidates.slice(6);
+    const second = takeBlueskyCandidates(inventory, 12, first.seen);
+    const third = takeBlueskyCandidates(inventory, 12, second.seen);
+    expect([...first.items, ...second.items, ...third.items]).toEqual(
+      candidates
+    );
+    expect(second.exhausted).toBe(false);
+    expect(third.exhausted).toBe(true);
+  });
+
   test("escapeIlikePattern escapes wildcards and backslashes", () => {
     expect(escapeIlikePattern("alice")).toBe("%alice%");
     expect(escapeIlikePattern("100%_a\\b")).toBe("%100\\%\\_a\\\\b%");

@@ -187,3 +187,25 @@ test("hashtag pages use exact matching, independent cursor cache keys and source
     search.close();
   }
 });
+
+test("profile search caches pages separately by upstream cursor", async () => {
+  const calls: (string | undefined)[] = [];
+  const search = createBlueskySearch({
+    client: {
+      searchActorsPage: (_query, _limit, cursor) => {
+        calls.push(cursor);
+        return Promise.resolve({ items: [], cursor: cursor ? null : "second" });
+      },
+    },
+  });
+  try {
+    const { signal } = new AbortController();
+    const first = await search.read("hana", 10, "user", false, signal);
+    expect(first.cursor).toBe("second");
+    await search.read("hana", 10, "user", false, signal, first.cursor);
+    await search.read("hana", 10, "user", false, signal);
+    expect(calls).toEqual([undefined, "second"]);
+  } finally {
+    search.close();
+  }
+});

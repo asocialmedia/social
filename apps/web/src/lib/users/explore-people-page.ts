@@ -21,6 +21,7 @@ export interface BlueskyPageResult {
   done: boolean;
   items: ExplorePerson[];
   nextOffset: number;
+  nextPage?: ExplorePeopleCursor["bskyPage"];
   unavailable: boolean;
 }
 
@@ -38,7 +39,11 @@ interface PeoplePageReaders {
     limit: number,
     cursor: ExplorePeopleCursor["asm"]
   ) => Promise<AsmPageResult>;
-  bluesky: (limit: number, offset: number) => Promise<BlueskyPageResult>;
+  bluesky: (
+    limit: number,
+    offset: number,
+    page?: ExplorePeopleCursor["bskyPage"]
+  ) => Promise<BlueskyPageResult>;
   newJoins: () => Promise<{ items: ExplorePerson[]; total: number }>;
 }
 
@@ -62,7 +67,9 @@ export async function readPeoplePage(
   );
   const [asmRead, blueskyRead, railRead] = await Promise.allSettled([
     readAsm ? readers.asm(asmLimit, cursor?.asm) : null,
-    readBluesky ? readers.bluesky(blueskyLimit, offset) : null,
+    readBluesky
+      ? readers.bluesky(blueskyLimit, offset, cursor?.bskyPage)
+      : null,
     options.includeNewJoins ? readers.newJoins() : null,
   ]);
   const asm = asmRead.status === "fulfilled" ? asmRead.value : null;
@@ -87,16 +94,24 @@ export async function readPeoplePage(
     options.limit === 1 &&
     asm?.items.length === 1 &&
     bluesky?.items.length === 1;
-  const asmDone = !asm || asm.done;
-  const bskyDone = !bluesky || (bluesky.done && !deferBluesky);
+  const asmDone = !readAsm || asm?.done;
+  const bskyDone = !readBluesky || (bluesky?.done && !deferBluesky);
+  const keepBluesky = deferBluesky || !bluesky;
+  const noProgress = !asm && !bluesky;
+
   const nextCursor =
-    asmDone && bskyDone
+    noProgress || (asmDone && bskyDone)
       ? null
       : encodePeopleCursor({
-          ...(asmDone ? { asmDone: true } : { asm: asm.nextCursor }),
+          ...(asmDone
+            ? { asmDone: true }
+            : { asm: asm?.nextCursor ?? cursor?.asm }),
           ...(bskyDone
             ? { bskyDone: true }
-            : { bskyOffset: deferBluesky ? offset : bluesky.nextOffset }),
+            : {
+                bskyOffset: keepBluesky ? offset : bluesky.nextOffset,
+                bskyPage: keepBluesky ? cursor?.bskyPage : bluesky.nextPage,
+              }),
         });
 
   if (options.newOnly) {

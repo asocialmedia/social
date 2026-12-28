@@ -648,6 +648,7 @@ export type { WorldMixCandidate, WorldRotationState } from "./world-mix";
 export {
   DEFAULT_EXPLORE_PEOPLE_LIMIT,
   MAX_EXPLORE_PEOPLE_LIMIT,
+  MAX_PEOPLE_CURSOR_LENGTH,
   MAX_PEOPLE_QUERY_LENGTH,
   NEW_JOINER_DAYS,
   NEW_JOINER_MS,

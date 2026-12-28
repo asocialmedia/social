@@ -37,6 +37,9 @@ import { useAppTheme } from "@/theme";
 
 import { ExploreApiError, mutateExploreFollow } from "../../lib/explore-api";
 import {
+  applyPendingFollows,
+  reconcilePeoplePage,
+  followWriteKey,
   ExplorePeopleApiError,
   fetchExplorePeoplePage,
   mergePeoplePages,
@@ -49,7 +52,6 @@ import {
 } from "./explore-people-controls";
 import { ExplorePeopleDirectorySkeleton } from "./explore-people-skeleton";
 
-const activeWrites = new Set<string>();
 const MAINTAIN_POSITION = { disabled: true };
 
 interface FollowOverride {
@@ -105,7 +107,14 @@ export const ExplorePeopleScreen = memo(
     const [newOnly, setNewOnly] = useState(false);
     const [followingOnly, setFollowingOnly] = useState(false);
 
-    const [items, setItems] = useState<ExplorePerson[]>([]);
+    const [rows, setRows] = useState<ExplorePerson[]>([]);
+    const [pending, setPending] = useState(new Map<string, boolean>());
+    const items = useMemo(
+      () => applyPendingFollows(rows, pending, viewerId),
+      [pending, rows, viewerId]
+    );
+    const activeWrites = useRef(new Set<string>());
+    const committedDuringRead = useRef(new Map<string, FollowOverride>());
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [unavailableSources, setUnavailableSources] = useState<
       ExplorePersonSource[]
@@ -129,12 +138,10 @@ export const ExplorePeopleScreen = memo(
       return () => clearTimeout(timer);
     }, [search]);
 
-    const filterSignature = `${viewerId ?? "guest"}:${deferredSearch}:${sourceFilter}:${newOnly}:${followingOnly}`;
-
     const fetchPage = useCallback(
       async (cursor: string | null, mode: "initial" | "refresh" | "append") => {
         if (followingOnly && !viewerId) {
-          setItems([]);
+          setRows([]);
           setNextCursor(null);
           setStatus("success");
           return;
@@ -149,6 +156,7 @@ export const ExplorePeopleScreen = memo(
         const generation = requestGenerationRef.current;
         const controller = new AbortController();
         activeControllerRef.current = controller;
+        committedDuringRead.current.clear();
 
         setAppendError(false);
         if (mode === "initial") {
@@ -195,10 +203,14 @@ export const ExplorePeopleScreen = memo(
             finish();
             return;
           }
-          setItems((current) =>
+          const reconciled = reconcilePeoplePage(
+            page.items,
+            committedDuringRead.current
+          );
+          setRows((current) =>
             mode === "append"
-              ? mergePeoplePages(current, page.items)
-              : page.items
+              ? mergePeoplePages(current, reconciled)
+              : reconciled
           );
           setNextCursor(page.nextCursor);
           setLastPageEmpty(page.items.length === 0);
@@ -288,6 +300,24 @@ export const ExplorePeopleScreen = memo(
       setFollowingOnly(false);
     }, []);
 
+    const currentDirectory = useRef({
+      viewerId,
+      fetchPage,
+      followingOnly,
+      enabled,
+    });
+    useEffect(() => {
+      currentDirectory.current = {
+        viewerId,
+        fetchPage,
+        followingOnly,
+        enabled,
+      };
+      return () => {
+        currentDirectory.current.enabled = false;
+      };
+    }, [enabled, fetchPage, followingOnly, viewerId]);
+
     const handleToggleFollowing = useCallback(() => {
       if (!viewerId) {
         router.push("/(auth)/login");
@@ -320,26 +350,36 @@ export const ExplorePeopleScreen = memo(
           return;
         }
         const key = personKey(person);
-        if (activeWrites.has(key)) {
+        const writeKey = followWriteKey(viewerId, person);
+        if (activeWrites.current.has(writeKey)) {
           return;
         }
-        activeWrites.add(key);
-        const generation = requestGenerationRef.current;
+        activeWrites.current.add(writeKey);
+        setPending((current) => new Map(current).set(writeKey, next));
 
-        const applyFollowState = (state: FollowOverride) =>
-          setItems((current) => updatePeopleFollow(current, key, state));
-        const currentState = {
-          followers: person.followers,
-          isFollowing: person.following,
+        const finishWrite = () => {
+          activeWrites.current.delete(writeKey);
+          setPending((current) => {
+            const remaining = new Map(current);
+            remaining.delete(writeKey);
+            return remaining;
+          });
         };
-        const optimistic: FollowOverride = {
-          followers:
-            person.source === "bluesky"
-              ? person.followers
-              : Math.max(0, person.followers + (next ? 1 : -1)),
-          isFollowing: next,
+
+        const applyFollowState = (state: FollowOverride) => {
+          if (viewerId !== currentDirectory.current.viewerId) {
+            return;
+          }
+          committedDuringRead.current.set(key, state);
+          setRows((current) => {
+            const row = current.find((item) => personKey(item) === key);
+            return updatePeopleFollow(current, key, {
+              ...state,
+              followers:
+                row?.source === "bluesky" ? row.followers : state.followers,
+            });
+          });
         };
-        applyFollowState(optimistic);
 
         try {
           const cookie = await authClient.getCookie();
@@ -370,8 +410,7 @@ export const ExplorePeopleScreen = memo(
               (err) => err instanceof ExploreApiError && err.status === 403
             );
             if (!result) {
-              activeWrites.delete(key);
-              applyFollowState(currentState);
+              finishWrite();
               return;
             }
             applyFollowState({
@@ -379,18 +418,17 @@ export const ExplorePeopleScreen = memo(
               isFollowing: result.isFollowedByUser,
             });
           }
-          activeWrites.delete(key);
+          const directory = currentDirectory.current;
           if (
-            followingOnly &&
-            !next &&
-            generation === requestGenerationRef.current
+            directory.enabled &&
+            directory.viewerId === viewerId &&
+            directory.followingOnly &&
+            !next
           ) {
-            // The membership change also shifts the Bluesky offset.
-            void fetchPage(null, "refresh");
+            void directory.fetchPage(null, "refresh");
           }
         } catch (error) {
-          activeWrites.delete(key);
-          applyFollowState(currentState);
+          finishWrite();
           toast({
             title:
               error instanceof Error
@@ -400,8 +438,9 @@ export const ExplorePeopleScreen = memo(
           });
           throw error;
         }
+        finishWrite();
       },
-      [fetchPage, followingOnly, router, runWithInstallToken, viewerId]
+      [router, runWithInstallToken, viewerId]
     );
 
     const hasActiveFilters =
@@ -630,7 +669,6 @@ export const ExplorePeopleScreen = memo(
               }}
               data={empty ? [] : items}
               getItemType={itemType}
-              key={filterSignature}
               keyboardShouldPersistTaps="handled"
               keyExtractor={itemKey}
               ListEmptyComponent={
