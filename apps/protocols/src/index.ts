@@ -454,12 +454,27 @@ export async function startProtocols() {
       await import("./discovery/discovery-live");
     const { warmDiscoveryInventory, createDiscoveryWarmupRunner } =
       await import("./discovery/discovery-warmup");
-    const { DISCOVERY_WATCH_CHANNEL, mastodonDiscoveryInstances } =
-      await import("@asm/protocols/discovery");
+    const {
+      DISCOVERY_WATCH_CHANNEL,
+      mastodonDiscoveryInstances,
+      mastodonInstance,
+    } = await import("@asm/protocols/discovery");
     const { createMastodonRefresh, mastodonCandidates } =
       await import("./discovery/mastodon-inventory");
     const { mastodonReconciliation } =
       await import("./discovery/mastodon-resource");
+    const { savedMastodonSweep } = await import("./discovery/mastodon-saved");
+    const savedSweeps = mastodonInstance.options.flatMap((instance) =>
+      pool && config.asmUrl && config.token
+        ? [
+            savedMastodonSweep(redis, pool.fetch, instance, {
+              asmUrl: config.asmUrl,
+              token: config.token,
+            }),
+          ]
+        : []
+    );
+    let nextSavedCheck = 0;
     let mastodonActiveUntil = 0;
     let mastodonVideoUntil = 0;
     const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) =>
@@ -725,6 +740,17 @@ export async function startProtocols() {
         // Keep an engagement-qualified shared pool warm even without viewer watches.
         live.watch({ locale: "all", mode: "latest", topics: [] });
         renewPublicWatchAt = Date.now() + 60_000;
+      }
+      if (Date.now() >= nextSavedCheck) {
+        nextSavedCheck = Date.now() + 60_000;
+        for (const sweep of savedSweeps) {
+          void sweep(abort.signal).catch(() => {
+            logger.warn(
+              { event: "mastodon.reference_check_failed" },
+              "Reference check deferred"
+            );
+          });
+        }
       }
       if (Date.now() < mastodonActiveUntil) {
         void refreshMastodon();

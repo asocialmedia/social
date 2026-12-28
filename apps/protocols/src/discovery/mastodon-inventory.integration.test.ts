@@ -21,6 +21,7 @@ import {
   mastodonReconciliation,
   createMastodonResource,
 } from "./mastodon-resource";
+import { savedMastodonSweep } from "./mastodon-saved";
 import { normalizeMastodonStatus } from "./mastodon-status";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1" || !process.env.REDIS_URL) {
@@ -483,6 +484,73 @@ test("missed withdrawals reconcile outside trends and evict clip pointers withou
     expect(await redis.ttl(fenceKeys(post)[0])).toBe(-1);
     expect(await redis.zcard(recent)).toBe(0);
     expect(await currentMastodonPosts(redis, [post])).toEqual([]);
+  } finally {
+    await redis.del(...cleanup);
+  }
+});
+
+test("idle durable references survive Redis loss and a replaced sweep cannot advance the cursor", async () => {
+  const key = mastodonInventoryKey;
+  const row = batchRow("820436");
+  const post = normalizeMastodonStatus(row, Date.now());
+  if (!post) {
+    throw new Error("Fixture unavailable");
+  }
+  const savedLease = `${key}:saved:lease`;
+  const after = `${key}:saved:after`;
+  const cleanup = [
+    key,
+    pause,
+    savedLease,
+    after,
+    `${key}:budget`,
+    `${key}:recent`,
+    `${key}:generation`,
+    ...fenceKeys(post),
+  ];
+  let calls = 0;
+  let mode = "replace";
+  const registry = async (url: string) => {
+    calls += 1;
+    expect(new URL(url).searchParams.get("mastodon")).toBe("mastodon.social");
+    if (mode === "replace") {
+      await redis.set(savedLease, "successor");
+    }
+    return Response.json({ refs: [post.id], more: true });
+  };
+  const reads: string[] = [];
+  const sweep = savedMastodonSweep(
+    redis,
+    (url) => {
+      reads.push(url);
+      return Promise.resolve(
+        url.includes("statuses?")
+          ? Response.json([])
+          : new Response(null, { status: 410 })
+      );
+    },
+    "mastodon.social",
+    { asmUrl: "https://web.test", token: "fixture" },
+    registry
+  );
+  const run = () => sweep(new AbortController().signal);
+  try {
+    await redis.del(...cleanup);
+    await run();
+    expect(reads).toEqual([]);
+    expect(await redis.get(savedLease)).toBe("successor");
+    expect(await redis.get(after)).toBeNull();
+    mode = "withdraw";
+    await redis.del(savedLease);
+    await Promise.all([run(), run()]);
+    expect(calls).toBe(2);
+    expect(reads).toHaveLength(2);
+    expect(await redis.get(after)).toBe(post.id);
+    expect(await redis.ttl(fenceKeys(post)[0])).toBe(-1);
+    expect(await currentMastodonPosts(redis, [post])).toEqual([]);
+    await redis.del(savedLease);
+    await run();
+    expect(reads).toHaveLength(2);
   } finally {
     await redis.del(...cleanup);
   }

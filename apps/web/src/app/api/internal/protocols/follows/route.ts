@@ -2,10 +2,16 @@ import { timingSafeEqual } from "node:crypto";
 
 import {
   externalFollowRegistry,
+  savedMastodonReferences,
   reconcileExternalAuthor,
   redis,
 } from "@asm/db";
-import { FEED_EVENTS_CHANNEL, readJsonBounded } from "@asm/protocols/discovery";
+import {
+  mastodonPostId,
+  mastodonInstance,
+  FEED_EVENTS_CHANNEL,
+  readJsonBounded,
+} from "@asm/protocols/discovery";
 import { z } from "zod";
 
 const reports = z
@@ -47,6 +53,20 @@ function authorized(request: Request) {
 export async function GET(request: Request) {
   if (!authorized(request)) {
     return new Response(null, { status: 401 });
+  }
+  const params = new URL(request.url).searchParams;
+  if (params.has("mastodon")) {
+    const instance = mastodonInstance.safeParse(params.get("mastodon")).data;
+    const after = mastodonPostId.safeParse(params.get("after")).data;
+    if (
+      !instance ||
+      (params.has("after") && (!after || new URL(after).hostname !== instance))
+    ) {
+      return new Response(null, { status: 400 });
+    }
+    return Response.json(await savedMastodonReferences(instance, after), {
+      headers: { "cache-control": "private, no-store" },
+    });
   }
   return Response.json(await externalFollowRegistry(), {
     headers: { "cache-control": "private, no-store" },

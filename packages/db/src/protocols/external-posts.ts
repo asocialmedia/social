@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   externalObjectIdentity,
+  mastodonInstance,
+  mastodonPostId,
   mixedExternalPostSchema,
 } from "@asm/protocols/discovery";
 import { and } from "@prisma/orm-postgres/orm-client";
@@ -182,6 +184,35 @@ export async function externalResponses(
         ? { createdAt: last.createdAt.toISOString(), id: last.id }
         : null,
     items,
+  };
+}
+
+// The (source, uri) unique index also supplies a stable keyset cursor. No
+// snapshots, engagement records or reader identities enter the registry.
+export async function savedMastodonReferences(
+  instance: string,
+  after?: string
+) {
+  const origin = mastodonInstance.parse(instance);
+  const prefix = `https://${origin}/`;
+  const lower = after ? mastodonPostId.parse(after) : prefix;
+  if (!lower.startsWith(prefix)) {
+    throw new Error("Invalid reference cursor");
+  }
+  const rows = await prisma.orm.public.ExternalPosts.select("uri")
+    .where((row) =>
+      and(
+        row.source.eq("mastodon"),
+        row.uri.like(`${prefix}%`),
+        row.uri.gt(lower)
+      )
+    )
+    .orderBy((row) => row.uri.asc())
+    .limit(13)
+    .all();
+  return {
+    refs: rows.slice(0, 12).map((row) => row.uri),
+    more: rows.length > 12,
   };
 }
 

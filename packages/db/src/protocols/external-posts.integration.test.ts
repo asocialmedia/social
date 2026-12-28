@@ -5,6 +5,7 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import prisma, { toPrismaDateTime } from "../prisma";
 import {
   externalComments,
+  savedMastodonReferences,
   externalLibrary,
   externalPostId,
   externalPostStates,
@@ -428,6 +429,14 @@ test("scoped status 42 on two origins yields two saved references and Eddie root
       userId,
     });
   await Promise.all([first, second, copy].map(bookmark));
+  const registry = await savedMastodonReferences("mastodon.social");
+  expect(registry.refs).toContain(first.id);
+  expect(registry.refs).not.toContain(second.id);
+  const later = await savedMastodonReferences("mastodon.social", first.id);
+  expect(later.refs).not.toContain(first.id);
+  await expect(
+    savedMastodonReferences("mastodon.social", second.id)
+  ).rejects.toThrow();
   const mixedLibrary = await externalLibrary(
     userId,
     "bookmarks",

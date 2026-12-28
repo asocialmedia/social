@@ -192,7 +192,18 @@ return 1`,
             restrictMastodonTarget(redis, inventory, uri, false, true)
           )
         );
-        const [first] = missing;
+        // Advance independently of wall-clock cadence and the number of registry pages.
+        const index =
+          missing.length > 1
+            ? Number(
+                await redis.eval(
+                  "local n=redis.call('INCR',KEYS[1]) redis.call('EXPIRE',KEYS[1],86400) return n-1",
+                  1,
+                  `${inventory}:confirm:${missing[0]?.id}`
+                )
+              )
+            : 0;
+        const first = missing[index % missing.length];
         if (first && !signal.aborted) {
           try {
             const direct = await read({ kind: "status", id: first.id });
