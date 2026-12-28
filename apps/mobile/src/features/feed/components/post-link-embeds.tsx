@@ -125,9 +125,13 @@ function EmbedBadge({
   siteIconUrl,
   url,
 }: {
-  siteIconUrl?: string;
+  siteIconUrl?: string | null;
   url: string;
 }) {
+  // Explicit null suppresses site artwork for sources that disallow lookups.
+  if (siteIconUrl === null) {
+    return null;
+  }
   if (siteIconUrl?.endsWith("/toi.ico")) {
     return (
       <View style={styles.badgeTileLight}>
@@ -161,7 +165,7 @@ function OgCard({
   compact?: boolean;
   embed: LinkEmbed;
   largeMedia?: boolean;
-  siteIconUrl?: string;
+  siteIconUrl?: string | null;
 }) {
   const { isDark, theme } = useAppTheme();
   const [thumbFailed, setThumbFailed] = useRecyclingState(false, [
@@ -299,7 +303,7 @@ export function PostLinkEmbeds({
   compact?: boolean;
   embeds: LinkEmbed[];
   largeMedia?: boolean;
-  siteIconUrl?: string;
+  siteIconUrl?: string | null;
 }) {
   const { getMappingKey } = useMappingHelper();
   if (embeds.length === 0) {

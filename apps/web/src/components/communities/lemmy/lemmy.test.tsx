@@ -75,6 +75,7 @@ test("a federated card keeps its provenance, proxies and distinct subscriber cou
   );
   expect(html).toContain('href="/communities/lemmy?community=remote_1"');
   expect(html).toContain(lemmyIconPath);
+  expect(html).toContain('fill="white"');
   expect(html).toContain("Lemmy");
   expect(html).not.toContain("Read only");
   expect(html).toContain(community.handle);
@@ -142,8 +143,16 @@ test("discussion renders nested text, safe Markdown and a partial result without
   expect(html).toContain("Chip news");
   expect(html).toContain("Only part of this discussion");
   expect(html).toContain("Reply level 1");
-  expect(html).toContain("margin-inline-start:0.75rem");
+  expect(html).toContain("group/eddie");
+  expect(html).toContain('aria-label="Replies on Lemmy"');
   expect(html).not.toMatch(
     /<script>|tracker\.org|javascript:|<textarea|<form/u
   );
+});
+
+test("the community header owns the source badge and post titles stay plain", () => {
+  const html = renderToStaticMarkup(<LemmyPostCard post={post} />);
+  expect(html).not.toContain("group-hover/title:underline");
+  expect(html).not.toContain(lemmyIconPath);
+  expect(html).toContain("no-underline");
 });

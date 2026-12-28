@@ -37,7 +37,8 @@ const community = {
   activeMonthly: 1,
   banner: null,
   category: "gaming",
-  description: "Keep **spoilers** hidden.",
+  description:
+    "Keep **spoilers** hidden.\n## Rules\n1. Stay on topic\n2. No spam",
   handle: "!games@example.org",
   icon: null,
   id: "https://example.org/c/games",
@@ -241,6 +242,25 @@ test("sorting clears page state, pagination deduplicates canonical posts and eve
   expect(dom.document.body.textContent).not.toMatch(
     /Read.only|Join community|Create post|Aura/iu
   );
+  const sidebar = dom.document.querySelector("aside");
+  expect(sidebar?.querySelectorAll(".surface-3d")).toHaveLength(2);
+  expect(sidebar?.querySelector("ol")?.children).toHaveLength(2);
+  expect(sidebar?.textContent).toContain("Stay on topic");
+  const openAbout = dom.document.querySelector<HTMLButtonElement>(
+    "button[aria-label='About and rules']"
+  );
+  expect(openAbout).toBeTruthy();
+  await act(() => openAbout?.click());
+  await settle();
+  const drawer = dom.document.querySelector('[role="dialog"]');
+  expect(drawer?.textContent).toContain("Stay on topic");
+  expect(drawer?.textContent).toContain("Keep spoilers hidden");
+  await act(() => drawer?.querySelector<HTMLButtonElement>("button")?.click());
+  await settle();
+  expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
+  expect(dom.document.querySelector("article")?.textContent).not.toContain(
+    "Lemmy"
+  );
   await click("Load more posts");
   expect(dom.document.body.textContent?.match(/First story/gu)).toHaveLength(1);
   expect(dom.document.body.textContent).toContain("Second story");
@@ -356,7 +376,9 @@ function mockDirectory(includeNative: boolean) {
   mock.module(
     "@/components/communities/create/community-create-button",
     () => ({
-      CommunityCreateButton: () => null,
+      CommunityCreateButton: () => (
+        <button type="button">Create community</button>
+      ),
       CommunityCreationInfo: () => null,
     })
   );
@@ -415,6 +437,9 @@ test("All waits for Lemmy during cache restoration when the ASM directory is emp
   await render("directory", response);
   expect(dom.document.body.textContent).toContain(community.handle);
   expect(dom.document.body.textContent).toContain("1 Result");
+  const hero = dom.document.querySelector("header");
+  expect(hero?.textContent).toContain("Create community");
+  expect(hero?.textContent).toContain("All sources");
   expect(dom.document.body.textContent).not.toContain("ASM spaces");
   expect(dom.document.body.textContent).not.toContain("Read only");
   await chooseSource("ASM");

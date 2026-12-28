@@ -1,11 +1,12 @@
+import { lemmyReplyTree } from "@asm/protocols/contracts";
 import type {
-  LemmyComment,
   LemmyPost,
   LemmySort,
+  LemmyReplyNode,
 } from "@asm/protocols/contracts";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { FlatList, Text, View } from "react-native";
+import { FlatList, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Spinner3D } from "@/components/feedback/spinner-3d";
@@ -16,6 +17,11 @@ import {
   LemmyPostCard,
   LemmyReply,
 } from "@/features/communities/components/lemmy-post";
+import {
+  LemmySidebarCards,
+  LemmySidebarButton,
+  useLemmySidebar,
+} from "@/features/communities/components/lemmy-sidebar";
 import { useLemmy } from "@/features/communities/state/use-lemmy";
 import { FeedErrorState } from "@/features/feed/components/feed-error-state";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
@@ -75,6 +81,12 @@ function LemmyReader({
   );
   const data = result.data && "community" in result.data ? result.data : null;
   const thread = data && "post" in data ? data : undefined;
+  const replies = thread ? lemmyReplyTree(thread.comments) : [];
+  const sidebar = useLemmySidebar();
+  const paddingBottom = bottomDockPadding({
+    bottomInset: insets.bottom,
+    dockHeight,
+  });
   const next = data && "nextCursor" in data ? data.nextCursor : null;
   function back() {
     if (router.canGoBack()) {
@@ -125,119 +137,133 @@ function LemmyReader({
           mature={data.community.nsfw || Boolean(thread?.post.nsfw)}
           key={result.scope}
         >
-          <FlatList<LemmyPost | LemmyComment>
-            {...LIST_VIRTUALIZATION_PROPS}
-            showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-            contentContainerStyle={{
-              paddingBottom: bottomDockPadding({
-                bottomInset: insets.bottom,
-                dockHeight,
-              }),
-            }}
-            data={"posts" in data ? data.posts : data.comments}
-            keyExtractor={(item) => item.id}
-            ListHeaderComponent={
-              <View>
-                {thread ? (
-                  <>
-                    <View className="px-4 pt-3">
-                      <SettingsButton
-                        size="sm"
-                        tone="gray"
-                        label={data.community.handle}
-                        onPress={() =>
-                          router.push({
-                            pathname: "/communities/lemmy",
-                            params: { community: data.community.ref },
-                          })
-                        }
-                      />
-                    </View>
-                    <LemmyPostCard
-                      post={thread.post}
-                      matureCommunity={data.community.nsfw}
-                      detail
-                    />
-                    <Text
-                      className="font-sofiaProSoftBold px-4 pt-4 pb-2 text-base"
-                      style={foreground}
-                    >
-                      Discussion on Lemmy
-                    </Text>
-                    {thread.partial ? (
-                      <View className="flex-row items-center gap-3 px-4">
-                        <Text
-                          className="font-sofiaProSoft flex-1 text-sm"
-                          style={muted}
-                        >
-                          Only part of the discussion is available. Open the
-                          original post for more.
-                        </Text>
-                        <SettingsButton
-                          size="sm"
-                          label="Retry"
-                          tone="gray"
-                          onPress={() => {
-                            void result.refetch();
-                          }}
-                        />
+          <View className="flex-1 flex-row">
+            <FlatList<LemmyPost | LemmyReplyNode>
+              {...LIST_VIRTUALIZATION_PROPS}
+              style={{ flex: 1 }}
+              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+              contentContainerStyle={{ paddingBottom }}
+              data={"posts" in data ? data.posts : replies}
+              keyExtractor={(item) =>
+                "comment" in item ? item.comment.id : item.id
+              }
+              ListHeaderComponent={
+                <View>
+                  {thread ? (
+                    <>
+                      <View className="flex-row items-center justify-between gap-3 px-4 pt-3">
+                        <View className="shrink">
+                          <SettingsButton
+                            size="sm"
+                            tone="gray"
+                            label={data.community.handle}
+                            onPress={() =>
+                              router.push({
+                                pathname: "/communities/lemmy",
+                                params: { community: data.community.ref },
+                              })
+                            }
+                          />
+                        </View>
+                        <LemmySidebarButton community={data.community} />
                       </View>
-                    ) : null}
-                  </>
+                      <LemmyPostCard
+                        post={thread.post}
+                        matureCommunity={data.community.nsfw}
+                        detail
+                      />
+                      <Text
+                        className="font-sofiaProSoftBold px-4 pt-4 pb-2 text-base"
+                        style={foreground}
+                      >
+                        Discussion on Lemmy
+                      </Text>
+                      {thread.partial ? (
+                        <View className="flex-row items-center gap-3 px-4">
+                          <Text
+                            className="font-sofiaProSoft flex-1 text-sm"
+                            style={muted}
+                          >
+                            Only part of the discussion is available. Open the
+                            original post for more.
+                          </Text>
+                          <SettingsButton
+                            size="sm"
+                            label="Retry"
+                            tone="gray"
+                            onPress={() => {
+                              void result.refetch();
+                            }}
+                          />
+                        </View>
+                      ) : null}
+                    </>
+                  ) : (
+                    <LemmyCommunityHeader
+                      community={data.community}
+                      sort={sort}
+                      onSort={(nextSort) => {
+                        setSort(nextSort);
+                        setCursors([]);
+                      }}
+                    />
+                  )}
+                </View>
+              }
+              renderItem={({ item, index }) =>
+                "comment" in item ? (
+                  <LemmyReply
+                    node={item}
+                    isLast={index === replies.length - 1}
+                  />
                 ) : (
-                  <LemmyCommunityHeader
-                    community={data.community}
-                    sort={sort}
-                    onSort={(nextSort) => {
-                      setSort(nextSort);
-                      setCursors([]);
-                    }}
-                  />
-                )}
-              </View>
-            }
-            renderItem={({ item }) =>
-              "depth" in item ? (
-                <LemmyReply comment={item} />
-              ) : (
-                <LemmyMatureNotice mature={item.nsfw && !data.community.nsfw}>
-                  <LemmyPostCard
-                    post={item}
-                    matureCommunity={data.community.nsfw}
-                  />
-                </LemmyMatureNotice>
-              )
-            }
-            ListEmptyComponent={
-              thread?.partial ? undefined : (
-                <Text
-                  className="font-sofiaProSoft py-6 text-center text-sm"
-                  style={muted}
-                >
-                  {discussion
-                    ? "No public replies to show."
-                    : "No public posts on this page."}
-                </Text>
-              )
-            }
-            ListFooterComponent={
-              <View className="flex-row flex-wrap justify-between gap-3 p-4">
-                {cursor ? (
-                  <SettingsButton
-                    label="Previous"
-                    tone="gray"
-                    onPress={() => setCursors(cursors.slice(0, -1))}
-                  />
-                ) : null}
-                {next && !cursors.includes(next) ? (
-                  <SettingsButton
-                    label="Next page"
-                    onPress={() => setCursors([...cursors, next])}
-                  />
-                ) : null}
-              </View>
-            }
-          />
+                  <LemmyMatureNotice mature={item.nsfw && !data.community.nsfw}>
+                    <LemmyPostCard
+                      post={item}
+                      matureCommunity={data.community.nsfw}
+                    />
+                  </LemmyMatureNotice>
+                )
+              }
+              ListEmptyComponent={
+                thread?.partial ? undefined : (
+                  <Text
+                    className="font-sofiaProSoft py-6 text-center text-sm"
+                    style={muted}
+                  >
+                    {discussion
+                      ? "No public replies to show."
+                      : "No public posts on this page."}
+                  </Text>
+                )
+              }
+              ListFooterComponent={
+                <View className="flex-row flex-wrap justify-between gap-3 p-4">
+                  {cursor ? (
+                    <SettingsButton
+                      label="Previous"
+                      tone="gray"
+                      onPress={() => setCursors(cursors.slice(0, -1))}
+                    />
+                  ) : null}
+                  {next && !cursors.includes(next) ? (
+                    <SettingsButton
+                      label="Next page"
+                      onPress={() => setCursors([...cursors, next])}
+                    />
+                  ) : null}
+                </View>
+              }
+            />
+            {sidebar ? (
+              <ScrollView
+                style={{ width: 320, flexGrow: 0, flexShrink: 0 }}
+                contentContainerStyle={{ paddingBottom }}
+              >
+                <LemmySidebarCards community={data.community} />
+              </ScrollView>
+            ) : null}
+          </View>
         </LemmyMatureNotice>
       ) : (
         fallback

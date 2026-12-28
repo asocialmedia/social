@@ -200,9 +200,7 @@ export default function ClientComm() {
     topByAura: pages[0]?.sidebar?.topByAura ?? [],
   };
 
-  // The right rail disables its create button when the account is ineligible;
-  // this is the safety net for the other entry points (the empty-shelf button)
-  // so the wizard never opens only to fail on submit.
+  // Check the current quota again before opening the creation dialog.
   const creationQuota = useCommunityCreationQuotaQuery(isLoggedIn);
   const { toast } = useToast();
 
@@ -379,8 +377,8 @@ export default function ClientComm() {
               directory is reachable without scrolling a full screen. It reads
               off the scroller-level wash above - no local art layer, so the
               type always sits on a clean field with no vignette behind it. */}
-            <header className="relative min-w-0 px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6">
-              <div className="flex items-start justify-between gap-3">
+            <header className="relative flex min-w-0 flex-col gap-5 px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6 @min-[42rem]:flex-row @min-[42rem]:items-center @min-[42rem]:justify-between">
+              <div className="min-w-0">
                 <h1 className="text-foreground flex flex-col items-start text-[clamp(1.75rem,8.4vw,2.25rem)] leading-[1.06] font-extrabold tracking-tight sm:text-4xl lg:text-5xl">
                   <span>Discover your</span>
                   <span className="flex items-center gap-[0.16em]">
@@ -394,32 +392,25 @@ export default function ClientComm() {
                     <span>community</span>
                   </span>
                 </h1>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <p className="text-muted-foreground max-w-lg text-sm sm:text-base">
+                <p className="text-muted-foreground mt-3 max-w-lg text-sm sm:text-base">
                   {showNative
                     ? "Find a new space to play, chill, and hang out."
                     : "Read public communities from across the Fediverse via Lemmy."}
                 </p>
-                {showNative ? (
-                  <CommunityCreationInfo
-                    className="xl:hidden"
-                    quota={creationQuota.data}
-                  />
-                ) : null}
               </div>
-              {/* The right rail is the create home on wide screens; below
-                      xl it is absent, so the hero carries the action. It
-                      renders nothing when the gate is unmet. */}
-              {showNative &&
-              (!creationQuota.data || creationQuota.data.canCreate) ? (
-                <div className="mt-5 w-full xl:hidden">
-                  <CommunityCreateButton
-                    onCreate={handleCreate}
-                    quota={creationQuota.data}
-                  />
-                </div>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-2 @min-[42rem]:w-52 @min-[42rem]:shrink-0 @min-[42rem]:flex-col @min-[42rem]:items-end @min-[42rem]:gap-2.5">
+                {showNative ? (
+                  <>
+                    <CommunityCreateButton
+                      className="min-w-fit flex-1 rounded-xl! px-3 text-sm @min-[42rem]:flex-none"
+                      onCreate={handleCreate}
+                      quota={creationQuota.data}
+                    />
+                    <CommunityCreationInfo quota={creationQuota.data} />
+                  </>
+                ) : null}
+                <CommunitySourceMenu value={source} onChange={setSource} />
+              </div>
             </header>
 
             {/* Sentinel and search stay direct children of the content wrapper
@@ -449,30 +440,27 @@ export default function ClientComm() {
               ref={searchBandRef}
               style={stripH > 0 ? { top: stripH - 1 } : undefined}
             >
-              <div className="flex items-center gap-2">
-                <div className="search-panel-3d flex min-w-0 flex-1 items-center gap-2 px-3 sm:gap-3 sm:px-4">
-                  <Search className="text-muted-foreground size-4 shrink-0" />
-                  <input
-                    aria-label="Search communities"
-                    autoComplete="off"
-                    className="text-foreground placeholder:text-muted-foreground h-12 min-w-0 flex-1 bg-transparent text-sm outline-none"
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search communities"
-                    type="text"
-                    value={search}
-                  />
-                  {search ? (
-                    <button
-                      aria-label="Clear search"
-                      className="text-muted-foreground hover:text-foreground shrink-0 rounded-full p-1 transition-colors"
-                      onClick={() => setSearch("")}
-                      type="button"
-                    >
-                      <X className="size-4" />
-                    </button>
-                  ) : null}
-                </div>
-                <CommunitySourceMenu value={source} onChange={setSource} />
+              <div className="search-panel-3d flex min-w-0 items-center gap-2 px-3 sm:gap-3 sm:px-4">
+                <Search className="text-muted-foreground size-4 shrink-0" />
+                <input
+                  aria-label="Search communities"
+                  autoComplete="off"
+                  className="text-foreground placeholder:text-muted-foreground h-12 min-w-0 flex-1 bg-transparent text-sm outline-none"
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search communities"
+                  type="text"
+                  value={search}
+                />
+                {search ? (
+                  <button
+                    aria-label="Clear search"
+                    className="text-muted-foreground hover:text-foreground shrink-0 rounded-full p-1 transition-colors"
+                    onClick={() => setSearch("")}
+                    type="button"
+                  >
+                    <X className="size-4" />
+                  </button>
+                ) : null}
               </div>
             </div>
             {showLemmy && (lemmy.isError || lemmy.data?.partial) ? (
@@ -609,7 +597,6 @@ export default function ClientComm() {
       {showNative ? (
         <CommunitiesRightRail
           auras={auras}
-          onCreate={handleCreate}
           onSelectCategory={setCategory}
           sidebar={sidebar}
         />

@@ -95,14 +95,19 @@ const CommunitiesPageSkeleton: React.FC<{ isLoggedIn?: boolean }> = ({
           )}
         </div>
 
-        <div className="space-y-2.5 px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6">
-          <Skeleton className="h-8 w-52 rounded-md sm:h-10 sm:w-64" />
-          <Skeleton className="h-8 w-64 max-w-full rounded-md sm:h-10 sm:w-56" />
-          <Skeleton className="h-4 w-64 max-w-full rounded-md" />
+        <div className="flex flex-col gap-5 px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6 @min-[42rem]:flex-row @min-[42rem]:items-center @min-[42rem]:justify-between">
+          <div className="space-y-2.5">
+            <Skeleton className="h-8 w-52 rounded-md sm:h-10 sm:w-64" />
+            <Skeleton className="h-8 w-64 max-w-full rounded-md sm:h-10 sm:w-80" />
+            <Skeleton className="h-4 w-64 max-w-full rounded-md" />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 @min-[42rem]:w-52 @min-[42rem]:grid-cols-1">
+            <Skeleton className="h-10 rounded-xl" />
+            <Skeleton className="h-10 rounded-xl" />
+          </div>
         </div>
-        <div className="flex items-center gap-2 px-4 py-2 sm:px-6 sm:py-2.5">
-          <Skeleton className="h-12 flex-1 rounded-[14px]" />
-          <Skeleton className="size-9 rounded-full" />
+        <div className="px-4 py-2 sm:px-6 sm:py-2.5">
+          <Skeleton className="h-12 w-full rounded-[14px]" />
         </div>
 
         {/* Curated rails */}

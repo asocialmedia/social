@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@asm/ui/shadui/button";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 
 import { FeedSettingsMenu } from "@/components/home/feedview/feed-settings-menu";
@@ -33,8 +35,11 @@ const sources: SourceOption<CommunitySource>[] = [
     value: "Lemmy",
     label: "Lemmy",
     description: "Public communities across the Fediverse",
-    mark: <LemmyIcon className="size-[18px]" />,
-    idleTone: "text-foreground",
+    mark: (
+      <span className="flex size-5 items-center justify-center rounded-md bg-zinc-900">
+        <LemmyIcon className="size-[18px]" />
+      </span>
+    ),
   },
 ];
 
@@ -46,6 +51,8 @@ export function CommunitySourceMenu({
   onChange: (value: CommunitySource) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const label = `${value}, choose community source`;
+  const selected = sources.find((item) => item.value === value);
   const select = (source: CommunitySource) => {
     onChange(source);
     setOpen(false);
@@ -53,7 +60,24 @@ export function CommunitySourceMenu({
   return (
     <FeedSettingsMenu
       title="Community source"
-      label={`${value}, choose community source`}
+      label={label}
+      trigger={
+        <Button
+          aria-label={label}
+          className="group h-10 min-w-0 gap-2 rounded-xl! px-3 text-sm @min-[42rem]:w-full"
+          type="button"
+          variant="premium-neutral"
+        >
+          {selected?.mark}
+          <span className="truncate">
+            {value === "All" ? "All sources" : value}
+          </span>
+          <ChevronDown
+            aria-hidden
+            className="text-muted-foreground size-3.5! transition-transform group-data-[state=open]:rotate-180"
+          />
+        </Button>
+      }
       open={open}
       onOpenChange={setOpen}
       isCustomized={value !== "All"}

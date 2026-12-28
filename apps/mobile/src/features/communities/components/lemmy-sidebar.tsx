@@ -1,0 +1,185 @@
+import type { LemmyCommunity } from "@asm/protocols/contracts";
+import { splitLemmySidebar } from "@asm/protocols/contracts";
+import { PanelRight, X } from "lucide-react-native";
+import { useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
+import { SettingsCard } from "@/features/settings/components/settings-ui";
+import { formatNumber } from "@/lib/format/format-number";
+import { useAppTheme } from "@/theme";
+
+import { LemmyText } from "./lemmy-content";
+
+export function useLemmySidebar() {
+  const { width, fontScale } = useWindowDimensions();
+  return width / fontScale >= 760;
+}
+
+export function LemmyStats({ community }: { community: LemmyCommunity }) {
+  const { theme } = useAppTheme();
+  return (
+    <View className="flex-row flex-wrap gap-x-3 gap-y-1">
+      <Text
+        className="font-sofiaProSoftMed text-xs"
+        style={{ color: theme.inputText }}
+      >
+        {formatNumber(community.subscribers)} subscribers
+      </Text>
+      <Text
+        className="font-sofiaProSoftMed text-xs"
+        style={{ color: theme.inputText }}
+      >
+        {formatNumber(community.posts)} posts
+      </Text>
+      <Text
+        className="font-sofiaProSoftMed text-xs"
+        style={{ color: theme.inputText }}
+      >
+        {formatNumber(community.activeMonthly)} active this month
+      </Text>
+    </View>
+  );
+}
+
+export function LemmySidebarCards({
+  community,
+}: {
+  community: LemmyCommunity;
+}) {
+  const { theme } = useAppTheme();
+  const { about, rules } = splitLemmySidebar(community.description);
+  return (
+    <View className="gap-3 p-4">
+      <SettingsCard>
+        <View className="gap-3">
+          <Text
+            accessibilityRole="header"
+            className="font-sofiaProSoftBold text-base"
+            style={{ color: theme.inputText }}
+          >
+            About
+          </Text>
+          <Text
+            className="font-sofiaProSoftMed text-sm"
+            style={{ color: theme.dividerText }}
+          >
+            {community.handle}
+          </Text>
+          {about ? <LemmyText text={about} /> : null}
+          <LemmyStats community={community} />
+        </View>
+      </SettingsCard>
+      {rules.length > 0 ? (
+        <SettingsCard>
+          <Text
+            accessibilityRole="header"
+            className="font-sofiaProSoftBold text-base"
+            style={{ color: theme.inputText }}
+          >
+            Rules
+          </Text>
+          {rules.map((rule, index) => (
+            <View
+              key={index}
+              className="mt-3 flex-row gap-2 border-t pt-3"
+              style={{ borderTopColor: theme.cardBorder }}
+            >
+              <Text
+                className="font-sofiaProSoftBold text-sm leading-5"
+                style={{ color: theme.dividerText }}
+              >
+                {index + 1}.
+              </Text>
+              <View className="flex-1">
+                <LemmyText text={rule} />
+              </View>
+            </View>
+          ))}
+        </SettingsCard>
+      ) : null}
+    </View>
+  );
+}
+
+export function LemmySidebarButton({
+  community,
+}: {
+  community: LemmyCommunity;
+}) {
+  const { theme } = useAppTheme();
+  const wide = useLemmySidebar();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  if (wide) {
+    return null;
+  }
+  return (
+    <>
+      <IconButton3D
+        icon={PanelRight}
+        size={36}
+        iconSize={18}
+        accessibilityLabel="About and rules"
+        onPress={() => setOpen(true)}
+      />
+      {open ? (
+        <MotionModal
+          transparent
+          animationType="fade"
+          visible
+          onRequestClose={close}
+          statusBarTranslucent
+          navigationBarTranslucent
+        >
+          <View className="flex-1 items-end bg-black/40">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss sidebar"
+              onPress={close}
+              style={StyleSheet.absoluteFill}
+            />
+            <SafeAreaView
+              accessibilityViewIsModal
+              style={{
+                width: "90%",
+                maxWidth: 380,
+                flex: 1,
+                backgroundColor: theme.containerBg,
+              }}
+            >
+              <View className="flex-row items-center justify-between gap-3 px-4 pt-3">
+                <Text
+                  className="font-sofiaProSoftBold shrink text-lg"
+                  numberOfLines={1}
+                  style={{ color: theme.inputText }}
+                >
+                  {community.title}
+                </Text>
+                <IconButton3D
+                  icon={X}
+                  size={36}
+                  iconSize={18}
+                  accessibilityLabel="Close sidebar"
+                  onPress={close}
+                />
+              </View>
+              <ScrollView>
+                <LemmySidebarCards community={community} />
+              </ScrollView>
+            </SafeAreaView>
+          </View>
+        </MotionModal>
+      ) : null}
+    </>
+  );
+}

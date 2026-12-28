@@ -20,13 +20,15 @@ function Surface({
   );
 }
 
+let viewportWidth = 400;
 mock.module("react-native", () => ({
   Text: Surface,
   View: Surface,
   Pressable: Surface,
   ScrollView: Surface,
-  StyleSheet: { absoluteFill: {} },
-  useWindowDimensions: () => ({ width: 400, fontScale: 1 }),
+  Platform: { OS: "android" },
+  StyleSheet: { absoluteFill: {}, create: (styles: object) => styles },
+  useWindowDimensions: () => ({ width: viewportWidth, fontScale: 1 }),
 }));
 mock.module("expo-router", () => ({ useRouter: () => ({}) }));
 mock.module("expo-linear-gradient", () => ({ LinearGradient: Surface }));
@@ -36,13 +38,22 @@ mock.module("lucide-react-native", () => ({
   Flame: Surface,
   TrendingUp: Surface,
   ExternalLink: Surface,
-  PanelLeft: Surface,
+  PanelRight: Surface,
+  X: Surface,
+  ArrowUpRight: Surface,
+  Play: Surface,
   MessageCircle: Surface,
 }));
 mock.module("react-native-svg", () => ({
   default: Surface,
-  Path: ({ d }: { d: string }) =>
-    d === lemmyIconPath ? <span>Lemmy logo</span> : null,
+  Rect: Surface,
+  Svg: Surface,
+  Path: ({ d, fill }: { d: string; fill: string }) => {
+    if (d === lemmyIconPath && fill === "#ffffff") {
+      return <span>Lemmy logo</span>;
+    }
+    return d.includes(" A ") ? <span>Eddie rail</span> : null;
+  },
 }));
 mock.module("@/assets/images/asm.png", () => ({
   default: { uri: "ASM logo" },
@@ -51,8 +62,20 @@ mock.module("@/features/messages/lib/message-recipes", () => ({
   chip3d: () => ({}),
 }));
 mock.module("@/components/surface/recipes", () => ({ metaChip: () => ({}) }));
-mock.module("@/components/surface/dialog-panel", () => ({
-  DialogPanel: Surface,
+mock.module("@/components/surface/motion-modal", () => ({
+  MotionModal: Surface,
+}));
+mock.module("react-native-safe-area-context", () => ({
+  SafeAreaView: Surface,
+}));
+mock.module("@shopify/flash-list", () => ({
+  useMappingHelper: () => ({ getMappingKey: (key: string) => key }),
+  useRecyclingState: () => [false, mock()],
+}));
+mock.module("@/features/feed/components/site-icon", () => ({
+  SiteIcon: () => {
+    throw new Error("Unexpected external icon lookup");
+  },
 }));
 mock.module("@/components/surface/icon-button-3d", () => ({
   IconButton3D: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
@@ -108,7 +131,6 @@ mock.module("@/features/home/components/profile-utils", () => ({
 mock.module("@/lib/interaction/open-url", () => ({ openExternalUrl: mock() }));
 mock.module("@/features/settings/components/settings-ui", () => ({
   SettingsCard: Surface,
-  SettingsWell: Surface,
   SettingsButton: ({ label }: { label: string }) => <span>{label}</span>,
 }));
 
@@ -153,7 +175,9 @@ const { CommunitySourceMenu, CommunitySourceBadge } =
   await import("./community-source");
 const { LemmyCommunityCard, LemmyCommunityHeader } =
   await import("./lemmy-community-card");
-const { LemmyPostCard } = await import("./lemmy-post");
+const { LemmyPostCard, LemmyReply } = await import("./lemmy-post");
+const { LemmySidebarCards, LemmySidebarButton } =
+  await import("./lemmy-sidebar");
 
 test("community picker uses Home menu rows, highlights the current source and closes on selection", () => {
   const onChange = mock();
@@ -243,4 +267,95 @@ test("mature discovery cards retain the Lemmy mark but omit media and descriptio
   expect(html).toContain("Lemmy logo");
   expect(html).toContain("18+");
   expect(html).not.toMatch(/Hidden rules|api\/media|read.only/iu);
+});
+
+test("the shared post link embed uses supplied metadata without a site icon lookup or repeated source tag", () => {
+  const html = renderToStaticMarkup(
+    <LemmyPostCard
+      matureCommunity={false}
+      post={{
+        id: "https://example.org/post/1",
+        ref: "post-ref",
+        title: "New artwork",
+        author: "@artist@example.org",
+        body: "Painting",
+        published: "2026-01-01",
+        url: "https://article.example.org/ink",
+        image: "/api/media/lemmy?ref=thumbnail",
+        linkTitle: "Painting with ink",
+        linkDescription: "An illustrated guide",
+        score: 7,
+        comments: 3,
+        nsfw: false,
+      }}
+    />
+  );
+  expect(html).toContain("article.example.org");
+  expect(html).toContain("Painting with ink");
+  expect(html).toContain("An illustrated guide");
+  expect(html).toContain("https://asm.test/api/media/lemmy?ref=thumbnail");
+  expect(html).not.toMatch(
+    /Lemmy logo|>Lemmy<|api\/link-preview|api\/site-icon/u
+  );
+});
+
+test("nested Eddie rows use rail connectors, safe Markdown and no local controls", () => {
+  const comment = {
+    id: "https://example.org/comment/1",
+    author: "@artist@example.org",
+    body: "Parent comment",
+    published: "2026-01-01",
+    depth: 0,
+    score: 1,
+  };
+  const html = renderToStaticMarkup(
+    <LemmyReply
+      isLast
+      node={{
+        comment,
+        replies: [
+          {
+            comment: {
+              ...comment,
+              id: "https://example.org/comment/2",
+              depth: 1,
+              body: "**Child comment** ![pic](https://tracker.org/a)",
+            },
+            replies: [],
+          },
+        ],
+      }}
+    />
+  );
+  expect(html).toContain("Eddie rail");
+  expect(html).toContain("Parent comment");
+  expect(html).toContain("Child comment");
+  expect(html).not.toMatch(/reply|vote|aura|tracker.org|button|Lemmy logo/iu);
+});
+
+test("the About and Rules cards keep community metadata separate and replace the drawer button on tablets", () => {
+  const html = renderToStaticMarkup(
+    <LemmySidebarCards
+      community={{
+        ...community,
+        description: "An art group\n## Rules\n1. Be kind\n2. Credit artists",
+      }}
+    />
+  );
+  expect(html).toContain('role="header">About');
+  expect(html).toContain('role="header">Rules');
+  expect(html).toContain("An art group");
+  expect(html).toContain("Be kind");
+  expect(html).toContain("Credit artists");
+  expect(
+    renderToStaticMarkup(<LemmySidebarCards community={community} />)
+  ).not.toContain('role="header">Rules');
+  viewportWidth = 900;
+  try {
+    expect(
+      renderToStaticMarkup(<LemmySidebarButton community={community} />)
+    ).toBe("");
+  } finally {
+    viewportWidth = 400;
+  }
 });

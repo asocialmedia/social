@@ -1,8 +1,10 @@
 # Reading federated communities
 
-The Communities tab on web and mobile starts on **All**. Open the source menu beside search to switch between **All**, **ASM** and **Lemmy**. The menu uses the same controls as Home and keeps its selection separate from the Home feed.
+The Communities tab on web and mobile starts on **All**. Open the source menu in the discovery header to switch between **All**, **ASM** and **Lemmy**. The menu uses the same controls as Home and keeps its selection separate from the Home feed.
 
 ASM and Lemmy share community card and page layouts. The Lemmy logo and original handle identify federated communities. Their subscriber, activity and post counts come from upstream. Membership, Aura, creation and posting remain exclusive to ASM. The handle identifies the hosting server even when another server supplied the listing.
+
+The community header identifies the source once for the feed. Posts use ASM’s link embed with upstream metadata and proxied images. Replies use the Eddie thread layout without native actions. About and Rules appear in cards on the right, accessible from the community toolbar on narrower screens. Both clients split explicitly labeled rules out of the upstream Markdown sidebar. When the text has no identifiable rules section, the entire sidebar stays in About.
 
 ![Public community reads, policy checks and image delivery](federated-communities.svg)
 

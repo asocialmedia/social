@@ -13,6 +13,7 @@ import {
   Text,
   TextInput,
   useAnimatedValue,
+  useWindowDimensions,
   View,
 } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
@@ -99,6 +100,8 @@ function number(value: number): string {
 
 export function CommunitiesScreen() {
   const router = useRouter();
+  const { width, fontScale } = useWindowDimensions();
+  const wide = width / fontScale >= 660;
   const params = useLocalSearchParams<{
     search?: string | string[];
     create?: string;
@@ -491,47 +494,57 @@ export function CommunitiesScreen() {
     );
   }
 
-  const hero = showNative ? (
+  const hero = (
     <View
-      style={styles.hero}
+      style={[styles.heroContent, wide && styles.wideHero]}
       onLayout={(event) => setHeroHeight(event.nativeEvent.layout.height)}
     >
-      <View style={styles.heroContent}>
-        <View style={styles.heroHeadline}>
-          <View style={styles.heroStatement}>
-            <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-              Discover your
+      <View className="shrink">
+        {showNative ? (
+          <>
+            <View style={styles.heroStatement}>
+              <Text style={[styles.heroTitle, { color: theme.inputText }]}>
+                Discover your
+              </Text>
+              <View style={styles.heroTitleRow}>
+                <Text style={[styles.heroTitle, { color: theme.inputText }]}>
+                  next
+                </Text>
+                <Image
+                  contentFit="contain"
+                  source={zephImage}
+                  style={styles.heroMark}
+                />
+                <Text style={[styles.heroTitle, { color: theme.inputText }]}>
+                  community
+                </Text>
+              </View>
+            </View>
+            <Text style={[styles.heroBody, { color: theme.dividerText }]}>
+              Find a new space to play, chill, and hang out.
             </Text>
-            <View style={styles.heroTitleRow}>
-              <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-                next
-              </Text>
-              <Image
-                contentFit="contain"
-                source={zephImage}
-                style={styles.heroMark}
-              />
-              <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-                community
-              </Text>
-            </View>
-          </View>
-          {quota && !quota.canCreate ? (
-            <View style={styles.creationInfo}>
-              <IconButton3D
-                accessibilityLabel="Why can’t I create a community?"
-                icon={Info}
-                onPress={() => setGateOpen(true)}
-                size={32}
-              />
-            </View>
-          ) : null}
-        </View>
-        <Text style={[styles.heroBody, { color: theme.dividerText }]}>
-          Find a new space to play, chill, and hang out.
-        </Text>
-        <View style={styles.createAction}>
-          {quota && !quota.canCreate ? null : (
+          </>
+        ) : (
+          <>
+            <Text style={[styles.heroTitle, { color: theme.inputText }]}>
+              Explore Lemmy
+            </Text>
+            <Text style={[styles.heroBody, { color: theme.dividerText }]}>
+              Discover public communities from across the fediverse.
+            </Text>
+          </>
+        )}
+      </View>
+      <View className="flex-row items-center justify-end gap-3">
+        {showNative &&
+          (quota && !quota.canCreate ? (
+            <IconButton3D
+              accessibilityLabel="Why can’t I create a community?"
+              icon={Info}
+              onPress={() => setGateOpen(true)}
+              size={32}
+            />
+          ) : (
             <Pressable
               accessibilityRole="button"
               onPress={handleCreate}
@@ -554,22 +567,8 @@ export function CommunitiesScreen() {
                 </Text>
               </Gradient3D>
             </Pressable>
-          )}
-        </View>
-      </View>
-    </View>
-  ) : (
-    <View
-      style={styles.hero}
-      onLayout={(event) => setHeroHeight(event.nativeEvent.layout.height)}
-    >
-      <View style={styles.heroContent}>
-        <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-          Explore Lemmy
-        </Text>
-        <Text style={[styles.heroBody, { color: theme.dividerText }]}>
-          Discover public communities from across the fediverse.
-        </Text>
+          ))}
+        <CommunitySourceMenu source={source} onChange={setSource} />
       </View>
     </View>
   );
@@ -615,7 +614,6 @@ export function CommunitiesScreen() {
           </Pressable>
         ) : null}
       </View>
-      <CommunitySourceMenu source={source} onChange={setSource} />
     </View>
   );
   const browse = (
@@ -1008,8 +1006,7 @@ const styles = StyleSheet.create({
   },
   createButton: {
     alignItems: "center",
-    maxWidth: 320,
-    width: "100%",
+    flexShrink: 1,
   },
   createButtonSurface: {
     alignItems: "center",
@@ -1018,9 +1015,12 @@ const styles = StyleSheet.create({
     gap: 8,
     justifyContent: "center",
     minHeight: 40,
-    width: "100%",
+    paddingHorizontal: 16,
+    paddingVertical: 6,
   },
   createButtonText: {
+    flexShrink: 1,
+    textAlign: "center",
     color: "#ffffff",
     fontFamily: "SofiaProBold",
     fontSize: 15,
@@ -1043,7 +1043,6 @@ const styles = StyleSheet.create({
   emptyImage: { height: 96, width: 96 },
   emptyTitle: { fontFamily: "SofiaProMed", fontSize: 14 },
   footer: { marginVertical: 20 },
-  hero: { position: "relative" },
   heroBody: {
     fontFamily: "SofiaProReg",
     fontSize: 14,
@@ -1051,18 +1050,17 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   heroContent: {
+    gap: 16,
     paddingBottom: 16,
     paddingHorizontal: COMMUNITY_PAGE_GUTTER,
     paddingTop: 32,
   },
-  heroHeadline: {
-    alignItems: "flex-start",
+  wideHero: {
+    alignItems: "center",
     flexDirection: "row",
-    gap: 12,
     justifyContent: "space-between",
   },
   heroStatement: { flexShrink: 1 },
-  creationInfo: { paddingTop: 4 },
   heroMark: { height: 36, width: 40 },
   heroTitle: {
     fontFamily: "SofiaProBold",
@@ -1071,7 +1069,6 @@ const styles = StyleSheet.create({
     lineHeight: 32,
   },
   heroTitleRow: { alignItems: "center", flexDirection: "row", gap: 4.8 },
-  createAction: { marginTop: 20, width: "100%" },
   chromeFollow: { flex: 1 },
   wash: { left: 0, position: "absolute", right: 0, top: 0 },
   growingRail: { paddingBottom: 28 },

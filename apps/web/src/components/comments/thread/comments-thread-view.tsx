@@ -6,6 +6,7 @@ import CommentsSkeleton from "@/components/layouts/skeletons/comments-skeleton";
 import { CommentsEmptyState } from "./comments-empty-state";
 
 export function CommentsThreadView({
+  label = "Eddies on asocialmedia",
   loading,
   failed,
   empty,
@@ -14,6 +15,7 @@ export function CommentsThreadView({
   children,
   onRetry,
 }: {
+  label?: string;
   loading: boolean;
   failed: boolean;
   empty: boolean;
@@ -42,7 +44,7 @@ export function CommentsThreadView({
     );
   }
   return (
-    <section className="space-y-4" aria-label="Eddies on asocialmedia">
+    <section className="space-y-4" aria-label={label}>
       {composer}
       {pagination}
       {empty ? <CommentsEmptyState /> : null}

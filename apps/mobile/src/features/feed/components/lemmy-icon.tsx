@@ -1,16 +1,20 @@
 import { lemmyIconPath } from "@asm/ui/lib/lemmy-icon";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Path, Rect } from "react-native-svg";
 
-export function LemmyIcon({
-  color,
-  size = 16,
-}: {
-  color: string;
-  size?: number;
-}) {
+import { useAppTheme } from "@/theme";
+
+export function LemmyIcon({ size = 16 }: { size?: number }) {
+  const { isDark } = useAppTheme();
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path fill={color} d={lemmyIconPath} />
+    <Svg
+      width={size}
+      height={size}
+      viewBox={isDark ? "0 0 24 24" : "-3 -3 30 30"}
+    >
+      {isDark ? null : (
+        <Rect x={-3} y={-3} width={30} height={30} rx={7} fill="#25282e" />
+      )}
+      <Path fillRule="evenodd" fill="#ffffff" d={lemmyIconPath} />
     </Svg>
   );
 }

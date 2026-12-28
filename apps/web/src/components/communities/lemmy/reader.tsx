@@ -23,7 +23,7 @@ import { useHideOnScroll } from "@/hooks/use-hide-on-scroll";
 import { useSession } from "@/lib/auth/session-context";
 import { cn, formatNumber } from "@/lib/utils";
 
-import { LemmyAboutDisclosure, LemmySidebar } from "./about";
+import { LemmySidebar, LemmySidebarButton } from "./about";
 import { LemmyBadge } from "./badge";
 import { CommunityNotice, lemmyImage } from "./community";
 import {
@@ -126,6 +126,7 @@ function Discussion({ post }: { post: string }) {
             </span>
           </Link>
           <LemmyBadge mature={community.nsfw} />
+          <LemmySidebarButton community={community} />
         </div>
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div
@@ -136,7 +137,6 @@ function Discussion({ post }: { post: string }) {
             ref={scrollRef}
           >
             <LemmyThread discussion={discussion} retry={retry} />
-            <LemmyAboutDisclosure community={community} />
           </div>
           <FeedScrollbar containerRef={scrollRef} />
         </div>
@@ -148,10 +148,12 @@ function Discussion({ post }: { post: string }) {
 const sorts = ["active", "hot", "new", "top"] as const;
 
 function FeedTabs({
+  community,
   sort,
   onChange,
   scrollRef,
 }: {
+  community: LemmyCommunity;
   sort: LemmySort;
   onChange: (sort: LemmySort) => void;
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -160,7 +162,7 @@ function FeedTabs({
   const [focused, setFocused] = useState(false);
   return (
     <div className="pointer-events-none sticky top-12 z-10 shrink-0 overflow-hidden">
-      <fieldset
+      <div
         className={cn(
           "bg-background border-border/60 flex items-center border-b transition-transform duration-200 ease-out motion-reduce:transition-none",
           hidden && !focused
@@ -174,22 +176,27 @@ function FeedTabs({
           }
         }}
       >
-        <legend className="sr-only">Sort posts, {sort} selected</legend>
-        {sorts.map((value) => (
-          <AnimatedTabButton
-            key={value}
-            active={value === sort}
-            layoutId="lemmy-community-sort"
-            className="capitalize data-[state=active]:px-5 sm:data-[state=active]:px-8"
-            onClick={() => {
-              scrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
-              onChange(value);
-            }}
-          >
-            {value}
-          </AnimatedTabButton>
-        ))}
-      </fieldset>
+        <fieldset className="flex min-w-0 flex-1 items-center">
+          <legend className="sr-only">Sort posts, {sort} selected</legend>
+          {sorts.map((value) => (
+            <AnimatedTabButton
+              key={value}
+              active={value === sort}
+              layoutId="lemmy-community-sort"
+              className="capitalize data-[state=active]:px-5 sm:data-[state=active]:px-8"
+              onClick={() => {
+                scrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
+                onChange(value);
+              }}
+            >
+              {value}
+            </AnimatedTabButton>
+          ))}
+        </fieldset>
+        <div className="mr-2 ml-1 lg:hidden">
+          <LemmySidebarButton community={community} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -266,6 +273,7 @@ function CommunityFeed({ reference }: { reference: string }) {
           {(scrollRef) => (
             <div className="flex min-h-[calc(100%_-_3rem)] flex-col">
               <FeedTabs
+                community={community}
                 sort={selection.sort}
                 scrollRef={scrollRef}
                 onChange={(sort) =>
@@ -273,7 +281,6 @@ function CommunityFeed({ reference }: { reference: string }) {
                 }
               />
               <div className="relative isolate z-0">
-                <LemmyAboutDisclosure community={community} />
                 {query.isPending ? (
                   <FeedViewSkeleton count={3} source="asm" />
                 ) : null}

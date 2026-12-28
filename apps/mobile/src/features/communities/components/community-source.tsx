@@ -70,7 +70,7 @@ export function CommunitySourceBadge({
           style={{ height: 14, width: 14 }}
         />
       ) : (
-        <LemmyIcon color={theme.inputText} />
+        <LemmyIcon />
       )}
       <Text
         className="font-sofiaProSoftMed text-xs"

@@ -9,7 +9,8 @@ export function LemmyIcon({ className }: { className?: string }) {
       aria-hidden="true"
       className={className}
       viewBox="0 0 24 24"
-      fill="currentColor"
+      fill="white"
+      fillRule="evenodd"
     >
       <path d={lemmyIconPath} />
     </svg>
@@ -25,10 +26,13 @@ export function LemmyBadge({
 }) {
   return (
     <Badge
-      className={cn("bg-muted gap-1.5 px-2 py-1 leading-none", className)}
+      className={cn(
+        "gap-1.5 bg-zinc-900 px-2 py-1 leading-none text-white",
+        className
+      )}
       variant="outline"
     >
-      <LemmyIcon className="text-primary size-4" />
+      <LemmyIcon className="size-[18px]" />
       Lemmy{mature ? " · 18+" : ""}
     </Badge>
   );

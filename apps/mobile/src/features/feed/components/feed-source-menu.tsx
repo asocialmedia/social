@@ -136,7 +136,7 @@ export function SourceRow({
       />
     );
   } else if (value === "lemmy") {
-    mark = <LemmyIcon color={foreground} size={18} />;
+    mark = <LemmyIcon size={18} />;
   } else if (value === "mastodon") {
     mark = <MastodonIcon reversed={filled} />;
   } else if (value === "bluesky") {

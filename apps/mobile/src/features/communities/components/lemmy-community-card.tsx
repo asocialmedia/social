@@ -2,8 +2,7 @@ import { lemmyLink } from "@asm/protocols/contracts";
 import type { LemmyCommunity, LemmySort } from "@asm/protocols/contracts";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { ExternalLink, PanelLeft } from "lucide-react-native";
-import { useState } from "react";
+import { ExternalLink } from "lucide-react-native";
 import {
   Pressable,
   ScrollView,
@@ -13,7 +12,6 @@ import {
   useWindowDimensions,
 } from "react-native";
 
-import { DialogPanel } from "@/components/surface/dialog-panel";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { LemmyIcon } from "@/features/feed/components/lemmy-icon";
 import { CountChip } from "@/features/network/components/network-panels/panel-ui";
@@ -29,6 +27,7 @@ import {
 } from "./community-detail-header";
 import { CommunitySourceBadge } from "./community-source";
 import { LemmyImage, LemmyText } from "./lemmy-content";
+import { LemmySidebarButton, LemmyStats } from "./lemmy-sidebar";
 
 function LemmyAvatar({
   community,
@@ -45,38 +44,12 @@ function LemmyAvatar({
       className="items-center justify-center overflow-hidden rounded-xl"
       style={{ backgroundColor: theme.cardBg, width: size, height: size }}
     >
-      <LemmyIcon color={theme.dividerText} size={size / 2} />
+      <LemmyIcon size={size / 2} />
       <LemmyImage
         path={hide ? null : community.icon}
         explicit={community.nsfw}
         style={StyleSheet.absoluteFill}
       />
-    </View>
-  );
-}
-
-function LemmyStats({ community }: { community: LemmyCommunity }) {
-  const { theme } = useAppTheme();
-  return (
-    <View className="flex-row flex-wrap gap-x-3 gap-y-1">
-      <Text
-        className="font-sofiaProSoftMed text-xs"
-        style={{ color: theme.inputText }}
-      >
-        {formatNumber(community.subscribers)} subscribers
-      </Text>
-      <Text
-        className="font-sofiaProSoftMed text-xs"
-        style={{ color: theme.inputText }}
-      >
-        {formatNumber(community.posts)} posts
-      </Text>
-      <Text
-        className="font-sofiaProSoftMed text-xs"
-        style={{ color: theme.inputText }}
-      >
-        {formatNumber(community.activeMonthly)} active this month
-      </Text>
     </View>
   );
 }
@@ -92,7 +65,6 @@ export function LemmyCommunityHeader({
 }) {
   const { theme } = useAppTheme();
   const { width, fontScale } = useWindowDimensions();
-  const [about, setAbout] = useState(false);
   const origin = lemmyLink(community.id);
   return (
     <>
@@ -134,13 +106,6 @@ export function LemmyCommunityHeader({
         </Text>
       </CommunityDetailHeader>
       <CommunityToolbar>
-        <IconButton3D
-          icon={PanelLeft}
-          size={36}
-          iconSize={18}
-          accessibilityLabel="About and rules"
-          onPress={() => setAbout(true)}
-        />
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -158,22 +123,8 @@ export function LemmyCommunityHeader({
             />
           ))}
         </ScrollView>
+        <LemmySidebarButton community={community} />
       </CommunityToolbar>
-      {about ? (
-        <DialogPanel
-          title="About & rules"
-          description={community.handle}
-          onClose={() => setAbout(false)}
-          leading={<LemmyAvatar community={community} size={44} />}
-        >
-          <View className="gap-4">
-            <LemmyStats community={community} />
-            {community.description ? (
-              <LemmyText text={community.description} />
-            ) : null}
-          </View>
-        </DialogPanel>
-      ) : null}
     </>
   );
 }
@@ -201,7 +152,7 @@ export function LemmyCommunityCard({
         padded={false}
         style={{ overflow: "hidden", backgroundColor: theme.backgroundAlt }}
       >
-        <View className="h-28 bg-orange-500/20">
+        <View className="h-28 bg-slate-500/20">
           <LemmyImage
             path={community.nsfw ? null : community.banner}
             explicit={community.nsfw}
