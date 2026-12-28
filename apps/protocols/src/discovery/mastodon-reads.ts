@@ -98,8 +98,10 @@ export function createMastodonReads(load: Transport) {
     origin: MastodonInstance,
     signal: AbortSignal,
     media: boolean
-  ) =>
-    shared(mastodonUrl(origin, op), signal, (deadline) => {
+  ) => {
+    // A media denial must not consume a detail request's reserved capacity.
+    const key = `${media ? "media" : "interactive"}:${mastodonUrl(origin, op)}`;
+    return shared(key, signal, (deadline) => {
       if (!media || op.kind !== "status") {
         return load(op, origin, deadline, media);
       }
@@ -117,4 +119,5 @@ export function createMastodonReads(load: Transport) {
       }
       return result.promise;
     });
+  };
 }

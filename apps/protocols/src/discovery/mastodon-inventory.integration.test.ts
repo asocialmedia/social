@@ -676,9 +676,21 @@ test("20 avatars and 20 attachments share simultaneous checks and leave room for
     });
     expect(denied).toBeInstanceOf(Response);
     expect(await redis.get(budget)).toBe("28");
-    const detail = await get({ kind: "status", uri: first.uri });
+    // Start the limited request first for each shared URL.
+    const [attachment, detail, duplicate, avatar, profile] = await Promise.all([
+      get({ kind: "status", uri: first.uri, media: "1" }),
+      get({ kind: "status", uri: first.uri }),
+      get({ kind: "status", uri: first.uri }),
+      get({ kind: "profile", actor: first.account.uri, media: "1" }),
+      get({ kind: "profile", actor: first.account.uri }),
+    ]);
+    expect(attachment).toBeInstanceOf(Response);
+    expect(avatar).toBeInstanceOf(Response);
     expect(detail).toMatchObject({ post: { id: first.uri } });
-    expect(await redis.get(budget)).toBe("29");
+    expect(duplicate).toMatchObject({ post: { id: first.uri } });
+    expect(profile).toMatchObject({ author: { id: first.account.uri } });
+    expect(await redis.get(budget)).toBe("30");
+    expect(calls).toHaveLength(23);
   } finally {
     await redis.del(
       budget,
