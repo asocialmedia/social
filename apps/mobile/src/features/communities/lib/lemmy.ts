@@ -62,3 +62,26 @@ export function visibleLemmy(
   }
   return explicit || !data.post.nsfw ? data : null;
 }
+
+export interface LemmyPages {
+  page: number;
+  // Page one has no cursor. Index zero is the cursor for page two.
+  cursors: string[];
+}
+
+export const firstLemmyPage: LemmyPages = { page: 1, cursors: [] };
+
+export function knownLemmyCursors(
+  { page, cursors }: LemmyPages,
+  next: string | null
+) {
+  if (next && cursors[page - 1] === next) {
+    return cursors;
+  }
+  // A changed or missing next cursor invalidates the later pages of this sort.
+  const history = cursors.slice(0, page - 1);
+  if (next && !history.includes(next)) {
+    history.push(next);
+  }
+  return history;
+}

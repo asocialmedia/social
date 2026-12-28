@@ -3,6 +3,8 @@ import { Suspense } from "react";
 
 import LemmyReader from "@/components/communities/lemmy/reader";
 
+import Loading from "./loading";
+
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
   title: "Lemmy · Communities",
@@ -10,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function Page() {
   return (
-    <Suspense>
+    <Suspense fallback={<Loading />}>
       <LemmyReader />
     </Suspense>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import type { CommunityData } from "@asm/db";
+import type { LemmyCommunity } from "@asm/protocols/contracts";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -8,13 +9,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 import CommunityCard from "../card/community-card";
+import { LemmyCommunityCard } from "../lemmy/community";
 
-interface CommunityRailProps {
-  auras: Record<string, number>;
-  communities: CommunityData[];
+export type CommunityRailProps = {
   icon: LucideIcon;
   title: string;
-}
+} & (
+  | { communities: CommunityData[]; auras: Record<string, number> }
+  | { communities: LemmyCommunity[]; auras?: never }
+);
 
 // A Netflix-style row: a heading with a filled icon, and a horizontally
 // snapping track of community cards. Left/right controls appear only when the
@@ -75,7 +78,7 @@ export default function CommunityRail({
   }
 
   return (
-    <section className="relative">
+    <section aria-label={title} className="relative">
       <div className="mb-3 flex items-center gap-2.5 px-4 sm:px-6">
         <Icon className="text-primary size-5 shrink-0" fill="currentColor" />
         <h2 className="text-foreground text-lg font-bold tracking-tight">
@@ -104,10 +107,14 @@ export default function CommunityRail({
               className="community-card-w shrink-0 snap-start"
               key={community.id}
             >
-              <CommunityCard
-                aura={auras[community.id] ?? 0}
-                community={community}
-              />
+              {"handle" in community ? (
+                <LemmyCommunityCard community={community} />
+              ) : (
+                <CommunityCard
+                  aura={auras?.[community.id] ?? 0}
+                  community={community}
+                />
+              )}
             </div>
           ))}
         </div>

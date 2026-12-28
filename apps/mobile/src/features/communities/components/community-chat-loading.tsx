@@ -33,6 +33,27 @@ function SkeletonBlock({
   );
 }
 
+export function CommunityChatRowsSkeleton() {
+  return (
+    <View
+      className="gap-6"
+      accessibilityLabel="Loading messages"
+      accessibilityRole="progressbar"
+    >
+      {["first", "second", "third"].map((key) => (
+        <View key={key} style={styles.row}>
+          <SkeletonBlock height={36} radius={18} width={36} />
+          <View style={styles.lines}>
+            <SkeletonBlock height={12} radius={4} width={96} />
+            <SkeletonBlock height={16} radius={4} width="100%" />
+            <SkeletonBlock height={16} radius={4} width="66%" />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function CommunityChatLoading() {
   const { theme } = useAppTheme();
   return (
@@ -54,16 +75,7 @@ function CommunityChatLoading() {
         importantForAccessibility="no-hide-descendants"
         style={styles.body}
       >
-        {["first", "second", "third"].map((key) => (
-          <View key={key} style={styles.row}>
-            <SkeletonBlock height={36} radius={18} width={36} />
-            <View style={styles.lines}>
-              <SkeletonBlock height={12} radius={4} width={96} />
-              <SkeletonBlock height={16} radius={4} width="100%" />
-              <SkeletonBlock height={16} radius={4} width="66%" />
-            </View>
-          </View>
-        ))}
+        <CommunityChatRowsSkeleton />
         <SkeletonBlock height={56} radius={16} width="100%" />
       </View>
     </View>

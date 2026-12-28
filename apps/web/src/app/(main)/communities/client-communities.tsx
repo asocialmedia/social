@@ -5,12 +5,15 @@ import {
   COMMUNITY_DISCOVERY_CATEGORIES,
   COMMUNITY_MAX_OWNED,
 } from "@asm/db/communities";
-import { filterLemmyDirectory } from "@asm/protocols/contracts";
+import {
+  filterLemmyDirectory,
+  lemmyDiscoverySections,
+} from "@asm/protocols/contracts";
 import type { LemmyCommunity } from "@asm/protocols/contracts";
 import bannerAsm from "@assets/banner-asm.png";
 import noSearchImage from "@assets/general/nosearch.png";
 import zephImage from "@assets/zeph.png";
-import { Flame, LayoutGrid, Search, Users, X, Zap } from "lucide-react";
+import { Flame, LayoutGrid, Search, Star, Users, X, Zap } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -31,6 +34,7 @@ import { useLemmyDirectory } from "@/components/communities/lemmy/queries";
 import { CommunitySourceMenu } from "@/components/communities/lemmy/source-menu";
 import CommunitiesRightRail from "@/components/communities/rails/communities-right-rail";
 import CommunityRail from "@/components/communities/rails/community-rail";
+import type { CommunityRailProps } from "@/components/communities/rails/community-rail";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
 import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
@@ -65,13 +69,8 @@ export default function ClientComm() {
   const searchSentinelRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  // Boundary markers for the ambient wash, in priority order: the wash runs
-  // from the page top through the FIRST rail that renders (joined, else
-  // trending, else growing fast), then hands off to the plain surface. Refereed
-  // rather than hardcoded so the edge is measured, never a guess.
-  const joinedRailRef = useRef<HTMLDivElement>(null);
-  const trendingRailRef = useRef<HTMLDivElement>(null);
-  const growingRailRef = useRef<HTMLDivElement>(null);
+  // The wash ends at the first visible rail, whichever source supplies it.
+  const firstRailRef = useRef<HTMLDivElement>(null);
   const searchBandRef = useRef<HTMLDivElement>(null);
   // Live-measured heights. The category strip's real height varies with the
   // device's font metrics (two phones do not round the same), so the search
@@ -140,22 +139,14 @@ export default function ClientComm() {
     // eslint-disable-next-line react/exhaustive-effect-dependencies -- re-run when the scroller mounts after the loading skeleton
   }, [loadingNative]);
 
-  // Bound the ambient wash to the first rail section. One continuous image
-  // layer (never two faded copies with a dead seam), ending where the first
-  // rendered rail ends - joined if the viewer has any, then trending, then
-  // growing fast. A `ResizeObserver` on the content wrapper re-measures
-  // whenever pagination, filtering, or the rails themselves change the layout.
+  // Measure the first section again when filtering or pagination changes the layout.
   useEffect(() => {
     const content = contentRef.current;
     if (!content) {
       return;
     }
     const update = () => {
-      const end =
-        joinedRailRef.current ??
-        trendingRailRef.current ??
-        growingRailRef.current ??
-        searchBandRef.current;
+      const end = firstRailRef.current ?? searchBandRef.current;
       if (end) {
         // Full strength through the whole first rail, then dissolve across the
         // standard 28px inter-section gap so the art is gone by the time the
@@ -232,17 +223,39 @@ export default function ClientComm() {
   const activeLabel =
     COMMUNITY_DISCOVERY_CATEGORIES.find((c) => c.key === category)?.label ??
     "All";
-  // Curated rails restate nothing useful once a query or a filter is applied,
-  // so they only render on the plain unfiltered view. Each rail is also gated
-  // on having content: an empty section is hidden entirely rather than left as
-  // a heading over blank space.
-  const showRails = showNative && !isSearching && category === "all";
-  const showJoinedRail = showRails && joined.length > 0;
-  const showTrendingRail = showRails && sections.trending.length > 0;
-  const showGrowingRail = showRails && sections.growing.length > 0;
-  // The backdrop wrapper only earns its padding around the top rails when at
-  // least one of them is actually rendered.
-  const showTopRails = showJoinedRail || showTrendingRail;
+  // Rails use the same eligible cards as the grid and never affect its totals.
+  const rails: CommunityRailProps[] = [];
+  if (!isSearching && category === "all") {
+    if (showNative) {
+      rails.push(
+        { title: "Joined on ASM", icon: Users, communities: joined, auras },
+        {
+          title: "Trending on ASM",
+          icon: Flame,
+          communities: sections.trending,
+          auras,
+        },
+        {
+          title: "Growing on ASM",
+          icon: Zap,
+          communities: sections.growing,
+          auras,
+        }
+      );
+    }
+    if (showLemmy) {
+      const { popular, active } = lemmyDiscoverySections(directory);
+      rails.push(
+        { title: "Popular on Lemmy", icon: Star, communities: popular },
+        {
+          title: "Most active this month on Lemmy",
+          icon: Flame,
+          communities: active,
+        }
+      );
+    }
+  }
+  const visibleRails = rails.filter((rail) => rail.communities.length > 0);
 
   let browseHeading = "All communities";
   if (isSearching) {
@@ -472,44 +485,16 @@ export default function ClientComm() {
                 </CommunityNotice>
               </div>
             ) : null}
-            {/* Each collection supplies its own leading space so adjacent
-                collections never accumulate two sets of section padding. */}
-            {showTopRails ? (
-              // The top rails (Joined, Trending) read off the scroller-level
-              // wash - no local art layer, so the hero, the search field and the
-              // rails all sit on one continuous image with no seams.
+            {visibleRails.length > 0 ? (
               <div className="flex flex-col gap-6 pt-4 sm:gap-8 sm:pt-5">
-                {showJoinedRail ? (
-                  <div ref={joinedRailRef}>
-                    <CommunityRail
-                      communities={joined}
-                      icon={Users}
-                      auras={auras}
-                      title="Joined on ASM"
-                    />
+                {visibleRails.map((rail, index) => (
+                  <div
+                    key={rail.title}
+                    ref={index === 0 ? firstRailRef : undefined}
+                  >
+                    <CommunityRail {...rail} />
                   </div>
-                ) : null}
-                {showTrendingRail ? (
-                  <div ref={trendingRailRef}>
-                    <CommunityRail
-                      communities={sections.trending}
-                      icon={Flame}
-                      auras={auras}
-                      title="Trending on ASM"
-                    />
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            {/* Growing fast sits past the backdrop, on the plain surface. */}
-            {showGrowingRail ? (
-              <div className="pt-6 sm:pt-8" ref={growingRailRef}>
-                <CommunityRail
-                  communities={sections.growing}
-                  icon={Zap}
-                  auras={auras}
-                  title="Growing on ASM"
-                />
+                ))}
               </div>
             ) : null}
             {/* All communities: the browsable, paginated grid. */}

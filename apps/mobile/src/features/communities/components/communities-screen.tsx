@@ -5,7 +5,6 @@ import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { Info, LayoutGrid, Plus, Search, X } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Animated,
   Pressable,
   ScrollView,
@@ -385,7 +384,9 @@ export function CommunitiesScreen() {
     }),
     unreadSlugs
   );
-  const firstRail = rows.find((row) => row.kind === "rail");
+  const firstRail = rows.find(
+    (row) => row.kind === "rail" || row.kind === "lemmy-rail"
+  );
   const washHeight =
     categoryHeight +
     heroHeight +
@@ -699,7 +700,7 @@ export function CommunitiesScreen() {
         </View>
       );
     }
-    if (item.kind === "rail") {
+    if (item.kind === "rail" || item.kind === "lemmy-rail") {
       return (
         <View
           onLayout={
@@ -711,16 +712,33 @@ export function CommunitiesScreen() {
                   })
               : undefined
           }
-          style={[styles.rail, item.key === "growing" && styles.growingRail]}
+          style={styles.rail}
         >
-          <CommunityRail
-            auras={page?.auras ?? {}}
-            communities={item.communities}
-            icon={item.icon}
-            onOpen={openCommunity}
-            title={item.title}
-            unreadSlugs={item.kind === "rail" ? item.unreadSlugs : undefined}
-          />
+          {item.kind === "lemmy-rail" ? (
+            <CommunityRail
+              communities={item.communities}
+              icon={item.icon}
+              title={item.title}
+              renderCard={(community, cardWidth) => (
+                <LemmyCommunityCard community={community} width={cardWidth} />
+              )}
+            />
+          ) : (
+            <CommunityRail
+              communities={item.communities}
+              icon={item.icon}
+              title={item.title}
+              renderCard={(community, cardWidth) => (
+                <CommunityCard
+                  aura={page?.auras[community.id] ?? 0}
+                  community={community}
+                  hasUnread={item.unreadSlugs?.has(community.slug) ?? false}
+                  onPress={() => openCommunity(community)}
+                  width={cardWidth}
+                />
+              )}
+            />
+          )}
         </View>
       );
     }
@@ -799,10 +817,7 @@ export function CommunitiesScreen() {
                   {...LIST_VIRTUALIZATION_PROPS}
                   ListFooterComponent={
                     showNative && loadingMore ? (
-                      <ActivityIndicator
-                        color="#f97316"
-                        style={styles.footer}
-                      />
+                      <CommunityLoadingState />
                     ) : undefined
                   }
                   contentContainerStyle={[
@@ -895,7 +910,12 @@ export function CommunitiesScreen() {
 function CommunityLoadingState() {
   const { theme } = useAppTheme();
   return (
-    <View style={styles.loadingState}>
+    <View
+      accessibilityLabel="Loading communities"
+      accessibilityRole="progressbar"
+      accessibilityState={{ busy: true }}
+      style={styles.loadingState}
+    >
       <View
         style={[styles.loadingCard, { backgroundColor: theme.dividerLine }]}
       />
@@ -1042,7 +1062,6 @@ const styles = StyleSheet.create({
   },
   emptyImage: { height: 96, width: 96 },
   emptyTitle: { fontFamily: "SofiaProMed", fontSize: 14 },
-  footer: { marginVertical: 20 },
   heroBody: {
     fontFamily: "SofiaProReg",
     fontSize: 14,
@@ -1071,7 +1090,6 @@ const styles = StyleSheet.create({
   heroTitleRow: { alignItems: "center", flexDirection: "row", gap: 4.8 },
   chromeFollow: { flex: 1 },
   wash: { left: 0, position: "absolute", right: 0, top: 0 },
-  growingRail: { paddingBottom: 28 },
   refreshLabel: { fontFamily: "SofiaProReg", fontSize: 12, marginLeft: "auto" },
   // The pull shifts this view, so the list needs to be allowed to fill it and
   // the wrapper needs a positioning context for the absolutely-placed loader.

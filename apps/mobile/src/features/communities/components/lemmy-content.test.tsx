@@ -4,15 +4,25 @@ import { lemmyIconPath } from "@asm/ui/lib/lemmy-icon";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+const controls = new Map<string, () => void>();
 function Surface({
   children,
+  accessibilityLabel,
+  disabled,
+  onPress,
   accessibilityRole,
   accessibilityState,
 }: {
   children?: ReactNode;
+  accessibilityLabel?: string;
+  disabled?: boolean;
+  onPress?: () => void;
   accessibilityRole?: string;
   accessibilityState?: { selected?: boolean };
 }) {
+  if (accessibilityLabel && onPress && !disabled) {
+    controls.set(accessibilityLabel, onPress);
+  }
   return (
     <span role={accessibilityRole} aria-selected={accessibilityState?.selected}>
       {children}
@@ -31,9 +41,22 @@ mock.module("react-native", () => ({
   useWindowDimensions: () => ({ width: viewportWidth, fontScale: 1 }),
 }));
 mock.module("expo-router", () => ({ useRouter: () => ({}) }));
-mock.module("expo-linear-gradient", () => ({ LinearGradient: Surface }));
+mock.module("expo-linear-gradient", () => ({
+  LinearGradient: ({ colors }: { colors: string[] }) => (
+    <span data-colors={colors.join(",")} />
+  ),
+}));
+mock.module("react-native-reanimated", () => ({ default: { View: Surface } }));
+mock.module("@/components/feedback/use-skeleton-pulse", () => ({
+  useSkeletonPulse: () => 0.6,
+}));
+mock.module("@/features/feed/components/feed-skeleton", () => ({
+  FeedSkeleton: () => <span>Feed placeholders</span>,
+}));
 mock.module("lucide-react-native", () => ({
   Activity: Surface,
+  ChevronLeft: Surface,
+  ChevronRight: Surface,
   Clock: Surface,
   Flame: Surface,
   TrendingUp: Surface,
@@ -61,7 +84,14 @@ mock.module("@/assets/images/asm.png", () => ({
 mock.module("@/features/messages/lib/message-recipes", () => ({
   chip3d: () => ({}),
 }));
-mock.module("@/components/surface/recipes", () => ({ metaChip: () => ({}) }));
+mock.module("@/components/surface/recipes", () => ({
+  metaChip: () => ({}),
+  btnGray: () => ({
+    resting: { colors: ["gray", "white"], shadows: "", text: "black" },
+  }),
+  ORANGE_GRADIENT: ["orange", "red"],
+  orangeSurfaceShadows: () => "",
+}));
 mock.module("@/components/surface/motion-modal", () => ({
   MotionModal: Surface,
 }));
@@ -78,9 +108,11 @@ mock.module("@/features/feed/components/site-icon", () => ({
   },
 }));
 mock.module("@/components/surface/icon-button-3d", () => ({
-  IconButton3D: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
-    <span>{accessibilityLabel}</span>
-  ),
+  IconButton3D: (props: {
+    accessibilityLabel: string;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => <Surface {...props}>{props.accessibilityLabel}</Surface>,
 }));
 mock.module("@/features/network/components/network-panels/panel-ui", () => ({
   CountChip: ({ label }: { label: string }) => <span>{label}</span>,
@@ -128,7 +160,8 @@ mock.module("@/lib/network/api-env", () => ({
 mock.module("@/features/home/components/profile-utils", () => ({
   hostLabel: (url: string) => new URL(url).hostname,
 }));
-mock.module("@/lib/interaction/open-url", () => ({ openExternalUrl: mock() }));
+const openExternalUrl = mock();
+mock.module("@/lib/interaction/open-url", () => ({ openExternalUrl }));
 mock.module("@/features/settings/components/settings-ui", () => ({
   SettingsCard: Surface,
   SettingsButton: ({ label }: { label: string }) => <span>{label}</span>,
@@ -240,10 +273,9 @@ test("Lemmy uses the native community toolbar and keeps external counts and read
   );
   for (const label of [
     "Lemmy logo",
-    ">Lemmy<",
+    "Visit on Lemmy",
     community.handle,
     "1.2k subscribers",
-    "Open original community",
     "About and rules",
     "Active",
     "Hot",
@@ -255,6 +287,11 @@ test("Lemmy uses the native community toolbar and keeps external counts and read
   ]) {
     expect(html).toContain(label);
   }
+  expect(html.match(/Visit on Lemmy/gu)).toHaveLength(1);
+  expect(html).toContain('data-colors="#000000,#000000"');
+  expect(html).not.toContain("Open original community");
+  controls.get("Visit on Lemmy")?.();
+  expect(openExternalUrl).toHaveBeenCalledWith(community.id);
   expect(html.match(/role="tab"/gu)).toHaveLength(4);
   expect(html.match(/role="tab" aria-selected="true"/gu)).toHaveLength(1);
   expect(html).not.toMatch(/read.only|join|aura|members|vote|amplify/iu);
@@ -358,4 +395,45 @@ test("the About and Rules cards keep community metadata separate and replace the
   } finally {
     viewportWidth = 400;
   }
+});
+
+const { LemmyPagination } = await import("./lemmy-pagination");
+const { CommunityFeedSkeleton } = await import("./community-feed-skeleton");
+
+test("blocked destinations cannot create a visit control and the loading view uses skeletons", () => {
+  const html = renderToStaticMarkup(
+    <LemmyCommunityHeader
+      community={{ ...community, id: "http://127.0.0.1/" }}
+      sort="active"
+      onSort={mock()}
+    />
+  );
+  expect(html).not.toContain("Visit on Lemmy");
+  const loading = renderToStaticMarkup(<CommunityFeedSkeleton />);
+  expect(loading).toContain('role="progressbar"');
+  expect(loading).toContain("Feed placeholders");
+});
+
+test("numbered navigation marks the current page and enables only known cursors", () => {
+  const onPage = mock();
+  controls.clear();
+  const html = renderToStaticMarkup(
+    <LemmyPagination page={2} lastKnown={3} onPage={onPage} />
+  );
+  expect(html.match(/aria-selected="true"/gu)).toHaveLength(1);
+  expect([...controls.keys()]).toEqual([
+    "Previous page",
+    "Page 1",
+    "Page 3",
+    "Next page",
+  ]);
+  controls.get("Page 1")?.();
+  expect(onPage).toHaveBeenCalledWith(1);
+  controls.get("Next page")?.();
+  expect(onPage).toHaveBeenCalledWith(3);
+  controls.clear();
+  renderToStaticMarkup(
+    <LemmyPagination page={1} lastKnown={1} onPage={onPage} />
+  );
+  expect(controls.size).toBe(0);
 });

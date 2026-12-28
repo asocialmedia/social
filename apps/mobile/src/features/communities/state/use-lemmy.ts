@@ -15,14 +15,27 @@ import { useProtocolResource } from "@/features/network/state/use-protocol-resou
 import { lemmyPath, visibleLemmy } from "../lib/lemmy";
 import type { LemmyRequest } from "../lib/lemmy";
 
-export function useLemmy(request: LemmyRequest, enabled = true) {
+export function useLemmyViewer() {
   const { isPending, user } = useSessionContext();
   const network = useNetworkSettings();
   const explicit = Boolean(
     user && network.ready && network.settings.preferences.showExplicitContent
   );
-  const path = lemmyPath(request);
   const scope = `lemmy:${network.viewer}:${network.scope}:${explicit}`;
+  return { scope, isPending, user, explicit };
+}
+
+export function useLemmy(request: LemmyRequest, enabled = true) {
+  const viewer = useLemmyViewer();
+  return useScopedLemmy(viewer, request, enabled);
+}
+
+export function useScopedLemmy(
+  { scope, user, isPending, explicit }: ReturnType<typeof useLemmyViewer>,
+  request: LemmyRequest,
+  enabled = true
+) {
+  const path = lemmyPath(request);
   const result = useProtocolResource(
     `${scope}:${path}`,
     async (signal) => {

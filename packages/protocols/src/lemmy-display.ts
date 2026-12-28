@@ -1,4 +1,4 @@
-import type { LemmyComment } from "./lemmy";
+import type { LemmyComment, LemmyCommunity } from "./lemmy";
 
 export interface LemmyReplyNode {
   comment: LemmyComment;
@@ -112,4 +112,27 @@ export function splitLemmySidebar(description: string) {
     .replaceAll(/\n(?:[ \t]*\n){2,}/gu, "\n\n")
     .trim();
   return { about, rules };
+}
+
+// Only offer pages with a known cursor. Lemmy does not supply a total.
+export function lemmyPageNumbers(current: number, lastKnown: number) {
+  const start = Math.max(1, Math.min(current - 2, lastKnown - 4));
+  return Array.from({ length: Math.min(5, lastKnown) }, (_, i) => start + i);
+}
+
+// The caller supplies the same viewer-filtered community list as the directory.
+export function lemmyDiscoverySections(communities: readonly LemmyCommunity[]) {
+  const unique = [
+    ...new Map(communities.map((item) => [item.id, item])).values(),
+  ];
+  function rankedBy(metric: "subscribers" | "activeMonthly") {
+    return unique
+      .filter((item) => item[metric] > 0)
+      .toSorted((a, b) => b[metric] - a[metric] || a.id.localeCompare(b.id))
+      .slice(0, 12);
+  }
+  return {
+    popular: rankedBy("subscribers"),
+    active: rankedBy("activeMonthly"),
+  };
 }

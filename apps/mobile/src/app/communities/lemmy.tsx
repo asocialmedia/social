@@ -9,10 +9,10 @@ import { useState } from "react";
 import { FlatList, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Spinner3D } from "@/components/feedback/spinner-3d";
-import { useSessionContext } from "@/features/auth/state/session";
+import { CommunityFeedSkeleton } from "@/features/communities/components/community-feed-skeleton";
 import { LemmyCommunityHeader } from "@/features/communities/components/lemmy-community-card";
 import { LemmyMatureNotice } from "@/features/communities/components/lemmy-content";
+import { LemmyPagination } from "@/features/communities/components/lemmy-pagination";
 import {
   LemmyPostCard,
   LemmyReply,
@@ -22,11 +22,19 @@ import {
   LemmySidebarButton,
   useLemmySidebar,
 } from "@/features/communities/components/lemmy-sidebar";
-import { useLemmy } from "@/features/communities/state/use-lemmy";
+import {
+  firstLemmyPage,
+  knownLemmyCursors,
+} from "@/features/communities/lib/lemmy";
+import {
+  useLemmyViewer,
+  useScopedLemmy,
+} from "@/features/communities/state/use-lemmy";
 import { FeedErrorState } from "@/features/feed/components/feed-error-state";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { MobileHeader } from "@/features/home/components/mobile-header";
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
+import { PostDetailSkeleton } from "@/features/post/components/post-detail-skeleton";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
@@ -38,6 +46,7 @@ export default function LemmyRoute() {
     community?: string;
     post?: string;
   }>();
+  const viewer = useLemmyViewer();
   const target = community ?? post;
   if (
     !target ||
@@ -48,7 +57,8 @@ export default function LemmyRoute() {
   }
   return (
     <LemmyReader
-      key={`${post ? "post" : "community"}:${target}`}
+      key={`${viewer.scope}:${post ? "post" : "community"}:${target}`}
+      viewer={viewer}
       target={target}
       discussion={Boolean(post)}
     />
@@ -56,25 +66,28 @@ export default function LemmyRoute() {
 }
 
 function LemmyReader({
+  viewer,
   target,
   discussion,
 }: {
+  viewer: ReturnType<typeof useLemmyViewer>;
   target: string;
   discussion: boolean;
 }) {
   const { theme } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user } = useSessionContext();
+  const { user } = viewer;
   const unreadCount = useUnreadNotificationCount(
     user?.id ?? null,
     Boolean(user)
   );
   const [dockHeight, setDockHeight] = useState(56);
   const [sort, setSort] = useState<LemmySort>("active");
-  const [cursors, setCursors] = useState<string[]>([]);
-  const cursor = cursors.at(-1);
-  const result = useLemmy(
+  const [pages, setPages] = useState(firstLemmyPage);
+  const cursor = pages.cursors[pages.page - 2];
+  const result = useScopedLemmy(
+    viewer,
     discussion
       ? { kind: "discussion", post: target }
       : { kind: "feed", community: target, sort, cursor }
@@ -87,7 +100,17 @@ function LemmyReader({
     bottomInset: insets.bottom,
     dockHeight,
   });
-  const next = data && "nextCursor" in data ? data.nextCursor : null;
+  const cursors =
+    data && "nextCursor" in data
+      ? knownLemmyCursors(pages, data.nextCursor)
+      : pages.cursors;
+  const pager = discussion ? undefined : (
+    <LemmyPagination
+      page={pages.page}
+      lastKnown={cursors.length + 1}
+      onPage={(page) => setPages({ page, cursors })}
+    />
+  );
   function back() {
     if (router.canGoBack()) {
       router.back();
@@ -97,10 +120,13 @@ function LemmyReader({
   }
   const muted = { color: theme.dividerText };
   const foreground = { color: theme.inputText };
+  const skeleton = discussion ? (
+    <PostDetailSkeleton />
+  ) : (
+    <CommunityFeedSkeleton />
+  );
   const fallback = result.loading ? (
-    <View className="flex-1 items-center justify-center">
-      <Spinner3D size={36} />
-    </View>
+    skeleton
   ) : (
     <View className="flex-1 items-center justify-center">
       <FeedErrorState
@@ -114,13 +140,7 @@ function LemmyReader({
           void result.refetch();
         }}
       />
-      {cursor ? (
-        <SettingsButton
-          label="Previous page"
-          tone="gray"
-          onPress={() => setCursors(cursors.slice(0, -1))}
-        />
-      ) : null}
+      {pages.page > 1 ? pager : null}
     </View>
   );
   return (
@@ -139,6 +159,7 @@ function LemmyReader({
         >
           <View className="flex-1 flex-row">
             <FlatList<LemmyPost | LemmyReplyNode>
+              key={`${sort}:${pages.page}`}
               {...LIST_VIRTUALIZATION_PROPS}
               style={{ flex: 1 }}
               showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
@@ -203,8 +224,10 @@ function LemmyReader({
                       community={data.community}
                       sort={sort}
                       onSort={(nextSort) => {
-                        setSort(nextSort);
-                        setCursors([]);
+                        if (nextSort !== sort) {
+                          setSort(nextSort);
+                          setPages(firstLemmyPage);
+                        }
                       }}
                     />
                   )}
@@ -237,23 +260,7 @@ function LemmyReader({
                   </Text>
                 )
               }
-              ListFooterComponent={
-                <View className="flex-row flex-wrap justify-between gap-3 p-4">
-                  {cursor ? (
-                    <SettingsButton
-                      label="Previous"
-                      tone="gray"
-                      onPress={() => setCursors(cursors.slice(0, -1))}
-                    />
-                  ) : null}
-                  {next && !cursors.includes(next) ? (
-                    <SettingsButton
-                      label="Next page"
-                      onPress={() => setCursors([...cursors, next])}
-                    />
-                  ) : null}
-                </View>
-              }
+              ListFooterComponent={pager}
             />
             {sidebar ? (
               <ScrollView

@@ -9,13 +9,13 @@ import {
   Users,
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import Link, { useLinkStatus } from "next/link";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type React from "react";
 import { useRef } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
-import Spinner3D from "@/components/layouts/feedback/spinner-3d";
+import { LinkStatusHint } from "@/components/layouts/feedback/link-status-hint";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useHideOnPageScroll } from "@/hooks/use-hide-on-scroll";
 import { useOpenComposer } from "@/hooks/use-open-composer";
@@ -71,19 +71,6 @@ const FilledPlus: React.FC<{ className?: string }> = ({ className }) => (
     <path d="M14 4h-4v6H4v4h6v6h4v-6h6v-4h-6z" />
   </svg>
 );
-
-// Replaces the icon with the app's 3D spinner while that link navigates to a
-// DIFFERENT page; hammering the tab you are already on must not flash anything.
-const NavIcon: React.FC<{ active: boolean; icon: typeof Home }> = ({
-  active,
-  icon: Icon,
-}) => {
-  const { pending } = useLinkStatus();
-  if (pending && !active) {
-    return <Spinner3D className="size-5" />;
-  }
-  return <Icon className="size-5 transition-colors" />;
-};
 
 const MobileBottomNav: React.FC<{
   hidden?: boolean;
@@ -143,7 +130,9 @@ const MobileBottomNav: React.FC<{
 
     const inner = (
       <>
-        <NavIcon active={isActive} icon={Icon} />
+        <LinkStatusHint active={isActive} href={href} className="size-5">
+          <Icon className="size-5 transition-colors" />
+        </LinkStatusHint>
         {href === "/messages" && unreadMessageCount > 0 ? (
           <span className="absolute -top-0.5 -right-0.5 z-20 flex h-4 min-w-4 items-center justify-center rounded-full border border-[hsl(var(--background-alt))] bg-linear-to-b from-[#ff9500] to-[#e65500] px-1 text-[9px] font-semibold text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),0_1px_2px_rgba(0,0,0,0.2)]">
             {formatCount(unreadMessageCount)}

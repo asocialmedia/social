@@ -150,7 +150,7 @@ export default function CommunityFeed({
 
   let body: React.ReactNode;
   if (status === "pending") {
-    body = <FeedViewSkeleton />;
+    body = <FeedViewSkeleton source="asm" />;
   } else if (status === "error") {
     body = (
       <EmptyFeedState
@@ -211,7 +211,7 @@ export default function CommunityFeed({
           showCommunity={false}
           sortBy="server"
         />
-        {isFetchingNextPage ? <LoadMoreSkeleton /> : null}
+        {isFetchingNextPage ? <LoadMoreSkeleton source="asm" /> : null}
         {hasNextPage ? null : <FeedEnd />}
       </InfiniteScrollContainer>
     );

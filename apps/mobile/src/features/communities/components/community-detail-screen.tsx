@@ -106,6 +106,7 @@ import {
   CommunitySortTab,
   CommunityToolbar,
 } from "./community-detail-header";
+import { CommunityFeedSkeleton } from "./community-feed-skeleton";
 import { CommunityJoinButton } from "./community-join-button";
 import { CommunityJoinRequests } from "./community-join-requests";
 import { CommunityMatureGate } from "./community-mature-gate";
@@ -672,8 +673,7 @@ export function CommunityDetailScreen() {
           user={headerUser}
           unreadCount={unreadNotifications}
         />
-        <View style={{ backgroundColor: theme.cardBg, height: 144 }} />
-        <FeedSkeleton />
+        <CommunityFeedSkeleton />
       </View>
     );
   }

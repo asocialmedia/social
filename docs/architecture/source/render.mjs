@@ -676,8 +676,8 @@ draw(
       380,
       "check",
       "green",
-      "Federated cards",
-      "Origin, rules and upstream counts",
+      "Federated discovery",
+      "Popular and monthly active lists",
     ],
     [
       560,
@@ -702,7 +702,7 @@ draw(
       "feed",
       "green",
       "Discussion",
-      "Plain text runs and bounded replies",
+      "Paged posts and bounded replies",
     ],
     [
       560,

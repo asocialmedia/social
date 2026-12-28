@@ -29,14 +29,14 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import Image from "next/image";
-import Link, { useLinkStatus } from "next/link";
+import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type React from "react";
 import { useCallback } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { JoinedCommunitiesRail } from "@/components/communities/rails/joined-communities-rail";
-import Spinner3D from "@/components/layouts/feedback/spinner-3d";
+import { LinkStatusHint } from "@/components/layouts/feedback/link-status-hint";
 import { RecentChatsRail } from "@/components/messages/recent-chats-rail";
 import { useSpotlight } from "@/components/search/spotlight-provider";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
@@ -167,17 +167,6 @@ const renderCollapsedActionItem = ({
   </Tooltip>
 );
 
-// Right-edge loading indicator for sidebar rows: shows the app's 3D spinner
-// while this link navigates to a NEW page. Mashing the entry for the page you
-// are already on never flashes anything.
-const SidebarPendingHint: React.FC<{ active: boolean }> = ({ active }) => {
-  const { pending } = useLinkStatus();
-  if (pending && !active) {
-    return <Spinner3D className="size-5" />;
-  }
-  return null;
-};
-
 const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -266,7 +255,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
           )}
         />
         <span className="min-w-0 flex-1">{label}</span>
-        <SidebarPendingHint active={isActive} />
+        <LinkStatusHint active={isActive} href={href} className="size-5" />
         {count !== undefined && count > 0 ? (
           <span className="border-border/60 bg-muted/50 text-muted-foreground flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums">
             {count}

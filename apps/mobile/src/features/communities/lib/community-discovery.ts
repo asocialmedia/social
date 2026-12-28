@@ -1,3 +1,4 @@
+import { lemmyDiscoverySections } from "@asm/protocols/contracts";
 import type { LemmyCommunity } from "@asm/protocols/contracts";
 
 import type { CommunityData, CommunityPage } from "./communities-api";
@@ -16,6 +17,13 @@ export const COMMUNITY_SOURCES = [
 export type CommunitySource = (typeof COMMUNITY_SOURCES)[number]["value"];
 export type CommunityDiscoveryRow =
   | { key: string; kind: "lemmy"; community: LemmyCommunity }
+  | {
+      key: "lemmy-popular" | "lemmy-active";
+      kind: "lemmy-rail";
+      communities: LemmyCommunity[];
+      icon: "users" | "zap";
+      title: string;
+    }
   | { key: "hero"; kind: "hero" }
   | { key: "search"; kind: "search" }
   | { key: "browse"; kind: "browse" }
@@ -73,6 +81,27 @@ export function communityDiscoveryRows({
       if (rail.communities.length) {
         rows.push({ ...rail, kind: "rail" });
       }
+    }
+  }
+  if (showRails && source !== "asm" && federated.length) {
+    const { popular, active } = lemmyDiscoverySections(federated);
+    if (popular.length) {
+      rows.push({
+        kind: "lemmy-rail",
+        key: "lemmy-popular",
+        title: "Popular on Lemmy",
+        icon: "users",
+        communities: popular,
+      });
+    }
+    if (active.length) {
+      rows.push({
+        kind: "lemmy-rail",
+        key: "lemmy-active",
+        title: "Most active this month on Lemmy",
+        icon: "zap",
+        communities: active,
+      });
     }
   }
   rows.push({ key: "browse", kind: "browse" });

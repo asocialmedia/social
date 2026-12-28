@@ -9,6 +9,7 @@ import { metaChip } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
+import { UserListSkeleton } from "@/features/profile/components/user-list-skeleton";
 import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -283,7 +284,7 @@ export function CommunityRosterCard({
       );
     }
     if (members === null) {
-      return <Spinner3D size={24} style={styles.loader} />;
+      return <UserListSkeleton />;
     }
     if (members.length === 0) {
       return (
@@ -413,7 +414,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
   },
-  loader: { alignSelf: "center", marginVertical: 12 },
   manage: {
     width: 44,
     height: 44,

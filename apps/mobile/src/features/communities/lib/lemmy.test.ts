@@ -3,7 +3,13 @@ import { expect, test } from "bun:test";
 import { filterLemmyDirectory } from "@asm/protocols/contracts";
 import type { LemmyCommunity, LemmyPost } from "@asm/protocols/contracts";
 
-import { lemmyImageSource, lemmyPath, visibleLemmy } from "./lemmy";
+import {
+  firstLemmyPage,
+  knownLemmyCursors,
+  lemmyImageSource,
+  lemmyPath,
+  visibleLemmy,
+} from "./lemmy";
 
 const community: LemmyCommunity = {
   id: "https://example.org/c/science",
@@ -110,4 +116,21 @@ test("mature content is withheld in every reader without a confirmed opt-in", ()
   ).toBeNull();
   expect(visibleLemmy(thread, true)).toEqual(thread);
   expect(visibleLemmy(directory, true)).toEqual(directory);
+});
+
+test("a revisited page retains valid forward cursors and drops changed or cyclic continuations", () => {
+  expect(knownLemmyCursors(firstLemmyPage, "next")).toEqual(["next"]);
+  const cursors = ["two", "three", "four"];
+  expect(knownLemmyCursors({ page: 1, cursors }, "two")).toEqual(cursors);
+  expect(knownLemmyCursors({ page: 2, cursors }, "three")).toEqual(cursors);
+  expect(knownLemmyCursors({ page: 2, cursors }, "new")).toEqual([
+    "two",
+    "new",
+  ]);
+  expect(knownLemmyCursors({ page: 3, cursors }, "two")).toEqual([
+    "two",
+    "three",
+  ]);
+  expect(knownLemmyCursors({ page: 2, cursors }, null)).toEqual(["two"]);
+  expect(knownLemmyCursors(firstLemmyPage, null)).toEqual([]);
 });

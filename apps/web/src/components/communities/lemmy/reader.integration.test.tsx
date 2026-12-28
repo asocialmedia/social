@@ -242,6 +242,12 @@ test("sorting clears page state, pagination deduplicates canonical posts and eve
   expect(dom.document.body.textContent).not.toMatch(
     /Read.only|Join community|Create post|Aura/iu
   );
+  const visit = dom.document.querySelector<HTMLAnchorElement>(
+    'header a[target="_blank"]'
+  );
+  expect(visit?.classList.contains("btn-3d-lemmy")).toBe(true);
+  expect(visit?.href).toBe(community.id);
+  expect(visit?.textContent).toBe("Visit on Lemmy");
   const sidebar = dom.document.querySelector("aside");
   expect(sidebar?.querySelectorAll(".surface-3d")).toHaveLength(2);
   expect(sidebar?.querySelector("ol")?.children).toHaveLength(2);
@@ -261,8 +267,11 @@ test("sorting clears page state, pagination deduplicates canonical posts and eve
   expect(dom.document.querySelector("article")?.textContent).not.toContain(
     "Lemmy"
   );
-  await click("Load more posts");
-  expect(dom.document.body.textContent?.match(/First story/gu)).toHaveLength(1);
+  await click("Next");
+  expect(dom.document.body.textContent).not.toContain("First story");
+  expect(
+    dom.document.querySelector('button[aria-current="page"]')?.textContent
+  ).toBe("2");
   expect(dom.document.body.textContent).toContain("Second story");
   expect(dom.document.body.textContent).not.toContain("Load more posts");
   const hero = dom.document.querySelector("header h1");
@@ -344,28 +353,67 @@ test("a community withdrawn during pagination retires the entire visible feed", 
       : Response.json({ community, posts: [post], nextCursor: "second" })
   );
   expect(dom.document.body.textContent).toContain(post.title);
-  await click("Load more posts");
+  await click("Next");
   expect(dom.document.body.textContent).not.toContain(post.title);
   expect(dom.document.body.textContent).toContain(
     "unavailable or hidden by your settings"
   );
 });
 
-test("long feeds stop at five pages and offer the original server", async () => {
-  await render("community=games", () =>
-    Response.json({
+test("a cursor page replaces its predecessor, with bounded controls and backtracking beyond five pages", async () => {
+  await render("community=games", (search) => {
+    const page = Number(search.get("cursor") ?? 1);
+    return Response.json({
       community,
-      posts: [post],
-      nextCursor: String(requests.length),
-    })
-  );
-  for (let page = 1; page < 5; page += 1) {
+      posts: [
+        {
+          ...post,
+          id: `https://example.org/post/${page}`,
+          title: `Story ${page}`,
+        },
+      ],
+      nextCursor: page === 7 ? null : String(page + 1),
+    });
+  });
+  for (let page = 1; page < 7; page += 1) {
     // oxlint-disable-next-line no-await-in-loop -- Each click needs the previous page's cursor.
-    await click("Load more posts");
+    await click("Next");
   }
-  expect(dom.document.body.textContent).toContain("For older posts");
-  expect(dom.document.body.textContent).not.toContain("Load more posts");
-  expect(requests).toHaveLength(5);
+  expect(dom.document.body.textContent).toContain("Story 7");
+  expect(dom.document.querySelectorAll("article")).toHaveLength(1);
+  expect(
+    dom.document.querySelectorAll('button[aria-label^="Page "]')
+  ).toHaveLength(5);
+  await click("Previous");
+  expect(dom.document.body.textContent).toContain("Story 6");
+  await click("5");
+  expect(dom.document.body.textContent).toContain("Story 5");
+  await click("7");
+  expect(dom.document.body.textContent).toContain("Story 7");
+  viewer = "different";
+  await render("community=games", () =>
+    Response.json({ community, posts: [post], nextCursor: null })
+  );
+  expect(requests.at(-1)).not.toContain("cursor=");
+  expect(dom.document.body.textContent).toContain("First story");
+});
+
+test("a failed page keeps navigation and retries the same cursor", async () => {
+  await render("community=games", (search) => {
+    if (search.has("cursor")) {
+      return requests.length === 2
+        ? Response.json({}, { status: 503 })
+        : Response.json({ community, posts: [], nextCursor: null });
+    }
+    return Response.json({ community, posts: [post], nextCursor: "page2" });
+  });
+  await click("Next");
+  expect(dom.document.body.textContent).toContain("Couldn’t load page 2");
+  expect(dom.document.body.textContent).not.toContain(post.title);
+  await click("Retry");
+  expect(requests.at(-1)).toContain("cursor=page2");
+  await click("Previous");
+  expect(dom.document.body.textContent).toContain(post.title);
 });
 
 function mockDirectory(includeNative: boolean) {
@@ -437,12 +485,20 @@ test("All waits for Lemmy during cache restoration when the ASM directory is emp
   await render("directory", response);
   expect(dom.document.body.textContent).toContain(community.handle);
   expect(dom.document.body.textContent).toContain("1 Result");
+  expect(dom.document.body.textContent).toContain("Popular on Lemmy");
+  expect(dom.document.body.textContent).toContain(
+    "Most active this month on Lemmy"
+  );
   const hero = dom.document.querySelector("header");
   expect(hero?.textContent).toContain("Create community");
   expect(hero?.textContent).toContain("All sources");
   expect(dom.document.body.textContent).not.toContain("ASM spaces");
   expect(dom.document.body.textContent).not.toContain("Read only");
   await chooseSource("ASM");
+  expect(dom.document.body.textContent).not.toContain("Popular on Lemmy");
+  expect(dom.document.body.textContent).not.toContain(
+    "Most active this month on Lemmy"
+  );
   expect(dom.document.body.textContent).toContain("Nothing in All yet");
   const trigger = dom.document.querySelector<HTMLButtonElement>(
     'button[aria-label="ASM, choose community source"]'
@@ -478,9 +534,17 @@ test("the directory isolates a failed Lemmy request and filters both sources aft
   expect(dom.document.body.textContent).toContain(community.handle);
   expect(dom.document.body.textContent).not.toContain("Mature club");
   await chooseSource("Lemmy");
+  expect(dom.document.body.textContent).toContain("Popular on Lemmy");
+  expect(dom.document.body.textContent).toContain(
+    "Most active this month on Lemmy"
+  );
   expect(dom.document.body.textContent).not.toContain("Retro Club");
   expect(dom.document.body.textContent).toContain(community.handle);
   await chooseSource("ASM");
+  expect(dom.document.body.textContent).not.toContain("Popular on Lemmy");
+  expect(dom.document.body.textContent).not.toContain(
+    "Most active this month on Lemmy"
+  );
   expect(dom.document.body.textContent).toContain("Retro Club");
   expect(dom.document.body.textContent).not.toContain(community.handle);
   expect(requests).toEqual([

@@ -2,7 +2,6 @@ import { lemmyLink } from "@asm/protocols/contracts";
 import type { LemmyCommunity, LemmySort } from "@asm/protocols/contracts";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { ExternalLink } from "lucide-react-native";
 import {
   Pressable,
   ScrollView,
@@ -12,9 +11,9 @@ import {
   useWindowDimensions,
 } from "react-native";
 
-import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { LemmyIcon } from "@/features/feed/components/lemmy-icon";
 import { CountChip } from "@/features/network/components/network-panels/panel-ui";
+import { ExternalVisitButton } from "@/features/profile/components/external-visit-button";
 import { SettingsCard } from "@/features/settings/components/settings-ui";
 import { formatNumber } from "@/lib/format/format-number";
 import { openExternalUrl } from "@/lib/interaction/open-url";
@@ -82,14 +81,11 @@ export function LemmyCommunityHeader({
         name={community.title}
         actions={
           <>
-            <CommunitySourceBadge source="lemmy" />
             {community.nsfw ? <CountChip label="18+" /> : null}
             {origin ? (
-              <IconButton3D
-                icon={ExternalLink}
-                size={36}
-                iconSize={16}
-                accessibilityLabel="Open original community"
+              <ExternalVisitButton
+                icon={<LemmyIcon reversed />}
+                provider="Lemmy"
                 onPress={() => {
                   void openExternalUrl(origin);
                 }}
@@ -131,8 +127,10 @@ export function LemmyCommunityHeader({
 
 export function LemmyCommunityCard({
   community,
+  width,
 }: {
   community: LemmyCommunity;
+  width?: number;
 }) {
   const router = useRouter();
   const { theme } = useAppTheme();
@@ -146,7 +144,7 @@ export function LemmyCommunityCard({
           params: { community: community.ref },
         })
       }
-      style={({ pressed }) => ({ opacity: pressed ? 0.88 : 1 })}
+      style={({ pressed }) => ({ opacity: pressed ? 0.88 : 1, width })}
     >
       <SettingsCard
         padded={false}

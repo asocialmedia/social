@@ -6,7 +6,8 @@ import type {
   LemmyFeed,
   LemmySort,
 } from "@asm/protocols/contracts";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 
@@ -68,45 +69,81 @@ export function useLemmyDirectory(enabled: boolean) {
   };
 }
 
-// Keep focus revalidation bounded even if the reader stays on this feed.
-const maxFeedPages = 5;
+interface FeedPage {
+  cursor: string;
+  ids: string[];
+}
+
+function firstPage(scope: string) {
+  const pages: FeedPage[] = [{ cursor: "", ids: [] }];
+  return { scope, pages, index: 0 };
+}
 
 export function useLemmyFeed(community: string, sort: LemmySort) {
   const { allowExplicit, queryKey } = useLemmyScope();
-  const query = useInfiniteQuery({
+  const scope = JSON.stringify([...queryKey, allowExplicit]);
+  const key = JSON.stringify([scope, community, sort]);
+  const [history, setHistory] = useState(() => firstPage(key));
+  const current = history.scope === key ? history : firstPage(key);
+  if (current !== history) {
+    setHistory(current);
+  }
+  const { index, pages } = current;
+  const cursor = pages[index]?.cursor ?? "";
+  // Only the visible page holds content and revalidates on focus. Other pages
+  // keep their signed cursor and canonical IDs for backtracking and deduplication.
+  const query = useQuery({
     ...policy,
-    queryKey: [...queryKey, "community", community, sort],
-    initialPageParam: "",
-    queryFn: ({ pageParam, signal }) =>
+    queryKey: [
+      ...queryKey,
+      "community",
+      allowExplicit,
+      community,
+      sort,
+      cursor,
+    ],
+    queryFn: ({ signal }) =>
       readLemmy<LemmyFeed>(signal, {
         community,
         sort,
-        ...(pageParam ? { cursor: pageParam } : {}),
+        ...(cursor ? { cursor } : {}),
       }),
-    getNextPageParam: (page, pages, _cursor, cursors) =>
-      pages.length < maxFeedPages &&
-      page.nextCursor &&
-      !cursors.includes(page.nextCursor)
-        ? page.nextCursor
-        : null,
   });
-  const pages = query.data?.pages ?? [];
-  const latest = pages.at(-1);
-  const posts = new Map<string, LemmyFeed["posts"][number]>();
-  for (const page of pages) {
-    for (const post of page.posts) {
-      if (allowExplicit || !post.nsfw) {
-        posts.set(post.id, post);
+  const data = query.isError ? undefined : query.data;
+  const previous = pages.slice(0, index);
+  const seen = new Set(previous.flatMap((page) => page.ids));
+  const posts = (data?.posts ?? []).filter((post) => {
+    if (seen.has(post.id) || (!allowExplicit && post.nsfw)) {
+      return false;
+    }
+    seen.add(post.id);
+    return true;
+  });
+  const known = [...pages];
+  if (data) {
+    known[index] = { cursor, ids: posts.map((post) => post.id) };
+    const next = data.nextCursor;
+    // A refreshed upstream cursor invalidates the rest of the old chain.
+    if (next !== pages[index + 1]?.cursor) {
+      known.length = index + 1;
+      if (next && !known.some((page) => page.cursor === next)) {
+        known.push({ cursor: next, ids: [] });
       }
     }
   }
   return {
     ...query,
     community:
-      allowExplicit || !latest?.community.nsfw ? latest?.community : undefined,
-    truncated: pages.length >= maxFeedPages && Boolean(latest?.nextCursor),
-    posts: [...posts.values()],
-    scope: JSON.stringify(queryKey),
+      allowExplicit || !data?.community.nsfw ? data?.community : undefined,
+    posts,
+    scope,
+    page: index + 1,
+    lastKnown: known.length,
+    goToPage(page: number) {
+      if (known[page - 1] && page !== index + 1) {
+        setHistory({ scope: key, pages: known, index: page - 1 });
+      }
+    },
   };
 }
 

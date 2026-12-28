@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 
-import { lemmyReplyTree, splitLemmySidebar } from "./lemmy-display";
+import {
+  lemmyDiscoverySections,
+  lemmyPageNumbers,
+  lemmyReplyTree,
+  splitLemmySidebar,
+} from "./lemmy-display";
 
 test("keeps unrelated prose and later sections separate from numbered rules", () => {
   expect(
@@ -67,4 +72,54 @@ test("Eddie reply branches preserve upstream order and bind only to existing par
   expect(
     lemmyReplyTree(Array.from({ length: 60 }, (_, index) => comment(0, index)))
   ).toHaveLength(50);
+});
+
+test("directory shelves rank independent upstream counts and leave the original grid alone", () => {
+  const community = {
+    handle: "!test@lemmy.world",
+    title: "Test",
+    icon: null,
+    banner: null,
+    description: "",
+    category: "gaming",
+    nsfw: false,
+    posts: 10,
+    ref: "abc",
+  };
+  const popular = {
+    ...community,
+    id: "https://example.org/c/a",
+    subscribers: 90,
+    activeMonthly: 4,
+  };
+  const active = {
+    ...community,
+    id: "https://example.org/c/b",
+    subscribers: 20,
+    activeMonthly: 16,
+  };
+  const empty = {
+    ...community,
+    id: "https://example.org/c/c",
+    subscribers: 0,
+    activeMonthly: 0,
+  };
+  const grid = [active, empty, popular, { ...active }];
+  expect(lemmyDiscoverySections(grid)).toEqual({
+    popular: [popular, active],
+    active: [active, popular],
+  });
+  expect(grid[0]).toBe(active);
+  expect(
+    lemmyDiscoverySections(
+      Array.from({ length: 20 }, (_, i) => ({ ...popular, id: String(i) }))
+    ).active
+  ).toHaveLength(12);
+});
+
+test("numbered navigation shows a sliding window limited to known cursors", () => {
+  expect(lemmyPageNumbers(1, 2)).toEqual([1, 2]);
+  expect(lemmyPageNumbers(3, 9)).toEqual([1, 2, 3, 4, 5]);
+  expect(lemmyPageNumbers(6, 9)).toEqual([4, 5, 6, 7, 8]);
+  expect(lemmyPageNumbers(9, 9)).toEqual([5, 6, 7, 8, 9]);
 });

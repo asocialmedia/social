@@ -41,6 +41,7 @@ import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import CommunityRoleSummary from "@/components/profile/community-role-summary";
 import { ProfileMutualAvatars } from "@/components/profile/profile-mutual-avatars";
 import { ExternalFollowButton } from "@/components/protocols/external-follow-button";
+import { ExternalVisitButton } from "@/components/protocols/external-visit-button";
 import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { SafetyDialog } from "@/components/safety-dialog";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
@@ -197,15 +198,11 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   );
   const providerName = external?.source === "mastodon" ? "Mastodon" : "Bluesky";
   const contactAction = external ? (
-    <a
-      className={`${external.source === "mastodon" ? "btn-3d-mastodon" : "btn-3d-bluesky"} inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[13px] whitespace-nowrap sm:text-sm`}
+    <ExternalVisitButton
       href={external.url}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      <ExternalSourceIcon source={external.source} reversed />
-      Visit on {providerName}
-    </a>
+      provider={providerName}
+      icon={<ExternalSourceIcon source={external.source} reversed />}
+    />
   ) : (
     <Link
       aria-label={`Message ${liveUserData.displayName || liveUserData.username}`}

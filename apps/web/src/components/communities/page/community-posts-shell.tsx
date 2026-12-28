@@ -96,6 +96,10 @@ export function CommunityPostsShell({
     style: slugStyle,
   } = useCommunityHeaderIdentity(progress, getBoundary, "text");
   const detailsOpacity = useTransform(progress, [0, 0.5], [1, 0]);
+  // Collapsed header actions must leave both the hit area and the tab order.
+  const detailsVisibility = useTransform(() =>
+    detailsOpacity.get() > 0 ? "visible" : "hidden"
+  );
 
   useEffect(() => {
     const viewport = scrollRef.current;
@@ -201,7 +205,10 @@ export function CommunityPostsShell({
               nameStyle,
               slugRef,
               slugStyle,
-              detailsStyle: { opacity: detailsOpacity },
+              detailsStyle: {
+                opacity: detailsOpacity,
+                visibility: detailsVisibility,
+              },
             })}
           </div>
           <div className="absolute inset-0 z-20">

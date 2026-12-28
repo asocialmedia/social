@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "@/app/(main)/session-provider";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
 import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
+import CommunityPageSkeleton from "@/components/layouts/skeletons/community-page-skeleton";
 import { useCommunityChatViewport } from "@/hooks/use-community-chat-viewport";
 import { useCommunityNavigation } from "@/hooks/use-community-navigation";
 import { communityChatChannelsQuery } from "@/lib/communities/chat-channels-query";
@@ -281,9 +282,10 @@ export default function ClientCommunity({
       );
     }
     return (
-      <output className="text-muted-foreground p-6 text-sm">
-        Checking community access…
-      </output>
+      <>
+        <output className="sr-only">Checking community access…</output>
+        <CommunityPageSkeleton />
+      </>
     );
   }
 

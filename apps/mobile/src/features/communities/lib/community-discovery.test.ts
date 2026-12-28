@@ -112,13 +112,22 @@ test("mixed results keep the ASM rails and Aura map separate from canonical Lemm
     "search",
     "joined",
     "growing",
+    "lemmy-popular",
+    "lemmy-active",
     "browse",
     "community:community",
     `lemmy:${external.id}`,
   ]);
   expect(
     communityDiscoveryRows({ ...inputs, source: "lemmy" }).map((row) => row.key)
-  ).toEqual(["hero", "search", "browse", `lemmy:${external.id}`]);
+  ).toEqual([
+    "hero",
+    "search",
+    "lemmy-popular",
+    "lemmy-active",
+    "browse",
+    `lemmy:${external.id}`,
+  ]);
   expect(
     communityDiscoveryRows({ ...inputs, source: "asm" }).some(
       (row) => row.kind === "lemmy"
@@ -144,6 +153,32 @@ test("mixed results keep the ASM rails and Aura map separate from canonical Lemm
       { ...external, id: "https://example.org/c/music" },
     ],
   };
+  const activeCommunity = {
+    ...external,
+    id: "https://example.org/c/active",
+    subscribers: 1,
+    activeMonthly: 999,
+  };
+  const lemmyRows = communityDiscoveryRows({
+    ...inputs,
+    source: "lemmy",
+    federated: [external, activeCommunity],
+  });
+  expect(lemmyRows.find((row) => row.key === "lemmy-popular")).toMatchObject({
+    title: "Popular on Lemmy",
+    communities: [external, activeCommunity],
+  });
+  expect(lemmyRows.find((row) => row.key === "lemmy-active")).toMatchObject({
+    title: "Most active this month on Lemmy",
+    communities: [activeCommunity, external],
+  });
+  expect(lemmyRows.filter((row) => row.kind === "lemmy")).toHaveLength(2);
+  for (const rows of [
+    communityDiscoveryRows({ ...inputs, source: "asm" }),
+    communityDiscoveryRows({ ...inputs, showRails: false }),
+  ]) {
+    expect(rows.some((row) => row.kind === "lemmy-rail")).toBe(false);
+  }
   const firstPage = communityDiscoveryRows({
     ...mixed,
     page: { ...page, nextCursor: "next" },

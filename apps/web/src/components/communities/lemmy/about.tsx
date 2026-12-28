@@ -25,7 +25,6 @@ import SidebarFooterLinks from "@/components/layouts/shell/sidebar-footer-links"
 import { formatNumber } from "@/lib/utils";
 
 import { lemmyImage } from "./community";
-import { SourceLink } from "./content";
 import { LemmyMarkdown } from "./markdown";
 
 function AboutText({ text }: { text: string }) {
@@ -136,7 +135,6 @@ function SidebarCards({ community }: { community: LemmyCommunity }) {
               </div>
             ))}
           </dl>
-          <SourceLink href={community.id} />
         </div>
       </Card>
       {rules.length > 0 && (
