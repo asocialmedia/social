@@ -1,170 +1,53 @@
 import { redis } from "@asm/db";
+import {
+  BoundedReadQueue,
+  createRedisReadStore,
+  SharedReadCache,
+} from "@asm/protocols/discovery";
+import { z } from "zod";
 
 import type { HNStory } from "./types";
 
-const HN_CACHE_PREFIX = "hn:";
-const HN_STORIES_KEY = `${HN_CACHE_PREFIX}stories`;
-const HN_STORY_KEY_PREFIX = `${HN_CACHE_PREFIX}story:`;
-const CACHE_TTL = 900; // 15 minutes
-const BACKUP_TTL = 3600; // 1 hour for backup/stale data
+const positiveId = z.int().positive();
+export const storyIds = z.array(positiveId).min(1).max(1000);
+const story = z.object({
+  by: z.string().min(1),
+  descendants: z.int().nonnegative().default(0),
+  id: positiveId,
+  score: z.int(),
+  time: positiveId,
+  title: z.string().min(1),
+  type: z.string().min(1),
+  url: z.string().optional(),
+});
+
+// The worker refreshes these keys in place. Keep the last good copy available
+// for an hour during outages. A short local cache follows cross-replica updates.
+const shared = {
+  maxLocalTtlMs: 5000,
+  store: createRedisReadStore(redis),
+  ttlMs: 3_600_000,
+};
 
 export const hackerNewsCache = {
-  async getMultipleStories(ids: number[]): Promise<Record<number, HNStory>> {
-    try {
-      const pipeline = redis.pipeline();
-
-      // Get from both primary and backup cache
-      for (const id of ids) {
-        pipeline.get(`${HN_STORY_KEY_PREFIX}${id}`);
-        pipeline.get(`${HN_STORY_KEY_PREFIX}${id}:backup`);
-      }
-
-      const results = await pipeline.exec();
-      const stories: Record<number, HNStory> = {};
-
-      for (let index = 0; index < ids.length; index += 1) {
-        const id = ids[index];
-        const primaryIdx = index * 2;
-        const backupIdx = primaryIdx + 1;
-
-        const primary = results?.[primaryIdx]?.[1] as string | null;
-        const backup = results?.[backupIdx]?.[1] as string | null;
-
-        if (primary) {
-          stories[id] = JSON.parse(primary);
-        } else if (backup) {
-          stories[id] = JSON.parse(backup);
-        }
-      }
-
-      return stories;
-    } catch (error) {
-      console.error("Error getting multiple HN stories from cache:", error);
-      return {};
-    }
-  },
-
-  async getStories(): Promise<number[]> {
-    try {
-      // Try getting from primary cache
-      const stories = await redis.get(HN_STORIES_KEY);
-      if (stories) {
-        return JSON.parse(stories);
-      }
-
-      // Try backup if primary fails
-      const backupStories = await redis.get(`${HN_STORIES_KEY}:backup`);
-      return backupStories ? JSON.parse(backupStories) : [];
-    } catch (error) {
-      console.error("Error getting HN stories from cache:", error);
-      return [];
-    }
-  },
-
-  async getStory(id: number): Promise<HNStory | null> {
-    try {
-      // Try primary cache
-      const story = await redis.get(`${HN_STORY_KEY_PREFIX}${id}`);
-      if (story) {
-        return JSON.parse(story);
-      }
-
-      // Try backup if primary fails
-      const backupStory = await redis.get(`${HN_STORY_KEY_PREFIX}${id}:backup`);
-      return backupStory ? JSON.parse(backupStory) : null;
-    } catch (error) {
-      console.error(`Error getting HN story ${id} from cache:`, error);
-      return null;
-    }
-  },
-
-  async invalidateStories(): Promise<void> {
-    try {
-      const pipeline = redis.pipeline();
-
-      // Get all keys with the HN prefix
-      const keys = await redis.keys(`${HN_CACHE_PREFIX}*`);
-
-      // Add del commands to pipeline
-      if (keys.length > 0) {
-        pipeline.del(...keys);
-      }
-
-      await pipeline.exec();
-      // No success log: this fires on every periodic refresh, carries no
-      // diagnostic fields, and the app's console forwarder would ship it to
-      // OpenTelemetry as an unstructured line. Failures are still logged below.
-    } catch (error) {
-      console.error("Error invalidating HN cache:", error);
-    }
-  },
-
-  async setStories(storyIds: number[]): Promise<void> {
-    try {
-      const pipeline = redis.pipeline();
-
-      // Set primary cache
-      pipeline.set(HN_STORIES_KEY, JSON.stringify(storyIds), "EX", CACHE_TTL);
-
-      // Set backup cache
-      pipeline.set(
-        `${HN_STORIES_KEY}:backup`,
-        JSON.stringify(storyIds),
-        "EX",
-        BACKUP_TTL
-      );
-
-      // Set last updated timestamp
-      pipeline.set(
-        `${HN_STORIES_KEY}:last_updated`,
-        Date.now(),
-        "EX",
-        CACHE_TTL
-      );
-
-      await pipeline.exec();
-    } catch (error) {
-      console.error("Error setting HN stories cache:", error);
-    }
-  },
-
-  async setStory(story: HNStory): Promise<void> {
-    try {
-      const pipeline = redis.pipeline();
-      const storyStr = JSON.stringify(story);
-
-      // Set primary cache
-      pipeline.set(
-        `${HN_STORY_KEY_PREFIX}${story.id}`,
-        storyStr,
-        "EX",
-        CACHE_TTL
-      );
-
-      // Set backup cache
-      pipeline.set(
-        `${HN_STORY_KEY_PREFIX}${story.id}:backup`,
-        storyStr,
-        "EX",
-        BACKUP_TTL
-      );
-
-      await pipeline.exec();
-    } catch (error) {
-      console.error(`Error setting HN story ${story.id} cache:`, error);
-    }
-  },
-
-  async shouldRefresh(): Promise<boolean> {
-    try {
-      const lastUpdated = await redis.get(`${HN_STORIES_KEY}:last_updated`);
-      if (!lastUpdated) {
-        return true;
-      }
-      const timeSinceUpdate = Date.now() - Math.trunc(Number(lastUpdated));
-      return timeSinceUpdate > (CACHE_TTL * 1000) / 2;
-    } catch {
-      return true;
-    }
-  },
+  index: new SharedReadCache({
+    ...shared,
+    deadlineMs: 120_000,
+    parse: (value) => storyIds.parse(value),
+    queue: new BoundedReadQueue({
+      concurrency: 1,
+      maxQueued: 4,
+      maxWaitMs: 5000,
+    }),
+  }),
+  stories: new SharedReadCache<HNStory>({
+    ...shared,
+    deadlineMs: 15_000,
+    parse: (value) => story.parse(value),
+    queue: new BoundedReadQueue({
+      concurrency: 12,
+      maxQueued: 256,
+      maxWaitMs: 5000,
+    }),
+  }),
 };

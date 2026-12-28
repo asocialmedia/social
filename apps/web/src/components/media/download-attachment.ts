@@ -1,3 +1,4 @@
+import { externalMediaProxy } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 
 let pending = false;
@@ -13,22 +14,11 @@ export async function downloadAttachment(
     let path = `/api/media/download/${encodeURIComponent(id)}`;
     if (external) {
       const index = external.media.findIndex((item) => item.url === id);
-      if (index === -1) {
+      const proxy = externalMediaProxy(external, index);
+      if (!proxy) {
         throw new Error("Attachment unavailable");
       }
-      if (
-        external.source === "mastodon" &&
-        !id.startsWith("/api/protocols/mastodon/attachment?")
-      ) {
-        throw new Error("Attachment unavailable");
-      }
-      path =
-        external.source === "mastodon"
-          ? id
-          : `/api/media/download/bluesky?${new URLSearchParams({
-              uri: external.id,
-              index: String(index),
-            })}`;
+      path = proxy;
     }
     const response = await fetch(path, {
       redirect: "error",

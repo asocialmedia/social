@@ -1,4 +1,5 @@
 import { redis } from "@asm/db";
+import { consumeSourceBudget } from "@asm/protocols/discovery";
 
 export class ProtocolBudgetError extends Error {
   readonly retryAfter: number;
@@ -9,16 +10,6 @@ export class ProtocolBudgetError extends Error {
   }
 }
 
-const budgetScript = `
-local time = redis.call('TIME')
-local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
-local interval = tonumber(ARGV[1])
-local capacity = tonumber(ARGV[2]) * interval
-local next = math.max(now, tonumber(redis.call('GET', KEYS[1]) or now)) + interval
-if next - now > capacity then return math.ceil((next - now - capacity) / 1000) end
-redis.call('SET', KEYS[1], next, 'PX', math.ceil(capacity * 2))
-return 0
-`;
 export async function consumeProtocolBudget(
   identity: string,
   kind: "read" | "feedback",
@@ -36,15 +27,13 @@ export async function consumeProtocolBudget(
     limits = { feedback: [6000, 200], read: [60_000, 2000] };
   }
   const [limit = 1, burst = 1] = limits[kind];
-  const wait = await redis.eval(
-    budgetScript,
-    1,
+  const wait = await consumeSourceBudget(
+    redis,
     `ratelimit:protocols:${kind}:${audience ?? (account ? "account" : "ingress")}:${identity}`,
-    60_000 / limit,
-    burst
+    { limit, burst }
   );
-  if (Number(wait) > 0) {
-    throw new ProtocolBudgetError(Number(wait));
+  if (wait > 0) {
+    throw new ProtocolBudgetError(wait);
   }
 }
 

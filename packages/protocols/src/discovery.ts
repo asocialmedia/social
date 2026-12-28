@@ -92,6 +92,7 @@ export type {
   MediaFeedHealth,
   ProtocolFeedHealth,
 } from "./feed-authority";
+export { consumeSourceBudget } from "./source-budget";
 export { BoundedReadQueue } from "./read-queue";
 export { SharedReadCache, createRedisReadStore } from "./shared-read-cache";
 export type { SharedReadStore } from "./shared-read-cache";

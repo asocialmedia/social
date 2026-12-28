@@ -1,9 +1,9 @@
-import { hackerNewsAPI } from "@asm/aggregator/hackernews";
+import { hackerNewsSource } from "@asm/aggregator/hackernews";
 import { prisma } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await getSessionFromApi();
   const user = session?.user;
   if (!user) {
@@ -17,7 +17,9 @@ export async function GET() {
 
   const fetchedStories = await Promise.all(
     bookmarks.map((bookmark) =>
-      hackerNewsAPI.fetchStory(bookmark.storyId).catch(() => null)
+      hackerNewsSource
+        .lookup(String(bookmark.storyId), { signal: request.signal })
+        .catch(() => null)
     )
   );
   const stories = fetchedStories.filter((story) => story !== null);

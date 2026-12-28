@@ -171,3 +171,43 @@ test("stalled shared leases time out without starting duplicate upstream work", 
   expect(calls).toBe(0);
   expect(cache.stats.pending).toBe(0);
 });
+
+const old = () => Promise.resolve("old");
+
+test("forced refresh across replicas shares one owner and serves the old copy until successful publication", async () => {
+  const { store, owners } = memoryStore();
+  const create = () =>
+    new SharedReadCache({
+      parse,
+      queue: queue(),
+      store,
+      ttlMs: 60_000,
+      maxLocalTtlMs: 0,
+    });
+  const first = create();
+  const second = create();
+  expect(await first.read("index", old)).toBe("old");
+  const start = Promise.withResolvers<boolean>();
+  const result = Promise.withResolvers<string>();
+  let loads = 0;
+  const load = () => {
+    loads += 1;
+    start.resolve(true);
+    return result.promise;
+  };
+  const reads = [first, second].map((cache) =>
+    cache.read("index", load, undefined, { refresh: true })
+  );
+  await start.promise;
+  expect(await first.read("index", old)).toBe("old");
+  result.resolve("new");
+  expect(await Promise.all(reads)).toEqual(["new", "new"]);
+  expect(loads).toBe(1);
+  expect(owners.size).toBe(0);
+  await expect(
+    first.read("index", () => Promise.reject(new Error("down")), undefined, {
+      refresh: true,
+    })
+  ).rejects.toThrow("down");
+  expect(await second.read("index", old)).toBe("new");
+});

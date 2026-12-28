@@ -5,6 +5,13 @@ export {
   type BlueskyDelivery,
   type BlueskyPart,
 } from "./bluesky/thread";
+export {
+  defineSourceAdapter,
+  externalCard,
+  externalMediaProxy,
+  hackerNewsCard,
+} from "./source-adapter";
+export type { SourceAdapter, SourceReadContext } from "./source-adapter";
 export { externalObjectIdentity } from "./mastodon";
 export { mastodonMark, mastodonWhiteMark } from "./mastodon-mark";
 export { isPrivateOrReservedHost } from "./public-host";

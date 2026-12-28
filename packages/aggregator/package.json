@@ -1,6 +1,6 @@
 {
   "name": "@asm/aggregator",
-  "version": "1.0.22",
+  "version": "1.0.23",
   "private": true,
   "description": "Aggregator service for asocialmedia",
   "scripts": {
@@ -8,9 +8,11 @@
   },
   "dependencies": {
     "@asm/db": "workspace:*",
+    "@asm/protocols": "workspace:*",
     "ky": "^2.3.0",
     "next": "^16.5.1",
-    "react": "19.3.0"
+    "react": "19.3.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@asm/config": "workspace:*",
