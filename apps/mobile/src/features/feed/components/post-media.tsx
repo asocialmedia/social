@@ -76,7 +76,9 @@ import {
   mediaPosterUrl,
   isGifMedia,
   mediaVideoSource,
+  nextVideoSource,
 } from "../lib/media-url";
+import type { VideoSourceStep } from "../lib/media-url";
 import {
   cuesFromTranscript,
   findActiveCue,
@@ -552,8 +554,11 @@ export function VideoTile({
     visible &&
     (!exclusiveAutoplay || autoplayOwner) &&
     ((autoPlayEnabled === true && autoplayOwner) || engaged || hasPlayed);
+  const [step, setStep] = useRecyclingState<VideoSourceStep>("primary", [
+    dimensionsKey,
+  ]);
   const player = useVideoPlayer(
-    prepareVideo ? mediaVideoSource(apiBase, media) : null,
+    prepareVideo ? mediaVideoSource(apiBase, media, step) : null,
     (created) => {
       // oxlint-disable-next-line react/immutability -- muting is expo-video's documented player API; no setter exists
       created.muted = useVideoMuteStore.getState().isMuted;
@@ -584,10 +589,17 @@ export function VideoTile({
   const videoStatus =
     sourceStatus.player === player ? sourceStatus.status : player.status;
   useEventListener(player, "statusChange", (event) => {
+    if (prepareVideo && event.status === "error") {
+      const next = nextVideoSource(media, step);
+      if (next) {
+        setStep(next);
+      }
+    }
     setSourceStatus({ player, status: event.status });
   });
-  // A missing Bluesky thumbnail must not disable a playable playlist.
-  const [posterFailed, setPosterFailed] = useState(false);
+  const [posterFailed, setPosterFailed] = useRecyclingState(false, [
+    dimensionsKey,
+  ]);
   // Web's isVideoActive: set once frames are actually on screen while
   // playing, and kept through a pause so the paused frame stays visible.
   const [firstFrame, setFirstFrame] = useState(false);
@@ -601,8 +613,9 @@ export function VideoTile({
   const loadedDurationRef = useRef<number | null>(null);
 
   const remoteHls = media.hasHls && media.id.startsWith("https://");
-  const isFailed = (posterFailed && !remoteHls) || videoStatus === "error";
-  const isVideoActive = prepareVideo && firstFrame && hasPlayed;
+  const missingPoster = posterFailed || (remoteHls && !media.thumbnailKey);
+  const isVideoActive =
+    prepareVideo && firstFrame && hasPlayed && videoStatus !== "error";
   const controlsVisible = autoPlayEnabled === true || engaged;
 
   useEventListener(player, "timeUpdate", (event) => {
@@ -794,19 +807,6 @@ export function VideoTile({
     videoFrameStyle,
   ];
 
-  if (isFailed) {
-    return wrapFrame(
-      <View style={[frameStyle, styles.videoFailed]}>
-        <Image
-          accessibilityLabel="Video unavailable"
-          contentFit="cover"
-          source={noMediaImage}
-          style={[styles.fill, { opacity: 0.6 }]}
-        />
-      </View>
-    );
-  }
-
   const playbackLabel = isPlaying ? "Pause video" : "Play video";
   const openPreview = remoteHls ? undefined : onPressPreview;
   const previewLabel = openPreview ? "Open video" : playbackLabel;
@@ -828,7 +828,9 @@ export function VideoTile({
         style={[styles.fill, { opacity: posterOpacity }]}
       >
         <Image
-          accessibilityLabel=""
+          accessibilityLabel={
+            missingPoster && videoStatus === "error" ? "Video unavailable" : ""
+          }
           contentFit="cover"
           placeholder={media.blurDataUrl ?? undefined}
           placeholderContentFit="cover"
@@ -841,7 +843,7 @@ export function VideoTile({
           }}
           onError={() => setPosterFailed(true)}
           source={
-            remoteHls && (!media.thumbnailKey || posterFailed)
+            missingPoster
               ? noMediaImage
               : {
                   uri: mediaPosterUrl(apiBase, media.id, media.thumbnailKey),
@@ -2414,9 +2416,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontVariant: ["tabular-nums"],
     fontWeight: "normal",
-  },
-  videoFailed: {
-    backgroundColor: "rgba(128, 128, 128, 0.08)",
   },
   videoFrame: {
     overflow: "hidden",

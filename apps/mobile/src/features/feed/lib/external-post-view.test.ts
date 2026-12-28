@@ -25,6 +25,7 @@ import {
   mediaPosterUrl,
   mediaVideoSource,
   mediaVideoUrl,
+  nextVideoSource,
 } from "./media-url";
 
 const post: ExternalPost = {
@@ -377,8 +378,34 @@ test("Bluesky clips without a poster or playlist extension stay playable inline"
     uri: url,
   });
   expect(mediaVideoSource("https://asm.example", { id: "local" })).toBe(
-    "https://asm.example/api/media/local/v/mp4-h264.mp4?d=4"
+    "https://asm.example/api/media/local/v/mp4-h264?d=4"
   );
+});
+
+test("native clips recover in bounded steps and external sources cannot target an original", () => {
+  const base = "https://asm.example";
+  const media = { hasHls: true, id: "native", mimeType: "video/mp4" };
+  expect(nextVideoSource(media, "primary")).toBe("compatible");
+  expect(mediaVideoSource(base, media, "compatible")).toBe(
+    "https://asm.example/api/media/native/v/mp4-h264?d=4"
+  );
+  expect(nextVideoSource(media, "compatible")).toBe("original");
+  expect(mediaVideoSource(base, media, "original")).toBe(
+    "https://asm.example/api/media/native"
+  );
+  expect(nextVideoSource(media, "original")).toBeNull();
+  expect(nextVideoSource({ ...media, hasHls: false }, "primary")).toBe(
+    "original"
+  );
+  expect(
+    nextVideoSource({ ...media, mimeType: "video/quicktime" }, "compatible")
+  ).toBeNull();
+  for (const id of [
+    "https://video.bsky.app/playlist",
+    "/api/protocols/mastodon/attachment?uri=one",
+  ]) {
+    expect(nextVideoSource({ ...media, id }, "primary")).toBeNull();
+  }
 });
 
 test("Mastodon tags mark every photo and preserve their source after cache repair", () => {

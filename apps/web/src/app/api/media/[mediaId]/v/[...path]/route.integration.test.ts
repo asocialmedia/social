@@ -42,12 +42,12 @@ mock.module("@/lib/auth/session", () => ({
 const { GET } = await import("./route");
 const { GET: getOriginal } = await import("../../route");
 
-function variant(range?: string) {
+function variant(range?: string, name = "mp4-h264.mp4") {
   return GET(
-    new Request(`https://example.test/api/media/${mediaId}/v/mp4-h264.mp4`, {
+    new Request(`https://example.test/api/media/${mediaId}/v/${name}`, {
       headers: range ? { Range: range } : undefined,
     }),
-    { params: Promise.resolve({ mediaId, path: ["mp4-h264.mp4"] }) }
+    { params: Promise.resolve({ mediaId, path: [name] }) }
   );
 }
 
@@ -309,6 +309,26 @@ test("real RustFS ranges return exact partial bytes and reject unsatisfiable off
   const impossible = await variant("bytes=3000-3001");
   expect(impossible.status).toBe(416);
 });
+
+test.each(["mp4-h264", "webm-av1", "mp4-h264.mp4", "webm-av1.webm"])(
+  "progressive playback preserves nonzero ranges and bypasses the shared cache for %s",
+  async (name) => {
+    viewerId = null;
+    await put(variantKey, bytes);
+    const result = await variant("bytes=2-5", name);
+    expect(result.status).toBe(206);
+    expect(result.headers.get("Content-Range")).toBe("bytes 2-5/2048");
+    expect(result.headers.get("Content-Type")).toBe("video/mp4");
+    expect(result.headers.get("CDN-Cache-Control")).toBe("no-store");
+    expect(result.headers.get("Cache-Control")).toBe(
+      "private, max-age=300, must-revalidate"
+    );
+    expect(await result.text()).toBe("rtia");
+    await media().updateFirst({ postId: null });
+    const denied = await variant("bytes=2-5", name);
+    expect(denied.ok).toBe(false);
+  }
+);
 
 test("deleted media rows are refused even when their storage object still exists", async () => {
   await put(variantKey, bytes);

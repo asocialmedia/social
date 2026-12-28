@@ -96,6 +96,14 @@ export function parseVariantRequest(segments: string[]): VariantRequest | null {
   if (!path || path.length > 200) {
     return null;
   }
+  // Extensionless progressive URLs keep byte ranges intact at the CDN.
+  // Preserve the original filenames below for already installed clients.
+  if (path === "mp4-h264") {
+    return { kind: "mp4", variant: "h264" };
+  }
+  if (path === "webm-av1") {
+    return { kind: "webm", variant: "av1" };
+  }
 
   if (path.startsWith(HLS_PREFIX)) {
     const file = path.slice(HLS_PREFIX.length);

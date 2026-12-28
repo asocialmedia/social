@@ -245,18 +245,19 @@ export const VideoPreview = ({
   );
   const [isVideoActive, setIsVideoActive] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
-  // Set when the poster or the video itself fails to load, so a broken clip
-  // shows the nomedia placeholder instead of an empty black tile.
+  const [posterFailed, setPosterFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const missingPoster =
+    posterFailed || (media.id.startsWith("https://") && !media.thumbnailKey);
+  const progressivePreview = !media.hasHls && /^[A-Za-z0-9_-]+$/.test(media.id);
   useVideoDelivery(
     videoRef,
     media.id,
-    isHovered || autoPlay,
+    isHovered || autoPlay || (posterFailed && progressivePreview),
     media.hasHls,
     previewStartedRef
   );
 
-  const [isFailed, setIsFailed] = useState(false);
-  const [posterFailed, setPosterFailed] = useState(false);
   // Minimal hover controls: playback state, current time and clip duration.
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -411,6 +412,7 @@ export const VideoPreview = ({
   }, [autoPlay]);
 
   const handlePlaying = useCallback(() => {
+    setVideoFailed(false);
     setIsVideoActive(true);
   }, []);
 
@@ -438,7 +440,7 @@ export const VideoPreview = ({
   }, []);
 
   const handleVideoError = useCallback(() => {
-    setIsFailed(true);
+    setVideoFailed(true);
     setIsVideoActive(false);
   }, []);
 
@@ -544,38 +546,6 @@ export const VideoPreview = ({
     return () => cancelAnimationFrame(frame);
   }, [autoPlay, startPreview]);
 
-  if (isFailed) {
-    let failedSizeClasses = "max-h-[380px] w-full sm:max-h-[480px]";
-    if (fill) {
-      failedSizeClasses = "h-full w-full";
-    }
-
-    return (
-      <div
-        className={cn(
-          "bg-muted/20 relative overflow-hidden rounded-xl [--preview-max-height:380px] sm:[--preview-max-height:480px]",
-          failedSizeClasses
-        )}
-        style={
-          fill
-            ? undefined
-            : {
-                aspectRatio: aspect,
-                width: `min(100%, calc(var(--preview-max-height) * ${mediaAspect(videoDims ? { height: videoDims.h, width: videoDims.w } : media, 16 / 9)}))`,
-              }
-        }
-      >
-        <Image
-          alt="Video unavailable"
-          className="h-full w-full object-cover opacity-60"
-          fill
-          sizes="(max-width: 768px) 100vw, 640px"
-          src={noMediaImage}
-        />
-      </div>
-    );
-  }
-
   let containerClassName: string;
   let containerStyle: React.CSSProperties | undefined;
 
@@ -627,7 +597,9 @@ export const VideoPreview = ({
         playsInline
         preload={autoPlay || posterFailed ? "metadata" : "none"}
         src={
-          !media.hasHls && (isHovered || autoPlay || posterFailed)
+          !media.hasHls &&
+          !progressivePreview &&
+          (isHovered || autoPlay || posterFailed)
             ? getMediaVideoUrl(media.id)
             : undefined
         }
@@ -640,8 +612,16 @@ export const VideoPreview = ({
           />
         ) : null}
       </video>
-      {posterFailed ||
-      (media.id.startsWith("https://") && !media.thumbnailKey) ? null : (
+      {missingPoster && videoFailed ? (
+        <Image
+          alt="Video unavailable"
+          className="h-full w-full object-contain opacity-60"
+          fill
+          sizes="(max-width: 768px) 100vw, 640px"
+          src={noMediaImage}
+        />
+      ) : null}
+      {missingPoster ? null : (
         <Image
           alt="Video preview"
           className={cn(

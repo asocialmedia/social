@@ -101,17 +101,37 @@ export function mediaVideoUrl(
   return mediaVariantUrl(
     apiBase,
     mediaId,
-    hasHls ? "hls/master.m3u8" : "mp4-h264.mp4"
+    hasHls ? "hls/master.m3u8" : "mp4-h264"
   );
+}
+
+export type VideoSourceStep = "primary" | "compatible" | "original";
+
+export function nextVideoSource(
+  media: Pick<FeedMedia, "id" | "hasHls" | "mimeType">,
+  current: VideoSourceStep
+): VideoSourceStep | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(media.id) || current === "original") {
+    return null;
+  }
+  if (current === "primary" && media.hasHls) {
+    return "compatible";
+  }
+  return media.mimeType === "video/mp4" ? "original" : null;
 }
 
 export function mediaVideoSource(
   apiBase: string,
-  media: Pick<FeedMedia, "id" | "hasHls">
+  media: Pick<FeedMedia, "id" | "hasHls">,
+  step: VideoSourceStep = "primary"
 ) {
-  const uri = mediaVideoUrl(apiBase, media.id, media.hasHls);
+  if (step === "original" && /^[A-Za-z0-9_-]+$/.test(media.id)) {
+    return `${apiBase.replace(/\/+$/, "")}/api/media/${media.id}`;
+  }
+  const hls = media.hasHls && step === "primary";
+  const uri = mediaVideoUrl(apiBase, media.id, hls);
   // HLS URLs can be extensionless or signed. Let the native player select the HLS decoder explicitly.
-  return media.hasHls ? { contentType: "hls" as const, uri } : uri;
+  return hls ? { contentType: "hls" as const, uri } : uri;
 }
 
 // Audio streams the published original like web's AudioPreview (no

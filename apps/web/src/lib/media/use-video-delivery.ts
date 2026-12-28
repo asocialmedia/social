@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 
-import { getMediaVariantUrl } from "@/lib/utils/image-url";
+import { getMediaVariantUrl, getMediaVideoUrl } from "@/lib/utils/image-url";
 
 import { hlsPlaybackMode } from "./hls-playback";
 
@@ -42,20 +42,58 @@ export function useVideoDelivery(
     if (mediaId?.startsWith("/api/protocols/mastodon/attachment?")) {
       return;
     }
-    const fallback = externalPlaylist
-      ? undefined
-      : getMediaVariantUrl(mediaId ?? "", "mp4-h264.mp4");
+    const localId =
+      !externalPlaylist && mediaId && /^[A-Za-z0-9_-]+$/.test(mediaId)
+        ? mediaId
+        : undefined;
+    const compatible = localId ? getMediaVideoUrl(localId) : undefined;
+    const ownsSource = localId && !video.hasAttribute("src");
     const playlist =
       externalPlaylist ?? getMediaVariantUrl(mediaId ?? "", "hls/master.m3u8");
     let destroyed = false;
+    let switched = false;
     let hls: { destroy: () => void } | undefined;
     const shouldResume = () =>
       !destroyed && (playbackIntent ? playbackIntent.current : !video.paused);
+    const switchToCompatible = () => {
+      if (destroyed || switched) {
+        return;
+      }
+      switched = true;
+      const resume = shouldResume();
+      hls?.destroy();
+      hls = undefined;
+      if (!compatible) {
+        return;
+      }
+      video.src = compatible;
+      if (resume) {
+        void resumeVideo(video);
+      }
+    };
+    const recover = (event: Event) => {
+      if (!localId || destroyed || video.error?.code === 1) {
+        return;
+      }
+      const src = video.getAttribute("src");
+      if (src === compatible) {
+        event.stopImmediatePropagation();
+        const resume = shouldResume();
+        video.src = `/api/media/${localId}`;
+        if (resume) {
+          void resumeVideo(video);
+        }
+      } else if (!switched && src && src !== `/api/media/${localId}`) {
+        event.stopImmediatePropagation();
+        switchToCompatible();
+      }
+    };
+    video.addEventListener("error", recover, true);
     if (hasHls || externalPlaylist) {
       void (async () => {
         try {
           const { default: Hls } = await loadHls();
-          if (destroyed) {
+          if (destroyed || switched) {
             return;
           }
           const mode = hlsPlaybackMode(
@@ -70,6 +108,7 @@ export function useVideoDelivery(
             return;
           }
           if (mode === "unsupported") {
+            switchToCompatible();
             return;
           }
           const instance = new Hls({
@@ -89,29 +128,31 @@ export function useVideoDelivery(
           });
           instance.on(Hls.Events.ERROR, (_event, data) => {
             if (data.fatal) {
-              instance.destroy();
-              const wasPlaying = !video.paused;
-              if (!fallback || destroyed) {
-                return;
-              }
-              video.src = fallback;
-              if (!destroyed && (wasPlaying || shouldResume())) {
-                void resumeVideo(video);
-              }
+              switchToCompatible();
             }
           });
           instance.loadSource(playlist);
           instance.attachMedia(video);
         } catch {
-          // The progressive source stays available if loading HLS fails.
+          switchToCompatible();
         }
       })();
-    } else if (video.canPlayType('video/webm; codecs="av01.0.08M.08,opus"')) {
-      video.src = getMediaVariantUrl(mediaId ?? "", "webm-av1.webm");
+    } else if (
+      localId &&
+      video.canPlayType('video/webm; codecs="av01.0.08M.08,opus"')
+    ) {
+      video.src = getMediaVariantUrl(localId, "webm-av1");
+    } else if (compatible && video.getAttribute("src") !== compatible) {
+      video.src = compatible;
     }
     return () => {
       destroyed = true;
+      video.removeEventListener("error", recover, true);
       hls?.destroy();
+      if (ownsSource && video.hasAttribute("src")) {
+        video.removeAttribute("src");
+        video.load();
+      }
     };
   }, [enabled, externalPlaylist, hasHls, mediaId, playbackIntent, videoRef]);
 }

@@ -182,7 +182,7 @@ export function getMediaVariantUrl(mediaId: string, variant: string): string {
 // got an HLS ladder), so the URL is always playable-safe for uploads whose
 // original was browser-compatible in the first place.
 export function getMediaVideoUrl(mediaId: string): string {
-  return getMediaVariantUrl(mediaId, "mp4-h264.mp4");
+  return getMediaVariantUrl(mediaId, "mp4-h264");
 }
 
 // srcset for responsive delivery: the browser picks the smallest rung that

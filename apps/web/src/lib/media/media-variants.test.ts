@@ -45,6 +45,14 @@ describe("variant request parsing", () => {
   });
 
   test("audio/video derivative names parse to their DB kinds", () => {
+    expect(parseVariantRequest(["mp4-h264"])).toEqual(
+      parseVariantRequest(["mp4-h264.mp4"])
+    );
+    expect(parseVariantRequest(["webm-av1"])).toEqual(
+      parseVariantRequest(["webm-av1.webm"])
+    );
+    expect(parseVariantRequest(["webm-unknown"])).toBeNull();
+    expect(parseVariantRequest(["poster"])).toBeNull();
     expect(parseVariantRequest(["mp4-h264.mp4"])).toEqual({
       kind: "mp4",
       variant: "h264",

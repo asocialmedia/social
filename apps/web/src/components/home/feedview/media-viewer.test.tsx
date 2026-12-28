@@ -124,3 +124,57 @@ test("a viewer refresh preserves loaded photos, retrying a failed Mastodon revis
     await act(() => root.unmount());
   }
 });
+
+test("a Latest clip keeps its usable poster and player through a failed progressive read", async () => {
+  const { VideoPreview } = await import("./media-previews");
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() =>
+      root.render(
+        <VideoPreview
+          media={{
+            id: "local-video",
+            type: "VIDEO",
+            mimeType: "video/mp4",
+            width: 470,
+            height: 270,
+          }}
+        />
+      )
+    );
+    const player = host.querySelector("video");
+    const poster = host.querySelector<HTMLImageElement>(
+      'img[alt="Video preview"]'
+    );
+    expect(poster?.dataset.src).toBe("/api/media/local-video?thumb=1");
+    expect(player).toBeTruthy();
+    await act(() => {
+      player?.dispatchEvent(
+        new window.MouseEvent("mouseover", { bubbles: true })
+      );
+    });
+    expect(player?.getAttribute("src")).toBe(
+      "/api/media/local-video/v/mp4-h264?d=4"
+    );
+    const fail = () => {
+      player?.dispatchEvent(new window.Event("error"));
+    };
+    await act(fail);
+    expect(player?.getAttribute("src")).toBe("/api/media/local-video");
+    await act(fail);
+    expect(host.querySelector("video")).toBe(player);
+    expect(host.querySelector('img[alt="Video preview"]')).toBe(poster);
+    expect(host.querySelector('img[alt="Video unavailable"]')).toBeNull();
+    await act(() => {
+      poster?.dispatchEvent(new window.Event("error"));
+    });
+    expect(host.querySelector('img[alt="Video unavailable"]')).toBeTruthy();
+    await act(() => {
+      player?.dispatchEvent(new window.Event("playing"));
+    });
+    expect(host.querySelector('img[alt="Video unavailable"]')).toBeNull();
+  } finally {
+    await act(() => root.unmount());
+  }
+});
