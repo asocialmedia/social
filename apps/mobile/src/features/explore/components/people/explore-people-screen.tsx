@@ -1,4 +1,4 @@
-import { personKey } from "@asm/protocols/discovery";
+import { personKey, updatePeopleFollow } from "@asm/protocols/discovery";
 import type {
   ExplorePeopleSourceFilter,
   ExplorePerson,
@@ -20,8 +20,6 @@ import {
   View,
 } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import { useAnimatedScrollHandler } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
 
 import noSearchImage from "@/assets/images/nosearch.png";
 import { toast } from "@/components/feedback/toast";
@@ -119,9 +117,7 @@ export const ExplorePeopleScreen = memo(
     const [refreshing, setRefreshing] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const [appendError, setAppendError] = useState(false);
-    const [followOverrides, setFollowOverrides] = useState<
-      Record<string, FollowOverride>
-    >({});
+    const [lastPageEmpty, setLastPageEmpty] = useState(false);
 
     const activeControllerRef = useRef<AbortController | null>(null);
     const requestGenerationRef = useRef(0);
@@ -143,19 +139,23 @@ export const ExplorePeopleScreen = memo(
           setStatus("success");
           return;
         }
+        if (mode === "append" && activeControllerRef.current) {
+          return;
+        }
         if (mode !== "append") {
           activeControllerRef.current?.abort();
           requestGenerationRef.current += 1;
         }
         const generation = requestGenerationRef.current;
         const controller = new AbortController();
-        if (mode !== "append") {
-          activeControllerRef.current = controller;
-        }
+        activeControllerRef.current = controller;
 
         setAppendError(false);
         if (mode === "initial") {
           setStatus("loading");
+          setUnavailableSources([]);
+          setNextCursor(null);
+          setLastPageEmpty(false);
           setErrorCode(null);
         } else if (mode === "refresh") {
           setRefreshing(true);
@@ -165,7 +165,8 @@ export const ExplorePeopleScreen = memo(
         }
 
         const finish = () => {
-          if (generation === requestGenerationRef.current) {
+          if (activeControllerRef.current === controller) {
+            activeControllerRef.current = null;
             setRefreshing(false);
             setLoadingMore(false);
           }
@@ -200,7 +201,12 @@ export const ExplorePeopleScreen = memo(
               : page.items
           );
           setNextCursor(page.nextCursor);
-          setUnavailableSources(page.unavailableSources);
+          setLastPageEmpty(page.items.length === 0);
+          setUnavailableSources((current) =>
+            mode === "append"
+              ? [...new Set([...current, ...page.unavailableSources])]
+              : page.unavailableSources
+          );
           setStatus("success");
           setErrorCode(null);
           finish();
@@ -235,6 +241,7 @@ export const ExplorePeopleScreen = memo(
       // oxlint-disable-next-line react/set-state-in-effect -- kicks off the network read for the active filter set.
       void fetchPage(null, "initial");
       return () => {
+        requestGenerationRef.current += 1;
         activeControllerRef.current?.abort();
       };
     }, [enabled, fetchPage, sessionPending, viewerId]);
@@ -249,7 +256,7 @@ export const ExplorePeopleScreen = memo(
         !nextCursor ||
         loadingMore ||
         refreshing ||
-        status === "loading" ||
+        status !== "success" ||
         appendError
       ) {
         return;
@@ -264,6 +271,14 @@ export const ExplorePeopleScreen = memo(
       refreshing,
       status,
     ]);
+
+    // FlashList may not fire onEndReached again when a filtered page adds no cells.
+    useEffect(() => {
+      if (lastPageEmpty && nextCursor) {
+        // oxlint-disable-next-line react/set-state-in-effect -- continue the network read after an empty page.
+        handleLoadMore();
+      }
+    }, [handleLoadMore, lastPageEmpty, nextCursor]);
 
     const handleClearFilters = useCallback(() => {
       setSearch("");
@@ -309,18 +324,22 @@ export const ExplorePeopleScreen = memo(
           return;
         }
         activeWrites.add(key);
+        const generation = requestGenerationRef.current;
 
-        const currentState = followOverrides[key] ?? {
+        const applyFollowState = (state: FollowOverride) =>
+          setItems((current) => updatePeopleFollow(current, key, state));
+        const currentState = {
           followers: person.followers,
           isFollowing: person.following,
         };
         const optimistic: FollowOverride = {
-          followers: next
-            ? currentState.followers + 1
-            : Math.max(0, currentState.followers - 1),
+          followers:
+            person.source === "bluesky"
+              ? person.followers
+              : Math.max(0, person.followers + (next ? 1 : -1)),
           isFollowing: next,
         };
-        setFollowOverrides((prev) => ({ ...prev, [key]: optimistic }));
+        applyFollowState(optimistic);
 
         try {
           const cookie = await authClient.getCookie();
@@ -329,19 +348,10 @@ export const ExplorePeopleScreen = memo(
               apiBase: getApiBaseUrl(),
               cookie,
             });
-            setFollowOverrides((prev) => ({
-              ...prev,
-              [key]: {
-                followers: result.following
-                  ? currentState.followers + (currentState.isFollowing ? 0 : 1)
-                  : Math.max(
-                      0,
-                      currentState.followers -
-                        (currentState.isFollowing ? 1 : 0)
-                    ),
-                isFollowing: result.following,
-              },
-            }));
+            applyFollowState({
+              followers: person.followers,
+              isFollowing: result.following,
+            });
             useExternalFollowRevision.getState().changed(viewerId);
             invalidateProtocolResources("discovery-suggestions:");
             toast({
@@ -361,21 +371,26 @@ export const ExplorePeopleScreen = memo(
             );
             if (!result) {
               activeWrites.delete(key);
-              setFollowOverrides((prev) => ({ ...prev, [key]: currentState }));
+              applyFollowState(currentState);
               return;
             }
-            setFollowOverrides((prev) => ({
-              ...prev,
-              [key]: {
-                followers: result.followers,
-                isFollowing: result.isFollowedByUser,
-              },
-            }));
+            applyFollowState({
+              followers: result.followers,
+              isFollowing: result.isFollowedByUser,
+            });
           }
           activeWrites.delete(key);
+          if (
+            followingOnly &&
+            !next &&
+            generation === requestGenerationRef.current
+          ) {
+            // The membership change also shifts the Bluesky offset.
+            void fetchPage(null, "refresh");
+          }
         } catch (error) {
           activeWrites.delete(key);
-          setFollowOverrides((prev) => ({ ...prev, [key]: currentState }));
+          applyFollowState(currentState);
           toast({
             title:
               error instanceof Error
@@ -386,7 +401,7 @@ export const ExplorePeopleScreen = memo(
           throw error;
         }
       },
-      [followOverrides, router, runWithInstallToken, viewerId]
+      [fetchPage, followingOnly, router, runWithInstallToken, viewerId]
     );
 
     const hasActiveFilters =
@@ -396,13 +411,17 @@ export const ExplorePeopleScreen = memo(
       followingOnly;
 
     const pull = usePullToRefresh({
-      failed: status === "error",
+      failed: status === "error" || errorCode !== null,
       onRefresh: handleRefresh,
       refreshing,
       updatedMessage: "People updated",
     });
 
-    const { nativeScrollGesture } = pull;
+    const {
+      nativeScrollGesture,
+      onScroll: handleScroll,
+      onScrollEndDrag: handleScrollEndDrag,
+    } = pull;
     const renderScrollComponent = useCallback(
       (props: ScrollViewProps & { ref?: Ref<ScrollViewInstance> }) => (
         <GestureDetector gesture={nativeScrollGesture}>
@@ -416,39 +435,20 @@ export const ExplorePeopleScreen = memo(
       [nativeScrollGesture]
     );
 
-    const reportPullOffset = pull.onScrollOffset;
-    const endPull = pull.onScrollEndDrag;
-    const handleScroll = useAnimatedScrollHandler({
-      onEndDrag: () => {
-        scheduleOnRN(endPull);
-      },
-      onScroll: (event) => {
-        if (event.contentOffset.y <= 0) {
-          scheduleOnRN(reportPullOffset, event.contentOffset.y);
-        }
-      },
-    });
-
     const renderItem = useCallback(
-      ({ item }: { item: ExplorePerson }) => {
-        const state = followOverrides[personKey(item)] ?? {
-          followers: item.followers,
-          isFollowing: item.following,
-        };
-        return (
-          <View style={styles.cell}>
-            <ExploreDirectoryPersonCard
-              followers={state.followers}
-              hideFollow={item.source === "asm" && item.id === viewerId}
-              isFollowing={state.isFollowing}
-              onPress={handleOpenPerson}
-              onToggleFollow={handleToggleFollow}
-              person={item}
-            />
-          </View>
-        );
-      },
-      [followOverrides, handleOpenPerson, handleToggleFollow, viewerId]
+      ({ item }: { item: ExplorePerson }) => (
+        <View style={styles.cell}>
+          <ExploreDirectoryPersonCard
+            followers={item.followers}
+            hideFollow={item.source === "asm" && item.id === viewerId}
+            isFollowing={item.following}
+            onPress={handleOpenPerson}
+            onToggleFollow={handleToggleFollow}
+            person={item}
+          />
+        </View>
+      ),
+      [handleOpenPerson, handleToggleFollow, viewerId]
     );
 
     const header = useMemo(
@@ -471,7 +471,7 @@ export const ExplorePeopleScreen = memo(
             onToggleNew={() => setNewOnly((value) => !value)}
             sourceFilter={sourceFilter}
           />
-          {unavailableSources.length > 0 && items.length > 0 ? (
+          {unavailableSources.length > 0 ? (
             <View
               style={[
                 styles.partialBanner,
@@ -502,7 +502,6 @@ export const ExplorePeopleScreen = memo(
         handleRefresh,
         handleToggleFollowing,
         hasActiveFilters,
-        items.length,
         newOnly,
         refreshing,
         search,
@@ -541,7 +540,11 @@ export const ExplorePeopleScreen = memo(
           </Pressable>
         </View>
       );
-    } else if (items.length === 0) {
+    } else if (
+      items.length === 0 &&
+      !nextCursor &&
+      unavailableSources.length === 0
+    ) {
       empty = (
         <View style={styles.stateBox}>
           <Image
@@ -643,6 +646,7 @@ export const ExplorePeopleScreen = memo(
               onEndReached={handleLoadMore}
               onEndReachedThreshold={0.5}
               onScroll={handleScroll}
+              onScrollEndDrag={handleScrollEndDrag}
               optimizeItemArrangement={false}
               renderItem={renderItem}
               renderScrollComponent={renderScrollComponent}

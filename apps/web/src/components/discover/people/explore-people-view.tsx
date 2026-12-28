@@ -4,6 +4,7 @@ import {
   DEFAULT_EXPLORE_PEOPLE_LIMIT,
   explorePeopleResponseSchema,
   personKey,
+  updatePeopleFollow,
 } from "@asm/protocols/discovery";
 import type {
   ExplorePeopleResponse,
@@ -14,7 +15,8 @@ import type {
 import { Button } from "@asm/ui/shadui/button";
 import { Dialog } from "@asm/ui/shadui/dialog";
 import noSearchImage from "@assets/general/nosearch.png";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import type { InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Clock, RotateCcw, UserCheck } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useMemo, useState } from "react";
@@ -68,12 +70,10 @@ export function useExplorePeople(enabled: boolean) {
     useState<ExplorePeopleSourceFilter>("all");
   const [newOnly, setNewOnly] = useState(false);
   const [followingOnly, setFollowingOnly] = useState(false);
-  const [previewPerson, setPreviewPerson] = useState<ExplorePerson | null>(
+  const [selectedPerson, setSelectedPerson] = useState<ExplorePerson | null>(
     null
   );
-  const [followOverrides, setFollowOverrides] = useState<
-    Record<string, FollowOverride>
-  >({});
+  const queryClient = useQueryClient();
 
   const queryKey = useMemo(
     () => [
@@ -152,7 +152,7 @@ export function useExplorePeople(enabled: boolean) {
   useFeedRecovery({
     enabled:
       enabled && Boolean(peopleQuery.data) && Boolean(peopleQuery.hasNextPage),
-    failed: peopleQuery.status === "error",
+    failed: peopleQuery.isFetchNextPageError,
     fetching: peopleQuery.isFetching,
     resetKey: JSON.stringify(queryKey),
     retry: () => peopleQuery.fetchNextPage({ cancelRefetch: false }),
@@ -209,34 +209,54 @@ export function useExplorePeople(enabled: boolean) {
     setFollowingOnly((value) => !value);
   }, [goToLogin, isLoggedIn]);
 
+  const previewPerson =
+    selectedPerson &&
+    (people.find((person) => personKey(person) === personKey(selectedPerson)) ??
+      newJoins.find(
+        (person) => personKey(person) === personKey(selectedPerson)
+      ) ??
+      selectedPerson);
+
   const setFollowState = useCallback(
     (person: ExplorePerson, next: FollowOverride) => {
-      setFollowOverrides((current) => ({
-        ...current,
-        [personKey(person)]: next,
-      }));
+      const key = personKey(person);
+      queryClient.setQueriesData<InfiniteData<ExplorePeopleResponse>>(
+        {
+          queryKey: ["explore-people", sessionUser?.id ?? "guest"],
+          type: "active",
+        },
+        (data) =>
+          data && {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              items: updatePeopleFollow(page.items, key, next),
+              newJoins:
+                page.newJoins && updatePeopleFollow(page.newJoins, key, next),
+            })),
+          }
+      );
+      // A successful unfollow can remove an open preview from the Following results.
+      setSelectedPerson((current) =>
+        current && personKey(current) === key
+          ? {
+              ...current,
+              followers: next.followers,
+              following: next.isFollowing,
+            }
+          : current
+      );
     },
-    []
-  );
-
-  const getFollowState = useCallback(
-    (person: ExplorePerson): FollowOverride => {
-      const override = followOverrides[personKey(person)];
-      if (override) {
-        return override;
-      }
-      return { followers: person.followers, isFollowing: person.following };
-    },
-    [followOverrides]
+    [queryClient, sessionUser?.id]
   );
 
   const retry = useCallback(() => {
-    if (peopleQuery.hasNextPage && people.length > 0) {
+    if (peopleQuery.isFetchNextPageError && peopleQuery.hasNextPage) {
       void peopleQuery.fetchNextPage({ cancelRefetch: false });
       return;
     }
     void peopleQuery.refetch();
-  }, [people.length, peopleQuery]);
+  }, [peopleQuery]);
 
   return {
     asmCount,
@@ -244,7 +264,6 @@ export function useExplorePeople(enabled: boolean) {
     clearFilters,
     debouncedQuery,
     followingOnly,
-    getFollowState,
     hasActiveFilters,
     hasNextPage: Boolean(peopleQuery.hasNextPage),
     isError: peopleQuery.isError,
@@ -261,6 +280,8 @@ export function useExplorePeople(enabled: boolean) {
       }
     },
     newJoins,
+    newJoinsError:
+      firstPage?.newJoinsUnavailable ?? (!firstPage && peopleQuery.isError),
     newJoinsLoading: peopleQuery.isPending && !firstPage,
     newJoinsTotal,
     newOnly,
@@ -275,7 +296,7 @@ export function useExplorePeople(enabled: boolean) {
     retry,
     setFollowState,
     setNewOnly,
-    setPreviewPerson,
+    setPreviewPerson: setSelectedPerson,
     setQuery,
     setSourceFilter,
     sourceFilter,
@@ -294,7 +315,6 @@ export function ExplorePeopleBoard({
   const {
     clearFilters,
     followingOnly,
-    getFollowState,
     hasActiveFilters,
     hasNextPage,
     isError,
@@ -335,10 +355,16 @@ export function ExplorePeopleBoard({
             ? "Too many requests right now. Please wait a moment and try again."
             : "We couldn't load people right now. Please try again."
         }
-        onRetry={refetchAll}
+        onRetry={retry}
       />
     );
-  } else if (people.length === 0) {
+  } else if (
+    people.length === 0 &&
+    !hasNextPage &&
+    unavailableSources.length > 0
+  ) {
+    body = null;
+  } else if (people.length === 0 && !hasNextPage) {
     body = (
       <div className="flex flex-col items-center justify-center gap-3 px-4 py-14 text-center">
         <Image
@@ -373,19 +399,16 @@ export function ExplorePeopleBoard({
         prefetchDistance={1800}
       >
         <ExplorePeopleMasonry scope={queryKeySignature}>
-          {people.map((person) => {
-            const state = getFollowState(person);
-            return (
-              <ExplorePeopleCard
-                followers={state.followers}
-                isFollowing={state.isFollowing}
-                key={personKey(person)}
-                onFollowStateChange={(next) => setFollowState(person, next)}
-                onPreview={setPreviewPerson}
-                person={person}
-              />
-            );
-          })}
+          {people.map((person) => (
+            <ExplorePeopleCard
+              followers={person.followers}
+              isFollowing={person.following}
+              key={personKey(person)}
+              onFollowStateChange={(next) => setFollowState(person, next)}
+              onPreview={setPreviewPerson}
+              person={person}
+            />
+          ))}
         </ExplorePeopleMasonry>
         {isFetchingNextPage ? (
           <div className="mt-4">
@@ -400,9 +423,9 @@ export function ExplorePeopleBoard({
             onRetry={retry}
           />
         ) : null}
-        {hasNextPage && isError && !isFetching ? (
+        {hasNextPage && !isError && !isFetching ? (
           <div className="flex justify-center p-4">
-            <Button onClick={retry} type="button" variant="premium">
+            <Button onClick={loadMore} type="button" variant="premium">
               Load more people
             </Button>
           </div>
@@ -494,7 +517,7 @@ export function ExplorePeopleBoard({
           </div>
         </div>
 
-        {unavailableSources.length > 0 && people.length > 0 ? (
+        {unavailableSources.length > 0 ? (
           <div className="surface-3d flex flex-wrap items-center justify-between gap-2 rounded-2xl! px-3.5 py-2.5">
             <p className="text-muted-foreground text-xs">
               {sourceUnavailableLabel(unavailableSources)}
@@ -525,8 +548,8 @@ export function ExplorePeopleBoard({
       >
         {previewPerson ? (
           <ExplorePeopleDialog
-            followers={getFollowState(previewPerson).followers}
-            isFollowing={getFollowState(previewPerson).isFollowing}
+            followers={previewPerson.followers}
+            isFollowing={previewPerson.following}
             onFollowStateChange={(next) => setFollowState(previewPerson, next)}
             person={previewPerson}
           />

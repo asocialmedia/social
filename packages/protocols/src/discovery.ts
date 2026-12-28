@@ -663,6 +663,7 @@ export {
   isNewJoinerDate,
   joinedAgoLabel,
   personKey,
+  updatePeopleFollow,
 } from "./people";
 export type {
   ExplorePeopleCursor,

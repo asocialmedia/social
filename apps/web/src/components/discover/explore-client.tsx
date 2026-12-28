@@ -929,10 +929,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
           {isPeopleTab ? (
             <>
               <PeopleNewJoinsPanel
-                error={
-                  peopleController.isError &&
-                  peopleController.people.length === 0
-                }
+                error={peopleController.newJoinsError}
                 loading={peopleController.newJoinsLoading}
                 onPreview={(person) =>
                   peopleController.setPreviewPerson(person)
@@ -944,8 +941,14 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
                 asmCount={peopleController.asmCount}
                 blueskyCount={peopleController.blueskyCount}
                 error={
-                  peopleController.isError &&
+                  (peopleController.isError ||
+                    peopleController.unavailableSources.length > 0) &&
                   peopleController.people.length === 0
+                }
+                loading={
+                  peopleController.isPending ||
+                  (peopleController.hasNextPage &&
+                    peopleController.people.length === 0)
                 }
                 total={peopleController.people.length}
               />

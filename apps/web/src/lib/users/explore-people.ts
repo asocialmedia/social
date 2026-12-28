@@ -14,10 +14,8 @@ import {
 } from "@asm/db";
 import type { ExternalAuthor } from "@asm/protocols/contracts";
 import {
-  decodePeopleCursor,
+  abortable,
   defaultNetworkPreferences,
-  encodePeopleCursor,
-  interleavePeople,
   isNewJoinerDate,
   matchesAvoidedTopic,
   NEW_JOINER_MS,
@@ -27,7 +25,6 @@ import type {
   ExplorePeopleResponse,
   ExplorePeopleSourceFilter,
   ExplorePerson,
-  ExplorePersonSource,
 } from "@asm/protocols/discovery";
 
 import { blueskyProfilePath } from "@/lib/protocols/paths";
@@ -41,12 +38,15 @@ import { profileDeclaresExplicitContent } from "@/lib/users/discovery-safety";
 import {
   escapeIlikePattern,
   isExplicitBlueskyAuthor,
+  mergeBlueskyCandidates,
 } from "@/lib/users/explore-people-utils";
 import { profilePath } from "@/lib/users/profile-path";
 
+import { readPeoplePage } from "./explore-people-page";
+import type { AsmPageResult, BlueskyPageResult } from "./explore-people-page";
+
 const ASM_QUERY_TIMEOUT_MS = 5000;
 const BLUESKY_READ_TIMEOUT_MS = 4500;
-const BLUESKY_HYDRATE_LIMIT = 12;
 const BLUESKY_HYDRATE_CONCURRENCY = 4;
 const RAIL_NEW_JOINS_LIMIT = 5;
 
@@ -206,12 +206,6 @@ async function mapWithConcurrency<T, R>(
     }
   }
   return results;
-}
-
-interface AsmPageResult {
-  done: boolean;
-  items: ExplorePerson[];
-  nextCursor: ExplorePeopleCursor["asm"];
 }
 
 async function loadAsmPeoplePage(options: {
@@ -391,13 +385,6 @@ async function loadNewJoinsRail(
   };
 }
 
-interface BlueskyPageResult {
-  done: boolean;
-  items: ExplorePerson[];
-  nextOffset: number;
-  unavailable: boolean;
-}
-
 async function loadBlueskyPeoplePage(options: {
   avoidedTopics: string[];
   followingOnly: boolean;
@@ -427,20 +414,27 @@ async function loadBlueskyPeoplePage(options: {
     viewerId,
   } = options;
 
-  const bounded = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(BLUESKY_READ_TIMEOUT_MS),
-  ]);
+  const matchesProfilePolicy = (author: ExternalAuthor) =>
+    !matchesAvoidedTopic(
+      `${author.displayName} ${author.description ?? ""}`,
+      author.labels,
+      avoidedTopics
+    ) &&
+    (showExplicit || !isExplicitBlueskyAuthor(author));
 
   if (followingOnly) {
     if (!viewerId) {
       return { done: true, items: [], nextOffset: 0, unavailable: false };
     }
     const lowerQ = query.toLowerCase();
-    const externalFollows = await externalFollowAuthors(viewerId);
+    const [externalFollows, blocked] = await Promise.all([
+      externalFollowAuthors(viewerId),
+      externalBlockIds(viewerId),
+    ]);
     const followedRows = externalFollows.filter(
       (author) =>
         author.status === "active" &&
+        !blocked.has(author.did) &&
         (!lowerQ ||
           author.displayName.toLowerCase().includes(lowerQ) ||
           author.handle.toLowerCase().includes(lowerQ))
@@ -453,22 +447,38 @@ async function loadBlueskyPeoplePage(options: {
     }
     let unavailable = false;
     const hydrated = await mapWithConcurrency(
-      slice.slice(0, BLUESKY_HYDRATE_LIMIT),
+      slice,
       BLUESKY_HYDRATE_CONCURRENCY,
       async (row) => {
         try {
           const result = await readBlueskyProfileResource(
             "profile",
             new URLSearchParams({ actor: row.did }),
-            bounded,
+            signal,
             requestId,
             showExplicit
           );
           if ("id" in result) {
+            if (!matchesProfilePolicy(result)) {
+              return null;
+            }
             return mapBlueskyAuthorToExplorePerson(result, true, nowMs);
           }
-        } catch {
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            "status" in error &&
+            (error.status === 403 || error.status === 404)
+          ) {
+            return null;
+          }
           unavailable = true;
+        }
+        if (
+          newOnly ||
+          matchesAvoidedTopic(row.displayName, [], avoidedTopics)
+        ) {
+          return null;
         }
         return {
           avatarUrl: null,
@@ -486,24 +496,10 @@ async function loadBlueskyPeoplePage(options: {
         };
       }
     );
-    const remainder = slice.slice(BLUESKY_HYDRATE_LIMIT).map((row) => ({
-      avatarUrl: null,
-      bannerUrl: null,
-      bio: null,
-      displayName: row.displayName || row.handle,
-      followers: 0,
-      following: true,
-      handle: row.handle,
-      href: blueskyProfilePath(row.did),
-      id: row.did,
-      isNew: false,
-      joinedAt: null,
-      source: "bluesky" as const,
-    }));
     const hidden = await hiddenExternalTargets(slice.map((row) => row.did));
-    const filtered = [...hydrated, ...remainder].filter(
-      (person) => !hidden.has(person.id) && (!newOnly || person.isNew)
-    );
+    const filtered = hydrated
+      .filter((person) => person !== null)
+      .filter((person) => !hidden.has(person.id) && (!newOnly || person.isNew));
     return { done, items: filtered, nextOffset, unavailable };
   }
 
@@ -520,7 +516,7 @@ async function loadBlueskyPeoplePage(options: {
     try {
       const searchResult = await readBlueskySearch(
         query,
-        bounded,
+        signal,
         requestId,
         "user",
         showExplicit
@@ -537,11 +533,11 @@ async function loadBlueskyPeoplePage(options: {
     }
   } else {
     const [suggestionsResult, discoveryResult] = await Promise.allSettled([
-      readDiscoverySuggestions(viewerId, bounded, profileId),
+      readDiscoverySuggestions(viewerId, signal, profileId),
       readBlueskyDiscovery(
         "trending",
         undefined,
-        bounded,
+        signal,
         requestId,
         undefined,
         [],
@@ -568,6 +564,7 @@ async function loadBlueskyPeoplePage(options: {
           author: {
             avatarUrl: account.avatarUrl ?? undefined,
             bannerUrl: account.bannerUrl ?? undefined,
+            createdAt: account.createdAt,
             description: account.bio ?? undefined,
             displayName: account.displayName,
             handle: account.handle,
@@ -587,41 +584,22 @@ async function loadBlueskyPeoplePage(options: {
       for (const post of discoveryResult.value.items) {
         candidates.push({ author: post.author, reason: null });
       }
+    } else {
+      unavailable = true;
     }
   }
 
-  // Deduplicate by DID while keeping the first (highest-signal) entry.
-  const deduped = new Map<
-    string,
-    { author: ExternalAuthor; reason?: string | null }
-  >();
-  for (const entry of candidates) {
-    if (!deduped.has(entry.author.id)) {
-      deduped.set(entry.author.id, entry);
-    }
-  }
-  const hidden = await hiddenExternalTargets([...deduped.keys()]);
-  const safe = [...deduped.values()].filter(({ author }) => {
-    if (blocked.has(author.id) || hidden.has(author.id)) {
-      return false;
-    }
-    if (
-      matchesAvoidedTopic(
-        `${author.displayName} ${author.description ?? ""}`,
-        author.labels,
-        avoidedTopics
-      )
-    ) {
-      return false;
-    }
-    if (!showExplicit && isExplicitBlueskyAuthor(author)) {
-      return false;
-    }
-    if (newOnly && !isNewJoinerDate(author.createdAt, nowMs)) {
-      return false;
-    }
-    return true;
-  });
+  const deduped = mergeBlueskyCandidates(candidates);
+  const hidden = await hiddenExternalTargets(
+    deduped.map(({ author }) => author.id)
+  );
+  const safe = deduped.filter(
+    ({ author }) =>
+      !blocked.has(author.id) &&
+      !hidden.has(author.id) &&
+      matchesProfilePolicy(author) &&
+      (!newOnly || isNewJoinerDate(author.createdAt, nowMs))
+  );
 
   const slice = safe.slice(offset, offset + limit);
   const nextOffset = offset + slice.length;
@@ -664,12 +642,6 @@ export async function readExplorePeople(
   options: ReadExplorePeopleOptions
 ): Promise<ReadExplorePeopleResult> {
   const nowMs = Date.now();
-  const decodedCursor = decodePeopleCursor(options.cursor);
-  const wantAsm = options.source === "all" || options.source === "asm";
-  const wantBluesky = options.source === "all" || options.source === "bluesky";
-  const perSourceLimit =
-    options.source === "all" ? Math.ceil(options.limit / 2) + 2 : options.limit;
-
   const settings = options.viewerId
     ? await readNetworkPreferences(options.viewerId)
     : null;
@@ -677,132 +649,42 @@ export async function readExplorePeople(
   const showExplicit = Boolean(preferences.showExplicitContent);
   const avoidedTopics = preferences.avoidedTopics ?? [];
 
-  const asmPromise: Promise<AsmPageResult> =
-    wantAsm && !decodedCursor?.asmDone
-      ? Promise.race([
-          loadAsmPeoplePage({
-            cursor: decodedCursor?.asm,
-            followingOnly: options.followingOnly,
-            limit: perSourceLimit,
-            newOnly: options.newOnly,
-            nowMs,
-            query: options.query,
-            showExplicit,
-            viewerId: options.viewerId,
-          }),
-          // oxlint-disable-next-line promise/avoid-new -- timeout sentinel for Promise.race.
-          new Promise<never>((_resolve, reject) => {
-            setTimeout(
-              () => reject(new Error("asm_timeout")),
-              ASM_QUERY_TIMEOUT_MS
-            );
-          }),
-        ])
-      : Promise.resolve({ done: true, items: [], nextCursor: undefined });
-
-  const blueskyPromise: Promise<BlueskyPageResult> =
-    wantBluesky && !decodedCursor?.bskyDone
-      ? loadBlueskyPeoplePage({
-          avoidedTopics,
-          followingOnly: options.followingOnly,
-          limit: perSourceLimit,
-          newOnly: options.newOnly,
-          nowMs,
-          offset: decodedCursor?.bskyOffset ?? 0,
-          profileId: preferences.activeProfileId,
-          query: options.query,
-          requestId: options.requestId,
-          showExplicit,
-          signal: options.signal,
-          viewerId: options.viewerId,
-        })
-      : Promise.resolve({
-          done: true,
-          items: [],
-          nextOffset: decodedCursor?.bskyOffset ?? 0,
-          unavailable: false,
-        });
-
-  const newJoinsPromise = options.includeNewJoins
-    ? loadNewJoinsRail(options.viewerId, showExplicit, nowMs).catch(() => null)
-    : Promise.resolve(null);
-
-  const [asmSettled, blueskyResult, newJoinsResult] = await Promise.all([
-    asmPromise
-      .then((value) => ({ ok: true as const, value }))
-      .catch(() => ({ ok: false as const })),
-    blueskyPromise,
-    newJoinsPromise,
+  const dbSignal = AbortSignal.any([
+    options.signal,
+    AbortSignal.timeout(ASM_QUERY_TIMEOUT_MS),
   ]);
-
-  const unavailableSources: ExplorePersonSource[] = [];
-  let asmPage: AsmPageResult = { done: true, items: [], nextCursor: undefined };
-  if (asmSettled.ok) {
-    asmPage = asmSettled.value;
-  } else if (wantAsm) {
-    unavailableSources.push("asm");
-  }
-  if (wantBluesky && blueskyResult.unavailable) {
-    unavailableSources.push("bluesky");
-  }
-
-  let items: ExplorePerson[];
-  if (options.source === "asm") {
-    items = asmPage.items.slice(0, options.limit);
-  } else if (options.source === "bluesky") {
-    items = blueskyResult.items.slice(0, options.limit);
-  } else {
-    items = interleavePeople(asmPage.items, blueskyResult.items, options.limit);
-  }
-
-  if (options.newOnly) {
-    items = [...items].toSorted((left, right) => {
-      const leftMs = left.joinedAt ? Date.parse(left.joinedAt) : 0;
-      const rightMs = right.joinedAt ? Date.parse(right.joinedAt) : 0;
-      return (
-        rightMs - leftMs ||
-        left.source.localeCompare(right.source) ||
-        left.id.localeCompare(right.id)
-      );
-    });
-  }
-
-  const allRequestedUnavailable =
-    items.length === 0 &&
-    ((options.source === "asm" && unavailableSources.includes("asm")) ||
-      (options.source === "bluesky" &&
-        unavailableSources.includes("bluesky")) ||
-      (options.source === "all" &&
-        unavailableSources.includes("asm") &&
-        unavailableSources.includes("bluesky")));
-
-  const asmDone = !wantAsm || asmPage.done || !asmSettled.ok;
-  const bskyDone = !wantBluesky || blueskyResult.done;
-  const nextCursor =
-    asmDone && bskyDone
-      ? null
-      : encodePeopleCursor({
-          ...(asmDone ? { asmDone: true } : { asm: asmPage.nextCursor }),
-          ...(bskyDone
-            ? { bskyDone: true }
-            : { bskyOffset: blueskyResult.nextOffset }),
-        });
-
-  const response: ExplorePeopleResponse = {
-    items,
-    ...(newJoinsResult
-      ? {
-          newJoins: newJoinsResult.items,
-          newJoinsTotal: newJoinsResult.total,
-        }
-      : {}),
-    nextCursor,
-    partial: unavailableSources.length > 0,
-    unavailableSources,
+  const blueskySignal = AbortSignal.any([
+    options.signal,
+    AbortSignal.timeout(BLUESKY_READ_TIMEOUT_MS),
+  ]);
+  const common = {
+    followingOnly: options.followingOnly,
+    newOnly: options.newOnly,
+    nowMs,
+    query: options.query,
+    showExplicit,
+    viewerId: options.viewerId,
   };
-
-  return {
-    response,
-    status: allRequestedUnavailable ? 503 : 200,
-  };
+  return readPeoplePage(options, {
+    asm: (limit, cursor) =>
+      abortable(loadAsmPeoplePage({ ...common, cursor, limit }), dbSignal),
+    bluesky: (limit, offset) =>
+      abortable(
+        loadBlueskyPeoplePage({
+          ...common,
+          avoidedTopics,
+          limit,
+          offset,
+          profileId: preferences.activeProfileId,
+          requestId: options.requestId,
+          signal: blueskySignal,
+        }),
+        blueskySignal
+      ),
+    newJoins: () =>
+      abortable(
+        loadNewJoinsRail(options.viewerId, showExplicit, nowMs),
+        dbSignal
+      ),
+  });
 }

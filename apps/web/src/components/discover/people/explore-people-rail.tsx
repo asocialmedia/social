@@ -228,7 +228,8 @@ export function PeopleNewJoinsPanel({
         </div>
         {loading ? (
           <Skeleton className="h-6 w-9 shrink-0 rounded-full" />
-        ) : (
+        ) : null}
+        {!loading && !error ? (
           <span
             className="chip-3d-raised shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
             title={`${totalNewJoiners} joined in the last 7 days`}
@@ -236,7 +237,7 @@ export function PeopleNewJoinsPanel({
             <span className="sr-only">Total </span>
             {formatNumber(totalNewJoiners)}
           </span>
-        )}
+        ) : null}
       </div>
 
       {listBody}
@@ -248,11 +249,13 @@ export function PeopleSourceSplitPanel({
   asmCount,
   blueskyCount,
   error = false,
+  loading = false,
   total,
 }: {
   asmCount: number;
   blueskyCount: number;
   error?: boolean;
+  loading?: boolean;
   total: number;
 }) {
   const bar: React.ReactNode =
@@ -307,7 +310,7 @@ export function PeopleSourceSplitPanel({
           {formatNumber(total)}
         </span>
       </div>
-      {bar}
+      {loading && !error ? <Skeleton className="h-10 rounded-xl" /> : bar}
       <dl className="divide-border/60 divide-y">
         <div className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
           <dt className="flex items-center gap-2.5 text-sm">

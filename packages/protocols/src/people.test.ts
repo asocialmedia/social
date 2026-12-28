@@ -9,6 +9,7 @@ import {
   joinedAgoLabel,
   NEW_JOINER_MS,
   personKey,
+  updatePeopleFollow,
 } from "./people";
 import type { ExplorePerson } from "./people";
 
@@ -100,6 +101,30 @@ describe("explore people helpers", () => {
       "asm:1",
       "bluesky:1",
     ]);
+  });
+
+  test("follow changes replace only the matching cached record and can be rolled back", () => {
+    const original = [makePerson("asm", "1"), makePerson("bluesky", "1")];
+    const changed = updatePeopleFollow(original, "asm:1", {
+      followers: 11,
+      isFollowing: true,
+    });
+    expect(changed[0]?.following).toBe(true);
+    expect(changed[0]?.followers).toBe(11);
+    expect(original[0]?.following).toBe(false);
+    expect(changed[1]).toBe(original[1]);
+    expect(
+      updatePeopleFollow(changed, "asm:1", {
+        followers: 10,
+        isFollowing: false,
+      })
+    ).toEqual(original);
+    expect(
+      updatePeopleFollow(changed, "asm:missing", {
+        followers: 1,
+        isFollowing: true,
+      })
+    ).toBe(changed);
   });
 
   test("explorePeopleResponseSchema validates complete and partial payloads", () => {

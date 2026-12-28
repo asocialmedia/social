@@ -158,9 +158,10 @@ export function PeopleFollowButton({
 
     const previous = { followers, isFollowing };
     const nextFollowing = !isFollowing;
-    const optimisticFollowers = nextFollowing
-      ? followers + 1
-      : Math.max(0, followers - 1);
+    const optimisticFollowers =
+      person.source === "bluesky"
+        ? followers
+        : Math.max(0, followers + (nextFollowing ? 1 : -1));
     onStateChange?.({
       followers: optimisticFollowers,
       isFollowing: nextFollowing,
@@ -170,9 +171,7 @@ export function PeopleFollowButton({
       try {
         const result = await blueskyMutation.mutateAsync(nextFollowing);
         onStateChange?.({
-          followers: result.following
-            ? previous.followers + (previous.isFollowing ? 0 : 1)
-            : Math.max(0, previous.followers - (previous.isFollowing ? 1 : 0)),
+          followers: previous.followers,
           isFollowing: result.following,
         });
       } catch (error) {
@@ -201,7 +200,6 @@ export function PeopleFollowButton({
         followers: result.followers,
         isFollowing: result.isFollowedByUser,
       });
-      void queryClient.invalidateQueries({ queryKey: ["explore-people"] });
     } catch {
       onStateChange?.(previous);
     }

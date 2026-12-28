@@ -53,6 +53,7 @@ export type ExplorePerson = z.infer<typeof explorePersonSchema>;
 export const explorePeopleResponseSchema = z.object({
   items: z.array(explorePersonSchema),
   newJoins: z.array(explorePersonSchema).optional(),
+  newJoinsUnavailable: z.boolean().optional(),
   newJoinsTotal: z.number().int().min(0).optional(),
   nextCursor: z.string().nullable(),
   partial: z.boolean(),
@@ -165,6 +166,25 @@ export function personKey(
   person: Pick<ExplorePerson, "id" | "source">
 ): string {
   return `${person.source}:${person.id}`;
+}
+
+export function updatePeopleFollow(
+  people: ExplorePerson[],
+  key: string,
+  state: { followers: number; isFollowing: boolean }
+): ExplorePerson[] {
+  const index = people.findIndex((person) => personKey(person) === key);
+  const person = people[index];
+  if (!person) {
+    return people;
+  }
+  const updated = [...people];
+  updated[index] = {
+    ...person,
+    followers: state.followers,
+    following: state.isFollowing,
+  };
+  return updated;
 }
 
 // Alternates asm and Bluesky accounts while strictly deduplicating by source:id.
