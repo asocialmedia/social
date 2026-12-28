@@ -491,7 +491,7 @@ export async function startProtocols() {
       await import("./discovery/discovery-warmup");
     const { DISCOVERY_WATCH_CHANNEL, mastodonDiscoveryInstances } =
       await import("@asm/protocols/discovery");
-    const { createMastodonRefresh, mastodonCandidates } =
+    const { createMastodonRefresh, mastodonCandidates, mastodonRefreshSlot } =
       await import("./discovery/mastodon-inventory");
     const { mastodonReconciliation } =
       await import("./discovery/mastodon-resource");
@@ -535,14 +535,21 @@ export async function startProtocols() {
             instance,
             since,
             config.jetstreamEnabled || Date.now() < mastodonVideoUntil,
-            previous
+            previous,
+            (stats) =>
+              logger.info(
+                { event: "discovery.mastodon.stages", instance, ...stats },
+                "Mastodon verification stages"
+              )
           ),
         instance,
         pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
       )
     );
     const refreshMastodon = () =>
-      Promise.allSettled(mastodonRefreshers.map((refresh) => refresh()));
+      mastodonRefreshers[
+        mastodonRefreshSlot(Date.now(), mastodonRefreshers.length)
+      ]?.();
     const publisher = redis;
     const reportWarmupFailure = createDiscoveryWarmupFailureReporter(logger);
     const runWarmup = createDiscoveryWarmupRunner();

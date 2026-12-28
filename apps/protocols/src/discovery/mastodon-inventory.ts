@@ -145,6 +145,12 @@ export function verificationWindow(groups: readonly ExternalPost[][]) {
   return window;
 }
 
+// Spread background bursts across the existing one-second heartbeat.
+// Each per-origin lease still controls admission across replicas.
+export function mastodonRefreshSlot(now: number, count: number) {
+  return Math.floor(now / 2000) % count;
+}
+
 export async function mastodonCandidates(
   signal: AbortSignal,
   request: (
@@ -154,11 +160,21 @@ export async function mastodonCandidates(
   instance: MastodonInstance = "mastodon.social",
   since?: string,
   videoActive = false,
-  previous: readonly ExternalPost[] = []
+  previous: readonly ExternalPost[] = [],
+  observe?: (stats: {
+    samplingMs: number;
+    verificationMs: number;
+    selected: number;
+    clips: number;
+    verificationFailures: number;
+    samplingFailures: number;
+    cancelled: boolean;
+  }) => void
 ) {
+  const started = Date.now();
   let backoff = 0;
   // A slow optional timeline must leave time for authoritative status checks.
-  const sampling = AbortSignal.any([signal, AbortSignal.timeout(4500)]);
+  const sampling = AbortSignal.any([signal, AbortSignal.timeout(7000)]);
   const read = async (operation: MastodonRead, deadline = signal) => {
     const response = await request(mastodonUrl(instance, operation), {
       headers: {
@@ -362,6 +378,7 @@ export async function mastodonCandidates(
   );
   const clips = new Map<string, string>();
   const verified = new Map<string, ExternalPost>();
+  const verifying = Date.now();
   const checks = await Promise.allSettled(
     (backoff || signal.aborted ? [] : batches).map(async (group) => {
       const ids = group.map((post) =>
@@ -396,6 +413,23 @@ export async function mastodonCandidates(
       }
     })
   );
+  const samplingFailures = [trends, tags, ...extra].filter(
+    (entry) => entry.status === "rejected"
+  ).length;
+  const verificationFailures = checks.filter(
+    (entry) => entry.status === "rejected"
+  ).length;
+  observe?.({
+    samplingMs: verifying - started,
+    verificationMs: Date.now() - verifying,
+    selected: selectedPosts.length,
+    clips: [...verified.values()].filter(
+      (post) => post.media[0]?.type === "video"
+    ).length,
+    verificationFailures,
+    samplingFailures,
+    cancelled: signal.aborted,
+  });
   const complete =
     checks.length === batches.length &&
     checks.every((check) => check.status === "fulfilled");
@@ -404,9 +438,7 @@ export async function mastodonCandidates(
     ...(cursor && complete ? { cursor } : {}),
     backoff,
     items: selectedPosts.flatMap((post) => verified.get(post.id) ?? []),
-    failed: [trends, tags, ...extra, ...checks].filter(
-      (x) => x.status === "rejected"
-    ).length,
+    failed: samplingFailures + verificationFailures,
   };
 }
 
@@ -438,7 +470,9 @@ export function createMastodonRefresh(
         return;
       }
       next = Date.now() + 60_000;
-      const signal = AbortSignal.any([shutdown, AbortSignal.timeout(8000)]);
+      // Allow 2.5 s for reconciliation, 7 s for sampling and a separate
+      // 3.5 s verification attempt, with a margin for Redis and parsing.
+      const signal = AbortSignal.any([shutdown, AbortSignal.timeout(14_000)]);
       if (await redis.get(`${inventory}:pause`)) {
         return;
       }

@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 
 import { mastodonOperation } from "../reader/mastodon-read";
 import { mastodonFixture } from "./mastodon-fixture";
-import { mastodonCandidates } from "./mastodon-inventory";
+import { mastodonCandidates, mastodonRefreshSlot } from "./mastodon-inventory";
 import { normalizeMastodonStatus } from "./mastodon-status";
 
 function original(number: number, subject: string, author = number) {
@@ -224,4 +224,37 @@ test("an older popular status cannot crowd out a fresh original by the same auth
     [earlier]
   );
   expect(result.items.map((post) => post.id)).toEqual([fresh.uri]);
+});
+
+test("a heartbeat staggers seeds and a failed verification never counts as a sampled success", async () => {
+  expect(
+    Array.from({ length: 9 }, (_, index) =>
+      mastodonRefreshSlot(index * 1000, 4)
+    )
+  ).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 0]);
+  const metrics: unknown[] = [];
+  const result = await mastodonCandidates(
+    new AbortController().signal,
+    (url) => {
+      const kind = mastodonOperation(new URL(url));
+      if (kind === "batch") {
+        return Promise.resolve(new Response(null, { status: 503 }));
+      }
+      return Promise.resolve(
+        Response.json(kind === "trends" ? [original(123, "art")] : [])
+      );
+    },
+    "mastodon.social",
+    undefined,
+    false,
+    [],
+    (summary) => metrics.push(summary)
+  );
+  expect(result.items).toEqual([]);
+  expect(metrics[0]).toMatchObject({
+    selected: 1,
+    verificationFailures: 1,
+    samplingFailures: 0,
+    cancelled: false,
+  });
 });
