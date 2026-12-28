@@ -58,7 +58,7 @@ Run one HAProxy process alongside each workload in its own network namespace. Us
 
 - Start the classifier ingress with `haproxy -db -f services/security/classifier-ingress.cfg`, `CLASSIFIER_PEM` with DNS SAN `classifier.internal`, and `CLASSIFIER_LOCAL_PORT=3014`. Block direct network access to the classifier port.
 - Start media egress with `haproxy -db -f services/security/media-egress.cfg`, `MEDIA_PEM` with client CN `media.internal`, and a free `MEDIA_PROXY_PORT`. Set `MEDIA_CLASSIFIER_URL` to the corresponding loopback HTTP address. Retain the classifier-specific bearer token.
-- Verify the model health read and JPEG classification before shifting traffic. The local drill runs with `bash scripts/testing/mtls.sh`. It uses ephemeral certificates and a synthetic classifier. This pair does not provision WireGuard, manage certificate rotation or isolate the other services.
+- Verify the model health read, JPEG classification and JSON promotion batch before shifting traffic. The local drill runs with `bash scripts/testing/mtls.sh`. It uses ephemeral certificates and a synthetic classifier. This pair does not provision WireGuard, manage certificate rotation or isolate the other services.
 
 ## Release checks
 

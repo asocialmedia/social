@@ -9,7 +9,7 @@ Start with the [system overview](overview.svg) for the application, background w
 | Guide or diagram | What to look for |
 | --- | --- |
 | [Media uploads](uploads.md) | How posts, Gusts and replies reach private storage and become playable |
-| [Feed delivery](feed-delivery.svg) | How native, Bluesky and Mastodon posts reach the home timeline, including media checks and visibility filtering |
+| [Feed delivery](feed-delivery.svg) | How native, Bluesky and Mastodon posts reach the home timeline, including media checks, promotion assessment and visibility filtering |
 | [External sources](external-sources.md) | How public reads, linked writes, feed pins, Starter Pack imports and label choices work on web and mobile |
 | [Mastodon](mastodon.md) | How WebFinger, live search, OAuth, local actions and withdrawals work across servers |
 | [Recommendations](recommendation-system.svg) | How direct and related matches reach ranking and how Web checks the worker result |

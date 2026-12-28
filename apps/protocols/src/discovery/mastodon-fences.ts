@@ -72,7 +72,7 @@ export function revisionArgs(post: ExternalPost) {
 export async function currentMastodonPosts(
   store: Store,
   posts: ExternalPost[],
-  videos?: ReadonlyMap<string, string>
+  sources?: ReadonlyMap<string, string>
 ) {
   if (!posts.length) {
     return [];
@@ -88,18 +88,18 @@ export async function currentMastodonPosts(
 ${inventoryRows}
 local result = {}
 local snapshots = {}
-local videos=cjson.decode(ARGV[#ARGV-1])
+local attachments=cjson.decode(ARGV[#ARGV-1])
 for i=1,#KEYS,5 do
  local j=(i-1)/5*4+1
  local allowed=accept(i,ARGV[j],ARGV[j+1])
  if allowed then
   local key=KEYS[i+3]
   remember(key,ARGV[j+2],ARGV[#ARGV])
-  local clip=videos[ARGV[j+2]]
-  if clip then
+  local media=attachments[ARGV[j+2]]
+  if media then
    local direct=key..':direct:'..string.match(ARGV[j+2],'(%d+)$')
    redis.call('DEL',direct)
-   redis.call('HSET',direct,clip[1],clip[2])
+   redis.call('HSET',direct,unpack(media))
    redis.call('EXPIRE',direct,90)
   end
   if snapshots[key]==nil then
@@ -122,10 +122,12 @@ return result`,
     JSON.stringify(
       Object.fromEntries(
         posts.flatMap((post) => {
-          const [asset] = post.media;
-          const source = videos?.get(post.id);
-          return asset?.type === "video" && source
-            ? [[post.id, [asset.url, source]]]
+          const media = post.media.flatMap(({ url }) => {
+            const source = sources?.get(url);
+            return source ? [url, source] : [];
+          });
+          return media.length && media.length === post.media.length * 2
+            ? [[post.id, media]]
             : [];
         })
       )

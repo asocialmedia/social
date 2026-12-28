@@ -26,7 +26,13 @@ mock.module("@/lib/protocols/oauth", () => ({
   },
 }));
 mock.module("@/lib/protocols/bluesky-like", () => ({
-  blueskyLike: (_client: unknown, uri: string, active?: boolean) => {
+  blueskyLike: (
+    _client: unknown,
+    did: string,
+    uri: string,
+    active?: boolean
+  ) => {
+    expect(did).toBe("did:plc:owner");
     writes.push({ active, uri });
     return Promise.resolve({ liked: active ?? true, likes: 12 });
   },

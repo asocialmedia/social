@@ -464,54 +464,109 @@ test.each(["inventory", "direct"])(
   }
 );
 
-test("a gallery requires every authorized JPEG and loses publication when the origin withdraws it", async () => {
-  const revision = new Date().toISOString();
-  const resources = [0, 1].map((index) =>
-    mastodonAttachmentPath(
-      "https://mastodon.social/users/team/statuses/123",
-      revision,
-      index
-    )
-  );
-  const sources = [1, 2].map(
-    (id) =>
-      `https://files.mastodon.social/media_attachments/files/111/222/33${id}/original/photo.jpeg`
-  );
-  const key = `${mastodonInventoryKey}:clips`;
-  const job = {
-    ...mediaSafetyInput(resources, "Gallery"),
-    queuedAt: Date.now(),
-  };
-  const manifest = `${job.key}:photos`;
-  let withdraw = false;
-  globalThis.fetch = Object.assign(
-    mock(async (target: URL, init?: RequestInit) => {
-      expect(target.hostname).toBe("1.1.1.1");
-      expect(init?.redirect).toBe("error");
-      if (withdraw) {
-        await redis.del(key);
+test.each(["direct", "inventory"])(
+  "each %s gallery requires every authorized JPEG and loses publication when withdrawn",
+  async (mode) => {
+    const revision = new Date().toISOString();
+    const resources = [0, 1].map((index) =>
+      mastodonAttachmentPath(
+        "https://mastodon.social/users/team/statuses/123",
+        revision,
+        index
+      )
+    );
+    const sources = [1, 2].map(
+      (id) =>
+        `https://files.mastodon.social/media_attachments/files/111/222/33${id}/original/photo.jpeg`
+    );
+    const key =
+      mode === "direct"
+        ? `${mastodonInventoryKey}:direct:123`
+        : `${mastodonInventoryKey}:clips`;
+    const version = `${mastodonInventoryKey}:revision:123`;
+    const withdrawn = `${mastodonInventoryKey}:withdrawn:123`;
+    const job = {
+      ...mediaSafetyInput(resources, "Gallery"),
+      owner: crypto.randomUUID(),
+      queuedAt: Date.now(),
+    };
+    const manifest = `${job.key}:photos`;
+    let withdraw = false;
+    globalThis.fetch = Object.assign(
+      mock(async (target: URL, init?: RequestInit) => {
+        expect(target.hostname).toBe("1.1.1.1");
+        expect(init?.redirect).toBe("error");
+        if (withdraw) {
+          await redis.set(withdrawn, "1", "EX", 60);
+        }
+        return new Response(jpeg, {
+          headers: { "content-type": "image/jpeg" },
+        });
+      }),
+      { preconnect: originalFetch.preconnect }
+    ) as typeof fetch;
+    try {
+      if (mode === "inventory") {
+        await redis.set(mastodonInventoryKey, "[]", "EX", 60);
       }
-      return new Response(jpeg, { headers: { "content-type": "image/jpeg" } });
-    }),
-    { preconnect: originalFetch.preconnect }
-  ) as typeof fetch;
-  try {
-    await redis.set(mastodonInventoryKey, "[]", "EX", 60);
-    await redis.hset(key, resources[0], sources[0], resources[1], sources[1]);
-    await processExternalMediaSafety(job);
-    expect(await cacheRedis.get(job.key)).toBe("safe");
-    const photos = JSON.parse((await cacheRedis.get(manifest)) ?? "[]");
-    expect(photos).toHaveLength(2);
-    expect(photos[1]?.source).toBe(sources[1]);
-    const thumbnail = `asm:thumbnail:mastodon:${photos[0].digest}`;
-    const bytes = await cacheRedis.getBuffer(thumbnail);
-    expect(bytes?.readUInt16BE(0)).toBe(65_496);
-    await cacheRedis.del(thumbnail, manifest, job.key);
-    withdraw = true;
-    await expect(processExternalMediaSafety(job)).rejects.toThrow();
-    expect(await cacheRedis.exists(manifest, job.key, thumbnail)).toBe(0);
-  } finally {
-    await redis.del(key, mastodonInventoryKey, "asm:mastodon:downloads");
-    await cacheRedis.del(job.key, manifest);
+      const claim = `${job.key}:queued`;
+      await redis.set(claim, job.owner, "EX", 60);
+      await processExternalMediaSafety(job);
+      expect(await redis.exists(claim)).toBe(0);
+      expect(await cacheRedis.exists(manifest, job.key)).toBe(0);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      await redis.set(version, Date.parse(revision), "EX", 90);
+      await redis.hset(key, resources[0], sources[0]);
+      await processExternalMediaSafety(job);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      if (mode === "direct") {
+        const noisy = Buffer.alloc(1200 * 1200 * 3);
+        for (let i = 0; i < noisy.length; i += 1) {
+          noisy[i] = (i * 123 + (i >> 5) * 93) % 256;
+        }
+        jpeg = Uint8Array.from(
+          await sharp(noisy, {
+            raw: { width: 1200, height: 1200, channels: 3 },
+          })
+            .jpeg({ quality: 88 })
+            .toBuffer()
+        );
+        expect(jpeg.length).toBeGreaterThan(196_608);
+      }
+      await redis.hset(key, resources[0], sources[0], resources[1], sources[1]);
+      await processExternalMediaSafety(job);
+      expect(await cacheRedis.get(job.key)).toBe("safe");
+      const photos = JSON.parse((await cacheRedis.get(manifest)) ?? "[]");
+      expect(photos).toHaveLength(2);
+      expect(photos[1]?.source).toBe(sources[1]);
+      const thumbnail = `asm:thumbnail:mastodon:${photos[0].digest}`;
+      const bytes = await cacheRedis.getBuffer(thumbnail);
+      expect(bytes?.readUInt16BE(0)).toBe(65_496);
+      expect(bytes?.length).toBeLessThanOrEqual(196_608);
+      if (mode === "direct") {
+        if (!bytes) {
+          throw new Error("Expected a classified thumbnail");
+        }
+        const metadata = await sharp(bytes).metadata();
+        expect(metadata.width).toBe(640);
+      }
+      await cacheRedis.del(thumbnail, manifest, job.key);
+      withdraw = true;
+      jpeg = Uint8Array.from(
+        await sharp(jpeg).resize(12, 12).jpeg().toBuffer()
+      );
+      await processExternalMediaSafety(job);
+      expect(await cacheRedis.exists(manifest, job.key, thumbnail)).toBe(0);
+    } finally {
+      await redis.del(
+        key,
+        version,
+        withdrawn,
+        mastodonInventoryKey,
+        "asm:mastodon:downloads",
+        `${job.key}:queued`
+      );
+      await cacheRedis.del(job.key, manifest);
+    }
   }
-});
+);

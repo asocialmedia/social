@@ -8,7 +8,7 @@ import type { GestureResponderEvent } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { authClient } from "@/features/auth/lib/auth-client";
-import { BlueskyAiBadge } from "@/features/feed/components/ai-generated-badge";
+import { ExternalAiBadge } from "@/features/feed/components/ai-generated-badge";
 import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
 import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 // Feed post card: 1:1 native port of web's feed PostCard
@@ -626,7 +626,7 @@ export const PostCard = memo(
                   ) : null}
 
                   {!attachments.length && post.external ? (
-                    <BlueskyAiBadge post={post.external} />
+                    <ExternalAiBadge post={post.external} />
                   ) : null}
                   {hasMeta ? (
                     <View style={styles.meta}>

@@ -1,5 +1,4 @@
-import type { ExternalPost } from "@asm/protocols/contracts";
-import { externalAiDeclaration } from "@asm/protocols/contracts";
+import { externalAiBadge, aiBadgeInfo } from "@asm/protocols/contracts";
 import { Sparkles } from "lucide-react-native";
 import { Pressable, StyleSheet, Text } from "react-native";
 
@@ -12,17 +11,13 @@ import {
 
 import type { FeedMedia } from "../lib/feed-types";
 
-export function BlueskyAiBadge({
+export function ExternalAiBadge({
   post,
 }: {
-  post: Pick<ExternalPost, "labels" | "selfLabels">;
+  post: Parameters<typeof externalAiBadge>[0];
 }) {
-  return externalAiDeclaration(post) ? (
-    <AiGeneratedBadge
-      inline
-      media={{ aiGenerated: true, aiGeneratedSource: "bluesky-label" }}
-    />
-  ) : null;
+  const badge = externalAiBadge(post);
+  return badge ? <AiGeneratedBadge inline media={badge} /> : null;
 }
 
 export function AiGeneratedBadge({
@@ -37,18 +32,11 @@ export function AiGeneratedBadge({
   if (media.aiGenerated !== true) {
     return null;
   }
-  const declared = media.aiGeneratedSource === "bluesky-label";
-  const explanation = declared
-    ? "This Bluesky post carries an AI-generated label. This is a content declaration, not verified media provenance."
-    : "This media’s provenance declares AI generation or AI editing.";
+  const { label, explanation } = aiBadgeInfo(media.aiGeneratedSource);
   return (
     <Pressable
       accessibilityHint={explanation}
-      accessibilityLabel={
-        declared
-          ? "AI-generated content (Bluesky label)"
-          : "AI-generated content"
-      }
+      accessibilityLabel={label}
       accessibilityRole="button"
       hitSlop={6}
       onPress={(event) => {

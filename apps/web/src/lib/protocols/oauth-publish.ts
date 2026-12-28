@@ -11,5 +11,5 @@ export async function publishBlueskyInteraction(
   post?: ExternalPost
 ) {
   const client = await blueskyOAuthLexClient(userId, did);
-  await writeBlueskyInteraction(client, input, post);
+  await writeBlueskyInteraction(client, did, input, post);
 }

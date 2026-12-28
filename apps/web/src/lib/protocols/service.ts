@@ -65,7 +65,17 @@ function applyExternalMediaSafety(
       );
 }
 
-function warningAuthor(author: ExternalAuthor): ExternalAuthor {
+export function blueskyPeopleAuthor(
+  author: ExternalAuthor,
+  labels?: BlueskyLabels
+): ExternalAuthor | null {
+  const { visibility } = blueskyLabelDecision({ author }, labels);
+  if (visibility === "hide") {
+    return null;
+  }
+  if (visibility === "show") {
+    return author;
+  }
   return {
     id: author.id,
     handle: author.handle,
@@ -83,7 +93,8 @@ export async function readBlueskySearch(
   requestId: string,
   kind: "all" | "user" | "post" = "all",
   includeExplicit?: boolean,
-  page?: { limit: number; cursor?: string }
+  page?: { limit: number; cursor?: string },
+  advisory?: BlueskyLabels
 ) {
   const service = process.env.PROTOCOLS_SERVICE_URL;
   const token = process.env.PROTOCOLS_INTERNAL_TOKEN;
@@ -104,7 +115,7 @@ export async function readBlueskySearch(
     url.searchParams.set("cursor", page.cursor);
   }
   url.searchParams.set("kind", kind);
-  const labels = await applyViewerMediaPolicy(url, includeExplicit);
+  const labels = await applyViewerMediaPolicy(url, includeExplicit, advisory);
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
   const response = await fetch(url, {
     cache: "no-store",
@@ -133,15 +144,14 @@ export async function readBlueskySearch(
   return {
     ...result,
     profiles: result.profiles.flatMap((author) => {
-      const decision = blueskyLabelDecision({ author }, labels);
       if (
-        decision.visibility === "hide" ||
-        (url.searchParams.get("explicit") !== "1" &&
-          blueskyMediaIsExplicit({ author }))
+        url.searchParams.get("explicit") !== "1" &&
+        blueskyMediaIsExplicit({ author })
       ) {
         return [];
       }
-      return [decision.visibility === "warn" ? warningAuthor(author) : author];
+      const visible = blueskyPeopleAuthor(author, labels);
+      return visible ? [visible] : [];
     }),
     posts: await applyExternalMediaSafety(url, result.posts, labels),
   };

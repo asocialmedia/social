@@ -418,6 +418,7 @@ export const externalPostSchema: z.ZodType<ExternalPost> = z.lazy(() =>
     replyTo: z.string().optional(),
     revision: z.string(),
     segments: z.array(z.object({ href: link.optional(), text: z.string() })),
+    aiGenerated: z.literal(true).optional(),
     selfLabels: z.array(z.string().max(128)).max(10).optional(),
     source: z.literal("bluesky"),
     tags: z.array(z.string().max(640)).max(8).optional(),

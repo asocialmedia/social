@@ -14,7 +14,14 @@ export type BlueskyWrite =
   | { action: "amplify" | "bookmark"; active: boolean; uri: string }
   | { action: "comment"; content: string; requestId: string; uri: string };
 
-// The same authenticated action always addresses the same repository record, even after a lost response.
+export function assertBlueskyAuthor(client: Client, did: string) {
+  if (!did || client.did !== did) {
+    throw new Error("The Bluesky account changed");
+  }
+}
+
+// Stable public record IDs use the linked account DID, target and action only.
+// Keep the encoding compatible with records created before a lost response.
 export function blueskyInteractionKey(
   did: string,
   uri: string,
@@ -40,9 +47,11 @@ export function blueskyInteractionKey(
 
 export async function writeBlueskyInteraction(
   client: Client,
+  did: string,
   input: BlueskyWrite,
   post?: ExternalPost
 ) {
+  assertBlueskyAuthor(client, did);
   const signal = AbortSignal.timeout(12_000);
   const uri = asAtUriString(input.uri);
   if (input.action === "bookmark") {
@@ -65,7 +74,7 @@ export async function writeBlueskyInteraction(
     return;
   }
   const rkey = blueskyInteractionKey(
-    client.did ?? "",
+    did,
     input.uri,
     input.action === "comment" ? `comment:${input.requestId}` : "repost"
   );
@@ -151,12 +160,13 @@ export async function writeBlueskyInteraction(
 // record when the PDS accepts a write but the response is lost.
 export async function writeBlueskyThread(
   client: Client,
+  did: string,
   postId: string,
   parts: readonly BlueskyPart[],
   signal = AbortSignal.timeout(15_000)
 ) {
-  const { did } = client;
-  if (!did || !parts.length) {
+  assertBlueskyAuthor(client, did);
+  if (!parts.length) {
     throw new Error("Missing Bluesky author or text");
   }
   interface Reference {

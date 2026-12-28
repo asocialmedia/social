@@ -87,25 +87,27 @@ test("linked amplify creates a repost once across retries, then safely removes i
   const { client, records, writes } = fixture();
   await writeBlueskyInteraction(
     client,
+    did,
     { action: "amplify", active: true, uri },
     post
   );
   await writeBlueskyInteraction(
     client,
+    did,
     { action: "amplify", active: true, uri },
     post
   );
   expect(writes).toHaveLength(1);
   expect(writes[0]?.body.collection).toBe("app.bsky.feed.repost");
   expect(writes[0]?.body.record).toMatchObject({ subject: { cid, uri } });
-  await writeBlueskyInteraction(client, {
+  await writeBlueskyInteraction(client, did, {
     action: "amplify",
     active: false,
     uri,
   });
   expect(writes[1]?.body.swapRecord).toBe(cid);
   expect(records.size).toBe(0);
-  await writeBlueskyInteraction(client, {
+  await writeBlueskyInteraction(client, did, {
     action: "amplify",
     active: false,
     uri,
@@ -118,11 +120,13 @@ test("a committed repost survives a lost response without duplicating the action
   loseResponse();
   await writeBlueskyInteraction(
     client,
+    did,
     { action: "amplify", active: true, uri },
     post
   );
   await writeBlueskyInteraction(
     client,
+    did,
     { action: "amplify", active: true, uri },
     post
   );
@@ -133,10 +137,11 @@ test("linked bookmarks call AppView create and delete without creating repost re
   const { client, writes } = fixture();
   await writeBlueskyInteraction(
     client,
+    did,
     { action: "bookmark", active: true, uri },
     post
   );
-  await writeBlueskyInteraction(client, {
+  await writeBlueskyInteraction(client, did, {
     action: "bookmark",
     active: false,
     uri,
@@ -156,10 +161,11 @@ test("comment retries use the same thread record and distinguish separate reques
     requestId: "request-one",
     uri,
   };
-  await writeBlueskyInteraction(client, input, post);
-  await writeBlueskyInteraction(client, input, post);
+  await writeBlueskyInteraction(client, did, input, post);
+  await writeBlueskyInteraction(client, did, input, post);
   await writeBlueskyInteraction(
     client,
+    did,
     { ...input, requestId: "request-two" },
     post
   );
@@ -174,6 +180,7 @@ test("comment retries use the same thread record and distinguish separate reques
 test("interaction keys are valid TIDs scoped to account, post, and action", () => {
   const key = blueskyInteractionKey(did, uri, "repost");
   expect(isTidString(key)).toBe(true);
+  expect(key).toBe("2loz6kpz5gi3s");
   expect(blueskyInteractionKey(did, uri, "repost")).toBe(key);
   expect(blueskyInteractionKey("did:plc:other", uri, "repost")).not.toBe(key);
   expect(blueskyInteractionKey(did, `${uri}x`, "repost")).not.toBe(key);
@@ -184,7 +191,7 @@ test("cross-posts keep root and parent references after a lost create response",
   const { client, loseResponse, records, writes } = fixture();
   loseResponse();
   const parts = ["a", "b", "c"].map((text) => ({ characters: 1, text }));
-  await writeBlueskyThread(client, "post-1", parts);
+  await writeBlueskyThread(client, did, "post-1", parts);
   const refs = writes.map(({ body }) => ({
     cid,
     uri: `at://${did}/app.bsky.feed.post/${body.rkey}`,
@@ -198,6 +205,24 @@ test("cross-posts keep root and parent references after a lost create response",
     text: "c",
     reply: { root: refs[0], parent: refs[1] },
   });
-  await writeBlueskyThread(client, "post-1", parts);
+  await writeBlueskyThread(client, did, "post-1", parts);
   expect(records.size).toBe(3);
+});
+
+test("a mismatched linked account cannot publish interactions or threads", async () => {
+  const { client, writes } = fixture();
+  await expect(
+    writeBlueskyInteraction(
+      client,
+      "did:plc:other",
+      { action: "amplify", active: true, uri },
+      post
+    )
+  ).rejects.toThrow("account changed");
+  await expect(
+    writeBlueskyThread(client, "did:plc:other", "post-1", [
+      { characters: 1, text: "x" },
+    ])
+  ).rejects.toThrow("account changed");
+  expect(writes).toHaveLength(0);
 });

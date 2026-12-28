@@ -27,7 +27,7 @@ import CommentsSkeleton from "@/components/layouts/skeletons/comments-skeleton";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import UserTooltip from "@/components/layouts/user/user-tooltip";
-import { BlueskyAiBadge } from "@/components/media/ai-generated-badge";
+import { ExternalAiBadge } from "@/components/media/ai-generated-badge";
 import AuraVoteButton from "@/components/posts/actions/aura-vote-button";
 import BookmarkButton from "@/components/posts/actions/bookmark-button";
 import PostMoreButton from "@/components/posts/actions/post-more-button";
@@ -680,7 +680,7 @@ const PostContent: React.FC<PostContentProps> = ({
                 />
               </div>
               {!attachments.length && post.external ? (
-                <BlueskyAiBadge className="mt-2" post={post.external} />
+                <ExternalAiBadge className="mt-2" post={post.external} />
               ) : null}
               {isOverflowing ? (
                 <button

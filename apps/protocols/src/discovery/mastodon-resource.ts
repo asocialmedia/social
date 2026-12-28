@@ -153,13 +153,19 @@ return 1`,
             new URL("uri" in query ? query.uri : query.actor).hostname
           );
     const inventory = mastodonInventoryFor(instance);
-    // Retain only the verified URL for a short-lived worker lookup, never the status body.
-    const videos = new Map<string, string>();
-    function rememberClip(post: ExternalPost, raw: unknown) {
-      if (post.media[0]?.type === "video") {
-        const [source] = mastodonAttachmentSources(raw);
-        if (source) {
-          videos.set(post.id, source);
+    // Keep only verified, revision-bound attachment sources for the worker.
+    const sources = new Map<string, string>();
+    function rememberMedia(post: ExternalPost, raw: unknown) {
+      if (!post.media.length) {
+        return;
+      }
+      const attachments = mastodonAttachmentSources(raw);
+      if (attachments.length === post.media.length) {
+        for (const [index, asset] of post.media.entries()) {
+          const source = attachments[index];
+          if (source) {
+            sources.set(asset.url, source);
+          }
         }
       }
     }
@@ -217,10 +223,10 @@ return 1`,
           if (!post) {
             return [];
           }
-          rememberClip(post, row);
+          rememberMedia(post, row);
           return [post];
         });
-        const items = await currentMastodonPosts(redis, normalized, videos);
+        const items = await currentMastodonPosts(redis, normalized, sources);
         return { items };
       }
       if (query.kind === "batch") {
@@ -236,6 +242,7 @@ return 1`,
             normalizeMastodonReply(row, instance)?.post;
           const id = post?.reading?.statusId;
           if (post && id && ids.includes(id) && !accepted.has(id)) {
+            rememberMedia(post, row);
             accepted.set(id, post);
           }
         }
@@ -286,7 +293,11 @@ return 1`,
             // Keep a temporary denial on an ambiguous outage or rate limit.
           }
         }
-        const items = await currentMastodonPosts(redis, [...accepted.values()]);
+        const items = await currentMastodonPosts(
+          redis,
+          [...accepted.values()],
+          sources
+        );
         return { items, partial: items.length !== ids.length };
       }
       if ("actor" in query) {
@@ -377,7 +388,7 @@ return 1`,
                 original.author.id === ref.actor &&
                 !original.warning
               ) {
-                rememberClip(original, raw);
+                rememberMedia(original, raw);
                 boosts.set(row, { ...original, boostedBy: ref.boostedBy });
               }
             })
@@ -394,7 +405,7 @@ return 1`,
               ? normalizeMastodonReply(row, instance)?.post
               : normalizeMastodonStatus(row, Date.now(), instance, "detail");
           if (post) {
-            rememberClip(post, row);
+            rememberMedia(post, row);
           }
           return post?.author.id === query.actor &&
             post.reading?.accountId === account.localId &&
@@ -415,7 +426,7 @@ return 1`,
               seen.add(post.id);
               return true;
             }),
-            videos
+            sources
           ),
           cursor:
             last && (!query.cursor || BigInt(last) < BigInt(query.cursor))
@@ -449,9 +460,9 @@ return 1`,
         return { post: null, items: [] };
       }
       if (!("media" in query)) {
-        rememberClip(post, raw);
+        rememberMedia(post, raw);
       }
-      const eligible = await currentMastodonPosts(redis, [post], videos);
+      const eligible = await currentMastodonPosts(redis, [post], sources);
       if (!eligible.length) {
         return { post: null, items: [] };
       }

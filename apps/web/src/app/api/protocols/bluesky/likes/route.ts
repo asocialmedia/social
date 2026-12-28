@@ -48,7 +48,7 @@ export function GET(request: Request) {
     );
     return Response.json({
       ...permissions,
-      ...(await blueskyLike(client, parsed.data)),
+      ...(await blueskyLike(client, account.accountId, parsed.data)),
     });
   });
 }
@@ -81,7 +81,12 @@ export function POST(request: Request) {
       account.accountId
     );
     return Response.json(
-      await blueskyLike(client, parsed.data.uri, parsed.data.active)
+      await blueskyLike(
+        client,
+        account.accountId,
+        parsed.data.uri,
+        parsed.data.active
+      )
     );
   });
 }

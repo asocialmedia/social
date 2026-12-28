@@ -79,10 +79,13 @@ export const blueskySource = defineSourceAdapter({
       const { blueskyOAuthLexClient } = await import("./oauth");
       const { writeBlueskyThread } = await import("./bluesky-write");
       const client = await blueskyOAuthLexClient(userId, target.did);
-      if (client.did !== target.did) {
-        throw new Error("The Bluesky account changed");
-      }
-      await writeBlueskyThread(client, target.postId, target.parts, signal);
+      await writeBlueskyThread(
+        client,
+        target.did,
+        target.postId,
+        target.parts,
+        signal
+      );
       return;
     }
     const { did, input, post } = target;

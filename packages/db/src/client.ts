@@ -1,4 +1,7 @@
-import type { RecommendationSource } from "@asm/protocols/contracts";
+import type {
+  ExternalAiSource,
+  RecommendationSource,
+} from "@asm/protocols/contracts";
 import { promotionalImageText } from "@asm/protocols/discovery";
 import type { ResultType } from "@prisma/orm-postgres/components/runtime";
 import { and } from "@prisma/orm-postgres/orm-client";
@@ -501,7 +504,7 @@ export interface PostData extends Omit<
     thumbnailKey: string | null;
     attributionPublic?: boolean;
     aiGenerated?: boolean | null;
-    aiGeneratedSource?: "bluesky-label";
+    aiGeneratedSource?: ExternalAiSource;
     altText?: string | null;
     generatedAltText?: string | null;
     originalProvenanceId?: string | null;

@@ -581,7 +581,7 @@ flow(
       [
         "Worker gateway",
         "ASM Media + gateway",
-        "Classify images and video frames",
+        "Check media and promotion text",
       ],
       [
         "Worker link server",
@@ -638,7 +638,7 @@ flow(
     [
       "green",
       "Media safety",
-      "Media checks the exact image or sampled clip. A changed revision or withdrawal blocks delivery of cached Mastodon media.",
+      "Media checks the final JPEG or sampled clip. Edits or withdrawals invalidate Mastodon gallery and video sources.",
     ],
     [
       "blue",

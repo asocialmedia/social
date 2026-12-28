@@ -49,6 +49,13 @@ export function blueskyCollection(input: string) {
 
 export const collectionEndpoint = "/api/protocols/bluesky/collections";
 
+const importResult = z.object({
+  followed: z.number().int().min(0).max(10),
+  skipped: z.number().int().min(0).max(10),
+  full: z.boolean(),
+  retryable: z.array(z.string().max(2048)).max(10).default([]),
+});
+
 export async function importStarterPack(
   pack: z.infer<typeof starterPackPreview>,
   request: (path: string, init: RequestInit) => Promise<unknown>,
@@ -57,33 +64,52 @@ export async function importStarterPack(
 ) {
   let followed = 0;
   let skipped = 0;
+  const remaining: typeof pack.members = [];
   for (let offset = 0; offset < pack.members.length; offset += 10) {
     signal.throwIfAborted();
-    // Each batch verifies current membership and account status before writing local follows.
-    const result = z
-      .object({ followed: z.number(), skipped: z.number(), full: z.boolean() })
-      .parse(
+    const batch = pack.members.slice(offset, offset + 10);
+    let result: z.infer<typeof importResult>;
+    try {
+      result = importResult.parse(
         // oxlint-disable-next-line no-await-in-loop -- Stop issuing writes as soon as the account hits its limit.
         await request(collectionEndpoint, {
           body: JSON.stringify({
             uri: pack.uri,
-            actors: pack.members
-              .slice(offset, offset + 10)
-              .map((member) => member.id),
+            actors: batch.map((member) => member.id),
           }),
           method: "POST",
           signal,
         })
       );
+    } catch {
+      signal.throwIfAborted();
+      // A lost response may have committed some follows. The server rechecks membership on retry.
+      remaining.push(...pack.members.slice(offset));
+      onProgress(
+        "Import paused. Existing follows are saved. Retry the selected accounts."
+      );
+      break;
+    }
     followed += result.followed;
     skipped += result.skipped;
-    onProgress(
-      `Followed ${followed} in ASM · ${skipped} skipped${result.full ? " · Follow limit reached" : ""}`
+    remaining.push(
+      ...batch.filter((member) => result.retryable.includes(member.id))
     );
+    const progress = [`Followed ${followed} in ASM`, `${skipped} skipped`];
+    if (remaining.length) {
+      progress.push(
+        `${remaining.length} couldn’t be verified. Retry the selected accounts.`
+      );
+    }
+    if (result.full) {
+      progress.push("Follow limit reached");
+    }
+    onProgress(progress.join(" · "));
     if (result.full) {
       break;
     }
   }
+  return remaining.length ? { ...pack, members: remaining } : undefined;
 }
 
 export function collectionPath(feed: string, cursor?: string | null) {

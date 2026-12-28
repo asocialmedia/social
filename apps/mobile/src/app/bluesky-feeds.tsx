@@ -168,7 +168,7 @@ function ViewerFeeds() {
     pending.current = controller;
     setBusy(true);
     try {
-      await importStarterPack(
+      const remaining = await importStarterPack(
         {
           ...preview,
           members: preview.members.filter((member) => members.has(member.id)),
@@ -177,9 +177,13 @@ function ViewerFeeds() {
         setMessage,
         controller.signal
       );
-      setPreview(undefined);
-      setValue("");
-      setExpanded(false);
+      setPreview(remaining);
+      if (remaining) {
+        setMembers(new Set(remaining.members.map((member) => member.id)));
+      } else {
+        setValue("");
+        setExpanded(false);
+      }
     } catch {
       setMessage(
         "Import paused. Existing follows are saved. Retry to continue."

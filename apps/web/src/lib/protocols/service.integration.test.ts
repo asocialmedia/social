@@ -1,14 +1,20 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import {
+  closePrisma,
   closeQueueConnections,
   getQueue,
   redis,
   externalMediaSafetyInput,
   releaseExternalMediaSafetyClaim,
   EXTERNAL_MEDIA_SAFETY_QUEUE,
+  saveNetworkPreferences,
+  setExternalFollow,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+
+import { disposableUsers } from "@/lib/test-support/disposable-users";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error(
@@ -17,6 +23,7 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 }
 afterAll(async () => {
   await closeQueueConnections();
+  await closePrisma();
   redis.disconnect();
 });
 
@@ -28,7 +35,7 @@ mock.module("@/lib/auth/session", () => ({
     return Promise.resolve(null);
   },
 }));
-const { readBlueskyProfileResource, readBlueskyPosts } =
+const { readBlueskyProfileResource, readBlueskyPosts, readBlueskySearch } =
   await import("./service");
 const originalFetch = globalThis.fetch;
 const originalService = process.env.PROTOCOLS_SERVICE_URL;
@@ -71,6 +78,134 @@ test("public SSR post reads never consult viewer cookies or enable explicit medi
     )
   ).toEqual([]);
   expect(sessionReads).toBe(0);
+});
+
+test("people search keeps label choices independent of explicit content and public reads", async () => {
+  process.env.PROTOCOLS_SERVICE_URL = "http://protocols.test";
+  process.env.PROTOCOLS_INTERNAL_TOKEN = "test-fixture";
+  const author = {
+    displayName: "Artist",
+    description: "Painting",
+    handle: "artist.bsky.social",
+    id: "did:plc:artist",
+    labels: ["misleading"],
+    source: "bluesky",
+    upstreamCounts: { followers: 15 },
+    url: "https://bsky.app/profile/did:plc:artist",
+  };
+  const requests: URLSearchParams[] = [];
+  globalThis.fetch = Object.assign(
+    mock((input: string | URL | Request) => {
+      requests.push(new URL(String(input)).searchParams);
+      return Promise.resolve(
+        Response.json({
+          profiles: [
+            author,
+            { ...author, labels: ["nsfw"] },
+            { ...author, labels: ["!hide"] },
+          ],
+          posts: [],
+          unavailable: [],
+        })
+      );
+    }),
+    { preconnect: originalFetch.preconnect }
+  );
+  const signal = AbortSignal.timeout(1000);
+  const search = (misleading?: "show" | "warn" | "hide") =>
+    readBlueskySearch(
+      "artist",
+      signal,
+      "people",
+      "user",
+      false,
+      { limit: 10 },
+      misleading && { misleading }
+    );
+  const { profiles: shown } = await search("show");
+  const { profiles: warning } = await search("warn");
+  const { profiles: hidden } = await search("hide");
+  const { profiles: guests } = await search();
+  expect(shown).toEqual([author]);
+  expect(warning).toHaveLength(1);
+  expect(warning[0]?.displayName).toBe("Bluesky content warning");
+  expect(warning[0]?.description).toBeUndefined();
+  expect(hidden).toEqual([]);
+  expect(guests).toEqual([]);
+  expect(requests.map((query) => query.get("advisory"))).toEqual([
+    "1",
+    "1",
+    null,
+    null,
+  ]);
+  expect(requests.every((query) => !query.has("explicit"))).toBe(true);
+  expect(sessionReads).toBe(0);
+});
+
+test("Following matches the original Bluesky name and bio but returns only the warning card", async () => {
+  const { readExplorePeople } = await import("@/lib/users/explore-people");
+  const users = disposableUsers("Following search");
+  const viewerId = await users.create();
+  const id = `did:web:${crypto.randomUUID()}.test`;
+  const author = {
+    displayName: "Hana Sato",
+    description: "Watercolor painter",
+    handle: "studio.bsky.social",
+    id,
+    labels: ["misleading"],
+    source: "bluesky" as const,
+    upstreamCounts: { followers: 15 },
+    url: `https://bsky.app/profile/${id}`,
+  };
+  process.env.PROTOCOLS_SERVICE_URL = "http://protocols.test";
+  process.env.PROTOCOLS_INTERNAL_TOKEN = "test-fixture";
+  globalThis.fetch = Object.assign(
+    mock(() => Promise.resolve(Response.json(author))),
+    { preconnect: originalFetch.preconnect }
+  );
+  const search = (query: string) =>
+    readExplorePeople({
+      cursor: null,
+      followingOnly: true,
+      includeNewJoins: false,
+      limit: 10,
+      newOnly: false,
+      query,
+      requestId: "following-search",
+      signal: AbortSignal.timeout(3000),
+      source: "bluesky",
+      viewerId,
+    });
+  try {
+    await saveNetworkPreferences(
+      viewerId,
+      {
+        ...defaultNetworkPreferences(),
+        blueskyLabels: { misleading: "warn" },
+      },
+      0
+    );
+    await setExternalFollow(viewerId, id, true, author);
+    const [name, bio, placeholder] = await Promise.all([
+      search("sato"),
+      search("watercolor"),
+      search("content warning"),
+    ]);
+    for (const result of [name, bio]) {
+      expect(result.response.items).toMatchObject([
+        {
+          id,
+          displayName: "Bluesky content warning",
+          bio: null,
+          followers: 0,
+        },
+      ]);
+    }
+    expect(placeholder.response.items).toEqual([]);
+  } finally {
+    await setExternalFollow(viewerId, id, false);
+    await users.clean();
+  }
 });
 
 test.each(["profile", "author-feed"] as const)(

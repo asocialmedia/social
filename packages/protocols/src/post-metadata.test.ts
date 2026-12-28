@@ -193,7 +193,7 @@ test("AI declarations survive while warning, access, adult and unknown labels st
     ).toThrow();
   }
   const topicOnly = { ...post(), tags: ["ai-generated"], text: "AI artwork" };
-  expect(externalAiDeclaration(topicOnly)).toBe(false);
+  expect(externalAiDeclaration(topicOnly)).toBe(true);
   expect(
     externalAiDeclaration(
       normalizePost(
@@ -328,4 +328,50 @@ test("cached badge repair only touches matching media of the declaring post", ()
       },
     })
   ).toBeUndefined();
+});
+
+test("generation indicators come from the post itself and match complete hashtags", () => {
+  for (const source of ["mastodon", "bluesky"] as const) {
+    const base = { source, labels: [] };
+    for (const tag of [
+      "AIGenerated",
+      "#AI_art",
+      "AI-Generated-Content",
+      "AIvideo",
+      "MadeWithAI",
+      "ＡＩＧｅｎｅｒａｔｅｄ",
+    ]) {
+      expect(externalAiDeclaration({ ...base, tags: [tag] })).toBe(true);
+      expect(
+        externalAiDeclaration({
+          ...base,
+          facets: { tags: [tag], links: [], mentions: [] },
+        })
+      ).toBe(true);
+    }
+    expect(
+      externalAiDeclaration({ ...base, text: "Landscape (#AiGenerated)." })
+    ).toBe(true);
+    expect(externalAiDeclaration({ ...base, aiGenerated: true })).toBe(true);
+    for (const text of [
+      "AI generated art",
+      "A debate about #AI",
+      "#NoAIArt",
+      "#AIArtists",
+      "#AI-generated-free",
+      "https://example.com/#AIGenerated",
+      "#AIassisted",
+    ]) {
+      expect(externalAiDeclaration({ ...base, text })).toBe(false);
+    }
+  }
+  const normalized = normalizePost(
+    postViewSchema.parse({
+      ...postFixture,
+      record: { ...postFixture.record, aiGenerated: true },
+    })
+  );
+  expect(externalAiDeclaration(externalPostSchema.parse(normalized))).toBe(
+    true
+  );
 });

@@ -221,7 +221,7 @@ test("declared AI labels use ASM's existing media pill without becoming an expli
   client.clear();
 });
 
-test("an AI topic tag alone does not show an AI Generated pill", () => {
+test("an explicit AI generation tag shows the ASM badge with its source", () => {
   const client = new QueryClient();
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>
@@ -234,7 +234,8 @@ test("an AI topic tag alone does not show an AI Generated pill", () => {
       />
     </QueryClientProvider>
   );
-  expect(html).not.toContain("AI Generated");
+  expect(html).toContain("AI Generated");
+  expect(html).toContain("AI-generated content (Bluesky tag)");
   client.clear();
 });
 
