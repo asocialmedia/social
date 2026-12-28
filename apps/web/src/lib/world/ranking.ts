@@ -16,7 +16,7 @@ import type { Outlet, WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
 
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
-import { coverageScores, recentCoverage } from "./coverage";
+import { coverageGroups, coverageScores, supportedCoverage } from "./coverage";
 import { isWorldPromotion } from "./promotion";
 import { boundedStories } from "./stories";
 
@@ -468,15 +468,17 @@ export function scoreArticles(
 
 // Compute coverage from the eligible recent edition, never from a partial
 // continuation. Rebuild it on resume so withdrawals cannot sustain a trend.
-export function editionTrends(
+export async function editionTrends(
   stories: WorldStory[],
   context: NetworkFeedContext | undefined,
   votes: Map<string, number>,
   now: number,
-  home: boolean
+  home: boolean,
+  verify: (stories: WorldStory[]) => Promise<WorldStory[]>
 ) {
   const recent = stories.filter(
-    (item) => item.published >= now - 48 * 3_600_000
+    (item) =>
+      item.published >= now - 48 * 3_600_000 && item.published <= now + 60_000
   );
   const rows = scoreArticles(
     recent,
@@ -488,12 +490,25 @@ export function editionTrends(
     new Set(),
     "Latest"
   );
-  return coverageScores(
-    recentCoverage(
-      rows.map(({ post }) => post.item),
-      now
-    )
+  const groups = coverageGroups(
+    rows.map(({ post }) => post.item),
+    now
   );
+  // Singletons cannot establish coverage. Check each remaining story once,
+  // including corroborators that won't be chosen as a topic representative.
+  const candidates = new Set<string>();
+  for (const group of groups.values()) {
+    if (group.length > 1) {
+      for (const article of group) {
+        candidates.add(article.key);
+      }
+    }
+  }
+  const current = await verify(
+    recent.filter((item) => candidates.has(item.key))
+  );
+  const eligible = new Set(current.map((item) => item.key));
+  return coverageScores(supportedCoverage(groups, now, eligible));
 }
 
 export const articleDiversity = (home: boolean) => ({

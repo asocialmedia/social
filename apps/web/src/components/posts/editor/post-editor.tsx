@@ -3,6 +3,7 @@
 import type { PostData, UserData } from "@asm/db";
 import { MAX_POST_ATTACHMENTS } from "@asm/media";
 import { blueskyThread } from "@asm/protocols/contracts";
+import { containsLemmyShare } from "@asm/ui/lib/lemmy-share";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -887,7 +888,7 @@ export default function PostEditor({
 
   useEffect(() => {
     if (lemmyUrl && editor) {
-      if (!editor.getText().includes(lemmyUrl)) {
+      if (!containsLemmyShare(editor.getText(), lemmyUrl)) {
         editor.commands.insertContentAt(editor.state.doc.content.size, {
           type: "paragraph",
           content: [{ type: "text", text: lemmyUrl }],

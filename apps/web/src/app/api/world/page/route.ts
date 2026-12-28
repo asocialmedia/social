@@ -8,6 +8,7 @@ import { getSessionFromApi } from "@/lib/auth/session";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 import { publisherEdition, legacyPublisher } from "@/lib/world/editions";
 import { worldFeed } from "@/lib/world/feed";
+import { retryWorldInventory } from "@/lib/world/lookup";
 import { worldPage } from "@/lib/world/pages";
 import { worldLimit } from "@/lib/world/rate-limit";
 
@@ -74,9 +75,12 @@ export async function GET(request: Request) {
   const live = params.get("live") === "1" && !cursor;
   const authorized = performance.now();
   const [feed, context] = await Promise.all([
-    worldFeed(after),
+    worldFeed(after, cursor ? "restore" : false),
     viewer ? networkFeedContext(viewer) : undefined,
   ]);
+  if (cursor && feed.restoring) {
+    return retryWorldInventory();
+  }
   if (!feed.stories.length) {
     return new Response(null, { status: 503, headers });
   }

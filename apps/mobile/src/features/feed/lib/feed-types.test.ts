@@ -233,9 +233,9 @@ describe("ViewBatcher", () => {
       await Promise.resolve();
       return {};
     });
-    batcher.mark("a", { apiBase: "http://x" });
-    batcher.mark("a", { apiBase: "http://x" });
-    batcher.mark("b", { apiBase: "http://x" });
+    batcher.mark("a", { apiBase: "http://x", viewerId: "reader" });
+    batcher.mark("a", { apiBase: "http://x", viewerId: "reader" });
+    batcher.mark("b", { apiBase: "http://x", viewerId: "reader" });
     expect(batcher.size).toBe(2);
     await batcher.flush();
     expect(calls).toEqual([["a", "b"]]);
@@ -310,7 +310,7 @@ describe("ViewBatcher drain + retry", () => {
       return {};
     });
     for (let index = 0; index < 105; index += 1) {
-      batcher.mark(`p${index}`, { apiBase: "http://x" });
+      batcher.mark(`p${index}`, { apiBase: "http://x", viewerId: "reader" });
     }
     await batcher.flush();
     await Bun.sleep(1500);
@@ -327,7 +327,7 @@ describe("ViewBatcher drain + retry", () => {
         throw new Error("down");
       }
     );
-    batcher.mark("a", { apiBase: "http://x" });
+    batcher.mark("a", { apiBase: "http://x", viewerId: "reader" });
     await batcher.flush();
     expect(batcher.size).toBe(1);
     expect(calls).toBe(1);

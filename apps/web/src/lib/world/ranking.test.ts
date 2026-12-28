@@ -634,7 +634,8 @@ test("Home reserves a candidate for every matching publisher in a crowded window
   expect(new Set(pool.map((row) => row.source)).size).toBe(sources.length);
 });
 
-test("coverage needs distinct articles, ages out and reserves one example per outlet", () => {
+const approved = (items: WorldStory[]) => Promise.resolve(items);
+test("coverage needs distinct articles, ages out and reserves one example per outlet", async () => {
   const rows = [
     article("first", ["anime"]),
     {
@@ -642,23 +643,42 @@ test("coverage needs distinct articles, ages out and reserves one example per ou
       title: "Anime studio opens in Tokyo",
     },
   ];
-  const coverage = editionTrends(rows, context, new Map(), now, true);
+  const coverage = await editionTrends(
+    rows,
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
   expect([...coverage.keys()].toSorted()).toEqual(["first", "second"]);
-  expect(
-    editionTrends(rows, context, new Map([["second", -1]]), now, true).size
-  ).toBe(0);
-  expect(
-    editionTrends(rows, context, new Map(), now + 49 * 3_600_000, true).size
-  ).toBe(0);
-  expect(
-    editionTrends(
-      [rows[0], { ...rows[1], title: rows[0].title }],
-      context,
-      new Map(),
-      now,
-      true
-    ).size
-  ).toBe(0);
+  const voted = await editionTrends(
+    rows,
+    context,
+    new Map([["second", -1]]),
+    now,
+    true,
+    approved
+  );
+  expect(voted.size).toBe(0);
+  const aged = await editionTrends(
+    rows,
+    context,
+    new Map(),
+    now + 49 * 3_600_000,
+    true,
+    approved
+  );
+  expect(aged.size).toBe(0);
+  const duplicate = await editionTrends(
+    [rows[0], { ...rows[1], title: rows[0].title }],
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
+  expect(duplicate.size).toBe(0);
   expect(
     rankArticles(
       rows,
@@ -673,6 +693,37 @@ test("coverage needs distinct articles, ages out and reserves one example per ou
       coverage
     )
   ).toHaveLength(2);
+});
+
+test("coverage verifies only potential evidence, including repeated updates from the same publisher", async () => {
+  const rows = [
+    { ...article("lead", ["Robotics"]), title: "First observation" },
+    { ...article("second", ["Robotics"]), title: "Second observation" },
+    { ...article("third", ["Robotics"]), title: "Third observation" },
+    { ...article("alone", ["Geology"]), title: "A different subject" },
+    { ...article("generic", ["Science"]), title: "Generic category" },
+    {
+      ...article("expired", ["Robotics"]),
+      title: "Old news",
+      published: now - 49 * 3_600_000,
+    },
+  ];
+  const scores = await editionTrends(
+    rows,
+    undefined,
+    new Map(),
+    now,
+    false,
+    (evidence) => {
+      expect(evidence.map((item) => item.key)).toEqual([
+        "lead",
+        "second",
+        "third",
+      ]);
+      return Promise.resolve(evidence.filter((item) => item.key !== "third"));
+    }
+  );
+  expect(scores.size).toBe(0);
 });
 
 test("a one-interest profile admits actual publisher subjects and short informative titles, never source branding alone", () => {
@@ -743,7 +794,7 @@ test("both Home clients carry validated preferences and reserve five stories amo
   expect(needsHomeStories(35, 10)).toBe(false);
 });
 
-test("sustained RSS reporting admits distinct updates but cannot manufacture a parent topic", () => {
+test("sustained RSS reporting admits distinct updates but cannot manufacture a parent topic", async () => {
   const stories = Array.from({ length: 12 }, (_, hours) => ({
     ...article(String(hours), ["Anime"]),
     published: now - hours * 3_600_000,
@@ -753,21 +804,33 @@ test("sustained RSS reporting admits distinct updates but cannot manufacture a p
   expect(recentCoverage(stories, now).map(({ topic }) => topic)).toEqual([
     "anime",
   ]);
-  expect([
-    ...editionTrends(stories, context, new Map(), now, true).keys(),
-  ]).toEqual(["0", "3", "6"]);
-  expect(
-    editionTrends(stories.slice(0, 5), context, new Map(), now, true).size
-  ).toBe(1);
-  expect(
-    editionTrends(
-      stories.map((item) => ({ ...item, published: now })),
-      context,
-      new Map(),
-      now,
-      true
-    ).size
-  ).toBe(1);
+  const sustained = await editionTrends(
+    stories,
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
+  expect([...sustained.keys()]).toEqual(["0", "3", "6"]);
+  const quieter = await editionTrends(
+    stories.slice(0, 5),
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
+  expect(quieter.size).toBe(1);
+  const burst = await editionTrends(
+    stories.map((item) => ({ ...item, published: now })),
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
+  expect(burst.size).toBe(1);
 });
 
 test("ranked Home interrupts Bluesky runs with eligible news while preserving sparse tails and chronological Latest", () => {

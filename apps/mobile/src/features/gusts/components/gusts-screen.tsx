@@ -433,16 +433,17 @@ export function GustsScreen() {
   }, []);
 
   useEffect(() => {
-    if (!activeId || activeId.startsWith("at://") || !focused) {
+    if (!viewerId || !activeId || activeId.startsWith("at://") || !focused) {
       return;
     }
+    viewBatcher.mark(activeId, {
+      apiBase,
+      getCookie: authClient.getCookie,
+      viewerId,
+    });
     void (async () => {
-      const cookie = await authClient.getCookie();
-      viewBatcher.mark(activeId, { apiBase, getCookie: authClient.getCookie });
-      if (!viewerId) {
-        return;
-      }
       try {
+        const cookie = await authClient.getCookie();
         await markPostVisited(activeId, { apiBase, cookie });
       } catch (error) {
         logWarn("gusts.visit_failed", { reason: reason(error) });

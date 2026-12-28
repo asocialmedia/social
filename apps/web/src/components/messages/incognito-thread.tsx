@@ -27,6 +27,7 @@ import {
   resolveMyConversationWraps,
   toggleMessageReaction,
 } from "@/lib/messages/client";
+import { conversationDetailKey } from "@/lib/messages/conversation-receipts";
 import { decryptMessage, encryptMessage } from "@/lib/messages/crypto";
 import type { MessagePayload } from "@/lib/messages/crypto";
 import {
@@ -93,7 +94,7 @@ export function IncognitoThread({
   } | null>(null);
   const { data: detail } = useQuery({
     queryFn: () => fetchConversationDetail(conversationId),
-    queryKey: ["message-conversation", conversationId],
+    queryKey: conversationDetailKey(conversationId, user?.id),
   });
   const [sendBusy, setSendBusy] = useState(false);
   const [readBusy, setReadBusy] = useState(true);

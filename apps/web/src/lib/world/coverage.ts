@@ -20,6 +20,10 @@ function usableLabel(tag: string) {
 // One vote per distinct headline. A fast wire can supply volume, but not
 // independent confirmation. Compare the latest 12 hours with the prior 36.
 export function recentCoverage(stories: WorldEntry[], now: number) {
+  return supportedCoverage(coverageGroups(stories, now), now);
+}
+
+export function coverageGroups(stories: WorldEntry[], now: number) {
   const groups = new Map<string, WorldEntry[]>();
   const seen = new Set<string>();
   for (const story of uniqueArticles(stories)) {
@@ -57,8 +61,19 @@ export function recentCoverage(stories: WorldEntry[], now: number) {
       }
     }
   }
+  return groups;
+}
+
+export function supportedCoverage(
+  groups: Map<string, WorldEntry[]>,
+  now: number,
+  eligible?: ReadonlySet<string>
+) {
   const topics = [];
-  for (const [topic, rows] of groups) {
+  for (const [topic, articles] of groups) {
+    const rows = eligible
+      ? articles.filter((row) => eligible.has(row.key))
+      : articles;
     const publishers = new Set(rows.map((row) => row.source)).size;
     const recent = rows.filter(
       (row) => row.published >= now - 12 * hour

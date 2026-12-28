@@ -213,6 +213,29 @@ test("taxonomy descendants cannot inflate root counts and explicit aliases still
   ]);
 });
 
+test("Mastodon evidence counts only authors in the selected content languages", () => {
+  const rows = ["one", "two"].map((id) => ({
+    ...post(id, "Les nouvelles de la saison anime"),
+    source: "mastodon" as const,
+    languages: ["fr"],
+    upstreamCounts: { likes: 2, replies: 0, quotes: 0, reposts: 0 },
+  }));
+  const english = {
+    ...context(),
+    preferences: { ...preferences, contentLanguages: ["en"] },
+  };
+  expect(mastodonTopics(rows, english, ["anime"])).toEqual([]);
+  const mixed = [{ ...rows[0], languages: ["en"] }, rows[1]];
+  expect(mastodonTopics(mixed, english, ["anime"])).toEqual([]);
+  const bilingual = {
+    ...context(),
+    preferences: { ...preferences, contentLanguages: ["en", "fr"] },
+  };
+  expect(mastodonTopics(mixed, bilingual, ["anime"])[0]?.description).toBe(
+    "Mastodon · 2 authors"
+  );
+});
+
 test("network topics interleave distinct evidence without giving a repeated author extra votes", () => {
   const first = {
     ...post("one"),

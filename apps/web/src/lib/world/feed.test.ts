@@ -468,6 +468,29 @@ test("slow publishers cannot hold back healthy editions and finish after the res
   );
 });
 
+test("a continuation joins missing editions even when other publishers are already warm", async () => {
+  const slow = Promise.withResolvers<Response>();
+  const tasks: (() => Promise<void>)[] = [];
+  const schedule = (task: () => Promise<void>) => tasks.push(task);
+  let requests = 0;
+  const read = createReader((url) => {
+    if (url.includes("lithub")) {
+      requests += 1;
+      return slow.promise;
+    }
+    return new Response(xml);
+  });
+  const first = await readMainEditions(read, schedule);
+  const index = sources.indexOf("lithub");
+  expect(first[index].stories).toHaveLength(0);
+  const continuation = readMainEditions(read, schedule, true);
+  slow.resolve(new Response(xml));
+  const restored = await continuation;
+  expect(restored[index].stories[0]?.title).toBe("First & best");
+  expect(requests).toBe(1);
+  await Promise.all(tasks.map((task) => task()));
+});
+
 test("a stale shared issue remains readable while the first revalidation is in flight", async () => {
   const previous = await createReader(() => new Response(xml))("nasa");
   previous.refresh = Date.now() - 100;

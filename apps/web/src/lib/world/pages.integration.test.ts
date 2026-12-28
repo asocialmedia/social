@@ -88,6 +88,49 @@ integration(
 );
 
 integration(
+  "a late promotion verdict cannot corroborate another publisher on Trending or a saved continuation",
+  async () => {
+    const trending = { ...options, sort: "Trending" as const };
+    const inventory = edition(40).map((item, index) => ({
+      ...item,
+      source: index % 2 ? ("verge" as const) : ("bbc" as const),
+      tags: [`Robotics ${Math.floor(index / 2)}`],
+      summary: index % 2 ? "Shop our new designs today" : item.summary,
+    }));
+    const head = await worldPage(inventory, trending, null);
+    expect(head?.nextCursor).toBeTruthy();
+    expect(head?.total).toBe(40);
+    const shown = new Set(head?.stories.map((item) => item.key));
+    const index = inventory.findIndex(
+      (item, i) =>
+        i % 2 === 0 && !shown.has(item.key) && !shown.has(inventory[i + 1].key)
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    const rows = inventory.slice(index, index + 2);
+    const [report, offer] = rows;
+    const before = await worldPage(rows, trending, null);
+    expect(before?.stories).toHaveLength(2);
+    await recordPromotionObservations([
+      {
+        post: worldPromotionPost(offer),
+        model: {
+          commercial: 0.99,
+          solicitation: 0.99,
+          creative: 0.99,
+          editorial: 0.01,
+        },
+      },
+    ]);
+    const next = await worldPage(inventory, trending, head?.nextCursor ?? null);
+    expect(next?.stories.some((item) => item.key === report.key)).toBe(false);
+    const tail = await worldPage(inventory, trending, next?.nextCursor ?? null);
+    expect(tail?.stories.some((item) => item.key === report.key)).toBe(false);
+    const after = await worldPage(rows, trending, null);
+    expect(after?.stories).toEqual([]);
+  }
+);
+
+integration(
   "directory Trending rechecks engagement on continuation and never pads with quiet stories",
   async () => {
     const items = edition(60);
@@ -322,7 +365,7 @@ test.skipIf(
       tags: ["Science", "Research"],
       published: item.published - index * 30_000,
     }));
-    const measure = async (sort: "Mixed" | "Latest") => {
+    const measure = async (sort: "Mixed" | "Latest" | "Trending") => {
       const opts = { ...options, sort, rotationScope: crypto.randomUUID() };
       const heads = new Set<string>();
       const initial: number[] = [];
@@ -354,6 +397,7 @@ test.skipIf(
     };
     await measure("Mixed");
     await measure("Latest");
+    await measure("Trending");
   },
   120_000
 );

@@ -23,7 +23,7 @@ See the [security runbook](../../services/security/README.md) for key rotation a
 
 ## Ordinary message receipts
 
-The conversation detail returns the last delivered and read timestamps of each member. For each peer, web and mobile retain the newest position from the detail and realtime events. A read also implies delivery. The effective position of a group is the earliest confirmed position across all other active members. A missing receipt leaves that state unconfirmed. A member who has left cannot retrieve subsequent peer positions from the detail.
+The conversation detail returns the last delivered and read timestamps of each member. For each peer, web and mobile retain the newest position from the detail and realtime events. Web buffers early positions until the active roster arrives and stores confirmed advances in the conversation cache under the viewer and conversation IDs. Reopening refreshes the roster. A late response cannot move receipts backwards within the same membership. A read also implies delivery. The effective position of a group is the earliest confirmed position across all other active members. A missing receipt leaves that state unconfirmed. A member who has left cannot retrieve subsequent peer positions from the detail.
 
 An outgoing bubble shows one check after the server acknowledges sending. Two neutral checks mean delivery. Two accented checks mean every active peer has reached this message. Sending and failed messages keep their own indicators. Incoming messages have no sender receipt. A view-once attachment uses its own opening confirmation. Incognito sessions and private delivery do not infer read status from ordinary conversation receipts.
 

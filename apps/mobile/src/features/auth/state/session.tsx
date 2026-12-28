@@ -219,6 +219,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ?.id;
   useEddieSession(authenticatedUserId);
   useEffect(() => {
+    viewBatcher.syncViewer(authenticatedUserId);
+  }, [authenticatedUserId]);
+  useEffect(() => {
     if (!authenticatedUserId) {
       return;
     }

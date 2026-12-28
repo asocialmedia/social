@@ -131,15 +131,21 @@ export function LemmySidebarButton({
 export function CommunitySidebarButton({
   title,
   label,
+  onOpenChange,
   children,
 }: {
   title: string;
   label: string;
+  onOpenChange?: (open: boolean) => void;
   children: (close: () => void) => ReactNode;
 }) {
   const { theme } = useAppTheme();
   const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+  const changeOpen = (value: boolean) => {
+    setOpen(value);
+    onOpenChange?.(value);
+  };
+  const close = () => changeOpen(false);
   return (
     <>
       <IconButton3D
@@ -147,7 +153,7 @@ export function CommunitySidebarButton({
         size={36}
         iconSize={18}
         accessibilityLabel={label}
-        onPress={() => setOpen(true)}
+        onPress={() => changeOpen(true)}
       />
       {open ? (
         <MotionModal

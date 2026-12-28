@@ -10,6 +10,7 @@ import {
 import type { LemmyCommunity } from "@asm/protocols/contracts";
 import {
   useCommunityHistory,
+  useNativePostPreviews,
   visibleCommunityHistory,
 } from "@asm/ui/lib/community-history";
 import {
@@ -22,14 +23,24 @@ import { formatDistanceToNow } from "date-fns";
 import { Clock, Flame, PanelRight, TrendingUp, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type React from "react";
 
 import CommunityAvatar from "@/components/communities/card/community-avatar";
 import { lemmyImage } from "@/components/communities/lemmy/community";
 import SearchField from "@/components/layouts/navigation/search-field";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import type { CommunitySidebarPayload } from "@/lib/communities/client";
 import { formatNumber } from "@/lib/utils";
+
+function readPreviews(path: string, signal: AbortSignal) {
+  return fetch(path, { cache: "no-store", signal });
+}
+
+function watchVisibility(changed: () => void) {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+}
 
 interface CommunitiesRightRailProps {
   auras: Record<string, number>;
@@ -179,12 +190,19 @@ export default function CommunitiesRightRail({
 }: CommunitiesRightRailProps) {
   const [open, setOpen] = useState(false);
   const history = useCommunityHistory(viewer);
-  const recent = visibleCommunityHistory(
-    history,
-    directory,
-    scope,
-    Boolean(sidebar)
+  const wide = useMediaQuery("(min-width: 80rem)");
+  const visible = useSyncExternalStore(
+    watchVisibility,
+    () => document.visibilityState === "visible",
+    () => false
   );
+  const previews = useNativePostPreviews(
+    history,
+    scope,
+    Boolean(sidebar) && visible && (compact ? open : wide),
+    readPreviews
+  );
+  const recent = visibleCommunityHistory(history, directory, scope, previews);
   const { activeCategory, popular, recentVisits, topByAura } =
     sidebar ?? EMPTY_SIDEBAR;
   const remotePopular = lemmyDiscoverySections(directory).popular.slice(0, 3);

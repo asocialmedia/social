@@ -436,8 +436,8 @@ export async function worldPage(
   ]);
   const votes = new Map(signals.map((row) => [row.storyKey, row.value]));
   const coverage =
-    trending && !search
-      ? editionTrends(
+    trending && !search && filtered.length
+      ? await editionTrends(
           previous
             ? stories.filter(
                 (story) =>
@@ -450,7 +450,17 @@ export async function worldPage(
           context,
           votes,
           now,
-          home
+          home,
+          async (evidence) => {
+            const current: WorldStory[] = [];
+            for (let i = 0; i < evidence.length; i += checkLimit) {
+              const batch = evidence.slice(i, i + checkLimit);
+              // oxlint-disable-next-line no-await-in-loop -- Bound concurrent Redis policy reads.
+              const eligible = await eligibleWorldStories(batch, viewer);
+              current.push(...eligible);
+            }
+            return current;
+          }
         )
       : undefined;
   const rawCandidates = scoreArticles(

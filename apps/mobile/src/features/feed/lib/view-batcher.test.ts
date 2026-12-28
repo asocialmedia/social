@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ViewBatcher } from "./view-batcher";
 
-const OPTIONS = { apiBase: "https://api.test" };
+const OPTIONS = { apiBase: "https://api.test", viewerId: "reader" };
 
 function recorder() {
   const batches: string[][] = [];
@@ -87,7 +87,7 @@ test("view batches read renewed cookies at flush time rather than scroll time", 
     return Promise.resolve({});
   });
   batcher.mark("p1", {
-    apiBase: OPTIONS.apiBase,
+    ...OPTIONS,
     getCookie: () => Promise.resolve(cookie),
   });
   cookie = "renewed";
@@ -192,4 +192,32 @@ test("changing readers discards queued visibility before using a fresh cookie", 
   batcher.markVisible(["new"], "second", OPTIONS);
   await batcher.flush();
   expect(sent).toEqual([{ ids: ["new"], viewerId: "second" }]);
+});
+
+test("direct Gust and detail observations cannot inherit a later reader", async () => {
+  const { batches, submit } = recorder();
+  const batcher = new ViewBatcher(submit);
+  batcher.mark("guest-gust", { ...OPTIONS, viewerId: "" });
+  expect(batcher.size).toBe(0);
+  batcher.mark("first-detail", OPTIONS);
+  batcher.markVisible([], undefined, OPTIONS);
+  expect(batcher.size).toBe(0);
+  batcher.mark("next-gust", { ...OPTIONS, viewerId: "second" });
+  batcher.markVisible(["next-feed"], "second", OPTIONS);
+  await batcher.flush();
+  expect(batches).toEqual([["next-gust", "next-feed"]]);
+});
+
+test("a reader switch while getting the cookie discards the old batch before submission", async () => {
+  const cookie = Promise.withResolvers<string>();
+  const { batches, submit } = recorder();
+  const batcher = new ViewBatcher(submit);
+  batcher.mark("first-gust", { ...OPTIONS, getCookie: () => cookie.promise });
+  const first = batcher.flush();
+  batcher.syncViewer("second");
+  batcher.mark("second-detail", { ...OPTIONS, viewerId: "second" });
+  cookie.resolve("second-cookie");
+  await first;
+  await batcher.flush();
+  expect(batches).toEqual([["second-detail"]]);
 });

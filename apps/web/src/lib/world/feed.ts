@@ -353,6 +353,7 @@ export function createReader(
   }
   return Object.assign(readEdition, {
     current: (source: Outlet) => cache.get(urls[source]),
+    pending: (source: Outlet) => pending.has(urls[source]),
   });
 }
 
@@ -368,7 +369,8 @@ const missing: Snapshot = {
 // briefly for Redis, then lets slow publishers finish after the response.
 export async function readMainEditions(
   reader: ReturnType<typeof createReader>,
-  schedule?: Schedule
+  schedule?: Schedule,
+  restore = false
 ) {
   const reads = sources.map((source) => reader(source, schedule));
   if (!schedule || !reads.some((read) => read instanceof Promise)) {
@@ -380,7 +382,9 @@ export async function readMainEditions(
       const snapshot = reader.current(source);
       return snapshot?.stories.length && Date.now() - snapshot.checked < day;
     });
-  if (!available()) {
+  // A cursor or missing key may belong to a different replica's edition.
+  // Give pending shared reads a bounded chance to complete even on a warm hit.
+  if (restore || !available()) {
     const ready = await abortable(complete, AbortSignal.timeout(300)).catch(
       () => null
     );
@@ -407,7 +411,16 @@ export async function readMainEditions(
   schedule(async () => {
     await complete;
   });
-  return sources.map((source) => reader.current(source) ?? missing);
+  return sources.map((source) => {
+    const snapshot = reader.current(source);
+    if (
+      reader.pending(source) &&
+      (!snapshot?.stories.length || Date.now() - snapshot.checked >= day)
+    ) {
+      return missing;
+    }
+    return snapshot ?? missing;
+  });
 }
 
 const store = createRedisReadStore(cacheRedis);
@@ -598,13 +611,21 @@ export function currentWorldStories(): WorldStory[] {
   return inventory.current();
 }
 
-export async function worldFeed(schedule?: Schedule, wait = false) {
+export async function worldFeed(
+  schedule?: Schedule,
+  wait: boolean | "restore" = false
+) {
   const [snapshots, extra] = await Promise.all([
-    readMainEditions(read, wait ? undefined : schedule),
-    supplement(schedule, wait),
+    readMainEditions(
+      read,
+      wait === true ? undefined : schedule,
+      wait === "restore"
+    ),
+    supplement(schedule, wait === true),
   ]);
   return {
     stories: inventory.update(snapshots, extra),
+    restoring: snapshots.includes(missing),
     delayed: sources.filter((_, index) => snapshots[index].failures > 0),
   };
 }

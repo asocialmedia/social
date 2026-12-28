@@ -4,6 +4,8 @@ import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 let allowed = true;
 let available = true;
+let restoring = false;
+let recover = false;
 let calls = 0;
 const suppressed = new Set<string>();
 mock.module("@asm/db", () => ({
@@ -18,28 +20,30 @@ mock.module("@asm/db", () => ({
     Promise.resolve({ allowed, retryAfterSeconds: 17 }),
 }));
 mock.module("@/lib/world/feed", () => ({
-  worldFeed: () => {
+  worldFeed: (_schedule: unknown, mode: unknown) => {
     calls += 1;
     return {
-      stories: available
-        ? [
-            {
-              key: "a".repeat(64),
-              source: "bbc",
-              author: "Staff",
-              summary: "The latest reporting from the newsroom.",
-              tags: [],
-              published: Date.now(),
-              title: "Public story",
-              image: "https://publisher.example/test.png",
-              url: "https://publisher.example/article",
-              media: {
-                kind: "video",
-                url: "https://publisher.example/video.mp4",
-              },
-            } satisfies WorldStory,
-          ]
-        : [],
+      restoring,
+      stories:
+        available || (recover && mode === "restore")
+          ? [
+              {
+                key: "a".repeat(64),
+                source: "bbc",
+                author: "Staff",
+                summary: "The latest reporting from the newsroom.",
+                tags: [],
+                published: Date.now(),
+                title: "Public story",
+                image: "https://publisher.example/test.png",
+                url: "https://publisher.example/article",
+                media: {
+                  kind: "video",
+                  url: "https://publisher.example/video.mp4",
+                },
+              } satisfies WorldStory,
+            ]
+          : [],
       delayed: [],
     };
   },
@@ -71,6 +75,28 @@ test("a late promotion verdict removes the story and prevents counting opens", a
     expect(blocked.status).toBe(404);
   } finally {
     suppressed.clear();
+  }
+});
+test("opens retry cold misses, distinguish pending restoration and keep known-key hits immediate", async () => {
+  const key = "a".repeat(64);
+  restoring = true;
+  try {
+    const before = calls;
+    const hit = await open(key);
+    expect(hit.status).toBe(200);
+    expect(calls).toBe(before + 1);
+    available = false;
+    const pending = await open(key);
+    expect(pending.status).toBe(503);
+    expect(pending.headers.get("retry-after")).toBe("1");
+    expect(pending.headers.get("cache-control")).toBe("no-store");
+    recover = true;
+    const recovered = await open(key);
+    expect(recovered.status).toBe(200);
+  } finally {
+    restoring = false;
+    recover = false;
+    available = true;
   }
 });
 test("limited requests never reach publishers or poison shared caches", async () => {

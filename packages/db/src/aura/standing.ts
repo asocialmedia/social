@@ -90,7 +90,7 @@ export async function getCommunityStandingForUsers(
       .groupBy("userId")
       .aggregate((aggregate) => ({ total: aggregate.sum("amount") })),
     prisma.orm.public.AuraLogs.where((log) =>
-      and(log.amount.gt(0), log._type.in(EXCLUDED_TYPES), log.userId.in(ids))
+      and(log.amount.gt(0), log._type.notIn(EXCLUDED_TYPES), log.userId.in(ids))
     )
       .groupBy("userId")
       .aggregate((aggregate) => ({ total: aggregate.sum("amount") })),

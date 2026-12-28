@@ -625,11 +625,12 @@ export function diversifyDiscoverySources(
   });
 }
 
-// The upstream cursor consumes the entire primary page. Only supplemental rows can be cut.
+// Ranked feeds consume the primary cursor immediately. Latest can resume both sources.
 export function boundDiscoveryPage(
   ranked: ExternalPost[],
   primary: ExternalPost[],
-  relatedIds: ReadonlySet<string>
+  relatedIds: ReadonlySet<string>,
+  chronological = false
 ) {
   const limit = 50;
   const consumed = new Set(primary.map((post) => post.id));
@@ -643,6 +644,9 @@ export function boundDiscoveryPage(
     )
   );
   const unique = ranked.filter((post) => winners.has(post));
+  if (chronological) {
+    return { items: unique.slice(0, limit), deferred: unique.slice(limit) };
+  }
   const regular = unique.filter((post) => !relatedIds.has(post.id));
   const reserved = regular.filter((post) => consumed.has(post.id)).length;
   const deferred: ExternalPost[] = [];

@@ -1,3 +1,4 @@
+import { containsLemmyShare } from "@asm/ui/lib/lemmy-share";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 import type {
@@ -54,7 +55,7 @@ export function draftWithContext(
       const text = cleared.text.trimEnd();
       return {
         ...cleared,
-        text: text.includes(context.url)
+        text: containsLemmyShare(text, context.url)
           ? text
           : [text, context.url].filter(Boolean).join("\n"),
       };

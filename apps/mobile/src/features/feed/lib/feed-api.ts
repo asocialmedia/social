@@ -487,9 +487,9 @@ export async function createComment(
 // Batched view increments (800ms debounce lives in the caller, like web).
 export async function submitViewBatch(
   postIds: string[],
-  options: ApiCallOptions & { viewerId?: string }
+  options: ApiCallOptions & { viewerId: string }
 ): Promise<Record<string, number>> {
-  if (postIds.length === 0) {
+  if (!options.viewerId || postIds.length === 0) {
     return {};
   }
   const response = await callFeedApi("/api/views/batch", {

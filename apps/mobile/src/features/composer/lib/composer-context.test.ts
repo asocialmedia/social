@@ -162,4 +162,12 @@ test("Lemmy links preserve the caption, clear old destinations and never duplica
   expect(next.communityId).toBeUndefined();
   expect(next.hnStory).toBeUndefined();
   expect(draftWithContext(next, { kind: "lemmy", url })).toEqual(next);
+  const longer = `${url}2`;
+  expect(
+    draftWithContext({ ...draft, text: longer }, { kind: "lemmy", url }).text
+  ).toBe([longer, url].join("\n"));
+  expect(
+    draftWithContext({ ...draft, text: `(${url}).` }, { kind: "lemmy", url })
+      .text
+  ).toBe(`(${url}).`);
 });

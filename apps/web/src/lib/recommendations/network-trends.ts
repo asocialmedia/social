@@ -3,6 +3,7 @@ import { setImmediate as yieldTurn } from "node:timers/promises";
 import {
   filterExternalMediaSafety,
   hiddenExternalTargets,
+  networkLanguageMatches,
   promotionPolicy,
   prisma,
   redis,
@@ -55,6 +56,11 @@ export function mastodonTopics(
     const age = (now - Date.parse(post.createdAt)) / hour;
     if (
       post.source !== "mastodon" ||
+      !networkLanguageMatches(
+        post.text,
+        post.languages,
+        context.preferences.contentLanguages ?? [context.preferences.language]
+      ) ||
       !(age >= -1 / 60 && age <= 48) ||
       blueskyMediaIsExplicit(post) ||
       isFeedPromotion(post) ||

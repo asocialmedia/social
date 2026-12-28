@@ -1641,29 +1641,58 @@ function seedTerminalInventory(start: number) {
   );
 }
 
-test("Latest terminal continuation excludes overflow newer than the last primary row", async () => {
-  const start = Date.now() - 1000;
-  const inventory = await seedTerminalInventory(start);
-  const rows = inventory.flat();
-  upstream = {
-    cursor: null,
-    partial: false,
-    items: [
-      {
-        ...post("one", "Software test design"),
-        createdAt: new Date(start - 113_500).toISOString(),
-      },
-    ],
-  };
-  const query = "mode=latest&mixed=1&federated=1";
-  const head = await getMixedDiscovery(query);
-  expect(head.items.at(-1)?.id).toBe(upstream.items[0].id);
-  expect(head.cursor).toBeString();
-  const tail = await getMixedDiscovery(`${query}&cursor=${head.cursor}`);
-  expect(tail.items.map((item) => item.id)).toEqual(
-    rows.slice(54).map((item) => item.id)
-  );
-});
+test.each([false, true])(
+  "Latest resumes both sources in order across overflow (advancing: %s)",
+  async (advancing) => {
+    const start = Date.now() - 1000;
+    const inventory = await seedTerminalInventory(start);
+    const rows = inventory.flat();
+    const primary = {
+      ...post("one", "Software test design"),
+      createdAt: new Date(start - 113_500).toISOString(),
+    };
+    upstream = {
+      cursor: advancing ? crypto.randomUUID() : null,
+      partial: false,
+      items: [primary],
+    };
+    const query = "mode=latest&mixed=1&federated=1";
+    const head = await getMixedDiscovery(query);
+    expect(head.items.map((item) => item.id)).toEqual(
+      rows.slice(0, 50).map((item) => item.id)
+    );
+    expect(head.cursor).toBeString();
+    const reads = read.mock.calls.length;
+    const tail = await getMixedDiscovery(`${query}&cursor=${head.cursor}`);
+    expect(read.mock.calls.length).toBe(reads);
+    const received = [...head.items, ...tail.items];
+    if (advancing) {
+      expect(tail.cursor?.split(".")[0]).toBe(upstream.cursor);
+      upstream = { cursor: null, partial: false, items: [] };
+      const last = await getMixedDiscovery(`${query}&cursor=${tail.cursor}`);
+      expect(last.cursor).toBeNull();
+      received.push(...last.items);
+    } else {
+      expect(tail.cursor).toBeNull();
+    }
+    expect(received.map((item) => item.id)).toEqual(
+      [...rows.slice(0, 54), primary, ...rows.slice(54)].map((item) => item.id)
+    );
+    const invalidated = "asm:protocols:{inventory:v2}:invalidated";
+    await redis.hset(invalidated, primary.id, Date.now());
+    try {
+      const stale = await GET(
+        new Request(
+          `http://localhost/api/protocols/bluesky/discover?${query}&cursor=${head.cursor}`
+        )
+      );
+      expect(stale.status).toBe(410);
+      expect(read.mock.calls.length).toBe(reads + Number(advancing));
+    } finally {
+      await redis.hdel(invalidated, primary.id);
+    }
+  }
+);
 
 test("a sparse primary cannot cap Mastodon discovery or strand an eligible tail", async () => {
   const start = Date.now() - 1000;

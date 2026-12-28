@@ -5,18 +5,39 @@ import {
 import type { LemmyCommunity } from "@asm/protocols/contracts";
 import {
   useCommunityHistory,
+  useNativePostPreviews,
   visibleCommunityHistory,
 } from "@asm/ui/lib/community-history";
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { authClient } from "@/features/auth/lib/auth-client";
 import { SettingsCard } from "@/features/settings/components/settings-ui";
 import { formatNumber } from "@/lib/format/format-number";
+import { useScreenForeground } from "@/lib/lifecycle/use-screen-foreground";
+import { getApiBaseUrl } from "@/lib/network/api-env";
+import { withAuthHeaders } from "@/lib/network/auth-headers";
+import { getWithTimeout } from "@/lib/network/http-get";
 import { useAppTheme } from "@/theme";
 
 import { COMMUNITY_DISCOVERY_CATEGORIES } from "../lib/communities-api";
 import type { CommunityPage } from "../lib/communities-api";
+import { recentCommunityVisits } from "../lib/recent-community-visits";
 import { CommunitySidebarButton } from "./lemmy-sidebar";
+
+async function readPreviews(path: string, signal: AbortSignal) {
+  const cookie = await authClient.getCookie();
+  return getWithTimeout(
+    getApiBaseUrl() + path,
+    {
+      cache: "no-store",
+      headers: withAuthHeaders({}, cookie),
+      signal,
+    },
+    { fresh: true }
+  );
+}
 
 interface Row {
   label: string;
@@ -42,7 +63,15 @@ export function CommunityDirectoryStats({
   const { theme } = useAppTheme();
   const router = useRouter();
   const history = useCommunityHistory(viewer);
-  const recent = visibleCommunityHistory(history, directory, scope, showNative);
+  const [open, setOpen] = useState(false);
+  const foreground = useScreenForeground();
+  const previews = useNativePostPreviews(
+    history,
+    scope,
+    showNative && open && foreground,
+    readPreviews
+  );
+  const recent = visibleCommunityHistory(history, directory, scope, previews);
   const { popular } = lemmyDiscoverySections(directory);
   const categories = [
     { source: "ASM", category: sidebar?.activeCategory },
@@ -51,9 +80,10 @@ export function CommunityDirectoryStats({
       category: lemmyActiveCategory(directory, COMMUNITY_DISCOVERY_CATEGORIES),
     },
   ];
-  const visits = [...(sidebar?.recentVisits ?? []), ...recent.communities]
-    .toSorted((a, b) => b.visitedAt - a.visitedAt)
-    .slice(0, 6);
+  const visits = recentCommunityVisits([
+    ...(sidebar?.recentVisits ?? []),
+    ...recent.communities,
+  ]);
   const sections: { title: string; rows: Row[] }[] = [
     {
       title: "Popular communities",
@@ -133,12 +163,16 @@ export function CommunityDirectoryStats({
       })),
     },
   ];
-  if (!sections.some((section) => section.rows.length)) {
+  if (
+    !sections.some((section) => section.rows.length) &&
+    !(showNative && history.posts.some((item) => item.source === "ASM"))
+  ) {
     return null;
   }
   return (
     <CommunitySidebarButton
       label="Community stats and history"
+      onOpenChange={setOpen}
       title="Community stats and history"
     >
       {(close) => (

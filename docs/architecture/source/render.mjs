@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Ranked pages limit repeated authors and tag lists. RSS can break up Bluesky runs. Latest keeps its page boundary.",
+      "Ranked feeds limit repeated authors and tags. Latest resumes both sources in time order across full pages.",
     ],
     [
       "purple",
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Four seeds verify authors and clips. World resumes only the same order. Mastodon topics need per-label evidence.",
+      "World retries incomplete editions and checks trend evidence. Mastodon labels respect language and topic filters.",
     ],
     [
       "orange",
@@ -886,7 +886,7 @@ draw(
     [
       "green",
       "Access",
-      "Redis fans out updates. Clients combine delivery and read positions across active peers for each outgoing message.",
+      "Redis fans out receipts. Web checks early events against active peers and keeps read positions across reopens.",
     ],
     [
       "purple",

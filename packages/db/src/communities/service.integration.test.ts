@@ -14,6 +14,8 @@ import {
   getCommunityFeedPage,
   getCommunitySections,
   getCommunityStats,
+  getCommunityStanding,
+  getCommunityStandingForUsers,
   getJoinedCommunities,
   getMembership,
   joinCommunity,
@@ -131,10 +133,21 @@ describe("community service integration", () => {
     await credit("COMMUNITY_JOIN", 4000);
     await credit("POST_VIEWS_MILESTONE", 5000);
     await credit("POST_CREATION", 2999);
+    await credit("POST_CREATION", -100);
     expect(await getCommunityCreationQuota(OWNER_ID)).toMatchObject({
       standing: 3999,
       canCreate: false,
     });
+    const bulk = await getCommunityStandingForUsers([
+      OWNER_ID,
+      MEMBER_ID,
+      OWNER_ID,
+    ]);
+    expect(bulk).toEqual({
+      [OWNER_ID]: await getCommunityStanding(OWNER_ID),
+      [MEMBER_ID]: await getCommunityStanding(MEMBER_ID),
+    });
+    expect(bulk[OWNER_ID]?.standing).toBe(3999);
     await credit("POST_CREATION", 1);
     expect(await getCommunityCreationQuota(OWNER_ID)).toMatchObject({
       standing: 4000,

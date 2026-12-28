@@ -124,6 +124,9 @@ export function mastodonWindow(
       ? `asm:mastodon:continuation:v2:${hash}:${cursor}`
       : `asm:mastodon:continuation:${hash}:${cursor}`;
   return {
+    primaryKey(cursor: string, clips: boolean) {
+      return `asm:latest:overflow:v1:${hash}:${Number(clips)}:${cursor}`;
+    },
     async read(
       cursor: string | undefined,
       signal: AbortSignal,

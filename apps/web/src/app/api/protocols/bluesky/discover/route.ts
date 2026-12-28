@@ -98,6 +98,9 @@ import { socialExternalRecommendations } from "@/lib/recommendations/social-exte
 // A paired nil UUID resumes a revision-fenced Mastodon tail after Bluesky is exhausted.
 const federatedTail = "00000000-0000-0000-0000-000000000000";
 
+// This reserved UUID pairs with a viewer-scoped window, never an upstream request.
+const latestOverflow = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+
 const publicHead =
   concurrentPublicRead<Awaited<ReturnType<typeof readBlueskyDiscovery>>>();
 const cachedHead =
@@ -210,7 +213,9 @@ export function GET(request: Request) {
       query.get("federated") === "1" &&
       level.data === 0;
     const resumeTail = federated && parts?.[0] === federatedTail;
-    const skipPrimary = mastodonOnly || resumeTail;
+    const resumeLatest = parts?.[0] === latestOverflow;
+    const clips = query.get("clips") === "1";
+    const skipPrimary = mastodonOnly || resumeTail || resumeLatest;
     if (mastodonOnly && !federated) {
       return Response.json({ items: [], cursor: null, partial: false });
     }
@@ -521,10 +526,34 @@ export function GET(request: Request) {
           redis
         )
       : undefined;
+    // Preserve the original read time across every split so a withdrawal or
+    // expiry always invalidates the remainder, including on a repeated cursor.
+    let primaryReadAt = Date.now();
+    const readPrimary = async () => {
+      if (!resumeLatest) {
+        const primary = skipPrimary ? deferredPage() : await readForViewer();
+        if (cached && primary === cached.page) {
+          primaryReadAt = cached.at;
+        }
+        return primary;
+      }
+      if (!window || mastodonOnly || !continuation || mode.data !== "latest") {
+        throw new ProtocolGatewayError(410, "expired_cursor");
+      }
+      const saved = await cachedDiscoveryHead(
+        window.primaryKey(continuation, clips),
+        includeExplicit
+      );
+      if (!saved) {
+        throw new ProtocolGatewayError(410, "expired_cursor");
+      }
+      primaryReadAt = saved.at;
+      return saved.page;
+    };
     const [adjacent, page, excluded, social, followed, history, mastodon] =
       await Promise.all([
         skipPrimary ? [] : readAdjacent().catch(() => []),
-        skipPrimary ? deferredPage() : readForViewer(),
+        readPrimary(),
         viewer
           ? readExternalFeedback(viewer)
           : Promise.resolve(new Set<string>()),
@@ -597,7 +626,7 @@ export function GET(request: Request) {
           ...page.items,
           ...mastodon.filter(
             (post) =>
-              (query.get("clips") === "1" || post.media[0]?.type !== "video") &&
+              (clips || post.media[0]?.type !== "video") &&
               Date.parse(post.createdAt) >= oldest
           ),
           ...(social?.items ?? []),
@@ -748,7 +777,7 @@ export function GET(request: Request) {
                 request.signal
               )
           );
-    if (exploring) {
+    if (exploring && mode.data !== "latest") {
       items = diversifyExploreCandidates(
         items,
         (post) => externalNetworkInterestScore(post, exploreSeeds) > 0
@@ -769,7 +798,12 @@ export function GET(request: Request) {
     }
     const bounded = mastodonOnly
       ? { items: items.slice(0, 25), deferred: items.slice(25) }
-      : boundDiscoveryPage(items, page.items, relatedIds);
+      : boundDiscoveryPage(
+          items,
+          page.items,
+          relatedIds,
+          federated && mode.data === "latest" && !sourceStatus
+        );
     ({ items } = bounded);
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
@@ -780,8 +814,8 @@ export function GET(request: Request) {
     if (mode.data !== "latest") {
       items = spaceRepeatedPrompts(items, (post) => post.text);
     }
-    // A late safety decision or page overflow must never move Latest forward
-    // in time. Newer rows can return on refresh. Ranked pages can retry them.
+    // A late safety decision must never move Latest forward in time.
+    // Newer rows can return on refresh. Ranked pages can retry them.
     const oldestEmitted =
       mode.data === "latest" && items.length
         ? Math.min(...items.map((post) => Date.parse(post.createdAt)))
@@ -789,7 +823,27 @@ export function GET(request: Request) {
     const canResume = (post: { createdAt: string }) =>
       oldestEmitted === null || Date.parse(post.createdAt) <= oldestEmitted;
     let nextCursor = page.cursor;
-    if (window && page.cursor && page.cursor !== cursor) {
+    const deferredPrimary = bounded.deferred.filter(
+      (post) => post.source === "bluesky"
+    );
+    if (window && deferredPrimary.length) {
+      const remaining = page.cursor
+        ? mastodon.filter(canResume)
+        : bounded.deferred.filter((post) => post.source === "mastodon");
+      nextCursor = await window.save(latestOverflow, remaining, items);
+      // Use the same schema, invalidation fences and lifetime as a discovery head.
+      // Save only upstream rows, before annotations and signed observation tokens.
+      await abortable(
+        saveDiscoveryHead(
+          window.primaryKey(nextCursor, clips),
+          { ...page, items: deferredPrimary },
+          primaryReadAt
+        ),
+        AbortSignal.timeout(200)
+      ).catch(() => {
+        throw new ProtocolGatewayError(503, "continuation_unavailable");
+      });
+    } else if (window && page.cursor && page.cursor !== cursor) {
       nextCursor = await window.save(
         page.cursor,
         mastodon.filter(canResume),
@@ -920,6 +974,7 @@ export function GET(request: Request) {
       mastodon_delivered: items.filter((post) => post.source === "mastodon")
         .length,
       primary: page.items.length,
+      primary_deferred: deferredPrimary.length,
       adjacent: adjacent.length,
       unique: candidates.length,
       visible: candidates.filter(

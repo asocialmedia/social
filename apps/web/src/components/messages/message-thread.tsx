@@ -128,6 +128,10 @@ import type {
   ConversationDetailResponse,
   MessagePageAxis,
 } from "@/lib/messages/client";
+import {
+  conversationDetailKey,
+  createConversationReceipts,
+} from "@/lib/messages/conversation-receipts";
 import { resolveConversationTheme } from "@/lib/messages/conversation-theme";
 import {
   resolveConversationWallpaper,
@@ -186,16 +190,11 @@ import {
 } from "@/lib/messages/message-gestures";
 import type { PaneRect } from "@/lib/messages/message-gestures";
 import {
-  applyReceipt,
   EMPTY_WATERMARKS,
   getMessageReceipt,
-  mergeReceiptRoster,
-  receiptFloor,
+  peerWatermarks,
 } from "@/lib/messages/message-receipts";
-import type {
-  ReceiptRoster,
-  MessageReceipt,
-} from "@/lib/messages/message-receipts";
+import type { MessageReceipt } from "@/lib/messages/message-receipts";
 import { shouldReconcileMessageEvent } from "@/lib/messages/message-revision";
 import {
   paginateSearchResults,
@@ -912,12 +911,6 @@ function NormalMessageThread({
   // True while the confirmed delete is in flight, so the dialog can show a busy
   // state and block a second confirm.
   const [deleteBusy, setDeleteBusy] = useState(false);
-  // The peer's delivery/read watermarks, seeded from the conversation detail and
-  // advanced by realtime events. Own-message receipts compare against these.
-  const [receipts, setReceipts] = useState<{
-    scope: string;
-    peers: ReceiptRoster;
-  }>();
   // Gesture bookkeeping lives in refs so pointer moves never re-render the
   // window. `suppressClickRef` carries the drag verdict from pointerup to the
   // click that follows it.
@@ -1003,11 +996,15 @@ function NormalMessageThread({
     });
   }, []);
 
+  const userId = user?.id;
+  const receipts = useMemo(
+    () => createConversationReceipts(queryClient, conversationId, userId),
+    [queryClient, conversationId, userId]
+  );
   const { data: detail } = useQuery({
+    ...receipts.options,
+    enabled: Boolean(userId),
     queryFn: () => fetchConversationDetail(conversationId),
-    queryKey: ["message-conversation", conversationId],
-    // Keys/membership are stable for a thread's lifetime; the composer
-    // invalidates this explicitly after it posts new wrapped keys.
     staleTime: 5 * 60 * 1000,
   });
   const selectedDetailsTab =
@@ -1217,7 +1214,6 @@ function NormalMessageThread({
     ? (onlineUsers.find((u) => u.id === peer.id)?.status ?? null)
     : null;
 
-  const userId = user?.id;
   useEffect(
     () => () => {
       detailsDecryptAbortRef.current?.abort();
@@ -1276,37 +1272,20 @@ function NormalMessageThread({
   );
   const showUnreadDivider = unreadAnchorId !== null && !unreadDismissed;
 
-  const receiptScope = JSON.stringify([conversationId, userId]);
   const receiptMembers =
-    detail?.conversation.id === conversationId
+    detail?.conversation.id === conversationId &&
+    detail.conversation.members.some(
+      (member) => member.userId === userId && !member.leftAt
+    )
       ? detail.conversation.members
       : undefined;
-  const peerMarks = useMemo(() => {
-    if (!receiptMembers) {
-      return EMPTY_WATERMARKS;
-    }
-    return receiptFloor(
-      mergeReceiptRoster(
-        receiptMembers,
-        userId,
-        receipts?.scope === receiptScope ? receipts.peers : undefined
-      )
-    );
-  }, [receiptMembers, userId, receipts, receiptScope]);
-
-  useEffect(() => {
-    if (!receiptMembers) {
-      return;
-    }
-    setReceipts((current) => ({
-      scope: receiptScope,
-      peers: mergeReceiptRoster(
-        receiptMembers,
-        userId,
-        current?.scope === receiptScope ? current.peers : undefined
-      ),
-    }));
-  }, [receiptMembers, userId, receiptScope]);
+  const peerMarks = useMemo(
+    () =>
+      receiptMembers
+        ? peerWatermarks(receiptMembers, userId)
+        : EMPTY_WATERMARKS,
+    [receiptMembers, userId]
+  );
 
   // The newest peer message currently loaded. Advancing the delivery watermark
   // to it is enough to cover every older peer message, so we ack one id per
@@ -4198,21 +4177,8 @@ function NormalMessageThread({
         const read = event.kind === "conversation.read";
         const timestamp = read ? event.readAt : event.deliveredAt;
         const sender = event.userId;
-        if (
-          event.conversationId === conversationId &&
-          sender &&
-          timestamp &&
-          sender !== user?.id
-        ) {
-          setReceipts((current) => {
-            if (current?.scope !== receiptScope) {
-              return current;
-            }
-            const peers = applyReceipt(current.peers, sender, timestamp, read);
-            return peers === current.peers
-              ? current
-              : { scope: receiptScope, peers };
-          });
+        if (sender && timestamp) {
+          receipts.receive(event.conversationId, sender, timestamp, read);
         }
         return;
       }
@@ -4486,7 +4452,7 @@ function NormalMessageThread({
       outbox,
       queryClient,
       refreshLifecycle,
-      receiptScope,
+      receipts,
       scheduleRead,
       user?.id,
     ]
@@ -4641,7 +4607,7 @@ function NormalMessageThread({
               await Promise.all([
                 queryClient.invalidateQueries({
                   exact: true,
-                  queryKey: ["message-conversation", conversationId],
+                  queryKey: conversationDetailKey(conversationId, user?.id),
                   refetchType: "active",
                 }),
                 queryClient.invalidateQueries({
@@ -4742,7 +4708,7 @@ function NormalMessageThread({
               await Promise.all([
                 queryClient.invalidateQueries({
                   exact: true,
-                  queryKey: ["message-conversation", conversationId],
+                  queryKey: conversationDetailKey(conversationId, user?.id),
                   refetchType: "active",
                 }),
                 queryClient.invalidateQueries({

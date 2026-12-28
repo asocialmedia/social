@@ -16,7 +16,7 @@ const COUNTED_LIMIT = 300;
 interface BatcherOptions {
   apiBase: string;
   cookie?: string;
-  viewerId?: string;
+  viewerId: string;
   getCookie?: () => Promise<string | null | undefined>;
 }
 
@@ -72,11 +72,18 @@ export class ViewBatcher {
     }
   }
 
+  syncViewer(viewerId: string | undefined): void {
+    if (this.latest && this.latest.viewerId !== viewerId) {
+      this.reset();
+    }
+  }
+
   markVisible(
     ids: Iterable<string>,
     viewerId: string | undefined,
-    options: BatcherOptions
+    options: Omit<BatcherOptions, "viewerId">
   ): void {
+    this.syncViewer(viewerId);
     if (!viewerId) {
       return;
     }
@@ -87,12 +94,9 @@ export class ViewBatcher {
   }
 
   mark(postId: string, options: BatcherOptions): void {
-    if (
-      this.latest?.viewerId &&
-      options.viewerId &&
-      this.latest.viewerId !== options.viewerId
-    ) {
-      this.reset();
+    this.syncViewer(options.viewerId);
+    if (!options.viewerId) {
+      return;
     }
     // Already counted this session: counting again would only re-send an id the
     // server has already recorded for this viewer.
@@ -107,10 +111,7 @@ export class ViewBatcher {
     if (!this.pending.includes(postId)) {
       this.pending.push(postId);
     }
-    this.latest = {
-      ...options,
-      viewerId: options.viewerId ?? this.latest?.viewerId,
-    };
+    this.latest = { ...options };
     this.scheduleFlush();
   }
 
@@ -143,6 +144,10 @@ export class ViewBatcher {
       const cookie = options.getCookie
         ? await options.getCookie()
         : options.cookie;
+      // Resolving the cookie can span an account switch.
+      if (generation !== this.generation) {
+        return {};
+      }
       const counts = await this.submit(batch, {
         apiBase: options.apiBase,
         cookie: cookie ?? undefined,
