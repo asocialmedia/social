@@ -79,13 +79,14 @@ export default function CommunityChannelShortcuts({
         ) : null}
         {channels.map((channel) => {
           const active = channel.id === channelId;
+          const href = `/a/${slug}/chat/${channel.id}`;
           const Icon =
             channel.channelType === "ANNOUNCEMENT" ? Megaphone : Hash;
           return (
             <Link
               aria-current={active ? "page" : undefined}
               key={channel.id}
-              href={`/a/${slug}/chat/${channel.id}`}
+              href={href}
               scroll={false}
               className={communityNavigationRowClassName(active)}
             >
@@ -94,7 +95,7 @@ export default function CommunityChannelShortcuts({
                 className={communityNavigationChatIconClassName(active)}
               />
               <span className="min-w-0 flex-1 truncate">{channel.name}</span>
-              <LinkStatusHint className="shrink-0" />
+              <LinkStatusHint active={active} href={href} />
               {channel.channelType === "ANNOUNCEMENT" ? (
                 <span className="chip-3d shrink-0 px-1.5 py-0.5 text-[10px] font-medium">
                   Staff

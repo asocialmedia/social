@@ -1,0 +1,305 @@
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
+
+import { Window } from "happy-dom";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+const network = {
+  ready: true,
+  viewer: "first",
+  scope: "preferences",
+  settings: { preferences: { showExplicitContent: true } },
+};
+mock.module("@/features/network/state/use-network-settings", () => ({
+  useNetworkSettings: () => network,
+}));
+mock.module("@/features/auth/state/session", () => ({
+  useSessionContext: () => ({
+    user: network.viewer === "guest" ? null : { id: network.viewer },
+    isPending: false,
+  }),
+}));
+mock.module("@/features/auth/lib/auth-client", () => ({
+  authClient: { getCookie: () => Promise.resolve("test") },
+}));
+mock.module("@/lib/network/api-env", () => ({
+  getApiBaseUrl: () => "https://asm.test",
+}));
+let focused = true;
+const appListeners = new Set<(state: string) => void>();
+mock.module("expo-router", () => ({ useIsFocused: () => focused }));
+mock.module("react-native", () => ({
+  AppState: {
+    currentState: "active",
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      appListeners.add(listener);
+      return { remove: () => appListeners.delete(listener) };
+    },
+  },
+}));
+const { useLemmy, useLemmyViewer } = await import("./use-lemmy");
+const { useLemmyReader } = await import("./use-lemmy-reader");
+const { updateConnectivity } = await import("@/lib/network/connectivity");
+
+const dom = new Window();
+const originals = new Map<string, PropertyDescriptor | undefined>();
+for (const [key, value] of Object.entries({
+  IS_REACT_ACT_ENVIRONMENT: true,
+  document: dom.document,
+  window: dom,
+})) {
+  originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+  Object.defineProperty(globalThis, key, {
+    configurable: true,
+    value,
+    writable: true,
+  });
+}
+afterAll(async () => {
+  await dom.happyDOM.close();
+  for (const [key, descriptor] of originals) {
+    if (descriptor) {
+      Object.defineProperty(globalThis, key, descriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+
+const replies = () =>
+  Response.json({
+    communities: [
+      { title: "Public", nsfw: false },
+      { title: "Restricted", nsfw: true },
+    ],
+    partial: false,
+  });
+
+function Probe({ post, enabled = true }: { post?: string; enabled?: boolean }) {
+  const { data, error } = useLemmy(
+    post ? { kind: "discussion", post } : { kind: "directory" },
+    enabled
+  );
+  if (data && "communities" in data) {
+    return (
+      <span>{data.communities.map((entry) => entry.title).join(",")}</span>
+    );
+  }
+  if (error) {
+    return <span>Retry</span>;
+  }
+  return <span>{data === null ? "Unavailable" : "Hidden"}</span>;
+}
+
+test("native reads hide stale private results across viewers and distinguish missing content from outages", async () => {
+  const late = Promise.withResolvers<Response>();
+  const requests: { url: string; cookie: string | null }[] = [];
+  const request = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        requests.push({
+          url: String(url),
+          cookie: new Headers(init?.headers).get("cookie"),
+        });
+        if (requests.length === 1) {
+          return late.promise;
+        }
+        if (String(url).includes("post=")) {
+          return Promise.resolve(
+            Response.json(
+              {},
+              { status: String(url).includes("gone") ? 404 : 503 }
+            )
+          );
+        }
+        return Promise.resolve(replies());
+      },
+      { preconnect: fetch.preconnect }
+    )
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() => root.render(<Probe enabled={false} />));
+    expect(requests).toHaveLength(0);
+    await act(() => root.render(<Probe />));
+    expect(requests).toEqual([
+      { url: "https://asm.test/api/protocols/lemmy", cookie: "test" },
+    ]);
+    network.viewer = "guest";
+    await act(() => root.render(<Probe />));
+    expect(requests.at(-1)?.cookie).toBeNull();
+    expect(host.textContent).toBe("Public");
+    await act(async () => {
+      late.resolve(replies());
+      await late.promise;
+    });
+    expect(host.textContent).toBe("Public");
+    network.viewer = "second";
+    await act(() => root.render(<Probe />));
+    expect(host.textContent).toBe("Public,Restricted");
+    network.settings.preferences.showExplicitContent = false;
+    await act(() => root.render(<Probe />));
+    expect(host.textContent).toBe("Public");
+    await act(() => root.render(<Probe post="gone" />));
+    expect(host.textContent).toBe("Unavailable");
+    await act(() => root.render(<Probe post="outage" />));
+    expect(host.textContent).toBe("Retry");
+  } finally {
+    request.mockRestore();
+    await act(() => root.unmount());
+  }
+});
+
+function PreviewProbe({ visible }: { visible: boolean }) {
+  const { data } = useLemmy(
+    { kind: "preview", post: "opaque&sort=new" },
+    visible
+  );
+  return (
+    <span>{data && "postId" in data ? data.comments[0]?.body : null}</span>
+  );
+}
+
+test("comment previews wait for visibility and clear when a viewer or age setting changes", async () => {
+  const requests: string[] = [];
+  const request = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (url: Parameters<typeof fetch>[0]) => {
+        requests.push(String(url));
+        return Promise.resolve(
+          Response.json({
+            postId: "https://example.org/post/9",
+            nsfw: true,
+            comments: [{ body: "Hidden preview" }],
+          })
+        );
+      },
+      { preconnect: fetch.preconnect }
+    )
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const original = {
+    viewer: network.viewer,
+    explicit: network.settings.preferences.showExplicitContent,
+  };
+  try {
+    network.viewer = "preview-reader";
+    network.settings.preferences.showExplicitContent = true;
+    await act(() => root.render(<PreviewProbe visible={false} />));
+    expect(requests).toHaveLength(0);
+    await act(() => root.render(<PreviewProbe visible />));
+    expect(requests).toEqual([
+      "https://asm.test/api/protocols/lemmy?preview=opaque%26sort%3Dnew",
+    ]);
+    expect(host.textContent).toBe("Hidden preview");
+    network.settings.preferences.showExplicitContent = false;
+    await act(() => root.render(<PreviewProbe visible />));
+    expect(host.textContent).toBe("");
+    network.viewer = "guest";
+    network.settings.preferences.showExplicitContent = true;
+    await act(() => root.render(<PreviewProbe visible />));
+    expect(host.textContent).toBe("");
+    expect(requests).toHaveLength(3);
+  } finally {
+    request.mockRestore();
+    await act(() => root.unmount());
+    network.viewer = original.viewer;
+    network.settings.preferences.showExplicitContent = original.explicit;
+  }
+});
+
+const reconnect = () => {
+  updateConnectivity(false);
+  updateConnectivity(true);
+};
+const appState = (state: string) => {
+  for (const listener of appListeners) {
+    listener(state);
+  }
+};
+
+function ReaderProbe({ discussion = false }: { discussion?: boolean }) {
+  const { data, refetch } = useLemmyReader(
+    useLemmyViewer(),
+    discussion
+      ? { kind: "discussion", post: "thread" }
+      : { kind: "feed", community: "science", sort: "hot", cursor: "two" }
+  );
+  const post = data && "post" in data ? data.post : null;
+  const feed = data && "posts" in data ? data.posts : [];
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void refetch();
+      }}
+    >
+      {post?.title ?? feed[0]?.title ?? "Unavailable"}
+    </button>
+  );
+}
+
+test("visible readers revalidate on return, foreground, reconnect and pull, clearing removed content", async () => {
+  const requests: string[] = [];
+  const request = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (url: Parameters<typeof fetch>[0]) => {
+        requests.push(String(url));
+        const community = { nsfw: false };
+        const post = { title: `Version ${requests.length}`, nsfw: false };
+        if (requests.length === 7) {
+          return Promise.resolve(Response.json({}, { status: 404 }));
+        }
+        return Promise.resolve(
+          Response.json(
+            String(url).includes("post=")
+              ? { community, post, comments: [] }
+              : { community, posts: [post], nextCursor: null }
+          )
+        );
+      },
+      { preconnect: fetch.preconnect }
+    )
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() => root.render(<ReaderProbe />));
+    expect(host.textContent).toBe("Version 1");
+    focused = false;
+    await act(() => root.render(<ReaderProbe />));
+    await act(reconnect);
+    expect(requests).toHaveLength(1);
+    focused = true;
+    await act(() => root.render(<ReaderProbe />));
+    expect(host.textContent).toBe("Version 2");
+    await act(() => appState("background"));
+    await act(reconnect);
+    expect(requests).toHaveLength(2);
+    await act(() => appState("active"));
+    expect(host.textContent).toBe("Version 3");
+    await act(reconnect);
+    expect(host.textContent).toBe("Version 4");
+    expect(new Set(requests)).toEqual(
+      new Set([
+        "https://asm.test/api/protocols/lemmy?community=science&sort=hot&cursor=two",
+      ])
+    );
+    await act(() => root.render(<ReaderProbe discussion />));
+    expect(host.textContent).toBe("Version 5");
+    await act(() => host.querySelector("button")?.click());
+    expect(host.textContent).toBe("Version 6");
+    await act(reconnect);
+    expect(requests.at(-1)).toBe(
+      "https://asm.test/api/protocols/lemmy?post=thread"
+    );
+    expect(host.textContent).toBe("Unavailable");
+  } finally {
+    focused = true;
+    request.mockRestore();
+    await act(() => root.unmount());
+  }
+  expect(appListeners.size).toBe(0);
+});

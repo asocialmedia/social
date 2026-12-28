@@ -1,6 +1,7 @@
 import { Flame, Users, Zap } from "lucide-react-native";
+import type { ReactElement } from "react";
 import {
-  ScrollView,
+  FlatList,
   StyleSheet,
   Text,
   View,
@@ -10,26 +11,21 @@ import {
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { useAppTheme } from "@/theme";
 
-import type { CommunityData } from "../lib/communities-api";
 import { COMMUNITY_PAGE_GUTTER } from "../lib/community-discovery";
-import { CommunityCard } from "./community-card";
 
-export function CommunityRail({
-  auras,
+export function CommunityRail<T extends { id: string }>({
   communities,
   icon,
-  onOpen,
+  renderCard,
   title,
-  unreadSlugs,
 }: {
-  auras: Record<string, number>;
-  communities: CommunityData[];
+  communities: T[];
   icon: "flame" | "users" | "zap";
-  onOpen: (community: CommunityData) => void;
+  renderCard: (community: T, width: number) => ReactElement;
   title: string;
-  unreadSlugs?: ReadonlySet<string>;
 }) {
   const { width } = useWindowDimensions();
+  const cardWidth = Math.max(1, width - COMMUNITY_PAGE_GUTTER * 2);
   const { theme } = useAppTheme();
   return (
     <View style={styles.root}>
@@ -37,26 +33,21 @@ export function CommunityRail({
         <RailIcon kind={icon} />
         <Text style={[styles.title, { color: theme.inputText }]}>{title}</Text>
       </View>
-      <ScrollView
+      <FlatList
         contentContainerStyle={styles.track}
         horizontal
+        data={communities}
+        keyExtractor={(item) => item.id}
+        initialNumToRender={2}
+        windowSize={3}
+        maxToRenderPerBatch={2}
         decelerationRate="fast"
-        snapToInterval={Math.max(1, width - COMMUNITY_PAGE_GUTTER * 2) + 16}
+        snapToInterval={cardWidth + 16}
         snapToAlignment="start"
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-      >
-        {communities.map((community) => (
-          <CommunityCard
-            aura={auras[community.id] ?? 0}
-            community={community}
-            hasUnread={unreadSlugs?.has(community.slug) ?? false}
-            key={community.id}
-            onPress={() => onOpen(community)}
-            width={Math.max(1, width - COMMUNITY_PAGE_GUTTER * 2)}
-          />
-        ))}
-      </ScrollView>
+        renderItem={({ item }) => renderCard(item, cardWidth)}
+      />
     </View>
   );
 }
@@ -79,7 +70,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: COMMUNITY_PAGE_GUTTER,
   },
   root: { gap: 12 },
-  title: { fontFamily: "SofiaProBold", fontSize: 18, lineHeight: 28 },
+  title: {
+    flexShrink: 1,
+    fontFamily: "SofiaProBold",
+    fontSize: 18,
+    lineHeight: 28,
+  },
   track: {
     gap: 16,
     paddingBottom: 4,

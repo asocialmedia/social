@@ -103,6 +103,7 @@ export function AnimatedTabButton({
   return (
     <button
       className={cn(ANIMATED_TRIGGER_CLASS, className)}
+      aria-pressed={active}
       data-state={active ? "active" : "inactive"}
       onClick={onClick}
       type="button"

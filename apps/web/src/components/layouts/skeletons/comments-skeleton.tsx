@@ -5,22 +5,24 @@ import type React from "react";
 // 2. Thread 1: Top-level comment with thread rail running down into nested replies.
 // 3. Reply at depth 1: Indented with rounded rail elbow, avatar, user info, text, actions.
 // 4. Thread 2: Top-level comment.
-const CommentsSkeleton: React.FC = () => (
+const CommentsSkeleton: React.FC<{ showComposer?: boolean }> = ({
+  showComposer = true,
+}) => (
   <div className="space-y-4">
-    {/* Composer Skeleton */}
-    <div className="my-3 flex w-full items-start gap-2">
-      <div className="bg-muted h-10 w-10 shrink-0 animate-pulse rounded-full" />
-      <div className="min-w-0 flex-1">
-        <div className="bg-muted/20 border-border/30 flex min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2">
-          <div className="bg-muted/50 h-4 w-40 animate-pulse rounded-md" />
-          <div className="flex items-center gap-2">
-            <div className="bg-muted/40 h-7 w-7 animate-pulse rounded-full" />
-            <div className="bg-muted/60 h-9 w-9 animate-pulse rounded-full" />
+    {showComposer && (
+      <div className="my-3 flex w-full items-start gap-2">
+        <div className="bg-muted h-10 w-10 shrink-0 animate-pulse rounded-full" />
+        <div className="min-w-0 flex-1">
+          <div className="bg-muted/20 border-border/30 flex min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2">
+            <div className="bg-muted/50 h-4 w-40 animate-pulse rounded-md" />
+            <div className="flex items-center gap-2">
+              <div className="bg-muted/40 h-7 w-7 animate-pulse rounded-full" />
+              <div className="bg-muted/60 h-9 w-9 animate-pulse rounded-full" />
+            </div>
           </div>
         </div>
       </div>
-    </div>
-
+    )}
     {/* Comment Thread List Skeleton */}
     <div className="divide-border/40 divide-y">
       {/* Thread 1: Parent with nested reply */}

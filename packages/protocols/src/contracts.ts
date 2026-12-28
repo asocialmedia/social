@@ -215,3 +215,5 @@ export interface ProtocolDiagnostic {
 }
 
 export type ProtocolObserver = (diagnostic: ProtocolDiagnostic) => void;
+export * from "./lemmy";
+export * from "./lemmy-display";

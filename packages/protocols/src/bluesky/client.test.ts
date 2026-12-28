@@ -1261,6 +1261,69 @@ test("short bursts queue and identical waiting reads share one upstream call", a
   expect(requests).toBe(2);
 });
 
+test("AppView feed and catalog 404s retain retry hints without quarantining the input", async () => {
+  const client = new BlueskyClient({
+    fetch: async (url) =>
+      url.includes("getProfile")
+        ? Response.json(profileFixture)
+        : new Response("No route", {
+            headers: { "retry-after": "21" },
+            status: 404,
+          }),
+    maxRetries: 0,
+  });
+  try {
+    const failure = { code: "unavailable", retryAfterSeconds: 21 };
+    await expect(client.getAuthorFeed(authorDid)).rejects.toMatchObject(
+      failure
+    );
+    await expect(
+      client.getFeed(`at://${authorDid}/app.bsky.feed.generator/live`)
+    ).rejects.toMatchObject(failure);
+    await expect(client.getSuggestedFeeds()).rejects.toMatchObject(failure);
+    await expect(
+      client.getSuggestedFeeds({ query: "news" })
+    ).rejects.toMatchObject(failure);
+  } finally {
+    client.close();
+  }
+});
+
+test("only explicit profile and thread misses are definitive during AppView 404s", async () => {
+  let now = 0;
+  const client = new BlueskyClient({
+    fetch: async (url) => {
+      if (!now) {
+        return new Response("No route", { status: 404 });
+      }
+      return Response.json(
+        { error: url.includes("getProfile") ? "ProfileNotFound" : "NotFound" },
+        { status: 404 }
+      );
+    },
+    maxRetries: 0,
+    now: () => now,
+  });
+  try {
+    await expect(client.allowsRecommendations(authorDid)).rejects.toMatchObject(
+      { code: "unavailable" }
+    );
+    await expect(client.getPostThread(postFixture.uri)).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    now = 5001;
+    await expect(client.getProfile(authorDid)).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    expect(await client.getPostThread(postFixture.uri)).toEqual({
+      post: null,
+      replies: [],
+    });
+  } finally {
+    client.close();
+  }
+});
+
 test("an unavailable profile with a definitive rejection withholds only that author's recommendations", async () => {
   const client = new BlueskyClient({
     fetch: async (url) =>

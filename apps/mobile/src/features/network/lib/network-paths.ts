@@ -1,3 +1,4 @@
+import { lemmyTarget, lemmyPath } from "@asm/protocols/contracts";
 import {
   externalDetailPath,
   externalProfilePath,
@@ -38,6 +39,10 @@ export function nativeNetworkPath(value: string): string | null {
   }
   if (url.pathname.replace(/\/+$/, "") === "/deletion-status") {
     return "/deletion-status";
+  }
+  if (url.pathname === "/communities/lemmy") {
+    const target = lemmyTarget(url.searchParams);
+    return target ? lemmyPath(target.kind, target.ref) : null;
   }
   if (url.pathname === "/network/mastodon") {
     const uri = mastodonPostId.safeParse(url.searchParams.get("uri")).data;

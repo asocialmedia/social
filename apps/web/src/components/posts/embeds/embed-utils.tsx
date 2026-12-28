@@ -9,11 +9,23 @@ import { platformFromUrl } from "./link-badge";
 // renderer (and its editor counterpart) so the components can import these
 // without forming a dependency cycle.
 
+// A Lemmy image already points to ASM's viewer-aware media proxy. Only
+// accept the post slot, and leave signature and visibility checks to the route.
+export function lemmyPostImagePath(path: string | null, ref?: string) {
+  const match = path?.match(
+    /^\/api\/media\/lemmy\?ref=(?<ref>[\w-]{1,2048})&slot=image&revision=[\w-]{43}$/u
+  );
+  return match && (ref === undefined || match.groups?.ref === ref)
+    ? path
+    : null;
+}
+
 // Deterministic, CSP-safe thumbnail for any embed. Every remote image goes
 // through the SSRF-guarded proxy route - raw third-party URLs are never
 // handed to the browser.
 export function embedImageProxyUrl(rawUrl: string): string {
   return (
+    lemmyPostImagePath(rawUrl) ??
     worldImagePath(rawUrl) ??
     `/api/link-preview/image?url=${encodeURIComponent(rawUrl)}`
   );

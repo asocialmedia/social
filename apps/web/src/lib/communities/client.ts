@@ -97,13 +97,16 @@ export interface CommunityMembersResponse {
 // categories never blanks the page back to the skeleton.
 export function useInfiniteCommunitiesQuery({
   category,
+  enabled = true,
   q,
 }: {
   category?: string;
+  enabled?: boolean;
   q?: string;
 } = {}) {
   const search = q?.trim() ?? "";
   return useInfiniteQuery({
+    enabled,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     initialPageParam: null as string | null,
     placeholderData: keepPreviousData,

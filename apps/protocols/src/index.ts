@@ -816,7 +816,15 @@ export async function startProtocols() {
   }
   const { createMastodonResource } =
     await import("./discovery/mastodon-resource");
+  const { createLemmyResource } = await import("./discovery/lemmy-resource");
   const app = createProtocolsApp({
+    lemmy:
+      process.env.ASM_LEMMY_READS !== "0" && redis
+        ? createLemmyResource(
+            redis,
+            cache ? createRedisReadStore(cache) : undefined
+          )
+        : undefined,
     mastodon:
       process.env.ASM_MASTODON_READS !== "0" && redis && pool
         ? createMastodonResource(redis, pool.fetch)

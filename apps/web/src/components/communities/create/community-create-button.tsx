@@ -23,10 +23,7 @@ function FilledPlus() {
   );
 }
 
-// The create action for every screen where the right rail is not (mobile and
-// the lg-to-xl gap). It renders nothing when the account has not cleared the
-// aura gate - the companion `CommunityCreationInfo` stands in its place, so the
-// reader is told why rather than shown a dead button.
+// Accounts below the creation threshold get an explanation in place of the action.
 export function CommunityCreateButton({
   className,
   onCreate,

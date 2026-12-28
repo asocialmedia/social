@@ -1,9 +1,9 @@
 "use client";
 
+import { Skeleton } from "@asm/ui/shadui/skeleton";
 import { useLinkStatus } from "next/link";
 import type { ReactNode } from "react";
 
-import Spinner3D from "@/components/layouts/feedback/spinner-3d";
 import { cn } from "@/lib/utils";
 
 export default function CommunitySectionLinkContent({
@@ -23,12 +23,11 @@ export default function CommunitySectionLinkContent({
         {children}
       </span>
       {pending ? (
-        <span
-          className="pointer-events-none absolute inset-0 grid place-items-center"
+        <Skeleton
+          aria-busy="true"
+          className="pointer-events-none absolute inset-0 m-auto h-4 w-3/5 max-w-16"
           data-section-pending=""
-        >
-          <Spinner3D className="size-4" />
-        </span>
+        />
       ) : null}
     </>
   );

@@ -31,6 +31,7 @@ for (const file of new Bun.Glob("**/page.tsx").scanSync({ cwd: web })) {
       .join("/")}`;
     const query =
       new Map([
+        ["/communities/lemmy", "?community=Y29tbXVuaXR5"],
         ["/network/bluesky", "?uri=at://did:plc:alice/app.bsky.feed.post/123"],
         ["/network/bluesky/profile", "?actor=alice.test"],
         [

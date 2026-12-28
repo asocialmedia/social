@@ -136,23 +136,21 @@ export function createWorkerReader(options: {
           }
           body = { error: "upstream_error" };
         }
+        const upstreamError =
+          typeof body === "object" && body !== null && "error" in body
+            ? body.error
+            : undefined;
         const expectedMissingDeclaration =
           response.status === 400 &&
           target.pathname === "/xrpc/com.atproto.repo.getRecord" &&
           target.searchParams.get("collection") ===
             "app.bsky.actor.contentVisibilityDeclaration" &&
           target.searchParams.get("rkey") === "self" &&
-          typeof body === "object" &&
-          body !== null &&
-          "error" in body &&
-          body.error === "RecordNotFound";
+          upstreamError === "RecordNotFound";
         const missingThread =
-          response.status === 400 &&
+          [400, 404].includes(response.status) &&
           target.pathname === "/xrpc/app.bsky.feed.getPostThread" &&
-          typeof body === "object" &&
-          body !== null &&
-          "error" in body &&
-          body.error === "NotFound";
+          upstreamError === "NotFound";
         const successfulLookup =
           response.ok || expectedMissingDeclaration || missingThread;
         let code: ProtocolDiagnostic["code"];
@@ -163,8 +161,10 @@ export function createWorkerReader(options: {
           } else if (
             (response.status === 400 &&
               target.pathname === "/xrpc/com.atproto.repo.listRecords") ||
-            ([400, 404].includes(response.status) &&
-              target.pathname === "/xrpc/app.bsky.actor.getProfile")
+            (target.pathname === "/xrpc/app.bsky.actor.getProfile" &&
+              (response.status === 400 ||
+                (response.status === 404 &&
+                  upstreamError === "ProfileNotFound")))
           ) {
             code = "invalid_input";
           }

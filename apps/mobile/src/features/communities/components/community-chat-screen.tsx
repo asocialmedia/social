@@ -97,7 +97,9 @@ import { chatRosterAccess } from "../lib/roster-policy";
 import { CommunityAboutCard } from "./community-about-card";
 import { CommunityAvatar } from "./community-avatar";
 import { CommunityChannelSettings } from "./community-channel-settings";
-import CommunityChatLoading from "./community-chat-loading";
+import CommunityChatLoading, {
+  CommunityChatRowsSkeleton,
+} from "./community-chat-loading";
 import CommunityChatMessageActions from "./community-chat-message-actions";
 import CommunityChatMessageRow from "./community-chat-message-row";
 import { CommunityNavigationDrawer } from "./community-navigation-drawer";
@@ -189,7 +191,10 @@ function CommunityChatChannelsContent() {
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- retry issues a new channel request
   }, [slug, attempt]);
-  if (result?.slug === slug && result.channelId) {
+  if (result?.slug !== slug) {
+    return <CommunityChatLoading />;
+  }
+  if (result.channelId) {
     return <Redirect href={chatUrl(slug, result.channelId)} />;
   }
   return (
@@ -200,25 +205,19 @@ function CommunityChatChannelsContent() {
         { backgroundColor: theme.containerBg },
       ]}
     >
-      {result?.slug !== slug ? (
-        <ActivityIndicator color={theme.inputText} />
-      ) : (
-        <>
-          <Text style={[styles.stateTitle, { color: theme.inputText }]}>
-            {result.error ?? "No channels yet"}
-          </Text>
-          {result.error ? (
-            <StatusActionButton
-              label="Try again"
-              onPress={() => {
-                setResult(null);
-                setAttempt((value) => value + 1);
-              }}
-            />
-          ) : null}
-          <ReturnToPosts slug={slug} />
-        </>
-      )}
+      <Text style={[styles.stateTitle, { color: theme.inputText }]}>
+        {result.error ?? "No channels yet"}
+      </Text>
+      {result.error ? (
+        <StatusActionButton
+          label="Try again"
+          onPress={() => {
+            setResult(null);
+            setAttempt((value) => value + 1);
+          }}
+        />
+      ) : null}
+      <ReturnToPosts slug={slug} />
     </View>
   );
 }
@@ -1418,10 +1417,7 @@ function CommunityChatTimelineScreen() {
     ),
     [detail, permissions?.canSend, theme.dividerText, theme.inputText]
   );
-  const listFooter = useMemo(
-    () => <ActivityIndicator color={communityAccent} />,
-    [communityAccent]
-  );
+  const listFooter = useMemo(() => <CommunityChatRowsSkeleton />, []);
   const handleClearReply = useCallback(() => {
     setReplyTarget(null);
     setPending(null);

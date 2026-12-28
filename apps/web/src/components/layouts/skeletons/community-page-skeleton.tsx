@@ -76,6 +76,16 @@ const CommunitySidebarSkeleton: React.FC = () => (
   </aside>
 );
 
+export function CommunityMobileBarSkeleton() {
+  return (
+    <div className="border-border/60 flex items-center gap-2 border-b px-3 py-2 md:hidden">
+      <Skeleton className="size-10 shrink-0 rounded-full" />
+      <Skeleton className="mx-auto h-6 w-24 rounded-md" />
+      <Skeleton className="size-9 shrink-0 rounded-full" />
+    </div>
+  );
+}
+
 export default function CommunityPageSkeleton() {
   return (
     <>
@@ -83,13 +93,7 @@ export default function CommunityPageSkeleton() {
         <div className="flex min-w-0 flex-1">
           {/* Center column: same metrics as the live community page. */}
           <div className="border-border/60 mx-auto flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
-            {/* Mobile top bar */}
-            <div className="border-border/60 flex items-center gap-2 border-b px-3 py-2 md:hidden">
-              <Skeleton className="size-10 shrink-0 rounded-full" />
-              <Skeleton className="mx-auto h-6 w-24 rounded-md" />
-              <Skeleton className="size-9 shrink-0 rounded-full" />
-            </div>
-
+            <CommunityMobileBarSkeleton />
             <CommunityPostContentSkeleton />
           </div>
         </div>
@@ -101,7 +105,11 @@ export default function CommunityPageSkeleton() {
   );
 }
 
-export function CommunityPostContentSkeleton() {
+export function CommunityPostContentSkeleton({
+  sortCount = 2,
+}: {
+  sortCount?: number;
+}) {
   return (
     <section
       aria-busy="true"
@@ -127,13 +135,14 @@ export function CommunityPostContentSkeleton() {
       </div>
 
       {/* Sort tabs */}
-      <div className="border-border/60 flex items-center gap-2 border-b px-3 py-3">
-        <Skeleton className="h-5 w-12 rounded-md" />
-        <Skeleton className="h-5 w-10 rounded-md" />
+      <div className="border-border/60 flex items-center gap-5 border-b px-4 py-3">
+        {Array.from({ length: sortCount }, (_, index) => (
+          <Skeleton key={index} className="h-5 w-10 rounded-md" />
+        ))}
       </div>
 
       {/* Feed */}
-      <FeedViewSkeleton />
+      <FeedViewSkeleton count={3} source="asm" />
     </section>
   );
 }

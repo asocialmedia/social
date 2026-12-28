@@ -63,6 +63,7 @@ import {
 import { externalProfileLayout } from "../lib/external-profile-layout";
 import { followButtonTone } from "../lib/follow-button-tone";
 import type { ProfileHeaderProfile } from "../lib/profile-view-model";
+import { ExternalVisitButton } from "./external-visit-button";
 import { ProfileCommunityRoles } from "./profile-community-roles";
 import { ProfileMutualAvatars } from "./profile-mutual-avatars";
 
@@ -155,18 +156,6 @@ function getGrayButtonStyles(isDark: boolean) {
   };
 }
 
-// `.btn-3d-bluesky` from packages/ui/styles/globals.css.
-const BLUESKY_BUTTON = {
-  colors: ["#159dff", "#0866df"] as [string, string],
-  shadows:
-    "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px #0758bf, 0 1px 1px rgba(255, 255, 255, 0.45), 0 4px 10px -3px rgba(0, 70, 180, 0.35)",
-} as const;
-const MASTODON_BUTTON = {
-  colors: ["#6364ff", "#563acc"] as [string, string],
-  shadows:
-    "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px #4932b9, 0 1px 1px rgba(255, 255, 255, 0.45), 0 4px 10px -3px rgba(72, 50, 185, 0.35)",
-} as const;
-
 // Web's EditProfileButton, light + dark.
 function getEditButtonStyles(isDark: boolean) {
   return isDark
@@ -219,8 +208,6 @@ export function ProfileHeader({
   const avatar = resolveProfileImageUrl(profile.avatarUrl, apiBase);
   const socials = getSocialLinks(profile);
   const flame = getAuraFlameStyle(profile.aura);
-  const visitButton =
-    external?.source === "mastodon" ? MASTODON_BUTTON : BLUESKY_BUTTON;
   const providerName = external?.source === "mastodon" ? "Mastodon" : "Bluesky";
   const joined = external ? "" : formatJoinedDate(profile.createdAt);
   const followStyles = getFollowButtonStyles(isDark, isFollowing);
@@ -261,51 +248,39 @@ export function ProfileHeader({
       </Gradient3D>
     </Pressable>
   ) : null;
-  const contactAction = (
+  const contact = () => {
+    setOptionsOpen(false);
+    onMessage();
+  };
+  const contactAction = external ? (
+    <ExternalVisitButton
+      provider={providerName}
+      icon={<ExternalSourceIcon source={external.source} reversed />}
+      onPress={contact}
+    />
+  ) : (
     <Pressable
-      accessibilityLabel={
-        external
-          ? `Visit on ${providerName}`
-          : `Message ${profile.displayName || profile.username}`
-      }
-      accessibilityRole={external ? "link" : "button"}
-      disabled={!external && !canMessage}
+      accessibilityLabel={`Message ${profile.displayName || profile.username}`}
+      accessibilityRole="button"
+      disabled={!canMessage}
       hitSlop={4}
-      onPress={() => {
-        setOptionsOpen(false);
-        onMessage();
-      }}
+      onPress={contact}
       style={({ pressed }) => [
         styles.buttonPressable,
-        !external && !canMessage && styles.disabled,
+        !canMessage && styles.disabled,
         { transform: [{ translateY: pressed ? 1 : 0 }] },
       ]}
     >
-      {external ? (
-        <Gradient3D
-          colors={visitButton.colors}
-          shadows={visitButton.shadows}
-          style={[styles.messageButton, styles.externalButton]}
-        >
-          <ExternalSourceIcon source={external.source} reversed />
-          <Text
-            style={[styles.messageText, { color: "#ffffff", flexShrink: 1 }]}
-          >
-            Visit on {providerName}
-          </Text>
-        </Gradient3D>
-      ) : (
-        <Gradient3D
-          colors={grayStyles.colors}
-          shadows={grayStyles.shadow}
-          style={styles.messageButton}
-        >
-          <MessageCircle color={grayStyles.textColor} size={16} />
-          <Text style={[styles.messageText, { color: grayStyles.textColor }]}>
-            Message
-          </Text>
-        </Gradient3D>
-      )}
+      <Gradient3D
+        colors={grayStyles.colors}
+        shadows={grayStyles.shadow}
+        style={styles.messageButton}
+      >
+        <MessageCircle color={grayStyles.textColor} size={16} />
+        <Text style={[styles.messageText, { color: grayStyles.textColor }]}>
+          Message
+        </Text>
+      </Gradient3D>
     </Pressable>
   );
   const actions = (

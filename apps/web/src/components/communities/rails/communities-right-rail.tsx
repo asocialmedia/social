@@ -1,29 +1,19 @@
 "use client";
 
 import type { CommunityData } from "@asm/db";
-import { Button } from "@asm/ui/shadui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@asm/ui/shadui/popover";
 import { formatDistanceToNow } from "date-fns";
-import { Clock, Flame, Info, Sparkles, TrendingUp, Users } from "lucide-react";
+import { Clock, Flame, TrendingUp, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type React from "react";
 
-import { useSession } from "@/app/(main)/session-provider";
 import CommunityAvatar from "@/components/communities/card/community-avatar";
-import CommunityCreationGate from "@/components/communities/create/community-creation-gate";
 import SearchField from "@/components/layouts/navigation/search-field";
-import { useCommunityCreationQuotaQuery } from "@/lib/communities/client";
 import type { CommunitySidebarPayload } from "@/lib/communities/client";
 import { formatNumber } from "@/lib/utils";
 
 interface CommunitiesRightRailProps {
   auras: Record<string, number>;
-  onCreate: () => void;
   onSelectCategory: (key: string) => void;
   sidebar: CommunitySidebarPayload;
 }
@@ -35,19 +25,6 @@ const EMPTY_SIDEBAR: CommunitySidebarPayload = {
   recentVisits: [],
   topByAura: [],
 };
-
-// A genuinely solid plus. Lucide's Plus is two open strokes ("M5 12h14"), which
-// enclose no area, so `fill` on it draws nothing - a filled mark needs real
-// geometry. Two overlapping rounded rects give a clean solid plus with the
-// rounded corners the rest of the app uses, sized by the button's [&_svg] rule.
-function FilledPlus() {
-  return (
-    <svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24">
-      <rect height="18" rx="3" width="6" x="9" y="3" />
-      <rect height="6" rx="3" width="18" x="3" y="9" />
-    </svg>
-  );
-}
 
 // A leading panel icon. `fillable` mirrors the sidebar nav's flag: silhouette
 // icons (users, flame) fill cleanly as a solid mark, while glyphs built from a
@@ -162,85 +139,15 @@ function RowMetric({
   );
 }
 
-// Right rail for /communities: the create call to action, then the reader's
-// useful shortlists - biggest, highest-aura, the busiest category, and their
-// own recent trail. Same 3D surface language as the rest of the app.
 export default function CommunitiesRightRail({
   auras,
-  onCreate,
   onSelectCategory,
   sidebar = EMPTY_SIDEBAR,
 }: CommunitiesRightRailProps) {
   const { activeCategory, popular, recentVisits, topByAura } = sidebar;
-  const { user } = useSession();
-  // Fetched only for signed-in readers; signed-out visitors cannot create at
-  // all, so the (i) stays hidden and no request is made.
-  const quota = useCommunityCreationQuotaQuery(Boolean(user));
-
-  // Signed-out readers are left enabled on purpose: the click routes them to
-  // sign-in, which is the correct next step. Only a loaded, unmet quota for a
-  // signed-in account disables the button.
-  const blocked = Boolean(quota.data && !quota.data.canCreate);
-
   return (
     <aside className="hide-native-scrollbar bg-background border-border/60 sticky top-0 z-30 hidden h-screen w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l px-3 pt-3 pb-6 xl:flex [&>*]:shrink-0">
       <SearchField />
-
-      {/* Create CTA. The button carries the app's orange 3D bevel (btn-3d via
-          the premium variant); rounded-lg overrides its default pill so it
-          matches the community controls' squircle edge. */}
-      <div className="sidebar-subcard relative overflow-hidden rounded-2xl p-4">
-        <Sparkles
-          aria-hidden="true"
-          className="text-primary pointer-events-none absolute -top-2 -right-2 size-16 opacity-10"
-          fill="currentColor"
-        />
-        <div className="relative flex items-center gap-1.5">
-          <h2 className="text-foreground text-sm font-bold tracking-tight">
-            Start a community
-          </h2>
-          {/* The gate, explained where the action is. Click, not hover: it is
-              a small panel of real information, so it needs to be readable and
-              dismissible rather than fleeting. */}
-          {quota.data ? (
-            <Popover>
-              <PopoverTrigger asChild>
-                <button
-                  aria-label="How founding a community is unlocked"
-                  className="text-muted-foreground hover:text-foreground data-[state=open]:text-foreground -m-1 flex items-center justify-center rounded-md p-1 transition-colors"
-                  type="button"
-                >
-                  <Info className="size-3.5" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent
-                align="start"
-                className="w-64 rounded-2xl! p-4"
-                side="bottom"
-              >
-                <CommunityCreationGate quota={quota.data} />
-              </PopoverContent>
-            </Popover>
-          ) : null}
-        </div>
-        <p className="text-muted-foreground relative mt-1 text-xs">
-          Bring people together around the thing you cannot stop talking about.
-        </p>
-        {/* Desktop keeps the button visible but disabled; the (i) above is the
-            affordance that explains why, so the disabled control is never the
-            only signal. On mobile the button is withheld entirely (see
-            CommunityCreateButton), since a disabled control there has no hover
-            to reveal the reason. */}
-        <Button
-          className="relative mt-3.5 h-10 w-full rounded-lg text-[15px]"
-          disabled={blocked}
-          onClick={onCreate}
-          variant="premium"
-        >
-          <FilledPlus />
-          Create community
-        </Button>
-      </div>
 
       <CommunityListCard
         count={popular.length}

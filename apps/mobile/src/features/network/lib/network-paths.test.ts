@@ -256,3 +256,24 @@ test("Mastodon uses the shared external media and follow manager routes", () => 
     nativeNetworkPath(`/network/mastodon?uri=${encoded}&media=4`)
   ).toBeNull();
 });
+
+test("Lemmy links isolate opaque references from native slugs and unsafe targets", () => {
+  for (const key of ["post", "community"]) {
+    const path = `/communities/lemmy?${key}=Ab9_-7`;
+    expect(
+      nativeNetworkPath(`https://www.asocialmedia.cc/open-app${path}&utm=tag`)
+    ).toBe(path);
+    expect(nativeNetworkPath(`asocialmedia:${path}`)).toBe(path);
+  }
+  for (const query of [
+    "",
+    "post=a&community=x",
+    "post=a&post=b",
+    "post=https://evil.test",
+    "community=../users",
+    `post=${"a".repeat(2049)}`,
+    "community=",
+  ]) {
+    expect(nativeNetworkPath(`/communities/lemmy?${query}`)).toBeNull();
+  }
+});

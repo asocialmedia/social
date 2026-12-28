@@ -5,19 +5,15 @@ import {
   COMMUNITY_DISCOVERY_CATEGORIES,
   COMMUNITY_MAX_OWNED,
 } from "@asm/db/communities";
+import {
+  filterLemmyDirectory,
+  lemmyDiscoverySections,
+} from "@asm/protocols/contracts";
+import type { LemmyCommunity } from "@asm/protocols/contracts";
 import bannerAsm from "@assets/banner-asm.png";
 import noSearchImage from "@assets/general/nosearch.png";
 import zephImage from "@assets/zeph.png";
-import {
-  FileText,
-  Flame,
-  LayoutGrid,
-  Search,
-  UserRound,
-  Users,
-  X,
-  Zap,
-} from "lucide-react";
+import { Flame, LayoutGrid, Search, Star, Users, X, Zap } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -28,8 +24,18 @@ import {
   CommunityCreationInfo,
 } from "@/components/communities/create/community-create-button";
 import CreateCommunityDialog from "@/components/communities/create/create-community-dialog";
+import {
+  LemmyCommunityCard,
+  CommunityNotice,
+} from "@/components/communities/lemmy/community";
+import { communityRows } from "@/components/communities/lemmy/directory";
+import type { CommunitySource } from "@/components/communities/lemmy/directory";
+import { LemmyDirectoryNotice } from "@/components/communities/lemmy/directory-notice";
+import { useLemmyDirectory } from "@/components/communities/lemmy/queries";
+import { CommunitySourceMenu } from "@/components/communities/lemmy/source-menu";
 import CommunitiesRightRail from "@/components/communities/rails/communities-right-rail";
 import CommunityRail from "@/components/communities/rails/community-rail";
+import type { CommunityRailProps } from "@/components/communities/rails/community-rail";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
 import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
@@ -53,6 +59,9 @@ export default function ClientComm() {
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
   const [search, setSearch] = useState("");
+  const [source, setSource] = useState<CommunitySource>("All");
+  const showNative = source !== "Lemmy";
+  const showLemmy = source !== "ASM";
   const [category, setCategory] = useState("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   // The page's own scroll container, so the mobile top bar can fold away on
@@ -61,13 +70,8 @@ export default function ClientComm() {
   const searchSentinelRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  // Boundary markers for the ambient wash, in priority order: the wash runs
-  // from the page top through the FIRST rail that renders (joined, else
-  // trending, else growing fast), then hands off to the plain surface. Refereed
-  // rather than hardcoded so the edge is measured, never a guess.
-  const joinedRailRef = useRef<HTMLDivElement>(null);
-  const trendingRailRef = useRef<HTMLDivElement>(null);
-  const growingRailRef = useRef<HTMLDivElement>(null);
+  // The wash ends at the first visible rail, whichever source supplies it.
+  const firstRailRef = useRef<HTMLDivElement>(null);
   const searchBandRef = useRef<HTMLDivElement>(null);
   // Live-measured heights. The category strip's real height varies with the
   // device's font metrics (two phones do not round the same), so the search
@@ -88,7 +92,17 @@ export default function ClientComm() {
   // same debounce the app's other search surfaces use.
   const debouncedSearch = useDebounce(search.trim(), 300);
   const isSearchPending = search.trim() !== debouncedSearch;
-  const query = useInfiniteCommunitiesQuery({ category, q: debouncedSearch });
+  const query = useInfiniteCommunitiesQuery({
+    category,
+    q: debouncedSearch,
+    enabled: showNative,
+  });
+  const lemmy = useLemmyDirectory(showLemmy);
+  const directory = showLemmy ? lemmy.communities : [];
+  const federated = filterLemmyDirectory(directory, category, debouncedSearch);
+  // During cache restoration queries are pending before fetching starts.
+  const loadingNative = showNative && query.isPending;
+  const loadingLemmy = showLemmy && lemmy.isPending;
 
   // Watch the zero-height sentinel just above the sticky search. The field
   // pins exactly when the scroller has travelled past the sentinel's in-flow
@@ -99,7 +113,7 @@ export default function ClientComm() {
   // offset tracks it exactly; a constant leaves a hairline gap on any device
   // whose chip row rounds to a different height.
   //
-  // `query.isLoading` is the dependency that matters: on the cold load the
+  // `loadingNative` is the dependency that matters: on the cold load the
   // component renders the skeleton first, so the first run finds both refs null
   // and bails. Without a re-run the empty-dep array would be stale for the life
   // of the page and the sticky search would stay permanently transparent.
@@ -124,24 +138,16 @@ export default function ClientComm() {
       observer.disconnect();
     };
     // eslint-disable-next-line react/exhaustive-effect-dependencies -- re-run when the scroller mounts after the loading skeleton
-  }, [query.isLoading]);
+  }, [loadingNative]);
 
-  // Bound the ambient wash to the first rail section. One continuous image
-  // layer (never two faded copies with a dead seam), ending where the first
-  // rendered rail ends - joined if the viewer has any, then trending, then
-  // growing fast. A `ResizeObserver` on the content wrapper re-measures
-  // whenever pagination, filtering, or the rails themselves change the layout.
+  // Measure the first section again when filtering or pagination changes the layout.
   useEffect(() => {
     const content = contentRef.current;
     if (!content) {
       return;
     }
     const update = () => {
-      const end =
-        joinedRailRef.current ??
-        trendingRailRef.current ??
-        growingRailRef.current ??
-        searchBandRef.current;
+      const end = firstRailRef.current ?? searchBandRef.current;
       if (end) {
         // Full strength through the whole first rail, then dissolve across the
         // standard 28px inter-section gap so the art is gone by the time the
@@ -155,11 +161,17 @@ export default function ClientComm() {
     observer.observe(content);
     return () => observer.disconnect();
     // eslint-disable-next-line react/exhaustive-effect-dependencies -- re-run when the scroller mounts after the loading skeleton
-  }, [query.isLoading]);
+  }, [loadingNative]);
   const pages = query.data?.pages ?? [];
-  const communities = pages.flatMap((page) => page.communities);
-  // Auras arrive as one id -> aura map covering every community on the response.
-  const auras = pages[0]?.auras ?? {};
+  const communities = showNative
+    ? pages.flatMap((page) => page.communities)
+    : [];
+  // Native pages carry their own Aura maps. Federated records never enter them.
+  const auras = Object.fromEntries(
+    pages.flatMap((page) => Object.entries(page.auras ?? {}))
+  );
+  const moreNative =
+    showNative && query.hasNextPage && !query.isFetchNextPageError;
   const counts = pages[0]?.counts ?? {};
   const joined = pages[0]?.joined ?? [];
   // Per-key defaults: a cached or older API payload may omit a section key, and
@@ -169,8 +181,8 @@ export default function ClientComm() {
     growing: pages[0]?.sections?.growing ?? [],
     trending: pages[0]?.sections?.trending ?? [],
   };
-  const total = pages[0]?.total ?? 0;
-  const stats = pages[0]?.stats ?? { communities: 0, members: 0, posts: 0 };
+  const waitingForDirectory = loadingLemmy && communities.length === 0;
+  const total = (showNative ? (pages[0]?.total ?? 0) : 0) + federated.length;
   // Per-key defaults for the same reason as sections: a cached/older payload
   // can omit the whole `sidebar` object or one of its lists.
   const sidebar = {
@@ -180,9 +192,7 @@ export default function ClientComm() {
     topByAura: pages[0]?.sidebar?.topByAura ?? [],
   };
 
-  // The right rail disables its create button when the account is ineligible;
-  // this is the safety net for the other entry points (the empty-shelf button)
-  // so the wizard never opens only to fail on submit.
+  // Check the current quota again before opening the creation dialog.
   const creationQuota = useCommunityCreationQuotaQuery(isLoggedIn);
   const { toast } = useToast();
 
@@ -214,17 +224,39 @@ export default function ClientComm() {
   const activeLabel =
     COMMUNITY_DISCOVERY_CATEGORIES.find((c) => c.key === category)?.label ??
     "All";
-  // Curated rails restate nothing useful once a query or a filter is applied,
-  // so they only render on the plain unfiltered view. Each rail is also gated
-  // on having content: an empty section is hidden entirely rather than left as
-  // a heading over blank space.
-  const showRails = !isSearching && category === "all";
-  const showJoinedRail = showRails && joined.length > 0;
-  const showTrendingRail = showRails && sections.trending.length > 0;
-  const showGrowingRail = showRails && sections.growing.length > 0;
-  // The backdrop wrapper only earns its padding around the top rails when at
-  // least one of them is actually rendered.
-  const showTopRails = showJoinedRail || showTrendingRail;
+  // Rails use the same eligible cards as the grid and never affect its totals.
+  const rails: CommunityRailProps[] = [];
+  if (!isSearching && category === "all") {
+    if (showNative) {
+      rails.push(
+        { title: "Joined on ASM", icon: Users, communities: joined, auras },
+        {
+          title: "Trending on ASM",
+          icon: Flame,
+          communities: sections.trending,
+          auras,
+        },
+        {
+          title: "Growing on ASM",
+          icon: Zap,
+          communities: sections.growing,
+          auras,
+        }
+      );
+    }
+    if (showLemmy) {
+      const { popular, active } = lemmyDiscoverySections(directory);
+      rails.push(
+        { title: "Popular on Lemmy", icon: Star, communities: popular },
+        {
+          title: "Most active this month on Lemmy",
+          icon: Flame,
+          communities: active,
+        }
+      );
+    }
+  }
+  const visibleRails = rails.filter((rail) => rail.communities.length > 0);
 
   let browseHeading = "All communities";
   if (isSearching) {
@@ -234,11 +266,11 @@ export default function ClientComm() {
   }
 
   // First paint: render the full page skeleton rather than a half-built page
-  // (category chips reading "—", zeroed stats, an empty rails area). It mirrors
+  // (category chips reading "—", an empty rails area). It mirrors
   // the real layout exactly, so the swap to live data does not shift anything.
   // keepPreviousData on the query means this only fires on the very first load,
   // never when switching category or search.
-  if (query.isLoading) {
+  if (loadingNative) {
     return (
       <>
         <CommunitiesPageSkeleton isLoggedIn={isLoggedIn} />
@@ -319,9 +351,13 @@ export default function ClientComm() {
               <div className="hide-native-scrollbar flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 py-1.5 sm:px-6 sm:py-2.5">
                 {COMMUNITY_DISCOVERY_CATEGORIES.map((entry) => {
                   const isActive = entry.key === category;
-                  const count = counts[entry.key];
+                  const nativeCount = showNative ? (counts[entry.key] ?? 0) : 0;
+                  const count =
+                    nativeCount +
+                    filterLemmyDirectory(directory, entry.key, "").length;
                   return (
                     <button
+                      aria-pressed={isActive}
                       className={cn(
                         // Rounded-square chips, not pills, so the filter row reads
                         // as a control strip rather than a row of badges.
@@ -341,7 +377,10 @@ export default function ClientComm() {
                           isActive ? "opacity-70" : "text-muted-foreground/70"
                         )}
                       >
-                        {count === undefined ? "—" : formatNumber(count)}
+                        {(loadingLemmy && count === 0) ||
+                        (!showNative && !lemmy.data)
+                          ? "—"
+                          : formatNumber(count)}
                       </span>
                     </button>
                   );
@@ -352,86 +391,41 @@ export default function ClientComm() {
               directory is reachable without scrolling a full screen. It reads
               off the scroller-level wash above - no local art layer, so the
               type always sits on a clean field with no vignette behind it. */}
-            <div className="relative">
-              <header className="relative px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6">
-                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 sm:gap-y-5">
-                  {/* The heading has its own full-width row on phones; the
-                      stats below share the same edges in three equal columns. */}
-                  <div className="min-w-0 flex-auto">
-                    <div className="flex items-start justify-between gap-3">
-                      <h1 className="text-foreground flex flex-col items-start text-[clamp(1.75rem,8.4vw,2.25rem)] leading-[1.06] font-extrabold tracking-tight sm:text-4xl lg:text-5xl">
-                        <span>Discover your</span>
-                        <span className="flex items-center gap-[0.16em]">
-                          <span>next</span>
-                          <Image
-                            alt="asocialmedia"
-                            className="h-[1.2em] w-auto shrink-0"
-                            priority
-                            src={zephImage}
-                          />
-                          <span>community</span>
-                        </span>
-                      </h1>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between gap-3">
-                      <p className="text-muted-foreground max-w-lg text-sm sm:text-base">
-                        Find a new space to play, chill, and hang out.
-                      </p>
-                      <CommunityCreationInfo
-                        className="xl:hidden"
-                        quota={creationQuota.data}
-                      />
-                    </div>
-                    {/* The right rail is the create home on wide screens; below
-                      xl it is absent, so the hero carries the action. It
-                      renders nothing when the gate is unmet. */}
-                    {!creationQuota.data || creationQuota.data.canCreate ? (
-                      <div className="mt-5 w-full xl:hidden">
-                        <CommunityCreateButton
-                          onCreate={handleCreate}
-                          quota={creationQuota.data}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-
-                  {/* Totals fill the mobile row; wider layouts keep the
-                      compact panel beside the statement when space allows. */}
-                  <dl className="sidebar-subcard grid w-full max-w-full shrink-0 grid-cols-3 rounded-2xl px-3 py-3 text-center sm:flex sm:w-auto sm:gap-7 sm:px-5 sm:py-4 sm:text-left">
-                    {[
-                      {
-                        icon: Users,
-                        label: "Communities",
-                        value: stats.communities,
-                      },
-                      {
-                        icon: UserRound,
-                        label: "Members",
-                        value: stats.members,
-                      },
-                      { icon: FileText, label: "Posts", value: stats.posts },
-                    ].map((stat) => (
-                      <div
-                        className="flex min-w-0 flex-col gap-1"
-                        key={stat.label}
-                      >
-                        <dt className="text-muted-foreground flex items-center justify-center gap-1 text-[11px] font-medium sm:justify-start sm:gap-1.5 sm:text-xs">
-                          <stat.icon
-                            aria-hidden="true"
-                            className="text-primary size-3 shrink-0 sm:size-3.5"
-                            fill="currentColor"
-                          />
-                          {stat.label}
-                        </dt>
-                        <dd className="text-foreground text-[28px] leading-none font-extrabold tabular-nums sm:text-3xl">
-                          {formatNumber(stat.value)}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              </header>
-            </div>
+            <header className="relative flex min-w-0 flex-col gap-5 px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6 @min-[42rem]:flex-row @min-[42rem]:items-center @min-[42rem]:justify-between">
+              <div className="min-w-0">
+                <h1 className="text-foreground flex flex-col items-start text-[clamp(1.75rem,8.4vw,2.25rem)] leading-[1.06] font-extrabold tracking-tight sm:text-4xl lg:text-5xl">
+                  <span>Discover your</span>
+                  <span className="flex items-center gap-[0.16em]">
+                    <span>next</span>
+                    <Image
+                      alt="asocialmedia"
+                      className="h-[1.2em] w-auto shrink-0"
+                      priority
+                      src={zephImage}
+                    />
+                    <span>community</span>
+                  </span>
+                </h1>
+                <p className="text-muted-foreground mt-3 max-w-lg text-sm sm:text-base">
+                  {showNative
+                    ? "Find a new space to play, chill, and hang out."
+                    : "Read public communities from across the Fediverse via Lemmy."}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 @min-[42rem]:w-52 @min-[42rem]:shrink-0 @min-[42rem]:flex-col @min-[42rem]:items-end @min-[42rem]:gap-2.5">
+                {showNative ? (
+                  <>
+                    <CommunityCreateButton
+                      className="min-w-fit flex-1 rounded-xl! px-3 text-sm @min-[42rem]:flex-none"
+                      onCreate={handleCreate}
+                      quota={creationQuota.data}
+                    />
+                    <CommunityCreationInfo quota={creationQuota.data} />
+                  </>
+                ) : null}
+                <CommunitySourceMenu value={source} onChange={setSource} />
+              </div>
+            </header>
 
             {/* Sentinel and search stay direct children of the content wrapper
               (which spans the whole scroll area), never inside a short
@@ -460,12 +454,12 @@ export default function ClientComm() {
               ref={searchBandRef}
               style={stripH > 0 ? { top: stripH - 1 } : undefined}
             >
-              <div className="search-panel-3d flex items-center gap-3 px-4">
+              <div className="search-panel-3d flex min-w-0 items-center gap-2 px-3 sm:gap-3 sm:px-4">
                 <Search className="text-muted-foreground size-4 shrink-0" />
                 <input
                   aria-label="Search communities"
                   autoComplete="off"
-                  className="text-foreground placeholder:text-muted-foreground h-12 w-full min-w-0 bg-transparent text-sm outline-none"
+                  className="text-foreground placeholder:text-muted-foreground h-12 min-w-0 flex-1 bg-transparent text-sm outline-none"
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search communities"
                   type="text"
@@ -483,44 +477,26 @@ export default function ClientComm() {
                 ) : null}
               </div>
             </div>
-            {/* Each collection supplies its own leading space so adjacent
-                collections never accumulate two sets of section padding. */}
-            {showTopRails ? (
-              // The top rails (Joined, Trending) read off the scroller-level
-              // wash - no local art layer, so the hero, the search field and the
-              // rails all sit on one continuous image with no seams.
-              <div className="flex flex-col gap-6 pt-4 sm:gap-8 sm:pt-5">
-                {showJoinedRail ? (
-                  <div ref={joinedRailRef}>
-                    <CommunityRail
-                      communities={joined}
-                      icon={Users}
-                      auras={auras}
-                      title="Joined communities"
-                    />
-                  </div>
-                ) : null}
-                {showTrendingRail ? (
-                  <div ref={trendingRailRef}>
-                    <CommunityRail
-                      communities={sections.trending}
-                      icon={Flame}
-                      auras={auras}
-                      title="Trending communities"
-                    />
-                  </div>
-                ) : null}
+            {showLemmy && (lemmy.isError || lemmy.data?.partial) ? (
+              <div className="px-4 pt-2 sm:px-6">
+                <LemmyDirectoryNotice
+                  hasResults={federated.length > 0}
+                  isRetrying={lemmy.isFetching}
+                  onRetry={() => lemmy.refetch()}
+                  partial={!lemmy.isError}
+                />
               </div>
             ) : null}
-            {/* Growing fast sits past the backdrop, on the plain surface. */}
-            {showGrowingRail ? (
-              <div className="pt-6 sm:pt-8" ref={growingRailRef}>
-                <CommunityRail
-                  communities={sections.growing}
-                  icon={Zap}
-                  auras={auras}
-                  title="Growing fast"
-                />
+            {visibleRails.length > 0 ? (
+              <div className="flex flex-col gap-6 pt-4 sm:gap-8 sm:pt-5">
+                {visibleRails.map((rail, index) => (
+                  <div
+                    key={rail.title}
+                    ref={index === 0 ? firstRailRef : undefined}
+                  >
+                    <CommunityRail {...rail} />
+                  </div>
+                ))}
               </div>
             ) : null}
             {/* All communities: the browsable, paginated grid. */}
@@ -537,28 +513,62 @@ export default function ClientComm() {
 
               {/* Result count: the filter's total, not the rendered page size. */}
               <div className="mb-3 flex items-center justify-between gap-3">
-                <p className="text-muted-foreground text-sm">
-                  <span className="text-foreground font-semibold tabular-nums">
-                    {formatNumber(total)}
-                  </span>{" "}
-                  Results Found
-                </p>
-                {(query.isFetching && !query.isFetchingNextPage) ||
-                isSearchPending ? (
+                {waitingForDirectory ? (
+                  <output className="text-muted-foreground text-sm">
+                    Loading communities…
+                  </output>
+                ) : (
+                  <p className="text-muted-foreground text-sm">
+                    <span className="text-foreground font-semibold tabular-nums">
+                      {formatNumber(total)}
+                    </span>{" "}
+                    {total === 1 ? "Result" : "Results"} Found
+                  </p>
+                )}
+                {!waitingForDirectory &&
+                ((showNative &&
+                  query.isFetching &&
+                  !query.isFetchingNextPage) ||
+                  (showLemmy && lemmy.isFetching) ||
+                  isSearchPending) ? (
                   <span className="text-muted-foreground text-xs">
                     Refreshing…
                   </span>
                 ) : null}
               </div>
 
-              <CommunityGrid
-                auras={auras}
-                communities={communities}
-                isSearching={isSearching}
-                label={activeLabel}
-              />
+              {waitingForDirectory ? (
+                <CommunityLoadMore />
+              ) : (
+                <CommunityGrid
+                  auras={auras}
+                  communities={communities}
+                  federated={federated}
+                  moreNative={moreNative}
+                  isSearching={isSearching}
+                  label={activeLabel}
+                  lemmyOnly={!showNative}
+                  unavailable={
+                    (showLemmy && lemmy.isError) ||
+                    (showNative && query.isError)
+                  }
+                />
+              )}
 
-              {communities.length > 0 && query.hasNextPage ? (
+              {showNative && query.isError ? (
+                <CommunityNotice
+                  retry={
+                    query.isFetchNextPageError
+                      ? handleLoadMore
+                      : () => query.refetch()
+                  }
+                >
+                  {query.isFetchNextPageError
+                    ? "Couldn’t load more ASM communities."
+                    : "ASM communities are temporarily unavailable."}
+                </CommunityNotice>
+              ) : null}
+              {moreNative ? (
                 <InfiniteScrollContainer
                   className="pt-6"
                   onBottomReached={handleLoadMore}
@@ -571,12 +581,13 @@ export default function ClientComm() {
         </div>
       </div>
 
-      <CommunitiesRightRail
-        auras={auras}
-        onCreate={handleCreate}
-        onSelectCategory={setCategory}
-        sidebar={sidebar}
-      />
+      {showNative ? (
+        <CommunitiesRightRail
+          auras={auras}
+          onSelectCategory={setCategory}
+          sidebar={sidebar}
+        />
+      ) : null}
 
       {/* Same hide signal as the collapsible top bar above, so the dock and
           the top chrome move in lockstep instead of flickering against each
@@ -619,15 +630,26 @@ function CommunityLoadMore() {
 function CommunityGrid({
   auras,
   communities,
+  federated,
   isSearching,
   label,
+  lemmyOnly,
+  moreNative,
+  unavailable,
 }: {
   auras: Record<string, number>;
   communities: CommunityData[];
+  federated: LemmyCommunity[];
   isSearching: boolean;
   label: string;
+  lemmyOnly: boolean;
+  moreNative: boolean;
+  unavailable: boolean;
 }) {
-  if (communities.length === 0) {
+  if (communities.length === 0 && federated.length === 0) {
+    if (unavailable) {
+      return null;
+    }
     return (
       // No panel here on purpose: an empty shelf is not a card, and wrapping it
       // in a bordered surface reads as one broken card in the grid. The
@@ -647,8 +669,8 @@ function CommunityGrid({
             : `Nothing in ${label} yet`}
         </p>
         <p className="text-muted-foreground max-w-md text-xs leading-relaxed">
-          {isSearching
-            ? "Nothing here answers to that name. Try a broader word, a topic instead of a title, or look for the people you already follow."
+          {lemmyOnly || isSearching
+            ? "Try another category or look for a different community name."
             : "This shelf is waiting on its first community. Make one for the thing you keep coming back to: a game, a language, a city, a weekly ritual. Name it, set the tone, and the regulars find their way in."}
         </p>
       </div>
@@ -661,13 +683,20 @@ function CommunityGrid({
     // viewport) and the rail cards read the same `community-card-w` width, so
     // grid cards and rail cards are identical at every size.
     <div className="community-grid">
-      {communities.map((community) => (
-        <CommunityCard
-          aura={auras[community.id] ?? 0}
-          community={community}
-          key={community.id}
-        />
-      ))}
+      {communityRows(communities, federated, moreNative).map((row) =>
+        row.source === "Lemmy" ? (
+          <LemmyCommunityCard
+            community={row.community}
+            key={row.community.id}
+          />
+        ) : (
+          <CommunityCard
+            aura={auras[row.community.id] ?? 0}
+            community={row.community}
+            key={row.community.id}
+          />
+        )
+      )}
     </div>
   );
 }

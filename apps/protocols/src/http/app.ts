@@ -41,6 +41,7 @@ export interface ProtocolsHealth {
 }
 
 export interface ProtocolsAppOptions {
+  lemmy?: (request: Request) => Promise<unknown>;
   mastodon?: (request: Request) => Promise<unknown>;
   search?: ReturnType<typeof createBlueskySearch>;
   explicitClient?: ProtocolsAppOptions["client"];
@@ -272,6 +273,11 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
             return { error: "draining" };
           }
         })
+        .get(
+          "/lemmy",
+          ({ request }) =>
+            options.lemmy?.(request) ?? new Response(null, { status: 503 })
+        )
         .get(
           "/mastodon",
           ({ request }) =>

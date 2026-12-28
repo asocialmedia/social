@@ -11,6 +11,7 @@ import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 import type { CommunityData } from "../lib/communities-api";
 import { resolveCommunityAccentColor } from "../lib/community-accents";
 import { CommunityAvatar } from "./community-avatar";
+import { CommunitySourceBadge } from "./community-source";
 
 function formatNumber(value: number): string {
   if (value >= 1_000_000) {
@@ -66,8 +67,8 @@ export function CommunityCard({
     <Pressable
       accessibilityLabel={
         hasUnread
-          ? `Open ${community.name}, unread chat messages`
-          : `Open ${community.name}`
+          ? `Open ASM community ${community.name}, unread chat messages`
+          : `Open ASM community ${community.name}`
       }
       accessibilityRole="button"
       onPress={onPress}
@@ -96,6 +97,9 @@ export function CommunityCard({
           colors={["transparent", theme.backgroundAlt]}
           style={styles.bannerFade}
         />
+        <View className="absolute top-3 left-3">
+          <CommunitySourceBadge source="asm" />
+        </View>
         {community.mature ? (
           <View
             style={[

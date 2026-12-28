@@ -1,19 +1,32 @@
 "use client";
 
+import { Skeleton } from "@asm/ui/shadui/skeleton";
 import { useLinkStatus } from "next/link";
+import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
+import { cn, isRouteActive } from "@/lib/utils";
 
 import Spinner3D from "./spinner-3d";
 
-// Rendered as a child of a <Link>: shows a small spinner while that link's
-// navigation is pending so slow transitions give immediate feedback. Only
-// mounts after the navigation is actually pending (never on instant navs),
-// so it never flashes on fast route changes.
-export function LinkStatusHint({ className }: { className?: string }) {
+// Preserve the current icon on reselect and on instant, prefetched navigations.
+export function LinkStatusHint({
+  active = false,
+  children = null,
+  className,
+  href,
+}: {
+  active?: boolean;
+  children?: ReactNode;
+  className?: string;
+  href: string;
+}) {
   const { pending } = useLinkStatus();
-  if (!pending) {
-    return null;
+  if (!pending || active) {
+    return children;
   }
-  return <Spinner3D className={cn("inline-block size-3.5", className)} />;
+  const size = cn("inline-block size-3.5 shrink-0", className);
+  if (isRouteActive(href, "/communities") || isRouteActive(href, "/a")) {
+    return <Skeleton aria-busy="true" aria-label="Loading" className={size} />;
+  }
+  return <Spinner3D className={size} />;
 }

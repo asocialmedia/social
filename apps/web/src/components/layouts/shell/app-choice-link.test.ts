@@ -44,3 +44,23 @@ test("Android handoff preserves notification targets without copying session tok
     expect(link).not.toContain("secret");
   }
 });
+
+test("Android handoff sends a single opaque Lemmy target without unrelated query data", () => {
+  const base = "https://asocialmedia.cc/communities/lemmy?";
+  for (const key of ["community", "post"]) {
+    const link = appChoiceLink(
+      new URL(`${base}${key}=A_1-3&id=extra&token=secret`)
+    );
+    expect(link).toContain(`/open-app/communities/lemmy?${key}=A_1-3#Intent`);
+    expect(link).not.toMatch(/extra|secret/u);
+  }
+  for (const query of [
+    "",
+    "post=a&post=b",
+    "community=a&post=b",
+    "community=../users",
+    "post=https://example.org",
+  ]) {
+    expect(appChoiceLink(new URL(base + query))).toBeNull();
+  }
+});
