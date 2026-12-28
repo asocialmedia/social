@@ -700,7 +700,9 @@ export function GET(request: Request) {
       (post) => post.source === "bluesky"
     ).length;
     const competitive = new Set(
-      items.slice(0, Math.max(1, primaryCount * 2)).map((post) => post.id)
+      items
+        .slice(0, primaryCount ? primaryCount * 2 : items.length)
+        .map((post) => post.id)
     );
     const pending = mastodonOnly ? items.slice(25) : [];
     items = mastodonOnly

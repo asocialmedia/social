@@ -8,6 +8,7 @@ import {
   redis,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { mastodonAttachmentPath } from "@asm/protocols/discovery";
 
 import { post as externalFixture } from "@/lib/protocols/following-feed-fixtures";
 import { protocolRequestHeaders } from "@/lib/test-support/protocol-request-headers";
@@ -508,6 +509,29 @@ test("Mastodon writes use the authoritative post, retry once, stay local and sur
         headers: protocolRequestHeaders(),
       })
     );
+  const media = [
+    {
+      type: "video" as const,
+      url: mastodonAttachmentPath(uri, now, 0),
+      width: 320,
+      height: 480,
+      alt: "Video",
+    },
+  ];
+  providerPosts.set(uri, {
+    ...source,
+    media,
+    text: "",
+    segments: [{ text: "" }],
+  });
+  const videoOnlyResponse = await get();
+  expect(await videoOnlyResponse.json()).toMatchObject({ post: null });
+  providerPosts.set(uri, { ...source, media });
+  const caption = await get();
+  expect(await caption.json()).toMatchObject({
+    post: { text: source.text, media: [] },
+  });
+  providerPosts.set(uri, source);
   const response = await get();
   const data = (await response.json()) as {
     comments: { items: { id: string }[] };

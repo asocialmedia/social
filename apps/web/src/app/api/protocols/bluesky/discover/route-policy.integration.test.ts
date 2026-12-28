@@ -1131,6 +1131,27 @@ function federated(
   };
 }
 
+test("All networks keeps eligible Mastodon results when Bluesky is rate limited", async () => {
+  read.mockRejectedValueOnce(
+    new ProtocolGatewayError(429, "upstream_unavailable", 60)
+  );
+  const posts = [
+    federated("otter", "Software debugging with a deterministic profiler"),
+    federated("puffin", "Software compiler optimizations for embedded systems"),
+    federated("tern", "Software release automation and testing tools"),
+  ];
+  keys.add(mastodonInventoryKey);
+  await redis.set(mastodonInventoryKey, JSON.stringify(posts), "EX", 60);
+  const page = await getMixedDiscovery("mode=latest&mixed=1&federated=1");
+  expect(page).toMatchObject({
+    sourceStatus: { reason: "rate_limited" },
+    cursor: null,
+  });
+  expect(page.items.map((item) => item.id).toSorted()).toEqual(
+    posts.map((item) => item.id).toSorted()
+  );
+});
+
 test("Mastodon-only discovery applies the same profile rules without an AT read or fallback", async () => {
   const allowed = federated(
     "goose",

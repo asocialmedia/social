@@ -22,6 +22,12 @@ import {
 } from "@/lib/protocols/gateway";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 
+const unavailable = () =>
+  Response.json({
+    post: null,
+    comments: { items: [], cursor: null },
+  });
+
 export function POST(request: Request) {
   return externalInteraction(request, "mastodon");
 }
@@ -61,10 +67,7 @@ export function GET(request: Request) {
       request.signal
     );
     if (!detail.post) {
-      return Response.json({
-        post: null,
-        comments: { items: [], cursor: null },
-      });
+      return unavailable();
     }
     const states = await externalPostStates([uri], viewer);
     const post = { ...detail.post, asm: states.get(uri) };
@@ -74,6 +77,9 @@ export function GET(request: Request) {
         enqueue: false,
       });
       if (!clips.length) {
+        if (!post.text.trim()) {
+          return unavailable();
+        }
         post.media = [];
       }
     }
