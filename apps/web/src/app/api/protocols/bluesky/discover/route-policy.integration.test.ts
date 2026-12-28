@@ -1555,14 +1555,73 @@ test("one malformed Mastodon row cannot suppress a whole origin and malformed wi
   expect(await badWindow.read(crypto.randomUUID(), signal)).toEqual([]);
 });
 
-test("a sparse primary cannot cap Mastodon discovery or strand an eligible tail", async () => {
+test.each(["latest", "personalized"] as const)(
+  "%s handles a Mastodon review that clears after older posts were served",
+  async (mode) => {
+    const start = Date.now() - 1000;
+    const [entry, older] = await seedMixedInventory(start);
+    const pending = mastodonPostSchema.parse({
+      ...entry,
+      media: [
+        {
+          url: mastodonAttachmentPath(entry.id, entry.revision, 0),
+          type: "image",
+          height: 480,
+          width: 320,
+          alt: "Software demo",
+        },
+      ],
+    });
+    trackedSafety.add(externalMediaSafetyInput(pending).key);
+    await redis.set(
+      mastodonInventoryKey,
+      JSON.stringify([pending, older]),
+      "EX",
+      90
+    );
+    upstream = primaryPage(0, start);
+    const query = `mode=${mode}&mixed=1&federated=1`;
+    const head = await getMixedDiscovery(query);
+    expect(head.cursor).toBeString();
+    expect(head.items.some((item) => item.id === pending.id)).toBe(false);
+    await markSafe(pending);
+    upstream = primaryPage(1, start);
+    const next = await getMixedDiscovery(`${query}&cursor=${head.cursor}`);
+    expect(next.items.some((item) => item.id === pending.id)).toBe(
+      mode !== "latest"
+    );
+    if (mode === "latest") {
+      expect(next.items.some((item) => item.id === older.id)).toBe(true);
+      const times = [...head.items, ...next.items].map((item) =>
+        Date.parse(item.createdAt)
+      );
+      expect(times).toEqual(times.toSorted((a, b) => b - a));
+      upstream = primaryPage(0, start);
+      const refreshed = await getMixedDiscovery(`${query}&refresh=1`);
+      expect(refreshed.items.some((item) => item.id === pending.id)).toBe(true);
+    }
+  }
+);
+
+test("Latest defers supplements across an empty advancing primary window", async () => {
   const start = Date.now() - 1000;
-  upstream = {
-    cursor: null,
-    partial: false,
-    items: [post("one", "Software test design")],
-  };
-  const all = await Promise.all(
+  const rows = await seedMixedInventory(start);
+  const query = "mode=latest&mixed=1&federated=1";
+  upstream = { items: [], cursor: crypto.randomUUID(), partial: false };
+  const head = await getMixedDiscovery(query);
+  expect(head.items).toEqual([]);
+  expect(head.cursor).toBeString();
+  upstream = primaryPage(0, start);
+  const next = await getMixedDiscovery(`${query}&cursor=${head.cursor}`);
+  expect(
+    next.items
+      .filter((item) => item.source === "mastodon")
+      .map((item) => item.id)
+  ).toEqual([rows[0].id]);
+});
+
+function seedTerminalInventory(start: number) {
+  return Promise.all(
     mastodonDiscoveryInstances.slice(0, 2).map(async (instance, origin) => {
       const key = mastodonInventoryFor(instance);
       keys.add(key);
@@ -1580,6 +1639,40 @@ test("a sparse primary cannot cap Mastodon discovery or strand an eligible tail"
       return entries;
     })
   );
+}
+
+test("Latest terminal continuation excludes overflow newer than the last primary row", async () => {
+  const start = Date.now() - 1000;
+  const inventory = await seedTerminalInventory(start);
+  const rows = inventory.flat();
+  upstream = {
+    cursor: null,
+    partial: false,
+    items: [
+      {
+        ...post("one", "Software test design"),
+        createdAt: new Date(start - 113_500).toISOString(),
+      },
+    ],
+  };
+  const query = "mode=latest&mixed=1&federated=1";
+  const head = await getMixedDiscovery(query);
+  expect(head.items.at(-1)?.id).toBe(upstream.items[0].id);
+  expect(head.cursor).toBeString();
+  const tail = await getMixedDiscovery(`${query}&cursor=${head.cursor}`);
+  expect(tail.items.map((item) => item.id)).toEqual(
+    rows.slice(54).map((item) => item.id)
+  );
+});
+
+test("a sparse primary cannot cap Mastodon discovery or strand an eligible tail", async () => {
+  const start = Date.now() - 1000;
+  upstream = {
+    cursor: null,
+    partial: false,
+    items: [post("one", "Software test design")],
+  };
+  const all = await seedTerminalInventory(start);
   const query = "mode=latest&mixed=1&federated=1";
   const head = await getMixedDiscovery(query);
   expect(head.items.length).toBe(50);

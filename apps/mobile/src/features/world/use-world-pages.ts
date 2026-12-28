@@ -2,11 +2,12 @@ import {
   createFeedReadScheduler,
   networkPreferenceScope,
 } from "@asm/protocols/discovery";
+import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
 import {
-  worldBrowseParams,
-  checkWorldCursor,
-} from "@asm/ui/lib/world-feed-client";
-import { freshWorldStories, uniqueArticles } from "@asm/ui/lib/world-stories";
+  freshWorldStories,
+  uniqueArticles,
+  WorldOrderChangedError,
+} from "@asm/ui/lib/world-stories";
 import type { WorldPage } from "@asm/ui/lib/world-stories";
 import {
   useCallback,
@@ -184,9 +185,15 @@ export function useWorldPages(
     setCandidate(null);
   }
   const pending = useRef(new Set<string>());
-  const [failed, setFailed] = useState<{ key: string; cursor: string } | null>(
-    null
-  );
+  const [failed, setFailed] = useState<{
+    key: string;
+    stories: WorldPage["stories"];
+    refresh: boolean;
+  } | null>(null);
+  const failure =
+    failed?.key === cacheKey && feed.data?.stories === failed.stories
+      ? failed
+      : null;
   const next = feed.data?.nextCursor;
   const more = useCallback(async () => {
     const before = feedCache.read(cacheKey).data;
@@ -203,9 +210,6 @@ export function useWorldPages(
       const page = await fetchWorld(await worldOptions(), params, next);
       const current = feedCache.read(cacheKey).data;
       if (current?.nextCursor === next && current.stories === before.stories) {
-        if (browse) {
-          checkWorldCursor(next, page.nextCursor);
-        }
         feedCache.setData(cacheKey, {
           ...current,
           opens: { ...current.opens, ...page.opens },
@@ -216,11 +220,15 @@ export function useWorldPages(
       setFailed((currentFailure) =>
         currentFailure?.key === cacheKey ? null : currentFailure
       );
-    } catch {
-      setFailed({ key: cacheKey, cursor: next });
+    } catch (error) {
+      setFailed({
+        key: cacheKey,
+        stories: before.stories,
+        refresh: error instanceof WorldOrderChangedError,
+      });
     }
     pending.current.delete(cacheKey);
-  }, [enabled, next, params, cacheKey, browse]);
+  }, [enabled, next, params, cacheKey]);
   return {
     ...feed,
     reload,
@@ -228,7 +236,7 @@ export function useWorldPages(
     accept,
     load,
     cacheKey,
-    more,
-    failed: failed?.key === cacheKey && next === failed.cursor,
+    more: failure?.refresh ? reload : more,
+    failed: Boolean(failure),
   };
 }

@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 
 import { searchWorld, sortWorld } from "@asm/ui/lib/world-filters";
-import { worldFeedPost } from "@asm/ui/lib/world-stories";
+import {
+  worldFeedPost,
+  WorldOrderChangedError,
+} from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 import {
@@ -100,32 +103,38 @@ test("World retains only publisher-supplied view counts for native cards", () =>
   ).toEqual(stories.map((item) => item.viewCount));
 });
 
-test("an expired order retries only the same scope and never spins on repeated 410s", async () => {
-  const calls: string[] = [];
-  let head = "first.10";
-  const baseFetch = ((input: RequestInfo | URL) => {
-    const url = new URL(String(input));
-    calls.push(url.searchParams.get("cursor") ?? "head");
-    return Promise.resolve(
-      url.searchParams.has("cursor")
-        ? new Response(null, { status: 410 })
-        : Response.json({ stories: [story], nextCursor: head })
+test.each(["first.10", "changed.10", null])(
+  "mobile Home only retries expired cursors for the same order (rebuilt head %s)",
+  async (head) => {
+    const calls: string[] = [];
+    const baseFetch = ((input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      calls.push(url.searchParams.get("cursor") ?? "head");
+      return Promise.resolve(
+        url.searchParams.has("cursor")
+          ? new Response(null, { status: 410 })
+          : Response.json({ stories: [story], nextCursor: head })
+      );
+    }) as unknown as typeof fetch;
+    const options = {
+      apiBase: "https://api.test",
+      baseFetch,
+      cookie: "session=test",
+    };
+    const params = "home=1&profile=x";
+    await expect(
+      fetchWorld(options, params, "first.20")
+    ).rejects.toBeInstanceOf(WorldOrderChangedError);
+    expect(calls).toEqual(
+      head === "first.10"
+        ? ["first.20", "head", "first.20"]
+        : ["first.20", "head"]
     );
-  }) as unknown as typeof fetch;
-  const options = {
-    apiBase: "https://api.test",
-    baseFetch,
-    cookie: "session=test",
-  };
-  await expect(
-    fetchWorld(options, "home=1&profile=x", "first.20")
-  ).rejects.toThrow();
-  expect(calls).toEqual(["first.20", "head", "first.20"]);
-  head = "changed.10";
-  const replacement = await fetchWorld(options, "home=1&profile=x", "first.20");
-  expect(replacement.stories).toEqual([story]);
-  expect(calls.slice(3)).toEqual(["first.20", "head"]);
-});
+    const refreshed = await fetchWorld(options, params);
+    expect(refreshed.stories).toEqual([story]);
+    expect(refreshed.nextCursor).toBe(head);
+  }
+);
 
 test("every native World page and live head sends exactly one current edition", async () => {
   const calls: string[][] = [];
@@ -144,4 +153,27 @@ test("every native World page and live head sends exactly one current edition", 
   await fetchWorld(options, "edition=2&source=all&live=1");
   await fetchWorld(options, "home=1&edition=2&profile=test", "window.2");
   expect(calls).toEqual([["2"], ["2"], ["2"]]);
+});
+
+test("mobile World can finish a rebuilt order with a genuine terminal cursor response", async () => {
+  const calls: (string | null)[] = [];
+  const baseFetch = ((input: RequestInfo | URL) => {
+    const cursor = new URL(String(input)).searchParams.get("cursor");
+    calls.push(cursor);
+    if (calls.length === 1) {
+      return Promise.resolve(new Response(null, { status: 410 }));
+    }
+    const page = cursor
+      ? { stories: [hn], nextCursor: null }
+      : { stories: [story], nextCursor: "window.10" };
+    return Promise.resolve(Response.json(page));
+  }) as unknown as typeof fetch;
+  const finalPage = await fetchWorld(
+    { apiBase: "https://api.test", baseFetch, cookie: "session=test" },
+    "sort=Latest",
+    "window.20"
+  );
+  expect(calls).toEqual(["window.20", null, "window.20"]);
+  expect(finalPage.stories).toEqual([hn]);
+  expect(finalPage.nextCursor).toBeNull();
 });

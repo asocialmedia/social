@@ -277,6 +277,44 @@ test("local topic companions need real support, cannot leak unrelated co-tags or
   ).toEqual([]);
 });
 
+test("strong root evidence cannot promote unrelated Mastodon tags on weaker posts", () => {
+  const lead = { ...post("lead"), source: "mastodon" as const };
+  const rows = ["one", "two"].map((id) => ({
+    ...post(id, "Anime discussion", ["anime", "Gardening"]),
+    source: "mastodon" as const,
+    upstreamCounts: { likes: 1, quotes: 0, replies: 0, reposts: 0 },
+  }));
+  const posts = [lead, ...rows];
+  expect(
+    mastodonTopics(posts, context(), ["anime"]).map((item) => item.topic)
+  ).toEqual(["anime"]);
+  expect(
+    mastodonTopics(posts, context([]), []).map((item) => item.topic)
+  ).toEqual(["anime", "gardening"]);
+});
+
+test("Mastodon tag evidence can come from allowed neighbors and profile aliases", () => {
+  const scope = {
+    ...context(),
+    topicScope: {
+      interests: { anime: ["anime", "japanimation"] },
+      aliases: { anime: ["japanimation"] },
+      avoided: {},
+      version: "test",
+    },
+  };
+  const now = Date.now();
+  const rows = ["anime", "manga", "japanimation"].map((tag) => ({
+    ...post(tag, "Anime discussion", [tag, "gardening"]),
+    createdAt: new Date(now).toISOString(),
+    source: "mastodon" as const,
+  }));
+  const topics = mastodonTopics(rows, scope, ["anime"], now).map(
+    (item) => item.topic
+  );
+  expect(topics.toSorted()).toEqual(["anime", "japanimation", "manga"]);
+});
+
 test("a broad source cannot consume the only topic reported by a narrow publisher", () => {
   const network = interestTrendingTopics(
     [post("a"), post("b", "Animation", ["animation"])],

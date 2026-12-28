@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Ranked pages limit author repetition and tag lists. RSS can break up Bluesky runs. Latest stays chronological.",
+      "Ranked pages limit repeated authors and tag lists. RSS can break up Bluesky runs. Latest keeps its page boundary.",
     ],
     [
       "purple",
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Four seeds verify authors and clips in batches. World reuses ordered keys and rechecks visibility before serving.",
+      "Four seeds verify authors and clips. World resumes only the same order. Mastodon topics need per-label evidence.",
     ],
     [
       "orange",

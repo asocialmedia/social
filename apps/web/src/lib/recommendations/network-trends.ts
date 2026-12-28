@@ -50,7 +50,7 @@ export function mastodonTopics(
     string,
     Map<string, { post: ExternalPost; score: number }>
   >();
-  const related = localDiscoveryTopics(context, [], interests);
+  const related = new Set(localDiscoveryTopics(context, [], interests));
   for (const post of posts) {
     const age = (now - Date.parse(post.createdAt)) / hour;
     if (
@@ -71,7 +71,7 @@ export function mastodonTopics(
     if (
       interests.length &&
       !roots.length &&
-      !tags.some((topic) => related.includes(topic))
+      !tags.some((topic) => related.has(topic))
     ) {
       continue;
     }
@@ -82,10 +82,13 @@ export function mastodonTopics(
       ...roots.filter((root) => networkInterestScore(text, tags, [root]) > 0),
     ])) {
       const key = topic.toLowerCase();
+      // Matching prose or a sibling tag cannot qualify this label.
       if (
-        (interests.length && !roots.length && !related.includes(key)) ||
+        key.length < 3 ||
         !safeTrendLabel(key) ||
-        key.length < 3
+        (interests.length &&
+          !related.has(key) &&
+          networkInterestScore("", [key], interests, context.topicScope) === 0)
       ) {
         continue;
       }

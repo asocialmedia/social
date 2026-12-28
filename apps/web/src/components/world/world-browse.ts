@@ -5,10 +5,7 @@ import {
   defaultNetworkPreferences,
 } from "@asm/protocols/discovery";
 import type { NetworkSettings } from "@asm/protocols/discovery";
-import {
-  worldBrowseParams,
-  checkWorldCursor,
-} from "@asm/ui/lib/world-feed-client";
+import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
 import { readWorldPage } from "@asm/ui/lib/world-stories";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -26,8 +23,8 @@ export function worldBrowseOptions(
   return infiniteQueryOptions({
     queryKey: ["world-feed", viewer, scope, params],
     initialPageParam: "",
-    queryFn: async ({ pageParam, signal }) => {
-      const page = await readWorldPage(
+    queryFn: ({ pageParam, signal }) =>
+      readWorldPage(
         (cursor) =>
           kyInstance.get(
             `/api/world/page?${params}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
@@ -38,10 +35,7 @@ export function worldBrowseOptions(
             }
           ),
         pageParam
-      );
-      checkWorldCursor(pageParam, page.nextCursor);
-      return page;
-    },
+      ),
     getNextPageParam: (page, _pages, _last, used) =>
       page.nextCursor && !used.includes(page.nextCursor)
         ? page.nextCursor

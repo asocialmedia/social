@@ -7,6 +7,7 @@ import {
   worldHomeParams,
   needsHomeStories,
   readWorldPage,
+  WorldOrderChangedError,
   uniqueArticles,
   worldRevision,
   worldImageUrl,
@@ -118,7 +119,10 @@ export function useHomeStories(
     stories,
     ...updates,
     hasMore: enabled && hasNextPage,
-    more: fetchNextPage,
+    more:
+      query.error instanceof WorldOrderChangedError
+        ? query.refetch
+        : fetchNextPage,
     loadingMore: isFetching,
     failed: isError,
   };

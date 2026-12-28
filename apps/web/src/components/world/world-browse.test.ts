@@ -8,6 +8,7 @@ import {
   checkWorldCursor,
   worldBrowseParams,
 } from "@asm/ui/lib/world-feed-client";
+import { WorldOrderChangedError } from "@asm/ui/lib/world-stories";
 import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 
 const get = mock((_path: string) =>
@@ -96,3 +97,40 @@ test("outlet prefs and search text normalize to one key and different scopes nev
   expect(() => checkWorldCursor("a.10", "a.1")).toThrow();
   expect(() => checkWorldCursor("a.10", "b.20")).toThrow();
 });
+
+test.each(["changed.10", null])(
+  "a 410 replacement head (%s) can only replace an expired World order on refresh",
+  async (nextCursor) => {
+    const client = new QueryClient();
+    const options = worldBrowseOptions("alex", scope, worldBrowseParams(prefs));
+    const first = { stories: [{ key: "original" }], nextCursor: "window.10" };
+    const replacement = { stories: [{ key: "new" }], nextCursor };
+    get.mockImplementationOnce(() => Promise.resolve(Response.json(first)));
+    await client.fetchInfiniteQuery(options);
+    const observer = new InfiniteQueryObserver(client, options);
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      get.mockImplementationOnce(() =>
+        Promise.resolve(new Response(null, { status: 410 }))
+      );
+      get.mockImplementationOnce(() =>
+        Promise.resolve(Response.json(replacement))
+      );
+      const expired = await observer.fetchNextPage();
+      expect(expired.isFetchNextPageError).toBe(true);
+      expect(expired.error).toBeInstanceOf(WorldOrderChangedError);
+      expect(expired.data?.pages).toEqual([first]);
+      expect(expired.data?.pageParams).toEqual([""]);
+      get.mockImplementationOnce(() =>
+        Promise.resolve(Response.json(replacement))
+      );
+      const refreshed = await observer.refetch();
+      expect(refreshed.isSuccess).toBe(true);
+      expect(refreshed.data?.pages).toEqual([replacement]);
+      expect(refreshed.hasNextPage).toBe(nextCursor !== null);
+    } finally {
+      unsubscribe();
+      client.clear();
+    }
+  }
+);

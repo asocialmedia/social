@@ -819,7 +819,33 @@ export function worldImagePath(url: string) {
     : null;
 }
 
+export class WorldOrderChangedError extends Error {
+  constructor() {
+    super("Story order has changed. Refresh to continue.");
+    this.name = "WorldOrderChangedError";
+  }
+}
+
+// A successful cursor request can legitimately end with a null next cursor.
+// A rebuilt head is checked separately before it can reach this point.
+export function checkWorldCursor(
+  previous: string | undefined,
+  next: string | null
+) {
+  if (!previous || next === null) {
+    return;
+  }
+  const [window, offset] = previous.split(".");
+  const [newWindow, newOffset] = next.split(".");
+  if (window !== newWindow || !(Number(newOffset) > Number(offset))) {
+    throw new WorldOrderChangedError();
+  }
+}
+
 function decodeWorldPage(response: Response): Promise<WorldPage> {
+  if (response.status === 410) {
+    throw new WorldOrderChangedError();
+  }
   if (!response.ok) {
     throw new Error(
       response.status === 429
@@ -830,23 +856,25 @@ function decodeWorldPage(response: Response): Promise<WorldPage> {
   return response.json();
 }
 
-// An expired order can only be resumed if rebuilding the head returns the same
-// content and scope digest. Otherwise let the caller merge the new head by identity.
+// A 410 can be resumed only if rebuilding the head restores the same order.
+// Never return that head as a continuation, even when it fits on one page.
 export async function readWorldPage(
   load: (cursor?: string) => Promise<Response>,
   cursor?: string
 ): Promise<WorldPage> {
-  const result = await load(cursor);
-  if (!cursor || result.status !== 410) {
-    return decodeWorldPage(result);
+  let result = await load(cursor);
+  if (cursor && result.status === 410) {
+    await result.body?.cancel();
+    const head = await decodeWorldPage(await load());
+    if (
+      !head.nextCursor ||
+      head.nextCursor.split(".")[0] !== cursor.split(".")[0]
+    ) {
+      throw new WorldOrderChangedError();
+    }
+    result = await load(cursor);
   }
-  await result.body?.cancel();
-  const head = await decodeWorldPage(await load());
-  if (
-    head.nextCursor &&
-    head.nextCursor.split(".")[0] === cursor.split(".")[0]
-  ) {
-    return decodeWorldPage(await load(cursor));
-  }
-  return head;
+  const page = await decodeWorldPage(result);
+  checkWorldCursor(cursor, page.nextCursor);
+  return page;
 }

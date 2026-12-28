@@ -50,18 +50,4 @@ export function worldPhotoLayout(story: WorldStory, cachedImage = false) {
   return story.imageStatus === "unknown" ? "compact" : "none";
 }
 
-// A 410 recovery can return a replacement head. Appending a different order
-// to the old one mixes time windows, especially on Latest and Oldest.
-export function checkWorldCursor(
-  previous: string | undefined,
-  next: string | null
-) {
-  if (!previous || !next) {
-    return;
-  }
-  const [window, offset] = previous.split(".");
-  const [newWindow, newOffset] = next.split(".");
-  if (window !== newWindow || !(Number(newOffset) > Number(offset))) {
-    throw new Error("Story order has changed. Refresh to continue.");
-  }
-}
+export { checkWorldCursor } from "./world-stories";

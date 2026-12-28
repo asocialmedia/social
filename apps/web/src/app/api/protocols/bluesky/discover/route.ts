@@ -584,8 +584,10 @@ export function GET(request: Request) {
         }
       }
     }
+    // With an advancing but empty primary page, Math.min returns Infinity.
+    // Wait for the next timestamp before merging. Terminal pages have no floor.
     const oldest =
-      mode.data === "latest" && page.cursor && page.items.length
+      mode.data === "latest" && page.cursor
         ? Math.min(...page.items.map((post) => Date.parse(post.createdAt)))
         : 0;
     const candidates = [
@@ -778,14 +780,27 @@ export function GET(request: Request) {
     if (mode.data !== "latest") {
       items = spaceRepeatedPrompts(items, (post) => post.text);
     }
+    // A late safety decision or page overflow must never move Latest forward
+    // in time. Newer rows can return on refresh. Ranked pages can retry them.
+    const oldestEmitted =
+      mode.data === "latest" && items.length
+        ? Math.min(...items.map((post) => Date.parse(post.createdAt)))
+        : null;
+    const canResume = (post: { createdAt: string }) =>
+      oldestEmitted === null || Date.parse(post.createdAt) <= oldestEmitted;
     let nextCursor = page.cursor;
     if (window && page.cursor && page.cursor !== cursor) {
-      // Latest defers older rows until their chronological window. Other
-      // surfaces can retain every unserved reference for the next rerank.
-      nextCursor = await window.save(page.cursor, mastodon, items);
+      nextCursor = await window.save(
+        page.cursor,
+        mastodon.filter(canResume),
+        items
+      );
     } else if (window && !page.cursor && !sourceStatus) {
       const pending = bounded.deferred.filter(
-        (post) => post.source === "mastodon" && !relatedIds.has(post.id)
+        (post) =>
+          post.source === "mastodon" &&
+          !relatedIds.has(post.id) &&
+          canResume(post)
       );
       if (pending.length) {
         nextCursor = await window.save(federatedTail, pending, items);
