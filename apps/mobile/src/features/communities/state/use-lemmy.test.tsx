@@ -25,7 +25,21 @@ mock.module("@/features/auth/lib/auth-client", () => ({
 mock.module("@/lib/network/api-env", () => ({
   getApiBaseUrl: () => "https://asm.test",
 }));
-const { useLemmy } = await import("./use-lemmy");
+let focused = true;
+const appListeners = new Set<(state: string) => void>();
+mock.module("expo-router", () => ({ useIsFocused: () => focused }));
+mock.module("react-native", () => ({
+  AppState: {
+    currentState: "active",
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      appListeners.add(listener);
+      return { remove: () => appListeners.delete(listener) };
+    },
+  },
+}));
+const { useLemmy, useLemmyViewer } = await import("./use-lemmy");
+const { useLemmyReader } = await import("./use-lemmy-reader");
+const { updateConnectivity } = await import("@/lib/network/connectivity");
 
 const dom = new Window();
 const originals = new Map<string, PropertyDescriptor | undefined>();
@@ -194,4 +208,98 @@ test("comment previews wait for visibility and clear when a viewer or age settin
     network.viewer = original.viewer;
     network.settings.preferences.showExplicitContent = original.explicit;
   }
+});
+
+const reconnect = () => {
+  updateConnectivity(false);
+  updateConnectivity(true);
+};
+const appState = (state: string) => {
+  for (const listener of appListeners) {
+    listener(state);
+  }
+};
+
+function ReaderProbe({ discussion = false }: { discussion?: boolean }) {
+  const { data, refetch } = useLemmyReader(
+    useLemmyViewer(),
+    discussion
+      ? { kind: "discussion", post: "thread" }
+      : { kind: "feed", community: "science", sort: "hot", cursor: "two" }
+  );
+  const post = data && "post" in data ? data.post : null;
+  const feed = data && "posts" in data ? data.posts : [];
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void refetch();
+      }}
+    >
+      {post?.title ?? feed[0]?.title ?? "Unavailable"}
+    </button>
+  );
+}
+
+test("visible readers revalidate on return, foreground, reconnect and pull, clearing removed content", async () => {
+  const requests: string[] = [];
+  const request = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (url: Parameters<typeof fetch>[0]) => {
+        requests.push(String(url));
+        const community = { nsfw: false };
+        const post = { title: `Version ${requests.length}`, nsfw: false };
+        if (requests.length === 7) {
+          return Promise.resolve(Response.json({}, { status: 404 }));
+        }
+        return Promise.resolve(
+          Response.json(
+            String(url).includes("post=")
+              ? { community, post, comments: [] }
+              : { community, posts: [post], nextCursor: null }
+          )
+        );
+      },
+      { preconnect: fetch.preconnect }
+    )
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() => root.render(<ReaderProbe />));
+    expect(host.textContent).toBe("Version 1");
+    focused = false;
+    await act(() => root.render(<ReaderProbe />));
+    await act(reconnect);
+    expect(requests).toHaveLength(1);
+    focused = true;
+    await act(() => root.render(<ReaderProbe />));
+    expect(host.textContent).toBe("Version 2");
+    await act(() => appState("background"));
+    await act(reconnect);
+    expect(requests).toHaveLength(2);
+    await act(() => appState("active"));
+    expect(host.textContent).toBe("Version 3");
+    await act(reconnect);
+    expect(host.textContent).toBe("Version 4");
+    expect(new Set(requests)).toEqual(
+      new Set([
+        "https://asm.test/api/protocols/lemmy?community=science&sort=hot&cursor=two",
+      ])
+    );
+    await act(() => root.render(<ReaderProbe discussion />));
+    expect(host.textContent).toBe("Version 5");
+    await act(() => host.querySelector("button")?.click());
+    expect(host.textContent).toBe("Version 6");
+    await act(reconnect);
+    expect(requests.at(-1)).toBe(
+      "https://asm.test/api/protocols/lemmy?post=thread"
+    );
+    expect(host.textContent).toBe("Unavailable");
+  } finally {
+    focused = true;
+    request.mockRestore();
+    await act(() => root.unmount());
+  }
+  expect(appListeners.size).toBe(0);
 });

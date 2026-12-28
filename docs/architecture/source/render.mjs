@@ -738,7 +738,7 @@ draw(
     [370, 370, "Visible cards", "blue"],
     [747, 370, "Public records", "purple"],
     [934, 313, "Lists and details", "purple"],
-    [185, 496, "Open post", "green"],
+    [185, 496, "Deduplicate posts", "green"],
     [560, 496, "Signed reference", "blue"],
     [747, 554, "Digest", "purple"],
     [747, 605, "Verdict", "purple"],

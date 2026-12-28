@@ -71,25 +71,42 @@ export function visibleLemmy(
   return explicit || !data.post.nsfw ? data : null;
 }
 
-export interface LemmyPages {
-  page: number;
-  // Page one has no cursor. Index zero is the cursor for page two.
-  cursors: string[];
+interface LemmyPage {
+  cursor?: string;
+  ids: string[];
 }
 
-export const firstLemmyPage: LemmyPages = { page: 1, cursors: [] };
+export const firstLemmyPage: { page: number; history: LemmyPage[] } = {
+  page: 1,
+  history: [{ ids: [] }],
+};
 
-export function knownLemmyCursors(
-  { page, cursors }: LemmyPages,
-  next: string | null
+// Keep only cursors and canonical IDs off screen. A back jump must never
+// hide posts because they appeared on the current page or a later one.
+export function resolveLemmyPage(
+  { page, history }: typeof firstLemmyPage,
+  { posts, nextCursor }: Pick<LemmyFeed, "posts" | "nextCursor">
 ) {
-  if (next && cursors[page - 1] === next) {
-    return cursors;
+  const index = page - 1;
+  const seen = new Set(history.slice(0, index).flatMap((entry) => entry.ids));
+  const visible = posts.filter(({ id }) => {
+    if (seen.has(id)) {
+      return false;
+    }
+    seen.add(id);
+    return true;
+  });
+  const known = [...history];
+  known[index] = {
+    cursor: history[index]?.cursor,
+    ids: visible.map(({ id }) => id),
+  };
+  // A changed or missing cursor invalidates the later pages and their IDs.
+  if (nextCursor !== known[page]?.cursor) {
+    known.length = page;
+    if (nextCursor && !known.some(({ cursor }) => cursor === nextCursor)) {
+      known.push({ cursor: nextCursor, ids: [] });
+    }
   }
-  // A changed or missing next cursor invalidates the later pages of this sort.
-  const history = cursors.slice(0, page - 1);
-  if (next && !history.includes(next)) {
-    history.push(next);
-  }
-  return history;
+  return { posts: visible, history: known };
 }

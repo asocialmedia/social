@@ -201,12 +201,12 @@ const { LemmyImage, LemmyText, LemmyMatureNotice } =
 
 test("native Markdown stays text, names external destinations and never mounts inline media", () => {
   const html = renderToStaticMarkup(
-    <LemmyText text="**A** <script>alert(1)</script> [article](https://example.org/story) ![alt](https://tracker.org/pixel) [unsafe](javascript:bad)" />
+    <LemmyText text="**A** <ScRiPt defer>alert(1)</script> [article](https://example.org/story) ![alt](https://tracker.org/pixel) [unsafe](javascript:bad)" />
   );
-  expect(html).toContain("&lt;script&gt;");
+  expect(html).toContain("&lt;ScRiPt defer&gt;");
   expect(html).toContain("article (example.org)");
   expect(html.match(/role="link"/gu)).toHaveLength(1);
-  expect(html).not.toMatch(/<script>|tracker.org|javascript:/u);
+  expect(html).not.toMatch(/<script\b|tracker\.org|javascript:/iu);
 });
 
 test("the reveal notice suppresses private descendants and guest images require the ASM proxy", () => {
@@ -540,7 +540,7 @@ test("only eligible visible feed rows request two top-level text previews, with 
   previewResponse = {
     postId: previewPost.id,
     nsfw: false,
-    comments: ["First <script>", "Nested", "Second", "Third"].map(
+    comments: ["First <ScRiPt defer>", "Nested", "Second", "Third"].map(
       (body, index) => ({
         body,
         depth: index === 1 ? 1 : 0,
@@ -565,10 +565,10 @@ test("only eligible visible feed rows request two top-level text previews, with 
   expect(previewRead).not.toHaveBeenCalled();
   const html = renderToStaticMarkup(previewCard());
   expect(previewRead).toHaveBeenCalledWith({ kind: "preview", post: "post-9" });
-  expect(html).toContain("First &lt;script&gt;");
+  expect(html).toContain("First &lt;ScRiPt defer&gt;");
   expect(html).toContain("@user0@example.org");
   expect(html).toContain("Second");
-  expect(html).not.toMatch(/Nested|Third|<script>/u);
+  expect(html).not.toMatch(/Nested|Third|<script\b/iu);
   controls.get("Open the full discussion")?.();
   expect(push).toHaveBeenCalledWith({
     pathname: "/communities/lemmy",

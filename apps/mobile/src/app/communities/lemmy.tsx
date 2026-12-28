@@ -4,13 +4,8 @@ import type {
   LemmySort,
   LemmyReplyNode,
 } from "@asm/protocols/contracts";
-import {
-  Redirect,
-  useIsFocused,
-  useLocalSearchParams,
-  useRouter,
-} from "expo-router";
-import { useCallback, useState } from "react";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
 import { FlatList, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -29,12 +24,10 @@ import {
 } from "@/features/communities/components/lemmy-sidebar";
 import {
   firstLemmyPage,
-  knownLemmyCursors,
+  resolveLemmyPage,
 } from "@/features/communities/lib/lemmy";
-import {
-  useLemmyViewer,
-  useScopedLemmy,
-} from "@/features/communities/state/use-lemmy";
+import { useLemmyViewer } from "@/features/communities/state/use-lemmy";
+import { useLemmyReader } from "@/features/communities/state/use-lemmy-reader";
 import { FeedErrorState } from "@/features/feed/components/feed-error-state";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { MobileHeader } from "@/features/home/components/mobile-header";
@@ -93,7 +86,6 @@ function LemmyReader({
     user?.id ?? null,
     Boolean(user)
   );
-  const focused = useIsFocused();
   const [visiblePosts, setVisiblePosts] = useState<ReadonlySet<string>>(
     new Set()
   );
@@ -121,8 +113,8 @@ function LemmyReader({
   const [dockHeight, setDockHeight] = useState(56);
   const [sort, setSort] = useState<LemmySort>("active");
   const [pages, setPages] = useState(firstLemmyPage);
-  const cursor = pages.cursors[pages.page - 2];
-  const result = useScopedLemmy(
+  const cursor = pages.history[pages.page - 1]?.cursor;
+  const result = useLemmyReader(
     viewer,
     discussion
       ? { kind: "discussion", post: target }
@@ -136,17 +128,18 @@ function LemmyReader({
     bottomInset: insets.bottom,
     dockHeight,
   });
-  const cursors =
-    data && "nextCursor" in data
-      ? knownLemmyCursors(pages, data.nextCursor)
-      : pages.cursors;
+  const feedPage = useMemo(
+    () => (data && "posts" in data ? resolveLemmyPage(pages, data) : null),
+    [data, pages]
+  );
+  const history = feedPage?.history ?? pages.history.slice(0, pages.page);
   const pager = discussion ? undefined : (
     <LemmyPagination
       page={pages.page}
-      lastKnown={cursors.length + 1}
+      lastKnown={history.length}
       onPage={(page) => {
         setVisiblePosts(new Set());
-        setPages({ page, cursors });
+        setPages({ page, history });
       }}
     />
   );
@@ -208,7 +201,11 @@ function LemmyReader({
               style={{ flex: 1 }}
               showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
               contentContainerStyle={{ paddingBottom }}
-              data={"posts" in data ? data.posts : replies}
+              data={feedPage?.posts ?? replies}
+              refreshing={result.loading}
+              onRefresh={() => {
+                void result.refetch();
+              }}
               keyExtractor={(item) =>
                 "comment" in item ? item.comment.id : item.id
               }
@@ -290,7 +287,7 @@ function LemmyReader({
                       post={item}
                       preview={{
                         viewer,
-                        visible: focused && visiblePosts.has(item.id),
+                        visible: result.focused && visiblePosts.has(item.id),
                       }}
                       matureCommunity={data.community.nsfw}
                     />

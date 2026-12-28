@@ -46,7 +46,7 @@ test("Lemmy Eddies keep the adapter order, depth and safe markup without ASM int
     <LemmyEddies
       comments={[
         reply("orphan", 1),
-        reply("root", 0, "**Root** <script>actor</script>"),
+        reply("root", 0, "**Root** <ScRiPt defer>actor</script>"),
         reply("gap", 2),
         reply(
           "child",
@@ -64,11 +64,11 @@ test("Lemmy Eddies keep the adapter order, depth and safe markup without ASM int
   expect(html.match(/Collapse replies/gu)).toHaveLength(2);
   expect(html).toMatch(/@root@.*@child@.*@grandchild@.*@sibling@.*@other@/u);
   expect(html).toContain("Reply level 2");
-  expect(html).toContain("&lt;script&gt;actor&lt;/script&gt;");
+  expect(html).toContain("&lt;ScRiPt defer&gt;actor&lt;/script&gt;");
   expect(html).toContain('rel="noopener noreferrer nofollow ugc"');
   expect(html).toContain("1 point");
   expect(html).not.toMatch(
-    /@gap@|@orphan@|tracker\.org|<script>|<textarea|Reply to eddie|[Aa]ura|\/users\//u
+    /@gap@|@orphan@|tracker\.org|<script\b|<textarea|Reply to eddie|aura|\/users\//iu
   );
 });
 

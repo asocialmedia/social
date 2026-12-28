@@ -5,7 +5,7 @@ import type { LemmyCommunity, LemmyPost } from "@asm/protocols/contracts";
 
 import {
   firstLemmyPage,
-  knownLemmyCursors,
+  resolveLemmyPage,
   lemmyImageSource,
   lemmyPath,
   visibleLemmy,
@@ -118,19 +118,95 @@ test("mature content is withheld in every reader without a confirmed opt-in", ()
   expect(visibleLemmy(directory, true)).toEqual(directory);
 });
 
-test("a revisited page retains valid forward cursors and drops changed or cyclic continuations", () => {
-  expect(knownLemmyCursors(firstLemmyPage, "next")).toEqual(["next"]);
-  const cursors = ["two", "three", "four"];
-  expect(knownLemmyCursors({ page: 1, cursors }, "two")).toEqual(cursors);
-  expect(knownLemmyCursors({ page: 2, cursors }, "three")).toEqual(cursors);
-  expect(knownLemmyCursors({ page: 2, cursors }, "new")).toEqual([
-    "two",
-    "new",
+const secondPost = { ...post, id: "https://example.org/post/2", ref: "second" };
+const thirdPost = { ...post, id: "https://example.org/post/3", ref: "third" };
+
+test("rank changes and alternate refs cannot repeat a canonical post within or across feed pages", () => {
+  const alternate = { ...post, ref: "other-seed" };
+  const first = resolveLemmyPage(firstLemmyPage, {
+    posts: [post, alternate],
+    nextCursor: "two",
+  });
+  expect(first.posts).toEqual([post]);
+  const second = resolveLemmyPage(
+    { page: 2, history: first.history },
+    {
+      posts: [secondPost, alternate],
+      nextCursor: "three",
+    }
+  );
+  expect(second.posts).toEqual([secondPost]);
+  const third = resolveLemmyPage(
+    { page: 3, history: second.history },
+    {
+      posts: [secondPost, thirdPost, post],
+      nextCursor: null,
+    }
+  );
+  expect(third.posts).toEqual([thirdPost]);
+  expect(third.history).toEqual([
+    { ids: [post.id] },
+    { cursor: "two", ids: [secondPost.id] },
+    { cursor: "three", ids: [thirdPost.id] },
   ]);
-  expect(knownLemmyCursors({ page: 3, cursors }, "two")).toEqual([
-    "two",
-    "three",
+  const back = resolveLemmyPage(
+    { page: 1, history: third.history },
+    {
+      posts: [thirdPost, post],
+      nextCursor: "two",
+    }
+  );
+  expect(back.posts).toEqual([thirdPost, post]);
+  expect(back.history).toHaveLength(3);
+  const jumped = resolveLemmyPage(
+    { page: 3, history: back.history },
+    {
+      posts: [thirdPost, secondPost, post],
+      nextCursor: null,
+    }
+  );
+  expect(jumped.posts).toEqual([]);
+  // A new sort or viewer starts with a pristine history.
+  expect(
+    resolveLemmyPage(firstLemmyPage, {
+      posts: [secondPost, post],
+      nextCursor: null,
+    }).posts
+  ).toEqual([secondPost, post]);
+});
+
+test("revisiting a cursor replaces its IDs and retires stale or cyclic continuations", () => {
+  const history = [
+    { ids: [post.id] },
+    { cursor: "two", ids: [secondPost.id] },
+    { cursor: "three", ids: [thirdPost.id] },
+    { cursor: "four", ids: [] },
+  ];
+  const revisit = (nextCursor: string | null) =>
+    resolveLemmyPage({ page: 2, history }, { posts: [thirdPost], nextCursor });
+  const changed = revisit("new");
+  expect(changed.history).toEqual([
+    { ids: [post.id] },
+    { cursor: "two", ids: [thirdPost.id] },
+    { cursor: "new", ids: [] },
   ]);
-  expect(knownLemmyCursors({ page: 2, cursors }, null)).toEqual(["two"]);
-  expect(knownLemmyCursors(firstLemmyPage, null)).toEqual([]);
+  expect(
+    resolveLemmyPage(
+      { page: 3, history: changed.history },
+      {
+        posts: [thirdPost, secondPost],
+        nextCursor: "two",
+      }
+    )
+  ).toEqual({
+    posts: [secondPost],
+    history: [
+      { ids: [post.id] },
+      { cursor: "two", ids: [thirdPost.id] },
+      { cursor: "new", ids: [secondPost.id] },
+    ],
+  });
+  expect(revisit(null).history).toHaveLength(2);
+  expect(revisit("two").history).toHaveLength(2);
+  expect(revisit("three").history).toHaveLength(4);
 });

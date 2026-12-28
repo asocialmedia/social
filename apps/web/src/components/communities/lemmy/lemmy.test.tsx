@@ -26,7 +26,7 @@ const community: LemmyCommunity = {
 
 const post: LemmyPost = {
   author: "@lin@example.org",
-  body: "**Hello** <script>bad</script> [news](https://example.org/story)",
+  body: "**Hello** <ScRiPt defer>bad</script> [news](https://example.org/story)",
   comments: 2,
   id: "https://piefed.social/post/1",
   image: "/api/media/lemmy?key=preview",
@@ -139,14 +139,14 @@ test("discussion renders nested text, safe Markdown and a partial result without
   );
   expect(html).toContain('href="https://example.org/story"');
   expect(html).toContain("noopener noreferrer nofollow ugc");
-  expect(html).toContain("&lt;script&gt;bad&lt;/script&gt;");
+  expect(html).toContain("&lt;ScRiPt defer&gt;bad&lt;/script&gt;");
   expect(html).toContain("Chip news");
   expect(html).toContain("Only part of this discussion");
   expect(html).toContain("Reply level 1");
   expect(html).toContain("group/eddie");
   expect(html).toContain('aria-label="Replies on Lemmy"');
   expect(html).not.toMatch(
-    /<script>|tracker\.org|javascript:|<textarea|<form/u
+    /<script\b|tracker\.org|javascript:|<textarea|<form/iu
   );
 });
 

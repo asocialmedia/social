@@ -12,6 +12,8 @@ The community header offers a black and white **Visit on Lemmy** link to the ver
 
 On the unfiltered **All** and **Lemmy** views, **Popular on Lemmy** ranks by subscriber count and **Most active this month on Lemmy** ranks by monthly active users. Each section shows up to 12 communities from the same eligible directory. A community can qualify for both and counts once in the grid. These sections disappear during search and category filtering. ASM’s Joined, Trending and Growing lists retain their own ranking.
 
+Both readers track canonical post IDs across pages so a rank change cannot repeat a previously displayed post on a later page. Revisiting a page only excludes IDs from earlier pages. If the next cursor changes, the reader discards the old continuation. On mobile, returning to a community or discussion, resuming the app, reconnecting while the screen is visible or pulling to refresh reloads the current page.
+
 Feed cards wait until a post with replies is near the viewport before requesting a preview. The preview uses the same thread lookup, viewer checks and bounded upstream reads as the discussion. Clients verify the canonical post ID and mature-content status before display. Failed previews disappear quietly. Directory failures keep available cards visible and offer a retry alongside the error illustration.
 
 The two directory requests run independently. `/api/communities` continues to serve native data. `GET /api/protocols/lemmy` uses the [Lemmy source adapter](../../apps/web/src/lib/protocols/lemmy-source.ts). The adapter has discovery, lookup, thread and image operations. It never creates native rows, sends account credentials upstream or contributes candidates to Home ranking.
