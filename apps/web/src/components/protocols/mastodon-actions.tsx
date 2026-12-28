@@ -36,26 +36,22 @@ export function MastodonActions({
 }) {
   const [state, setState] = useState<MastodonActionState>();
   const [busy, setBusy] = useState(false);
-  const [connect, setConnect] = useState(false);
-  const [error, setError] = useState(false);
+  const [failure, setFailure] = useState<number | "network">();
+  const signIn = failure === 401;
+  const connect = failure === 409;
   const [text, setText] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   async function submit(input: MastodonWrite) {
     setBusy(true);
-    setError(false);
+    setFailure(undefined);
     try {
       const result = await fetch("/api/protocols/mastodon/write", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(input),
       });
-      if ([401, 409].includes(result.status)) {
-        setConnect(true);
-        setBusy(false);
-        return;
-      }
       if (!result.ok) {
-        setError(true);
+        setFailure(result.status);
         setBusy(false);
         return;
       }
@@ -69,7 +65,7 @@ export function MastodonActions({
         setRequestId(crypto.randomUUID());
       }
     } catch {
-      setError(true);
+      setFailure("network");
     }
     setBusy(false);
   }
@@ -97,6 +93,11 @@ export function MastodonActions({
             @{post.author.handle} · Replies are public.
           </DialogDescription>
         </DialogHeader>
+        {signIn ? (
+          <Button variant="mastodon" asChild>
+            <Link href="/login">Log in to use Mastodon actions</Link>
+          </Button>
+        ) : null}
         {connect ? (
           <Button variant="mastodon" asChild>
             <Link href="/settings?tab=account#settings-mastodon-connection">
@@ -104,7 +105,7 @@ export function MastodonActions({
             </Link>
           </Button>
         ) : null}
-        {!connect && !state ? (
+        {!signIn && !connect && !state ? (
           <Button
             variant="mastodon"
             disabled={busy}
@@ -115,7 +116,7 @@ export function MastodonActions({
             {busy ? "Checking your account…" : "Load actions from my server"}
           </Button>
         ) : null}
-        {!connect && state ? (
+        {!signIn && !connect && state ? (
           <div className="space-y-3">
             <div className="well-3d flex flex-wrap gap-2 rounded-xl p-2.5">
               {mastodonActionOptions(post.id, post.author.id, state).map(
@@ -171,9 +172,11 @@ export function MastodonActions({
             </div>
           </div>
         ) : null}
-        {error ? (
+        {failure !== undefined && !signIn && !connect ? (
           <p className="text-destructive text-sm" role="alert">
-            Your server couldn’t complete this action. Try again shortly.
+            {failure === 403
+              ? "Your account doesn’t have permission for this action."
+              : "Your server couldn’t complete this action. Try again shortly."}
           </p>
         ) : null}
       </DialogContent>

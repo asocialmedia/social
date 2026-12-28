@@ -200,12 +200,20 @@ export function POST(request: Request) {
     const checked = await Promise.allSettled(
       selected.map((member) => verifyBlueskyFollowTarget(member.id, bounded))
     );
+    const retryable: string[] = [];
     let followed = 0;
     let full = false;
     try {
       for (const [index, member] of selected.entries()) {
         request.signal.throwIfAborted();
-        if (checked[index]?.status !== "fulfilled") {
+        const check = checked[index];
+        if (check.status === "rejected") {
+          if (
+            !(check.reason instanceof ProtocolGatewayError) ||
+            check.reason.code !== "author_inactive"
+          ) {
+            retryable.push(member.id);
+          }
           continue;
         }
         try {
@@ -237,6 +245,11 @@ export function POST(request: Request) {
         ]);
       }
     }
-    return Response.json({ followed, full, skipped: actors.length - followed });
+    return Response.json({
+      followed,
+      full,
+      skipped: actors.length - followed - retryable.length,
+      ...(retryable.length ? { retryable } : {}),
+    });
   });
 }

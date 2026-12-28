@@ -187,14 +187,16 @@ test("starter pack import follows server pagination, dedupes and skips opted-out
   client.close();
 });
 
+const packMember = (index: number) => ({
+  id: `did:web:${index}.test`,
+  handle: `${index}.test`,
+});
+
 test("imports use bounded batches and stop at the account follow limit", async () => {
   const preview = starterPackPreview.parse({
     uri: pack,
     name: "Science",
-    members: Array.from({ length: 24 }, (_, i) => ({
-      id: `did:web:${i}.test`,
-      handle: `${i}.test`,
-    })),
+    members: Array.from({ length: 24 }, (_, i) => packMember(i)),
   });
   const batches: string[][] = [];
   await importStarterPack(
@@ -212,6 +214,68 @@ test("imports use bounded batches and stop at the account follow limit", async (
   );
   expect(batches.map((batch) => batch.length)).toEqual([10, 10]);
   expect(new Set(batches.flat()).size).toBe(20);
+});
+
+test("partial imports retain only selected, unverified accounts across batches", async () => {
+  const members = Array.from({ length: 12 }, (_, i) => packMember(i));
+  const { signal } = new AbortController();
+  const messages: string[] = [];
+  const remaining = await importStarterPack(
+    { uri: pack, name: "Science", members },
+    (_, init) => {
+      const { actors }: { actors: string[] } = JSON.parse(String(init.body));
+      return Promise.resolve({
+        followed: actors.length - 2,
+        skipped: 1,
+        retryable: [actors[1]],
+        full: false,
+      });
+    },
+    (message) => messages.push(message),
+    signal
+  );
+  expect(messages.at(-1)).toContain("Followed 8 in ASM · 2 skipped · 2");
+  expect(remaining?.members).toEqual([packMember(1), packMember(11)]);
+  if (!remaining) {
+    throw new Error("Expected unverified accounts");
+  }
+  const completed = await importStarterPack(
+    remaining,
+    (_, init) => {
+      expect(JSON.parse(String(init.body)).actors).toEqual([
+        packMember(1).id,
+        packMember(11).id,
+      ]);
+      return Promise.resolve({ followed: 2, skipped: 0, full: false });
+    },
+    (message) => messages.push(message),
+    signal
+  );
+  expect(completed).toBeUndefined();
+  expect(messages.at(-1)).toBe("Followed 2 in ASM · 0 skipped");
+});
+
+test("losing a batch response preserves prior failures and all unconfirmed selections", async () => {
+  const members = Array.from({ length: 23 }, (_, i) => packMember(i));
+  let calls = 0;
+  const remaining = await importStarterPack(
+    { uri: pack, name: "Science", members },
+    () => {
+      calls += 1;
+      return calls === 1
+        ? Promise.resolve({
+            followed: 9,
+            skipped: 0,
+            retryable: [packMember(3).id],
+            full: false,
+          })
+        : Promise.reject(new Error("Connection lost"));
+    },
+    () => {},
+    new AbortController().signal
+  );
+  expect(calls).toBe(2);
+  expect(remaining?.members).toEqual([packMember(3), ...members.slice(10)]);
 });
 
 test("labeler preferences preserve origin and never override another labeler's hide", () => {

@@ -22,6 +22,7 @@ import {
   externalProfilePath,
 } from "@asm/protocols/discovery";
 import type {
+  BlueskyLabels,
   ExplorePeopleCursor,
   ExplorePeopleResponse,
   ExplorePeopleSourceFilter,
@@ -32,6 +33,7 @@ import { readExternalFeedback } from "@/lib/protocols/feedback";
 import { eligibleMastodonInventory } from "@/lib/protocols/mastodon-search";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import {
+  blueskyPeopleAuthor,
   readBlueskyDiscovery,
   readBlueskyProfileResource,
   readBlueskySearch,
@@ -392,6 +394,7 @@ async function loadNewJoinsRail(
 
 async function loadBlueskyPeoplePage(options: {
   avoidedTopics: string[];
+  blueskyLabels?: BlueskyLabels;
   followingOnly: boolean;
   limit: number;
   newOnly: boolean;
@@ -407,6 +410,7 @@ async function loadBlueskyPeoplePage(options: {
 }): Promise<ExternalPageResult> {
   const {
     avoidedTopics,
+    blueskyLabels,
     followingOnly,
     limit,
     newOnly,
@@ -458,16 +462,19 @@ async function loadBlueskyPeoplePage(options: {
             new URLSearchParams({ actor: row.did }),
             signal,
             requestId,
-            showExplicit
+            showExplicit,
+            blueskyLabels
           );
           if ("id" in result) {
+            const author = blueskyPeopleAuthor(result, blueskyLabels);
             if (
+              !author ||
               !matchesProfilePolicy(result) ||
-              !matchesPeopleQuery(result, query)
+              !matchesPeopleQuery(author, query)
             ) {
               return null;
             }
-            return mapExternalAuthorToExplorePerson(result, true, nowMs);
+            return mapExternalAuthorToExplorePerson(author, true, nowMs);
           }
         } catch (error) {
           if (
@@ -528,7 +535,8 @@ async function loadBlueskyPeoplePage(options: {
       {
         limit: Math.min(limit, 10),
         cursor: page?.cursor,
-      }
+      },
+      blueskyLabels
     );
     if (searchResult.unavailable.includes("profiles")) {
       throw new Error("Profile search unavailable");
@@ -787,6 +795,7 @@ export async function readExplorePeople(
         loadBlueskyPeoplePage({
           ...common,
           avoidedTopics,
+          blueskyLabels: preferences.blueskyLabels,
           limit,
           offset,
           page,

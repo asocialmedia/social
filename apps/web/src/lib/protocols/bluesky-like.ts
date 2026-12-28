@@ -2,16 +2,15 @@ import { asAtUriString, currentDatetimeString, LexError } from "@atproto/lex";
 import type { Client } from "@atproto/lex";
 import { app } from "@bsky/sdk/lexicons";
 
-import { blueskyInteractionKey } from "./bluesky-write";
+import { assertBlueskyAuthor, blueskyInteractionKey } from "./bluesky-write";
 
 export async function blueskyLike(
   client: Client,
+  did: string,
   uri: string,
   active?: boolean
 ) {
-  if (!client.did) {
-    throw new Error("Bluesky account is unavailable");
-  }
+  assertBlueskyAuthor(client, did);
   const signal = AbortSignal.timeout(12_000);
   const target = asAtUriString(uri);
   const { posts } = await client.call(
@@ -23,7 +22,7 @@ export async function blueskyLike(
   if (!post) {
     throw new Error("The source post is unavailable");
   }
-  const rkey = blueskyInteractionKey(client.did, uri, "like");
+  const rkey = blueskyInteractionKey(did, uri, "like");
   const readRecord = async (key: string) => {
     try {
       const record = await client.get(app.bsky.feed.like, {
@@ -64,7 +63,7 @@ export async function blueskyLike(
     }
   }
   if (!active) {
-    const prefix = `at://${client.did}/app.bsky.feed.like/`;
+    const prefix = `at://${did}/app.bsky.feed.like/`;
     const viewerKey = post.viewer?.like?.startsWith(prefix)
       ? post.viewer.like.slice(prefix.length)
       : undefined;

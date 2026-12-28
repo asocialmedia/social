@@ -40,13 +40,14 @@ export function MastodonActions({
   const router = useRouter();
   const [state, setState] = useState<MastodonActionState>();
   const [busy, setBusy] = useState(false);
-  const [connect, setConnect] = useState(false);
-  const [error, setError] = useState(false);
+  const [failure, setFailure] = useState<number | "network">();
+  const signIn = failure === 401;
+  const connect = failure === 409;
   const [text, setText] = useState("");
   const [requestId, setRequestId] = useState(() => Crypto.randomUUID());
   async function submit(input: MastodonWrite) {
     setBusy(true);
-    setError(false);
+    setFailure(undefined);
     try {
       const next = mastodonWriteResult.parse(
         await networkRequest("/api/protocols/mastodon/write", {
@@ -63,14 +64,9 @@ export function MastodonActions({
         setRequestId(Crypto.randomUUID());
       }
     } catch (error_) {
-      if (
-        error_ instanceof NetworkRequestError &&
-        [401, 409].includes(error_.status)
-      ) {
-        setConnect(true);
-      } else {
-        setError(true);
-      }
+      setFailure(
+        error_ instanceof NetworkRequestError ? error_.status : "network"
+      );
     }
     setBusy(false);
   }
@@ -83,6 +79,16 @@ export function MastodonActions({
       onClose={close}
     >
       <View className="gap-3">
+        {signIn ? (
+          <SettingsButton
+            tone="mastodon"
+            label="Log in to use Mastodon actions"
+            onPress={() => {
+              close();
+              router.push("/login");
+            }}
+          />
+        ) : null}
         {connect ? (
           <SettingsButton
             label="Connect Mastodon in settings"
@@ -94,7 +100,7 @@ export function MastodonActions({
             }}
           />
         ) : null}
-        {!connect && !state ? (
+        {!signIn && !connect && !state ? (
           <SettingsButton
             tone="mastodon"
             loading={busy}
@@ -104,7 +110,7 @@ export function MastodonActions({
             }}
           />
         ) : null}
-        {!connect && state ? (
+        {!signIn && !connect && state ? (
           <View className="gap-3">
             <View className="flex-row flex-wrap gap-2">
               {mastodonActionOptions(post.id, post.author.id, state).map(
@@ -156,9 +162,11 @@ export function MastodonActions({
             </View>
           </View>
         ) : null}
-        {error ? (
+        {failure !== undefined && !signIn && !connect ? (
           <Text style={{ color: theme.inputText }}>
-            Your server couldn’t complete this action. Try again shortly.
+            {failure === 403
+              ? "Your account doesn’t have permission for this action."
+              : "Your server couldn’t complete this action. Try again shortly."}
           </Text>
         ) : null}
       </View>

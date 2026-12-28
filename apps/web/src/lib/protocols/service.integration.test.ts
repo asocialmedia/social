@@ -28,7 +28,7 @@ mock.module("@/lib/auth/session", () => ({
     return Promise.resolve(null);
   },
 }));
-const { readBlueskyProfileResource, readBlueskyPosts } =
+const { readBlueskyProfileResource, readBlueskyPosts, readBlueskySearch } =
   await import("./service");
 const originalFetch = globalThis.fetch;
 const originalService = process.env.PROTOCOLS_SERVICE_URL;
@@ -70,6 +70,68 @@ test("public SSR post reads never consult viewer cookies or enable explicit medi
       false
     )
   ).toEqual([]);
+  expect(sessionReads).toBe(0);
+});
+
+test("people search keeps label choices independent of explicit content and public reads", async () => {
+  process.env.PROTOCOLS_SERVICE_URL = "http://protocols.test";
+  process.env.PROTOCOLS_INTERNAL_TOKEN = "test-fixture";
+  const author = {
+    displayName: "Artist",
+    description: "Painting",
+    handle: "artist.bsky.social",
+    id: "did:plc:artist",
+    labels: ["misleading"],
+    source: "bluesky",
+    upstreamCounts: { followers: 15 },
+    url: "https://bsky.app/profile/did:plc:artist",
+  };
+  const requests: URLSearchParams[] = [];
+  globalThis.fetch = Object.assign(
+    mock((input: string | URL | Request) => {
+      requests.push(new URL(String(input)).searchParams);
+      return Promise.resolve(
+        Response.json({
+          profiles: [
+            author,
+            { ...author, labels: ["nsfw"] },
+            { ...author, labels: ["!hide"] },
+          ],
+          posts: [],
+          unavailable: [],
+        })
+      );
+    }),
+    { preconnect: originalFetch.preconnect }
+  );
+  const signal = AbortSignal.timeout(1000);
+  const search = (misleading?: "show" | "warn" | "hide") =>
+    readBlueskySearch(
+      "artist",
+      signal,
+      "people",
+      "user",
+      false,
+      { limit: 10 },
+      misleading && { misleading }
+    );
+  const { profiles: shown } = await search("show");
+  const { profiles: warning } = await search("warn");
+  const { profiles: hidden } = await search("hide");
+  const { profiles: guests } = await search();
+  expect(shown).toEqual([author]);
+  expect(warning).toHaveLength(1);
+  expect(warning[0]?.displayName).toBe("Bluesky content warning");
+  expect(warning[0]?.description).toBeUndefined();
+  expect(hidden).toEqual([]);
+  expect(guests).toEqual([]);
+  expect(requests.map((query) => query.get("advisory"))).toEqual([
+    "1",
+    "1",
+    null,
+    null,
+  ]);
+  expect(requests.every((query) => !query.has("explicit"))).toBe(true);
   expect(sessionReads).toBe(0);
 });
 
