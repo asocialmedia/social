@@ -1043,3 +1043,25 @@ test("the additional public timeline advances only after revalidation", async ()
   ).toBe(true);
   expect(result.cursor).toBe("234");
 });
+
+test("active public clip sampling staggers the first three origin requests", async () => {
+  const tags = new Set<string>();
+  await Promise.all(
+    ["mastodon.social", "mastodon.online", "fosstodon.org"].map((instance) =>
+      mastodonCandidates(
+        new AbortController().signal,
+        (url) => {
+          const target = new URL(url);
+          if (mastodonOperation(target) === "clips") {
+            tags.add(target.pathname);
+          }
+          return emptyTimeline();
+        },
+        instance,
+        undefined,
+        true
+      )
+    )
+  );
+  expect(tags.size).toBe(3);
+});

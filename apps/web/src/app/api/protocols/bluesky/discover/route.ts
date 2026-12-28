@@ -619,6 +619,10 @@ export function GET(request: Request) {
       !viewer ||
       mode.data === "trending" ||
       (mode.data !== "latest" && coldStart);
+    // A local short clip can have genuine endorsement on a small server
+    // without reaching the cross-network Trending threshold.
+    const allowLocalClip =
+      content.data === "video" && mode.data !== "trending" && !exploring;
     const matching = filterExternalRecommendations(
       candidates.filter(
         (post) => !hidden.has(post.id) && !hidden.has(post.author.id)
@@ -626,7 +630,13 @@ export function GET(request: Request) {
       excluded
     ).filter(
       (post) =>
-        (!requireEngagement || isExternalTrendingPost(post)) &&
+        (!requireEngagement ||
+          isExternalTrendingPost(post) ||
+          (allowLocalClip &&
+            post.source === "mastodon" &&
+            now - Date.parse(post.createdAt) <= 7 * 86_400_000 &&
+            ((post.upstreamCounts.likes ?? 0) > 0 ||
+              (post.upstreamCounts.reposts ?? 0) > 0))) &&
         (content.data !== "video" ||
           (post.media.some((media) => media.type === "video") &&
             blueskyLabelDecision(post, network.preferences.blueskyLabels)
@@ -873,6 +883,8 @@ export function GET(request: Request) {
     stopSerialization();
     for (const [stage, count] of Object.entries({
       mastodon_candidates: mastodon.length,
+      mastodon_clips: mastodon.filter((post) => post.media[0]?.type === "video")
+        .length,
       mastodon_matched: matching.filter((post) => post.source === "mastodon")
         .length,
       mastodon_eligible: filtered.filter((post) => post.source === "mastodon")
@@ -899,6 +911,7 @@ export function GET(request: Request) {
     })) {
       funnel.add(count, {
         stage,
+        content: content.data,
         mode: mode.data,
         page: cursor ? "continuation" : "head",
       });

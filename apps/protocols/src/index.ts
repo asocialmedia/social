@@ -534,7 +534,7 @@ export async function startProtocols() {
             pool?.fetch,
             instance,
             since,
-            Date.now() < mastodonVideoUntil,
+            config.jetstreamEnabled || Date.now() < mastodonVideoUntil,
             previous
           ),
         instance,

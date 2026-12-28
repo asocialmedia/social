@@ -20,7 +20,11 @@ interface PinoLogger {
   warn: LogFn;
 }
 
-let webLogger: PinoLogger | undefined;
+// Next can load instrumentation and route handlers from different bundles.
+// Both must resolve the same process logger without installing a second exporter.
+const runtime = globalThis as typeof globalThis & {
+  __asmWebLogger?: PinoLogger;
+};
 
 function stringifyArg(arg: unknown): string {
   if (typeof arg === "string") {
@@ -200,8 +204,6 @@ function forwardConsoleOutput(logger: PinoLogger): void {
   }
 }
 
-let initialized = false;
-
 // Boots the web app's OpenTelemetry stack: traces, metrics and logs ship to
 // OpenObserve under the asm_web_* streams. Safe to call repeatedly; only runs
 // on the Node.js server runtime and only when an OTLP endpoint is configured
@@ -210,7 +212,7 @@ let initialized = false;
 export async function initWebTelemetry(): Promise<
   (() => Promise<void>) | undefined
 > {
-  if (initialized || process.env.NEXT_RUNTIME !== "nodejs") {
+  if (runtime.__asmWebLogger || process.env.NEXT_RUNTIME !== "nodejs") {
     return;
   }
   const endpoint =
@@ -235,13 +237,12 @@ export async function initWebTelemetry(): Promise<
     version: "1.1.85",
   });
 
-  initialized = true;
-  webLogger = logger;
-  forwardConsoleOutput(webLogger);
+  runtime.__asmWebLogger = logger;
+  forwardConsoleOutput(logger);
 
   return () => telemetry.shutdown();
 }
 
 export function getWebLogger(): PinoLogger | undefined {
-  return webLogger;
+  return runtime.__asmWebLogger;
 }

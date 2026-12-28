@@ -484,3 +484,19 @@ test("a stale shared issue remains readable while the first revalidation is in f
   await Promise.all(tasks.map((task) => task()));
   expect(read.current("nasa")?.stories[0].title).toBe("Updated & best");
 });
+
+test("a publisher HTML response with status 200 cannot replace an earlier issue", async () => {
+  let calls = 0;
+  const read = createReader(
+    () =>
+      new Response(
+        (calls += 1) === 1 ? xml : "<!doctype html><html>Unavailable</html>",
+        { status: 200 }
+      )
+  );
+  const first = await read("bandcamp");
+  first.refresh = 0;
+  const retried = await read("bandcamp");
+  expect(retried.stories).toEqual(first.stories);
+  expect(retried.failures).toBe(1);
+});

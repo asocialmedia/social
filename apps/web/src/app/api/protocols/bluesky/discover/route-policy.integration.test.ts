@@ -1867,3 +1867,58 @@ test("Gusts only returns a reviewed Mastodon clip for a capable client and an ex
   const next = await getMixedDiscovery(`${query}&clips=1`);
   expect(next.items).toEqual([]);
 });
+
+test("cold Gusts allows endorsed recent local clips only after review and never relaxes Trending or Explore", async () => {
+  session = null;
+  const rows = [1, 2, 3, 4, 5].map((id) => {
+    const created = new Date(
+      Date.now() - (id === 4 ? 8 * 86_400_000 : 3_600_000)
+    ).toISOString();
+    const entry = federated(
+      `filmer${id}`,
+      `Software profiling workflow ${id}`,
+      id,
+      created
+    );
+    return mastodonPostSchema.parse({
+      ...entry,
+      upstreamCounts: {
+        likes: id === 2 || id === 3 ? 0 : 1,
+        reposts: id === 2 ? 1 : 0,
+        replies: id === 3 ? 1 : 0,
+        quotes: 0,
+      },
+      media: [
+        {
+          url: mastodonAttachmentPath(entry.id, entry.revision, 0),
+          type: "video",
+          height: 480,
+          width: 320,
+          alt: "Demo",
+        },
+      ],
+    });
+  });
+  keys.add(mastodonInventoryKey);
+  trackedSafety.add(externalMediaSafetyInput(rows[4]).key);
+  await redis.set(mastodonInventoryKey, JSON.stringify(rows), "EX", 60);
+  await Promise.all(rows.slice(0, 4).map((clip) => markSafe(clip)));
+  const flags = "mixed=1&federated=1&source=mastodon&content=video&clips=1";
+  const page = await getMixedDiscovery(`${flags}&mode=latest`);
+  expect(page.items.map((clip) => clip.id).toSorted()).toEqual(
+    rows
+      .slice(0, 2)
+      .map((clip) => clip.id)
+      .toSorted()
+  );
+  const trending = await getMixedDiscovery(`${flags}&mode=trending`);
+  const explore = await getMixedDiscovery(
+    `${flags}&mode=latest&surface=explore`
+  );
+  const home = await getMixedDiscovery(
+    "mode=latest&mixed=1&federated=1&source=mastodon&clips=1"
+  );
+  expect(trending.items).toEqual([]);
+  expect(explore.items).toEqual([]);
+  expect(home.items).toEqual([]);
+});

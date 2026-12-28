@@ -137,6 +137,10 @@ async function refresh(
     }
     stage = "read";
     const xml = await readXml(response);
+    if (/^\s*(?:<!doctype html\b|<html\b)/iu.test(xml)) {
+      stage = "html";
+      throw new Error("Publisher returned an HTML page");
+    }
     stage = "parse";
     const stories = parseFeed(source, xml);
     if (!stories.length) {

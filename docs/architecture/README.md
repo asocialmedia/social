@@ -21,7 +21,7 @@ The [private delivery guide](private-delivery.md) explains which history remains
 
 ## Feed delivery and freshness
 
-The shared web and mobile reader asks for direct matches first, then related subjects. Only unfocused profiles can broaden to the public feed. An eligible head can display while other sources load. The first video page can be prefetched into a scoped, single-use 30-second cache. Prefetch does not record a served impression. Changing profile, policy or source separates that state. A web preference save with no avoided topics can use the cached scope while enrichment runs after the response.
+The shared web and mobile reader asks for direct matches first, then related subjects. Only unfocused profiles can broaden to the public feed. An eligible head can display while other sources load. The first video page can be prefetched into a scoped, single-use 30-second cache. Prefetch does not record a served impression. The stream coordinator samples short clips before a video watch arrives. Guest and cold Gusts can admit a reviewed Mastodon clip from the last week with a like or repost. Trending and Explore retain their usual engagement floor. Changing profile, policy or source separates that state. A web preference save with no avoided topics can use the cached scope while enrichment runs after the response.
 
 The new-post indicator retains a visible web head until the reader accepts an update. Stream hints are backed by a quiet-period probe after 30–35 seconds. A hint alone never increments the count. A reader can exhaust a finite set of eligible items. Home continues through remaining Mastodon references and RSS pages instead of replaying old posts.
 
@@ -33,7 +33,7 @@ Home reserves a matching lead per outlet in the bounded candidate pool. Policy, 
 
 Web and mobile fetch the native sidebar independently from `part=network`. Legacy `part=bluesky` readers retain their old contract. The [network topic engine](../../apps/web/src/lib/recommendations/network-trends.ts) reads validated Mastodon inventory and recent RSS editions without sending profile-specific queries to publishers. A Mastodon topic needs two authors or one post meeting the engagement floor. RSS and Mastodon link to supporting items. Each source gets a turn and repeated labels are skipped. Web applies viewer policy before rendering. The Rust scheduler continues to receive numeric ranking features only.
 
-Check `world.inventory`, `world.publisher.failure`, `world.refresh.failed` and `feed.topics.coverage` in OpenObserve. Compare publisher counts, eligible candidates, delivered source counts and impressions separately. Empty results can indicate unavailable or excluded content. A healthy worker alone does not prove coverage.
+Check `world.inventory`, `world.publisher.failure`, `world.refresh.failed` and `feed.topics.coverage` in OpenObserve. A publisher returning a full HTML page with HTTP 200 reports stage `html` and retains the last valid issue. Compare publisher counts, eligible candidates, delivered source counts and impressions separately. Empty results can indicate unavailable or excluded content. A healthy worker alone does not prove coverage.
 
 ## Media while scrolling
 

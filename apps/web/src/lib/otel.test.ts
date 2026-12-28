@@ -76,6 +76,11 @@ describe("web telemetry", () => {
     const shutdownTelemetry = await initWebTelemetry();
     expect(typeof shutdownTelemetry).toBe("function");
     expect(getWebLogger()).toBeDefined();
+    const routeBundle: typeof import("./otel") = await import(
+      `./otel.ts?route=${crypto.randomUUID()}`
+    );
+    expect(routeBundle.getWebLogger()).toBe(getWebLogger());
+    expect(await routeBundle.initWebTelemetry()).toBeUndefined();
 
     console.error("boom", new Error("kaboom"));
 

@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Web rotates topic sources and scores recent RSS coverage. Latest stays chronological. Late ranks fall back locally.",
+      "Web rotates topics and scores RSS coverage. Gusts weighs local endorsements. Latest stays chronological.",
     ],
     [
       "purple",
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Four seeds rotate public subjects and recheck Mastodon posts. Mixed cursors can continue after Bluesky runs out.",
+      "Four seeds rotate subjects and clips and recheck Mastodon posts. Mixed cursors can continue after Bluesky runs out.",
     ],
     [
       "orange",

@@ -192,11 +192,11 @@ export async function mastodonCandidates(
   }
   if (videoActive) {
     const rotation = ["animation", "gamedev", "video"] as const;
+    const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
+    const slot = minute + Math.max(0, origins.indexOf(instance));
     paths.unshift({
       kind: "clips",
-      tag:
-        rotation[Math.floor(Date.now() / 60_000) % rotation.length] ??
-        "animation",
+      tag: rotation[slot % rotation.length] ?? "animation",
     });
   }
   // Most globally trending rows come from other instances. Only scan further
@@ -259,7 +259,16 @@ export async function mastodonCandidates(
       authors.add(post.author.id);
     }
   }
-  const selectedPosts = verificationWindow([...groups, returning]);
+  // Keep a few recent clips in circulation while the public subject rotates.
+  // The same fresh batch and withdrawal checks apply on every turn.
+  const returningClips = videoActive
+    ? returning.filter((post) => post.media[0]?.type === "video").slice(0, 3)
+    : [];
+  const selectedPosts = verificationWindow([
+    ...groups,
+    returningClips,
+    returning.filter((post) => !returningClips.includes(post)),
+  ]);
   const batches = [selectedPosts.slice(0, 20), selectedPosts.slice(20)].filter(
     (group) => group.length
   );
