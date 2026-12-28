@@ -622,6 +622,32 @@ test("priced Mastodon stock alerts use labeled destinations without treating eve
   ).not.toBeNull();
 });
 
+test.each([
+  ["https://mastodon.social/@friend", "@<span>friend</span>"],
+  ["https://example.org/@friend@other.social/", "@friend@other.social"],
+  ["https://mastodon.online/users/friend", "Friend"],
+  ["https://mastodon.social/ap/users/123", "Profile"],
+  ["https://example.org/people/123", "@friend"],
+  ["https://mastodon.social/@friend", "https://mastodon.social/@friend"],
+])(
+  "a profile link to %s labeled %s does not make a collector post a sale",
+  (href, label) => {
+    const message = `🛒 In Stock Now — Figure $74.21 <a class="mention" href="${href}">${label}</a>`;
+    const post = normalizeLinkedStatus(message);
+    expect(post?.segments[0]?.links).toMatchObject([{ href }]);
+    const product = '<a href="https://example.org/products/figure">Details</a>';
+    expect(normalizeLinkedStatus(`${message} ${product}`)).toBeNull();
+  }
+);
+
+test("mention-like labels cannot conceal a store listing", () => {
+  expect(
+    normalizeLinkedStatus(
+      'In Stock Now — Figure $74.21 <a href="https://example.org/products/figure">@friend</a>'
+    )
+  ).toBeNull();
+});
+
 test("Mastodon links preserve text, ranges and safe destinations while dropping hostile markup", () => {
   const post = normalizeMastodonStatus(
     {
