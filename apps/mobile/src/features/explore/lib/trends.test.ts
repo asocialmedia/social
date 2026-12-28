@@ -1,6 +1,11 @@
 import { test, expect } from "bun:test";
 
-import { mergeTrends, trendLink, trendsSchema } from "./trends";
+import {
+  mergeTrends,
+  trendLink,
+  trendPreviewLimit,
+  trendsSchema,
+} from "./trends";
 
 test("trends route native tags, accounts and external searches without following arbitrary links", () => {
   const data = trendsSchema.parse({
@@ -89,6 +94,14 @@ test("Mastodon and RSS topics link to their evidence and reject non-HTTPS destin
     topAura: [],
   };
   const parsed = trendsSchema.parse(page);
+  expect(trendPreviewLimit([])).toBe(3);
+  expect(trendPreviewLimit(parsed.items)).toBe(4);
+  expect(
+    trendPreviewLimit([
+      ...parsed.items,
+      { type: "bluesky_topic", topic: "art" },
+    ])
+  ).toBe(6);
   expect(parsed.items.map(trendLink).map((row) => row.target)).toEqual(
     page.items.map((row) => row.link)
   );

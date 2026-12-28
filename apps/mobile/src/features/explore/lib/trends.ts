@@ -83,6 +83,20 @@ export function trendLink(item: z.infer<typeof trend>) {
 }
 
 export type Trends = z.infer<typeof trendsSchema>;
+// Local items and network topics alternate. Always fit the first round of
+// distinct sources in the collapsed list, including the last publisher.
+export function trendPreviewLimit(topics: Trends["items"]) {
+  const origins = new Set(
+    topics.flatMap((row) => {
+      if (row.type === "coverage_topic") {
+        return [row.source];
+      }
+      return row.type === "bluesky_topic" ? ["bluesky"] : [];
+    })
+  );
+  return Math.max(3, origins.size * 2);
+}
+
 const sources = {
   hashtag: "hashtags",
   mention: "mentions",

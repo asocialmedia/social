@@ -1,3 +1,5 @@
+import { setImmediate as yieldTurn } from "node:timers/promises";
+
 import {
   filterExternalMediaSafety,
   hiddenExternalTargets,
@@ -156,7 +158,8 @@ async function readMastodon(
 
 async function readRss(
   context: NetworkFeedContext,
-  viewer?: string
+  viewer: string | undefined,
+  signal: AbortSignal
 ): Promise<CoverageTopic[]> {
   const current = currentWorldStories();
   const { stories } = current.length
@@ -172,22 +175,44 @@ async function readRss(
         .select("storyKey", "value")
         .all()
     : [];
-  const samples = scoreArticles(
-    recent,
-    context,
-    {},
-    new Map(votes.map((row) => [row.storyKey, row.value])),
-    now,
-    true,
-    new Set(),
-    "Latest"
-  );
-  const perOutlet = new Map<string, number>();
-  const candidates = samples.flatMap(({ post }) => {
-    const count = perOutlet.get(post.item.source) ?? 0;
-    perOutlet.set(post.item.source, count + 1);
-    return count < 12 ? [post.item] : [];
-  });
+  // Busy wires can contribute thousands of articles. Score in short batches
+  // so the event loop can complete concurrent inventory reads within 200 ms.
+  const voteValues = new Map(votes.map((row) => [row.storyKey, row.value]));
+  const byPublisher = new Map<string, number>();
+  const samples: ReturnType<typeof scoreArticles> = [];
+  const ordered = recent.toSorted((a, b) => b.published - a.published);
+  for (let start = 0; start < ordered.length; start += 96) {
+    signal.throwIfAborted();
+    const batch = ordered
+      .slice(start, start + 96)
+      .filter((story) => (byPublisher.get(story.source) ?? 0) < 12);
+    if (!batch.length) {
+      continue;
+    }
+    if (start) {
+      // oxlint-disable-next-line no-await-in-loop -- yield between CPU-bound batches.
+      await yieldTurn(undefined, { signal });
+    }
+    const scored = scoreArticles(
+      batch,
+      context,
+      {},
+      voteValues,
+      now,
+      true,
+      new Set(),
+      "Latest"
+    );
+    for (const entry of scored) {
+      const { source } = entry.post.item;
+      const count = byPublisher.get(source) ?? 0;
+      if (count < 12) {
+        byPublisher.set(source, count + 1);
+        samples.push(entry);
+      }
+    }
+  }
+  const candidates = samples.map(({ post }) => post.item);
   const policy = await promotionPolicy(
     candidates.map(worldPromotionPost),
     viewer
@@ -227,7 +252,7 @@ export async function networkCoverage(
   const signal = AbortSignal.any([request, AbortSignal.timeout(900)]);
   const results = await Promise.allSettled([
     abortable(readMastodon(context, interests, viewer, signal), signal),
-    abortable(readRss(context, viewer), signal),
+    abortable(readRss(context, viewer, signal), signal),
   ]);
   const [mastodon, rss] = results.map((result) =>
     result.status === "fulfilled" ? result.value : []

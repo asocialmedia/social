@@ -19,7 +19,12 @@ import { withAuthHeaders } from "@/lib/network/auth-headers";
 import { useAppTheme } from "@/theme";
 
 import type { Trends } from "../lib/trends";
-import { mergeTrends, trendLink, trendsSchema } from "../lib/trends";
+import {
+  mergeTrends,
+  trendLink,
+  trendPreviewLimit,
+  trendsSchema,
+} from "../lib/trends";
 
 function useTrends(part: "asm" | "bluesky", scope: string) {
   return useProtocolResource<Trends>(
@@ -64,7 +69,8 @@ export function ExploreTrends({ scope }: { scope: string }) {
   if (!items.length && !leaders.length && !failed) {
     return null;
   }
-  const showMore = items.length > 3 || leaders.length > 3;
+  const previewLimit = trendPreviewLimit(topics);
+  const showMore = items.length > previewLimit || leaders.length > 3;
   const label = {
     color: theme.inputText,
     fontFamily: "SofiaProBold",
@@ -110,7 +116,7 @@ export function ExploreTrends({ scope }: { scope: string }) {
           Some trends couldn’t load. Tap refresh to retry.
         </Text>
       ) : null}
-      {(expanded ? items : items.slice(0, 3)).map((item) => (
+      {(expanded ? items : items.slice(0, previewLimit)).map((item) => (
         <Pressable
           key={item.kind + item.target}
           accessibilityRole="link"

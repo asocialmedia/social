@@ -92,8 +92,8 @@ export function selectTopAuraUsers(
 
 // Interleaves network topics into the trending list without disturbing
 // the relative order of existing ASM trending items (hashtags and mentions).
-// Places up to 2 ASM items before introducing a network item, repeating until
-// the items limit is satisfied.
+// Keep the top two local rows. With all three external sources present,
+// alternate after that so the third source still fits in seven visible rows.
 export function weaveTrendingItems(
   asmItems: (TrendingHashtag | TrendingMention)[],
   networkTopics: NetworkTopic[],
@@ -109,6 +109,7 @@ export function weaveTrendingItems(
   const result: TrendingItem[] = [];
   let asmIndex = 0;
   let networkIndex = 0;
+  const mixed = new Set(networkTopics.map((topic) => topic.source)).size >= 3;
 
   while (
     result.length < maxItems &&
@@ -116,7 +117,9 @@ export function weaveTrendingItems(
   ) {
     for (
       let i = 0;
-      i < 2 && asmIndex < asmItems.length && result.length < maxItems;
+      i < (mixed && networkIndex > 0 ? 1 : 2) &&
+      asmIndex < asmItems.length &&
+      result.length < maxItems;
       i += 1
     ) {
       const nextAsm = asmItems[asmIndex];
