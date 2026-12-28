@@ -92,6 +92,12 @@ export function nativeNetworkPath(value: string): string | null {
       ? `/messages/${conversation}`
       : null;
   }
+  const settings = /^\/a\/(?<slug>[A-Za-z0-9_-]+)\/settings\/?$/.exec(
+    url.pathname
+  )?.groups;
+  if (settings?.slug) {
+    return `/a/${settings.slug}?settings=1`;
+  }
   const chat = communityChatPath(url);
   if (chat) {
     return chat;

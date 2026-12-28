@@ -131,16 +131,22 @@ type CommunitySort = "new" | "top";
 export function CommunityDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [dockHeight, setDockHeight] = useState(56);
   const params = useLocalSearchParams<{
     requests?: string | string[];
+    settings?: string | string[];
     slug?: string | string[];
   }>();
   const slug =
     (Array.isArray(params.slug) ? params.slug[0] : params.slug) ?? "";
+  const settingsOpen =
+    (Array.isArray(params.settings) ? params.settings[0] : params.settings) ===
+    "1";
+  function closeSettings() {
+    router.setParams({ settings: undefined });
+  }
   // The join-request notification and push link here with `?requests=1`.
   const requestsLink =
     (Array.isArray(params.requests) ? params.requests[0] : params.requests) ===
@@ -752,7 +758,7 @@ export function CommunityDetailScreen() {
                           icon={Settings}
                           size={36}
                           iconSize={18}
-                          onPress={() => setSettingsOpen(true)}
+                          onPress={() => router.setParams({ settings: "1" })}
                         />
                       )}
                       {canReviewCommunityRequests(
@@ -966,28 +972,31 @@ export function CommunityDetailScreen() {
           onLeave={() => router.back()}
         />
       ) : null}
-      {staff && user && settingsOpen && (
-        <MotionModal
-          visible
-          animationType="slide"
-          onRequestClose={() => setSettingsOpen(false)}
-        >
-          <CommunitySettings
-            community={community}
-            viewerId={user.id}
-            owner={membership.membership?.role === "OWNER"}
-            close={() => setSettingsOpen(false)}
-            refresh={handleRetry}
-            onProfile={(username) => {
-              setSettingsOpen(false);
-              router.push({
-                pathname: "/users/[username]",
-                params: { username },
-              });
-            }}
-          />
-        </MotionModal>
-      )}
+      {staff &&
+        user &&
+        settingsOpen &&
+        (!community.mature || matureAccepted) && (
+          <MotionModal
+            visible
+            animationType="slide"
+            onRequestClose={closeSettings}
+          >
+            <CommunitySettings
+              community={community}
+              viewerId={user.id}
+              owner={membership.membership?.role === "OWNER"}
+              close={closeSettings}
+              refresh={handleRetry}
+              onProfile={(username) => {
+                closeSettings();
+                router.push({
+                  pathname: "/users/[username]",
+                  params: { username },
+                });
+              }}
+            />
+          </MotionModal>
+        )}
       {navigationOpen && detail ? (
         <CommunityNavigationDrawer
           key={`${user?.id ?? "guest"}:${slug}`}
