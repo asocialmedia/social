@@ -112,7 +112,9 @@ export default function ClientComm() {
   const lemmy = useLemmyDirectory(showLemmy);
   const directory = showLemmy ? lemmy.communities : [];
   const federated = filterLemmyDirectory(directory, category, debouncedSearch);
-  const loadingNative = showNative && query.isLoading;
+  // During cache restoration queries are pending before fetching starts.
+  const loadingNative = showNative && query.isPending;
+  const loadingLemmy = showLemmy && lemmy.isPending;
 
   // Watch the zero-height sentinel just above the sticky search. The field
   // pins exactly when the scroller has travelled past the sentinel's in-flow
@@ -123,7 +125,7 @@ export default function ClientComm() {
   // offset tracks it exactly; a constant leaves a hairline gap on any device
   // whose chip row rounds to a different height.
   //
-  // `query.isLoading` is the dependency that matters: on the cold load the
+  // `loadingNative` is the dependency that matters: on the cold load the
   // component renders the skeleton first, so the first run finds both refs null
   // and bails. Without a re-run the empty-dep array would be stale for the life
   // of the page and the sticky search would stay permanently transparent.
@@ -199,6 +201,7 @@ export default function ClientComm() {
     growing: pages[0]?.sections?.growing ?? [],
     trending: pages[0]?.sections?.trending ?? [],
   };
+  const waitingForDirectory = loadingLemmy && communities.length === 0;
   const total = (showNative ? (pages[0]?.total ?? 0) : 0) + federated.length;
   const stats = pages[0]?.stats ?? { communities: 0, members: 0, posts: 0 };
   // Per-key defaults for the same reason as sections: a cached/older payload
@@ -375,7 +378,10 @@ export default function ClientComm() {
                           isActive ? "opacity-70" : "text-muted-foreground/70"
                         )}
                       >
-                        {!showNative && !lemmy.data ? "—" : formatNumber(count)}
+                        {(loadingLemmy && count === 0) ||
+                        (!showNative && !lemmy.data)
+                          ? "—"
+                          : formatNumber(count)}
                       </span>
                     </button>
                   );
@@ -603,24 +609,31 @@ export default function ClientComm() {
 
               {/* Result count: the filter's total, not the rendered page size. */}
               <div className="mb-3 flex items-center justify-between gap-3">
-                <p className="text-muted-foreground text-sm">
-                  <span className="text-foreground font-semibold tabular-nums">
-                    {formatNumber(total)}
-                  </span>{" "}
-                  Results Found
-                </p>
-                {(showNative &&
+                {waitingForDirectory ? (
+                  <output className="text-muted-foreground text-sm">
+                    Loading communities…
+                  </output>
+                ) : (
+                  <p className="text-muted-foreground text-sm">
+                    <span className="text-foreground font-semibold tabular-nums">
+                      {formatNumber(total)}
+                    </span>{" "}
+                    {total === 1 ? "Result" : "Results"} Found
+                  </p>
+                )}
+                {!waitingForDirectory &&
+                ((showNative &&
                   query.isFetching &&
                   !query.isFetchingNextPage) ||
-                (showLemmy && lemmy.isFetching) ||
-                isSearchPending ? (
+                  (showLemmy && lemmy.isFetching) ||
+                  isSearchPending) ? (
                   <span className="text-muted-foreground text-xs">
                     Refreshing…
                   </span>
                 ) : null}
               </div>
 
-              {showLemmy && lemmy.isLoading && communities.length === 0 ? (
+              {waitingForDirectory ? (
                 <CommunityLoadMore />
               ) : (
                 <CommunityGrid

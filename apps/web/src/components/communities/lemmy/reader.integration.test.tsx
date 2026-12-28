@@ -1,6 +1,10 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  IsRestoringProvider,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { Window } from "happy-dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -106,7 +110,8 @@ async function settle() {
 
 async function render(
   query: string,
-  response: (params: URLSearchParams) => Response
+  response: (params: URLSearchParams) => Response,
+  restoring = false
 ) {
   const { default: Reader } =
     query === "directory"
@@ -129,7 +134,9 @@ async function render(
   await act(() =>
     root?.render(
       <QueryClientProvider client={client}>
-        <Reader />
+        <IsRestoringProvider value={restoring}>
+          <Reader />
+        </IsRestoringProvider>
       </QueryClientProvider>
     )
   );
@@ -246,7 +253,7 @@ test("long feeds stop at five pages and offer the original server", async () => 
   expect(requests).toHaveLength(5);
 });
 
-test("the directory isolates a failed Lemmy request and filters both sources after recovery", async () => {
+function mockDirectory(includeNative: boolean) {
   mock.module("next/image", () => ({ default: () => null }));
   mock.module("@/app/(main)/session-provider", () => ({
     useSession: () => ({ user: null }),
@@ -281,25 +288,46 @@ test("the directory isolates a failed Lemmy request and filters both sources aft
       data: {
         pages: [
           {
-            communities: enabled
-              ? [
-                  {
-                    id: "native",
-                    slug: "retro",
-                    name: "Retro Club",
-                    accentColor: "ember",
-                    description: "All things retro",
-                    _count: { members: 73, posts: 42 },
-                    createdAt: "2026-01-01T00:00:00Z",
-                  },
-                ]
-              : [],
-            total: 1,
+            communities:
+              enabled && includeNative
+                ? [
+                    {
+                      id: "native",
+                      slug: "retro",
+                      name: "Retro Club",
+                      accentColor: "ember",
+                      description: "All things retro",
+                      _count: { members: 73, posts: 42 },
+                      createdAt: "2026-01-01T00:00:00Z",
+                    },
+                  ]
+                : [],
+            total: includeNative ? 1 : 0,
           },
         ],
       },
     }),
   }));
+}
+
+test("All waits for Lemmy during cache restoration when the ASM directory is empty", async () => {
+  mockDirectory(false);
+  const response = () =>
+    Response.json({ communities: [community], partial: false });
+  await render("directory", response, true);
+  expect(requests).toHaveLength(0);
+  expect(dom.document.body.textContent).not.toContain("Nothing in All yet");
+  expect(dom.document.body.textContent).not.toContain("0 Results Found");
+  expect(dom.document.body.textContent).toContain("Loading communities");
+  await render("directory", response);
+  expect(dom.document.body.textContent).toContain(community.handle);
+  expect(dom.document.body.textContent).toContain("1 Result");
+  await click("ASM");
+  expect(dom.document.body.textContent).toContain("Nothing in All yet");
+});
+
+test("the directory isolates a failed Lemmy request and filters both sources after recovery", async () => {
+  mockDirectory(true);
   await render("directory", () =>
     requests.length === 1
       ? Response.json({}, { status: 503 })
