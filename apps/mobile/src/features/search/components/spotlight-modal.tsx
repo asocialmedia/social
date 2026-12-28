@@ -216,7 +216,7 @@ export function SpotlightModal() {
   }, [isOpen, loadHistory]);
 
   const trimmed = query.trim();
-  const blue = source === "bluesky";
+  const blue = source === "bluesky" || source === "mastodon";
   const includesBluesky = source !== "asm" && kind !== "community";
   const results = spotlightResultItems(
     blue ? undefined : search.asm,
@@ -231,7 +231,7 @@ export function SpotlightModal() {
       ? [{ label: "asocialmedia", message: search.asmError }]
       : []),
     ...(includesBluesky && search.remoteError && unavailable.length === 0
-      ? [{ label: "Bluesky", message: search.remoteError }]
+      ? [{ label: "External search", message: search.remoteError }]
       : []),
   ];
 
@@ -248,7 +248,7 @@ export function SpotlightModal() {
     recent.collect(
       results.flatMap((item) => {
         const target = spotlightTarget(item);
-        return target ? [target] : [];
+        return target && target.source !== "mastodon" ? [target] : [];
       }),
       trimmed
     );
@@ -317,7 +317,7 @@ export function SpotlightModal() {
       return;
     }
     const target = spotlightTarget(item);
-    if (target) {
+    if (target && target.source !== "mastodon") {
       recent.remember(
         trimmed || target.subtitle || target.displayName,
         target.source,
@@ -408,7 +408,7 @@ export function SpotlightModal() {
     if (item.localHistoryAt !== undefined) {
       void recent.remove(item.localHistoryAt);
     }
-    if (user && item.source !== "bluesky") {
+    if (user && item.source !== "bluesky" && item.source !== "mastodon") {
       const target =
         item.serverRemoveTarget ?? matchingServerEntry(item, history)?.key;
       if (target) {
@@ -431,7 +431,7 @@ export function SpotlightModal() {
 
   const changeSource = (next: SearchSource) => {
     setSource(next);
-    if (next === "bluesky" && kind === "community") {
+    if ((next === "bluesky" || next === "mastodon") && kind === "community") {
       setKind("all");
     }
   };
@@ -818,7 +818,9 @@ export function SpotlightModal() {
         >
           {blue ? (
             <Gradient3D
-              colors={surface.colors}
+              colors={
+                source === "mastodon" ? ["#6364ff", "#563acc"] : surface.colors
+              }
               radius={16}
               shadows={surface.shadows}
               style={[styles.panel, styles.panelBlue, panelLayout]}

@@ -1,9 +1,14 @@
 "use client";
 
 import type { ExternalAuthor } from "@asm/protocols/contracts";
-import { externalAuthorSchema } from "@asm/protocols/discovery";
+import {
+  mastodonAuthorSchema,
+  externalProvider,
+  externalAuthorSchema,
+} from "@asm/protocols/discovery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useSession } from "@/app/(main)/session-provider";
 import { cachedExternalAuthor } from "@/lib/protocols/external-cache";
 import { readProtocolResource } from "@/lib/protocols/read-resource";
 
@@ -13,9 +18,14 @@ export function useBlueskyProfile(
   enabled = true
 ) {
   const client = useQueryClient();
+  const { user } = useSession();
+  const mastodon = externalProvider(actor) === "mastodon";
   return useQuery({
     enabled: Boolean(actor) && enabled,
     initialData: () => {
+      if (mastodon) {
+        return;
+      }
       if (initialData) {
         return initialData;
       }
@@ -29,12 +39,19 @@ export function useBlueskyProfile(
     initialDataUpdatedAt: 0,
     queryFn: async ({ signal }) => {
       const data = await readProtocolResource(
-        `/api/protocols/bluesky/profile?${new URLSearchParams({ actor })}`,
+        `/api/protocols/${externalProvider(actor)}/profile?${new URLSearchParams({ actor })}`,
         signal
       );
-      return externalAuthorSchema.parse(data);
+      return (
+        externalProvider(actor) === "mastodon"
+          ? mastodonAuthorSchema
+          : externalAuthorSchema
+      ).parse(data);
     },
-    queryKey: ["bluesky-profile", actor],
+    queryKey: mastodon
+      ? ["mastodon-profile", actor, user?.id ?? "guest"]
+      : ["bluesky-profile", actor],
+    ...(mastodon ? { gcTime: 0 } : {}),
     retry: false,
     staleTime: 60_000,
   });

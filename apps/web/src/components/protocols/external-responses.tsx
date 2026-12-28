@@ -1,6 +1,7 @@
 "use client";
 
 import type { PostData } from "@asm/db";
+import { externalProvider } from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import { Separator } from "@asm/ui/shadui/separator";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -42,7 +43,7 @@ export function ExternalResponses({
         params.set("cursor", JSON.stringify(pageParam));
       }
       const response = await fetch(
-        `/api/protocols/bluesky/interactions?${params}`,
+        `/api/protocols/${externalProvider(uri)}/interactions?${params}`,
         { signal }
       );
       if (!response.ok) {

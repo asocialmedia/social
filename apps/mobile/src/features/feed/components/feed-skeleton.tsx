@@ -31,6 +31,7 @@ import {
   skeletonProfileForIndex,
 } from "../lib/feed-skeleton-layout";
 import { BlueskyIcon } from "./bluesky-icon";
+import { MastodonIcon } from "./mastodon-icon";
 
 function useBlock() {
   const { theme } = useAppTheme();
@@ -126,7 +127,10 @@ export function FeedSkeletonCard({
   const block = useBlock();
   const layout = postPreviewLayout(post);
   const isBsky =
-    isBluesky ?? (source === "bluesky" || Boolean(post && "external" in post));
+    isBluesky ??
+    (source === "bluesky" ||
+      source === "mastodon" ||
+      Boolean(post && "external" in post));
 
   const effectiveProfile: DynamicSkeletonProfile | undefined =
     profile ?? (post ? undefined : skeletonProfileForIndex(index));
@@ -159,7 +163,11 @@ export function FeedSkeletonCard({
               <View style={[block, styles.detailName]} />
               {isBsky ? (
                 <View style={styles.bskyIcon}>
-                  <BlueskyIcon size={14} />
+                  {source === "mastodon" ? (
+                    <MastodonIcon />
+                  ) : (
+                    <BlueskyIcon size={14} />
+                  )}
                 </View>
               ) : (
                 <View style={[block, styles.detailBadge]} />
@@ -187,7 +195,11 @@ export function FeedSkeletonCard({
               <View style={[block, styles.name]} />
               {isBsky ? (
                 <View style={styles.bskyIcon}>
-                  <BlueskyIcon size={14} />
+                  {source === "mastodon" ? (
+                    <MastodonIcon />
+                  ) : (
+                    <BlueskyIcon size={14} />
+                  )}
                 </View>
               ) : (
                 <View style={[block, styles.badge]} />

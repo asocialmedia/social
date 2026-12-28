@@ -6,6 +6,9 @@ import Link from "next/link";
 import { renderToStaticMarkup } from "react-dom/server";
 
 let desktop = false;
+mock.module("@/app/(main)/session-provider", () => ({
+  useSession: () => ({ user: { id: "fixture" } }),
+}));
 mock.module("@/hooks/use-media-query", () => ({
   useMediaQuery: () => desktop,
 }));
@@ -20,15 +23,27 @@ const author: ExternalAuthor = {
   url: "https://bsky.app/profile/did:plc:writer",
 };
 
-test.each([false, true])(
+const mastodon: ExternalAuthor = {
+  ...author,
+  source: "mastodon",
+  id: "https://mastodon.social/users/writer",
+  url: "https://mastodon.social/@writer",
+  handle: "writer@mastodon.social",
+};
+test.each([
+  [false, author],
+  [true, author],
+  [false, mastodon],
+  [true, mastodon],
+] as const)(
   "desktop=%s retains the author trigger and mounts only its own behavior",
-  (wide) => {
+  (wide, profile) => {
     desktop = wide;
     const client = new QueryClient();
     try {
       const html = renderToStaticMarkup(
         <QueryClientProvider client={client}>
-          <ExternalAuthorTooltip author={author}>
+          <ExternalAuthorTooltip author={profile}>
             <Link href="/writer">Writer</Link>
           </ExternalAuthorTooltip>
         </QueryClientProvider>
@@ -36,7 +51,9 @@ test.each([false, true])(
       expect(html).toContain('href="/writer"');
       expect(html).toContain("Writer");
       expect(
-        client.getQueryCache().findAll({ queryKey: ["bluesky-author-preview"] })
+        client
+          .getQueryCache()
+          .findAll({ queryKey: [`${profile.source}-author-preview`] })
       ).toHaveLength(wide ? 1 : 0);
     } finally {
       client.clear();

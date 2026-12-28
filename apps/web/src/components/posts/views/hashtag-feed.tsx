@@ -3,7 +3,9 @@
 import type { PostsPage } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
-  externalPostSchema,
+  mixedExternalPostSchema,
+  includesNativeSource,
+  externalSearchParams,
   filterExternalRecommendations,
 } from "@asm/protocols/discovery";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -27,7 +29,7 @@ import {
 
 const externalPageSchema = z.object({
   cursor: z.string().nullable(),
-  items: z.array(externalPostSchema).max(50),
+  items: z.array(mixedExternalPostSchema).max(50),
 });
 
 interface HashtagFeedProps {
@@ -42,7 +44,7 @@ export default function HashtagFeed({
   const { user } = useSession();
   const network = useNetworkSettings();
   const source = useFeedSourceStore((state) => state.source);
-  const showNative = source !== "bluesky";
+  const showNative = includesNativeSource(source);
   const showRemote = source !== "asm";
   const excluded = useExternalExclusions(user?.id ?? "guest");
   const key = ["post-feed", "hashtag", tag, user?.id ?? "guest", network.scope];
@@ -73,7 +75,10 @@ export default function HashtagFeed({
     }) => page.cursor,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams({ tag });
+      const params = new URLSearchParams({
+        tag,
+        ...externalSearchParams(source),
+      });
       if (pageParam) {
         params.set("cursor", pageParam);
       }
@@ -84,7 +89,13 @@ export default function HashtagFeed({
         )
       );
     },
-    queryKey: ["bluesky-hashtag", tag, user?.id ?? "guest", network.scope],
+    queryKey: [
+      "bluesky-hashtag",
+      source,
+      tag,
+      user?.id ?? "guest",
+      network.scope,
+    ],
     retry: false,
   });
   const posts = showNative

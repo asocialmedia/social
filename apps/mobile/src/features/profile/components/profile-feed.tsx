@@ -31,9 +31,7 @@ import {
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
 
-import noMediaImage from "@/assets/images/nomedia.png";
 import noSearchImage from "@/assets/images/nosearch.png";
-import notFoundImage from "@/assets/images/notfound.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
@@ -98,6 +96,7 @@ import {
   ProfileExternalErrorLine,
   ProfileFeedErrorNotice,
 } from "./profile-activity-notice";
+import { ProfileEmptyState } from "./profile-empty-state";
 import { ProfileTabSkeleton } from "./profile-tab-skeleton";
 
 function isMediaFeed(
@@ -240,9 +239,7 @@ function EmptyProfileTab({
   isOwnProfile?: boolean;
   tab: ProfileViewTab;
 }) {
-  const { theme } = useAppTheme();
   const isMedia = tab === "media" || tab === "gusts";
-  const image = isMedia ? noMediaImage : notFoundImage;
   const title = EMPTY_TAB_TITLES[tab] ?? "No items yet";
   let description =
     EMPTY_TAB_DESCRIPTIONS[tab] ?? "There is nothing to show here yet.";
@@ -252,17 +249,11 @@ function EmptyProfileTab({
   }
 
   return (
-    <View style={styles.empty}>
-      <Image contentFit="contain" source={image} style={styles.emptyImage} />
-      <View style={styles.emptyTextWrap}>
-        <Text style={[styles.emptyTitle, { color: theme.inputText }]}>
-          {title}
-        </Text>
-        <Text style={[styles.emptyCopy, { color: theme.dividerText }]}>
-          {description}
-        </Text>
-      </View>
-    </View>
+    <ProfileEmptyState
+      title={title}
+      description={description}
+      media={isMedia}
+    />
   );
 }
 
@@ -1558,19 +1549,6 @@ const styles = StyleSheet.create({
     minHeight: 260,
     paddingHorizontal: 32,
     paddingVertical: 24,
-  },
-  emptyCopy: {
-    fontFamily: "SofiaProReg",
-    fontSize: 13,
-    textAlign: "center",
-  },
-  emptyImage: {
-    height: 120,
-    width: 120,
-  },
-  emptyTextWrap: {
-    alignItems: "center",
-    gap: 6,
   },
   emptyTitle: {
     fontFamily: "SofiaProBold",

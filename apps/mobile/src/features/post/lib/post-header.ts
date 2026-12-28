@@ -1,5 +1,7 @@
 // The post page header's copy and backdrop, ported from web's
 // getHeaderTitles and banner fallback chain in client-post.tsx.
+import { mastodonActorForPost } from "@asm/protocols/discovery";
+
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 
 export function postHeaderTitles(post: FeedPost): {
@@ -30,7 +32,9 @@ export function postHeaderTitles(post: FeedPost): {
     subtitle = `@${post.user.username}`;
   } else if (post.external) {
     const { handle } = post.external.author;
-    subtitle = handle ? `@${handle}` : "Bluesky";
+    const providerName =
+      post.external.source === "mastodon" ? "Mastodon" : "Bluesky";
+    subtitle = handle ? `@${handle}` : providerName;
   }
 
   return { subtitle, title: authorName ? `${authorName}'s Post` : "Post" };
@@ -57,7 +61,9 @@ interface ExternalHeaderAuthor {
 // The DID inside an at:// URI, which is what web's external post page feeds
 // useBlueskyProfile before the post itself has loaded.
 export function externalUriActor(uri: string): string {
-  return uri.startsWith("at://") ? (uri.slice(5).split("/")[0] ?? "") : "";
+  return uri.startsWith("at://")
+    ? (uri.slice(5).split("/")[0] ?? "")
+    : (mastodonActorForPost(uri) ?? "");
 }
 
 // Web's external post header. With the post loaded it is client-post's
@@ -66,7 +72,8 @@ export function externalUriActor(uri: string): string {
 // external-post-page's fallback, which reads the profile alone.
 export function externalPostHeader(
   postAuthor: ExternalHeaderAuthor | null,
-  profile: ExternalHeaderAuthor | null | undefined
+  profile: ExternalHeaderAuthor | null | undefined,
+  providerName = "Bluesky"
 ): { bannerUrl: string | null; subtitle: string; title: string } {
   const authorName = postAuthor
     ? profile?.displayName ||
@@ -82,7 +89,7 @@ export function externalPostHeader(
       profile?.avatarUrl ||
       postAuthor?.avatarUrl ||
       null,
-    subtitle: handle ? `@${handle}` : "Bluesky",
+    subtitle: handle ? `@${handle}` : providerName,
     title: authorName ? `${authorName}'s Post` : "Post",
   };
 }

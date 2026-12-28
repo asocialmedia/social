@@ -18,6 +18,10 @@ export function feedPrefetchUrls(
 ): string[] {
   const urls = new Set<string>();
   for (const post of posts.slice(0, 20)) {
+    // Expo prefetch always populates a cache. Mastodon assets require live authorization.
+    if (post.external?.source === "mastodon") {
+      continue;
+    }
     const avatar = post.user?.avatarUrl;
     if (avatar) {
       urls.add(feedAvatar(post.user, apiBase).thumbnail);

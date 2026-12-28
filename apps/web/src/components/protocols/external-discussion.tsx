@@ -1,8 +1,11 @@
 "use client";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
+import {
+  externalProvider,
+  externalCommentPageSchema,
+} from "@asm/protocols/discovery";
 import type { ExternalCommentPage } from "@asm/protocols/discovery";
-import { externalCommentPageSchema } from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -34,7 +37,7 @@ export function ExternalDiscussion({
         query.set("cursor", JSON.stringify(pageParam));
       }
       const response = await fetch(
-        `/api/protocols/bluesky/interactions?${query}`,
+        `/api/protocols/${externalProvider(post.id)}/interactions?${query}`,
         { signal }
       );
       if (!response.ok) {
@@ -54,11 +57,12 @@ export function ExternalDiscussion({
       post={post}
       comments={comments}
       pending={interaction.pending}
-      submit={(content, requestId) =>
+      submit={(content, requestId, parentId) =>
         interaction.mutate({
           action: "comment",
           content,
           requestId,
+          ...(parentId ? { parentId } : {}),
           uri: post.id,
         })
       }
@@ -83,7 +87,9 @@ export function DiscussionView({
 }: {
   post: { id: string };
   comments: {
-    data?: { pages: { items: ExternalCommentPage["items"] }[] };
+    data?: {
+      pages: { items: ExternalCommentPage["items"]; partial?: boolean }[];
+    };
     isPending: boolean;
     isError: boolean;
     isSuccess: boolean;
@@ -93,7 +99,11 @@ export function DiscussionView({
     fetchNextPage: () => Promise<unknown>;
   };
   pending: boolean;
-  submit: (content: string, requestId: string) => Promise<boolean>;
+  submit: (
+    content: string,
+    requestId: string,
+    parentId?: string
+  ) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
   maxLength?: number;
 }) {
@@ -105,9 +115,21 @@ export function DiscussionView({
         .map((comment) => [comment.id, comment])
     ).values(),
   ];
+  const mastodon = externalProvider(post.id) === "mastodon";
+  const partial = comments.data?.pages[0]?.partial;
+  const upstream = items.filter((item) => item.source === "mastodon").length;
   const mapped = items.map((comment) => externalCommentView(comment, post.id));
   const tree = buildCommentTree(mapped);
   const localActions = {
+    reply: mastodon
+      ? async (parentId: string, content: string, key: string) => {
+          const saved = await submit(content, key, parentId);
+          if (saved) {
+            await comments.refetch();
+          }
+          return saved;
+        }
+      : undefined,
     delete: async (commentId?: string) => {
       const ok = await remove(commentId ?? "");
       if (ok) {
@@ -122,7 +144,7 @@ export function DiscussionView({
     <CommentsThreadView
       loading={comments.isPending}
       failed={comments.isError}
-      empty={comments.isSuccess && !items.length}
+      empty={comments.isSuccess && !items.length && !partial}
       onRetry={() => {
         void comments.refetch();
       }}
@@ -141,24 +163,45 @@ export function DiscussionView({
         ) : null
       }
       composer={
-        <CommentInput
-          applyCreated={() => {
-            void comments.refetch();
-          }}
-          post={post}
-          controller={{
-            maxLength,
-            pending,
-            submit: async (content) => {
-              const saved = await submit(content, requestId.current);
-              if (saved) {
-                requestId.current = crypto.randomUUID();
-                await comments.refetch();
-              }
-              return saved;
-            },
-          }}
-        />
+        <>
+          <CommentInput
+            applyCreated={() => {
+              void comments.refetch();
+            }}
+            post={post}
+            controller={{
+              maxLength,
+              pending,
+              submit: async (content) => {
+                const saved = await submit(content, requestId.current);
+                if (saved) {
+                  requestId.current = crypto.randomUUID();
+                  await comments.refetch();
+                }
+                return saved;
+              },
+            }}
+          />
+          {mastodon && (
+            <div className="text-muted-foreground px-1 text-sm">
+              {upstream
+                ? `${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Read only`
+                : "Only eligible public replies from Mastodon appear here."}{" "}
+              Eddies stay on asocialmedia.
+              {partial && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => {
+                    void comments.refetch();
+                  }}
+                >
+                  Retry missing replies
+                </Button>
+              )}
+            </div>
+          )}
+        </>
       }
     >
       {tree.map((node, index) => (

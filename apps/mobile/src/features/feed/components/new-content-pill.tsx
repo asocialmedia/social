@@ -13,6 +13,7 @@ import type { StyleProp, ViewStyle } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { RAIL_BUTTON } from "@/components/surface/recipes";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -65,7 +66,7 @@ function PillAvatar({
   const failed = failedUri === uri;
   return (
     <Image
-      cachePolicy="memory-disk"
+      cachePolicy={imageCachePolicy(uri)}
       contentFit="cover"
       recyclingKey={uri}
       onError={() => setFailedUri(uri)}

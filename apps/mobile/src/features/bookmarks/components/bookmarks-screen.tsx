@@ -1,3 +1,4 @@
+import { unavailablePostNotice } from "@asm/protocols/discovery";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
@@ -30,6 +31,7 @@ import { PostCard } from "@/features/feed/components/post-card";
 import { ShareSheet } from "@/features/feed/components/share-sheet";
 import { usePostOverflow } from "@/features/feed/components/use-post-overflow";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
+import { useExternalFollowRevision } from "@/features/feed/state/use-external-follow";
 import { GustRowCard } from "@/features/gusts/components/gust-row-card";
 import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
@@ -67,6 +69,7 @@ type SavedStory = WorldStory & { id: string };
 type BookmarkItem = FeedPost | SavedStory;
 interface BookmarkPage {
   unavailableBluesky?: number;
+  unavailableMastodon?: number;
   items: BookmarkItem[];
   nextCursor: string | null;
 }
@@ -131,6 +134,7 @@ async function loadPage(
     items: page.posts,
     nextCursor: page.nextCursor,
     unavailableBluesky: page.unavailableBluesky,
+    unavailableMastodon: page.unavailableMastodon,
   };
 }
 
@@ -172,7 +176,15 @@ export function BookmarksScreen() {
   // switch, and whenever a row leaves a list, so an unbookmark is reflected.
   const [countsRevision, setCountsRevision] = useState(0);
   const { reload } = resource;
-  const unavailable = resource.data?.unavailableBluesky ?? 0;
+  const remote = useExternalFollowRevision(
+    (state) => state.remote[userId ?? "guest"] ?? 0
+  );
+  useEffect(() => {
+    if (remote > 0 && (tab === "posts" || tab === "gusts")) {
+      void reload();
+    }
+  }, [remote, reload, tab]);
+  const unavailable = unavailablePostNotice(resource.data ?? undefined);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const noticeKey = `${key}:${unavailable}`;
   const [retrying, setRetrying] = useState(false);
@@ -212,7 +224,7 @@ export function BookmarksScreen() {
       active = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- tab and countsRevision are deliberate re-read triggers for the badges
-  }, [userId, tab, countsRevision]);
+  }, [userId, tab, countsRevision, remote]);
   useEffect(() => {
     if (!isPending && !user) {
       router.replace("/(auth)/login");
@@ -527,7 +539,7 @@ export function BookmarksScreen() {
               paddingBottom: dockHeight + insets.bottom + 24,
             }}
             ListHeaderComponent={
-              unavailable > 0 && dismissed !== noticeKey ? (
+              unavailable && dismissed !== noticeKey ? (
                 <View
                   style={[
                     styles.notice,
@@ -541,8 +553,7 @@ export function BookmarksScreen() {
                     accessibilityLiveRegion="polite"
                     style={[styles.tabText, { color: theme.inputText }]}
                   >
-                    {unavailable} {unavailable === 1 ? "post is" : "posts are"}{" "}
-                    unavailable.
+                    {unavailable}
                   </Text>
                   <View style={styles.noticeActions}>
                     <SettingsButton

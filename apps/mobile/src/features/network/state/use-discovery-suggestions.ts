@@ -17,7 +17,7 @@ export function useDiscoverySuggestions(enabled = true) {
     async (signal) =>
       discoverySuggestionsSchema.parse(
         await networkRequest(
-          `/api/recommendations/suggestions?${new URLSearchParams({ profile: network.settings.preferences.activeProfileId })}`,
+          `/api/recommendations/suggestions?${new URLSearchParams({ federated: "1", profile: network.settings.preferences.activeProfileId })}`,
           { signal }
         )
       ),
@@ -29,7 +29,7 @@ export function useDiscoverySuggestions(enabled = true) {
 export async function learnNetworkSearch(
   viewer: string,
   query: string,
-  author?: { id: string; source: "asm" | "bluesky" }
+  author?: { id: string; source: "asm" | "bluesky" | "mastodon" }
 ) {
   if (viewer === "guest" || query.trim().length < 2) {
     return;

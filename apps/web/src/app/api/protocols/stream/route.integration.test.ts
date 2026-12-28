@@ -14,6 +14,10 @@ import {
   FEED_EVENTS_CHANNEL,
 } from "@asm/protocols/discovery";
 
+import {
+  mastodonSyncKey,
+  notifyMastodonChange,
+} from "@/lib/protocols/mastodon-sync";
 import { setAdultBirthday } from "@/lib/test-support/adult-viewer";
 import { disposableUsers } from "@/lib/test-support/disposable-users";
 
@@ -213,5 +217,52 @@ test("followed-author hints stay viewer scoped and do not expose graph metadata"
     controller.abort();
     await reader.cancel();
     await setExternalFollow(account, did, false);
+  }
+});
+
+test("external state sync is private, monotonic and replayed after a disconnected write", async () => {
+  const account = await users.create();
+  viewer = account;
+  const controller = new AbortController();
+  const reader = feedReader(await open(controller.signal));
+  const key = mastodonSyncKey(account);
+  const other = await users.create();
+  try {
+    await reader.read();
+    await notifyMastodonChange(other);
+    await notifyMastodonChange(account);
+    const first = Number(await redis.get(key));
+    expect(first).toBeGreaterThan(0);
+    const readVersion = async (stream: typeof reader) => {
+      const frame = await abortable(stream.read(), AbortSignal.timeout(2500));
+      const event = new TextDecoder().decode(frame.value);
+      expect(event).toStartWith("event: feed");
+      return JSON.parse(event.split("data: ")[1] ?? "null");
+    };
+    expect(await readVersion(reader)).toEqual({
+      source: "external-state",
+      revision: first,
+    });
+    controller.abort();
+    await reader.cancel();
+    await notifyMastodonChange(account);
+    const revision = Number(await redis.get(key));
+    expect(revision).toBeGreaterThan(first);
+    const reconnect = new AbortController();
+    const next = feedReader(await open(reconnect.signal));
+    try {
+      await next.read();
+      expect(await readVersion(next)).toEqual({
+        source: "external-state",
+        revision,
+      });
+    } finally {
+      reconnect.abort();
+      await next.cancel();
+    }
+  } finally {
+    controller.abort();
+    await reader.cancel();
+    await redis.del(key, mastodonSyncKey(other));
   }
 });

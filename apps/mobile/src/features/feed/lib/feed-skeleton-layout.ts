@@ -4,7 +4,7 @@
 // web's text-line counts and aspect ratios), the same text-line width rule,
 // the alternating Bluesky treatment, and the same item counts (8 initial,
 // 4 load-more).
-export type FeedSkeletonSource = "all" | "asm" | "bluesky";
+export type FeedSkeletonSource = "all" | "asm" | "bluesky" | "mastodon";
 
 export interface DynamicSkeletonProfile {
   albumCount?: number;
@@ -36,7 +36,7 @@ export function isBlueskySkeletonIndex(
   source: FeedSkeletonSource,
   index: number
 ): boolean {
-  if (source === "bluesky") {
+  if (source === "bluesky" || source === "mastodon") {
     return true;
   }
   if (source === "asm") {

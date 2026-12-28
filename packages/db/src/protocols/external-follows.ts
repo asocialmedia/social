@@ -1,4 +1,8 @@
 import type { ExternalAuthor } from "@asm/protocols/contracts";
+import {
+  externalObjectIdentity,
+  mastodonAuthorId,
+} from "@asm/protocols/discovery";
 import { and } from "@prisma/orm-postgres/orm-client";
 
 import followsSql from "../../sql/protocols/external-follows.sql" with { type: "text" };
@@ -30,16 +34,25 @@ export async function externalFollowState(userId: string, authorDid: string) {
   );
 }
 
-export async function externalFollowAuthors(userId: string) {
+export async function externalFollowAuthors(
+  userId: string,
+  source: ExternalAuthor["source"] = "bluesky"
+) {
   const rows = await prisma.orm.public.ExternalFollows.where({ userId })
     .include("author")
     .orderBy((row) => row.authorDid.asc())
     .limit(MAX_EXTERNAL_FOLLOWS)
     .all();
-  return rows.map((row) => ({
-    ...row.author,
-    followedAt: fromPrismaDateTime(row.createdAt).toISOString(),
-  }));
+  return rows
+    .filter((row) =>
+      source === "mastodon"
+        ? mastodonAuthorId.safeParse(row.authorDid).success
+        : row.authorDid.startsWith("did:")
+    )
+    .map((row) => ({
+      ...row.author,
+      followedAt: fromPrismaDateTime(row.createdAt).toISOString(),
+    }));
 }
 
 export async function externalBlockIds(userId?: string) {
@@ -124,7 +137,13 @@ export function setExternalFollow(
     if (existing) {
       return true;
     }
-    if (!author || author.source !== "bluesky" || author.id !== authorDid) {
+    if (
+      !author ||
+      author.id !== authorDid ||
+      (author.source === "mastodon"
+        ? !mastodonAuthorId.safeParse(authorDid).success
+        : !authorDid.startsWith("did:"))
+    ) {
       throw new ExternalFollowError(400, "invalid_author");
     }
     const personal = await tx.orm.public.ExternalFollows.where({ userId })
@@ -163,11 +182,17 @@ export function externalFollowRegistry() {
     await rawExecute(sql.lock, [], tx);
     await rawExecute(sql.prune, [], tx);
     const authors = await tx.orm.public.ExternalAuthors.select("did")
+      .where((row) => row.did.like("did:%"))
       .orderBy((row) => row.did.asc())
       .limit(MAX_TRACKED_EXTERNAL_AUTHORS)
       .all();
     const reconcile = await tx.orm.public.ExternalAuthors.select("did")
-      .where((row) => row.nextCheckAt.lte(toPrismaDateTime(new Date())))
+      .where((row) =>
+        and(
+          row.did.like("did:%"),
+          row.nextCheckAt.lte(toPrismaDateTime(new Date()))
+        )
+      )
       .orderBy((row) => row.nextCheckAt.asc())
       .limit(20)
       .all();
@@ -224,8 +249,9 @@ export function reconcileExternalAuthor(input: {
 export async function hiddenExternalTargets(ids: readonly string[]) {
   const targets = new Set(ids);
   for (const id of ids) {
-    if (id.startsWith("at://")) {
-      targets.add(id.split("/")[2]);
+    const actor = externalObjectIdentity(id)?.actor;
+    if (actor) {
+      targets.add(actor);
     }
   }
   if (!targets.size) {
@@ -236,7 +262,10 @@ export async function hiddenExternalTargets(ids: readonly string[]) {
     .all();
   const hidden = new Set(cases.map((row) => row.target));
   return new Set(
-    ids.filter((id) => hidden.has(id) || hidden.has(id.split("/")[2]))
+    ids.filter(
+      (id) =>
+        hidden.has(id) || hidden.has(externalObjectIdentity(id)?.actor ?? id)
+    )
   );
 }
 

@@ -4,7 +4,10 @@ import {
   networkPostAllowed,
   externalNetworkPostAllowed,
   externalAuthorSchema,
-  externalPostSchema,
+  mixedExternalPostSchema,
+  mastodonAuthorSchema,
+  externalSearchParams,
+  includesNativeSource,
 } from "@asm/protocols/discovery";
 import { useEffect, useState, useMemo } from "react";
 import { z } from "zod";
@@ -22,8 +25,8 @@ import type { SearchKind, SearchSource } from "../lib/search-scope";
 
 export type { SearchKind, SearchSource } from "../lib/search-scope";
 const remoteSchema = z.object({
-  posts: z.array(externalPostSchema),
-  profiles: z.array(externalAuthorSchema),
+  posts: z.array(mixedExternalPostSchema),
+  profiles: z.array(z.union([externalAuthorSchema, mastodonAuthorSchema])),
   unavailable: z.array(z.enum(["profiles", "posts"])).default([]),
 });
 const EMPTY_ASM: SpotlightResponse = { communities: [], posts: [], users: [] };
@@ -56,7 +59,8 @@ export function useNetworkSearch(
   query: string,
   source: SearchSource,
   kind: SearchKind,
-  open: boolean
+  open: boolean,
+  externalOnly = false
 ) {
   const network = useNetworkSettings();
   const trimmed = query.trim();
@@ -88,7 +92,7 @@ export function useNetworkSearch(
       setState(saved.value);
       return () => controller.abort();
     }
-    const asm = source !== "bluesky";
+    const asm = !externalOnly && includesNativeSource(source);
     const remote = source !== "asm" && kind !== "community";
     let next: SearchState = {
       ...empty,
@@ -124,7 +128,7 @@ export function useNetworkSearch(
       try {
         const parsed = remoteSchema.parse(
           await networkRequest(
-            `/api/protocols/bluesky/search?${new URLSearchParams({ kind, q: trimmed })}`,
+            `/api/protocols/bluesky/search?${new URLSearchParams({ kind, q: trimmed, ...externalSearchParams(source) })}`,
             { signal: controller.signal }
           )
         );
@@ -151,13 +155,27 @@ export function useNetworkSearch(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [key, open, network.ready, attempt, source, trimmed, kind, empty]);
+  }, [
+    key,
+    open,
+    network.ready,
+    attempt,
+    source,
+    trimmed,
+    kind,
+    empty,
+    externalOnly,
+  ]);
   const current =
     state.key === key
       ? state
       : {
           ...empty,
-          asmLoading: open && trimmed.length >= 2 && source !== "bluesky",
+          asmLoading:
+            open &&
+            trimmed.length >= 2 &&
+            !externalOnly &&
+            includesNativeSource(source),
           remoteLoading:
             open &&
             trimmed.length >= 2 &&

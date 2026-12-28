@@ -1,7 +1,10 @@
 "use client";
 
 import type { ExternalAuthor } from "@asm/protocols/contracts";
-import { externalAuthorSchema } from "@asm/protocols/discovery";
+import {
+  externalAuthorSchema,
+  mastodonAuthorSchema,
+} from "@asm/protocols/discovery";
 import {
   Tooltip,
   TooltipContent,
@@ -13,6 +16,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
+import { useSession } from "@/app/(main)/session-provider";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import { PostInlineContent } from "@/components/posts/content/post-inline-content";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -21,8 +25,8 @@ import { readProtocolResource } from "@/lib/protocols/read-resource";
 import { formatNumber } from "@/lib/utils";
 import { getSecureImageUrl } from "@/lib/utils/image-url";
 
-import { BlueskyIcon } from "./bluesky-icon";
 import { ExternalFollowButton } from "./external-follow-button";
+import { ExternalSourceIcon } from "./mastodon-icon";
 
 interface ExternalAuthorTooltipProps {
   author: ExternalAuthor;
@@ -39,20 +43,31 @@ function DesktopExternalAuthorTooltip({
   children,
 }: ExternalAuthorTooltipProps) {
   const [open, setOpen] = useState(false);
+  const { user } = useSession();
   const profile = useQuery({
     enabled: open,
     queryFn: async ({ signal }) =>
-      externalAuthorSchema.parse(
+      (author.source === "mastodon"
+        ? mastodonAuthorSchema
+        : externalAuthorSchema
+      ).parse(
         await readProtocolResource(
-          `/api/protocols/bluesky/profile?${new URLSearchParams({ actor: author.id })}`,
+          `/api/protocols/${author.source}/profile?${new URLSearchParams({ actor: author.id })}`,
           signal
         )
       ),
-    queryKey: ["bluesky-author-preview", author.id],
+    queryKey: [
+      `${author.source}-author-preview`,
+      author.id,
+      ...(author.source === "mastodon" ? [user?.id ?? "guest"] : []),
+    ],
     retry: false,
     staleTime: 60_000,
   });
-  const person = profile.data ?? author;
+  const person =
+    (profile.isError && author.source === "mastodon"
+      ? undefined
+      : profile.data) ?? author;
   const href = blueskyProfilePath(person.id);
   return (
     <TooltipProvider delayDuration={350}>
@@ -64,7 +79,7 @@ function DesktopExternalAuthorTooltip({
           onClick={(event) => event.stopPropagation()}
         >
           <div
-            className="relative h-20 bg-[#0085ff]/20 bg-cover bg-center"
+            className={`relative h-20 bg-cover bg-center ${person.source === "mastodon" ? "bg-[#6364ff]/25" : "bg-[#0085ff]/20"}`}
             style={
               person.bannerUrl
                 ? {
@@ -90,7 +105,7 @@ function DesktopExternalAuthorTooltip({
                 <span className="truncate">
                   {person.displayName || person.handle}
                 </span>
-                <BlueskyIcon tooltip={false} />
+                <ExternalSourceIcon source={person.source} tooltip={false} />
               </span>
               <span className="text-muted-foreground block truncate text-sm">
                 @{person.handle}
@@ -100,7 +115,7 @@ function DesktopExternalAuthorTooltip({
               <PostInlineContent
                 className="line-clamp-4 text-sm whitespace-pre-line"
                 content={person.description}
-                source="bluesky"
+                source={person.source}
                 linkBadge="chip"
               />
             ) : null}

@@ -65,3 +65,24 @@ test("source outages never replace a populated feed with an error state", () => 
   expect(feedAvailability({ ...populated, nativeError: true })).toBe("content");
   expect(feedAvailability({ ...populated, count: 0 })).toBe("error");
 });
+
+test("a nested Eddie accepts a local UUID only on a Mastodon post", async () => {
+  const { mastodonMutationSchema } = await import("./mastodon");
+  const input = {
+    action: "comment",
+    content: "Nested",
+    uri: "https://mastodon.social/users/team/statuses/42",
+    requestId: crypto.randomUUID(),
+    parentId: crypto.randomUUID(),
+  };
+  expect(mastodonMutationSchema.safeParse(input).success).toBe(true);
+  expect(
+    mastodonMutationSchema.safeParse({ ...input, parentId: input.uri }).success
+  ).toBe(false);
+  expect(
+    externalMutationSchema.safeParse({
+      ...input,
+      uri: "at://did:web:example.test/app.bsky.feed.post/example",
+    }).success
+  ).toBe(false);
+});

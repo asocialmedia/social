@@ -79,6 +79,9 @@ export async function filterExternalMediaSafety(
       return true;
     }
     const verdict = verdicts.get(input.key);
+    if (posts[index]?.source === "mastodon") {
+      return verdict === "safe";
+    }
     if (verdict === "safe-promotion") {
       const post = posts[index];
       return (
@@ -122,6 +125,12 @@ export async function externalMediaVerdicts(
       ) {
         return false;
       }
+      if (
+        options.includeExplicit &&
+        !input.images[0]?.startsWith("/api/protocols/mastodon/attachment?")
+      ) {
+        return false;
+      }
       seenPending.add(input.key);
       return true;
     });
@@ -129,12 +138,7 @@ export async function externalMediaVerdicts(
       options.enqueueLimit === undefined
         ? DEFAULT_ADMISSION_BATCH
         : Math.max(0, Math.floor(options.enqueueLimit));
-    if (
-      !options.includeExplicit &&
-      pending.length &&
-      options.enqueue !== false &&
-      enqueueLimit > 0
-    ) {
+    if (pending.length && options.enqueue !== false && enqueueLimit > 0) {
       const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
       const waiting = await abortable(
         queue.getWaitingCount(),

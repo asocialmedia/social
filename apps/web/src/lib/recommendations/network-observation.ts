@@ -54,7 +54,8 @@ export async function signNetworkObservation(
   }
   const receipt = result.data;
   const supportsDelivery =
-    receipt.source === "bluesky" && receipt.historySurface;
+    (receipt.source === "bluesky" || receipt.source === "mastodon") &&
+    receipt.historySurface;
   const sign = (topics: string[]) =>
     new SignJWT({ ...receipt, topics })
       .setProtectedHeader({ alg: "HS256" })

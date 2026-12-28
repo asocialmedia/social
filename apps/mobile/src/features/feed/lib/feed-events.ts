@@ -124,7 +124,7 @@ export function subscribeFeedEvents(
 
 export function subscribeFeedReads(
   viewer: string | undefined,
-  source: "asm" | "bluesky" | "bluesky-following",
+  source: Parameters<typeof shouldReadFeed>[1],
   read: () => Promise<unknown>,
   locale: string,
   mode?: string

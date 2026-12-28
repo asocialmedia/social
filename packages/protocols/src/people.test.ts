@@ -149,3 +149,30 @@ describe("explore people helpers", () => {
     expect(parsed.unavailableSources).toEqual(["bluesky"]);
   });
 });
+
+test("Mastodon people must use the canonical actor, local links and protected images", () => {
+  const id = "https://mastodon.social/users/artist";
+  const artist = {
+    ...makePerson("bluesky", id),
+    source: "mastodon",
+    handle: "artist@mastodon.social",
+    href: `/network/mastodon/profile?actor=${encodeURIComponent(id)}`,
+  };
+  const valid = (patch: Partial<ExplorePerson>) =>
+    explorePeopleResponseSchema.safeParse({
+      items: [{ ...artist, ...patch }],
+      nextCursor: null,
+      partial: false,
+      unavailableSources: [],
+    }).success;
+  expect(valid({})).toBe(true);
+  for (const patch of [
+    { source: "bluesky" },
+    { href: "https://mastodon.social/@artist" },
+    { handle: "artist@mastodon.online" },
+    { id: "did:plc:other" },
+    { avatarUrl: "https://mastodon.social/example.png" },
+  ] as const) {
+    expect(valid(patch)).toBe(false);
+  }
+});

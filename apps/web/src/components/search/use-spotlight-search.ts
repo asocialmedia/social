@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  externalSearchParams,
+  includesNativeSource,
+} from "@asm/protocols/discovery";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -27,7 +31,7 @@ export function useSpotlightSearch(
   }, [normalized]);
   const ready = open && normalized.length >= 2 && settled === normalized;
   const asm = useQuery({
-    enabled: ready && source !== "bluesky",
+    enabled: ready && includesNativeSource(source),
     queryFn: ({ signal }) =>
       fetchSearch<SpotlightResponse>(
         `/api/search/spotlight?q=${encodeURIComponent(normalized)}&kind=${kind}`,
@@ -42,10 +46,18 @@ export function useSpotlightSearch(
     enabled: ready && source !== "asm" && kind !== "community",
     queryFn: ({ signal }) =>
       fetchSearch<BlueskySearchResponse>(
-        `/api/protocols/bluesky/search?q=${encodeURIComponent(normalized)}&kind=${kind}`,
+        `/api/protocols/bluesky/search?${new URLSearchParams({ q: normalized, kind, ...externalSearchParams(source) })}`,
         signal
       ),
-    queryKey: ["spotlight", "bluesky", viewer, normalized, kind, networkScope],
+    queryKey: [
+      "spotlight",
+      "external",
+      source,
+      viewer,
+      normalized,
+      kind,
+      networkScope,
+    ],
     refetchOnWindowFocus: false,
     retry: false,
     staleTime: 30_000,

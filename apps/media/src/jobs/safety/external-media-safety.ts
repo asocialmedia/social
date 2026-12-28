@@ -18,6 +18,7 @@ import { ClefDeferredError } from "../../analyze/classification/clef";
 import { assessExternalImages } from "../../analyze/safety/external-image-assessment";
 import { recordMediaMetric } from "../../observability/metrics";
 import { workerEnv } from "../../runtime/env";
+import { prepareMastodonMedia } from "./mastodon-clip";
 import { hasPromotionalImage } from "./promotional-image";
 
 export class ExternalMediaDownloadDeferredError extends Error {
@@ -143,7 +144,7 @@ export async function downloadImage(raw: string, output: string) {
 // World thumbnails are normalized by the guarded web downloader. A digest references
 // the exact JPEG the client will see. No publisher URL passes the worker allowlist.
 export async function readWorldThumbnail(reference: string, output: string) {
-  if (!/^world:[a-f0-9]{64}$/u.test(reference)) {
+  if (!/^(?:world|mastodon):[a-f0-9]{64}$/u.test(reference)) {
     throw new Error("Invalid World thumbnail reference");
   }
   const bytes = await cacheRedis.getBuffer(`asm:thumbnail:${reference}`);
@@ -151,7 +152,7 @@ export async function readWorldThumbnail(reference: string, output: string) {
     !bytes ||
     bytes.length > 196_608 ||
     !bytes.length ||
-    createHash("sha256").update(bytes).digest("hex") !== reference.slice(6)
+    createHash("sha256").update(bytes).digest("hex") !== reference.split(":")[1]
   ) {
     throw new ExternalMediaDownloadDeferredError(
       "World thumbnail expired",
@@ -164,9 +165,11 @@ export async function readWorldThumbnail(reference: string, output: string) {
 
 export async function processExternalMediaSafety(raw: unknown) {
   const input = externalSafetyJobSchema.parse(raw);
-  const world = input.images.some((url) => url.startsWith("world:"));
+  const cachedImage = input.images.some(
+    (url) => url.startsWith("world:") || url.startsWith("mastodon:")
+  );
   if (
-    world &&
+    cachedImage &&
     (input.images.length !== 1 ||
       mediaSafetyInput(input.images, input.text).key !== input.key)
   ) {
@@ -191,48 +194,55 @@ export async function processExternalMediaSafety(raw: unknown) {
   }
   const directory = await mkdtemp(path.join(tmpdir(), "asm-external-safety-"));
   try {
+    const clip = await prepareMastodonMedia(input, directory);
     let promotional = false;
     let explicit = false;
     let uncertain = false;
     for (let offset = 0; offset < input.images.length; offset += 4) {
-      const downloads = await Promise.allSettled(
-        input.images.slice(offset, offset + 4).map(async (url, index) => {
-          const output = path.join(directory, `${offset + index}.jpg`);
-          try {
-            const download = world ? readWorldThumbnail : downloadImage;
-            await download(url, output);
-          } catch (error) {
-            if (
-              error instanceof Error &&
-              ((error instanceof TypeError &&
-                error.message.startsWith("ECONNRESET:")) ||
-                ("code" in error &&
-                  [
-                    "ECONNRESET",
-                    "ETIMEDOUT",
-                    "EHOSTUNREACH",
-                    "EAI_AGAIN",
-                  ].includes(String(error.code))))
-            ) {
-              throw new ExternalMediaDownloadDeferredError(
-                "External safety image connection interrupted",
-                Date.now() + 30_000
-              );
-            }
-            throw error;
-          }
-          return output;
-        })
-      );
+      const downloads = clip
+        ? []
+        : await Promise.allSettled(
+            input.images.slice(offset, offset + 4).map(async (url, index) => {
+              const output = path.join(directory, `${offset + index}.jpg`);
+              try {
+                const download = cachedImage
+                  ? readWorldThumbnail
+                  : downloadImage;
+                await download(url, output);
+              } catch (error) {
+                if (
+                  error instanceof Error &&
+                  ((error instanceof TypeError &&
+                    error.message.startsWith("ECONNRESET:")) ||
+                    ("code" in error &&
+                      [
+                        "ECONNRESET",
+                        "ETIMEDOUT",
+                        "EHOSTUNREACH",
+                        "EAI_AGAIN",
+                      ].includes(String(error.code))))
+                ) {
+                  throw new ExternalMediaDownloadDeferredError(
+                    "External safety image connection interrupted",
+                    Date.now() + 30_000
+                  );
+                }
+                throw error;
+              }
+              return output;
+            })
+          );
       const failedDownload = downloads.find(
         (result) => result.status === "rejected"
       );
       if (failedDownload?.status === "rejected") {
         throw failedDownload.reason;
       }
-      const paths = downloads.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : []
-      );
+      const paths =
+        clip?.paths ??
+        downloads.flatMap((result) =>
+          result.status === "fulfilled" ? [result.value] : []
+        );
       // oxlint-disable-next-line no-await-in-loop -- every image group must pass before publishing a safe verdict.
       const verdict = await assessExternalImages(paths, input.text);
       if (verdict === "uncertain") {
@@ -262,19 +272,22 @@ export async function processExternalMediaSafety(raw: unknown) {
       await releaseExternalMediaSafetyClaim(input);
       return;
     }
+    if (clip && !explicit && !promotional) {
+      await clip.publish();
+    }
     const safeVerdict = promotional ? "safe-promotion" : "safe";
     await cacheRedis.set(
       input.key,
       explicit ? "explicit" : safeVerdict,
       "EX",
-      7 * 24 * 60 * 60
+      clip ? 90 : 7 * 24 * 60 * 60
     );
     await releaseExternalMediaSafetyClaim(input);
     // A thumbnail verdict changes no story membership. Avoid refreshing every reader.
-    if (!world) {
+    if (!cachedImage) {
       await redis.publish(
         FEED_EVENTS_CHANNEL,
-        JSON.stringify({ source: "bluesky" })
+        JSON.stringify({ source: clip ? "mastodon" : "bluesky" })
       );
     }
   } catch (error) {

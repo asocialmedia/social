@@ -53,7 +53,7 @@ import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import PostLinkEmbeds from "@/components/posts/embeds/link-embeds";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { WorldShareCard } from "@/components/world/world-share-card";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { toast as showToast, useToast } from "@/lib/gooey-toast";
@@ -284,7 +284,7 @@ export const PostEditorResponsePreview: React.FC<
               {displayName}
             </span>
             {replyTo.externalParentUri ? (
-              <BlueskyIcon className="size-3.5" />
+              <ExternalSourceIcon source={replyTo.externalSource?.source} />
             ) : (
               <UserBadge
                 badge={badge}

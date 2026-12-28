@@ -26,7 +26,7 @@ export default function PostLinkedContent({
   source,
 }: {
   sourceSegments?: TextSegment[];
-  source?: "asm" | "bluesky";
+  source?: "asm" | "bluesky" | "mastodon";
   className?: string;
   content: string;
   embeds?: LinkEmbed[];

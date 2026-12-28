@@ -11,6 +11,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { useSession } from "@/app/(main)/session-provider";
 import { FeedSettingsMenu } from "@/components/home/feedview/feed-settings-menu";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { MastodonIcon } from "@/components/protocols/mastodon-icon";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { cn } from "@/lib/utils";
 import { useFeedSourceStore } from "@/store/feed-source-store";
@@ -19,6 +20,7 @@ import { useFeedSourceStore } from "@/store/feed-source-store";
 // rest of the UI: orange for asocialmedia, Bluesky blue for the bridge.
 const ORANGE_FILL =
   "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white";
+const MASTODON_FILL = "mastodon-3d-surface text-white";
 const BLUESKY_FILL = "bluesky-3d-surface text-white";
 
 interface SourceOption {
@@ -51,7 +53,7 @@ const AllNetworksMark = () => (
 
 const SOURCE_OPTIONS: SourceOption[] = [
   {
-    description: "asocialmedia and Bluesky together",
+    description: "asocialmedia, Bluesky and Mastodon",
     label: "All networks",
     mark: <AllNetworksMark />,
     value: "all",
@@ -71,6 +73,13 @@ const SOURCE_OPTIONS: SourceOption[] = [
     label: "Bluesky",
     mark: <BlueskyIcon className="size-4 text-current" tooltip={false} />,
     value: "bluesky",
+  },
+  {
+    description: "Public posts from the Fediverse",
+    label: "Mastodon",
+    value: "mastodon",
+    idleTone: "text-[#6364ff]",
+    mark: <MastodonIcon />,
   },
 ];
 
@@ -195,6 +204,8 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
             fill = ORANGE_FILL;
           } else if (opt.value === "bluesky") {
             fill = BLUESKY_FILL;
+          } else if (opt.value === "mastodon") {
+            fill = MASTODON_FILL;
           }
 
           let rowSkin = "text-foreground group sidebar-row-hover";
@@ -233,7 +244,11 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
                     : ""
                 )}
               >
-                {opt.mark}
+                {isSelected && opt.value === "mastodon" ? (
+                  <MastodonIcon reversed />
+                ) : (
+                  opt.mark
+                )}
               </span>
               <span className="min-w-0 flex-1">
                 <span
@@ -271,8 +286,8 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
 
       {following ? (
         <p className="text-muted-foreground mt-2 px-1 text-[11px] leading-snug">
-          Following shows ASM users and Bluesky accounts you follow in ASM. No
-          linked Bluesky account required.
+          Following shows asocialmedia, Bluesky and Mastodon accounts you follow
+          here.
         </p>
       ) : null}
     </FeedSettingsMenu>

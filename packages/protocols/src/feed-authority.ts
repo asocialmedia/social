@@ -139,7 +139,7 @@ export function decideFeedAuthority(
   };
 }
 
-export type FeedNetwork = "asm" | "bluesky";
+export type FeedNetwork = "asm" | "bluesky" | "mastodon";
 
 export function mixRankedNetworks<T extends { kind: FeedNetwork }>(
   native: readonly T[],
@@ -164,7 +164,7 @@ export function mixRankedNetworks<T extends { kind: FeedNetwork }>(
       recent.slice(-3).every((source) => source === last);
     const offset =
       offsets[(previous.length + result.length) % offsets.length] ?? 0;
-    const takeNative = streak ? last === "bluesky" : balance <= offset;
+    const takeNative = streak ? last !== "asm" : balance <= offset;
     const item = takeNative ? native[nativeIndex] : external[externalIndex];
     if (takeNative) {
       nativeIndex += 1;
@@ -205,7 +205,7 @@ export const feedMixReportSchema = z
     durationMs: z.number().int().min(0).max(60_000),
     mode: z.enum(["latest", "personalized", "trending"]),
     sources: z
-      .array(z.enum(["asm", "bluesky"]))
+      .array(z.enum(["asm", "bluesky", "mastodon"]))
       .min(1)
       .max(20),
   })
@@ -214,7 +214,10 @@ export type FeedMixReport = z.infer<typeof feedMixReportSchema>;
 
 export async function sendFeedMixReport(
   input: FeedMixReport,
-  options: { baseUrl?: string; headers?: HeadersInit } = {}
+  options: {
+    baseUrl?: string;
+    headers?: ConstructorParameters<typeof Headers>[0];
+  } = {}
 ) {
   const headers = new Headers(options.headers);
   headers.set("content-type", "application/json");

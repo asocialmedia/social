@@ -71,7 +71,7 @@ mock.module("@/components/feeds/feed-error-state", () => ({
 const { default: HashtagFeed } = await import("./hashtag-feed");
 
 const nativeKey = ["post-feed", "hashtag", "onepiece", "guest", "test-scope"];
-const remoteKey = ["bluesky-hashtag", "onepiece", "guest", "test-scope"];
+const remoteKey = ["bluesky-hashtag", "all", "onepiece", "guest", "test-scope"];
 const native = {
   nextCursor: null,
   posts: [{ content: "ASM #onepiece", id: "native" }],
@@ -127,18 +127,35 @@ test("a failed remote source leaves native hashtag results visible", () => {
   client.clear();
 });
 
-test.each(["asm", "bluesky"] as const)(
+test.each(["asm", "bluesky", "mastodon"] as const)(
   "hashtag source menu filters cached results to %s",
   (selected) => {
     const client = new QueryClient({
       defaultOptions: { queries: { retryOnMount: false } },
     });
     client.setQueryData(nativeKey, { pageParams: [null], pages: [native] });
-    client.setQueryData(remoteKey, { pageParams: [null], pages: [remote] });
+    const scopedKey = [...remoteKey];
+    scopedKey[1] = selected;
+    const mastodon = {
+      cursor: null,
+      items: [
+        {
+          id: "https://mastodon.social/users/test/statuses/1",
+          source: "mastodon",
+          text: "Mastodon #onepiece",
+          author: { id: "https://mastodon.social/users/test" },
+        },
+      ],
+    };
+    client.setQueryData(scopedKey, {
+      pageParams: [null],
+      pages: [selected === "mastodon" ? mastodon : remote],
+    });
     source = selected;
     try {
       const html = render(client);
       expect(html.includes("ASM #onepiece")).toBe(selected === "asm");
+      expect(html.includes("Mastodon #onepiece")).toBe(selected === "mastodon");
       expect(html.includes("Bluesky #onepiece")).toBe(selected === "bluesky");
     } finally {
       source = "all";

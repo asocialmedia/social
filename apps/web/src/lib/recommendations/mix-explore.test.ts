@@ -15,6 +15,18 @@ test("Explore preserves both source rankings and namespaces identities while ded
   ]);
 });
 
+test("Explore attributes Mastodon cards and Gusts to the provider on the signed delivery", () => {
+  const result = mixExplorePosts(
+    [],
+    [
+      { id: "42", source: "mastodon" },
+      { id: "42", source: "bluesky" },
+      { id: "42", source: "mastodon" },
+    ]
+  );
+  expect(result.map((entry) => entry.source)).toEqual(["mastodon", "bluesky"]);
+});
+
 test("an unavailable network never drops the other network's Explore results", () => {
   expect(
     mixExplorePosts([{ id: "native" }], []).map((entry) => entry.post.id)

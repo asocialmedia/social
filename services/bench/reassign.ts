@@ -21,13 +21,15 @@ async function exercise(run: number) {
     rows.map((_, i) => i)
   );
 }
+const restarting = Bun.argv[2] === "restart";
+const offset = restarting ? 8 : 0;
 let sequence = Promise.resolve();
 for (let run = 1; run <= 8; run += 1) {
-  sequence = sequence.then(() => exercise(run));
+  sequence = sequence.then(() => exercise(run + offset));
 }
 await sequence;
 const elapsed = performance.now() - start;
 assert.ok(elapsed < 10_000);
 console.log(
-  `Verified 8 uncached preparations after worker removal in ${Math.round(elapsed)} ms`
+  `Verified 8 uncached preparations after ${restarting ? "scheduler restart" : "worker removal"} in ${Math.round(elapsed)} ms`
 );

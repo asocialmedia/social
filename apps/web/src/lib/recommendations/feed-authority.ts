@@ -81,7 +81,7 @@ export async function readFeedAuthority() {
 }
 
 export function reportFeedServing(input: {
-  source: "asm" | "bluesky";
+  source: "asm" | "bluesky" | "mastodon";
   mode: string;
   items: number;
   newestAt: number;
@@ -140,7 +140,7 @@ export function reportFeedServing(input: {
 }
 
 export function reportFeedFeedback(
-  source: "asm" | "bluesky",
+  source: "asm" | "bluesky" | "mastodon",
   eventCounts: Record<string, number>
 ) {
   for (const [event, count] of Object.entries(eventCounts)) {
@@ -149,6 +149,9 @@ export function reportFeedFeedback(
 }
 
 export function reportFeedMix(input: FeedMixReport) {
+  const mastodon = input.sources.filter(
+    (source) => source === "mastodon"
+  ).length;
   const bluesky = input.sources.filter((source) => source === "bluesky").length;
   const attributes = { client: input.client, mode: input.mode };
   const longest = feedSourceStreak(input.sources);
@@ -157,7 +160,8 @@ export function reportFeedMix(input: FeedMixReport) {
   logger.info(
     {
       ...attributes,
-      asm: input.sources.length - bluesky,
+      asm: input.sources.length - bluesky - mastodon,
+      mastodon,
       bluesky,
       durationMs: input.durationMs,
       event: "feed.authority.delivered",

@@ -344,7 +344,7 @@ export async function createComment(
       try {
         await cancelMediaCleanup(mediaId);
       } catch (error) {
-        console.error(`Failed to cancel media cleanup for ${mediaId}:`, error);
+        console.error("Failed to cancel media cleanup", error);
       }
     })
   );

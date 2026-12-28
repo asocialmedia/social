@@ -1,5 +1,6 @@
 import {
-  externalPostSchema,
+  externalProvider,
+  mixedExternalPostSchema,
   externalCommentPageSchema,
   externalStateSchema,
 } from "@asm/protocols/discovery";
@@ -8,17 +9,18 @@ import { z } from "zod";
 
 import { authClient } from "@/features/auth/lib/auth-client";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { withAuthHeaders } from "@/lib/network/auth-headers";
 
 const detailSchema = z.object({
   comments: externalCommentPageSchema,
-  post: externalPostSchema.nullable(),
+  post: mixedExternalPostSchema.nullable(),
 });
 export const externalLibrarySchema = z.object({
   cursor: z
     .object({ externalPostId: z.string(), updatedAt: z.string() })
     .nullable(),
   items: z.array(
-    z.object({ post: externalPostSchema.nullable(), uri: z.string() })
+    z.object({ post: mixedExternalPostSchema.nullable(), uri: z.string() })
   ),
 });
 export async function externalRequest(
@@ -27,16 +29,18 @@ export async function externalRequest(
 ) {
   const cookie = await authClient.getCookie();
   const response = await fetch(
-    `${getApiBaseUrl()}/api/protocols/bluesky/interactions?${query}`,
+    `${getApiBaseUrl()}/api/protocols/${externalProvider(query.get("uri") ?? "")}/interactions?${query}`,
     {
       ...init,
-      headers: {
-        "x-asm-client": "mobile",
-        ...(cookie ? { cookie } : {}),
-        ...(init?.method === "POST"
-          ? { "content-type": "application/json" }
-          : {}),
-      },
+      headers: withAuthHeaders(
+        {
+          "x-asm-client": "mobile",
+          ...(init?.method === "POST"
+            ? { "content-type": "application/json" }
+            : {}),
+        },
+        cookie
+      ),
       signal: init?.signal
         ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)])
         : AbortSignal.timeout(20_000),
@@ -58,7 +62,7 @@ export async function mutateExternal(input: ExternalMutation) {
   return externalStateSchema
     .extend({ upstream: z.enum(["synced", "failed", "not_linked"]).optional() })
     .parse(
-      await externalRequest(new URLSearchParams(), {
+      await externalRequest(new URLSearchParams({ uri: input.uri }), {
         body: JSON.stringify(input),
         method: "POST",
       })
@@ -94,14 +98,23 @@ export async function readExternalDiscussion(
 export async function readExternalDetail(uri: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ kind: "post", detail: "1", uri });
   return z
-    .object({ post: externalPostSchema.nullable() })
+    .object({ post: mixedExternalPostSchema.nullable() })
     .parse(await externalRequest(query, { signal }));
 }
 
-export async function readExternalParent(uri: string, signal: AbortSignal) {
+export async function readExternalParent(
+  uri: string,
+  signal: AbortSignal,
+  quotedBy?: string
+) {
   const response = await externalRequest(
-    new URLSearchParams({ kind: "post", uri }),
+    new URLSearchParams({
+      kind: "post",
+      uri,
+      ...(quotedBy ? { quotedBy } : {}),
+    }),
     { signal }
   );
-  return z.object({ post: externalPostSchema.nullable() }).parse(response).post;
+  return z.object({ post: mixedExternalPostSchema.nullable() }).parse(response)
+    .post;
 }

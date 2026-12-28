@@ -1,6 +1,7 @@
 "use client";
 
 import type { UserData } from "@asm/db";
+import { watchMastodonClip } from "@asm/protocols/discovery";
 import { isRapidGustTap } from "@asm/ui/lib/aura-burst";
 import { DropdownMenuItem } from "@asm/ui/shadui/dropdown-menu";
 import {
@@ -41,17 +42,18 @@ import ExplicitContentGate from "@/components/posts/content/explicit-content-gat
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import ViewTracker from "@/components/posts/effects/view-counter";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { ExternalAuthorTooltip } from "@/components/protocols/external-author-tooltip";
 import {
   ExternalBookmarkButton,
   ExternalPostMenu,
 } from "@/components/protocols/external-post-controls";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { PostMeta } from "@/components/tags/post-meta";
 import { useVideoDelivery } from "@/lib/media/use-video-delivery";
 import { getPostAttachments } from "@/lib/posts/post-normalize";
 import type { PresentedPost } from "@/lib/posts/presentation";
 import { blueskyProfilePath } from "@/lib/protocols/paths";
+import { readProtocolResource } from "@/lib/protocols/read-resource";
 import { toggleAltReveal, useAltRevealed } from "@/lib/stores/alt-reveal-store";
 import { useExplicitRevealed } from "@/lib/stores/explicit-reveal-store";
 import { useVideoCaptionsStore } from "@/lib/stores/video-captions-store";
@@ -79,7 +81,63 @@ interface GustCardProps {
   shouldMountVideo?: boolean;
 }
 
-export const GustCard: React.FC<GustCardProps> = ({
+export function GustCard(props: GustCardProps) {
+  const { external } = props.post;
+  if (external?.source !== "mastodon") {
+    return <GustPlayer {...props} />;
+  }
+  return (
+    <MastodonGust
+      key={JSON.stringify([external.id, external.revision])}
+      {...props}
+      uri={external.id}
+      revision={external.revision}
+    />
+  );
+}
+function MastodonGust({
+  uri,
+  revision,
+  ...props
+}: GustCardProps & { uri: string; revision: string }) {
+  const [withdrawn, setWithdrawn] = useState(false);
+  const active = props.isActive && props.shouldMountVideo !== false;
+  useEffect(() => {
+    if (!active || withdrawn) {
+      return;
+    }
+    const params = new URLSearchParams({ kind: "post", uri });
+    const watch = watchMastodonClip(
+      uri,
+      revision,
+      (signal) =>
+        readProtocolResource(
+          `/api/protocols/mastodon/interactions?${params}`,
+          signal
+        ),
+      () => setWithdrawn(true)
+    );
+    function resume() {
+      if (!document.hidden) {
+        void watch.check();
+      }
+    }
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      watch.stop();
+    };
+  }, [active, withdrawn, uri, revision]);
+  if (withdrawn) {
+    return (
+      <div className="flex size-full items-center justify-center bg-black text-white">
+        This post is unavailable.
+      </div>
+    );
+  }
+  return <GustPlayer {...props} />;
+}
+const GustPlayer: React.FC<GustCardProps> = ({
   post,
   isActive,
   onUnavailable,
@@ -523,17 +581,18 @@ export const GustCard: React.FC<GustCardProps> = ({
       (!post.explicitContent || explicitRevealed || sharedExplicitRevealed),
     videoMedia?.hasHls,
     playbackIntent,
-    sourceVideo?.url
+    external?.source === "mastodon" ? undefined : sourceVideo?.url
   );
 
   if (!videoMedia) {
     return null;
   }
 
-  const thumbUrl = external
-    ? sourceVideo?.thumbnailUrl
-    : getMediaProxyUrl(videoMedia);
-  const videoUrl = external ? undefined : getMediaVideoUrl(videoMedia.id);
+  const clip = external?.source === "mastodon" ? sourceVideo?.url : undefined;
+  const label = external?.source === "mastodon" ? "Mastodon" : "Bluesky";
+  const poster = clip ? `${clip}&poster=1` : sourceVideo?.thumbnailUrl;
+  const thumbUrl = external ? poster : getMediaProxyUrl(videoMedia);
+  const videoUrl = external ? clip : getMediaVideoUrl(videoMedia.id);
   const canFollow = Boolean(
     !external &&
     user &&
@@ -819,7 +878,7 @@ export const GustCard: React.FC<GustCardProps> = ({
                   {authorName}
                 </Link>
                 {external ? (
-                  <BlueskyIcon />
+                  <ExternalSourceIcon source={external.source} />
                 ) : (
                   <UserBadge
                     badge={post.user?.badge}
@@ -975,7 +1034,7 @@ export const GustCard: React.FC<GustCardProps> = ({
               avatarUrl: external
                 ? external.author.avatarUrl
                 : post.user?.avatarUrl,
-              network: external ? "Bluesky" : "ASM",
+              network: external ? label : "ASM",
             }}
             externalPost={Boolean(external)}
             className="rail-3d-btn flex h-11! w-11! items-center justify-center rounded-full p-0 transition-transform hover:scale-105 active:scale-95"

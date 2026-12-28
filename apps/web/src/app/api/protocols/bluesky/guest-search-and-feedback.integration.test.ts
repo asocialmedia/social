@@ -30,7 +30,11 @@ mock.module("@/lib/auth/session", () => ({
 
 const { GET: search } = await import("./search/route");
 const { GET: hashtag } = await import("./hashtag/route");
-const { POST: mute, DELETE: undo } = await import("./feedback/route");
+const {
+  GET: preferences,
+  POST: mute,
+  DELETE: undo,
+} = await import("./feedback/route");
 
 beforeEach(async () => {
   reader = await users.create();
@@ -212,4 +216,28 @@ test("a Redis type error makes preference writes retryable without leaking stora
   await redis.del(feedbackKey());
   const recovered = await preference(mute);
   expect(recovered.status).toBe(200);
+});
+
+test("only the signed-in viewer can reconcile Mastodon mutes and undo", async () => {
+  const endpoint = "http://localhost/api/protocols/bluesky/feedback";
+  const read = () => preferences(new Request(endpoint));
+  const guest = await read();
+  expect(guest.status).toBe(401);
+  viewer = reader;
+  const authorId = "https://mastodon.social/users/test";
+  const value = {
+    authorId,
+    postId: `${authorId}/statuses/42`,
+    scope: "author",
+  };
+  await preference(mute, value);
+  const result = await read();
+  expect(result.headers.get("cache-control")).toContain("no-store");
+  expect(await result.json()).toEqual({
+    viewer: reader,
+    excluded: [`author:${authorId}`],
+  });
+  await preference(undo, value);
+  const restored = await read();
+  expect(await restored.json()).toEqual({ viewer: reader, excluded: [] });
 });

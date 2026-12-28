@@ -18,6 +18,8 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   externalPostSchema,
   externalUriSchema,
+  mastodonActorForPost,
+  mastodonInstance,
   defaultNetworkPreferences,
 } from "@asm/protocols/discovery";
 
@@ -28,7 +30,54 @@ import { externalPostView } from "@/lib/posts/presentation";
 import type { PresentedPost } from "@/lib/posts/presentation";
 import { postsForReader } from "@/lib/posts/reader-content-policy";
 import { consumeProtocolBudget } from "@/lib/protocols/budget";
+import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import { readBlueskyPosts } from "@/lib/protocols/service";
+
+async function recoverMastodonPosts(
+  uris: string[],
+  userId: string,
+  signal: AbortSignal
+) {
+  const saved = new Map<string, ExternalPost>();
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+  const origins = Map.groupBy(uris, (uri) =>
+    mastodonInstance.parse(new URL(uri).hostname)
+  );
+  await Promise.allSettled(
+    [...origins].map(async ([instance, refs]) => {
+      const requested = new Set(refs);
+      const ids = [...new Set(refs.map((uri) => uri.split("/").at(-1) ?? ""))];
+      // Bound each server independently. Rotate large collections so older
+      // references also get a chance to resolve on a later visit.
+      const windows = Math.ceil(ids.length / 80);
+      const first = (Math.floor(Date.now() / 30_000) % windows) * 80;
+      for (
+        let offset = first;
+        offset < Math.min(first + 80, ids.length);
+        offset += 20
+      ) {
+        deadline.throwIfAborted();
+        // oxlint-disable-next-line no-await-in-loop -- stop scheduling reads at the first budget rejection
+        await consumeProtocolBudget(userId, "read", true);
+        // oxlint-disable-next-line no-await-in-loop -- one read per origin at a time
+        const result = await readMastodonResource(
+          {
+            kind: "batch",
+            instance,
+            ids: ids.slice(offset, offset + 20).join(","),
+          },
+          deadline
+        );
+        for (const item of result.items) {
+          if (requested.has(item.id)) {
+            saved.set(item.id, item);
+          }
+        }
+      }
+    })
+  );
+  return saved;
+}
 
 async function recoverSavedPosts(
   uris: string[],
@@ -157,6 +206,7 @@ export async function savedLibrary(
     }
   }
 
+  let unavailableMastodon = 0;
   let unavailableBluesky = 0;
   const bskyItems: { post: PresentedPost; timestamp: number }[] = [];
   if (externalEngagements.length > 0) {
@@ -169,7 +219,19 @@ export async function savedLibrary(
     ]);
     const saved = new Map<string, ExternalPost>();
     const missing: string[] = [];
+    const federated: string[] = [];
     for (const { externalPost: entry } of externalEngagements) {
+      const actor = entry && mastodonActorForPost(entry.uri);
+      if (
+        entry &&
+        actor &&
+        url.searchParams.get("federated") === "1" &&
+        !blocked.has(actor) &&
+        !hidden.has(entry.uri)
+      ) {
+        federated.push(entry.uri);
+        continue;
+      }
       if (
         !entry ||
         hidden.has(entry.uri) ||
@@ -190,7 +252,14 @@ export async function savedLibrary(
         missing.push(entry.uri);
       }
     }
-    const recovered = await recoverSavedPosts(missing, user.id, request.signal);
+    const [recovered, verified] = await Promise.all([
+      recoverSavedPosts(missing, user.id, request.signal),
+      recoverMastodonPosts(federated, user.id, request.signal),
+    ]);
+    for (const [uri, post] of verified) {
+      saved.set(uri, post);
+    }
+    unavailableMastodon = federated.filter((uri) => !saved.has(uri)).length;
     unavailableBluesky = missing.filter((uri) => !recovered.has(uri)).length;
     const visibleUris = [...saved.keys(), ...recovered.keys()];
     const statePages = await Promise.all(
@@ -241,6 +310,7 @@ export async function savedLibrary(
       (!post.external || safe.has(post.external.id))
   );
   const data = {
+    ...(unavailableMastodon ? { unavailableMastodon } : {}),
     ...(unavailableBluesky ? { unavailableBluesky } : {}),
     nextCursor: null,
     posts: hydrated,

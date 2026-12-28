@@ -59,11 +59,11 @@ import {
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import {
   ExternalBookmarkAction,
   ExternalVoteAction,
 } from "@/features/feed/components/external-post-actions";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import {
   BookmarkToggle,
   VoteCluster,
@@ -1251,7 +1251,7 @@ export function PostMediaScreen({
                     {displayName}
                   </Text>
                   {post.external ? (
-                    <BlueskyIcon />
+                    <ExternalSourceIcon source={post.external.source} />
                   ) : (
                     <UserBadge
                       badge={author?.badge}
@@ -1270,6 +1270,7 @@ export function PostMediaScreen({
               <View style={styles.contentWrap}>
                 <BioContent
                   compactBlankLines
+                  sourceProvider={post.external?.source}
                   sourceSegments={post.external?.segments}
                   apiBase={apiBase}
                   bio={post.content}

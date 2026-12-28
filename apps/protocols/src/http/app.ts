@@ -41,6 +41,7 @@ export interface ProtocolsHealth {
 }
 
 export interface ProtocolsAppOptions {
+  mastodon?: (request: Request) => Promise<unknown>;
   search?: ReturnType<typeof createBlueskySearch>;
   explicitClient?: ProtocolsAppOptions["client"];
   explicitDiscover?: ProtocolsAppOptions["discover"];
@@ -256,6 +257,11 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
             return { error: "draining" };
           }
         })
+        .get(
+          "/mastodon",
+          ({ request }) =>
+            options.mastodon?.(request) ?? new Response(null, { status: 503 })
+        )
         .get("/capabilities", () => ({ protocols: [blueskyCapabilities] }))
         .get(
           "/bluesky/hashtag",

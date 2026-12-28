@@ -229,3 +229,87 @@ describe("People directory pagination", () => {
     expect(next.response.unavailableSources).toEqual(["bluesky"]);
   });
 });
+
+test("three sources drain independently without dropping rows at tiny page sizes", async () => {
+  const asm = makePeople("asm", 9);
+  const bluesky = makePeople("bluesky", 8);
+  const mastodon = makePeople("mastodon", 7);
+  const readers = {
+    ...makeReaders(asm, bluesky),
+    mastodon: makeReaders([], mastodon).bluesky,
+  };
+  for (const limit of [1, 2, 3, 4, 7, 24]) {
+    let cursor: string | null = null;
+    const received: string[] = [];
+    do {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each page supplies the next cursor.
+      const page = await readPeoplePage(
+        { ...options, limit, cursor, federated: true },
+        readers
+      );
+      expect(page.response.items.length).toBeLessThanOrEqual(limit);
+      received.push(...page.response.items.map(personKey));
+      cursor = page.response.nextCursor;
+      expect(received.length).toBeLessThanOrEqual(24);
+    } while (cursor);
+    expect(received.toSorted()).toEqual(
+      [...asm, ...bluesky, ...mastodon].map(personKey).toSorted()
+    );
+  }
+});
+test("legacy and explicit People filters never read another network", async () => {
+  const readers = makeReaders(makePeople("asm", 1), makePeople("bluesky", 1));
+  const legacy = await readPeoplePage(options, {
+    ...readers,
+    mastodon: failRead,
+  });
+  expect(legacy.response.partial).toBe(false);
+  expect(legacy.response.items.map(personKey)).toEqual(["asm:0", "bluesky:0"]);
+  const only = await readPeoplePage(
+    { ...options, source: "mastodon", federated: true },
+    {
+      ...readers,
+      asm: failRead,
+      bluesky: failRead,
+      mastodon: makeReaders([], makePeople("mastodon", 2)).bluesky,
+    }
+  );
+  expect(only.response.items.map(personKey)).toEqual([
+    "mastodon:0",
+    "mastodon:1",
+  ]);
+  expect(only.response.partial).toBe(false);
+  const outage = await readPeoplePage(
+    { ...options, federated: true },
+    { ...readers, mastodon: failRead }
+  );
+  expect(outage.response.items.map(personKey)).toEqual(["asm:0", "bluesky:0"]);
+  expect(outage.response.unavailableSources).toEqual(["mastodon"]);
+});
+
+test("a cold Mastodon inventory requests one head retry without delaying the primary directory", async () => {
+  const readers = {
+    ...makeReaders(makePeople("asm", 30), makePeople("bluesky", 20)),
+    mastodon: () =>
+      Promise.resolve({
+        done: true,
+        items: [],
+        nextOffset: 0,
+        unavailable: false,
+        pending: true,
+      }),
+  };
+  const params = { ...options, federated: true };
+  const first = await readPeoplePage(params, readers);
+  expect(first.response.items.length).toBeGreaterThan(0);
+  expect(
+    explorePeopleResponseSchema.parse(first.response).mastodonPending
+  ).toBe(true);
+  const next = await readPeoplePage(
+    { ...params, cursor: first.response.nextCursor },
+    readers
+  );
+  expect(next.response.mastodonPending).toBeUndefined();
+  const legacy = await readPeoplePage(options, readers);
+  expect(legacy.response.mastodonPending).toBeUndefined();
+});

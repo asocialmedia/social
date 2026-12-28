@@ -8,7 +8,11 @@ import {
   saveNetworkPreferences,
 } from "@asm/db";
 import type { ExternalAuthor, ExternalPost } from "@asm/protocols/contracts";
-import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import {
+  mastodonInventoryKey,
+  mastodonPostSchema,
+  defaultNetworkPreferences,
+} from "@asm/protocols/discovery";
 
 const ids = Array.from({ length: 7 }, () => crypto.randomUUID());
 const [
@@ -230,4 +234,61 @@ test("a remote outage retains native recommendations as a partial result", async
   } finally {
     unavailable = false;
   }
+});
+
+const suggestions = (viewer: string, mixed = true) =>
+  readDiscoverySuggestions(
+    viewer,
+    AbortSignal.timeout(10_000),
+    undefined,
+    mixed
+  );
+test("Mastodon suggestions respect topic scope, capability and live withdrawals on warm reads", async () => {
+  const now = new Date().toISOString();
+  const actor = "https://mastodon.social/users/federated";
+  const author = {
+    ...remoteAuthor(techTopic),
+    source: "mastodon",
+    handle: "federated@mastodon.social",
+    url: "https://mastodon.social/@federated",
+    id: actor,
+  };
+  const row = mastodonPostSchema.parse({
+    ...remotePost(techTopic),
+    source: "mastodon",
+    author,
+    id: `${actor}/statuses/42`,
+    url: `${author.url}/42`,
+    indexedAt: now,
+    createdAt: now,
+    countersObservedAt: Date.now(),
+    revision: now,
+    segments: [{ text: techTopic }],
+    upstreamCounts: { likes: 25, replies: 6, reposts: 4, quotes: 0 },
+  });
+  await redis.set(mastodonInventoryKey, JSON.stringify([row]), "EX", 60);
+  try {
+    const tech = await suggestions(techViewer);
+    expect(tech.posts.find((item) => item.id === row.id)?.href).toStartWith(
+      "/network/mastodon?"
+    );
+    expect(tech.accounts.find((item) => item.id === actor)?.handle).toBe(
+      author.handle
+    );
+    const garden = await suggestions(gardenViewer);
+    expect(garden.posts.some((item) => item.id === row.id)).toBe(false);
+    const legacy = await suggestions(techViewer, false);
+    expect(legacy.accounts.some((item) => item.source === "mastodon")).toBe(
+      false
+    );
+    const warm = await suggestions(techViewer);
+    expect(warm.posts.find((item) => item.id === row.id)?.displayName).toBe(
+      techTopic
+    );
+  } finally {
+    await redis.del(mastodonInventoryKey);
+  }
+  const withdrawn = await suggestions(techViewer);
+  expect(withdrawn.posts.some((item) => item.id === row.id)).toBe(false);
+  expect(withdrawn.accounts.some((item) => item.id === actor)).toBe(false);
 });

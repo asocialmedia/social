@@ -488,3 +488,25 @@ describe("spotlightTarget", () => {
     ).toBeUndefined();
   });
 });
+
+test("Spotlight preserves Mastodon identity and navigates to the original in app", () => {
+  const actor = "https://mastodon.social/users/reader";
+  const uri = `${actor}/statuses/42`;
+  const author = {
+    displayName: "Reader",
+    handle: "reader@mastodon.social",
+    id: actor,
+  };
+  const items = spotlightResultItems(
+    undefined,
+    { profiles: [author], posts: [{ author, id: uri, text: "Software" }] },
+    "all"
+  );
+  expect(items.map((item) => item.source)).toEqual(["mastodon", "mastodon"]);
+  expect(items[0]?.href).toBe(
+    `/network/mastodon/profile?actor=${encodeURIComponent(actor)}`
+  );
+  expect(items[1]?.href).toBe(
+    `/network/mastodon?uri=${encodeURIComponent(uri)}`
+  );
+});

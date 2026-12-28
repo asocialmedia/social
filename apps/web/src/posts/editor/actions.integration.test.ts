@@ -1,7 +1,16 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import {
   MEDIA_ANALYZE_QUEUE,
+  MEDIA_SCAN_QUEUE,
   NOTIFICATIONS_QUEUE,
   SYSTEM_MODERATION_USER_ID,
   closePrisma,
@@ -41,6 +50,24 @@ const externalSource: ExternalPost = {
   upstreamCounts: { likes: 0, quotes: 0, replies: 0, reposts: 0 },
   url: `https://bsky.app/profile/author.test/post/${fixture}`,
 };
+const actor = "https://mastodon.social/users/publisher";
+const mastodonUri = `${actor}/statuses/41492`;
+const original: ExternalPost = {
+  ...externalSource,
+  author: {
+    ...externalSource.author,
+    source: "mastodon",
+    id: actor,
+    handle: "publisher@mastodon.social",
+    url: "https://mastodon.social/@publisher",
+  },
+  id: mastodonUri,
+  url: "https://mastodon.social/@publisher/41492",
+  revision: externalSource.createdAt,
+  countersObservedAt: Date.now(),
+  source: "mastodon",
+  tags: [],
+};
 const conversations: string[] = [];
 const tags: string[] = [];
 let author: string;
@@ -57,6 +84,13 @@ let observeExpiry: Promise<void> | undefined;
 const readSource = mock(() =>
   Promise.resolve(sourceAvailable ? [externalSource] : [])
 );
+mock.module("@/lib/protocols/mastodon-service", () => ({
+  readMastodonResource: ({ uri }: { uri: string }) =>
+    Promise.resolve({
+      post: sourceAvailable && uri === mastodonUri ? original : null,
+      items: [],
+    }),
+}));
 mock.module("@/lib/protocols/service", () => ({
   readBlueskyPosts: readSource,
 }));
@@ -97,6 +131,7 @@ afterEach(async () => {
 });
 afterAll(async () => {
   try {
+    await tables.ExternalPosts.where({ uri: mastodonUri }).deleteAndCount();
     await tables.ExternalPosts.where({ uri: externalUri }).deleteAndCount();
     if (tags.length) {
       await tables.Tag.where((tag) => tag.id.in(tags)).deleteAndCount();
@@ -226,6 +261,37 @@ test("attachment ownership commits before cache expiry and queueing", async () =
   expect(cacheExpirations).toEqual([
     { options: { expire: 0 }, postId: post.id, tag: "media-object" },
   ]);
+});
+
+test("media queue failures after publishing use fixed log messages without attachment IDs", async () => {
+  const [media] = await tables.PostMedia.createAll([mediaFixture()]);
+  const cleanupError = new Error("Cleanup unavailable");
+  const analysisError = new Error("Analysis unavailable");
+  const cleanup = spyOn(
+    getQueue(MEDIA_SCAN_QUEUE),
+    "remove"
+  ).mockRejectedValueOnce(cleanupError);
+  const analysis = spyOn(getQueue(MEDIA_ANALYZE_QUEUE), "getJob")
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(analysisError);
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const post = await publish({ mediaIds: [media.id] });
+    const attached = await tables.PostMedia.where({ id: media.id }).first();
+    expect(attached?.postId).toBe(post.id);
+    expect(log).toHaveBeenCalledWith(
+      "Failed to cancel media cleanup",
+      cleanupError
+    );
+    expect(log).toHaveBeenCalledWith(
+      "Failed to enqueue media analysis",
+      analysisError
+    );
+  } finally {
+    log.mockRestore();
+    analysis.mockRestore();
+    cleanup.mockRestore();
+  }
 });
 
 test("a partial attachment claim rolls back both the post and the eligible attachment", async () => {
@@ -411,4 +477,22 @@ test("publishes a native fleet linked to a persisted server-verified external sn
     parentPostId: null,
   });
   expect(readSource).toHaveBeenCalledTimes(1);
+});
+
+test("a local Mastodon response validates the origin, preserves its canonical parent and stores no source content", async () => {
+  sourceAvailable = false;
+  await expect(publish({ externalParentUri: mastodonUri })).rejects.toThrow(
+    "unavailable"
+  );
+  sourceAvailable = true;
+  const response = await publish({ externalParentUri: mastodonUri });
+  const parent = await tables.ExternalPosts.where({ uri: mastodonUri }).first();
+  expect(parent).toMatchObject({
+    authorId: actor,
+    source: "mastodon",
+    snapshot: null,
+  });
+  const saved = await tables.Posts.where({ id: response.id }).first();
+  expect(saved?.externalParentId).toBe(parent?.id);
+  expect(readSource).not.toHaveBeenCalled();
 });

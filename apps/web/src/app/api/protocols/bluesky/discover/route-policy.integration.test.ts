@@ -6,6 +6,8 @@ import {
   closeQueueConnections,
   EXTERNAL_MEDIA_SAFETY_QUEUE,
   externalMediaSafetyInput,
+  mutateExternalPost,
+  prisma,
   getQueue,
   recordPromotionObservations,
   recordSharedTopicRelations,
@@ -22,6 +24,9 @@ import {
   discoveryTopicsSchema,
   feedAuthorityKeys,
   matchesAvoidedTopic,
+  mastodonAttachmentPath,
+  mastodonInventoryKey,
+  mastodonPostSchema,
 } from "@asm/protocols/discovery";
 import type {
   DiscoveryContent,
@@ -68,6 +73,8 @@ mock.module("@/lib/auth/session", () => ({
 }));
 mock.module("@/lib/protocols/service", () => ({
   readBlueskyDiscovery: read,
+  readBlueskySearch: () =>
+    Promise.resolve({ posts: upstream.items, profiles: [], unavailable: [] }),
   readBlueskyPosts: () => Promise.resolve([]),
   readBlueskyProfileResource: () =>
     Promise.resolve({ cursor: null, items: [] }),
@@ -242,7 +249,13 @@ beforeEach(async () => {
   read.mockClear();
 });
 
+const originalMastodonReads = process.env.ASM_MASTODON_READS;
 afterEach(async () => {
+  if (originalMastodonReads === undefined) {
+    delete process.env.ASM_MASTODON_READS;
+  } else {
+    process.env.ASM_MASTODON_READS = originalMastodonReads;
+  }
   subscriber.disconnect();
   for (const args of read.mock.calls) {
     keys.add(
@@ -1078,4 +1091,413 @@ test("a single supplementary character cannot invalidate the learning receipt fo
   expect(observation.topics).toContain("漫画");
   expect(observation.topics).toContain("🚀🌙");
   expect(observation.topics).not.toContain("🎨");
+});
+
+const getMixedDiscovery = async (query: string) => {
+  const res = await GET(
+    new Request(`http://localhost/api/protocols/bluesky/discover?${query}`)
+  );
+  expect(res.status).toBe(200);
+  return res.json() as Promise<DiscoveryPage>;
+};
+
+function federated(
+  name: string,
+  text: string,
+  localId = 1,
+  stamp = new Date().toISOString()
+) {
+  const url = `https://mastodon.social/@${name}`;
+  const id = `https://mastodon.social/users/${name}`;
+  return {
+    ...post("mastodon", text),
+    tags: [],
+    source: "mastodon",
+    revision: stamp,
+    createdAt: stamp,
+    indexedAt: stamp,
+    countersObservedAt: Date.now(),
+    id: `${id}/statuses/${localId}`,
+    url: `${url}/${localId}`,
+    author: {
+      id,
+      url,
+      handle: `${name}@mastodon.social`,
+      displayName: name,
+      labels: [],
+      upstreamCounts: {},
+      source: "mastodon",
+    },
+  };
+}
+
+test("All networks keeps eligible Mastodon results when Bluesky is rate limited", async () => {
+  read.mockRejectedValueOnce(
+    new ProtocolGatewayError(429, "upstream_unavailable", 60)
+  );
+  const posts = [
+    federated("otter", "Software debugging with a deterministic profiler"),
+    federated("puffin", "Software compiler optimizations for embedded systems"),
+    federated("tern", "Software release automation and testing tools"),
+  ];
+  keys.add(mastodonInventoryKey);
+  await redis.set(mastodonInventoryKey, JSON.stringify(posts), "EX", 60);
+  const page = await getMixedDiscovery("mode=latest&mixed=1&federated=1");
+  expect(page).toMatchObject({
+    sourceStatus: { reason: "rate_limited" },
+    cursor: null,
+  });
+  expect(page.items.map((item) => item.id).toSorted()).toEqual(
+    posts.map((item) => item.id).toSorted()
+  );
+});
+
+test("Mastodon-only discovery applies the same profile rules without an AT read or fallback", async () => {
+  const allowed = federated(
+    "goose",
+    "Software debugging with a deterministic profiler"
+  );
+  const unrelated = federated("gander", "Election news and politics");
+  keys.add(mastodonInventoryKey);
+  await redis.set(
+    mastodonInventoryKey,
+    JSON.stringify([allowed, unrelated]),
+    "EX",
+    60
+  );
+  delete process.env.ASM_MASTODON_READS;
+  const request = "mode=latest&source=mastodon&mixed=1&federated=1";
+  const page = await getMixedDiscovery(request);
+  expect(page.items.map((item) => item.id)).toEqual([allowed.id]);
+  expect(page.cursor).toBeNull();
+  const legacy = await getMixedDiscovery("mode=latest&source=mastodon");
+  expect(legacy.items).toEqual([]);
+  const video = await getMixedDiscovery(`${request}&content=video`);
+  expect(video.items).toEqual([]);
+  process.env.ASM_MASTODON_READS = "0";
+  const disabled = await getMixedDiscovery(request);
+  expect(disabled.items).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("mixed discovery ranks eligible Mastodon supplements without leaking them to old clients, other profiles or repeating them on continuations", async () => {
+  const allowed = federated(
+    "alice",
+    "Software debugging with a deterministic profiler"
+  );
+  const unrelated = federated("bob", "Election news and politics");
+  const expired = {
+    ...federated("carol", "Open source software projects"),
+    countersObservedAt: Date.now() - 100_000,
+  };
+  const low = federated(
+    "dawn",
+    "Software release notes and performance benchmarks",
+    4,
+    allowed.createdAt
+  );
+  low.upstreamCounts.likes = 0;
+  const later = {
+    ...federated(
+      "rustacean",
+      "Software compiler optimizations and memory allocation"
+    ),
+    createdAt: new Date(Date.now() - 90_000).toISOString(),
+  };
+  keys.add(mastodonInventoryKey);
+  await redis.set(
+    mastodonInventoryKey,
+    JSON.stringify([allowed, unrelated, expired, low, later]),
+    "EX",
+    60
+  );
+  await mutateExternalPost({
+    action: "bookmark",
+    active: true,
+    userId: viewerId,
+    uri: allowed.id,
+    post: mastodonPostSchema.parse(allowed),
+  });
+  process.env.ASM_MASTODON_READS = "0";
+  const disabled = await getMixedDiscovery("mode=latest&mixed=1&federated=1");
+  expect(disabled.items.every((item) => item.source === "bluesky")).toBe(true);
+  process.env.ASM_MASTODON_READS = "1";
+  const head = await getMixedDiscovery("mode=latest&mixed=1&federated=1");
+  expect(
+    head.items.find((item) => item.id === allowed.id)?.asm?.bookmarked
+  ).toBe(true);
+  await prisma.orm.public.ExternalPosts.where({
+    uri: allowed.id,
+  }).deleteAndCount();
+  expect(head.cursor).toBe(upstream.cursor);
+  expect(head.items.map((x) => x.id)).toContain(upstream.items[1].id);
+  expect(
+    head.items.filter((x) => x.source === "mastodon").map((x) => x.id)
+  ).toEqual([allowed.id, low.id]);
+  const ranked = await getMixedDiscovery("mode=trending&mixed=1&federated=1");
+  const supplement = ranked.items.find((x) => x.source === "mastodon");
+  expect(supplement?.id).toBe(allowed.id);
+  expect(ranked.items.map((x) => x.id)).not.toContain(low.id);
+  expect(supplement?.networkRecommendationToken).toBeString();
+  const receipt = await verifyNetworkObservation(
+    viewerId,
+    supplement?.networkRecommendationToken ?? ""
+  );
+  expect(receipt.source).toBe("mastodon");
+  const legacy = await getMixedDiscovery("mode=latest&mixed=1");
+  const only = await getMixedDiscovery("mode=latest&federated=1");
+  const original = upstream;
+  upstream = {
+    cursor: crypto.randomUUID(),
+    partial: false,
+    items: [
+      {
+        ...post("nextpage", "Software concurrency with virtual threads"),
+        createdAt: new Date(Date.now() - 120_000).toISOString(),
+      },
+    ],
+  };
+  const next = await getMixedDiscovery(
+    `mode=latest&mixed=1&federated=1&cursor=${head.cursor}`
+  );
+  expect(next.items.map((item) => item.id)).toContain(later.id);
+  expect(next.items.map((item) => item.id)).toContain(upstream.items[0].id);
+  expect(
+    next.items.some((item) =>
+      head.items.some((previous) => previous.id === item.id)
+    )
+  ).toBe(false);
+  const times = [...head.items, ...next.items].map((item) =>
+    Date.parse(item.createdAt)
+  );
+  expect(times).toEqual(times.toSorted((a, b) => b - a));
+  upstream = original;
+  for (const page of [legacy, only]) {
+    expect(page.items.every((item) => item.source === "bluesky")).toBe(true);
+  }
+  await redis.set(mastodonInventoryKey, "malformed", "EX", 60);
+  const fallback = await getMixedDiscovery("mode=latest&mixed=1&federated=1");
+  expect(fallback.items.map((x) => x.id)).toEqual(
+    legacy.items.map((x) => x.id)
+  );
+});
+
+function primaryPage(page: number, start: number): DiscoveryPage {
+  return {
+    cursor: page < 9 ? crypto.randomUUID() : null,
+    partial: false,
+    items: Array.from({ length: 10 }, (_, offset) => {
+      const index = page * 10 + offset;
+      const item = post(`level${index}`, `Software case ${index}`);
+      const time = new Date(start - index * 1000).toISOString();
+      return { ...item, createdAt: time, indexedAt: time };
+    }),
+  };
+}
+
+async function seedMixedInventory(start: number) {
+  process.env.ASM_MASTODON_READS = "1";
+  const rows = Array.from({ length: 10 }, (_, index) =>
+    federated(
+      `engineer${index}`,
+      `Software update ${index}`,
+      index + 1,
+      new Date(start - index * 10_000 - 4500).toISOString()
+    )
+  );
+  keys.add(mastodonInventoryKey);
+  await redis.set(mastodonInventoryKey, JSON.stringify(rows), "EX", 90);
+  return rows;
+}
+
+test("Latest preserves all 100 primary posts across ten chronological mixed pages", async () => {
+  const start = Date.now() - 1000;
+  const supplements = await seedMixedInventory(start);
+  const cursors = new Set<string>();
+  const received: ExternalPost[] = [];
+  let query = "mode=latest&mixed=1&federated=1";
+  for (let page = 0; page < 10; page += 1) {
+    upstream = primaryPage(page, start);
+    // oxlint-disable-next-line no-await-in-loop -- the previous page owns the continuation
+    const result = await getMixedDiscovery(query);
+    expect(
+      result.items
+        .filter((item) => item.source === "bluesky")
+        .map((item) => item.id)
+    ).toEqual(upstream.items.map((item) => item.id));
+    expect(result.cursor).toBe(upstream.cursor);
+    received.push(...result.items);
+    if (result.cursor) {
+      expect(cursors.has(result.cursor)).toBe(false);
+      cursors.add(result.cursor);
+      query = `mode=latest&mixed=1&federated=1&cursor=${result.cursor}`;
+    }
+  }
+  expect(cursors.size).toBe(9);
+  expect(
+    received.filter((item) => item.source === "mastodon").map((item) => item.id)
+  ).toEqual(supplements.map((item) => item.id));
+  expect(new Set(received.map((item) => item.id)).size).toBe(110);
+  const times = received.map((item) => Date.parse(item.createdAt));
+  expect(times).toEqual(times.toSorted((a, b) => b - a));
+});
+
+// This opt-in measurement uses the real gateway, policy, PostgreSQL and Redis
+// with disposable guest cookies and fixture upstream reads. No public traffic.
+if (
+  process.env.ASM_TEST_CONTAINERS === "1" &&
+  process.env.ASM_TEST_MIXED_LOAD === "1"
+) {
+  test("measure mixed discovery under independent guest bursts", async () => {
+    session = null;
+    const start = Date.now() - 1000;
+    await seedMixedInventory(start);
+    upstream = primaryPage(0, start);
+    const cache = await cacheKey("trending");
+    const measure = async (concurrency: number, warm: boolean) => {
+      await (warm ? seedHead("trending", upstream) : cacheRedis.del(cache));
+      const before = process.cpuUsage();
+      const requests = Array.from(
+        { length: concurrency },
+        () =>
+          new Request(
+            "http://localhost/api/protocols/bluesky/discover?mode=trending&mixed=1&federated=1",
+            { headers: protocolRequestHeaders() }
+          )
+      );
+      read.mockClear();
+      const records = await Promise.all(
+        requests.map(async (request) => {
+          const begin = performance.now();
+          const response = await GET(request);
+          const bytes = await response.bytes();
+          const body = JSON.parse(
+            new TextDecoder().decode(bytes)
+          ) as DiscoveryPage;
+          const items = body.items ?? [];
+          return {
+            ms: performance.now() - begin,
+            bytes: bytes.length,
+            status: response.status,
+            primary: items.filter((item) => item.source === "bluesky").length,
+            additional: items.filter((item) => item.source === "mastodon")
+              .length,
+            duplicates:
+              items.length - new Set(items.map((item) => item.id)).size,
+          };
+        })
+      );
+      const cpu = process.cpuUsage(before);
+      const times = records.map((entry) => entry.ms).toSorted((a, b) => a - b);
+      const percentiles = [0.5, 0.95, 0.99].map((fraction) =>
+        Math.ceil(times[Math.ceil(times.length * fraction) - 1] ?? 0)
+      );
+      const errors = records.filter((entry) => entry.status !== 200).length;
+      const primary = records.reduce((sum, entry) => sum + entry.primary, 0);
+      const additional = records.reduce(
+        (sum, entry) => sum + entry.additional,
+        0
+      );
+      const bytes = records.reduce((sum, entry) => sum + entry.bytes, 0);
+      process.stdout.write(
+        `${JSON.stringify({
+          event: "mixed_load",
+          concurrency,
+          warm,
+          percentiles,
+          errors,
+          primary,
+          additional,
+          bytes,
+          upstreamReads: read.mock.calls.length,
+          cpuMs: Math.round((cpu.system + cpu.user) / 1000),
+          rss: process.memoryUsage().rss,
+        })}\n`
+      );
+      expect(errors).toBe(0);
+      expect(primary).toBe(concurrency * upstream.items.length);
+      expect(additional).toBeGreaterThan(0);
+      expect(records.every((entry) => !entry.duplicates)).toBe(true);
+    };
+    for (const concurrency of [1, 10, 50, 100]) {
+      for (const warm of [false, true]) {
+        // oxlint-disable-next-line no-await-in-loop -- each burst needs an isolated cache state
+        await measure(concurrency, warm);
+      }
+    }
+  }, 60_000);
+}
+
+const searchRequest = (query: string) =>
+  new Request(`http://localhost/api/protocols/bluesky/search?${query}`);
+test("Scoped search and hashtags find live Mastodon identities and drop withdrawn records", async () => {
+  const { GET: search } = await import("../search/route");
+  const { GET: hashtag } = await import("../hashtag/route");
+  const entry = {
+    ...federated("reader", "Software development and #rust"),
+    tags: ["rust"],
+  };
+  keys.add(mastodonInventoryKey);
+  await redis.set(mastodonInventoryKey, JSON.stringify([entry]), "EX", 60);
+  const flags = "mixed=1&federated=1&source=mastodon";
+  const profile = await search(
+    searchRequest(`q=@reader@mastodon.social&kind=user&${flags}`)
+  );
+  expect(profile.status).toBe(200);
+  expect(await profile.json()).toMatchObject({
+    profiles: [{ id: entry.author.id, source: "mastodon" }],
+    posts: [],
+  });
+  const mixed = await search(searchRequest("q=software&mixed=1&federated=1"));
+  const body = (await mixed.json()) as { posts: { source: string }[] };
+  expect(body.posts.map((item) => item.source)).toContain("mastodon");
+  expect(body.posts.map((item) => item.source)).toContain("bluesky");
+  const legacy = await search(searchRequest("q=software"));
+  const old = (await legacy.json()) as { posts: { source: string }[] };
+  expect(old.posts.every((item) => item.source === "bluesky")).toBe(true);
+  const tag = await hashtag(searchRequest(`tag=rust&${flags}`));
+  expect(await tag.json()).toMatchObject({ items: [{ id: entry.id }] });
+  await redis.del(mastodonInventoryKey);
+  const withdrawn = await search(searchRequest(`q=software&${flags}`));
+  expect(await withdrawn.json()).toMatchObject({ posts: [], profiles: [] });
+});
+
+test("Gusts only returns a reviewed Mastodon clip for a capable client and an exact revision", async () => {
+  const entry = federated("filmer", "Software profiling workflow");
+  const item = mastodonPostSchema.parse({
+    ...entry,
+    media: [
+      {
+        url: mastodonAttachmentPath(entry.id, entry.revision, 0),
+        type: "video",
+        height: 480,
+        width: 320,
+        alt: "Demo",
+      },
+    ],
+  });
+  const query = "mode=latest&mixed=1&federated=1&source=mastodon&content=video";
+  keys.add(mastodonInventoryKey);
+  trackedSafety.add(externalMediaSafetyInput(item).key);
+  await redis.set(mastodonInventoryKey, JSON.stringify([item]), "EX", 60);
+  const unknown = await getMixedDiscovery(`${query}&clips=1`);
+  expect(unknown.items).toEqual([]);
+  await markSafe(item);
+  const legacy = await getMixedDiscovery(query);
+  expect(legacy.items).toEqual([]);
+  const reviewed = await getMixedDiscovery(`${query}&clips=1`);
+  expect(reviewed.items.map((row) => row.id)).toEqual([item.id]);
+  const edited = new Date(Date.parse(item.revision) + 1).toISOString();
+  const update = {
+    ...item,
+    revision: edited,
+    media: item.media.map((asset) => ({
+      ...asset,
+      url: mastodonAttachmentPath(item.id, edited, 0),
+    })),
+  };
+  trackedSafety.add(externalMediaSafetyInput(update).key);
+  await redis.set(mastodonInventoryKey, JSON.stringify([update]), "EX", 60);
+  const next = await getMixedDiscovery(`${query}&clips=1`);
+  expect(next.items).toEqual([]);
 });

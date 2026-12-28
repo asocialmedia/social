@@ -76,7 +76,7 @@ export function externalPostView(post: ExternalPost): PresentedPost {
         ? { aiGenerated: true, aiGeneratedSource: "bluesky-label" as const }
         : {}),
       altText: media.alt,
-      hasHls: media.type === "video",
+      hasHls: media.type === "video" && post.source === "bluesky",
       height: media.height ?? null,
       id: media.url,
       thumbnailKey: media.thumbnailUrl ?? null,
@@ -110,6 +110,7 @@ export function externalPostView(post: ExternalPost): PresentedPost {
       : null,
     explicitContent: blueskyMediaIsExplicit(post),
     external: post,
+    externalParent: post.quotedUri ? { uri: post.quotedUri } : null,
     id: post.id,
     networkRecommendationToken: post.networkRecommendationToken,
     recommendationSources: post.recommendationSources,

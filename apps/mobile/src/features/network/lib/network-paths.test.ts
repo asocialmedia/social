@@ -241,3 +241,18 @@ test("a colliding profile name keeps its account path instead of opening a delet
   const link = profileShareUrl({ username: "Deletion-Status" });
   expect(nativeNetworkPath(link)).toBe("/users/Deletion-Status");
 });
+
+test("Mastodon uses the shared external media and follow manager routes", () => {
+  const encoded = encodeURIComponent(
+    "https://mastodon.social/users/artist/statuses/42"
+  );
+  expect(nativeNetworkPath("/network/mastodon/following")).toBe(
+    "/external-following?source=mastodon"
+  );
+  expect(nativeNetworkPath(`/network/mastodon?uri=${encoded}&media=2`)).toBe(
+    `/external-media?index=2&uri=${encoded}`
+  );
+  expect(
+    nativeNetworkPath(`/network/mastodon?uri=${encoded}&media=4`)
+  ).toBeNull();
+});

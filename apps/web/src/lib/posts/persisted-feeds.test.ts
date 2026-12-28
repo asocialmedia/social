@@ -245,3 +245,32 @@ test("a recently rewritten legacy preview is revalidated but a genuine terminal 
   }
   source.clear();
 });
+
+test("mixed snapshots keep the Bluesky preview and refresh ephemeral Mastodon rows on restore", () => {
+  const client = new QueryClient();
+  const key = ["bluesky-discovery", "trending", "alice"];
+  client.setQueryData(key, {
+    pages: [
+      {
+        items: [
+          { id: "at://preview", source: "bluesky" },
+          { id: "do-not-cache", source: "mastodon" },
+        ],
+        cursor: "position",
+      },
+    ],
+    pageParams: [null],
+  });
+  const text = serializeFeedSnapshot({
+    buster: "test",
+    timestamp: Date.now(),
+    clientState: dehydrate(client),
+  });
+  expect(text).not.toContain("do-not-cache");
+  expect(text).toContain("at://preview");
+  expect(
+    restoreFeedSnapshot(text, "alice").clientState.queries[0].state
+      .isInvalidated
+  ).toBe(true);
+  client.clear();
+});

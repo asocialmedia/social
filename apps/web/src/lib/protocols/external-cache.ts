@@ -1,6 +1,6 @@
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
-  externalPostSchema,
+  mixedExternalPostSchema,
   externalAuthorSchema,
 } from "@asm/protocols/discovery";
 import type { ExternalMutation } from "@asm/protocols/discovery";
@@ -26,7 +26,7 @@ export function cachedExternalAuthor(
   }
   const record = data as Record<string, unknown>;
   if (
-    record.source === "bluesky" &&
+    (record.source === "bluesky" || record.source === "mastodon") &&
     (record.id === actor || record.handle === actor)
   ) {
     const parsed = externalAuthorSchema.safeParse(data);
@@ -94,8 +94,11 @@ export function cachedExternalPost(
     return undefined;
   }
   const record = data as Record<string, unknown>;
-  if (record.id === uri && record.source === "bluesky") {
-    const parsed = externalPostSchema.safeParse(data);
+  if (
+    record.id === uri &&
+    (record.source === "bluesky" || record.source === "mastodon")
+  ) {
+    const parsed = mixedExternalPostSchema.safeParse(data);
     if (parsed.success) {
       return parsed.data;
     }
@@ -122,7 +125,10 @@ export function patchExternalState(
     return next.some((item, index) => item !== data[index]) ? next : data;
   }
   const record = data as Record<string, unknown>;
-  if (record.source === "bluesky" && record.id === uri) {
+  if (
+    (record.source === "bluesky" || record.source === "mastodon") &&
+    record.id === uri
+  ) {
     return { ...record, asm: state };
   }
   let result = record;

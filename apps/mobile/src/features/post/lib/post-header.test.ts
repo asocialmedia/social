@@ -65,3 +65,11 @@ describe("externalPostHeader", () => {
     });
   });
 });
+
+test("a cold Mastodon detail resolves its canonical actor and keeps the platform in its header", () => {
+  const actor = "https://mastodon.social/ap/users/9";
+  expect(externalUriActor(`${actor}/statuses/42`)).toBe(actor);
+  expect(externalPostHeader(null, undefined, "Mastodon").subtitle).toBe(
+    "Mastodon"
+  );
+});

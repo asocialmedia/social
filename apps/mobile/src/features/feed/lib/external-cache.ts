@@ -7,6 +7,10 @@ import { getExternalPostView } from "./external-post-view";
 const posts = new Map<string, ExternalPost>();
 const authors = new Map<string, ExternalAuthor>();
 export function rememberExternalPost(post: ExternalPost, viewer: string) {
+  // Opening a Mastodon object always rechecks availability at the source.
+  if (post.source === "mastodon") {
+    return;
+  }
   posts.set(`${viewer}:${post.id}`, post);
   authors.set(post.author.id, post.author);
   if (posts.size > 300) {

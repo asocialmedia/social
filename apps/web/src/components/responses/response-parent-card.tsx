@@ -2,6 +2,7 @@ import type { PostParentData } from "@asm/db";
 // oxlint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
 import { parentPreviewAiBadge } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { externalDetailPath, mastodonPostId } from "@asm/protocols/discovery";
 import { ImageOff } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -15,7 +16,7 @@ import UserBadge from "@/components/layouts/user/user-badge";
 import { AiGeneratedBadge } from "@/components/media/ai-generated-badge";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import PostLinkEmbeds from "@/components/posts/embeds/link-embeds";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { isInteractiveTarget } from "@/lib/interactive-target";
 import { parseStoredEmbeds } from "@/lib/link-embeds/shared";
@@ -53,8 +54,12 @@ export function ResponseParentRow({
         userId: parent.userId,
       })
     : `/posts/${parentPostId}`;
-  if (external || parentPostId.startsWith("at://")) {
-    href = `/network/bluesky?uri=${encodeURIComponent(external?.id ?? parentPostId)}`;
+  if (
+    external ||
+    parentPostId.startsWith("at://") ||
+    mastodonPostId.safeParse(parentPostId).success
+  ) {
+    href = externalDetailPath(external?.id ?? parentPostId);
   }
 
   const handleRowClick = useCallback(
@@ -172,7 +177,7 @@ export function ResponseParentRow({
             >
               {displayName}
             </Link>
-            {external ? <BlueskyIcon /> : null}
+            {external ? <ExternalSourceIcon source={external.source} /> : null}
             <UserBadge
               badge={parent.user?.badge}
               badges={parent.user?.badges}

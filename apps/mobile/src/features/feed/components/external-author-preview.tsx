@@ -1,4 +1,3 @@
-import { externalAuthorSchema } from "@asm/protocols/discovery";
 import { Host, BottomSheet, Column } from "@expo/ui";
 import { useRouter } from "expo-router";
 import { Text, View } from "react-native";
@@ -7,14 +6,14 @@ import { create } from "zustand";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { useSessionContext } from "@/features/auth/state/session";
 import { BioContent } from "@/features/home/components/bio-content";
-import { networkRequest } from "@/features/network/lib/network-api";
-import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { cachedExternalAuthor } from "../lib/external-cache";
+import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalFollow } from "../state/use-external-follow";
+import { ExternalSourceIcon } from "./mastodon-icon";
 
 export const useExternalAuthorPreview = create<{
   actor: string | null;
@@ -36,17 +35,11 @@ function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
   const close = useExternalAuthorPreview((state) => state.close);
   const router = useRouter();
   const { theme } = useAppTheme();
-  const query = useProtocolResource(
-    `bluesky-profile:${actor}`,
-    async (signal) =>
-      externalAuthorSchema.parse(
-        await networkRequest(
-          `/api/protocols/bluesky/profile?${new URLSearchParams({ actor })}`,
-          { signal }
-        )
-      )
-  );
-  const author = query.data ?? cachedExternalAuthor(actor);
+  const query = useBlueskyProfile(actor);
+  const author =
+    query.error && actor.startsWith("https://")
+      ? undefined
+      : (query.data ?? cachedExternalAuthor(actor));
   const follow = useExternalFollow(author?.id ?? actor, Boolean(author));
   return (
     <Host>
@@ -56,13 +49,16 @@ function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
             {author ? (
               <>
                 <UserAvatar size={64} url={author.avatarUrl} seed={author.id} />
-                <Text
-                  selectable
-                  className="text-lg font-semibold"
-                  style={{ color: theme.inputText }}
-                >
-                  {author.displayName} · Bluesky
-                </Text>
+                <View className="flex-row items-center gap-2">
+                  <Text
+                    selectable
+                    className="text-lg font-semibold"
+                    style={{ color: theme.inputText }}
+                  >
+                    {author.displayName}
+                  </Text>
+                  <ExternalSourceIcon source={author.source} />
+                </View>
                 <Text selectable style={{ color: theme.dividerText }}>
                   @{author.handle}
                 </Text>
@@ -70,6 +66,7 @@ function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
                   <BioContent
                     apiBase={getApiBaseUrl()}
                     bio={author.description}
+                    sourceProvider={author.source}
                   />
                 ) : null}
                 {user ? (

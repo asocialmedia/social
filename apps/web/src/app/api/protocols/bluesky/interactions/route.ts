@@ -1,38 +1,33 @@
 import {
   externalTargetHidden,
   hiddenExternalTargets,
-  hasSafetyRestriction,
   externalBlockIds,
   externalComments,
   externalResponses,
   externalLibrary,
   externalPostStates,
   findExternalPost,
-  mutateExternalPost,
   refreshExternalPost,
-  ExternalInteractionError,
-  prisma,
-  getNetworkPersona,
-  networkContentTopics,
-  recordNetworkSignal,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { externalPostTopics } from "@asm/protocols/contracts";
 import {
-  externalMutationSchema,
   externalUriSchema,
+  externalObjectIdentity,
 } from "@asm/protocols/discovery";
-import type { ExternalComment } from "@asm/protocols/discovery";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
-import { consumeExternalCreationBudget } from "@/lib/protocols/budget";
+import {
+  mapExternalReplies,
+  mapLocalComments,
+} from "@/lib/protocols/external-comments";
+import { externalInteraction } from "@/lib/protocols/external-interaction";
 import {
   consumeProtocolBudget,
   ProtocolGatewayError,
-  protocolJsonBody,
   protocolRoute,
 } from "@/lib/protocols/gateway";
+import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import { readBlueskyPosts, readBlueskyThread } from "@/lib/protocols/service";
 
 const commentCursor = z.object({ createdAt: z.iso.datetime(), id: z.uuid() });
@@ -40,70 +35,6 @@ const libraryCursor = z.object({
   externalPostId: z.string().regex(/^[a-f0-9]{64}$/),
   updatedAt: z.iso.datetime(),
 });
-
-function mapBlueskyReplies(
-  replies: ExternalPost[],
-  rootUri: string
-): ExternalComment[] {
-  return replies.map((reply) => ({
-    content: reply.text,
-    createdAt: reply.createdAt,
-    deleted: false,
-    id: reply.id,
-    parentId: reply.replyTo === rootUri ? null : (reply.replyTo ?? null),
-    rootId: rootUri,
-    source: "bluesky",
-    uri: reply.id,
-    user: {
-      avatarUrl: reply.author.avatarUrl ?? null,
-      displayName: reply.author.displayName || reply.author.handle,
-      handle: reply.author.handle,
-      id: reply.author.id,
-      username: reply.author.handle,
-    },
-    userId: reply.author.id,
-  }));
-}
-
-function mapLocalComments(
-  items: {
-    accountDeleted?: boolean;
-    aura: number;
-    userVote: number;
-    content: string;
-    createdAt: string;
-    deleted: boolean;
-    id: string;
-    user: {
-      avatarUrl: string | null;
-      displayName: string;
-      id: string;
-      username: string;
-    } | null;
-    userId: string | null;
-  }[]
-): ExternalComment[] {
-  return items.map((comment) => ({
-    accountDeleted: comment.accountDeleted,
-    aura: comment.aura,
-    userVote: comment.userVote,
-    content: comment.content,
-    createdAt: comment.createdAt,
-    deleted: comment.deleted,
-    id: comment.id,
-    parentId: null,
-    rootId: null,
-    source: "asm",
-    user: {
-      avatarUrl: comment.user?.avatarUrl ?? null,
-      displayName:
-        comment.user?.displayName || comment.user?.username || "Deleted User",
-      id: comment.user?.id ?? comment.userId ?? "",
-      username: comment.user?.username || "deleted",
-    },
-    userId: comment.userId ?? "",
-  }));
-}
 
 async function readCurrent(
   uris: string[],
@@ -170,16 +101,43 @@ export function GET(request: Request) {
       if (parsed && !parsed.success) {
         throw new ProtocolGatewayError(400, "invalid_cursor");
       }
-      const page = await externalLibrary(viewer, kind, parsed?.data);
+      const page = await externalLibrary(
+        viewer,
+        kind,
+        parsed?.data,
+        query.get("federated") === "1"
+      );
+      const mastodonPosts = await Promise.all(
+        page.items
+          .filter(
+            (item) => externalObjectIdentity(item.uri)?.source === "mastodon"
+          )
+          .map(async (item) => {
+            try {
+              const resource = await readMastodonResource(
+                { kind: "status", uri: item.uri },
+                request.signal
+              );
+              return resource.post;
+            } catch {
+              return null;
+            }
+          })
+      );
       const source = await readCurrent(
-        page.items.map((item) => item.uri),
+        page.items
+          .filter((item) => item.uri.startsWith("at://"))
+          .map((item) => item.uri),
         request,
         requestId
       );
       const hidden = await hiddenExternalTargets(
         page.items.map((item) => item.uri)
       );
-      const current = source.posts;
+      const current: ExternalPost[] = [
+        ...source.posts,
+        ...mastodonPosts.flatMap((post) => (post ? [post] : [])),
+      ];
       if (!source.readSucceeded) {
         throw new ProtocolGatewayError(503, "source_read_failed");
       }
@@ -200,7 +158,8 @@ export function GET(request: Request) {
         items: page.items
           .filter(
             (item) =>
-              !hidden.has(item.uri) && !blocked.has(item.uri.split("/")[2])
+              !hidden.has(item.uri) &&
+              !blocked.has(externalObjectIdentity(item.uri)?.actor ?? "")
           )
           .map((item) => ({
             post: byUri.has(item.uri)
@@ -286,7 +245,7 @@ export function GET(request: Request) {
         comments: {
           cursor: local.cursor,
           items: [
-            ...mapBlueskyReplies(
+            ...mapExternalReplies(
               bskyReplies.filter(
                 (reply) =>
                   !hidden.has(reply.id) && !blocked.has(reply.author.id)
@@ -335,7 +294,7 @@ export function GET(request: Request) {
       thread?.replies.map((reply) => reply.id) ?? []
     );
     const bskyComments = thread
-      ? mapBlueskyReplies(
+      ? mapExternalReplies(
           thread.replies.filter(
             (reply) => !hidden.has(reply.id) && !blocked.has(reply.author.id)
           ),
@@ -354,151 +313,5 @@ export function GET(request: Request) {
 }
 
 export function POST(request: Request) {
-  return protocolRoute(request, "feedback", async (requestId) => {
-    const session = await getSessionFromApi();
-    if (!session?.user.id) {
-      throw new ProtocolGatewayError(401, "sign_in_required");
-    }
-    await consumeProtocolBudget(session.user.id, "feedback", true);
-    const parsed = externalMutationSchema.safeParse(
-      await protocolJsonBody(request, 8192)
-    );
-    if (!parsed.success) {
-      throw new ProtocolGatewayError(400, "invalid_interaction");
-    }
-    const input = parsed.data;
-    if (
-      input.action === "comment" &&
-      (await hasSafetyRestriction(session.user.id, ["restrictComments"]))
-    ) {
-      throw new ProtocolGatewayError(403, "comments_restricted");
-    }
-    const needsPost =
-      input.action === "comment" ||
-      ((input.action === "amplify" || input.action === "bookmark") &&
-        input.active);
-    const excludedAuthors = await externalBlockIds(session.user.id);
-    if (
-      needsPost &&
-      (excludedAuthors.has(input.uri.split("/")[2]) ||
-        (await externalTargetHidden(input.uri)))
-    ) {
-      throw new ProtocolGatewayError(403, "author_blocked");
-    }
-    if (needsPost) {
-      await consumeExternalCreationBudget(session.user.id);
-    }
-
-    let post: ExternalPost | undefined;
-    if (needsPost) {
-      try {
-        const posts = await readBlueskyPosts(
-          [input.uri],
-          request.signal,
-          requestId
-        );
-        post = posts.find((entry) => entry.id === input.uri);
-      } catch {
-        // Fallback to local DB snapshot or thread read
-      }
-
-      if (!post) {
-        const existing = await findExternalPost(input.uri);
-        if (existing?.snapshot) {
-          post = existing.snapshot as unknown as ExternalPost;
-        }
-      }
-
-      if (!post) {
-        try {
-          const thread = await readBlueskyThread(
-            input.uri,
-            0,
-            request.signal,
-            requestId
-          );
-          if (thread.post) {
-            ({ post } = thread);
-          }
-        } catch {
-          // Best effort
-        }
-      }
-
-      if (!post) {
-        const existing = await findExternalPost(input.uri);
-        if (!existing) {
-          throw new ProtocolGatewayError(410, "source_unavailable");
-        }
-      }
-    }
-
-    try {
-      const result = await mutateExternalPost({
-        ...input,
-        post,
-        userId: session.user.id,
-      });
-      if (post && needsPost) {
-        try {
-          const network = await getNetworkPersona(session.user.id);
-          const kind = input.action === "bookmark" ? "bookmark" : "amplify";
-          await recordNetworkSignal(
-            session.user.id,
-            network.selected.id,
-            {
-              authorId: `${post.source}:${post.author.id}`,
-              createdAt: Date.now(),
-              hasImage: post.media.some((media) => media.type === "image"),
-              hasVideo: post.media.some((media) => media.type === "video"),
-              kind: input.action === "comment" ? "comment" : kind,
-              tags: networkContentTopics(
-                `${post.text} ${post.media.map((media) => media.alt).join(" ")}`,
-                externalPostTopics(post),
-                post.languages
-              ),
-            },
-            `${post.source}:${post.id}`
-          );
-        } catch {
-          // A social action remains successful if optional recommendation learning is unavailable.
-        }
-      }
-
-      let upstream: "synced" | "failed" | "not_linked" | undefined;
-      if (
-        input.action === "comment" ||
-        input.action === "amplify" ||
-        input.action === "bookmark"
-      ) {
-        try {
-          const blueskyAccount = await prisma.orm.public.Accounts.where({
-            providerId: "bluesky",
-            userId: session.user.id,
-          }).first();
-          upstream = "not_linked";
-          if (blueskyAccount?.idToken) {
-            const { publishBlueskyInteraction } =
-              await import("@/lib/protocols/oauth-publish");
-            await publishBlueskyInteraction(
-              session.user.id,
-              blueskyAccount.accountId,
-              input,
-              post
-            );
-            upstream = "synced";
-          }
-        } catch {
-          upstream = "failed";
-        }
-      }
-
-      return Response.json({ ...result, upstream });
-    } catch (error) {
-      if (error instanceof ExternalInteractionError) {
-        throw new ProtocolGatewayError(error.status, error.code);
-      }
-      throw error;
-    }
-  });
+  return externalInteraction(request, "bluesky");
 }

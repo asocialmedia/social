@@ -2,8 +2,9 @@
 
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
+  externalProvider,
   externalCommentPageSchema,
-  externalPostSchema,
+  mixedExternalPostSchema,
 } from "@asm/protocols/discovery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -15,17 +16,24 @@ import {
 } from "@/lib/protocols/external-cache";
 import { readProtocolResource } from "@/lib/protocols/read-resource";
 
+import { refreshDiscussionHead } from "./discussion-head";
+
 export function useExternalPost(
   uri: string,
   initialPost?: ExternalPost,
-  includeDiscussion = true
+  includeDiscussion = true,
+  quotedBy?: string
 ) {
   const { user } = useSession();
   const viewer = user?.id ?? "guest";
   const client = useQueryClient();
+  const federated = externalProvider(uri) === "mastodon";
   return useQuery({
     enabled: Boolean(uri),
     initialData: () => {
+      if (externalProvider(uri) === "mastodon") {
+        return;
+      }
       for (const [, data] of client.getQueriesData({
         predicate: ({ queryKey }) => isExternalViewerQuery(queryKey, viewer),
       })) {
@@ -42,15 +50,18 @@ export function useExternalPost(
       if (!includeDiscussion) {
         params.set("kind", "post");
         params.set("detail", "1");
+        if (quotedBy) {
+          params.set("quotedBy", quotedBy);
+        }
       }
       const data = z
         .object({
           comments: z.unknown().optional(),
-          post: externalPostSchema.nullable(),
+          post: mixedExternalPostSchema.nullable(),
         })
         .parse(
           await readProtocolResource(
-            `/api/protocols/bluesky/interactions?${params}`,
+            `/api/protocols/${externalProvider(uri)}/interactions?${params}`,
             signal
           )
         );
@@ -59,11 +70,7 @@ export function useExternalPost(
         // Seed the first discussion page without replacing an already paginated thread.
         client.setQueryData(
           ["external-discussion", uri, viewer],
-          (current: unknown) =>
-            current ?? {
-              pageParams: [null],
-              pages: [comments],
-            }
+          refreshDiscussionHead(comments, federated)
         );
       }
       return data.post;
@@ -73,8 +80,16 @@ export function useExternalPost(
       uri,
       viewer,
       ...(includeDiscussion ? [] : ["parent"]),
+      ...(quotedBy ? [quotedBy] : []),
     ],
     retry: false,
-    staleTime: 30_000,
+    staleTime: federated ? 0 : 30_000,
+    ...(federated
+      ? {
+          gcTime: 0,
+          refetchInterval: 45_000,
+          refetchIntervalInBackground: false,
+        }
+      : {}),
   });
 }

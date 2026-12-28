@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  externalProfilePath,
+  matchesMastodonIdentity,
+  mastodonAuthorId,
+} from "./mastodon";
+
 export const NEW_JOINER_DAYS = 7;
 export const NEW_JOINER_MS = NEW_JOINER_DAYS * 24 * 60 * 60 * 1000;
 export const MAX_EXPLORE_PEOPLE_LIMIT = 40;
@@ -7,13 +13,14 @@ export const DEFAULT_EXPLORE_PEOPLE_LIMIT = 24;
 export const MAX_PEOPLE_CURSOR_LENGTH = 8192;
 export const MAX_PEOPLE_QUERY_LENGTH = 80;
 
-export const explorePersonSourceSchema = z.enum(["asm", "bluesky"]);
+export const explorePersonSourceSchema = z.enum(["asm", "bluesky", "mastodon"]);
 export type ExplorePersonSource = z.infer<typeof explorePersonSourceSchema>;
 
 export const explorePeopleSourceFilterSchema = z.enum([
   "all",
   "asm",
   "bluesky",
+  "mastodon",
 ]);
 export type ExplorePeopleSourceFilter = z.infer<
   typeof explorePeopleSourceFilterSchema
@@ -29,32 +36,46 @@ export const explorePersonCommunityRoleSchema = z.object({
   role: z.enum(["MEMBER", "MODERATOR", "OWNER", "PARTICIPANT"]),
 });
 
-export const explorePersonSchema = z.object({
-  aura: z.number().finite().optional(),
-  avatarUrl: z.string().nullable(),
-  badge: z.string().nullable().optional(),
-  badges: z.array(z.string()).optional(),
-  bannerUrl: z.string().nullable(),
-  bio: z.string().nullable(),
-  communityMemberships: z.array(explorePersonCommunityRoleSchema).optional(),
-  displayName: z.string(),
-  followers: z.number().int().min(0),
-  following: z.boolean(),
-  handle: z.string(),
-  href: z.string(),
-  id: z.string(),
-  isNew: z.boolean(),
-  joinedAt: z.string().nullable(),
-  posts: z.number().int().min(0).optional(),
-  reason: z.string().nullable().optional(),
-  source: explorePersonSourceSchema,
-});
+export const explorePersonSchema = z
+  .object({
+    aura: z.number().finite().optional(),
+    avatarUrl: z.string().nullable(),
+    badge: z.string().nullable().optional(),
+    badges: z.array(z.string()).optional(),
+    bannerUrl: z.string().nullable(),
+    bio: z.string().nullable(),
+    communityMemberships: z.array(explorePersonCommunityRoleSchema).optional(),
+    displayName: z.string(),
+    followers: z.number().int().min(0),
+    following: z.boolean(),
+    handle: z.string(),
+    href: z.string(),
+    id: z.string(),
+    isNew: z.boolean(),
+    joinedAt: z.string().nullable(),
+    posts: z.number().int().min(0).optional(),
+    reason: z.string().nullable().optional(),
+    source: explorePersonSourceSchema,
+  })
+  .refine((person) => {
+    if (person.source !== "mastodon") {
+      return !mastodonAuthorId.safeParse(person.id).success;
+    }
+    if (!mastodonAuthorId.safeParse(person.id).success) {
+      return false;
+    }
+    return (
+      person.href === externalProfilePath(person.id) &&
+      matchesMastodonIdentity(person)
+    );
+  });
 export type ExplorePerson = z.infer<typeof explorePersonSchema>;
 
 export const explorePeopleResponseSchema = z.object({
   items: z.array(explorePersonSchema),
   newJoins: z.array(explorePersonSchema).optional(),
   newJoinsUnavailable: z.boolean().optional(),
+  mastodonPending: z.literal(true).optional(),
   newJoinsTotal: z.number().int().min(0).optional(),
   nextCursor: z.string().nullable(),
   partial: z.boolean(),
@@ -71,6 +92,8 @@ export const explorePeopleCursorSchema = z.object({
     })
     .optional(),
   asmDone: z.boolean().optional(),
+  mastodonDone: z.boolean().optional(),
+  mastodonOffset: z.number().int().min(0).max(500).optional(),
   bskyDone: z.boolean().optional(),
   bskyPage: z
     .object({
@@ -195,17 +218,26 @@ export function updatePeopleFollow(
   return updated;
 }
 
-// Alternates asm and Bluesky accounts while strictly deduplicating by source:id.
+// Preserve the per-source order and deduplicate by canonical identity.
 export function interleavePeople(
   asmItems: readonly ExplorePerson[],
   blueskyItems: readonly ExplorePerson[],
-  limit?: number
+  limit?: number,
+  mastodonItems: readonly ExplorePerson[] = []
 ): ExplorePerson[] {
   const result: ExplorePerson[] = [];
   const seen = new Set<string>();
-  const maxLen = Math.max(asmItems.length, blueskyItems.length);
+  const maxLen = Math.max(
+    asmItems.length,
+    blueskyItems.length,
+    mastodonItems.length
+  );
   for (let index = 0; index < maxLen; index += 1) {
-    for (const candidate of [asmItems[index], blueskyItems[index]]) {
+    for (const candidate of [
+      asmItems[index],
+      blueskyItems[index],
+      mastodonItems[index],
+    ]) {
       if (!candidate) {
         continue;
       }

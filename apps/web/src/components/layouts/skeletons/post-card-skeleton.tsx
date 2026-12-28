@@ -5,6 +5,7 @@ import { Skeleton } from "@asm/ui/shadui/skeleton";
 import type * as React from "react";
 
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { MastodonIcon } from "@/components/protocols/mastodon-icon";
 import { cn } from "@/lib/utils";
 
 export interface DynamicSkeletonProfile {
@@ -175,9 +176,16 @@ export function PostCardSkeleton({
   style,
 }: PostCardSkeletonProps) {
   const layout = postPreviewLayout(post);
+  const networkMark =
+    source === "mastodon" ? (
+      <MastodonIcon />
+    ) : (
+      <BlueskyIcon className="size-3.5 opacity-60 sm:size-4" tooltip={false} />
+    );
   const isBsky =
     isBluesky ??
     (source === "bluesky" ||
+      source === "mastodon" ||
       Boolean(post && "external" in post && post.external));
 
   const effectiveProfile: DynamicSkeletonProfile | undefined =
@@ -267,10 +275,7 @@ export function PostCardSkeleton({
               <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                 <Skeleton className="h-4 w-28 rounded-md sm:h-5 sm:w-36" />
                 {isBsky ? (
-                  <BlueskyIcon
-                    className="size-3.5 opacity-60 sm:size-4"
-                    tooltip={false}
-                  />
+                  networkMark
                 ) : (
                   <Skeleton className="h-4 w-12 rounded-md sm:h-5 sm:w-15" />
                 )}
@@ -302,10 +307,7 @@ export function PostCardSkeleton({
               <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs sm:gap-2 sm:text-sm">
                 <Skeleton className="h-4 w-24 rounded-md sm:w-28" />
                 {isBsky ? (
-                  <BlueskyIcon
-                    className="size-3.5 opacity-60 sm:size-4"
-                    tooltip={false}
-                  />
+                  networkMark
                 ) : (
                   <Skeleton className="h-4 w-10 rounded-md sm:w-12" />
                 )}

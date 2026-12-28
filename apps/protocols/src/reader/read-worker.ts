@@ -13,7 +13,11 @@ import {
   requestId,
 } from "../runtime/observability";
 import type { ProtocolLogger } from "../runtime/observability";
-import { publicReadHeaders, publicReadTarget } from "./read-worker-policy";
+import {
+  publicReadOperation,
+  publicReadHeaders,
+  publicReadTarget,
+} from "./read-worker-policy";
 import { createWorkerReader } from "./worker-reader";
 
 export function createReadWorkerApp(options: {
@@ -86,7 +90,7 @@ export function createReadWorkerApp(options: {
         );
       }
       return await observeRequest(
-        `worker.${target.pathname.slice(6)}`,
+        `worker.${publicReadOperation(target)}`,
         request,
         requestId(request),
         options.logger,

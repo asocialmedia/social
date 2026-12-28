@@ -38,6 +38,10 @@ export function useVideoDelivery(
     if (!video || (!mediaId && !externalPlaylist) || !enabled) {
       return;
     }
+    // Reassigning the same progressive URL after play() interrupts autoplay on Chromium.
+    if (mediaId?.startsWith("/api/protocols/mastodon/attachment?")) {
+      return;
+    }
     const fallback = externalPlaylist
       ? undefined
       : getMediaVariantUrl(mediaId ?? "", "mp4-h264.mp4");

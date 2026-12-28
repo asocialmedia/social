@@ -33,6 +33,14 @@ for (const file of new Bun.Glob("**/page.tsx").scanSync({ cwd: web })) {
       new Map([
         ["/network/bluesky", "?uri=at://did:plc:alice/app.bsky.feed.post/123"],
         ["/network/bluesky/profile", "?actor=alice.test"],
+        [
+          "/network/mastodon",
+          "?uri=https://mastodon.social/users/artist/statuses/42",
+        ],
+        [
+          "/network/mastodon/profile",
+          "?actor=https://mastodon.social/users/artist",
+        ],
       ]).get(path) ?? "";
     const target =
       authDeepLinkPath(path + query) ?? nativeNetworkPath(path + query);

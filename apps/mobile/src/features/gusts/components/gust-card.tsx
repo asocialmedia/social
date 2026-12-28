@@ -1,5 +1,6 @@
 import { EngagementSession } from "@asm/media";
 import type { EngagementEvent } from "@asm/media";
+import { watchMastodonClip } from "@asm/protocols/discovery";
 import { GUST_SPEED_BOOST } from "@asm/ui/lib/gust-speed";
 import { useEvent, useEventListener } from "expo";
 // One full-screen gust, a 1:1 port of web's gust-card.tsx at phone size:
@@ -53,13 +54,14 @@ import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { subscribeEddieCreated } from "@/features/eddies/lib/eddie-events";
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ExternalLikeAction } from "@/features/feed/components/external-like-action";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
 import {
   isExplicitRevealed,
   markExplicitRevealed,
 } from "@/features/feed/components/post-media";
+import { externalRequest } from "@/features/feed/lib/external-interactions";
 import { fetchCaptionsVtt } from "@/features/feed/lib/feed-api";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { extractInlineMeta } from "@/features/feed/lib/feed-types";
@@ -82,6 +84,7 @@ import {
   resolveProfileImageUrl,
 } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { haptic } from "@/lib/interaction/haptics";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { useOfflinePreferences } from "@/lib/offline/preferences";
@@ -149,7 +152,65 @@ function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function GustCard({
+export function GustCard(props: GustCardProps) {
+  const { external } = props.post;
+  if (external?.source !== "mastodon") {
+    return <GustPlayer {...props} />;
+  }
+  return (
+    <MastodonGust
+      key={JSON.stringify([external.id, external.revision])}
+      {...props}
+      uri={external.id}
+      revision={external.revision}
+    />
+  );
+}
+function MastodonGust({
+  uri,
+  revision,
+  ...props
+}: GustCardProps & { uri: string; revision: string }) {
+  const [withdrawn, setWithdrawn] = useState(false);
+  const active = props.isActive && !props.suspended && props.mountVideo;
+  useEffect(() => {
+    if (!active || withdrawn) {
+      return;
+    }
+    const params = new URLSearchParams({ kind: "post", uri });
+    const watch = watchMastodonClip(
+      uri,
+      revision,
+      (signal) => externalRequest(params, { signal, cache: "no-store" }),
+      () => setWithdrawn(true)
+    );
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        void watch.check();
+      }
+    });
+    return () => {
+      subscription.remove();
+      watch.stop();
+    };
+  }, [active, withdrawn, uri, revision]);
+  if (withdrawn) {
+    return (
+      <View
+        style={{
+          height: props.pageHeight,
+          justifyContent: "center",
+          alignItems: "center",
+          backgroundColor: "black",
+        }}
+      >
+        <Text style={{ color: "white" }}>This post is unavailable.</Text>
+      </View>
+    );
+  }
+  return <GustPlayer {...props} />;
+}
+function GustPlayer({
   apiBase,
   onRecommendationEvent,
   captionsOn,
@@ -188,7 +249,9 @@ export function GustCard({
   const toggleMuted = useGustMuteStore((state) => state.toggleMuted);
   const caching = useOfflinePreferences((s) => s.videos);
   const videoSource =
-    source && caching ? { uri: source, useCaching: true } : source;
+    source && caching && post.external?.source !== "mastodon"
+      ? { uri: source, useCaching: true }
+      : source;
   const player = useVideoPlayer(videoSource, (created) => {
     // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
     created.loop = true;
@@ -489,9 +552,10 @@ export function GustCard({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- keyed reset: the body intentionally ignores the id value
   }, [videoId]);
 
+  const transcript = video?.transcript;
   const directCues = useMemo(
-    () => cuesFromTranscript(video?.transcript),
-    [video?.transcript]
+    () => cuesFromTranscript(transcript),
+    [transcript]
   );
   const cues =
     fetchedCues !== null && fetchedCues.length > 0 ? fetchedCues : directCues;
@@ -737,6 +801,7 @@ export function GustCard({
               <Image
                 accessibilityLabel=""
                 contentFit="contain"
+                cachePolicy={imageCachePolicy(posterUri)}
                 source={{ uri: posterUri }}
                 style={[styles.fill, styles.poster]}
               />
@@ -852,6 +917,7 @@ export function GustCard({
                 <Image
                   accessibilityLabel={`${name}'s avatar`}
                   contentFit="cover"
+                  cachePolicy={imageCachePolicy(avatarUri)}
                   source={avatarUri ? { uri: avatarUri } : avatarPlaceholder}
                   style={styles.avatar}
                 />
@@ -868,7 +934,9 @@ export function GustCard({
                     <Text numberOfLines={1} style={styles.name}>
                       {name}
                     </Text>
-                    {post.external ? <BlueskyIcon /> : null}
+                    {post.external ? (
+                      <ExternalSourceIcon source={post.external.source} />
+                    ) : null}
                     <UserBadge
                       badge={user?.badge ?? null}
                       badges={user?.badges ?? null}
@@ -908,6 +976,7 @@ export function GustCard({
                     apiBase={apiBase}
                     bio={content}
                     compactBlankLines
+                    sourceProvider={post.external?.source}
                     sourceSegments={post.external?.segments}
                     textColor="rgba(255, 255, 255, 0.95)"
                     textSize={{ fontSize: 12, lineHeight: CAPTION_LINE }}

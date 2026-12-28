@@ -85,7 +85,7 @@ export function useWorldHome(
                 ...articleLinks(row.value.text),
                 row.value.externalLink?.url ?? "",
               ],
-        (row) => row.kind === "bluesky" || !row.value.hasThreadChild,
+        (row) => row.kind !== "asm" || !row.value.hasThreadChild,
         variant === "latest" ? (row) => row.createdAt : undefined
       ),
     [rows, stories, variant]

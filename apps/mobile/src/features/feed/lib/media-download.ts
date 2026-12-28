@@ -12,6 +12,16 @@ export function mediaDownloadDescriptor(
     if (index === -1) {
       throw new Error("Missing attachment");
     }
+    if (external.source === "mastodon") {
+      if (!media.id.startsWith("/api/protocols/mastodon/attachment?")) {
+        throw new Error("Missing attachment");
+      }
+      return {
+        fileName: media.type === "VIDEO" ? "mastodon.mp4" : "mastodon.jpg",
+        mimeType: media.type === "VIDEO" ? "video/mp4" : "image/jpeg",
+        url: new URL(media.id, base).href,
+      };
+    }
     const video = media.type === "VIDEO";
     return {
       fileName: video ? "bluesky.mp4" : "bluesky.jpg",

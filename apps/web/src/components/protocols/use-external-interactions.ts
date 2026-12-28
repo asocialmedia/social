@@ -2,7 +2,10 @@
 "use client";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { externalStateSchema } from "@asm/protocols/discovery";
+import {
+  externalProvider,
+  externalStateSchema,
+} from "@asm/protocols/discovery";
 import type { ExternalMutation } from "@asm/protocols/discovery";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -95,12 +98,15 @@ export function useExternalInteractions(
         post.id,
         optimisticExternalState(previous, input)
       );
-      const response = await fetch("/api/protocols/bluesky/interactions", {
-        body: JSON.stringify(input),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-        signal: AbortSignal.timeout(20_000),
-      });
+      const response = await fetch(
+        `/api/protocols/${externalProvider(post.id)}/interactions`,
+        {
+          body: JSON.stringify(input),
+          headers: { "content-type": "application/json" },
+          method: "POST",
+          signal: AbortSignal.timeout(20_000),
+        }
+      );
       if (!response.ok) {
         let message = "Couldn't save. Please try again.";
         if (response.status === 429) {

@@ -2,6 +2,8 @@
 
 import type { HNStory as HnStoryType } from "@asm/aggregator/hackernews";
 import type { PostData, PostsPage } from "@asm/db";
+import { unavailablePostNotice } from "@asm/protocols/discovery";
+import type { LibraryAvailability } from "@asm/protocols/discovery";
 import { Tabs, TabsContent, TabsList } from "@asm/ui/shadui/tabs";
 import noBookmarksImage from "@assets/general/nonotibook.png";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -226,11 +228,13 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }: { pageParam: string | null }) => {
       const response = await kyInstance
-        .get(
-          amplified ? "/api/posts/liked" : "/api/posts/bookmarked",
-          pageParam ? { searchParams: { cursor: pageParam } } : {}
-        )
-        .json<PostsPage & { unavailableBluesky?: number }>();
+        .get(amplified ? "/api/posts/liked" : "/api/posts/bookmarked", {
+          searchParams: {
+            federated: "1",
+            ...(pageParam ? { cursor: pageParam } : {}),
+          },
+        })
+        .json<PostsPage & LibraryAvailability>();
       return response;
     },
     queryKey: ["post-feed", amplified ? "amplified" : "bookmarks", viewerId],
@@ -262,7 +266,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     staleTime: 30_000,
   });
 
-  const unavailable = postsData?.pages[0]?.unavailableBluesky ?? 0;
+  const unavailable = unavailablePostNotice(postsData?.pages[0]);
   const posts = (postsData?.pages.flatMap((page) => page.posts) || []).filter(
     Boolean
   );
@@ -353,10 +357,10 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                 className="mt-0 pb-12"
                 value={amplified ? "amplify" : "posts"}
               >
-                {unavailable > 0 && (
+                {unavailable && (
                   <UnavailablePosts
                     key={unavailable}
-                    count={unavailable}
+                    message={unavailable}
                     retrying={isFetchingPosts}
                     onRetry={() => retryPosts()}
                   />

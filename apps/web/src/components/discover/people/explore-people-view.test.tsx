@@ -213,3 +213,13 @@ test("fresh directory data replaces a local unfollow in the list, preview and ra
     }
   }
 });
+
+test("People shows Mastodon as a distinct filter and labels a single origin outage", () => {
+  const html = renderDirectory({
+    partial: true,
+    unavailableSources: ["mastodon"],
+  });
+  expect(html).toContain("Mastodon is temporarily unavailable");
+  expect(html).toContain('aria-label="Mastodon"');
+  expect(html).not.toContain("Bluesky is temporarily unavailable");
+});

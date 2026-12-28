@@ -1,3 +1,6 @@
+export { externalObjectIdentity } from "./mastodon";
+export { mastodonMark, mastodonWhiteMark } from "./mastodon-mark";
+export { isPrivateOrReservedHost } from "./public-host";
 export {
   createExternalTopicMatcher,
   externalPostTopics,
@@ -11,7 +14,7 @@ export {
 
 export interface ExternalAuthor {
   id: string;
-  source: "bluesky";
+  source: "bluesky" | "mastodon";
   handle: string;
   displayName: string;
   url: string;
@@ -26,6 +29,39 @@ export interface ExternalAuthor {
 export interface TextSegment {
   text: string;
   href?: string;
+  links?: { start: number; end: number; href: string }[];
+}
+
+// Older mixed readers consume one plain segment. New readers expand the
+// verified link ranges without changing the text or guessing an AT identity.
+export function expandMastodonLinks(segments: TextSegment[]): TextSegment[] {
+  const [source] = segments;
+  if (!source?.links?.length) {
+    return segments;
+  }
+  const parts: TextSegment[] = [];
+  let cursor = 0;
+  for (const link of source.links) {
+    if (
+      link.start < cursor ||
+      link.end > source.text.length ||
+      link.end <= link.start
+    ) {
+      return [{ text: source.text }];
+    }
+    if (link.start > cursor) {
+      parts.push({ text: source.text.slice(cursor, link.start) });
+    }
+    parts.push({
+      text: source.text.slice(link.start, link.end),
+      href: link.href,
+    });
+    cursor = link.end;
+  }
+  if (cursor < source.text.length) {
+    parts.push({ text: source.text.slice(cursor) });
+  }
+  return parts;
 }
 
 export interface ExternalMedia {
@@ -46,6 +82,21 @@ export interface RecommendationSource {
 }
 
 export interface ExternalPost {
+  quotedUri?: string;
+  warning?: { sensitive: boolean; hasText: boolean };
+  boostedBy?: {
+    id: string;
+    handle: string;
+    statusId: string;
+    createdAt: string;
+  };
+  visibility?: "public";
+  reading?: import("zod").infer<typeof import("./mastodon").mastodonReading>;
+  capabilities?: {
+    upstreamWrite: false;
+    localDiscussion: true;
+    localBookmark: true;
+  };
   discoveryContext?: { interests: string[]; level: number };
   recommendationSources?: RecommendationSource[];
   networkRecommendationToken?: string;
@@ -58,7 +109,7 @@ export interface ExternalPost {
   };
   id: string;
   revision: string;
-  source: "bluesky";
+  source: "bluesky" | "mastodon";
   url: string;
   author: ExternalAuthor;
   text: string;

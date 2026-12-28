@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
 
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { MastodonIcon } from "@/components/protocols/mastodon-icon";
 import {
   ORANGE_GRADIENT_CLASS,
   SettingsCard,
@@ -21,6 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useFeedSourceStore } from "@/store/feed-source-store";
 
+const MASTODON_FILL = "mastodon-3d-surface text-white";
 const BLUESKY_FILL = "bluesky-3d-surface text-white";
 
 // Two interlocking rings stand for both networks in one stream.
@@ -57,7 +59,7 @@ interface SourceCardSpec {
 
 const SOURCE_CARDS: readonly SourceCardSpec[] = [
   {
-    description: "asocialmedia and Bluesky together",
+    description: "asocialmedia, Bluesky and Mastodon",
     idleIconTile: "chip-3d-raised text-foreground",
     label: "All networks",
     renderIcon: () => <AllNetworksMark className="size-5" />,
@@ -93,6 +95,15 @@ const SOURCE_CARDS: readonly SourceCardSpec[] = [
     selectedIconTile: "chip-3d-on-brand text-white",
     selectedSurface: BLUESKY_FILL,
     value: "bluesky",
+  },
+  {
+    description: "Public posts from the Fediverse",
+    label: "Mastodon",
+    value: "mastodon",
+    idleIconTile: MASTODON_FILL,
+    renderIcon: () => <MastodonIcon reversed />,
+    selectedIconTile: "chip-3d-on-brand text-white",
+    selectedSurface: MASTODON_FILL,
   },
 ];
 

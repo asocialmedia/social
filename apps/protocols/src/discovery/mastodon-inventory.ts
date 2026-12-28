@@ -1,0 +1,314 @@
+import type { ExternalPost } from "@asm/protocols/contracts";
+import {
+  mastodonInventoryFor,
+  mastodonLocalId,
+  readJsonBounded,
+  retryAfterMs,
+} from "@asm/protocols/discovery";
+import type { MastodonInstance } from "@asm/protocols/discovery";
+import type Redis from "ioredis";
+import { z } from "zod";
+
+import { mastodonUrl, fetchMastodon } from "../reader/mastodon-read";
+import type { MastodonRead } from "../reader/mastodon-read";
+import { acceptRevision, fenceKeys, revisionArgs } from "./mastodon-fences";
+import {
+  normalizeMastodonStatus,
+  mastodonAttachmentSources,
+} from "./mastodon-status";
+
+const tag = z.object({ name: z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u) });
+
+// No profile terms, cookies or viewer identifiers leave the coordinator.
+// Follow a rotating pair of public trending tags for recent, lower-volume posts.
+export async function mastodonCandidates(
+  signal: AbortSignal,
+  request: (
+    url: string,
+    init: RequestInit
+  ) => Promise<Response> = fetchMastodon,
+  instance: MastodonInstance = "mastodon.social",
+  since?: string,
+  videoActive = false
+) {
+  let backoff = 0;
+  const read = async (operation: MastodonRead) => {
+    const response = await request(mastodonUrl(instance, operation), {
+      headers: {
+        accept: "application/json",
+        "user-agent": "Asocialmedia/1.0 (+https://asocialmedia.cc)",
+      },
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        backoff = Math.max(backoff, 15 * 60_000);
+      } else if (response.status === 429) {
+        backoff = Math.max(
+          backoff,
+          retryAfterMs(response.headers.get("retry-after")) ?? 300_000
+        );
+      }
+      await response.body?.cancel();
+      throw new Error("Mastodon source unavailable");
+    }
+    return z
+      .array(z.unknown())
+      .max(40)
+      .parse(await readJsonBounded(response, 1024 * 1024, signal));
+  };
+  const posts = new Map<string, ExternalPost>();
+  const authors = new Set<string>();
+  const accept = (
+    result: PromiseSettledResult<unknown[]>,
+    clipsOnly = false
+  ) => {
+    if (result.status !== "fulfilled") {
+      return;
+    }
+    const observedAt = Date.now();
+    for (const value of result.value) {
+      const post = normalizeMastodonStatus(value, observedAt, instance);
+      if (
+        !post ||
+        (clipsOnly && post.media[0]?.type !== "video") ||
+        authors.has(post.author.id)
+      ) {
+        continue;
+      }
+      posts.set(post.id, post);
+      authors.add(post.author.id);
+    }
+  };
+  const [trends, tags] = await Promise.allSettled([
+    read({ kind: "trends", offset: 0 }),
+    read({ kind: "tags" }),
+  ]);
+  accept(trends);
+  const names =
+    tags.status === "fulfilled"
+      ? tags.value.flatMap((item) => {
+          const parsed = tag.safeParse(item);
+          return parsed.success ? [parsed.data.name] : [];
+        })
+      : [];
+  const offset = Math.floor(Date.now() / 60_000) % Math.max(1, names.length);
+  const selected = [
+    ...new Set([...names.slice(offset), ...names.slice(0, offset)]),
+  ].slice(0, 2);
+  const paths: MastodonRead[] = selected.map((name) => ({
+    kind: "tag",
+    tag: name,
+  }));
+  if (videoActive) {
+    const rotation = ["animation", "gamedev", "video"] as const;
+    paths.unshift({
+      kind: "clips",
+      tag:
+        rotation[Math.floor(Date.now() / 60_000) % rotation.length] ??
+        "animation",
+    });
+  }
+  // Most globally trending rows come from other instances. Only scan further
+  // when local public authors are scarce and upstream returned a full page.
+  if (
+    trends.status === "fulfilled" &&
+    trends.value.length === 40 &&
+    posts.size < 8
+  ) {
+    paths.push({ kind: "trends", offset: 40 }, { kind: "trends", offset: 80 });
+  }
+  // Only Fosstodon offers an anonymous local timeline among the reviewed instances.
+  if (instance === "fosstodon.org") {
+    paths.unshift({ kind: "public", since });
+  }
+  const extra: PromiseSettledResult<unknown[]>[] = [];
+  for (let offsetIndex = 0; offsetIndex < paths.length; offsetIndex += 2) {
+    if (backoff || signal.aborted) {
+      break;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- settle each pair before spending more of this origin's budget.
+    const pair = await Promise.allSettled(
+      paths.slice(offsetIndex, offsetIndex + 2).map(read)
+    );
+    extra.push(...pair);
+  }
+  const timeline = paths[0]?.kind === "public" ? extra[0] : undefined;
+  let cursor: string | undefined;
+  if (timeline?.status === "fulfilled") {
+    for (const row of timeline.value) {
+      const parsed = z.object({ id: mastodonLocalId }).safeParse(row);
+      if (
+        parsed.success &&
+        (!cursor || BigInt(parsed.data.id) > BigInt(cursor))
+      ) {
+        cursor = parsed.data.id;
+      }
+    }
+  }
+  for (const [index, page] of extra.entries()) {
+    accept(page, paths[index]?.kind === "clips");
+  }
+  // Trend pages can be older than the origin's status records. Re-read
+  // only the selected originals, within this refresh's existing deadline.
+  const selectedPosts = [...posts.values()].slice(0, 24);
+  const batches = [selectedPosts.slice(0, 20), selectedPosts.slice(20)].filter(
+    (group) => group.length
+  );
+  const clips = new Map<string, string>();
+  const verified = new Map<string, ExternalPost>();
+  const checks = await Promise.allSettled(
+    (backoff || signal.aborted ? [] : batches).map(async (group) => {
+      const ids = group.map((post) =>
+        mastodonLocalId.parse(post.reading?.statusId)
+      );
+      const rows = await read({ kind: "batch", ids });
+      const expected = new Set(group.map((post) => post.id));
+      if (rows.length > ids.length) {
+        throw new Error("Invalid Mastodon hydration batch");
+      }
+      const at = Date.now();
+      for (const row of rows) {
+        const post = normalizeMastodonStatus(row, at, instance);
+        if (!post || !expected.has(post.id)) {
+          continue;
+        }
+        const prior = verified.get(post.id) ?? posts.get(post.id);
+        if (prior && Date.parse(post.revision) >= Date.parse(prior.revision)) {
+          verified.set(post.id, post);
+          const sources = mastodonAttachmentSources(row);
+          for (const [index, media] of post.media.entries()) {
+            const url = sources[index];
+            if (url) {
+              clips.set(media.url, url);
+            }
+          }
+        }
+      }
+    })
+  );
+  const complete =
+    checks.length === batches.length &&
+    checks.every((check) => check.status === "fulfilled");
+  return {
+    ...(clips.size ? { clips } : {}),
+    ...(cursor && complete ? { cursor } : {}),
+    backoff,
+    items: selectedPosts.flatMap((post) => verified.get(post.id) ?? []),
+    failed: [trends, tags, ...extra, ...checks].filter(
+      (x) => x.status === "rejected"
+    ).length,
+  };
+}
+
+// An expiring owner doubles as the minimum interval across replicas. Replace
+// the entire small snapshot so removals and changed visibility age out.
+export function createMastodonRefresh(
+  redis: Pick<Redis, "set" | "eval" | "get">,
+  shutdown: AbortSignal,
+  report: (accepted: number, failed: number) => void,
+  read: (
+    signal: AbortSignal,
+    since?: string
+  ) => ReturnType<typeof mastodonCandidates>,
+  instance: MastodonInstance = "mastodon.social",
+  reconcile?: (signal: AbortSignal, owner: string) => Promise<void>
+) {
+  const inventory = mastodonInventoryFor(instance);
+  const leaseKey = `${inventory}:lease`;
+  const cursorKey = `${inventory}:cursor`;
+  let next = 0;
+  return async () => {
+    if (shutdown.aborted || Date.now() < next) {
+      return;
+    }
+    const owner = crypto.randomUUID();
+    try {
+      if ((await redis.set(leaseKey, owner, "EX", 60, "NX")) !== "OK") {
+        return;
+      }
+      next = Date.now() + 60_000;
+      const signal = AbortSignal.any([shutdown, AbortSignal.timeout(8000)]);
+      if (await redis.get(`${inventory}:pause`)) {
+        return;
+      }
+      if (reconcile) {
+        await reconcile(signal, owner);
+        if (signal.aborted || (await redis.get(`${inventory}:pause`))) {
+          return;
+        }
+      }
+      const generation = (await redis.get(`${inventory}:generation`)) ?? "0";
+      const since =
+        instance === "fosstodon.org"
+          ? mastodonLocalId.safeParse(await redis.get(cursorKey)).data
+          : undefined;
+      const { items, failed, backoff, cursor, clips } = await read(
+        signal,
+        since
+      );
+      // Cancellation vetoes publication, but the current owner still owes the server its pause.
+      const cancelled = signal.aborted;
+      const eligible = cancelled ? [] : items;
+      const keys = eligible.flatMap(fenceKeys);
+      const sources = eligible.map((post) =>
+        post.media.map((media) => clips?.get(media.url) ?? "")
+      );
+      const args = eligible.flatMap((post) => [
+        ...revisionArgs(post),
+        JSON.stringify(post),
+      ]);
+      const count = await redis.eval(
+        `
+${acceptRevision}
+if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
+if tonumber(ARGV[2])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber(ARGV[2]))) end
+if tonumber(ARGV[2])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[2])>0 then redis.call('SET',KEYS[5],'1','PX',ARGV[2]) end
+if ARGV[3]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[5] then return -1 end
+local rows={}
+local sources=cjson.decode(ARGV[#ARGV-1])
+redis.call('DEL',KEYS[6])
+for i=7,#KEYS,3 do
+ if accept(i,ARGV[i-1],ARGV[i]) then
+  table.insert(rows,ARGV[i+1])
+  local post=cjson.decode(ARGV[i+1])
+  remember(KEYS[2],post.id,ARGV[#ARGV])
+  for index,url in ipairs(sources[1+(i-7)/3]) do
+   if url~='' then redis.call('HSET',KEYS[6],post.media[index].url,url) end
+  end
+ end
+end
+redis.call('EXPIRE',KEYS[6],90)
+if ARGV[4]~='' then redis.call('SET',KEYS[3],ARGV[4],'EX',3600) end
+redis.call('SET',KEYS[2],'['..table.concat(rows,',')..']','EX',90)
+return #rows+1`,
+        6 + keys.length,
+        leaseKey,
+        inventory,
+        cursorKey,
+        `${inventory}:generation`,
+        `${inventory}:pause`,
+        `${inventory}:clips`,
+        ...keys,
+        owner,
+        backoff,
+        cancelled ? "cancelled" : "publish",
+        cursor ?? "",
+        generation,
+        ...args,
+        JSON.stringify(sources),
+        Date.now()
+      );
+      if (typeof count === "number" && count > 0) {
+        report(count - 1, failed);
+      } else if (count === -1 && !shutdown.aborted) {
+        report(0, Math.max(1, failed));
+      }
+    } catch {
+      if (!shutdown.aborted) {
+        report(0, 1);
+      }
+    }
+  };
+}

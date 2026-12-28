@@ -22,6 +22,7 @@ import {
   well3d,
 } from "@/components/surface/recipes";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 import { chip3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
 
@@ -32,8 +33,10 @@ const SOURCE_OPTIONS: readonly {
   { label: "All", value: "all" },
   { label: "asocialmedia", value: "asm" },
   { label: "Bluesky", value: "bluesky" },
+  { label: "Mastodon", value: "mastodon" },
 ];
 
+const MASTODON_GRADIENT = ["#6364ff", "#563acc"] as const;
 const BLUESKY_GRADIENT = ["#159dff", "#0866df"] as const;
 
 export function PeopleSearchInput({
@@ -110,6 +113,9 @@ function SourceMark({
         style={[styles.asmMark, active ? { tintColor: "#ffffff" } : null]}
       />
     );
+  }
+  if (source === "mastodon") {
+    return <MastodonIcon reversed={active} />;
   }
   if (source === "bluesky") {
     return <BlueskyIcon color={active ? "#ffffff" : "#0085ff"} size={14} />;
@@ -238,10 +244,17 @@ export function ExplorePeopleControls({
                 {inner}
               </Gradient3D>
             );
-          } else if (active && option.value === "bluesky") {
+          } else if (
+            active &&
+            (option.value === "bluesky" || option.value === "mastodon")
+          ) {
             segmentContent = (
               <Gradient3D
-                colors={BLUESKY_GRADIENT}
+                colors={
+                  option.value === "mastodon"
+                    ? MASTODON_GRADIENT
+                    : BLUESKY_GRADIENT
+                }
                 radius={9999}
                 shadows={blueskySurfaceShadows(isDark)}
                 style={styles.segmentActive}
@@ -366,7 +379,8 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
   },
   deck: {
-    borderRadius: 9999,
+    borderRadius: 20,
+    flexWrap: "wrap",
     borderWidth: 1,
     flexDirection: "row",
     gap: 2,
@@ -444,6 +458,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   segmentTouch: {
+    flexBasis: "46%",
     flexGrow: 1,
     flexShrink: 0,
   },

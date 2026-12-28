@@ -47,3 +47,18 @@ test("a cursor cycle back to an earlier window preserves the last post", async (
     )
   ).toEqual({ cursor: null, items: [{ id: "last" }] });
 });
+
+test("a Mastodon tab stops at one empty window and keeps a manual continuation", async () => {
+  const calls: (string | null)[] = [];
+  const page = await readVisibleAuthorPage(
+    (cursor) => {
+      calls.push(cursor);
+      return Promise.resolve({ items: [], cursor: "42" });
+    },
+    null,
+    [],
+    1
+  );
+  expect(calls).toEqual([null]);
+  expect(page).toEqual({ items: [], cursor: "42" });
+});

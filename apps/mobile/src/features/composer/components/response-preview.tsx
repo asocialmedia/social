@@ -3,8 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { iconButton, panel3d, themeText } from "@/components/surface/recipes";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { CommunityAttribution } from "@/features/feed/components/community-attribution";
+import { ExternalAddress } from "@/features/feed/components/external-address";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import {
   HNStoryCard,
   CommunityShareCard,
@@ -80,7 +81,7 @@ export function ResponsePreview({
                 "Unknown author"}
             </Text>
             {replyTo.externalParentUri ? (
-              <BlueskyIcon size={14} />
+              <ExternalSourceIcon source={replyTo.externalSource?.source} />
             ) : (
               <UserBadge
                 badge={replyTo.badge}
@@ -107,6 +108,9 @@ export function ResponsePreview({
               </Text>
             ) : null}
           </View>
+          {replyTo.externalSource?.author.handle.includes("@") ? (
+            <ExternalAddress handle={replyTo.externalSource.author.handle} />
+          ) : null}
         </View>
         <Pressable
           accessibilityLabel="Cancel response"

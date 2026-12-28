@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { MastodonIcon } from "@/components/protocols/mastodon-icon";
 import { getAuraFlameClass } from "@/lib/aura/aura";
 import { cn, formatNumber } from "@/lib/utils";
 import { getSecureImageUrl } from "@/lib/utils/image-url";
@@ -21,6 +22,9 @@ import { PeopleFollowButton } from "./explore-people-follow-button";
 
 export function PersonNetworkMark({ source }: { source: ExplorePersonSource }) {
   // asocialmedia is the home network, so its accounts carry no badge.
+  if (source === "mastodon") {
+    return <MastodonIcon />;
+  }
   if (source !== "bluesky") {
     return null;
   }
@@ -150,7 +154,7 @@ export function PersonStats({
           aura
         </span>
       ) : null}
-      {person.source === "bluesky" && person.posts !== undefined ? (
+      {person.source !== "asm" && person.posts !== undefined ? (
         <span className="inline-flex items-center gap-1">
           <MessageCircle aria-hidden className="size-3.5" />
           <span className="text-foreground font-medium tabular-nums">

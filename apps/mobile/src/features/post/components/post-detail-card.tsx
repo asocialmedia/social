@@ -1,9 +1,3 @@
-// Detail variant of the feed PostCard: native port of web PostCard with
-// detail=true (mobile action bar). Lives here instead of post-card.tsx so the
-// home feed files stay untouched for the parallel visual-quirks pass.
-// Same rows, detail arrangement: community attribution, big two-row header
-// (40px avatar, name + badge + date / handle), expanded content, meta chips,
-// media column behind the explicit gate, and the mobile action bar.
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -11,11 +5,18 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import {
   ExternalBookmarkAction,
   ExternalPostActions,
 } from "@/features/feed/components/external-post-actions";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
+// Detail variant of the feed PostCard: native port of web PostCard with
+// detail=true (mobile action bar). Lives here instead of post-card.tsx so the
+// home feed files stay untouched for the parallel visual-quirks pass.
+// Same rows, detail arrangement: community attribution, big two-row header
+// (40px avatar, name + badge + date / handle), expanded content, meta chips,
+// media column behind the explicit gate, and the mobile action bar.
+import { MastodonWarning } from "@/features/feed/components/mastodon-warning";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
 import {
   BookmarkToggle,
@@ -258,7 +259,7 @@ export function PostDetailCard({
                   {displayName}
                 </Text>
                 {post.external ? (
-                  <BlueskyIcon />
+                  <ExternalSourceIcon source={post.external.source} />
                 ) : (
                   <UserBadge
                     badge={author?.badge}
@@ -338,7 +339,7 @@ export function PostDetailCard({
                   {displayName}
                 </Text>
                 {post.external ? (
-                  <BlueskyIcon />
+                  <ExternalSourceIcon source={post.external.source} />
                 ) : (
                   <UserBadge
                     badge={author?.badge}
@@ -451,6 +452,7 @@ function DetailBody({
             <View style={styles.body}>
               <BioContent
                 compactBlankLines
+                sourceProvider={post.external?.source}
                 sourceSegments={post.external?.segments}
                 apiBase={apiBase}
                 bio={post.content}
@@ -537,6 +539,16 @@ function DetailBody({
         </>
       )}
 
+      {post.external?.warning?.hasText ? (
+        <MastodonWarning
+          key={JSON.stringify([
+            viewerId,
+            post.external.id,
+            post.external.revision,
+          ])}
+          post={post.external}
+        />
+      ) : null}
       {post.external?.unavailableQuote ? (
         <Text style={{ color: theme.dividerText }}>
           Quoted post unavailable

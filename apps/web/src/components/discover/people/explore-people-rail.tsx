@@ -20,6 +20,7 @@ import Image from "next/image";
 import { useRef } from "react";
 
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { MastodonIcon } from "@/components/protocols/mastodon-icon";
 import { cn, formatNumber } from "@/lib/utils";
 
 import { PersonCardAvatar, PersonNetworkMark } from "./explore-people-card";
@@ -48,6 +49,9 @@ export function PeopleSourceMark({
         src={asmLogo}
       />
     );
+  }
+  if (source === "mastodon") {
+    return <MastodonIcon reversed={active} />;
   }
   if (source === "bluesky") {
     return (
@@ -248,12 +252,14 @@ export function PeopleNewJoinsPanel({
 export function PeopleSourceSplitPanel({
   asmCount,
   blueskyCount,
+  mastodonCount,
   error = false,
   loading = false,
   total,
 }: {
   asmCount: number;
   blueskyCount: number;
+  mastodonCount: number;
   error?: boolean;
   loading?: boolean;
   total: number;
@@ -274,6 +280,12 @@ export function PeopleSourceSplitPanel({
           <span
             className="segment-3d-bluesky rounded-full"
             style={{ flex: blueskyCount }}
+          />
+        ) : null}
+        {mastodonCount > 0 ? (
+          <span
+            className="mastodon-3d-surface rounded-full"
+            style={{ flex: mastodonCount }}
           />
         ) : null}
       </div>
@@ -334,6 +346,18 @@ export function PeopleSourceSplitPanel({
             title={String(blueskyCount)}
           >
             {formatNumber(blueskyCount)}
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+          <dt className="flex items-center gap-2.5 text-sm">
+            <PeopleSourceMark size="md" source="mastodon" />
+            Mastodon
+          </dt>
+          <dd
+            className="text-sm font-semibold tabular-nums"
+            title={String(mastodonCount)}
+          >
+            {formatNumber(mastodonCount)}
           </dd>
         </div>
       </dl>

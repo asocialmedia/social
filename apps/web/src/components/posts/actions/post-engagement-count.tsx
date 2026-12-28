@@ -8,16 +8,18 @@ export function PostEngagementCount({
   className,
   iconClassName,
   likeCount,
+  network = "Bluesky",
 }: {
   aura: number;
   className?: string;
   iconClassName?: string;
   // A null source count is unavailable; an omitted count selects native Aura.
+  network?: "Bluesky" | "Mastodon";
   likeCount?: number | null;
 }) {
   const isSourceLikes = likeCount !== undefined;
   const count = isSourceLikes ? likeCount : aura;
-  const label = isSourceLikes ? "Likes on Bluesky" : "Aura";
+  const label = isSourceLikes ? `Likes on ${network}` : "Aura";
   return (
     <span
       aria-label={

@@ -25,7 +25,7 @@ import {
   AiGeneratedBadge,
   BlueskyAiBadge,
 } from "@/components/media/ai-generated-badge";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
 import { getAuraFlameClass } from "@/lib/aura/aura";
 import { blueskyMediaIsExplicit } from "@/lib/protocols/content-labels";
@@ -225,8 +225,12 @@ function ExternalGustRailCard({ post }: { post: ExternalPost }) {
       <Image
         onLoad={() => setPosterReady(true)}
         onError={() => setPosterReady(true)}
-        alt={media?.alt || post.text || "Bluesky Gust"}
-        src={media?.thumbnailUrl ?? noMediaImage}
+        alt={media?.alt || post.text || "Gust"}
+        src={
+          media && post.source === "mastodon"
+            ? `${media.url}&poster=1`
+            : (media?.thumbnailUrl ?? noMediaImage)
+        }
         fill
         className={cn(
           "object-cover",
@@ -236,7 +240,7 @@ function ExternalGustRailCard({ post }: { post: ExternalPost }) {
         unoptimized
       />
       <span className="chip-3d absolute top-2 left-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold">
-        <BlueskyIcon className="size-3" /> Gust
+        <ExternalSourceIcon source={post.source} tooltip={false} /> Gust
       </span>
       <Play
         aria-hidden

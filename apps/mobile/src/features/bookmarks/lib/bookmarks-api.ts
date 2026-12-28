@@ -1,3 +1,5 @@
+import type { LibraryAvailability } from "@asm/protocols/discovery";
+
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import type { FeedPost, PostsPage } from "@/features/feed/lib/feed-types";
 import { normalizePostsData } from "@/features/feed/lib/feed-types";
@@ -14,7 +16,7 @@ function objectOf(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-type LibraryPage = PostsPage & { unavailableBluesky?: number };
+type LibraryPage = PostsPage & LibraryAvailability;
 function parsePostsPage(payload: unknown): LibraryPage {
   const row = objectOf(payload) ?? {};
   return {
@@ -22,6 +24,11 @@ function parsePostsPage(payload: unknown): LibraryPage {
     Number.isSafeInteger(row.unavailableBluesky) &&
     row.unavailableBluesky > 0
       ? { unavailableBluesky: row.unavailableBluesky }
+      : {}),
+    ...(typeof row.unavailableMastodon === "number" &&
+    Number.isSafeInteger(row.unavailableMastodon) &&
+    row.unavailableMastodon > 0
+      ? { unavailableMastodon: row.unavailableMastodon }
       : {}),
     nextCursor: typeof row.nextCursor === "string" ? row.nextCursor : null,
     posts: Array.isArray(row.posts)
@@ -62,6 +69,8 @@ export async function fetchBookmarkedPage(
   const query = new URLSearchParams();
   if (filter === "gusts") {
     query.set("filter", "gusts");
+  } else {
+    query.set("federated", "1");
   }
   if (cursor) {
     query.set("cursor", cursor);
@@ -89,7 +98,7 @@ export async function fetchLikedPage(
   cursor?: string
 ): Promise<LibraryPage> {
   const response = await get(
-    `/api/posts/liked${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+    `/api/posts/liked?federated=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
     options
   );
   if (!response.ok) {

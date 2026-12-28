@@ -67,7 +67,7 @@ export default function AuraVoteButton({
   const isComment = commentId !== undefined;
   const noun = isComment ? "eddie" : "post";
   const worldComment = isComment && postId.startsWith("world:");
-  const externalComment = isComment && postId.startsWith("at://");
+  const externalComment = isComment && postId.includes("://");
   const queryKey: QueryKey = isComment
     ? [
         "comment-vote",
@@ -371,6 +371,7 @@ export default function AuraVoteButton({
           aura={data.aura}
           className="text-muted-foreground flex h-7 items-center gap-1 rounded-full px-1.5 text-xs font-semibold tabular-nums sm:h-7.5 sm:px-2 sm:text-[13px]"
           iconClassName="h-4 w-4 sm:h-5 sm:w-5"
+          network={postId.startsWith("https://") ? "Mastodon" : "Bluesky"}
           likeCount={likeCount}
         />
       )}

@@ -25,7 +25,7 @@ export function PostAuthorFollow({
 }) {
   const { user } = useSession();
   const connection = useQuery({
-    enabled: Boolean(user && post.external),
+    enabled: Boolean(user && post.external?.source === "bluesky"),
     queryFn: async ({ signal }) => {
       const response = await fetch("/api/protocols/bluesky/likes", { signal });
       if (!response.ok) {
@@ -39,7 +39,8 @@ export function PostAuthorFollow({
   if (
     !canFollowPostAuthor({
       authorId: post.user?.id,
-      connectionKnown: Boolean(connection.data),
+      connectionKnown:
+        post.external?.source === "mastodon" || Boolean(connection.data),
       externalDid: post.external?.author.id,
       viewerDid: connection.data?.did,
       viewerId: user?.id,

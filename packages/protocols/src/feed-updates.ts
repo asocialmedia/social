@@ -87,7 +87,7 @@ function bulletin(post: NativeUpdate | ExternalPost): string | null {
   }
   // Display names and avatars are mutable and can be impersonated.
   return JSON.stringify([
-    remote ? "bluesky" : "asm",
+    remote ? post.source : "asm",
     publisher,
     remote ? null : post.community?.id,
     host,
@@ -119,7 +119,7 @@ export function groupFeedUpdates<T>(
   >();
   const runs: string[][] = [];
   for (const [index, row] of rows.entries()) {
-    const post = row.kind === "bluesky" ? row.value : native(row.value);
+    const post = row.kind === "asm" ? native(row.value) : row.value;
     if (!post) {
       continue;
     }

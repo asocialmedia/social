@@ -1,6 +1,11 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
+  closeQueueConnections,
+  EXTERNAL_MEDIA_SAFETY_QUEUE,
+  externalMediaSafetyInput,
+  getQueue,
+  releaseExternalMediaSafetyClaim,
   retainExternalResponse,
   closePrisma,
   findExternalPost,
@@ -8,6 +13,7 @@ import {
   redis,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { mastodonAttachmentPath } from "@asm/protocols/discovery";
 
 import { post as externalFixture } from "@/lib/protocols/following-feed-fixtures";
 import { protocolRequestHeaders } from "@/lib/test-support/protocol-request-headers";
@@ -61,6 +67,17 @@ mock.module("@/lib/protocols/service", () => ({
   readBlueskyPosts: lookup,
   readBlueskyThread: thread,
 }));
+const mastodonRead = mock((_input: { uri: string; kind?: string }) =>
+  Promise.resolve({
+    post: providerPosts.get(_input.uri) ?? null,
+    items: [],
+    revealedText: _input.kind === "reveal" ? "Only on request" : undefined,
+  })
+);
+mock.module("@/lib/protocols/mastodon-service", () => ({
+  readMastodonResource: mastodonRead,
+}));
+const mastodon = await import("../../mastodon/interactions/route");
 const { GET, POST } = await import("./route");
 
 async function createUser(id: string): Promise<void> {
@@ -101,6 +118,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  await closeQueueConnections();
   redis.disconnect();
   await closePrisma();
 });
@@ -432,4 +450,231 @@ test("guest discussions never read source presence and map the provider reply tr
     },
   });
   expect(lookup).not.toHaveBeenCalled();
+});
+
+test("Mastodon writes use the authoritative post, retry once, stay local and survive a library reload", async () => {
+  const actor = "https://mastodon.social/users/team";
+  const uri = `${actor}/statuses/42`;
+  const now = new Date().toISOString();
+  const source: ExternalPost = {
+    id: uri,
+    source: "mastodon",
+    url: "https://mastodon.social/@team/42",
+    author: {
+      id: actor,
+      source: "mastodon",
+      handle: "team@mastodon.social",
+      url: "https://mastodon.social/@team",
+      displayName: "Team",
+      labels: [],
+      upstreamCounts: {},
+    },
+    text: "A public status",
+    segments: [{ text: "A public status" }],
+    upstreamCounts: { likes: 0, replies: 0, reposts: 0, quotes: 0 },
+    createdAt: now,
+    indexedAt: now,
+    revision: now,
+    countersObservedAt: Date.now(),
+    languages: [],
+    tags: [],
+    labels: [],
+    media: [],
+  };
+  fixtures.add(uri);
+  providerPosts.set(uri, source);
+  const base = "http://localhost/api/protocols/mastodon/interactions";
+  const readContext = (params: Record<string, string>) =>
+    mastodon.GET(
+      new Request(`${base}?${new URLSearchParams({ uri, ...params })}`, {
+        headers: protocolRequestHeaders(),
+      })
+    );
+  const responses = await readContext({ kind: "responses" });
+  expect(await responses.json()).toMatchObject({ items: [], cursor: null });
+  const quotedBy = `${actor}/statuses/43`;
+  providerPosts.set(quotedBy, { ...source, id: quotedBy, quotedUri: uri });
+  const quote = await readContext({ kind: "post", quotedBy });
+  expect(await quote.json()).toMatchObject({ post: { id: uri } });
+  providerPosts.delete(quotedBy);
+  const revoked = await readContext({ kind: "post", quotedBy });
+  expect(await revoked.json()).toMatchObject({ post: null });
+  providerPosts.set(uri, {
+    ...source,
+    warning: { sensitive: false, hasText: true },
+  });
+  const denied = await readContext({ kind: "reveal", revision: "stale" });
+  expect(denied.status).toBe(404);
+  const revealed = await readContext({ kind: "reveal", revision: now });
+  expect(revealed.headers.get("cache-control")).toContain("no-store");
+  expect(await revealed.json()).toEqual({ text: "Only on request" });
+  providerPosts.set(uri, {
+    ...source,
+    warning: { sensitive: true, hasText: true },
+  });
+  const sensitive = await readContext({ kind: "reveal", revision: now });
+  expect(sensitive.status).toBe(403);
+  providerPosts.set(uri, source);
+  const write = (data: object) => {
+    const headers = protocolRequestHeaders();
+    headers.set("content-type", "application/json");
+    headers.set("origin", "http://localhost");
+    return mastodon.POST(
+      new Request(base, {
+        headers,
+        method: "POST",
+        body: JSON.stringify({ uri, ...data }),
+      })
+    );
+  };
+  const statusOf = async (data: object) => {
+    const result = await write(data);
+    return result.status;
+  };
+  const comment = {
+    action: "comment",
+    requestId: crypto.randomUUID(),
+    content: "An ASM Eddie",
+  };
+  expect(await statusOf({ ...comment, post: source })).toBe(400);
+  expect(await statusOf(comment)).toBe(200);
+  expect(await statusOf(comment)).toBe(200);
+  const bookmark = await write({ action: "bookmark", active: true });
+  expect(await bookmark.json()).toMatchObject({
+    comments: 1,
+    bookmarked: true,
+  });
+  const { GET: sync } = await import("../feedback/route");
+  const readActive = (value: string) => {
+    const headers = protocolRequestHeaders();
+    headers.set("x-asm-active-objects", value);
+    return sync(
+      new Request("http://localhost/api/protocols/bluesky/feedback", {
+        headers,
+      })
+    );
+  };
+  const snapshot = await readActive(uri);
+  expect(await snapshot.json()).toMatchObject({
+    states: { [uri]: { bookmarked: true, comments: 1 } },
+  });
+  const invalid = await readActive("at://spoof");
+  expect(invalid.status).toBe(400);
+  const excessive = await readActive(
+    Array.from({ length: 21 }).fill(uri).join(",")
+  );
+  expect(excessive.status).toBe(400);
+  const get = () =>
+    mastodon.GET(
+      new Request(`${base}?${new URLSearchParams({ uri })}`, {
+        headers: protocolRequestHeaders(),
+      })
+    );
+  const media = [
+    {
+      type: "video" as const,
+      url: mastodonAttachmentPath(uri, now, 0),
+      width: 320,
+      height: 480,
+      alt: "Video",
+    },
+  ];
+  // The caption contributes to the safety key, so each variant owns a separate job.
+  const readPendingVideo = async (video: ExternalPost) => {
+    providerPosts.set(uri, video);
+    const { key } = externalMediaSafetyInput(video);
+    const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
+    try {
+      const response = await get();
+      expect(await redis.exists(`${key}:queued`)).toBe(1);
+      return response;
+    } finally {
+      const job = await queue.getJob(key.split(":").at(-1) ?? "");
+      if (job) {
+        await releaseExternalMediaSafetyClaim(job.data);
+        await job.remove();
+      }
+    }
+  };
+  const videoOnlyResponse = await readPendingVideo({
+    ...source,
+    media,
+    text: "",
+    segments: [{ text: "" }],
+  });
+  expect(await videoOnlyResponse.json()).toMatchObject({ post: null });
+  const caption = await readPendingVideo({ ...source, media });
+  expect(await caption.json()).toMatchObject({
+    post: { text: source.text, media: [] },
+  });
+  providerPosts.set(uri, source);
+  const response = await get();
+  const data = (await response.json()) as {
+    comments: { items: { id: string }[] };
+  };
+  expect(data.comments.items).toHaveLength(1);
+  expect(data.comments.items[0]).toMatchObject({
+    content: comment.content,
+    source: "asm",
+  });
+  const child = {
+    ...comment,
+    requestId: crypto.randomUUID(),
+    parentId: data.comments.items[0]?.id,
+    content: "A nested ASM Eddie",
+  };
+  expect(await statusOf(child)).toBe(200);
+  expect(await statusOf(child)).toBe(200);
+  const reload = await get();
+  expect(await reload.json()).toMatchObject({
+    post: { asm: { comments: 2 } },
+    comments: {
+      items: [
+        { id: child.parentId },
+        { parentId: child.parentId, content: child.content, source: "asm" },
+      ],
+    },
+  });
+  const vote = await import("@/app/api/comments/[commentId]/vote/route");
+  const commentId = data.comments.items[0]?.id ?? "";
+  const params = { params: Promise.resolve({ commentId }) };
+  const voteUrl = `http://localhost/api/comments/${commentId}/vote?external=1`;
+  const cast = () =>
+    vote.POST(
+      new Request(voteUrl, {
+        method: "POST",
+        body: JSON.stringify({ value: 1 }),
+      }),
+      params
+    );
+  const voted = await cast();
+  expect(await voted.json()).toEqual({ aura: 1, userVote: 1 });
+  const votedThread = await get();
+  expect(await votedThread.json()).toMatchObject({
+    comments: { items: [{ aura: 1, userVote: 1 }, { parentId: commentId }] },
+  });
+  const legacy = await call("kind=bookmarks");
+  expect(await legacy.json()).toMatchObject({ items: [] });
+  const saved = await call("kind=bookmarks&federated=1");
+  expect(await saved.json()).toMatchObject({
+    items: [{ uri, post: { id: uri, asm: { bookmarked: true } } }],
+  });
+  providerPosts.clear();
+  const withheldVote = await cast();
+  expect(withheldVote.status).toBe(404);
+  const removedVote = await vote.DELETE(
+    new Request(voteUrl, { method: "DELETE" }),
+    params
+  );
+  expect(await removedVote.json()).toEqual({ aura: 0, userVote: 0 });
+  expect(await statusOf({ action: "amplify", active: true })).toBe(410);
+  expect(
+    await statusOf({
+      action: "delete_comment",
+      commentId: data.comments.items[0]?.id,
+    })
+  ).toBe(200);
+  expect(await statusOf({ action: "bookmark", active: false })).toBe(200);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(thread).not.toHaveBeenCalled();
 });

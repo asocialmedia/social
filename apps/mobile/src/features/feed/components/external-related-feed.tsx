@@ -17,6 +17,7 @@ import { useAppTheme } from "@/theme";
 import { incomingFeedRows } from "../lib/feed-rows";
 import { mixedFeedRows } from "../lib/mixed-feed-rows";
 import { parseRelatedFeedPage } from "../lib/related-feed-page";
+import { useExternalExclusions } from "../state/feed-source-store";
 import { useBlueskyFeed } from "../state/use-bluesky-feed";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { FeedSkeleton } from "./feed-skeleton";
@@ -59,7 +60,10 @@ export function ExternalRelatedFeed({
     },
     network.ready
   );
-  const external = useBlueskyFeed(mode, true, network.viewer);
+  const external = useBlueskyFeed(mode, true, network.viewer, false, {
+    mixed: true,
+  });
+  const excluded = useExternalExclusions(network.viewer);
   const rows = useMemo(
     () =>
       mixedFeedRows(
@@ -80,6 +84,8 @@ export function ExternalRelatedFeed({
           .filter(
             (post) =>
               post.id !== excludeUri &&
+              !excluded.has(`post:${post.id}`) &&
+              !excluded.has(`author:${post.author.id}`) &&
               (mode === "latest"
                 ? externalNetworkPostAllowed(
                     post,
@@ -99,6 +105,7 @@ export function ExternalRelatedFeed({
     [
       mode,
       native.items,
+      excluded,
       external.pages,
       excludePostId,
       excludeUri,
@@ -169,14 +176,14 @@ export function ExternalRelatedFeed({
             borderBottomWidth: StyleSheet.hairlineWidth,
           }}
         >
-          {row.kind === "bluesky" ? (
-            <BlueskyPostCard post={row.value} />
-          ) : (
+          {row.kind === "asm" ? (
             <ManagedPostCard
               post={row.value.post}
               hasThreadChild={row.value.hasThreadChild}
               hasThreadParent={row.value.hasThreadParent}
             />
+          ) : (
+            <BlueskyPostCard post={row.value} />
           )}
         </View>
       ))}

@@ -9,7 +9,7 @@ export function reportRecommendationHealth(
     | "native-feed"
     | "suggestions"
     | "bluesky-suggestions"
-    | "bluesky-engagements"
+    | "external-engagements"
     | "bluesky-receipts",
   healthy: boolean,
   error?: unknown,

@@ -43,6 +43,7 @@ import {
   SettingsButton,
   SettingsInput,
 } from "@/features/settings/components/settings-ui";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { PROD_API_URL } from "@/lib/network/api-base";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -209,7 +210,8 @@ function ShareDialog({
   const { url, caption } = shareDetails();
   const messagePreview =
     post && !post.moderated
-      ? post.content?.trim() || (post.external ? "Bluesky post" : "Shared post")
+      ? post.content?.trim() ||
+        (post.external ? "External post" : "Shared post")
       : "Shared post";
   const headerThumbnail = shareThumbnail(apiBase, post, thumbnail);
   const qrSvgRef = useRef<{
@@ -496,6 +498,7 @@ function ShareDialog({
               <Image
                 accessibilityLabel="Post thumbnail"
                 contentFit="cover"
+                cachePolicy={imageCachePolicy(headerThumbnail)}
                 source={{ uri: headerThumbnail }}
                 style={styles.thumbnail}
               />
@@ -645,7 +648,14 @@ function ShareDialog({
                         "",
                       avatarUrl:
                         post.external?.author.avatarUrl ?? post.user?.avatarUrl,
-                      network: post.external ? "Bluesky" : "ASM",
+                      network: post.external
+                        ? (
+                            {
+                              mastodon: "Mastodon",
+                              bluesky: "Bluesky",
+                            } as const
+                          )[post.external.source]
+                        : "ASM",
                     }
               }
               preview={article?.caption ?? messagePreview}

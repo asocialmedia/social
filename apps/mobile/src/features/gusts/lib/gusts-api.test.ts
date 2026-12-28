@@ -7,6 +7,7 @@ import {
   defaultGustTab,
   fetchGustsPage,
   gustShareUrl,
+  gustVideoUrl,
   gustFeedSource,
   isPlayableGust,
   mergeGustPages,
@@ -247,4 +248,15 @@ test("an older server cannot silently serve global Gusts as Following", async ()
     }
   );
   expect(page.posts[0]?.id).toBe("followed");
+});
+
+test("Mastodon Gusts keep the canonical deep link and play the approved ASM derivative", () => {
+  const uri = "https://mastodon.social/users/team/statuses/42";
+  const resource = `/api/protocols/mastodon/attachment?uri=${encodeURIComponent(
+    uri
+  )}&revision=now&index=0`;
+  expect(gustFeedSource("asm", uri)).toBe("mastodon");
+  expect(gustVideoUrl("https://example.org", resource)).toBe(
+    `https://example.org${resource}`
+  );
 });

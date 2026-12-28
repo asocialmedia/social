@@ -15,6 +15,7 @@ import {
   externalNetworkInterestScore,
   externalNetworkPostAllowed,
   externalPostSchema,
+  mastodonPostId,
   isFeedPromotion,
   isExternalTrendingPost,
   matchesAvoidedTopic,
@@ -26,6 +27,7 @@ import { z } from "zod";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
+import { readMastodonCandidates } from "./mastodon-candidates";
 import {
   discoveryTopics,
   relatedFeedTopics,
@@ -40,6 +42,16 @@ const ids = z.array(z.string().min(1).max(2300));
 const snapshot = z.object({
   at: z.number().finite(),
   primary: ids.max(20),
+  federated: z
+    .array(
+      z.object({
+        source: z.literal("mastodon"),
+        id: mastodonPostId,
+        revision: z.iso.datetime({ offset: true }),
+      })
+    )
+    .max(72)
+    .default([]),
   related: ids.max(236),
   cursor: z.uuid().nullable(),
   partial: z.boolean(),
@@ -62,9 +74,11 @@ export function discoveryActivity(
   context: NetworkFeedContext,
   locale: string,
   content: DiscoveryContent,
-  mode: "trending" | "personalized" = "personalized"
+  mode: "trending" | "personalized" = "personalized",
+  federated = false
 ): RefreshOptions {
   const bluesky = {
+    ...(federated ? { federated: true as const } : {}),
     profile: context.selected.id,
     locale,
     content,
@@ -81,6 +95,9 @@ export function discoveryActivity(
           "bluesky-v1",
           bluesky,
           context.revision,
+          context.preferences.contentLanguages,
+          context.preferences.language,
+          context.preferences.avoidedTopics,
           context.selected.interests,
           context.preferences.showExplicitContent,
           focusedDiscoveryTopics(context).toSorted(),
@@ -181,6 +198,7 @@ async function load(
   }
   return {
     at: saved.at,
+    federated: saved.federated,
     page: { items, cursor: saved.cursor, partial: saved.partial },
     related: posts.filter((post) => !primary.has(post.id)),
     relatedPartial:
@@ -222,7 +240,14 @@ export async function prepareDiscovery(options: RefreshOptions) {
   if (
     key !==
     snapshotKey(
-      discoveryActivity(options.userId, context, locale, content, mode)
+      discoveryActivity(
+        options.userId,
+        context,
+        locale,
+        content,
+        mode,
+        options.bluesky.federated
+      )
     )
   ) {
     return false;
@@ -248,7 +273,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
       content,
       true
     );
-  const [page, extra, previous] = await Promise.all([
+  const [page, extra, previous, federated] = await Promise.all([
     read(topics),
     Promise.all(
       Array.from({ length: Math.ceil(neighbors.length / 5) }, (_, i) =>
@@ -256,6 +281,9 @@ export async function prepareDiscovery(options: RefreshOptions) {
       )
     ),
     load(options, context, 236).catch(() => null),
+    options.bluesky.federated && process.env.ASM_MASTODON_READS !== "0"
+      ? readMastodonCandidates(redis, AbortSignal.timeout(100))
+      : [],
   ]);
   if (
     !page.items.length ||
@@ -300,7 +328,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
       (mode !== "trending" || isExternalTrendingPost(post))
   );
   const { suppressed } = await promotionPolicy(
-    [...primaryPosts, ...pool.values()],
+    [...primaryPosts, ...pool.values(), ...federated],
     options.userId
   );
   const primary = primaryPosts
@@ -310,7 +338,21 @@ export async function prepareDiscovery(options: RefreshOptions) {
     return false;
   }
   const ordered = await scheduleExternalForViewer(
-    [...pool.values()].filter((post) => !suppressed.has(post.id)),
+    [
+      ...federated.filter(
+        (post) =>
+          !isFeedPromotion(post) &&
+          (mode !== "trending" || isExternalTrendingPost(post)) &&
+          externalNetworkPostAllowed(
+            post,
+            context.preferences,
+            context.topicScope
+          )
+      ),
+      ...pool.values(),
+    ]
+      .filter((post) => !suppressed.has(post.id))
+      .slice(0, 256),
     context.profile,
     { locale, mode, interests: neighbors, video: content === "video" },
     (payload, size) => scheduledPermutation(payload, size, true, options.userId)
@@ -318,7 +360,12 @@ export async function prepareDiscovery(options: RefreshOptions) {
   const value = snapshot.parse({
     at,
     primary,
-    related: ordered.map((post) => post.id),
+    related: ordered
+      .filter((post) => post.source === "bluesky")
+      .map((post) => post.id),
+    federated: ordered
+      .filter((post) => post.source === "mastodon")
+      .map(({ id, source, revision }) => ({ id, source, revision })),
     cursor: page.cursor,
     partial: page.partial,
     relatedPartial: extra.some((batch) => !batch || batch.partial),

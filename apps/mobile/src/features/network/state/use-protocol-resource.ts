@@ -53,10 +53,19 @@ export function useProtocolResource<T>(
   enabled = true,
   staleMs = 30_000
 ) {
+  const ephemeral =
+    key.startsWith("mastodon-profile:") ||
+    key.startsWith("mastodon-parent:") ||
+    key.startsWith("mastodon-author-feed:");
   const loader = useRef(read);
   loader.current = read;
   const subscribe = useCallback(
     (listener: () => void) => {
+      if (ephemeral && !enabled) {
+        return () => {
+          // A disabled view owns no subscription to release.
+        };
+      }
       const current = listeners.get(key) ?? new Set<() => void>();
       current.add(listener);
       listeners.set(key, current);
@@ -64,10 +73,14 @@ export function useProtocolResource<T>(
         current.delete(listener);
         if (!current.size) {
           listeners.delete(key);
+          if (ephemeral) {
+            entries.delete(key);
+            requests.delete(key);
+          }
         }
       };
     },
-    [key]
+    [key, enabled, ephemeral]
   );
   const snapshot = useCallback(() => entries.get(key) ?? EMPTY, [key]);
   const state = useSyncExternalStore(subscribe, snapshot, snapshot);
@@ -91,7 +104,7 @@ export function useProtocolResource<T>(
       const revision = current?.revision ?? 0;
       update(key, { error: null, loading: true });
       const readResource = loader.current;
-      const request = Promise.resolve()
+      const request: Promise<void> = Promise.resolve()
         .then(() =>
           readResource(
             AbortSignal.timeout(20_000),
@@ -100,19 +113,28 @@ export function useProtocolResource<T>(
           )
         )
         .then((data) =>
+          requests.get(key) === request &&
           entries.get(key)?.revision === revision
             ? update(key, { data, updatedAt: Date.now() })
             : undefined
         )
-        .catch((error: unknown) =>
+        .catch((error: unknown) => {
+          if (requests.get(key) !== request) {
+            return;
+          }
           update(key, {
+            ...(ephemeral ? { data: undefined, updatedAt: 0 } : {}),
             error:
               error instanceof Error
                 ? error.message
                 : "Couldn't load. Please retry.",
-          })
-        )
+          });
+        })
         .finally(() => {
+          // A late read must not publish into a new session with the same key.
+          if (requests.get(key) !== request) {
+            return;
+          }
           requests.delete(key);
           const latest = entries.get(key)?.revision ?? 0;
           // Wake enabled subscribers again if their invalidation joined this request.
@@ -124,13 +146,13 @@ export function useProtocolResource<T>(
       requests.set(key, request);
       return request;
     },
-    [enabled, key, staleMs]
+    [enabled, key, staleMs, ephemeral]
   );
   useEffect(() => {
     void refetch(false);
   }, [refetch, state.revision]);
   return {
-    data: state.data as T | undefined,
+    data: (ephemeral && !enabled ? undefined : state.data) as T | undefined,
     error: state.error,
     loading:
       state.loading || (enabled && state.data === undefined && !state.error),

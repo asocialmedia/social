@@ -5,29 +5,34 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import { blueskySurfaceShadows } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
 
-import { BlueskyIcon } from "./bluesky-icon";
+import { ExternalSourceIcon } from "./mastodon-icon";
 
 export function BlueskyUnavailable({
   onRetry,
   onOpen,
   retrying = false,
+  source = "bluesky",
 }: {
   onRetry?: () => void;
   onOpen?: () => void;
   retrying?: boolean;
+  source?: "mastodon" | "bluesky";
 }) {
   const { isDark } = useAppTheme();
+  const mastodon = source === "mastodon";
+  const provider = mastodon ? "Mastodon" : "Bluesky";
+  const accent = mastodon ? "#563acc" : "#0866df";
   return (
     <Gradient3D
-      colors={["#159dff", "#0866df"]}
+      colors={[mastodon ? "#6364ff" : "#159dff", accent]}
       style={styles.card}
       radius={16}
-      shadows={blueskySurfaceShadows(isDark)}
+      shadows={blueskySurfaceShadows(isDark, source)}
     >
       <View pointerEvents="none" style={styles.lip} />
-      <BlueskyIcon color="white" size={32} />
+      <ExternalSourceIcon source={source} reversed size={32} />
       <View style={styles.body} accessibilityLiveRegion="polite">
-        <Text style={styles.title}>Bluesky post unavailable</Text>
+        <Text style={styles.title}>{provider} post unavailable</Text>
         <Text style={styles.message}>
           {onRetry
             ? "We couldn’t load the original post. Please try again."
@@ -38,7 +43,7 @@ export function BlueskyUnavailable({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
-            onRetry ? "Retry loading Bluesky post" : "Discussion"
+            onRetry ? `Retry loading ${provider} post` : "Discussion"
           }
           accessibilityState={{ busy: retrying, disabled: retrying }}
           disabled={retrying}
@@ -53,9 +58,9 @@ export function BlueskyUnavailable({
           ]}
         >
           {onRetry ? (
-            <RotateCw size={16} color="#0866df" />
+            <RotateCw size={16} color={accent} />
           ) : (
-            <Text style={styles.link}>Discussion</Text>
+            <Text style={[styles.link, { color: accent }]}>Discussion</Text>
           )}
         </Pressable>
       ) : null}

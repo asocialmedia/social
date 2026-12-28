@@ -4,16 +4,16 @@ import { Button } from "@asm/ui/shadui/button";
 import { useState } from "react";
 
 export function UnavailablePosts({
-  count,
+  message,
   retrying,
   onRetry,
 }: {
-  count: number;
+  message: string;
   retrying: boolean;
   onRetry: () => void;
 }) {
-  const [dismissed, setDismissed] = useState<number | null>(null);
-  if (!count || dismissed === count) {
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  if (!message || dismissed === message) {
     return null;
   }
   return (
@@ -21,15 +21,13 @@ export function UnavailablePosts({
       aria-label="Unavailable posts"
       className="surface-3d mx-3 my-2 flex flex-wrap items-center justify-between gap-3 rounded-xl p-3 text-sm"
     >
-      <output className="font-medium">
-        {count} {count === 1 ? "post is" : "posts are"} unavailable.
-      </output>
+      <output className="font-medium">{message}</output>
       <div className="ml-auto flex gap-2">
         <Button
           type="button"
           variant="premium-neutral"
           size="sm"
-          onClick={() => setDismissed(count)}
+          onClick={() => setDismissed(message)}
         >
           Dismiss
         </Button>

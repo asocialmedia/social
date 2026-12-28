@@ -8,7 +8,7 @@ import { externalAuthorView } from "./presentation";
 export function externalCommentView(
   comment: ExternalCommentPage["items"][number],
   uri: string
-): CommentData & { source?: "asm" | "bluesky" } {
+): CommentData & { source?: "asm" | "bluesky" | "mastodon" } {
   const handle = comment.user.handle ?? comment.user.username;
   return {
     ...comment,
@@ -28,7 +28,7 @@ export function externalCommentView(
           avatarUrl: comment.user.avatarUrl ?? undefined,
           handle,
           labels: [],
-          source: "bluesky",
+          source: comment.source === "mastodon" ? "mastodon" : "bluesky",
           upstreamCounts: {},
           url:
             comment.source === "bluesky"

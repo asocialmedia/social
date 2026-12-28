@@ -1,13 +1,3 @@
-// Feed post card: 1:1 native port of web's feed PostCard
-// (home/feedview/post-card.tsx). Same rows in the same order: community
-// attribution, avatar rail with thread connector, header (name + badge +
-// handle + relative date + more), clamped content with show more/less,
-// meta chips for non-inline tags/mentions, media gallery, and the mobile
-// action bar (vote | eddies | respond | views | share + bookmark).
-//
-// Card taps open the post detail screen (/posts/[postId]), mirroring web's
-// card-wide navigation. Profile identity controls explicitly stop the press
-// event before routing to /users/[username], so they never open the post.
 import { mediaReshareLabel } from "@asm/media";
 import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
@@ -19,12 +9,24 @@ import type { GestureResponderEvent } from "react-native";
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { BlueskyAiBadge } from "@/features/feed/components/ai-generated-badge";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
+// Feed post card: 1:1 native port of web's feed PostCard
+// (home/feedview/post-card.tsx). Same rows in the same order: community
+// attribution, avatar rail with thread connector, header (name + badge +
+// handle + relative date + more), clamped content with show more/less,
+// meta chips for non-inline tags/mentions, media gallery, and the mobile
+// action bar (vote | eddies | respond | views | share + bookmark).
+//
+// Card taps open the post detail screen (/posts/[postId]), mirroring web's
+// card-wide navigation. Profile identity controls explicitly stop the press
+// event before routing to /users/[username], so they never open the post.
+import { MastodonWarning } from "@/features/feed/components/mastodon-warning";
 import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { postDetailCache, postDetailKey } from "@/features/post/lib/post-cache";
 import { usePrefetchProfile } from "@/features/profile";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
   AVATAR_RING_SHADOWS,
@@ -54,7 +56,9 @@ import { usePostLinkPreviews } from "../lib/use-post-link-previews";
 import { useMediaPreviewStore } from "../state/media-preview-store";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { CommunityAttribution } from "./community-attribution";
+import { ExternalAddress } from "./external-address";
 import { useExternalAuthorPreview } from "./external-author-preview";
+import { MastodonIcon } from "./mastodon-icon";
 import type { MenuAnchor } from "./more-menu";
 import {
   BookmarkToggle,
@@ -181,6 +185,7 @@ export const PostCard = memo(
     const contextCommunity = post.community;
     const displayName = author?.displayName || author?.username || "unknown";
     const username = author?.username ?? "unknown";
+    const separateAddress = Boolean(post.external && username.includes("@"));
     const { original, thumbnail } = feedAvatar(author, apiBase);
     const [failedAvatar, setFailedAvatar] = useRecyclingState<string | null>(
       null,
@@ -373,6 +378,33 @@ export const PostCard = memo(
             <ResponseParentRow post={post} />
           ) : null}
 
+          {post.external?.boostedBy ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={(event) => {
+                event.stopPropagation();
+                const actor = post.external?.boostedBy?.id;
+                if (actor) {
+                  router.push({
+                    pathname: "/external-profile",
+                    params: { actor },
+                  });
+                }
+              }}
+              style={styles.boostRow}
+            >
+              <MastodonIcon />
+              <Text
+                style={[
+                  styles.recommendationText,
+                  { flexShrink: 1 },
+                  { color: theme.dividerText },
+                ]}
+              >
+                Boosted by @{post.external.boostedBy.handle}
+              </Text>
+            </Pressable>
+          ) : null}
           {post.recommendationSources?.length ? (
             <View style={styles.recommendationRow}>
               <Text
@@ -445,7 +477,7 @@ export const PostCard = memo(
                 >
                   <ActivityFeedImage
                     postId={post.id}
-                    cachePolicy="memory-disk"
+                    cachePolicy={imageCachePolicy(avatarUri)}
                     contentFit="cover"
                     recyclingKey={
                       failedAvatar === original
@@ -522,7 +554,7 @@ export const PostCard = memo(
                       </Text>
                       {sourceIcon ??
                         (post.external ? (
-                          <BlueskyIcon />
+                          <ExternalSourceIcon source={post.external.source} />
                         ) : (
                           <UserBadge
                             badge={author?.badge}
@@ -530,12 +562,14 @@ export const PostCard = memo(
                             communityRoles={author?.communityMemberships}
                           />
                         ))}
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.handle, { color: theme.dividerText }]}
-                      >
-                        @{username}
-                      </Text>
+                      {separateAddress ? null : (
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.handle, { color: theme.dividerText }]}
+                        >
+                          @{username}
+                        </Text>
+                      )}
                     </Pressable>
                     <Text style={[styles.dot, { color: theme.dividerText }]}>
                       ·
@@ -560,6 +594,19 @@ export const PostCard = memo(
                     )}
                   </View>
                 </View>
+                {separateAddress ? (
+                  <ExternalAddress
+                    handle={username}
+                    onPress={openAuthor}
+                    onLongPress={() => {
+                      if (post.external) {
+                        useExternalAuthorPreview
+                          .getState()
+                          .open(post.external.author.id);
+                      }
+                    }}
+                  />
+                ) : null}
               </View>
 
               {post.moderated ? (
@@ -569,6 +616,7 @@ export const PostCard = memo(
                   {post.content ? (
                     <View style={styles.body}>
                       <BioContent
+                        sourceProvider={post.external?.source}
                         sourceSegments={post.external?.segments}
                         apiBase={apiBase}
                         bio={post.content}
@@ -700,6 +748,16 @@ export const PostCard = memo(
                     </View>
                   ) : null}
 
+                  {post.external?.warning?.hasText ? (
+                    <MastodonWarning
+                      key={JSON.stringify([
+                        viewerId,
+                        post.external.id,
+                        post.external.revision,
+                      ])}
+                      post={post.external}
+                    />
+                  ) : null}
                   {post.external?.unavailableQuote ? (
                     <Text style={{ color: theme.dividerText }}>
                       Quoted post unavailable
@@ -948,6 +1006,12 @@ const styles = StyleSheet.create({
   },
   recommendationLink: {
     fontFamily: "SofiaProMed",
+  },
+  boostRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 8,
   },
   recommendationRow: {
     marginBottom: 8,

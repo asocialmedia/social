@@ -14,7 +14,10 @@ export function createSourcePersistence(
     const source = await read().catch(() => null);
     if (
       !selected &&
-      (source === "all" || source === "asm" || source === "bluesky")
+      (source === "all" ||
+        source === "asm" ||
+        source === "bluesky" ||
+        source === "mastodon")
     ) {
       restore(source);
     }

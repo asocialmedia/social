@@ -210,6 +210,7 @@ function EddieImage({
 }
 
 export interface RowHandlers {
+  allowLocalReply?: boolean;
   onVoteConfirmed?: (commentId: string, vote: VoteInfo) => void;
   onDelete: (commentId: string) => void;
   onLayoutRow: (commentId: string, yWithinParent: number) => void;
@@ -282,12 +283,17 @@ export function EddieRow({
   const [safetyAnchor, setSafetyAnchor] = useState<MenuAnchor | null>(null);
   const [safety, setSafety] = useState<string | null>(null);
   const isOwn = Boolean(viewerId && commentUser?.id === viewerId);
-  const isBluesky =
+  const isMastodon = comment.id.startsWith("https://");
+  const isUpstream =
+    isMastodon ||
     (comment as { source?: string }).source === "bluesky" ||
     comment.id.startsWith("at://") ||
     Boolean(commentUser?.id?.startsWith("did:"));
   const isExternal =
-    postId.startsWith("world:") || postId.startsWith("at://") || isBluesky;
+    postId.startsWith("https://") ||
+    postId.startsWith("world:") ||
+    postId.startsWith("at://") ||
+    isUpstream;
   const attachments = (comment.attachments ?? []).filter(
     (media) =>
       media && (media.type === "IMAGE" || media.mimeType?.startsWith("image/"))
@@ -342,7 +348,7 @@ export function EddieRow({
           accessibilityRole="link"
           disabled={isDeleted || !username || username === "unknown"}
           onPress={() =>
-            onOpenAuthor(isBluesky ? (commentUser?.id ?? username) : username)
+            onOpenAuthor(isUpstream ? (commentUser?.id ?? username) : username)
           }
           style={styles.avatarWrap}
           // The rail is drawn from this wrapper's measured box, so the layout
@@ -361,13 +367,14 @@ export function EddieRow({
               name={name}
               username={username}
               date={formatRelativeDate(comment.createdAt)}
-              bluesky={isBluesky}
+              bluesky={isUpstream && !isMastodon}
+              mastodon={isMastodon}
               deleted={showDeletedLabel}
               accountDeleted={comment.accountDeleted}
               user={commentUser}
               onOpenAuthor={() =>
                 onOpenAuthor(
-                  isBluesky ? (commentUser?.id ?? username) : username
+                  isUpstream ? (commentUser?.id ?? username) : username
                 )
               }
             />
@@ -385,7 +392,7 @@ export function EddieRow({
                       },
                       {
                         action: { type: "block" },
-                        label: isBluesky
+                        label: isUpstream
                           ? "Block author on Asocialmedia"
                           : "Block author",
                         icon: ACTION_ICONS.block,
@@ -432,6 +439,7 @@ export function EddieRow({
               <BioContent
                 apiBase={apiBase}
                 bio={comment.content}
+                sourceProvider={isMastodon ? "mastodon" : undefined}
                 textSize={{ fontSize: 15, lineHeight: 22 }}
               />
             </View>
@@ -441,10 +449,10 @@ export function EddieRow({
             : attachments.map((media) => (
                 <EddieImage apiBase={apiBase} key={media.id} media={media} />
               ))}
-          {isDeleted ? null : (
+          {isDeleted || isMastodon ? null : (
             <EddieLinkEmbeds apiBase={apiBase} content={comment.content} />
           )}
-          {!isDeleted && !isBluesky ? (
+          {!isDeleted && !isUpstream ? (
             <View style={styles.commentActions}>
               <VoteCluster
                 onVoteConfirmed={handleVoteConfirmed}
@@ -457,7 +465,7 @@ export function EddieRow({
                 viewerId={viewerId ?? null}
               />
 
-              {isExternal ? null : (
+              {isExternal && !handlers.allowLocalReply ? null : (
                 <Pressable
                   accessibilityLabel="Reply to eddie"
                   accessibilityRole="button"

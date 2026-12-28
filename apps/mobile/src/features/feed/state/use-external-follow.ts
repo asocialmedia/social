@@ -1,4 +1,5 @@
 // oxlint-disable react/todo -- Async requests release their guards after both success and failure.
+import { externalProvider } from "@asm/protocols/discovery";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -8,12 +9,15 @@ import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { withAuthHeaders } from "@/lib/network/auth-headers";
 
 const activeFollowWrites = new Set<string>();
 
 const stateSchema = z.object({ following: z.boolean() });
 export const useExternalFollowRevision = create<{
   revisions: Record<string, number>;
+  remote: Record<string, number>;
+  sync: (viewer: string, version: number) => void;
   changed: (viewer: string) => void;
 }>((set) => ({
   changed: (viewer) =>
@@ -24,6 +28,19 @@ export const useExternalFollowRevision = create<{
       },
     })),
   revisions: {},
+  remote: {},
+  sync: (viewer, version) =>
+    set((current) =>
+      version <= (current.remote[viewer] ?? 0)
+        ? current
+        : {
+            remote: { ...current.remote, [viewer]: version },
+            revisions: {
+              ...current.revisions,
+              [viewer]: (current.revisions[viewer] ?? 0) + 1,
+            },
+          }
+    ),
 }));
 
 export function useExternalFollow(did: string, enabled: boolean) {
@@ -51,12 +68,14 @@ export function useExternalFollow(did: string, enabled: boolean) {
         const cookie = await authClient.getCookie();
         setFailed(false);
         const response = await fetch(
-          `${getApiBaseUrl()}/api/protocols/bluesky/follows?${new URLSearchParams({ actor: did })}`,
+          `${getApiBaseUrl()}/api/protocols/${externalProvider(did)}/follows?${new URLSearchParams({ actor: did })}`,
           {
-            headers: {
-              "x-asm-client": "mobile",
-              ...(cookie ? { cookie } : {}),
-            },
+            headers: withAuthHeaders(
+              {
+                "x-asm-client": "mobile",
+              },
+              cookie
+            ),
             signal: controller.signal,
           }
         );
@@ -99,14 +118,16 @@ export function useExternalFollow(did: string, enabled: boolean) {
       try {
         const cookie = await authClient.getCookie();
         const response = await fetch(
-          `${getApiBaseUrl()}/api/protocols/bluesky/follows`,
+          `${getApiBaseUrl()}/api/protocols/${externalProvider(did)}/follows`,
           {
             body: JSON.stringify({ active: !state?.following, actor: did }),
-            headers: {
-              "content-type": "application/json",
-              "x-asm-client": "mobile",
-              ...(cookie ? { cookie } : {}),
-            },
+            headers: withAuthHeaders(
+              {
+                "content-type": "application/json",
+                "x-asm-client": "mobile",
+              },
+              cookie
+            ),
             method: "POST",
             signal: AbortSignal.timeout(20_000),
           }
@@ -120,14 +141,14 @@ export function useExternalFollow(did: string, enabled: boolean) {
             body.error === "follow_limit";
           throw new Error(
             limited
-              ? "You can follow up to 100 Bluesky accounts."
+              ? "You can follow up to 100 external accounts."
               : "Couldn't update follow. Please try again."
           );
         }
         const next = stateSchema.parse(await response.json());
         useExternalFollowRevision.getState().changed(user.id);
         toast({
-          description: "Your Bluesky account does not need to be linked.",
+          description: "No linked account required.",
           title: next.following ? "Following in ASM" : "Unfollowed in ASM",
         });
       } catch (error) {

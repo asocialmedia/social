@@ -12,7 +12,7 @@ export const recommendedAccountSchema = z.object({
   href: z.string(),
   id: z.string(),
   reason: z.string(),
-  source: z.enum(["asm", "bluesky"]),
+  source: z.enum(["asm", "bluesky", "mastodon"]),
 });
 export const recommendedPostSchema = z.object({
   authorId: z.string(),
@@ -21,7 +21,7 @@ export const recommendedPostSchema = z.object({
   href: z.string(),
   id: z.string(),
   reason: z.string(),
-  source: z.enum(["asm", "bluesky"]),
+  source: z.enum(["asm", "bluesky", "mastodon"]),
   subtitle: z.string(),
 });
 export const discoverySuggestionsSchema = z.object({

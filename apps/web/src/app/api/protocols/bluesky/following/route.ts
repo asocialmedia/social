@@ -1,5 +1,6 @@
 import {
   hiddenExternalTargets,
+  externalBlockIds,
   promotionPolicy,
   externalPostStates,
   filterExternalMediaSafety,
@@ -25,25 +26,48 @@ export function GET(request: Request) {
     }
     await consumeProtocolBudget(session.user.id, "read", true);
     const network = await networkFeedContext(session.user.id);
+    const query = new URL(request.url).searchParams;
+    const federated =
+      process.env.ASM_MASTODON_READS !== "0" &&
+      query.get("mixed") === "1" &&
+      query.get("federated") === "1";
+    const mastodonOnly = query.get("source") === "mastodon";
+    if (mastodonOnly && !federated) {
+      return Response.json({ items: [], cursor: null, partial: false });
+    }
     const page = await readFollowingFeed(
       session.user.id,
-      new URL(request.url).searchParams.get("cursor") ?? undefined,
+      query.get("cursor") ?? undefined,
       request.signal,
       id,
       String(network.revision),
-      new URL(request.url).searchParams.get("refresh") === "1",
-      network.preferences.showExplicitContent
+      query.get("refresh") === "1",
+      network.preferences.showExplicitContent,
+      false,
+      mastodonOnly ? "mastodon" : federated
     );
-    const excluded = await readExternalFeedback(session.user.id);
-    const visible = await filterExternalMediaSafety(page.items, {
+    const [excluded, blocked] = await Promise.all([
+      readExternalFeedback(session.user.id),
+      externalBlockIds(session.user.id),
+    ]);
+    const combined = page.items.filter((post) => !blocked.has(post.author.id));
+    const visible = await filterExternalMediaSafety(combined, {
       feed: true,
       includeExplicit: network.preferences.showExplicitContent,
     });
     const policy = await promotionPolicy(visible, session.user.id);
-    const hidden = await hiddenExternalTargets(visible.map((post) => post.id));
+    const hidden = await hiddenExternalTargets(
+      visible.flatMap((post) => [post.id, post.author.id])
+    );
     const items = visible.filter(
       (post) =>
+        (query.get("content") !== "video" ||
+          post.media.some((asset) => asset.type === "video")) &&
+        (post.source !== "mastodon" ||
+          post.media[0]?.type !== "video" ||
+          query.get("clips") === "1") &&
         !hidden.has(post.id) &&
+        !hidden.has(post.author.id) &&
         !policy.suppressed.has(post.id) &&
         !isFeedPromotion(post) &&
         !excluded.has(`post:${post.id}`) &&
