@@ -1,10 +1,13 @@
 "use client";
 
 import type { CommentsPage, PostData } from "@asm/db";
+import { usePendingEddies } from "@asm/ui/lib/eddie-outbox";
 import { Button } from "@asm/ui/shadui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import Image from "next/image";
 import { useCallback, useRef } from "react";
 
+import { useSession } from "@/app/(main)/session-provider";
 import kyInstance from "@/lib/ky";
 
 import CommentInput from "../composer/comment-input";
@@ -38,6 +41,7 @@ export default function Comments({
 
   const applyCreated = shared?.applyCreated ?? ownRealtime.applyCreated;
   const applyDeleted = shared?.applyDeleted ?? ownRealtime.applyDeleted;
+  const liveVersion = shared?.version ?? ownRealtime.version;
   const liveStoreRef = shared?.liveStoreRef ?? ownStoreRef;
 
   const { data, fetchNextPage, hasNextPage, isFetching, status, refetch } =
@@ -57,11 +61,15 @@ export default function Comments({
       select: (commentsData) => {
         const pages = [...commentsData.pages].toReversed();
         const serverComments = pages.flatMap((page) => page.comments);
-        return mergeCommentsWithLive(serverComments, liveStoreRef.current);
+        return liveVersion
+          ? mergeCommentsWithLive(serverComments, liveStoreRef.current)
+          : serverComments;
       },
     });
 
+  const { user } = useSession();
   const comments = data ?? [];
+  const pending = usePendingEddies(user?.id, post.id, comments);
   const tree = buildCommentTree(comments);
 
   const handleLoadPrevious = useCallback(() => {
@@ -70,9 +78,9 @@ export default function Comments({
 
   return (
     <CommentsThreadView
-      loading={status === "pending"}
+      loading={status === "pending" && !pending.length}
       failed={status === "error"}
-      empty={status === "success" && !tree.length}
+      empty={status === "success" && !tree.length && !pending.length}
       onRetry={() => {
         void refetch();
       }}
@@ -97,6 +105,29 @@ export default function Comments({
         ) : null
       }
     >
+      {pending.map(([scope, draft]) => (
+        <div key={scope} className="space-y-2 py-3">
+          <output className="text-muted-foreground text-sm">
+            {draft.parentId ? "You · Sending reply…" : "You · Sending…"}
+          </output>
+          {draft.content ? (
+            <p className="text-[15px] break-words whitespace-pre-wrap">
+              {draft.content}
+            </p>
+          ) : null}
+          {draft.preview ? (
+            <Image
+              src={draft.preview}
+              alt="Sending Eddie attachment"
+              loading="eager"
+              width={384}
+              height={288}
+              unoptimized
+              className="max-h-72 w-auto rounded-lg object-contain"
+            />
+          ) : null}
+        </div>
+      ))}
       {tree.map((node) => (
         <CommentItem
           applyCreated={applyCreated}

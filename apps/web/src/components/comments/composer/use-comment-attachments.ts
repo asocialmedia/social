@@ -1,150 +1,159 @@
 "use client";
 
 import { clientLog } from "@asm/config/debug";
-import { useCallback, useState } from "react";
+import { create } from "zustand";
 
 import { useToast } from "@/lib/gooey-toast";
 import { uploadMediaFile } from "@/lib/media/media-upload-client";
 
-const MAX_COMMENT_ATTACHMENTS = 1;
+import type { KlipyGif } from "./klipy-gif-picker";
 
-export interface CommentAttachmentDraft {
-  file: File;
-  isUploading: boolean;
-  mediaId?: string;
+interface Source {
+  file?: File;
+  gif?: KlipyGif;
   objectUrl: string;
 }
-
-async function uploadCommentMedia(file: File): Promise<{ mediaId: string }> {
-  const result = await uploadMediaFile(file, {
-    purpose: "comment",
-    waitForProcessing: false,
-  });
-  if (result.status === "REJECTED") {
-    throw new Error("Attachment was rejected by moderation scanning");
-  }
-  return result;
+export interface CommentAttachmentDraft extends Source {
+  isUploading: boolean;
+  mediaId?: string;
+  upload: Promise<string | undefined>;
 }
 
-export function useCommentAttachments() {
+// One attachment per viewer/post/reply, shared by floating and inline editors.
+// Keep a failed tile and its original File so Send can retry without repicking.
+const useTiles = create<Record<string, CommentAttachmentDraft>>(() => ({}));
+
+async function gifFile(gif: KlipyGif) {
+  const response = await fetch(gif.url, {
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    throw new Error("GIF download failed");
+  }
+  return new File([await response.blob()], `${gif.slug || "gif"}.gif`, {
+    type: "image/gif",
+  });
+}
+
+function remove(scope: string, published = false) {
+  const { [scope]: item, ...rest } = useTiles.getState();
+  if (!published && item?.file) {
+    URL.revokeObjectURL(item.objectUrl);
+  }
+  useTiles.setState(rest, true);
+}
+
+export function useCommentAttachments(scope: string) {
   const { toast } = useToast();
-  const [attachments, setAttachments] = useState<CommentAttachmentDraft[]>([]);
-  const [isUploading, setIsUploading] = useState(false);
-
-  const startUpload = useCallback(
-    async (files: File[]) => {
-      if (isUploading) {
-        return;
-      }
-
-      // Eddies carry images and GIFs only. Filter anything else (videos, audio,
-      // documents) so a picker that bypasses the accept attribute never slips a
-      // disallowed file into the thread.
-      const imageFiles = files.filter(
-        (file) =>
-          file.type.startsWith("image/") && file.type !== "image/svg+xml"
-      );
-
-      if (imageFiles.length === 0) {
-        toast({
-          description: "Eddies support images and GIFs only.",
-          title: "Unsupported File",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      // The limit applies to the images that actually made it through the
-      // filter, not the raw selection (which may include ignored files).
-      if (attachments.length + imageFiles.length > MAX_COMMENT_ATTACHMENTS) {
-        toast({
-          description: "An eddie can hold only 1 image or GIF.",
-          title: "Attachment Limit",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      setIsUploading(true);
-      setAttachments((prev) => [
-        ...prev,
-        ...imageFiles.map((file) => ({
-          file,
-          isUploading: true,
-          objectUrl: URL.createObjectURL(file),
-        })),
-      ]);
-
+  const attachment = useTiles((state) => state[scope]);
+  function begin(source: Source) {
+    async function transfer() {
       try {
-        await Promise.all(
-          imageFiles.map(async (file) => {
-            try {
-              const result = await uploadCommentMedia(file);
-              setAttachments((prev) =>
-                prev.map((attachment) =>
-                  attachment.file === file
-                    ? {
-                        ...attachment,
-                        isUploading: false,
-                        mediaId: result.mediaId,
-                      }
-                    : attachment
-                )
-              );
-            } catch (error: unknown) {
-              clientLog.error("Comment attachment upload failed:", error);
-              setAttachments((prev) =>
-                prev.filter((attachment) => attachment.file !== file)
-              );
-              toast({
-                description: "Couldn't upload that file, try again?",
-                title: "Upload Failed",
-                variant: "destructive",
-              });
-            }
-          })
-        );
+        const file = source.file ?? (source.gif && (await gifFile(source.gif)));
+        if (!file) {
+          return;
+        }
+        const result = await uploadMediaFile(file, {
+          purpose: "comment",
+          waitForProcessing: false,
+        });
+        if (result.status === "REJECTED") {
+          return;
+        }
+        return result.mediaId;
       } catch (error) {
-        // Reset before rethrowing so the uploading flag clears on the
-        // failure path too (replaces the previous `finally` clause).
-        setIsUploading(false);
-        throw error;
+        clientLog.error("Eddie attachment failed", error);
       }
-      setIsUploading(false);
-    },
-    [attachments.length, isUploading, toast]
-  );
-
-  const removeAttachment = useCallback((objectUrl: string) => {
-    setAttachments((prev) => {
-      const target = prev.find(
-        (attachment) => attachment.objectUrl === objectUrl
-      );
-      if (target) {
-        URL.revokeObjectURL(objectUrl);
+    }
+    const upload: CommentAttachmentDraft["upload"] = transfer().then(
+      (mediaId) => {
+        if (useTiles.getState()[scope]?.upload !== upload) {
+          return;
+        }
+        useTiles.setState({
+          [scope]: { ...source, upload, isUploading: false, mediaId },
+        });
+        if (!mediaId) {
+          toast({
+            title: "Upload failed",
+            description: "Send again to retry or remove this attachment.",
+            variant: "destructive",
+          });
+        }
+        return mediaId;
       }
-      return prev.filter((attachment) => attachment.objectUrl !== objectUrl);
+    );
+    useTiles.setState({ [scope]: { ...source, upload, isUploading: true } });
+    return upload;
+  }
+  function hasSpace(count: number) {
+    if (count > 1 || useTiles.getState()[scope]) {
+      toast({
+        description: "An eddie can hold only 1 image or GIF.",
+        title: "Attachment Limit",
+        variant: "destructive",
+      });
+      return false;
+    }
+    return true;
+  }
+  async function startUpload(files: File[]) {
+    const images = files.filter(
+      (file) => file.type.startsWith("image/") && file.type !== "image/svg+xml"
+    );
+    const [file] = images;
+    if (!file) {
+      toast({
+        description: "Eddies support images and GIFs only.",
+        title: "Unsupported File",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (hasSpace(images.length)) {
+      await begin({ file, objectUrl: URL.createObjectURL(file) });
+    }
+  }
+  function startGif(gif: KlipyGif) {
+    if (hasSpace(1)) {
+      void begin({ gif, objectUrl: gif.preview || gif.url });
+    }
+  }
+  async function prepare() {
+    const current = useTiles.getState()[scope];
+    if (current?.upload !== attachment?.upload) {
+      throw new Error("Eddie draft changed");
+    }
+    if (!current) {
+      return;
+    }
+    if (current.isUploading || current.mediaId) {
+      return await current.upload;
+    }
+    return await begin({
+      file: current.file,
+      gif: current.gif,
+      objectUrl: current.objectUrl,
     });
-  }, []);
-
-  const reset = useCallback(() => {
-    setAttachments((prev) => {
-      for (const attachment of prev) {
-        URL.revokeObjectURL(attachment.objectUrl);
-      }
-      return [];
-    });
-    setIsUploading(false);
-  }, []);
-
+  }
   return {
-    attachments,
-    isUploading,
-    mediaIds: attachments
-      .filter((attachment) => attachment.mediaId)
-      .map((attachment) => attachment.mediaId as string),
-    removeAttachment,
-    reset,
+    attachments: attachment ? [attachment] : [],
+    isUploading: Boolean(attachment?.isUploading),
+    prepare,
+    removeAttachment: (objectUrl: string) => {
+      if (useTiles.getState()[scope]?.objectUrl === objectUrl) {
+        remove(scope);
+      }
+    },
+    published: () => {
+      if (
+        attachment &&
+        useTiles.getState()[scope]?.objectUrl === attachment.objectUrl
+      ) {
+        remove(scope, true);
+      }
+    },
     startUpload,
+    startGif,
   };
 }

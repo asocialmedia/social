@@ -1,10 +1,13 @@
 "use client";
 
 import type { CommentData } from "@asm/db";
+import {
+  createEddieReceipts,
+  firstEddieChange,
+} from "@asm/ui/lib/eddie-outbox";
 import { useQueryClient } from "@tanstack/react-query";
-import type { InfiniteData, QueryKey } from "@tanstack/react-query";
 import type { MutableRefObject } from "react";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useReducer } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { applyCommentCountDeltaToCaches } from "@/lib/posts/cache-sync";
@@ -15,6 +18,8 @@ import { applyCommentCountDeltaToCaches } from "@/lib/posts/cache-sync";
 // merges over the server pages on every render. Deduping by id keeps a comment
 // that arrives both optimistically and over the stream from showing twice.
 export type LiveCommentStore = Map<string, CommentData>;
+
+export const eddieReceipts = createEddieReceipts<CommentData>();
 
 const INITIAL_RETRY_MS = 1000;
 const MAX_RETRY_MS = 30_000;
@@ -73,6 +78,7 @@ function openCommentStream(response: Response): ReadableStream<Uint8Array> {
 }
 
 export interface UseCommentsRealtimeReturn {
+  version: number;
   applyCreated: (comment: CommentData) => void;
   applyDeleted: (comment: CommentData) => void;
 }
@@ -83,17 +89,11 @@ export function useCommentsRealtime(
   enabled = true
 ): UseCommentsRealtimeReturn {
   const queryClient = useQueryClient();
+  const [version, rerender] = useReducer((previous: number) => previous + 1, 0);
   const { user } = useSession();
-  const queryKey: QueryKey = useMemo(() => ["comments", postId], [postId]);
-
-  // Notify the query that its backing data changed so `select` re-runs and
-  // folds the live store back over the (possibly refetched) server pages.
-  const notify = useCallback(() => {
-    queryClient.setQueryData<InfiniteData<unknown, string | null>>(
-      queryKey,
-      (oldData) => (oldData ? { ...oldData } : oldData)
-    );
-  }, [queryClient, queryKey]);
+  // TanStack structural sharing can discard a shallow copy of an unchanged
+  // page. Explicitly notify the thread when the side map changes.
+  const notify = rerender;
 
   // The write handlers are stable (they only close over the live store ref and
   // notify), so they can live in the stream effect's deps without reconnecting
@@ -169,11 +169,16 @@ export function useCommentsRealtime(
       ) as CommentData;
 
       if (event.kind === "comment.created") {
+        eddieReceipts.observe(comment);
         applyCreated(comment);
-        applyCommentCountDeltaToCaches(queryClient, postId, 1);
+        if (firstEddieChange(comment.id, 1)) {
+          applyCommentCountDeltaToCaches(queryClient, postId, 1);
+        }
       } else if (event.kind === "comment.deleted") {
         applyDeleted(comment);
-        applyCommentCountDeltaToCaches(queryClient, postId, -1);
+        if (firstEddieChange(comment.id, -1)) {
+          applyCommentCountDeltaToCaches(queryClient, postId, -1);
+        }
       }
     };
 
@@ -233,5 +238,5 @@ export function useCommentsRealtime(
     };
   }, [postId, queryClient, user, enabled, applyCreated, applyDeleted]);
 
-  return { applyCreated, applyDeleted };
+  return { applyCreated, applyDeleted, version };
 }

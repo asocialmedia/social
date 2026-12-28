@@ -337,6 +337,7 @@ export default function CommentItem({
           />
           <CommentAttachments
             attachments={commentWithExtras.attachments ?? []}
+            viewerId={user?.id}
           />
           {commentWithExtras.source === "mastodon" ? null : (
             <CommentLinkEmbeds content={comment.content} />

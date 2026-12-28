@@ -101,6 +101,7 @@ interface AttachmentState {
 }
 
 const useAttachmentState = create<AttachmentState>(() => ({ scopes: {} }));
+export const subscribeAttachments = useAttachmentState.subscribe;
 
 const controllers = new Map<string, AbortController>();
 const EMPTY: DraftAttachment[] = [];

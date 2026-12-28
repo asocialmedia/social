@@ -1,4 +1,10 @@
 import { replyReportKind } from "@asm/messages";
+import {
+  firstEddieChange,
+  getEddiePreview,
+  isEddieProcessing,
+  usePendingEddies,
+} from "@asm/ui/lib/eddie-outbox";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -57,7 +63,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { createExpoPoller } from "@/lib/network/expo-poller";
 import { LOGIN_BUTTON_SHADOWS, useAppTheme } from "@/theme";
 
-import { subscribeEddieCreated } from "../lib/eddie-events";
+import { eddieReceipts, subscribeEddieCreated } from "../lib/eddie-events";
 import {
   AVATAR_CENTER,
   COMMENT_INSET,
@@ -110,15 +116,44 @@ function eddieImageUrl(
 function EddieImage({
   apiBase,
   media,
+  viewerId,
 }: {
   apiBase: string;
-  media: { id: string; mimeType?: string | null };
+  viewerId?: string;
+  media: {
+    id: string;
+    mimeType?: string | null;
+    status?: string;
+    altText?: string | null;
+  };
 }) {
+  const { theme } = useAppTheme();
   const [failed, setFailed] = useState(false);
+  if (isEddieProcessing(media.status)) {
+    const uri = getEddiePreview(viewerId, media.id);
+    return (
+      <View style={styles.attachment}>
+        {uri ? (
+          <Image
+            accessibilityLabel={media.altText || "Eddie attachment"}
+            contentFit="contain"
+            source={{ uri }}
+            style={styles.attachmentImage}
+          />
+        ) : null}
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: theme.dividerText }}
+        >
+          Processing attachment…
+        </Text>
+      </View>
+    );
+  }
   return (
     <View style={styles.attachment}>
       <Image
-        accessibilityLabel="Eddie attachment"
+        accessibilityLabel={media.altText || "Eddie attachment"}
         cachePolicy={imageCachePolicy(
           eddieImageUrl(apiBase, media),
           media.mimeType === "image/gif"
@@ -361,7 +396,12 @@ export function EddieRow({
       {isDeleted
         ? null
         : attachments.map((media) => (
-            <EddieImage apiBase={apiBase} key={media.id} media={media} />
+            <EddieImage
+              apiBase={apiBase}
+              key={media.id}
+              media={media}
+              viewerId={viewerId}
+            />
           ))}
       {isDeleted || isMastodon ? null : (
         <EddieLinkEmbeds apiBase={apiBase} content={comment.content} />
@@ -440,7 +480,17 @@ export interface EddieThreadProps {
   scrollToCommentId?: string | null;
 }
 
-export function EddieThread({
+// Reset page and stream state together when a recycled card changes owner.
+export function EddieThread(props: EddieThreadProps) {
+  return (
+    <EddieThreadContent
+      key={JSON.stringify([props.postId, props.viewerId])}
+      {...props}
+    />
+  );
+}
+
+function EddieThreadContent({
   onCommentOffset,
   postId,
   scrollToCommentId = null,
@@ -496,7 +546,7 @@ export function EddieThread({
         if (cancelled) {
           return;
         }
-        setComments(page.comments);
+        setComments((current) => mergeEddies(page.comments, current));
         setCursor(page.previousCursor);
         setHasMore(page.previousCursor !== null);
         setStatus("ready");
@@ -534,10 +584,14 @@ export function EddieThread({
   usePostStream({
     enabled: true,
     kind: "comments",
-    onCountDelta: (delta, eventPostId) => {
-      applyCountDelta({ field: "comments", postId: eventPostId }, delta);
-    },
     onEvent: (event) => {
+      if (event.kind === "created") {
+        eddieReceipts.observe(event.payload as FeedComment);
+      }
+      const delta = event.kind === "created" ? 1 : -1;
+      if (firstEddieChange((event.payload as FeedComment).id, delta)) {
+        applyCountDelta({ field: "comments", postId }, delta);
+      }
       setComments((current) => {
         if (event.kind === "created") {
           return withCreatedEddie(current, event.payload as FeedComment);
@@ -698,6 +752,7 @@ export function EddieThread({
     setDeleting(false);
   };
 
+  const pending = usePendingEddies(viewerId, postId, comments);
   const tree = buildEddieTree(comments);
   const clamped = !pagesInPlace && hasMore && tree.length > 0;
 
@@ -751,6 +806,25 @@ export function EddieThread({
       ]}
     >
       {isPage ? null : <EddieComposer postId={postId} reels={isReels} />}
+      {pending.map(([scope, draft]) => (
+        <View key={scope} style={styles.attachment}>
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.previousText, { color: theme.dividerText }]}
+          >
+            {draft.parentId ? "You · Sending reply…" : "You · Sending…"}
+          </Text>
+          {draft.content ? (
+            <Text style={{ color: theme.inputText }}>{draft.content}</Text>
+          ) : null}
+          <Image
+            accessibilityLabel="Sending Eddie attachment"
+            contentFit="contain"
+            source={{ uri: draft.preview }}
+            style={styles.attachmentImage}
+          />
+        </View>
+      ))}
       {pagesInPlace ? moreControl : null}
       {status === "loading" ? (
         <View style={styles.skeletonList}>
@@ -767,7 +841,7 @@ export function EddieThread({
           }}
         />
       ) : null}
-      {status === "ready" && tree.length === 0 ? (
+      {status === "ready" && tree.length === 0 && pending.length === 0 ? (
         <View style={styles.stateWrap}>
           <Image
             contentFit="contain"

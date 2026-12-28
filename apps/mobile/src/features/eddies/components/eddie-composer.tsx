@@ -261,7 +261,7 @@ export function EddieComposer({
     }
   };
 
-  const busy = sender.isBusy || sender.sending;
+  const busy = sender.isBusy || sender.sending || !sender.canAttach;
   const trigger =
     focused && !sender.sending ? activeTrigger(sender.text, cursor) : null;
   const pickToken = (token: string) => {

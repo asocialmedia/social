@@ -1,5 +1,6 @@
 "use client";
 
+import { getEddiePreview, isEddieProcessing } from "@asm/ui/lib/eddie-outbox";
 import noMediaImage from "@assets/general/nomedia.png";
 import Image from "next/image";
 import { useCallback, useState } from "react";
@@ -14,13 +15,14 @@ import {
 } from "@/lib/utils/image-url";
 
 interface CommentMediaProps {
-  media: Media;
+  media: Media & { status?: string };
+  viewerId?: string;
 }
 
 // A single attachment inside an eddie. Images and videos render inline; any
 // failure to load falls back to the nomedia placeholder with a short error
 // message so a broken attachment never leaves an empty hole in the thread.
-export function CommentMedia({ media }: CommentMediaProps) {
+export function CommentMedia({ media, viewerId }: CommentMediaProps) {
   const [failed, setFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -33,6 +35,27 @@ export function CommentMedia({ media }: CommentMediaProps) {
     setIsLoading(false);
   }, []);
 
+  if (isEddieProcessing(media.status)) {
+    const preview = getEddiePreview(viewerId, media.id);
+    return (
+      <div className="space-y-1">
+        {preview ? (
+          <Image
+            src={preview}
+            alt={media.altText || "Eddie attachment"}
+            unoptimized
+            loading="eager"
+            width={384}
+            height={288}
+            className="max-h-72 w-auto rounded-lg object-contain"
+          />
+        ) : null}
+        <output className="text-muted-foreground text-xs">
+          Processing attachment…
+        </output>
+      </div>
+    );
+  }
   if (failed) {
     return (
       <div className="border-border/60 bg-muted/30 text-muted-foreground flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm">
@@ -74,7 +97,7 @@ export function CommentMedia({ media }: CommentMediaProps) {
       <div className="relative overflow-hidden rounded-lg">
         {/* eslint-disable-next-line @next/next/no-img-element -- srcSet responsive image; Next Image does not expose it with unoptimized proxy URLs */}
         <img
-          alt="Attachment"
+          alt={media.altText || "Attachment"}
           className={cn(
             "max-h-72 w-auto rounded-lg object-contain",
             isLoading && "invisible"
@@ -96,11 +119,13 @@ export function CommentMedia({ media }: CommentMediaProps) {
 
 interface CommentAttachmentsProps {
   attachments?: Media[] | null;
+  viewerId?: string;
   className?: string;
 }
 
 export function CommentAttachments({
   attachments,
+  viewerId,
   className,
 }: CommentAttachmentsProps) {
   if (!attachments || !Array.isArray(attachments) || attachments.length === 0) {
@@ -116,7 +141,7 @@ export function CommentAttachments({
       )}
     >
       {attachments.map((media) => (
-        <CommentMedia key={media.id} media={media} />
+        <CommentMedia key={media.id} media={media} viewerId={viewerId} />
       ))}
     </div>
   );

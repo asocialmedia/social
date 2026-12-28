@@ -1,7 +1,11 @@
 // Per-post "eddie created" bus: a composer that lives outside the thread
 // (the floating bottom bar) announces the eddie the server returned, and the
 // thread for that post merges it in at once instead of refetching.
+import { createEddieReceipts } from "@asm/ui/lib/eddie-outbox";
+
 import type { FeedComment } from "@/features/feed/lib/feed-api";
+
+export const eddieReceipts = createEddieReceipts<FeedComment>();
 
 type Listener = (comment: FeedComment) => void;
 

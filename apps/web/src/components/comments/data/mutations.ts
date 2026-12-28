@@ -2,6 +2,7 @@
 
 import { clientLog } from "@asm/config/debug";
 import type { CommentData, PostData } from "@asm/db";
+import { firstEddieChange } from "@asm/ui/lib/eddie-outbox";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import { MessageCirclePlus, MessageCircleX } from "lucide-react";
@@ -10,6 +11,7 @@ import { createElement } from "react";
 import { useToast } from "@/lib/gooey-toast";
 import { applyCommentCountDeltaToCaches } from "@/lib/posts/cache-sync";
 
+import { eddieReceipts } from "../thread/use-comments-realtime";
 import { deleteComment, submitComment } from "./actions";
 
 interface SubmitCommentInput {
@@ -37,9 +39,13 @@ export function useSubmitCommentMutation(
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const mutation = useMutation({
+    retry: false,
+    networkMode: "always",
     mutationFn: async (input: SubmitCommentInput) => {
       const { content, mediaIds, parentId, post } = input;
-      return await submitComment({ content, mediaIds, parentId, post });
+      return await eddieReceipts.publish(mediaIds?.[0], () =>
+        submitComment({ content, mediaIds, parentId, post })
+      );
     },
     onError(error) {
       clientLog.error(error);
@@ -56,7 +62,9 @@ export function useSubmitCommentMutation(
       const queryKey: QueryKey = ["comments", postId];
       queryClient.invalidateQueries({ queryKey });
 
-      bumpCommentCount(queryClient, postId, 1);
+      if (firstEddieChange(newComment.id, 1)) {
+        bumpCommentCount(queryClient, postId, 1);
+      }
 
       toast({
         description: "Your eddie is live, nice one!",
@@ -90,7 +98,9 @@ export function useDeleteCommentMutation(
     },
     onSuccess: (deletedComment) => {
       applyDeleted(deletedComment);
-      bumpCommentCount(queryClient, deletedComment.postId, -1);
+      if (firstEddieChange(deletedComment.id, -1)) {
+        bumpCommentCount(queryClient, deletedComment.postId, -1);
+      }
 
       toast({
         description: "Your eddie is gone",

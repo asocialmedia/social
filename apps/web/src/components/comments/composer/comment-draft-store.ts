@@ -32,8 +32,12 @@ export function saveCommentDraft(postId: string, draft: CommentDraft): void {
       return;
     }
     sessionStorage.setItem(key, JSON.stringify(draft));
-    // Also mirror to top-level key so navigating to the post page can find it
-    sessionStorage.setItem(getCommentDraftKey(postId), JSON.stringify(draft));
+    // Keep the active reply target separate from the top-level draft.
+    if (draft.parentId) {
+      sessionStorage.setItem(`eddie-target:${postId}`, draft.parentId);
+    } else {
+      sessionStorage.removeItem(`eddie-target:${postId}`);
+    }
   } catch {
     // Ignore storage quota or access errors
   }
@@ -72,8 +76,20 @@ export function clearCommentDraft(postId: string, parentId?: string): void {
   }
   try {
     sessionStorage.removeItem(getCommentDraftKey(postId, parentId));
-    sessionStorage.removeItem(getCommentDraftKey(postId));
+    if (sessionStorage.getItem(`eddie-target:${postId}`) === parentId) {
+      sessionStorage.removeItem(`eddie-target:${postId}`);
+    }
   } catch {
     // Ignore errors
+  }
+}
+
+export function getCommentReplyTarget(postId: string) {
+  try {
+    const parentId = sessionStorage.getItem(`eddie-target:${postId}`);
+    const target = parentId && getCommentDraft(postId, parentId)?.replyingTo;
+    return target ? { ...target, commentId: parentId || undefined } : null;
+  } catch {
+    return null;
   }
 }
