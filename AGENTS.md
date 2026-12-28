@@ -1,5 +1,7 @@
 # Asocialmedia guidelines
 
+When a change affects service boundaries, deployment topology, feed delivery, ranking or messaging, follow the [architecture maintenance instructions](docs/architecture/AGENTS.md) and update the [architecture guide](docs/architecture/README.md) and affected diagrams in the same change.
+
 ## Tooling
 
 - Use `bun` as the package manager. This is a monorepo, so use workspaces to manage dependencies and shared code between packages.
