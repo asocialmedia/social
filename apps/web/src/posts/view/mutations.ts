@@ -2,79 +2,92 @@ import { debugLog } from "@asm/config/debug";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { applyViewCountToCaches } from "@/lib/posts/cache-sync";
+import { applyViewCountsToCaches } from "@/lib/posts/cache-sync";
 
-// Views are high-frequency and per-post, so firing one POST per post in the
-// feed produced a burst of requests on every page load. Instead accumulate
-// post ids client-side and flush them in a single batched request after a
-// short debounce. The server still dedupes per (user, post), so nothing is
-// double-counted.
 const FLUSH_DELAY_MS = 800;
 const MAX_BATCH = 100;
 
-const pendingViews = new Set<string>();
-let flushTimer: ReturnType<typeof setTimeout> | null = null;
-
-async function flushViews(queryClient: QueryClient | null): Promise<void> {
-  flushTimer = null;
-  const postIds = [...pendingViews];
-  pendingViews.clear();
-
-  if (postIds.length === 0) {
-    return;
-  }
-
-  debugLog.views(`Flushing ${postIds.length} view increments in one request`);
-  try {
-    const response = await fetch("/api/views/batch", {
-      body: JSON.stringify({ postIds }),
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) {
-      debugLog.views(`View flush failed with status ${response.status}`);
-    }
-    if (response.ok) {
-      const body = (await response.json()) as {
-        results?: Record<string, number>;
-      };
-      if (body.results && queryClient) {
-        for (const [postId, count] of Object.entries(body.results)) {
-          if (typeof count === "number") {
-            applyViewCountToCaches(queryClient, postId, count);
-          }
+// Keep request ownership when a tab changes accounts before a flush or retry.
+function createViewBatch(queryClient: QueryClient, viewerId: string) {
+  const pending = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const send = async (postIds: string[], retry = true) => {
+    let delay = 1500;
+    try {
+      const response = await fetch("/api/views/batch", {
+        body: JSON.stringify({ postIds, viewerId }),
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+        method: "POST",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (response.ok) {
+        const body = (await response.json()) as {
+          results?: Record<string, number>;
+        };
+        if (body.results) {
+          applyViewCountsToCaches(queryClient, body.results);
         }
+        return;
       }
+      if (
+        response.status < 500 &&
+        response.status !== 429 &&
+        response.status !== 408
+      ) {
+        return;
+      }
+      const after = Number(response.headers.get("retry-after"));
+      if (Number.isFinite(after) && after > 0) {
+        delay = Math.min(60_000, after * 1000);
+      }
+    } catch (error) {
+      debugLog.views("Failed to batch increment views:", error);
     }
-  } catch (error) {
-    debugLog.views("Failed to batch increment views:", error);
-  }
+    // A failed response may already have committed. The server deduplicates
+    // before writing, so one bounded retry is safe even in that case.
+    if (retry) {
+      setTimeout(() => {
+        void send(postIds, false);
+      }, delay);
+    }
+  };
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    window.removeEventListener("pagehide", flush);
+    if (pending.size) {
+      const ids = [...pending];
+      pending.clear();
+      void send(ids);
+    }
+  };
+  return (id: string) => {
+    pending.add(id);
+    if (pending.size >= MAX_BATCH) {
+      flush();
+    } else if (!timer) {
+      timer = setTimeout(flush, FLUSH_DELAY_MS);
+      window.addEventListener("pagehide", flush);
+    }
+  };
 }
 
-function scheduleFlush(queryClient: QueryClient | null): void {
-  if (flushTimer) {
-    return;
-  }
-  flushTimer = setTimeout(() => {
-    void flushViews(queryClient);
-  }, FLUSH_DELAY_MS);
-}
+const batches = new WeakMap<
+  QueryClient,
+  { viewerId: string; mark: (id: string) => void }
+>();
 
-export function useIncrementViewMutation() {
+export function useIncrementViewMutation(viewerId: string) {
   const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (postId: string) => {
-      debugLog.views(`Queuing view increment for post: ${postId}`);
-      pendingViews.add(postId);
-
-      if (pendingViews.size >= MAX_BATCH) {
-        void flushViews(queryClient);
-      } else {
-        scheduleFlush(queryClient);
+      let batch = batches.get(queryClient);
+      if (batch?.viewerId !== viewerId) {
+        batch = { viewerId, mark: createViewBatch(queryClient, viewerId) };
+        batches.set(queryClient, batch);
       }
-
+      batch.mark(postId);
       return Promise.resolve({ postId, queued: true });
     },
     retry: false,

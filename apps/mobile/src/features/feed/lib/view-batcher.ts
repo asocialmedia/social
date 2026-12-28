@@ -16,6 +16,7 @@ const COUNTED_LIMIT = 300;
 interface BatcherOptions {
   apiBase: string;
   cookie?: string;
+  viewerId?: string;
   getCookie?: () => Promise<string | null | undefined>;
 }
 
@@ -71,7 +72,28 @@ export class ViewBatcher {
     }
   }
 
+  markVisible(
+    ids: Iterable<string>,
+    viewerId: string | undefined,
+    options: BatcherOptions
+  ): void {
+    if (!viewerId) {
+      return;
+    }
+    const scoped = { ...options, viewerId };
+    for (const id of ids) {
+      this.mark(id, scoped);
+    }
+  }
+
   mark(postId: string, options: BatcherOptions): void {
+    if (
+      this.latest?.viewerId &&
+      options.viewerId &&
+      this.latest.viewerId !== options.viewerId
+    ) {
+      this.reset();
+    }
     // Already counted this session: counting again would only re-send an id the
     // server has already recorded for this viewer.
     const countedAt = this.counted.get(postId);
@@ -85,7 +107,10 @@ export class ViewBatcher {
     if (!this.pending.includes(postId)) {
       this.pending.push(postId);
     }
-    this.latest = options;
+    this.latest = {
+      ...options,
+      viewerId: options.viewerId ?? this.latest?.viewerId,
+    };
     this.scheduleFlush();
   }
 
@@ -121,6 +146,7 @@ export class ViewBatcher {
       const counts = await this.submit(batch, {
         apiBase: options.apiBase,
         cookie: cookie ?? undefined,
+        viewerId: options.viewerId,
       });
       if (generation !== this.generation) {
         return {};
@@ -128,17 +154,20 @@ export class ViewBatcher {
       this.consecutiveFailures = 0;
       // Only a confirmed send retires the ids. A failed batch is requeued
       // below, and must stay eligible on the next attempt.
+      const confirmed: Record<string, number> = {};
       for (const postId of batch) {
-        this.remember(postId);
+        const count = counts[postId];
+        if (Number.isSafeInteger(count) && count >= 0) {
+          this.remember(postId);
+          confirmed[postId] = this.count(postId, count);
+          this.counts.set(postId, confirmed[postId]);
+        }
       }
-      for (const [postId, count] of Object.entries(counts)) {
-        this.counts.set(postId, count);
-      }
-      this.onFlush?.(counts);
+      this.onFlush?.(confirmed);
       for (const listener of this.listeners) {
         listener();
       }
-      return counts;
+      return confirmed;
     } catch {
       // Best-effort telemetry, but a transient failure must not silently
       // drop the batch: requeue ahead of newer ids and retry on schedule.

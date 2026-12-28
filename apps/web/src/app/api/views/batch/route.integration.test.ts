@@ -175,3 +175,15 @@ test("moderated posts do not accept views", async () => {
   expect(singleResponse.status).toBe(404);
   expect(await postViewsCache.isInViewSet(post.id)).toBe(false);
 });
+
+test("a queued view for an earlier session cannot count toward the current reader", async () => {
+  const post = await create(4);
+  const response = await POST(
+    new Request(url, {
+      body: JSON.stringify({ postIds: [post.id], viewerId: author }),
+      method: "POST",
+    })
+  );
+  expect(await response.json()).toEqual({ results: {}, success: true });
+  expect(await posts.first({ id: post.id })).toMatchObject({ viewCount: 4 });
+});

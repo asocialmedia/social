@@ -49,6 +49,12 @@ Check `world.inventory`, `world.publisher.failure`, `world.refresh.failed`, `fee
 
 See [feed and upload checks](feed-and-upload-checks.md) for the production test procedure and observed source counts.
 
+## Native post views
+
+Signed-in Home, community and Gust cards report visible native posts to the [view batch endpoint](../../apps/web/src/app/api/views/batch/route.ts). Web observes the article while the tab is visible and flushes pending views on page hide. Mobile waits for screen focus and required community age confirmation. Batches identify the expected viewer so an account switch cannot attribute buffered views to the next account. Clients apply confirmed counts to visible cards and caches.
+
+The author cannot increment their own count. A signed-in reader can add one view per post per 24 hours. A view can count for display without qualifying for an Aura milestone. Check `post.views.batch` totals in OpenObserve for qualified, display-only, self, duplicate and unavailable outcomes. The event omits post and account IDs.
+
 ## Media while scrolling
 
 Web primes images, posters, avatars and the video player module up to 2,400 pixels ahead when the connection permits. Mobile keeps a bounded queue after the visible rows, with four concurrent requests and at most sixteen targets. Both paths use the same assets and eligibility checks as visible cards. Neither requires a lower resolution rendition. Mastodon routes expose server timing and the `asm.feed.stage.duration` histogram for image and attachment reads.

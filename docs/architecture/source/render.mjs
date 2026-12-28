@@ -638,7 +638,7 @@ flow(
     [
       "green",
       "Media safety",
-      "Web queues fresh media for review and serves video ranges. Clients prime nearby media. Mastodon checks revisions.",
+      "Web queues media checks and serves video ranges. Clients prime nearby media and report visible native posts.",
     ],
     [
       "blue",

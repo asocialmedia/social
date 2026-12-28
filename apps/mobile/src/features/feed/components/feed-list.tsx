@@ -495,6 +495,13 @@ export const FeedList = memo(
     // read through a ref.
     const enabledRef = useRef(isActive);
     const latestVisibleRef = useRef<ReadonlySet<string>>(new Set());
+    const latestNativeRef = useRef<ReadonlySet<string>>(new Set());
+    const markNativeViews = useCallback(() => {
+      viewBatcher.markVisible(latestNativeRef.current, userId, {
+        apiBase: getApiBaseUrl(),
+        getCookie: () => authClient.getCookie(),
+      });
+    }, [userId]);
     // The autoplay owner the last viewability pass nominated, retained for the
     // same reason as the ids: switching back to this tab restores playback
     // without waiting for a scroll event that may never come.
@@ -696,6 +703,9 @@ export const FeedList = memo(
         scrollActive.set(true);
         resetHeaderScroll(offset);
         const stored = latestVisibleRef.current;
+        // A pre-mounted tab may have reported its viewport while inactive.
+        // The list need not send a second visibility event on activation.
+        markNativeViews();
         setVisiblePostIds(stored);
         setAutoplayPostId(latestAutoplayRef.current);
         return () => {
@@ -709,6 +719,7 @@ export const FeedList = memo(
       }
     }, [
       isActive,
+      markNativeViews,
       memoryKey,
       scrollActive,
       scrollOffset,
@@ -740,21 +751,13 @@ export const FeedList = memo(
         // flushes, rather than storing an expiring cookie for this list's lifetime.
         if (ids.size > 0) {
           useFeedExposures.getState().remember(userId ?? "guest", [...ids]);
-          for (const id of ids) {
-            if (id.includes("://")) {
-              continue;
-            }
-            viewBatcher.mark(id, {
-              apiBase: getApiBaseUrl(),
-              getCookie: () => authClient.getCookie(),
-            });
-          }
+          markNativeViews();
         }
         setVisiblePostIds(new Set(ids));
         // Exactly one tile autoplays, the topmost visible video of this tab.
         setAutoplayPostId(autoplayPostId);
       },
-      [userId]
+      [markNativeViews, userId]
     );
 
     const prefetchStart = useRef(0);
@@ -775,6 +778,7 @@ export const FeedList = memo(
         viewableItems: { index?: number | null; item: HomeRow }[];
       }) => {
         const ids = new Set<string>();
+        const nativeIds = new Set<string>();
         let autoplayPostId: string | null = null;
         const ordered = orderByIndex(viewableItems);
         if (historyScope.current && enabledRef.current) {
@@ -803,11 +807,15 @@ export const FeedList = memo(
               : getExternalPostView(item.item.value);
           if (post) {
             ids.add(post.id);
+            if (item.item.kind === "asm") {
+              nativeIds.add(post.id);
+            }
             if (!autoplayPostId && hasVideoAttachment(post)) {
               autoplayPostId = post.id;
             }
           }
         }
+        latestNativeRef.current = nativeIds;
         publishVisibleIds(ids, autoplayPostId);
       },
       [publishVisibleIds]

@@ -62,6 +62,7 @@ import {
   resetHeaderScroll,
   setHeaderHidden,
 } from "@/features/feed/lib/header-visibility";
+import { viewBatcher } from "@/features/feed/lib/view-batcher";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import {
   headerSlide,
@@ -206,6 +207,21 @@ export function CommunityDetailScreen() {
   const paging = useRef(false);
   const forcedKey = useRef<string | null>(null);
   const apiBase = getApiBaseUrl();
+  useFocusEffect(
+    useCallback(() => {
+      if (
+        !detail ||
+        !user?.id ||
+        (detail.community.mature && !matureAccepted)
+      ) {
+        return;
+      }
+      viewBatcher.markVisible(visiblePostIds, user.id, {
+        apiBase,
+        getCookie: () => authClient.getCookie(),
+      });
+    }, [apiBase, detail, matureAccepted, user, visiblePostIds])
+  );
   const cacheKey = `${apiBase}:${user?.id ?? "guest"}:${slug}:${communityFeedSearchParams({ ...deferredFilters, sort: deferredSort })}`;
   useEffect(() => {
     if (!user?.id || !slug) {

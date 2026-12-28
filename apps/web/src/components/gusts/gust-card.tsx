@@ -1162,7 +1162,9 @@ const GustPlayer: React.FC<GustCardProps> = ({
         ) : null}
       </div>
 
-      {isActive && !external ? <ViewTracker postId={post.id} /> : null}
+      {isActive && !external && user?.id ? (
+        <ViewTracker postId={post.id} viewerId={user.id} />
+      ) : null}
     </div>
   );
 };

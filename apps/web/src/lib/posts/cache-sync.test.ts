@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 
 import { QueryClient } from "@tanstack/react-query";
 
-import { removePostFromFeedCache, repairStalePostCaches } from "./cache-sync";
+import {
+  applyViewCountsToCaches,
+  viewCountKey,
+  removePostFromFeedCache,
+  repairStalePostCaches,
+} from "./cache-sync";
 
 interface Page {
   nextCursor: string | null;
@@ -154,4 +159,42 @@ describe("repairStalePostCaches convergence", () => {
     // re-fired on every render.
     expect(repairStalePostCaches(queryClient)).toBe(false);
   });
+});
+
+test("view batches reconcile retained, Home and community cards without stale counts winning", () => {
+  const client = new QueryClient();
+  const keys = [
+    ["post-feed", "home"],
+    ["community-feed", "anime", "new"],
+  ];
+  for (const key of keys) {
+    client.setQueryData(key, {
+      pages: [
+        {
+          posts: [
+            { id: "p1", viewCount: 1 },
+            { id: "p2", viewCount: 9 },
+          ],
+        },
+      ],
+    });
+  }
+  applyViewCountsToCaches(client, { p1: 7, p2: 3, detached: 12, invalid: -1 });
+  applyViewCountsToCaches(client, { p1: 4 });
+  expect(client.getQueryData(viewCountKey("detached"))).toBe(12);
+  expect(client.getQueryData(viewCountKey("p1"))).toBe(7);
+  expect(client.getQueryData(viewCountKey("invalid"))).toBeUndefined();
+  for (const key of keys) {
+    expect(client.getQueryData(key)).toEqual({
+      pages: [
+        {
+          posts: [
+            { id: "p1", viewCount: 7 },
+            { id: "p2", viewCount: 9 },
+          ],
+        },
+      ],
+    });
+  }
+  client.clear();
 });

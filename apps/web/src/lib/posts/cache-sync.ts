@@ -148,21 +148,46 @@ export function applyCommentAuraToCaches(
   );
 }
 
-// Mirrors a viewCount into every cached shape that carries a post. Used by the
-// batched view flush so feed/grid/rail counts update without a refetch.
-export function applyViewCountToCaches(
+export const viewCountKey = (postId: string | null) =>
+  ["post-view-count", postId] as const;
+
+// A retained card or server-rendered detail may have no backing feed query.
+// Publish the confirmed count directly and patch all cached pages in one pass.
+export function applyViewCountsToCaches(
   queryClient: QueryClient,
-  postId: string,
-  viewCount: number
+  results: Record<string, number>
 ): void {
+  const counts = new Map<string, number>();
+  for (const [postId, count] of Object.entries(results)) {
+    if (Number.isSafeInteger(count) && count >= 0) {
+      const key = viewCountKey(postId);
+      const latest = Math.max(
+        count,
+        queryClient.getQueryData<number>(key) ?? 0
+      );
+      queryClient.setQueryData(key, latest);
+      counts.set(postId, latest);
+    }
+  }
+  if (!counts.size) {
+    return;
+  }
   updateCacheByPredicate(
     queryClient,
-    (record) => record.id === postId && typeof record.viewCount === "number",
+    (record) =>
+      typeof record.id === "string" &&
+      counts.has(record.id) &&
+      typeof record.viewCount === "number",
     (record) => {
-      if (record.viewCount === viewCount) {
+      const count = counts.get(String(record.id));
+      if (
+        count === undefined ||
+        typeof record.viewCount !== "number" ||
+        record.viewCount >= count
+      ) {
         return record;
       }
-      return { ...record, viewCount };
+      return { ...record, viewCount: count };
     }
   );
 }

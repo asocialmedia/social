@@ -134,7 +134,7 @@ test("view reconciliation reaches independent Gust and post-detail subscribers",
   expect(notifications).toBe(1);
 });
 
-test("a view becomes eligible again after the server's fifteen-minute deduplication window", async () => {
+test("the client can refresh a displayed count after fifteen minutes", async () => {
   let now = 0;
   const { batches, submit } = recorder();
   const batcher = new ViewBatcher(submit, { now: () => now });
@@ -163,4 +163,33 @@ test("sign-out resets counted ids and ignores a late response from the previous 
   expect(batcher.size).toBe(1);
   await batcher.flush();
   expect(batcher.count("post", 0)).toBe(12);
+});
+
+test("Home and community visibility share one signed-in batch and only retire confirmed rows", async () => {
+  const sent: string[][] = [];
+  const batcher = new ViewBatcher((ids) => {
+    sent.push(ids);
+    return Promise.resolve({ shared: 17, unrelated: 4 });
+  });
+  batcher.markVisible(["guest-only"], undefined, OPTIONS);
+  expect(batcher.size).toBe(0);
+  batcher.markVisible(["shared"], "reader", OPTIONS);
+  batcher.markVisible(["shared", "unconfirmed"], "reader", OPTIONS);
+  expect(await batcher.flush()).toEqual({ shared: 17 });
+  batcher.markVisible(["shared", "unconfirmed"], "reader", OPTIONS);
+  await batcher.flush();
+  expect(sent).toEqual([["shared", "unconfirmed"], ["unconfirmed"]]);
+  expect(batcher.count("unrelated", 0)).toBe(0);
+});
+
+test("changing readers discards queued visibility before using a fresh cookie", async () => {
+  const sent: unknown[] = [];
+  const batcher = new ViewBatcher((ids, { viewerId }) => {
+    sent.push({ ids, viewerId });
+    return Promise.resolve({});
+  });
+  batcher.markVisible(["old"], "first", OPTIONS);
+  batcher.markVisible(["new"], "second", OPTIONS);
+  await batcher.flush();
+  expect(sent).toEqual([{ ids: ["new"], viewerId: "second" }]);
 });
