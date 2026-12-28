@@ -177,6 +177,7 @@ test("v4 items and v3 named listings use the same canonical identity despite dif
     score: -10,
     comments: 3,
     image: post.url,
+    url: null,
     authorId: creator.ap_id,
   });
   const page = parseLemmyPosts(
@@ -302,6 +303,67 @@ test("explicit labels are preserved for viewer checks, unsafe link and image fie
       parseLemmyPosts({ items: [{ ...view, post: raw }] }, communityId).posts[0]
     ).toMatchObject({ nsfw: true, image: null, url: null });
   }
+});
+
+test("direct media stays on the guarded path while article links retain their own preview", () => {
+  const url = "https://example.org/asset";
+  const thumbnail = "https://example.org/thumb.jpeg";
+  const card = (fields: {
+    url?: string;
+    thumbnail_url?: string;
+    url_content_type?: string;
+  }) =>
+    parseLemmyPost({
+      post_view: {
+        ...view,
+        post: { ...post, url, embed_title: "A title", ...fields },
+      },
+      community_view: { community },
+    })?.post;
+  expect(card({ url_content_type: "IMAGE/JPEG; charset=utf-8" })).toMatchObject(
+    {
+      id: postId,
+      url: null,
+      image: url,
+      linkTitle: null,
+    }
+  );
+  expect(card({ url: `${url}.WEBP?size=500` })).toMatchObject({
+    id: postId,
+    url: null,
+    image: `${url}.WEBP?size=500`,
+  });
+  for (const fields of [
+    { url_content_type: "video/mp4" },
+    { url_content_type: "audio/ogg" },
+    { url: "https://example.org/video.mp4#start" },
+    { url: postId },
+    { url: thumbnail },
+  ]) {
+    expect(card({ ...fields, thumbnail_url: thumbnail })).toMatchObject({
+      id: postId,
+      url: null,
+      image: thumbnail,
+      linkTitle: null,
+    });
+  }
+  expect(
+    card({ url_content_type: "text/html", thumbnail_url: thumbnail })
+  ).toMatchObject({
+    id: postId,
+    url,
+    image: thumbnail,
+    linkTitle: "A title",
+  });
+  expect(card({ thumbnail_url: postId })).toMatchObject({
+    id: postId,
+    url,
+    image: null,
+  });
+  expect(card({ url_content_type: "video/webm" })).toMatchObject({
+    url: null,
+    image: null,
+  });
 });
 
 function reply(id: number, path: string) {

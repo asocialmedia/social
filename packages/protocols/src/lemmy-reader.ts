@@ -315,6 +315,34 @@ const postView = z.object({
   counts: z.object({ comments: count, score: z.number().int() }).optional(),
 });
 
+// Direct attachments never double as an unguarded outbound preview link.
+// A video or audio post can still carry a thumbnail for the image proxy.
+function preview(item: z.infer<typeof post>) {
+  const url = item.url ?? null;
+  const path = url ? new URL(url).pathname : "";
+  const mime = item.url_content_type?.trim().toLowerCase() ?? "";
+  const image =
+    mime.startsWith("image/") ||
+    /\.(?:avif|gif|heic|jpe?g|jxl|png|svg|webp)$/iu.test(path);
+  const media =
+    image ||
+    /^(?:audio|video)\//u.test(mime) ||
+    /\.(?:aac|avi|flac|m3u8|m4[av]|mkv|mov|mp[34]|ogg|opus|wav|webm)$/iu.test(
+      path
+    );
+  const thumbnail = item.thumbnail_url ?? (image ? url : null);
+  const linked =
+    url && !media && url !== item.ap_id && url !== item.thumbnail_url;
+  return {
+    url: linked ? url : null,
+    image: thumbnail === item.ap_id ? null : thumbnail,
+    linkTitle: linked ? (item.embed_title?.slice(0, 512) ?? null) : null,
+    linkDescription: linked
+      ? (item.embed_description?.slice(0, 1024) ?? null)
+      : null,
+  };
+}
+
 function readPost(
   raw: unknown,
   parent: LemmyCommunity | string
@@ -341,10 +369,6 @@ function readPost(
   ) {
     return null;
   }
-  const url = item.url ?? null;
-  const image =
-    item.url_content_type?.startsWith("image/") ||
-    (url && /\.(?:webp|avif|png|jpe?g|gif)$/iu.test(new URL(url).pathname));
   return {
     id: item.ap_id,
     ref: String(item.id),
@@ -352,10 +376,7 @@ function readPost(
     published,
     ...byline,
     body: (item.body ?? "").slice(0, 16_000),
-    url,
-    image: item.thumbnail_url ?? (image ? url : null),
-    linkTitle: item.embed_title?.slice(0, 512) ?? null,
-    linkDescription: item.embed_description?.slice(0, 1024) ?? null,
+    ...preview(item),
     score: item.score ?? view.counts?.score ?? 0,
     comments: item.comments ?? view.counts?.comments ?? 0,
     nsfw:
@@ -368,7 +389,7 @@ function readPost(
           item.embed_title,
           item.embed_description,
           item.alt_text,
-          url,
+          item.url,
         ].join(" "),
       }),
   };
