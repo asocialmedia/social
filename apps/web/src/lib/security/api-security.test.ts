@@ -34,6 +34,24 @@ describe("resolveApiTier", () => {
     expect(tier?.limitPerMinute).toBeLessThan(60);
   });
 
+  test("a full video can refresh every URL without consuming the album completion budget", () => {
+    expect(resolveApiTier("/api/upload/initiate")).toEqual({
+      bucket: "upload",
+      limitPerMinute: 20,
+    });
+    expect(
+      resolveApiTier("/api/upload/part")?.limitPerMinute
+    ).toBeGreaterThanOrEqual(64);
+    expect(resolveApiTier("/api/upload/complete")).toEqual({
+      bucket: "upload-finish",
+      limitPerMinute: 30,
+    });
+    expect(resolveApiTier("/api/upload/finalize/")?.bucket).toBe(
+      "upload-finish"
+    );
+    expect(resolveApiTier("/api/upload/part/other")?.bucket).toBe("upload");
+  });
+
   test("expensive reads land in the heavy tier", () => {
     for (const path of [
       "/api/search?q=a",

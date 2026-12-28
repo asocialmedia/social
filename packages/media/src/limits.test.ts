@@ -4,7 +4,7 @@ import { DEFAULT_LIMITS, maxBytesForType, resolveMediaLimits } from "./limits";
 
 describe("media limits", () => {
   test("defaults are generous and match product ceilings", () => {
-    expect(DEFAULT_LIMITS.maxVideoBytes).toBe(250 * 1024 * 1024);
+    expect(DEFAULT_LIMITS.maxVideoBytes).toBe(1024 ** 3);
     expect(DEFAULT_LIMITS.maxImageBytes).toBe(25 * 1024 * 1024);
     expect(DEFAULT_LIMITS.maxAudioBytes).toBe(50 * 1024 * 1024);
     expect(DEFAULT_LIMITS.maxPixelCount).toBeGreaterThan(50_000_000);

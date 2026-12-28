@@ -3,7 +3,7 @@
 // - uploading always blocks
 // - posts attach before READY (web's waitForProcessing:false), so a tile
 //   already finalized and "processing in background" does NOT block
-// - eddies wait for READY (waitForProcessing:true)
+// - eddies also allow submission after finalization
 import type { AttachmentStatus } from "../state/attachment-store";
 
 export interface ReadinessItem {

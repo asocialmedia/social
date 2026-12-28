@@ -41,6 +41,7 @@ export async function POST(request: Request) {
     "originalKey",
     "size",
     "_type",
+    "status",
     "userId",
     "incognitoSessionId"
   )
@@ -73,6 +74,15 @@ export async function POST(request: Request) {
   }
 
   try {
+    // Retry a lost queue handoff without charging storage twice. Scan jobs
+    // have stable IDs and the worker claims the quarantined row atomically.
+    if (media.status === "QUARANTINED") {
+      await enqueueMediaScan(mediaId, { sizeBytes: media.size });
+      return NextResponse.json({ mediaId, status: media.status });
+    }
+    if (media.status !== "UPLOADING") {
+      return NextResponse.json({ mediaId, status: media.status });
+    }
     const stored = await headStoredObject(media.originalKey);
     if (!stored) {
       return Response.json(
@@ -150,7 +160,7 @@ export async function POST(request: Request) {
       console.error("Failed to update storage quota counter:", error);
     }
 
-    await enqueueMediaScan(mediaId);
+    await enqueueMediaScan(mediaId, { sizeBytes: stored.contentLength });
 
     return NextResponse.json({ mediaId, status: "QUARANTINED" });
   } catch (error) {

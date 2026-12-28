@@ -15,6 +15,7 @@ import type {
   StatusWatchOutcome,
   UploadStage,
 } from "@/lib/media/media-upload-client";
+import { watchPublished } from "@/lib/media/watch-published";
 import type { ComposerMode } from "@/store/composer-store";
 import { useComposerStore } from "@/store/composer-store";
 
@@ -33,6 +34,7 @@ const STORAGE_KEY = "asm-composer-attachments";
 const STORAGE_VERSION = 2;
 
 export interface Attachment {
+  standardVideo?: boolean;
   altText?: string;
   error?: string;
   file?: File;
@@ -212,7 +214,7 @@ interface ComposerAttachmentState {
   setUploading: (isUploading: boolean) => void;
   startUpload: (
     incomingFiles: File[],
-    opts?: { audioOverlayId?: string | null }
+    opts?: { audioOverlayId?: string | null; standardVideo?: boolean }
   ) => Promise<void>;
 }
 
@@ -427,6 +429,11 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>()((
       }
     },
     reset: () => {
+      for (const item of get().attachments) {
+        if (item.mediaId && item.isProcessing) {
+          void watchPublished(item.mediaId);
+        }
+      }
       // Successful submit: attachments are now owned by the post, so
       // nothing is discarded server-side - only draft state goes away.
       controllers.clear();
@@ -556,6 +563,7 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>()((
       );
       try {
         const result = await uploadMediaFile(file, {
+          standardVideo: target.standardVideo,
           onProgress: (percent) => {
             set({
               attachments: get().attachments.map((a) =>
@@ -708,6 +716,7 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>()((
           isUploading: true,
           progress: 0,
           stage: "uploading" as UploadStage,
+          standardVideo: opts?.standardVideo,
         })),
       ]);
 
@@ -717,6 +726,7 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>()((
           controllers.set(file.name, controller);
           try {
             const result = await uploadMediaFile(file, {
+              standardVideo: opts?.standardVideo,
               audioOverlayId: opts?.audioOverlayId ?? undefined,
               onProgress: (percent) => {
                 set({

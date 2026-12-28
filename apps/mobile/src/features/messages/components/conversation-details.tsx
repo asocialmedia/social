@@ -581,17 +581,19 @@ export function ConversationDetails({
     []
   );
 
+  const closeViewer = () => setViewerIndex(null);
   return (
     <MessageSheet
       title={title}
       open
       onClose={onClose}
       busy={busy}
+      onOverlayBack={viewerIndex === null ? undefined : closeViewer}
       overlay={
         <MessageMediaViewer
           images={references.flatMap((row) => (row.url ? [row.url] : []))}
           index={viewerIndex}
-          onClose={() => setViewerIndex(null)}
+          onClose={closeViewer}
         />
       }
     >

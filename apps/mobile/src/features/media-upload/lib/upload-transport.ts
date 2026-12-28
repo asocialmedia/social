@@ -1,6 +1,6 @@
 // Byte transport to presigned storage URLs. Uploads stream from disk through
 // expo-file-system's native UploadTask (progress, cancellation, response
-// headers), so a 250MB video never lands in the JS heap. Multipart parts are
+// headers), so a 1 GiB video never lands in the JS heap. Multipart parts are
 // cut into a temp file first (one 16 MiB slice at a time), uploaded, then
 // deleted. The presigned hosts are not our origin, so the install-token
 // interceptor correctly never touches these requests.
@@ -80,16 +80,22 @@ export async function putFilePart(options: {
     Paths.cache,
     `asm-part-${Date.now()}-${Math.random().toString(36).slice(2)}.bin`
   );
-  const handle = source.open();
   try {
-    handle.offset = options.start;
-    const bytes = await handle.readBytes(options.end - options.start);
-    partFile.create({ overwrite: true });
-    await partFile.write(bytes);
-  } finally {
-    handle.close();
-  }
-  try {
+    const handle = source.open();
+    try {
+      handle.offset = options.start;
+      const bytes = await handle.readBytes(options.end - options.start);
+      if (bytes.byteLength !== options.end - options.start) {
+        throw new Error("Video changed or became unavailable during upload");
+      }
+      if (options.signal?.aborted) {
+        throw new AbortError();
+      }
+      partFile.create({ overwrite: true });
+      await partFile.write(bytes);
+    } finally {
+      handle.close();
+    }
     const result = await partFile.upload(options.url, {
       httpMethod: "PUT",
       onProgress: ({ bytesSent }) => options.onProgress(bytesSent),

@@ -35,6 +35,7 @@ yarn-debug.log*
 yarn-error.log*
 .DS_Store
 *.pem
+!apps/web/public/asocialmedia-root.pem
 *.tsbuildinfo
 android-signing/
 *.jks

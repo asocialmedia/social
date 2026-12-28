@@ -385,6 +385,7 @@ export function GustEditor({
     }
     try {
       const files = await pickPhotosAndVideos({
+        chooseQuality: true,
         remaining: 1,
         videoOnly: true,
       });

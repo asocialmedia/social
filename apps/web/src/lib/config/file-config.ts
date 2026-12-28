@@ -1,3 +1,5 @@
+import { DEFAULT_LIMITS } from "@asm/media";
+
 import { FILE_CONFIGS } from "../utils/mime-utils";
 
 export type FileCategory = "IMAGE" | "VIDEO" | "AUDIO";
@@ -5,7 +7,7 @@ export type FileCategory = "IMAGE" | "VIDEO" | "AUDIO";
 export const maxFileSizes = {
   AUDIO: 20 * 1024 * 1024,
   IMAGE: 25 * 1024 * 1024,
-  VIDEO: 250 * 1024 * 1024,
+  VIDEO: DEFAULT_LIMITS.maxVideoBytes,
 } as const;
 
 export const FILE_SIZE_UNITS = {

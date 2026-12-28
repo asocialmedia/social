@@ -492,6 +492,7 @@ export default function PostEditor({
     attachments.every((a) => !a.isUploading && !a.error);
 
   const { toast } = useToast();
+  const [standardVideo, setStandardVideo] = useState(true);
   const [inputText, setInputText] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [selectedMentions, setSelectedMentions] = useState<UserData[]>([]);
@@ -548,13 +549,14 @@ export default function PostEditor({
           "This post can't mix that format with its current media. Remove it first.",
         onFileSelected: (validFiles) => {
           void startUpload(validFiles, {
+            standardVideo,
             audioOverlayId: isGust ? (soundTrack?.mediaId ?? null) : null,
           });
         },
       });
       gate(files);
     },
-    [allowedForDrop, isGust, soundTrack?.mediaId, startUpload]
+    [allowedForDrop, isGust, soundTrack?.mediaId, standardVideo, startUpload]
   );
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
@@ -676,10 +678,18 @@ export default function PostEditor({
         removeAttachment(current.file?.name ?? current.name ?? "");
       }
       void startUpload([file], {
+        standardVideo,
         audioOverlayId: isGust ? (soundTrack?.mediaId ?? null) : null,
       });
     },
-    [attachments, isGust, removeAttachment, soundTrack, startUpload]
+    [
+      attachments,
+      isGust,
+      removeAttachment,
+      soundTrack,
+      standardVideo,
+      startUpload,
+    ]
   );
 
   // Gust custom thumbnail: an uploaded image copied onto the video row by
@@ -1506,6 +1516,22 @@ export default function PostEditor({
               )}
             </AnimatePresence>
 
+            {!attachmentOptionsDisabled && (!isGust || !hasGustVideo) && (
+              <div className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
+                <span>Video quality</span>
+                {(["Standard", "Original"] as const).map((label) => (
+                  <button
+                    type="button"
+                    key={label}
+                    aria-pressed={standardVideo === (label === "Standard")}
+                    className="hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground rounded-lg px-2 py-1"
+                    onClick={() => setStandardVideo(label === "Standard")}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             {/* With a video the hint lives under the preview; this copy
                 covers the no-video state only. */}
             {isGust && !hasGustVideo ? gustHintLine : null}

@@ -517,7 +517,13 @@ export function PostEditor({
   const openPhotos = async () => {
     try {
       const remaining = isGust ? 1 : MAX_POST_ATTACHMENTS - attachments.length;
-      addPicked(await pickPhotosAndVideos({ remaining, videoOnly: isGust }));
+      addPicked(
+        await pickPhotosAndVideos({
+          chooseQuality: true,
+          remaining,
+          videoOnly: isGust,
+        })
+      );
     } catch {
       toast({
         description: "Couldn't open your photos, check app permissions?",

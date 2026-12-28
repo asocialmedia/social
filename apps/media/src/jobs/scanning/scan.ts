@@ -22,13 +22,20 @@ import sharp from "sharp";
 import { mediaLogger, withSpan } from "../../observability/log";
 import { recordMediaMetric } from "../../observability/metrics";
 import { inspectAssetProvenance } from "../../pipeline/provenance/reader";
+import { maySignMedia } from "../../pipeline/provenance/signing-policy";
 import { stampAiGenerated } from "../../pipeline/provenance/stamp";
 import { stripAvContainerMetadata } from "../../pipeline/scan/av-strip";
 import {
+  parseResponse,
   scanStream,
   ClamAvSizeLimitError,
   ClamAvUnavailableError,
 } from "../../pipeline/scan/clamav";
+import {
+  ingestBinary,
+  ingestObject,
+  IngestSizeMismatchError,
+} from "../../pipeline/scan/ingest";
 import { withTimeout } from "../../pipeline/transcode/ffmpeg";
 import { resolveWorkerMediaLimits, workerEnv } from "../../runtime/env";
 import { getS3 } from "../../storage/s3";
@@ -190,26 +197,26 @@ export function processMediaScan(
 
       try {
         const s3 = getS3();
+        const ingestStarted = performance.now();
         const source = s3.file(media.originalKey).stream();
 
-        // 1. Stream once into a local copy for the scanner, counting bytes.
-        let totalBytes = 0;
-        const writer = Bun.file(tempPath).writer();
-        const reader = source.getReader();
-        // Streaming is inherently sequential; parallel collection would
-        // reorder the copy.
-        // oxlint-disable-next-line no-await-in-loop -- ordered stream consumption
-        for (;;) {
-          // oxlint-disable-next-line no-await-in-loop -- ordered stream consumption
-          const { done, value } = await reader.read();
-          if (done) {
-            break;
-          }
-          totalBytes += value.byteLength;
-          writer.write(value);
-        }
-        await writer.end();
-        reader.releaseLock();
+        const host = workerEnv.CLAMAV_HOST;
+        const native = ingestBinary
+          ? await ingestObject({
+              binary: ingestBinary,
+              source,
+              path: tempPath,
+              limit: isLegacyUnmigratedRow
+                ? Number.MAX_SAFE_INTEGER
+                : media.size,
+              timeoutMs: SCAN_LIMITS.scanTimeoutMs,
+              scanner: host ? { host, port: workerEnv.CLAMAV_PORT } : undefined,
+            })
+          : null;
+        // Source checkouts without a native build still require the same AV gate.
+        const totalBytes = native
+          ? native.bytes
+          : await Bun.write(tempPath, new Response(source));
 
         // 2. Reality check on size before anything else. Unmigrated legacy
         // rows adopt the actual stored size instead of rejecting - the
@@ -275,34 +282,17 @@ export function processMediaScan(
         }
         const { detected } = verification;
 
-        // 3b. Provenance: classify embedded C2PA manifests for AI-generation
-        // signals (generator identity, digitalSourceTypes, metadata labels).
-        // Best-effort - assets without manifests are the common case and
-        // inspection failures never block publication.
-        const provenance = await inspectAssetProvenance(
-          tempPath,
-          detected.mime
-        );
-        if (provenance?.verdict.aiGenerated) {
-          mediaLogger.info(
-            {
-              evidence: provenance.verdict.evidence.length,
-              generators: provenance.verdict.generators,
-              mediaId,
-            },
-            "upload classified as AI-generated"
-          );
-        }
-
-        // 4. Antivirus. Fail-closed when a scanner is configured but
+        // 3b. Antivirus. Fail-closed when a scanner is configured but
         // unreachable: unscanned bytes never get published.
         let scanned = false;
         if (workerEnv.CLAMAV_HOST) {
           try {
-            const verdict = await scanStream(
-              Bun.file(tempPath).stream(),
-              SCAN_LIMITS.scanTimeoutMs
-            );
+            const verdict = native
+              ? parseResponse(native.response)
+              : await scanStream(
+                  Bun.file(tempPath).stream(),
+                  SCAN_LIMITS.scanTimeoutMs
+                );
             scanned = true;
             if (!verdict.clean) {
               return await rejectMedia(
@@ -313,19 +303,11 @@ export function processMediaScan(
               );
             }
           } catch (error) {
-            if (error instanceof ClamAvUnavailableError) {
+            if (
+              error instanceof ClamAvUnavailableError ||
+              error instanceof ClamAvSizeLimitError
+            ) {
               throw error;
-            }
-            if (error instanceof ClamAvSizeLimitError) {
-              // The file exceeds the daemon's StreamMaxLength - a property
-              // of the upload, so reject with a user-facing reason instead
-              // of retrying forever as a scanner problem.
-              return await rejectMedia(
-                mediaId,
-                "TOO_LARGE",
-                "av-size-limit",
-                "file exceeds the antivirus scanner's size limit"
-              );
             }
             return await rejectMedia(
               mediaId,
@@ -342,6 +324,29 @@ export function processMediaScan(
           mediaLogger.warn(
             { mediaId },
             "[dev] AV scanning skipped (CLAMAV_HOST unset)"
+          );
+        }
+
+        void recordMediaMetric(
+          "upload.ingest",
+          performance.now() - ingestStarted
+        );
+        // 4. Provenance: classify embedded C2PA manifests for AI-generation
+        // signals (generator identity, digitalSourceTypes, metadata labels).
+        // Best-effort - assets without manifests are the common case and
+        // inspection failures never block publication.
+        const provenance = await inspectAssetProvenance(
+          tempPath,
+          detected.mime
+        );
+        if (provenance?.verdict.aiGenerated) {
+          mediaLogger.info(
+            {
+              evidence: provenance.verdict.evidence.length,
+              generators: provenance.verdict.generators,
+              mediaId,
+            },
+            "upload classified as AI-generated"
           );
         }
 
@@ -563,7 +568,16 @@ export function processMediaScan(
         const uploaderUsername = uploaderRecord?.username ?? null;
         let stamped = false;
         let stampKind: "ai" | "platform" | null = null;
-        if (workerEnv.C2PA_STAMP_ENABLED && isStampableForC2Pa(publishedMime)) {
+        if (
+          workerEnv.C2PA_STAMP_ENABLED &&
+          maySignMedia(media) &&
+          isStampableForC2Pa(publishedMime)
+        ) {
+          // Remuxing can strip the signed manifest. Read the ingredient from
+          // the scanned original and sign only the sanitized output.
+          const original = provenance?.verdict.c2paPresent
+            ? { path: tempPath, mimeType: detected.mime }
+            : undefined;
           const hashedUploaderId = hashUserIdForProvenance(
             media.userId,
             workerEnv.WATERMARK_PEPPER ?? null
@@ -577,6 +591,7 @@ export function processMediaScan(
                   hashedUploaderId,
                   mediaId,
                   mime: publishedMime,
+                  original,
                   uploaderDisplayName,
                   uploaderUsername,
                 }),
@@ -596,6 +611,7 @@ export function processMediaScan(
                   hashedUploaderId,
                   mediaId,
                   mime: publishedMime,
+                  original,
                   uploaderDisplayName,
                   uploaderUsername,
                 }),
@@ -614,7 +630,12 @@ export function processMediaScan(
             );
           }
         }
-        void stampKind;
+        if (stamped) {
+          mediaLogger.info(
+            { stampKind, mime: publishedMime },
+            "C2PA manifest signed"
+          );
+        }
 
         // 7. Hash the exact bytes being published (post strip/stamp) so the
         // stored digest and content-hashed key describe the served object,
@@ -772,6 +793,22 @@ export function processMediaScan(
         );
         return { outcome: "published" };
       } catch (error) {
+        if (error instanceof ClamAvSizeLimitError) {
+          return await rejectMedia(
+            mediaId,
+            "TOO_LARGE",
+            "av-size-limit",
+            "file exceeds the antivirus scanner's size limit"
+          );
+        }
+        if (error instanceof IngestSizeMismatchError) {
+          return await rejectMedia(
+            mediaId,
+            "CORRUPT",
+            "size-mismatch",
+            error.message
+          );
+        }
         // Infra failures stay retryable: release the claim back to
         // QUARANTINED so BullMQ's next attempt re-scans cleanly. Terminal
         // failure marking happens in the worker's failed handler once BullMQ

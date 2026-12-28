@@ -8,6 +8,7 @@ Start with the [system overview](overview.svg) for the application, background w
 
 | Guide or diagram | What to look for |
 | --- | --- |
+| [Media uploads](uploads.md) | How posts, Gusts and replies reach private storage and become playable |
 | [Feed delivery](feed-delivery.svg) | How native, Bluesky and Mastodon posts reach the home timeline, including media checks and visibility filtering |
 | [Mastodon](mastodon.md) | Which actions stay local, why a network can look empty and how edits and withdrawals reach readers |
 | [Recommendations](recommendation-system.svg) | How direct and related matches reach ranking and how Web checks the worker result |

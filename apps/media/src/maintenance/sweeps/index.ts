@@ -356,7 +356,7 @@ export async function derivedHealSweep(): Promise<{ enqueued: number }> {
   // them: the scan stage claims QUARANTINED rows conditionally, and it only
   // deletes originalKey on rejection when that key is under quarantine/, so a
   // live serving object is never reaped by a retry.
-  const unscanned = await prisma.orm.public.PostMedia.select("id")
+  const unscanned = await prisma.orm.public.PostMedia.select("id", "size")
     .where((media) =>
       and(
         media.createdAt.lt(cutoffTemporal),
@@ -372,7 +372,10 @@ export async function derivedHealSweep(): Promise<{ enqueued: number }> {
   for (const row of unscanned) {
     try {
       // Suffix busts any dead jobId occupying the dedupe slot.
-      await enqueueMediaScan(row.id, { jobIdSuffix: `heal-${Date.now()}` });
+      await enqueueMediaScan(row.id, {
+        sizeBytes: row.size,
+        jobIdSuffix: `heal-${Date.now()}`,
+      });
       enqueued += 1;
       mediaLogger.info(
         { mediaId: row.id },
@@ -458,6 +461,7 @@ export async function storageIntegritySweep(): Promise<{
     "key",
     "originalKey",
     "publishedKey",
+    "size",
     "thumbnailKey"
   )
     .where((media) =>
@@ -658,6 +662,7 @@ export async function storageIntegritySweep(): Promise<{
           // something picks it up.
           try {
             await enqueueMediaScan(row.id, {
+              sizeBytes: row.size,
               jobIdSuffix: `integrity-republish-${Date.now()}`,
             });
             republished += 1;

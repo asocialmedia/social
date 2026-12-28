@@ -11,6 +11,12 @@ export function getUploadProgressInfo(
   progress?: number
 ): { label: string; percent: number } {
   switch (stage) {
+    case "compressing": {
+      return {
+        label: `Preparing video · ${Math.round(progress ?? 0)}%`,
+        percent: Math.round(progress ?? 0),
+      };
+    }
     case "queued": {
       return { label: "55% · Queued…", percent: 55 };
     }

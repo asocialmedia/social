@@ -33,6 +33,7 @@ const appPaths = new Set([
   "toc",
   "two-factor",
   "users",
+  "verify",
   "verify-email",
   "watch",
 ]);

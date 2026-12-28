@@ -10,7 +10,7 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
-import { uploadRateBudget } from "./rate-budget";
+import { uploadBudgetFor } from "./rate-budget";
 import { AbortError, HttpError, parseRetryAfter } from "./retry";
 import type { ServerMediaStatus } from "./upload-status";
 
@@ -47,7 +47,11 @@ export interface InitiateRequest {
 export interface InitiateResponse {
   deduplicated: boolean;
   mediaId: string;
-  multipartUpload: { partSize: number; uploadId: string } | null;
+  multipartUpload: {
+    partSize: number;
+    partUrls?: string[];
+    uploadId: string;
+  } | null;
   status: ServerMediaStatus;
   uploadUrl: string | null;
 }
@@ -96,7 +100,7 @@ export async function apiJson<T>(
     throw new AbortError();
   }
   if (path.startsWith("/api/upload")) {
-    await uploadRateBudget.acquire();
+    await uploadBudgetFor(path).acquire();
   }
   const cookie = await authClient.getCookie();
   const headers = withAuthHeaders({ ...options.headers }, cookie);

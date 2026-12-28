@@ -1,18 +1,18 @@
 // Platform provenance stamp for *all* stampable assets (not just AI).
-// Mirrors stampAiGenerated's Builder/Reader pattern, but carries
+// Mirrors stampAiGenerated's signing flow, but carries
 // cc.asocialmedia.provenance with hashed uploader identity and no
 // "AI Generated" assertion — the DB remains authoritative for that flag.
 
 import { MEDIA_ENCODER_VERSION, MEDIA_PIPELINE_VERSION } from "@asm/media";
-import { Builder, Context, Reader } from "@contentauth/c2pa-node";
+import { Builder, Context } from "@contentauth/c2pa-node";
 
-import { mediaLogger } from "../../observability/log";
 import { workerEnv } from "../../runtime/env";
-import { loadProvenanceSigner } from "./signer";
+import { addOriginalManifest, loadProvenanceSigner } from "./signer";
 
 export interface PlatformStampContext {
   mediaId: string;
   mime: string;
+  original?: { path: string; mimeType: string };
   hashedUploaderId: string | null;
   uploaderDisplayName: string | null;
   uploaderUsername: string | null;
@@ -37,21 +37,7 @@ export async function stampPlatformProvenance(
   });
   const builder = await Builder.newAsync(sdkContext);
 
-  try {
-    const source = await Reader.fromAsset(
-      { mimeType: context.mime, path: inputPath },
-      sdkContext
-    );
-    if (source?.getActive()) {
-      builder.addIngredientFromReader(source);
-    }
-  } catch {
-    mediaLogger.debug(
-      { mediaId: context.mediaId },
-      "no source C2PA chain to preserve while platform-stamping"
-    );
-  }
-
+  await addOriginalManifest(builder, context.original);
   builder.setIntent("edit");
 
   const stampedAt = new Date().toISOString();

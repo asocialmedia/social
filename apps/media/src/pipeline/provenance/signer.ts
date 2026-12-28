@@ -6,6 +6,7 @@
 import { readFile } from "node:fs/promises";
 
 import { LocalSigner } from "@contentauth/c2pa-node";
+import type { Builder } from "@contentauth/c2pa-node";
 
 import { mediaLogger } from "../../observability/log";
 import { workerEnv } from "../../runtime/env";
@@ -51,7 +52,33 @@ export async function loadProvenanceSigner(): Promise<LocalSigner | null> {
   }
 }
 
-/** Test seam: drop the memoized signer between isolation-isolated tests. */
+// Reset the memoized signer between tests.
 export function resetProvenanceSignerCache(): void {
   cached = null;
+}
+
+// The SDK's reader shortcut can select the source's own parent, losing
+// its active manifest. Import the actual signed asset as the parent.
+export async function addOriginalManifest(
+  builder: Builder,
+  original?: { mimeType: string; path: string }
+) {
+  if (!original) {
+    return;
+  }
+  await builder.addIngredient(
+    JSON.stringify({
+      title: "Original upload",
+      format: original.mimeType,
+      relationship: "parentOf",
+    }),
+    original
+  );
+  if (
+    !builder
+      .getManifestDefinition()
+      .ingredients?.some((item) => item.active_manifest)
+  ) {
+    throw new Error("C2PA parent manifest missing after import");
+  }
 }

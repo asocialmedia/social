@@ -6,6 +6,7 @@ import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useAppTheme } from "@/theme";
 
 import { MessagesIconButton } from "./messages-primitives";
+import { SheetBackHandler } from "./sheet-back-handler";
 
 export function MessageSheet({
   children,
@@ -14,6 +15,7 @@ export function MessageSheet({
   onClose,
   busy = false,
   overlay,
+  onOverlayBack,
 }: {
   children: ReactNode;
   title: string;
@@ -21,6 +23,7 @@ export function MessageSheet({
   onClose: () => void;
   busy?: boolean;
   overlay?: ReactNode;
+  onOverlayBack?: () => void;
 }) {
   const { isDark, theme } = useAppTheme();
   const { height, width } = useWindowDimensions();
@@ -35,6 +38,10 @@ export function MessageSheet({
         shouldDismissOnClickOutside={!busy}
         snapPoints={["full"]}
       >
+        <SheetBackHandler
+          enabled={open && !!onOverlayBack}
+          onBack={onOverlayBack ?? onClose}
+        />
         <RNHostView style={{ height: Math.max(height - 120, 240), width }}>
           <View style={{ flex: 1 }}>
             <View

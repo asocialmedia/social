@@ -712,6 +712,11 @@ if (import.meta.main) {
 
   mediaLogger.info(
     {
+      c2paSigningConfigured: Boolean(
+        workerEnv.C2PA_STAMP_ENABLED &&
+        workerEnv.C2PA_CERT_PATH &&
+        workerEnv.C2PA_KEY_PATH
+      ),
       clamav: workerEnv.CLAMAV_HOST ?? "disabled",
       externalRemoteClassificationEnabled: workerEnv.EXTERNAL_CLEF_ENABLED,
       healthPort: workerEnv.HEALTH_PORT,
