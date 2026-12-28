@@ -155,6 +155,35 @@ test("the discovery client declares Mastodon support for mixed feeds and Gusts a
   ).toEqual([]);
 });
 
+test("a busy origin reads at most two timelines at once and drops queued refills on a pause", async () => {
+  const paths: string[] = [];
+  let active = 0;
+  let peak = 0;
+  const result = await mastodonCandidates(
+    new AbortController().signal,
+    async (url) => {
+      paths.push(url);
+      active += 1;
+      peak = Math.max(peak, active);
+      await Bun.sleep(1);
+      active -= 1;
+      if (url.includes("trends/tags")) {
+        return Response.json([{ name: "software" }, { name: "music" }]);
+      }
+      if (url.includes("timelines/tag/")) {
+        return new Response(null, {
+          status: 429,
+          headers: { "retry-after": "300" },
+        });
+      }
+      return Response.json(Array.from({ length: 40 }, () => status));
+    }
+  );
+  expect(peak).toBe(2);
+  expect(paths.some((path) => path.includes("offset="))).toBe(false);
+  expect(result.backoff).toBe(300_000);
+});
+
 test("sparse full trend pages trigger bounded refill and overlapping pages cannot duplicate an author", async () => {
   const paths: string[] = [];
   const result = await mastodonCandidates(

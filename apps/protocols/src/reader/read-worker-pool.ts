@@ -48,6 +48,7 @@ function readResourceKey(target: URL, operation: string, search: boolean) {
 const createNode = (node: ReadWorkerNode, now: () => number) => ({
   ...node,
   active: 0,
+  activeMastodon: 0,
   blocked: new Map<string, number>(),
   busy: new Map<string, number>(),
   blockedSearches: new Map<string, number>(),
@@ -133,8 +134,17 @@ export function createReadWorkerPool(options: {
       target.pathname === "/xrpc/app.bsky.feed.searchPosts" ||
       target.pathname === "/xrpc/app.bsky.feed.searchPostsV2";
     const mastodon = target.pathname.startsWith("/api/v1/");
+    const operation = publicReadOperation(target);
+    const interactiveMastodon =
+      operation === "mastodon.status" ||
+      operation === "mastodon.context" ||
+      operation === "mastodon.posts" ||
+      operation === "mastodon.account" ||
+      operation === "mastodon.accountById";
+    // Keep two local reads for profiles and threads, even with all origins refreshing.
+    const localMastodonLimit = interactiveMastodon ? 8 : 6;
     const operationKey = mastodon
-      ? `${target.origin}/${publicReadOperation(target)}`
+      ? `${target.origin}/${operation}`
       : `${target.origin}${target.pathname}`;
     const resource = readResourceKey(target, operationKey, search);
     const rateLimitScope = publicReadRateLimitScope(target);
@@ -147,8 +157,13 @@ export function createReadWorkerPool(options: {
     }[] = [];
     const reportFailures = (recovered: boolean) => {
       for (const failure of attemptFailures) {
-        const { node, operation, status, reason } = failure.fields;
-        const key = JSON.stringify([node, operation, status, reason]);
+        const {
+          node,
+          operation: failedOperation,
+          status,
+          reason,
+        } = failure.fields;
+        const key = JSON.stringify([node, failedOperation, status, reason]);
         const previous = reportedFailures.get(key);
         if (recovered || (previous && now() - previous.at < 30_000)) {
           if (!recovered && previous) {
@@ -177,8 +192,9 @@ export function createReadWorkerPool(options: {
     const available = (candidate: (typeof readNodes)[number]) =>
       !attempted.has(candidate.id) &&
       (!mastodon ||
-        candidate.active <
-          (candidate.url ? Math.max(1, (candidate.capacity ?? 8) - 2) : 8)) &&
+        (candidate.url
+          ? candidate.active < Math.max(1, (candidate.capacity ?? 8) - 2)
+          : candidate.activeMastodon < localMastodonLimit)) &&
       candidate.active < (candidate.url ? (candidate.capacity ?? 8) : 256) &&
       candidate.generatorBackoff.remaining(target) === 0 &&
       (candidate.blocked.get(target.origin) ?? 0) <= now() &&
@@ -230,6 +246,9 @@ export function createReadWorkerPool(options: {
       next = (readNodes.indexOf(node) + 1) % readNodes.length;
       attempted.add(node.id);
       node.active += 1;
+      if (mastodon) {
+        node.activeMastodon += 1;
+      }
       if (node.operationFailures.has(operationKey)) {
         node.recovering.add(operationKey);
       }
@@ -243,7 +262,7 @@ export function createReadWorkerPool(options: {
       ]);
       const attributes = {
         node: node.id,
-        operation: publicReadOperation(target),
+        operation,
         upstream: target.hostname,
       };
       try {
@@ -452,6 +471,9 @@ export function createReadWorkerPool(options: {
         });
       } finally {
         node.active -= 1;
+        if (mastodon) {
+          node.activeMastodon -= 1;
+        }
         node.recovering.delete(operationKey);
         node.recovering.delete(resource);
         duration.record(now() - startedAt, attributes);

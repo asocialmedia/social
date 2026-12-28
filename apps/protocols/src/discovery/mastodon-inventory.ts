@@ -106,9 +106,17 @@ export async function mastodonCandidates(
   if (instance === "fosstodon.org") {
     paths.unshift({ kind: "public", since });
   }
-  const extra = await Promise.allSettled(
-    (backoff || signal.aborted ? [] : paths).map(read)
-  );
+  const extra: PromiseSettledResult<unknown[]>[] = [];
+  for (let offsetIndex = 0; offsetIndex < paths.length; offsetIndex += 2) {
+    if (backoff || signal.aborted) {
+      break;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- settle each pair before spending more of this origin's budget.
+    const pair = await Promise.allSettled(
+      paths.slice(offsetIndex, offsetIndex + 2).map(read)
+    );
+    extra.push(...pair);
+  }
   const timeline = paths[0]?.kind === "public" ? extra[0] : undefined;
   let cursor: string | undefined;
   if (timeline?.status === "fulfilled") {

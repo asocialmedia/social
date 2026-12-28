@@ -1437,6 +1437,39 @@ test("Mastodon readers accept only bounded public operations on approved instanc
   }
 });
 
+test("Bluesky warmups cannot consume the local Mastodon budget and discovery leaves room for detail", async () => {
+  const gate = Promise.withResolvers<undefined>();
+  const pool = createReadWorkerPool({
+    nodes: [],
+    logger: logger(),
+    fetch: async () => {
+      await gate.promise;
+      return response([]);
+    },
+  });
+  const trends = "https://mastodon.social/api/v1/trends/tags?limit=10";
+  const detail = "https://mastodon.online/api/v1/statuses/42";
+  const primary = Array.from({ length: 12 }, () => pool.fetch(profile, {}));
+  const discovery = Array.from({ length: 7 }, () => pool.fetch(trends, {}));
+  const interactive = Array.from({ length: 3 }, () => pool.fetch(detail, {}));
+  gate.resolve(undefined);
+  const results = await Promise.all([...primary, ...discovery, ...interactive]);
+  expect(results.map((reply) => reply.status)).toEqual([
+    ...Array.from({ length: 12 }, () => 200),
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    503,
+    200,
+    200,
+    503,
+  ]);
+  expect((await pool.fetch(trends, {})).ok).toBe(true);
+});
+
 test("the rollback switch blocks queued worker and direct reads before DNS without stopping AT", async () => {
   const target = "https://mastodon.social/api/v1/statuses/42";
   const previous = process.env.ASM_MASTODON_READS;
