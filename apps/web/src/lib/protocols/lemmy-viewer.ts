@@ -25,7 +25,21 @@ export async function viewerLemmySource() {
   return lemmySource({
     showExplicitContent,
     avoidedTopics: settings?.preferences.avoidedTopics ?? [],
-    async hidden(ids) {
+    async hidden(ids, mature = new Set<string>()) {
+      // Mark observed mature records even when this viewer cannot see them.
+      // An older safe listing must not override a newer restriction.
+      if (mature.size) {
+        await redis.eval(
+          `for _, key in ipairs(KEYS) do
+            if redis.call('GET', key) ~= 'withdrawn' then
+              redis.call('SET', key, 'mature', 'EX', 90)
+            end
+          end
+          return 1`,
+          mature.size,
+          ...[...mature].map((id) => restrictionKey(lemmyDigest(id)))
+        );
+      }
       const targets = [...new Set(ids.filter(Boolean))];
       if (!targets.length) {
         return new Set<string>();
@@ -38,19 +52,16 @@ export async function viewerLemmySource() {
         if (
           blocked.has(target) ||
           restrictions[index] === "withdrawn" ||
-          (restrictions[index] === "mature" && !showExplicitContent)
+          (restrictions[index] === "mature" &&
+            (!showExplicitContent || !mature.has(target)))
         ) {
           hidden.add(target);
         }
       }
       return hidden;
     },
-    async restrict(identity, reason) {
-      // A newer lookup must win over a list still cached on another replica.
-      const key = restrictionKey(identity);
-      await (reason === "withdrawn"
-        ? redis.set(key, reason, "EX", 90)
-        : redis.set(key, reason, "EX", 90, "NX"));
+    async withdraw(identity) {
+      await redis.set(restrictionKey(identity), "withdrawn", "EX", 90);
     },
   });
 }

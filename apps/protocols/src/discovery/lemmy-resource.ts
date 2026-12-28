@@ -10,6 +10,7 @@ import {
   lemmyUrl,
   parseLemmyDirectory,
   readJsonBounded,
+  retryAfterMs,
 } from "@asm/protocols/discovery";
 import type { LemmyQuery, SharedReadStore } from "@asm/protocols/discovery";
 import { z } from "zod";
@@ -82,9 +83,8 @@ export function createLemmyResource(
         return null;
       }
       if (response.status === 429) {
-        const wait = Math.min(
-          300,
-          Math.max(5, Number(response.headers.get("retry-after")) || 30)
+        const wait = Math.ceil(
+          (retryAfterMs(response.headers.get("retry-after")) ?? 30_000) / 1000
         );
         cooldown.set(seed, Date.now() + wait * 1000);
         throw new ProtocolError("rate_limited", "Lemmy is busy", wait);
@@ -92,6 +92,14 @@ export function createLemmyResource(
       throw new ProtocolError("unavailable", "Lemmy unavailable");
     }
     return readJsonBounded(response, 2 * 1024 * 1024, signal);
+  }
+
+  async function probeVersion(seed: string, signal: AbortSignal) {
+    const listing = await download(seed, 4, { kind: "directory" }, signal);
+    if (listing !== null) {
+      parseLemmyDirectory(listing);
+    }
+    return listing;
   }
 
   // Probe only the public list. A missing post on a v4 server is a withdrawal,
@@ -111,7 +119,7 @@ export function createLemmyResource(
         if (!known || known.expires <= Date.now()) {
           let pending = probes.get(seed);
           if (!pending) {
-            pending = download(seed, 4, { kind: "directory" }, deadline);
+            pending = probeVersion(seed, deadline);
             probes.set(seed, pending);
           }
           let probe: unknown;
@@ -119,9 +127,6 @@ export function createLemmyResource(
             probe = await pending;
           } finally {
             probes.delete(seed);
-          }
-          if (probe !== null) {
-            parseLemmyDirectory(probe);
           }
           known = {
             version: probe === null ? 3 : 4,

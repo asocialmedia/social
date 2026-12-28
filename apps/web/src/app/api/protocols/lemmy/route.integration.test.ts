@@ -1,11 +1,13 @@
 import { afterAll, expect, mock, test } from "bun:test";
+import { createHash } from "node:crypto";
 
-import { redis, cacheRedis } from "@asm/db";
+import { redis, cacheRedis, mediaSafetyInput } from "@asm/db";
 import type {
   LemmyDirectory,
   LemmyDiscussion,
   LemmyFeed,
 } from "@asm/protocols/contracts";
+import sharp from "sharp";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Use the isolated integration database and Redis.");
@@ -14,6 +16,16 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => Promise.resolve(null),
 }));
+const image = await sharp({
+  create: { width: 40, height: 32, channels: 3, background: "#ac132b" },
+})
+  .png()
+  .toBuffer();
+const download = mock(() =>
+  Promise.resolve({ body: image, contentType: "image/png" })
+);
+mock.module("@/lib/link-embeds/server", () => ({ fetchEmbedImage: download }));
+const { GET: loadImage } = await import("@/app/api/media/lemmy/route");
 const { GET } = await import("./route");
 const token = crypto.randomUUID();
 const originalService = process.env.PROTOCOLS_SERVICE_URL;
@@ -28,7 +40,7 @@ const community = {
   title: "Music",
   nsfw: false,
   visibility: "public",
-  icon: "https://example.org/icon.jpg",
+  icon: `https://example.org/${id}.jpg`,
 };
 const creator = {
   deleted: false,
@@ -206,4 +218,34 @@ test("private directory, signed navigation, partial discussion and withdrawal th
   expect(await status(`${link}x`)).toBe(404);
   expect(await status("?community=12&community=14")).toBe(400);
   expect(await status("?explicit=1")).toBe(400);
+  const icon = new URL(first?.icon ?? "", "http://localhost");
+  const invalid = new URL(icon);
+  invalid.searchParams.set("revision", "a".repeat(43));
+  const denied = await loadImage(new Request(invalid));
+  expect(denied.status).toBe(404);
+  expect(download).not.toHaveBeenCalled();
+  const normalized = await sharp(image).jpeg({ quality: 82 }).toBuffer();
+  const reference = `lemmy:${createHash("sha256").update(normalized).digest("hex")}`;
+  const { key } = mediaSafetyInput([reference], "");
+  try {
+    await cacheRedis.set(key, "safe", "EX", 60);
+    const safe = await loadImage(new Request(icon));
+    expect(safe.headers.get("content-type")).toBe("image/jpeg");
+    expect(safe.headers.get("cache-control")).toBe("private, no-store");
+    expect(Buffer.from(await safe.arrayBuffer())).toEqual(normalized);
+    expect(download).toHaveBeenCalledWith(community.icon, 0);
+    await cacheRedis.set(key, "explicit", "EX", 60);
+    const unsafe = await loadImage(new Request(icon));
+    expect(unsafe.status).toBe(404);
+    await cacheRedis.set(key, "safe", "EX", 60);
+    community.nsfw = true;
+    expect(await payload("")).toMatchObject({ communities: [] });
+    community.nsfw = false;
+    const stale = await loadImage(new Request(icon));
+    expect(stale.status).toBe(404);
+    expect(await status(path)).toBe(404);
+    expect(download).toHaveBeenCalledTimes(1);
+  } finally {
+    await cacheRedis.del(key, `asm:thumbnail:${reference}`);
+  }
 }, 15_000);

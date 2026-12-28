@@ -45,8 +45,8 @@ type Reader = (
 interface Policy {
   showExplicitContent: boolean;
   avoidedTopics: readonly string[];
-  hidden: (ids: string[]) => Promise<Set<string>>;
-  restrict: (identity: string, reason: "withdrawn" | "mature") => Promise<void>;
+  hidden: (ids: string[], mature?: Set<string>) => Promise<Set<string>>;
+  withdraw: (identity: string) => Promise<void>;
 }
 
 const reference = z.object({
@@ -86,6 +86,25 @@ function unseal(value: string, secret: string): unknown {
     return null;
   }
   return JSON.parse(body.toString()) as unknown;
+}
+
+export function validLemmyMedia(params: URLSearchParams) {
+  const secret = process.env.PROTOCOLS_INTERNAL_TOKEN;
+  if (
+    !secret ||
+    process.env.ASM_LEMMY_READS === "0" ||
+    params.size !== 3 ||
+    !/^[\w-]{43}$/u.test(params.get("revision") ?? "")
+  ) {
+    return false;
+  }
+  const target = reference.safeParse(
+    unseal(params.get("ref") ?? "", secret)
+  ).data;
+  const slot = params.get("slot");
+  return target?.kind === "post"
+    ? slot === "image"
+    : target?.kind === "community" && (slot === "icon" || slot === "banner");
 }
 
 function bind<T extends LemmyCommunity | LemmyPost>(
@@ -194,13 +213,23 @@ export function createLemmySource(
     items: T[],
     remember = true
   ): Promise<T[]> {
+    const mature = new Set<string>();
+    for (const item of items) {
+      if (item.community.nsfw) {
+        mature.add(item.community.id);
+      }
+      if (item.kind === "post" && item.post.nsfw) {
+        mature.add(item.post.id);
+      }
+    }
     const candidates = items.filter(allowed);
     const hidden = await policy.hidden(
       candidates.flatMap((item) =>
         item.kind === "post"
           ? [item.community.id, item.post.id, item.post.authorId ?? ""]
           : [item.community.id]
-      )
+      ),
+      mature
     );
     return candidates.filter((item) => {
       if (
@@ -266,7 +295,7 @@ export function createLemmySource(
     const { kind, seed, local } = target;
     const raw = await read(seed, { kind, id: local }, signal);
     if (raw === null) {
-      await policy.restrict(target.identity, "withdrawn");
+      await policy.withdraw(target.identity);
       recent.deleteMatching?.((key) => key === ref);
       return null;
     }
@@ -288,15 +317,9 @@ export function createLemmySource(
       !item ||
       (item.kind === "post" ? item.post.ref : item.community.ref) !== ref
     ) {
-      await policy.restrict(target.identity, "withdrawn");
+      await policy.withdraw(target.identity);
       recent.deleteMatching?.((key) => key === ref);
       return null;
-    }
-    if (item.community.nsfw) {
-      await policy.restrict(lemmyDigest(item.community.id), "mature");
-    }
-    if (item.kind === "post" && item.post.nsfw) {
-      await policy.restrict(target.identity, "mature");
     }
     const selected = await visible([item]);
     return selected.length ? { ...item, seed, local } : null;
@@ -404,7 +427,7 @@ export function createLemmySource(
       const item = cached
         ? (JSON.parse(cached) as Group | Story)
         : await lookup(ref, context);
-      const checked = item ? await visible([item], false) : [];
+      const checked = cached && item ? await visible([item], false) : [item];
       if (!item || !checked.length) {
         return null;
       }

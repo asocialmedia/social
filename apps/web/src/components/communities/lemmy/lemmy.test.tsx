@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { filterLemmyDirectory } from "@asm/protocols/contracts";
+import { filterLemmyDirectory, lemmyPath } from "@asm/protocols/contracts";
 import type { LemmyCommunity, LemmyPost } from "@asm/protocols/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
-
-import { lemmyPath } from "@/lib/communities/lemmy-path";
 
 import { LemmyCommunityCard } from "./community";
 import { LemmyPostCard, LemmyThread, MatureNotice } from "./content";

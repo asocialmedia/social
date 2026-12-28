@@ -6,13 +6,14 @@
 | --- | --- | --- | --- |
 | Bluesky | [Web](../../apps/web/src/lib/protocols/source-adapters.ts) | Discover, look up posts, read threads, resolve downloads | Start OAuth and publish linked interactions |
 | Mastodon | [Web](../../apps/web/src/lib/protocols/source-adapters.ts) | Read discovery inventory, look up a public status, read threads, resolve revision-bound attachments | Start OAuth and perform explicit actions on the linked instance |
+| Lemmy | [Web](../../apps/web/src/lib/protocols/lemmy-source.ts) and [Protocols](../../apps/protocols/src/discovery/lemmy-resource.ts) | List public communities, read sorted posts and discussions, resolve guarded images | None |
 | Hacker News | [Aggregator](../aggregator/hackernews/source.ts) | Discover top stories and look up a story by numeric ID | None |
 
 ## Adding a source
 
 1. Define a query type, the validated source record and its card representation. Implement `discover`, `lookup` and `card`. Discovery returns `items` and a nullable cursor. Keep provider-specific metadata on the result where needed. Treat unavailable records as null and raise failures when the provider could not be checked.
 2. Add `thread`, `mediaProxy`, `oauth` or `write` only when supported. Resolve proxy paths from the record and index. A download endpoint must check the viewer, attachment identity and safety again. Keep OAuth secrets and write implementations in server modules. Pass the authenticated user ID separately from any client payload.
-3. Reuse the shared card converter on web and native. The social sources use `ExternalPost`. Hacker News uses `hackerNewsCard` to convert both Firebase and native records to World cards. The World RSS feed remains an independent publisher feed.
+3. Reuse the shared card converter on web and native. Home sources use `ExternalPost`. Lemmy uses separate [community contracts](src/lemmy.ts) and never enters Home. Hacker News uses `hackerNewsCard` to convert both Firebase and native records to World cards. The World RSS feed remains an independent publisher feed.
 4. Use `BoundedReadQueue`, `SharedReadCache`, `createRedisReadStore` and `consumeSourceBudget` from `@asm/protocols/discovery` where appropriate. Scope keys by source, operation and any policy settings that affect results. Keep credentials and viewer engagement out of shared results. The Redis budget takes a per-minute rate and an allowed burst. It returns zero for an admitted request or a retry delay in seconds.
 
 ## Refresh and failure behavior

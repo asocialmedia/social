@@ -1,4 +1,5 @@
-import { lemmyTarget } from "@/lib/communities/lemmy-path";
+import { lemmyTarget } from "@asm/protocols/contracts";
+
 import { profilePath } from "@/lib/users/profile-path";
 
 export const ANDROID_PACKAGE = "cc.asocialmedia.mobile";

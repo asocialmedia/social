@@ -1,6 +1,7 @@
 "use client";
 
 import type { LemmySort } from "@asm/protocols/contracts";
+import { lemmyTarget } from "@asm/protocols/contracts";
 import { Button } from "@asm/ui/shadui/button";
 import { Card } from "@asm/ui/shadui/card";
 import { ArrowLeft } from "lucide-react";
@@ -9,7 +10,6 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
-import { lemmyTarget } from "@/lib/communities/lemmy-path";
 
 import {
   CommunitySegments,

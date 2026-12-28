@@ -146,9 +146,9 @@ export async function downloadImage(raw: string, output: string) {
 
 // Publisher and protocol thumbnails are normalized by the guarded web downloader. A digest references
 // the exact JPEG the client will see. No publisher URL passes the worker allowlist.
-export async function readWorldThumbnail(reference: string, output: string) {
+export async function readCachedThumbnail(reference: string, output: string) {
   if (!/^(?:world|mastodon|lemmy):[a-f0-9]{64}$/u.test(reference)) {
-    throw new Error("Invalid World thumbnail reference");
+    throw new Error("Invalid cached thumbnail reference");
   }
   const bytes = await cacheRedis.getBuffer(`asm:thumbnail:${reference}`);
   if (
@@ -158,7 +158,7 @@ export async function readWorldThumbnail(reference: string, output: string) {
     createHash("sha256").update(bytes).digest("hex") !== reference.split(":")[1]
   ) {
     throw new ExternalMediaDownloadDeferredError(
-      "World thumbnail expired",
+      "Cached thumbnail expired",
       Date.now() + 30_000,
       410
     );
@@ -176,7 +176,7 @@ export async function processExternalMediaSafety(raw: unknown) {
     (input.images.length !== 1 ||
       mediaSafetyInput(input.images, input.text).key !== input.key)
   ) {
-    throw new Error("Invalid World safety job");
+    throw new Error("Invalid cached thumbnail safety job");
   }
   if (
     Date.now() - input.queuedAt > 15 * 60_000 ||
@@ -209,7 +209,7 @@ export async function processExternalMediaSafety(raw: unknown) {
               const output = path.join(directory, `${offset + index}.jpg`);
               try {
                 const download = cachedImage
-                  ? readWorldThumbnail
+                  ? readCachedThumbnail
                   : downloadImage;
                 await download(url, output);
               } catch (error) {

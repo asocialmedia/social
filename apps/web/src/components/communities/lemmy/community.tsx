@@ -1,6 +1,6 @@
 "use client";
 
-import { lemmyMarkdown } from "@asm/protocols/contracts";
+import { lemmyMarkdown, lemmyPath } from "@asm/protocols/contracts";
 import type { LemmyCommunity } from "@asm/protocols/contracts";
 import { Badge } from "@asm/ui/shadui/badge";
 import { Button } from "@asm/ui/shadui/button";
@@ -10,7 +10,6 @@ import Link from "next/link";
 import { useState } from "react";
 
 import CommunityAvatar from "@/components/communities/card/community-avatar";
-import { lemmyPath } from "@/lib/communities/lemmy-path";
 import { cn, formatNumber } from "@/lib/utils";
 
 export function lemmyImage(path: string | null) {

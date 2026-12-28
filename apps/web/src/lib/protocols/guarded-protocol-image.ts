@@ -25,9 +25,23 @@ async function load(
   banner: boolean,
   text: string | undefined
 ) {
-  const pointer = `asm:${source}:asset:${digest(url)}`;
+  const inputKey =
+    source === "lemmy"
+      ? JSON.stringify([url, banner, text !== undefined])
+      : url;
+  const pointer = `asm:${source}:asset:${digest(inputKey)}`;
   let reference = await cacheRedis.get(pointer);
   if (!reference) {
+    if (
+      source === "lemmy" &&
+      (await consumeSourceBudget(
+        redis,
+        `ratelimit:lemmy:image:${digest(new URL(url).hostname)}`,
+        { limit: 30, burst: 10 }
+      ))
+    ) {
+      return null;
+    }
     const allowed = await redis.eval(
       `
 if tonumber(redis.call('GET',KEYS[1]) or '0')>=36 then return 0 end
@@ -39,16 +53,6 @@ return 1`,
       `${pointer}:lock`
     );
     if (allowed !== 1) {
-      return null;
-    }
-    if (
-      source === "lemmy" &&
-      (await consumeSourceBudget(
-        redis,
-        `ratelimit:lemmy:image:${digest(new URL(url).hostname)}`,
-        { limit: 30, burst: 10 }
-      ))
-    ) {
       return null;
     }
     const image = await fetchEmbedImage(url, 0);

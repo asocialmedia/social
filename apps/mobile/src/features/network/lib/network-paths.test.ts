@@ -271,6 +271,7 @@ test("Lemmy links isolate opaque references from native slugs and unsafe targets
     "post=a&post=b",
     "post=https://evil.test",
     "community=../users",
+    `post=${"a".repeat(2049)}`,
     "community=",
   ]) {
     expect(nativeNetworkPath(`/communities/lemmy?${query}`)).toBeNull();

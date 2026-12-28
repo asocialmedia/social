@@ -1,4 +1,5 @@
 import { guardedProtocolImage } from "@/lib/protocols/guarded-protocol-image";
+import { validLemmyMedia } from "@/lib/protocols/lemmy-source";
 import { viewerLemmySource } from "@/lib/protocols/lemmy-viewer";
 
 const headers = {
@@ -8,16 +9,13 @@ const headers = {
 };
 const unavailable = () => new Response(null, { headers, status: 404 });
 
+let active = 0;
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  if (
-    params.size !== 3 ||
-    !params.has("ref") ||
-    !params.has("slot") ||
-    !params.has("revision")
-  ) {
+  if (active >= 16 || !validLemmyMedia(params)) {
     return unavailable();
   }
+  active += 1;
   try {
     const source = await viewerLemmySource();
     const context = {
@@ -45,5 +43,7 @@ export async function GET(request: Request) {
     });
   } catch {
     return unavailable();
+  } finally {
+    active -= 1;
   }
 }

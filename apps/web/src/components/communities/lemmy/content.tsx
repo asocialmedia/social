@@ -1,6 +1,6 @@
 "use client";
 
-import { lemmyLink, lemmyMarkdown } from "@asm/protocols/contracts";
+import { lemmyLink, lemmyMarkdown, lemmyPath } from "@asm/protocols/contracts";
 import type { LemmyDiscussion, LemmyPost } from "@asm/protocols/contracts";
 import { Badge } from "@asm/ui/shadui/badge";
 import { Button } from "@asm/ui/shadui/button";
@@ -11,7 +11,6 @@ import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { lemmyPath } from "@/lib/communities/lemmy-path";
 import { cn, formatNumber, formatRelativeDate } from "@/lib/utils";
 
 import { CommunityNotice, lemmyImage } from "./community";

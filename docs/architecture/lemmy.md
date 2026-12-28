@@ -1,0 +1,39 @@
+# Reading federated communities
+
+The Communities tab on web and mobile starts on **All**. It interleaves ASM cards with public communities visible through two Lemmy servers. **ASM** keeps the native directory, membership, Aura, creation and joined communities. **Lemmy** shows read-only cards with the original handle and upstream subscriber, activity and post counts. The handle identifies the hosting server even when another server supplied the listing.
+
+![Public community reads, policy checks and image delivery](federated-communities.svg)
+
+## Discovery and navigation
+
+The two client requests run independently. `/api/communities` continues to serve native data. `GET /api/protocols/lemmy` uses the [Lemmy source adapter](../../apps/web/src/lib/protocols/lemmy-source.ts). The adapter has discovery, lookup, thread and image operations. It never creates native rows, sends account credentials upstream or contributes candidates to Home ranking.
+
+| Request to Web | Result |
+| --- | --- |
+| No query | Public directory and a partial-result flag. Both clients filter the returned cards by the visible ASM categories, title, handle and description. Search terms stay on the client for this directory. |
+| `community` and optional `sort`, `cursor` | Community profile, upstream sidebar or description, and up to 20 posts. Sort by active, hot, new or top. Web keeps at most five pages per sort. Mobile replaces the displayed page and keeps previous cursors. |
+| `post` | Post, community and up to 50 connected comments. The root is depth zero and the deepest displayed reply is depth five. Missing or filtered parents exclude their subtrees. A partial thread retains the post and a link to the original. |
+
+The [reader](../../packages/protocols/src/lemmy-reader.ts) selects one activity listing and one subscriber listing, each capped at 50. Four fixed community lookups supplement categories and include PieFed and Mbin communities already federated into a seed. Changing the seeds or curated names is a reviewed code change. Clients cannot submit an instance URL. The integration runs no ActivityPub inbox, relay or crawler.
+
+Community and author identities use the canonical ActivityPub URL (`ap_id`, or `actor_id` on v3). Posts and comments use `ap_id`. Counts from two copies are never added together. Web signs the seed, type, local lookup number and canonical identity digest using a domain-separated signature with the existing internal token. A numeric ID alone cannot open a record. Web checks the returned identity again. Cursors are bound to the community and sort. Rotating the internal token invalidates existing reader links and cursors.
+
+## Read limits and failures
+
+Web calls the authenticated internal `GET /v1/lemmy` on the existing [Protocols coordinator](../../apps/protocols/src/discovery/lemmy-resource.ts). Only the coordinator makes anonymous Lemmy API requests. It probes the v4 community list and selects v3 on a missing endpoint. A missing post never triggers an API downgrade. The version decision lasts one hour per seed. Redirects are refused. Reads have a 4.5 second deadline and a 2 MiB response cap.
+
+The coordinator admits eight concurrent reads and up to 24 queued reads. Shared Redis leases coalesce identical work. Public responses up to 512 KiB can be cached for 45 seconds with an 8 MiB local cache. Each seed has a separate Redis budget of 90 requests per minute with a burst of 16. A 429 cools down that origin on the coordinator. One failed source leaves other listings visible. Losing all sources produces a retry state. The native directory never waits for these calls.
+
+## Moderation and images
+
+Web serves private, uncached responses. It checks public visibility, removal, deletion, creator and community bans, ASM hidden targets, viewer blocks, avoided topics and explicit content preferences. Guests cannot opt in. Both clients scope results by viewer and preference state. When Web observes a withdrawal or mature label it records a 90-second restriction to cover older cached pages and image references. Upstream changes can remain unseen until a fresh read. Markdown becomes bounded text runs with optional public HTTPS links. No raw HTML or inline image loader runs.
+
+Web substitutes `/api/media/lemmy` paths for icons, banners and post previews. The proxy checks the signed target, slot, revision and viewer. It can reuse a public record for 30 seconds within a bounded 3 MiB cache. A miss requires a new lookup. The [guarded downloader](../../apps/web/src/lib/protocols/guarded-protocol-image.ts) validates DNS and connection addresses, disables redirects, limits bytes and pixels, and re-encodes a JPEG. Per-origin and global limits bound downloads. Media receives a digest reference and text through the existing safety queue. The worker reads cached bytes and verifies the digest. Only a safe verdict for those bytes permits display. Pending, unavailable and explicit verdicts withhold the image even when the viewer can read mature text. Direct audio and video playback is outside this reader.
+
+## Rollout and checks
+
+Deploy the existing Media worker and Protocols coordinator before Web, then update mobile. No schema migration, extra service, new DNS record or Lemmy credential is needed. Set `ASM_LEMMY_READS=0` on Web to disable federated reads and images, or on the coordinator to disable upstream API reads. Native reads stay independent.
+
+Check the directory as a guest and with explicit content disabled. Open a federated community, change sort, advance a page and open a discussion. Confirm that a tampered reference fails and that an unavailable image leaves the text readable. Check the gateway event for `/api/protocols/lemmy` and compare partial responses with coordinator errors. The directory is a snapshot of what the seeds know. Federation lag and local server policy can affect counts, availability and reply completeness.
+
+Local follows, bookmarks, amplifications, comments and global search remain future work. Linking a Lemmy account and writing upstream would require a separate account flow for Lemmy JWTs.

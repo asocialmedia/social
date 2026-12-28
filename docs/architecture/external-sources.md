@@ -1,6 +1,6 @@
 # External sources on web and mobile
 
-Web authenticates the viewer, checks visibility, and owns linked-account operations. The Protocols coordinator and its existing workers handle public Bluesky and Mastodon reads. Hacker News runs through the existing aggregator. The Rust ranking workers still receive numeric inputs. They do not need account credentials or new endpoints.
+Web authenticates the viewer, checks visibility, and owns linked-account operations. The Protocols coordinator and its existing workers handle public Bluesky and Mastodon reads. The coordinator also handles [public Lemmy community reads](lemmy.md) directly. Hacker News runs through the existing aggregator. The Rust ranking workers still receive numeric inputs. They do not need account credentials or new endpoints.
 
 ## Where each action goes
 
@@ -11,6 +11,7 @@ Web authenticates the viewer, checks visibility, and owns linked-account operati
 | Change Bluesky labels | In Network moderation choose **Hide**, **Warn** or **Show** for advisory categories or a particular labeler DID. This changes how ASM handles labels supplied by AppView. It does not change the user's subscriptions on Bluesky. |
 | Also post to Bluesky | With a linked account that can create posts, type a standalone Fleet and enable the switch for that draft. Both clients preview the same thread. Page through individual posts to check the split and character count. Collapse the preview to continue editing. The text is public on Bluesky. Attachments stay in ASM. Responses, Gusts, community posts and story shares have no cross-post option. |
 | Watch a Bluesky video | Tap the clip to play or pause inline. On mobile the expand button opens the gallery. An unavailable poster leaves playback enabled. |
+| Browse federated communities | Select All or Lemmy in Communities. Read the original server handle and subscriber count on each card. Only ASM cards offer membership and Aura. See [the read path](federated-communities.svg). |
 | Act on Mastodon | Link the home server in Account settings. Open the Mastodon actions on a post to favorite, boost, follow or reply publicly. See [Mastodon](mastodon.md) for local actions, live search syntax and server restrictions. |
 
 ## Public reads and visibility
