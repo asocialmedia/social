@@ -604,6 +604,50 @@ function normalizeLinkedStatus(body: string) {
   );
 }
 
+test("a mixed feed keeps linked stock commentary without Array.prototype.toReversed", async () => {
+  const text = "In stock now for $74.21";
+  const linked = normalizeLinkedStatus(
+    `${text}. Is the paint any better? <a href="https://example.org/products/figure">Details</a>`
+  );
+  const tag = normalizeMastodonStatus(
+    {
+      ...status,
+      id: "124",
+      uri: `${status.account.uri}/statuses/124`,
+      url: `${status.account.url}/124`,
+      content: `<p>${text} <a href="https://mastodon.social/tags/figures">Figures</a></p>`,
+    },
+    observedAt
+  );
+  if (!linked || !tag) {
+    throw new Error("Missing linked Mastodon fixture");
+  }
+  const method = Object.getOwnPropertyDescriptor(Array.prototype, "toReversed");
+  try {
+    expect(Reflect.deleteProperty(Array.prototype, "toReversed")).toBe(true);
+    const page = await readDiscoveryPage({
+      cursor: null,
+      mode: "latest",
+      mixed: true,
+      federated: true,
+      signal: new AbortController().signal,
+      fetch: () =>
+        Promise.resolve(
+          Response.json({
+            cursor: null,
+            items: [tag, linked],
+            partial: false,
+          })
+        ),
+    });
+    expect(page.items.map((item) => item.id)).toEqual([tag.id, linked.id]);
+  } finally {
+    if (method) {
+      Reflect.defineProperty(Array.prototype, "toReversed", method);
+    }
+  }
+});
+
 test("priced Mastodon stock alerts use labeled destinations without treating every link as a sale", () => {
   const details = '<a href="https://example.org/products/figure">Details</a>';
   const alert = "In Stock Now — Figure $74.21";

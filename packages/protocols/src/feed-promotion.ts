@@ -207,7 +207,8 @@ function hasCommentaryBeforeLinks(post: unknown, original: string) {
   }
   // Remove only a suffix of linked labels, using the original UTF-16 offsets.
   let prose = original.trimEnd();
-  for (const link of ranges.slice(0, 16).toReversed()) {
+  for (let index = Math.min(ranges.length, 16) - 1; index >= 0; index -= 1) {
+    const link = ranges[index];
     const start = field(link, "start");
     if (
       typeof start !== "number" ||

@@ -49,9 +49,18 @@ test("bounded viewing history respects identity, feed, age, request-time block c
     external("not-fetched"),
   ]);
   await written.promise;
-  const saved = await viewedTimeline(scope);
-  expect(saved).toHaveLength(144);
-  expect(saved[0]?.id).toBe(external("154").id);
+  const method = Object.getOwnPropertyDescriptor(Array.prototype, "toReversed");
+  try {
+    expect(Reflect.deleteProperty(Array.prototype, "toReversed")).toBe(true);
+    const saved = await viewedTimeline(scope);
+    expect(saved).toHaveLength(144);
+    expect(saved[0]?.id).toBe(external("154").id);
+    expect(saved.at(-1)?.id).toBe(external("11").id);
+  } finally {
+    if (method) {
+      Reflect.defineProperty(Array.prototype, "toReversed", method);
+    }
+  }
   expect(await viewedTimeline(scope.replace("alice", "bob"))).toEqual([]);
   expect(await viewedTimeline(scope.replace("all", "asm"))).toEqual([]);
   cutoff = String(now);
